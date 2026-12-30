@@ -182,6 +182,9 @@ struct Shown {
   input_device: Option<String>,
   /// The chosen microphone that was not connected.
   missing: Option<String>,
+  /// Offer the "Type last dictation again" button on `PasteReplaced` only
+  /// when a temporary in-memory dictation was kept for this refusal.
+  retype: bool,
 }
 
 /// The gate, the start of its clock, and the notice on screen, kept for the
@@ -239,6 +242,8 @@ pub enum NoticeFix {
   ChooseMicrophone,
   /// Open Settings → Dictation, where the stella AI model is chosen.
   ChooseModel,
+  /// Run the existing retype path into the currently focused field.
+  Retype,
 }
 
 /// What the panel offers: `None` where this OS has nowhere to send the user.
@@ -455,6 +460,15 @@ fn notify(app: &AppHandle, shown: &Shown) -> bool {
 /// admits it: a notification, else the panel, or an open panel brought up to
 /// date.
 pub fn on_failure(app: &AppHandle, failure: Failure, input_device: Option<String>) {
+  on_failure_with_retype(app, failure, input_device, false);
+}
+
+pub fn on_failure_with_retype(
+  app: &AppHandle,
+  failure: Failure,
+  input_device: Option<String>,
+  retype: bool,
+) {
   if let Some(kind) = NoticeKind::of(failure) {
     tell(
       app,
@@ -462,6 +476,7 @@ pub fn on_failure(app: &AppHandle, failure: Failure, input_device: Option<String
         kind,
         input_device: if kind.is_paste() { None } else { input_device },
         missing: None,
+        retype: retype && kind == NoticeKind::PasteReplaced,
       },
     );
   }
@@ -476,6 +491,7 @@ pub fn on_model_withdrawn(app: &AppHandle) {
       kind: NoticeKind::ModelWithdrawn,
       input_device: None,
       missing: None,
+      retype: false,
     },
   );
 }
@@ -489,6 +505,7 @@ pub fn on_length_limit(app: &AppHandle) {
       kind: NoticeKind::LengthLimit,
       input_device: None,
       missing: None,
+      retype: false,
     },
   );
 }
@@ -502,6 +519,7 @@ pub fn on_instruction_not_applied(app: &AppHandle) {
       kind: NoticeKind::InstructionNotApplied,
       input_device: None,
       missing: None,
+      retype: false,
     },
   );
 }
@@ -515,6 +533,7 @@ pub fn on_missing_microphone(app: &AppHandle, missing: &str, using: Option<Strin
       kind: NoticeKind::MicrophoneMissing,
       input_device: using,
       missing: Some(missing.to_string()),
+      retype: false,
     },
   );
 }
@@ -524,7 +543,7 @@ fn tell(app: &AppHandle, shown: Shown) {
   if notice.admit(shown.kind).is_none() {
     return;
   }
-  let notified = notify(app, &shown);
+  let notified = !shown.retype && notify(app, &shown);
   notice.set_shown(shown);
   if notified {
     return;
@@ -592,9 +611,16 @@ fn snapshot_for(
       .map_or(NoticeKind::Microphone, |shown| shown.kind)
   });
   let matching = shown.filter(|shown| shown.kind == kind);
+  let fix = if kind == NoticeKind::PasteReplaced
+    && matching.as_ref().is_some_and(|shown| shown.retype)
+  {
+    Some(NoticeFix::Retype)
+  } else {
+    fix_for(kind, permission, has_settings_page)
+  };
   NoticeSnapshot {
     kind,
-    fix: fix_for(kind, permission, has_settings_page),
+    fix,
     input_device: matching
       .as_ref()
       .and_then(|shown| shown.input_device.clone()),
@@ -649,12 +675,16 @@ pub async fn dictation_notice_respond(
       choose_model(&fix_app);
       Ok(())
     }
+    NoticeKind::PasteReplaced => {
+      #[cfg(dictation)]
+      crate::dictation::retype_from_tray(&fix_app);
+      Ok(())
+    }
     // Offers nothing to fix.
     NoticeKind::LengthLimit
     | NoticeKind::InstructionNotApplied
     | NoticeKind::PasteUnread
-    | NoticeKind::PasteUnreadInsert
-    | NoticeKind::PasteReplaced => Ok(()),
+    | NoticeKind::PasteUnreadInsert => Ok(()),
   })
   .await
   .map_err(crate::logging::with_cause_logged(
@@ -1023,6 +1053,7 @@ mod tests {
           kind,
           input_device: device.map(str::to_string),
           missing: None,
+          retype: false,
         });
       }
     };
@@ -1056,5 +1087,34 @@ mod tests {
       action_kind(shown.as_ref(), Some(NoticeKind::LidClosed)),
       NoticeKind::LidClosed
     );
+  }
+
+  #[test]
+  fn paste_replaced_offers_retype_only_when_marked() {
+    let without = snapshot_for(
+      Some(Shown {
+        kind: NoticeKind::PasteReplaced,
+        input_device: None,
+        missing: None,
+        retype: false,
+      }),
+      None,
+      PermissionStatus::Granted,
+      true,
+    );
+    assert_eq!(without.fix, None);
+
+    let with_retype = snapshot_for(
+      Some(Shown {
+        kind: NoticeKind::PasteReplaced,
+        input_device: None,
+        missing: None,
+        retype: true,
+      }),
+      None,
+      PermissionStatus::Granted,
+      true,
+    );
+    assert_eq!(with_retype.fix, Some(NoticeFix::Retype));
   }
 }

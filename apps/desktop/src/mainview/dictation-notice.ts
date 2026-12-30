@@ -34,7 +34,12 @@ type DictationNoticeKind = (typeof KINDS)[number];
  * page, `openSound` opens the sound input settings.
  */
 type DictationNoticeFix =
-  "chooseMicrophone" | "chooseModel" | "openSettings" | "openSound" | "request";
+  | "chooseMicrophone"
+  | "chooseModel"
+  | "openSettings"
+  | "openSound"
+  | "request"
+  | "retype";
 
 export type DictationNoticeSnapshot = {
   fix: DictationNoticeFix | null;
@@ -54,6 +59,7 @@ const FIXES: readonly unknown[] = [
   "openSettings",
   "openSound",
   "request",
+  "retype",
 ];
 
 export const isDictationNoticeSnapshot = (
@@ -117,6 +123,7 @@ type DictationNoticeCopy =
         | "openSettingsPc"
         | "openSoundMac"
         | "openSoundPc"
+        | "retype"
         | null;
     };
 
@@ -135,7 +142,11 @@ export const dictationNoticeCopy = (
     };
   }
   if (kind === "pasteReplaced") {
-    return { action: null, body: "pasteReplacedBody", title: "pasteTitle" };
+    return {
+      action: fix === "retype" ? "retype" : null,
+      body: "pasteReplacedBody",
+      title: "pasteTitle",
+    };
   }
   if (kind === "lengthLimit") {
     return { action: null, body: "limitBody", title: "limitTitle" };

@@ -191,4 +191,31 @@ describe("dictation notice", () => {
     expect(isDictationNoticeSnapshot({ fix: null })).toBe(false);
     expect(isDictationNoticeSnapshot(null)).toBe(false);
   });
+
+  test("pasteReplaced offers retype only when fix is retype", () => {
+    expect(
+      isDictationNoticeSnapshot({
+        fix: "retype",
+        inputDevice: null,
+        kind: "pasteReplaced",
+        missing: null,
+      }),
+    ).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy({ fix: null, kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: null,
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+      expect(
+        dictationNoticeCopy({ fix: "retype", kind: "pasteReplaced" }, platform),
+      ).toEqual({
+        action: "retype",
+        body: "pasteReplacedBody",
+        title: "pasteTitle",
+      });
+    }
+  });
 });
