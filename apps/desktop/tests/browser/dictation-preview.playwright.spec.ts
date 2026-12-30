@@ -877,47 +877,45 @@ for (const language of ["cs", "de", "pl"] as const) {
               contentRight = Math.max(contentRight, rect.right);
             }
           }
+          const chooserRect = chooser.getBoundingClientRect();
           return {
-            capsule: capsule.getBoundingClientRect().toJSON(),
-            sentence: sentenceRect.toJSON(),
+            capsuleRight: capsule.getBoundingClientRect().right,
+            sentenceRight: sentenceRect.right,
             contentRight,
             surroundingTextWidth,
             textContent: sentence.textContent,
-            chooser: chooser.getBoundingClientRect().toJSON(),
+            chooserRight: chooserRect.right,
+            chooserWidth: chooserRect.width,
             chevronRight: chevron?.getBoundingClientRect().right ?? 0,
-            controls: controls?.getBoundingClientRect().toJSON() ?? null,
+            controlsLeft: controls?.getBoundingClientRect().left ?? 0,
           };
         });
 
       const rest = await measure();
       expect(rest).not.toBeNull();
-      expect(rest!.capsule.right).toBeLessThanOrEqual(PANEL.width + 0.5);
-      expect(rest!.contentRight).toBeLessThanOrEqual(
-        rest!.sentence.right + 0.5,
-      );
+      expect(rest!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(rest!.contentRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
       expect(rest!.surroundingTextWidth).toBeGreaterThan(20);
-      expect(rest!.chevronRight).toBeLessThanOrEqual(
-        rest!.sentence.right + 0.5,
-      );
+      expect(rest!.chevronRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
 
       await bar.hover();
       await expect(buttons).toBeVisible();
 
       const hovered = await measure();
       expect(hovered).not.toBeNull();
-      expect(hovered!.controls).not.toBeNull();
-      expect(hovered!.capsule.right).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(hovered!.controlsLeft).toBeGreaterThan(0);
+      expect(hovered!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
       expect(hovered!.surroundingTextWidth).toBe(0);
       expect(hovered!.textContent).toContain(noSoundDevice);
       expect(hovered!.contentRight).toBeLessThanOrEqual(
-        hovered!.controls!.left + 0.5,
+        hovered!.controlsLeft + 0.5,
       );
-      expect(hovered!.chooser.right).toBeLessThanOrEqual(
-        hovered!.controls!.left + 0.5,
+      expect(hovered!.chooserRight).toBeLessThanOrEqual(
+        hovered!.controlsLeft + 0.5,
       );
-      expect(hovered!.chooser.width).toBeGreaterThanOrEqual(48);
+      expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
       expect(hovered!.chevronRight).toBeLessThanOrEqual(
-        hovered!.controls!.left + 0.5,
+        hovered!.controlsLeft + 0.5,
       );
 
       await trigger.click();
