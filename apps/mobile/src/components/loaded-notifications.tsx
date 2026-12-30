@@ -25,6 +25,7 @@ import { Text } from "@stll/ui/text";
 
 import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
+import { PushOffer } from "@/components/push-offer";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { listContentStyle } from "@/components/screen-content";
@@ -35,6 +36,7 @@ import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { BellIcon, BellOffIcon } from "@/icons.gen";
+import { getPhonePush } from "@/native/push-device";
 import type { Load } from "@/state/api-request";
 import {
   appendNotifications,
@@ -156,25 +158,28 @@ export const LoadedNotifications = ({
         />
       }
       ListHeaderComponent={
-        firstPage === undefined || firstPage.unreadCount === 0 ? undefined : (
-          <Button
-            className="self-end"
-            disabled={markingAll}
-            loading={markingAll}
-            onPress={() => {
-              startMarkingAll(async () => {
-                await settle(
-                  source,
-                  markAllNotificationsRead({ fetch, source }),
-                );
-              });
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {t("markAllRead")}
-          </Button>
-        )
+        <>
+          <PushOffer phonePush={getPhonePush()} />
+          {firstPage === undefined || firstPage.unreadCount === 0 ? null : (
+            <Button
+              className="self-end"
+              disabled={markingAll}
+              loading={markingAll}
+              onPress={() => {
+                startMarkingAll(async () => {
+                  await settle(
+                    source,
+                    markAllNotificationsRead({ fetch, source }),
+                  );
+                });
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              {t("markAllRead")}
+            </Button>
+          )}
+        </>
       }
       onEndReached={() => {
         void loadMore();

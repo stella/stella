@@ -659,7 +659,6 @@
     "directiveIf": "Si : {expression}",
     "discoveryFailed": "Impossible d'analyser le modèle",
     "documentCreatedIncomplete": "Document créé, mais le remplissage est incomplet",
-    "downloadAnyway": "Télécharger quand même",
     "downloadDocx": "Télécharger en DOCX",
     "downloadPdf": "Télécharger en PDF",
     "dropToCreate": "Déposez un fichier .docx pour créer un modèle",

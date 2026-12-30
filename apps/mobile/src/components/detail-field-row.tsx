@@ -1,4 +1,4 @@
-import { useWindowDimensions, View } from "react-native";
+import { Keyboard, useWindowDimensions, View } from "react-native";
 
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
@@ -31,13 +31,15 @@ export const DetailFieldRow = ({
   loading?: boolean;
   onPress: () => void;
   value: string;
-  tone?: "today" | "overdue" | undefined;
+  /** `missing`: the form was sent without this. */
+  tone?: "today" | "overdue" | "missing" | undefined;
 }) => {
   const ui = useUiColors();
   const textAlign = useTextStart();
   const { fontScale, width } = useWindowDimensions();
   const stacked = width / fontScale < 340;
   const colors = {
+    missing: "text-destructive-foreground",
     overdue: "text-destructive-foreground",
     today: "text-warning-foreground",
   };
@@ -62,7 +64,11 @@ export const DetailFieldRow = ({
       className="min-h-13 items-center px-0 py-1"
       disabled={disabled}
       loading={loading}
-      onPress={onPress}
+      onPress={() => {
+        // What opens under the row needs the keyboard's room.
+        Keyboard.dismiss();
+        onPress();
+      }}
       size="row"
       variant="ghost"
     >

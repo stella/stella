@@ -132,6 +132,24 @@
   gap: 4px;
 }
 
+[data-slot="dictation-capsule"]:is(
+    :hover[data-outside="false"],
+    :focus-within
+  ):has([data-slot="dictation-buttons"])
+  [data-slot="dictation-no-sound"] {
+  font-size: 0;
+  gap: 0;
+}
+
+[data-slot="dictation-capsule"]:is(
+    :hover[data-outside="false"],
+    :focus-within
+  ):has([data-slot="dictation-buttons"])
+  [data-slot="dictation-no-sound"]
+  button {
+  font-size: 13px;
+}
+
 [data-slot="dictation-no-sound"] button,
 [data-slot="microphone-menu"] button {
   display: flex;

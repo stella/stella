@@ -12,8 +12,14 @@ import {
 import type { BrowserExtensionStatus } from "@stll/api-contract";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
-import type { Block } from "@stll/legal-ast/document-ast";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -217,6 +223,102 @@ describe("reader marks in the prompt", () => {
     style: "strikethrough",
     visibility: "shared",
   } as const;
+
+  for (const [field, role] of [
+    ["legalSentence", "headnotes"],
+    ["summary", "headnotes"],
+    ["abstract", "summary"],
+    ["abstract", "syllabus"],
+  ] as const) {
+    test(`reader and chat place a short ${field} mark only on late ${role}`, () => {
+      const quote = "Zastaveno";
+      const absent = absentDecisionTextFields(
+        TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+      );
+      const textFields = {
+        ...absent,
+        [field]: { type: "present", text: quote },
+      } as const;
+      const saved =
+        decisionReaderTextPieces({
+          textFields,
+          fulltext: null,
+          documentAst: null,
+        }).at(0) ?? panic("Missing field");
+      const row = {
+        ...mark(1, quote.length, 5),
+        blockAnchorId: saved.anchorId,
+        quote,
+      };
+      const publisher = (id: string): ParagraphBlock => ({
+        id,
+        anchorId: id,
+        type: "paragraph",
+        role,
+        plainText: quote,
+        inlines: [{ type: "text", text: quote }],
+      });
+      const body = paragraph("ordinary", "Odůvodnění.");
+      const late = publisher("late");
+      for (const { primary, editions, expected } of [
+        {
+          primary: [paragraph("ordinary", quote)],
+          editions: [],
+          expected: null,
+        },
+        {
+          primary: [body],
+          editions: [{ sourceRowId: "2", blocks: [publisher("translation")] }],
+          expected: null,
+        },
+        { primary: [body, late], editions: [], expected: late.anchorId },
+      ]) {
+        const documentAst = {
+          version: 1,
+          source: {
+            system: "court",
+            documentId: "1",
+            webUrl: "",
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: primary,
+          ...(editions.length > 0 ? { furtherEditions: editions } : {}),
+        };
+        const pieces = decisionReaderTextPieces({
+          documentAst,
+          fulltext: null,
+          textFields: expected === null ? absent : textFields,
+        });
+        expect(pieces.filter((piece) => piece.text === quote)).toHaveLength(1);
+        const located = createReaderTextQuoteLocator(pieces)(row);
+        const prompt = formatAnnotationsForPrompt(
+          { rows: [row], total: 1 },
+          primary,
+        );
+        if (expected !== null) {
+          expect(located).toMatchObject({
+            status: "placed",
+            blockAnchorId: expected,
+          });
+          expect(prompt).toContain(`at [${expected}]`);
+        } else {
+          expect(located.status).toBe("orphaned");
+          expect(prompt).toContain(
+            "with no place in the anchored document text above",
+          );
+        }
+      }
+    });
+  }
 
   test("ties a mark to the anchors, style and audience of its rows", () => {
     const formatted = formatAnnotationsForPrompt(

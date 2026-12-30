@@ -659,7 +659,6 @@
     "directiveIf": "Si: {expression}",
     "discoveryFailed": "No se pudo analizar la plantilla",
     "documentCreatedIncomplete": "Documento creado, pero el rellenado está incompleto",
-    "downloadAnyway": "Descargar de todos modos",
     "downloadDocx": "Descargar DOCX",
     "downloadPdf": "Descargar PDF",
     "dropToCreate": "Suelte un archivo .docx para crear una plantilla",

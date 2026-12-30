@@ -10,7 +10,11 @@ import type {
   CaptionForms,
   DecisionCaption,
 } from "@stll/legal-ast/decision-caption";
-import { documentParts, isHeadMatterBlock } from "@stll/legal-ast/document-ast";
+import {
+  documentParts,
+  isHeadMatterBlock,
+  startsDecisionBody,
+} from "@stll/legal-ast/document-ast";
 import type {
   Block,
   DocumentAst,
@@ -98,6 +102,10 @@ export const apparatusBlockIds = (
 ): ReadonlySet<string> => {
   const ids = new Set<string>();
   for (const block of blocks) {
+    // A publisher line inside the ruling stays visible at its printed position.
+    if (startsDecisionBody(block)) {
+      break;
+    }
     if (isHeadMatterBlock(block)) {
       ids.add(block.id);
     }

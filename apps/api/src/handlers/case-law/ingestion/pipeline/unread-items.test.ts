@@ -6,6 +6,10 @@ import type {
   IngestionResult,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  DETAIL_IDENTITY,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -190,5 +194,26 @@ describe("unread listed items", () => {
         },
       ),
     );
+  });
+});
+
+describe("identity runs on a fetched page", () => {
+  const odd = (id: string) => ({
+    ...listing(id),
+    identityFailure: { reason: DETAIL_IDENTITY.MISSING, slice: "2024-01" },
+  });
+  const good = { ...listing("verified"), isListingOnly: false };
+  test("nine are bounded, ten stop, and a verified file breaks a run", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => odd(String(i)));
+    const bounded = planIdentityFailures(nine);
+    expect(bounded.stop).toBe(false);
+    expect(bounded.held).toEqual(nine);
+    expect(planIdentityFailures([...nine, odd("9")]).stop).toBe(true);
+    expect(planIdentityFailures([good, ...nine, odd("9"), good]).stop).toBe(
+      true,
+    );
+    const mixed = planIdentityFailures([...nine, good]);
+    expect(mixed.stop).toBe(false);
+    expect(mixed.ready).toEqual([good]);
   });
 });

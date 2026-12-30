@@ -174,6 +174,13 @@ enum PasswordBlock {
   Finishing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Transition {
+  changed: bool,
+  place: bool,
+  follow: bool,
+}
+
 impl Preview {
   fn prepare_hint(&mut self, hint: TapHint) {
     if self.password == PasswordBlock::Clear
@@ -219,8 +226,9 @@ impl Preview {
 
   fn transition(
     &mut self,
+    has_window: bool,
     change: impl FnOnce(&mut Self) -> bool,
-  ) -> (bool, bool, bool) {
+  ) -> Transition {
     let menu_open = self.snapshot.menu_open;
     let before = self.ready().then(|| self.interactive());
     let changed = change(self);
@@ -229,11 +237,14 @@ impl Preview {
       self.regions.clear();
       self.dragging_until = None;
     }
-    (
+    let retry_window = after.is_some() && !has_window;
+    Transition {
       changed,
-      after.is_some() && (before.is_none() || menu_open != self.snapshot.menu_open),
-      before != after,
-    )
+      place: retry_window
+        || (after.is_some()
+          && (before.is_none() || menu_open != self.snapshot.menu_open)),
+      follow: retry_window || before != after,
+    }
   }
 
   fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
@@ -539,15 +550,15 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
     return false;
   };
-  let (changed, opening, presentation_changed) =
-    state.update(|preview| preview.transition(change));
-  if !changed {
+  let has_window = app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some();
+  let step = state.update(|preview| preview.transition(has_window, change));
+  if !step.changed {
     return false;
   }
-  if opening {
+  if step.place {
     place(app);
   }
-  if presentation_changed {
+  if step.follow {
     follow(app);
   }
   crate::logging::best_effort(
@@ -657,6 +668,29 @@ pub fn show_hint(app: &AppHandle, id: DictationId) {
   });
 }
 
+const POSITION_LOAD_ATTEMPTS: usize = 5;
+const POSITION_LOAD_RETRY_DELAY: Duration = Duration::from_millis(150);
+
+fn load_floating_position<P>(
+  attempts: usize,
+  mut still_active: impl FnMut() -> bool,
+  mut load: impl FnMut() -> Option<P>,
+  mut wait: impl FnMut(Duration),
+) -> Option<P> {
+  for attempt in 0..attempts {
+    if !still_active() {
+      return None;
+    }
+    if let Some(position) = load() {
+      return Some(position);
+    }
+    if attempt + 1 < attempts {
+      wait(POSITION_LOAD_RETRY_DELAY);
+    }
+  }
+  None
+}
+
 pub fn start(
   app: &AppHandle,
   focus: Option<&dictation_focus::FocusTarget>,
@@ -673,14 +707,25 @@ pub fn start(
   let source = focus.and_then(dictation_focus::FocusTarget::source_app);
   let app = app.clone();
   tauri::async_runtime::spawn_blocking(move || {
-    let position = FloatingPosition::load(&app, pid);
-    apply(&app, |preview| {
-      if preview.snapshot.id != Some(id) {
-        return false;
-      }
-      preview.floating_position = position;
-      true
-    });
+    let still_active = || {
+      app
+        .state::<PreviewState>()
+        .update(|preview| preview.snapshot.id == Some(id))
+    };
+    if let Some(position) = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      still_active,
+      || FloatingPosition::load(&app, pid),
+      std::thread::sleep,
+    ) {
+      apply(&app, |preview| {
+        if preview.snapshot.id != Some(id) {
+          return false;
+        }
+        preview.floating_position = Some(position);
+        true
+      });
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if let Some(icon) = source
       .as_ref()
@@ -1493,11 +1538,113 @@ mod tests {
       file: String::new(),
     });
     assert!(preview.ready());
-    let (_, _, follow) =
-      preview.transition(|p| p.start_session(DictationId::for_tests(9), true));
-    assert!(follow && !preview.ready());
-    let (_, _, follow) = preview.transition(Preview::end);
-    assert!(!follow && !preview.ready());
+    let step =
+      preview.transition(true, |p| p.start_session(DictationId::for_tests(9), true));
+    assert!(step.follow && !preview.ready());
+    let step = preview.transition(true, Preview::end);
+    assert!(!step.follow && !preview.ready());
+  }
+
+  #[test]
+  fn status_icon_text_update_retries_window_creation_until_window_exists() {
+    let mut preview = Preview::default();
+    let start = preview.transition(false, |p| {
+      p.start_session(DictationId::for_tests(12), false)
+    });
+    assert!(!start.place && !start.follow);
+
+    // First text update tries to create and present the window; suppose build_window returned None.
+    let first = preview.transition(false, |p| p.text("first"));
+    assert_eq!(
+      first,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Unchanged text does not retry.
+    let duplicate = preview.transition(false, |p| p.text("first"));
+    assert!(!duplicate.changed);
+
+    // Later text update while the window is still missing retries creation and presentation.
+    let retry = preview.transition(false, |p| p.text("first second"));
+    assert_eq!(
+      retry,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Once the window exists, further text updates do not re-place or re-present it.
+    let steady = preview.transition(true, |p| p.text("first second third"));
+    assert_eq!(
+      steady,
+      Transition {
+        changed: true,
+        place: false,
+        follow: false,
+      }
+    );
+  }
+
+  #[test]
+  fn floating_position_retries_while_session_matches_and_stops_when_ended() {
+    let id = DictationId::for_tests(13);
+    let mut preview = Preview::default();
+    preview.start_session(id, true);
+    assert!(!preview.ready());
+
+    // Fails twice, then succeeds on the third attempt: hidden until placed.
+    let mut tries = 0;
+    let mut waits = Vec::new();
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || preview.snapshot.id == Some(id),
+      || {
+        tries += 1;
+        (tries == 3).then(|| FloatingPosition {
+          area: area(0., 0., 800., 600.),
+          origin: LogicalPosition::new(100., 200.),
+          file: String::new(),
+        })
+      },
+      |delay| {
+        assert!(!preview.ready());
+        waits.push(delay);
+      },
+    );
+    assert_eq!(tries, 3);
+    assert_eq!(waits, vec![POSITION_LOAD_RETRY_DELAY; 2]);
+    let step = preview.transition(true, |p| {
+      p.floating_position = placed;
+      p.floating_position.is_some()
+    });
+    assert!(step.place && step.follow && preview.ready());
+
+    // If the session ends during a retry wait, no further loads or placement happen.
+    let id2 = DictationId::for_tests(14);
+    preview.start_session(id2, true);
+    let mut tries = 0;
+    let ended = std::cell::Cell::new(false);
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || !ended.get(),
+      || {
+        tries += 1;
+        None::<FloatingPosition>
+      },
+      |_| {
+        ended.set(true);
+        preview.end();
+      },
+    );
+    assert!(placed.is_none());
+    assert_eq!(tries, 1);
+    assert!(!preview.ready());
   }
 
   #[test]

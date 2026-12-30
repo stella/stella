@@ -193,6 +193,7 @@ export const applyDictatedText = (
   controller: Pick<ChatEditorController, "editor" | "focus" | "setContent">,
   text: string,
   locale = "",
+  focus = true,
 ) => {
   const liveEditor = getLiveEditor(controller.editor);
   if (liveEditor === null) {
@@ -200,15 +201,22 @@ export const applyDictatedText = (
   }
   if (liveEditor.isEmpty) {
     controller.setContent(composerText(text));
-    controller.focus();
+    if (focus) {
+      controller.focus();
+    }
     return true;
   }
   const before = liveEditor.getText();
   const joined = joinDictation({ before, text, names: [], locale });
   if (joined.text === "" && joined.erase === 0) {
-    return liveEditor.chain().focus("end").run();
+    return !focus || liveEditor.chain().focus("end").run();
   }
-  const chain = liveEditor.chain().focus("end");
+  const chain = liveEditor
+    .chain()
+    .setTextSelection(liveEditor.state.doc.content.size - 1);
+  if (focus) {
+    chain.focus("end");
+  }
   if (joined.erase > 0) {
     const textEnd = Math.max(1, liveEditor.state.doc.content.size - 1);
     const tail = liveEditor.state.doc.textBetween(

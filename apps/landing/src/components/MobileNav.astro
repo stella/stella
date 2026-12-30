@@ -132,11 +132,8 @@ const connect = resolveNavLinks(connectLinks, t);
   .mobile-nav-panel {
     z-index: 60;
     border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--background) 98%, transparent);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--color-white) 25%, transparent),
-      0 28px 70px -34px color-mix(in srgb, var(--foreground) 40%, transparent);
-    backdrop-filter: blur(20px);
+    background: var(--background);
+    box-shadow: var(--soft-surface-shadow);
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, -0.4rem, 0);

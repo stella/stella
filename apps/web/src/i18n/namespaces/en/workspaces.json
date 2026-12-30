@@ -887,7 +887,6 @@
         "signReason": "Signing uses the certificate on your computer, so it runs in stella desktop.",
         "update": "Update stella desktop"
       },
-      "docxInspection": "Before sharing, review this copy. Hidden formatting: {hidden}. Comments: {comments}. Metadata fields: {metadata}.",
       "docxInspectionUnavailable": "This copy could not be inspected. Check it before sharing.",
       "downloadAs": "Download as…",
       "downloadAsZip": "Download as ZIP",
@@ -1019,7 +1018,36 @@
         "uploadAsNewDocumentHere": "Upload as new document here"
       },
       "versionUploadFailed": "Version upload failed",
-      "versionUploaded": "New version uploaded"
+      "versionUploaded": "New version uploaded",
+      "wordDownload": {
+        "open": "Open in Word",
+        "places": {
+          "body": "body",
+          "comment": "comment",
+          "endnote": "endnote",
+          "equation": "equation",
+          "footer": "footer",
+          "footnote": "footnote",
+          "header": "header",
+          "textBox": "text box"
+        },
+        "recipient": "Anyone you send it to will see them.",
+        "recipientHidden": "Anyone you send it to will see it.",
+        "title": {
+          "all": "This document still has changes, comments and hidden text",
+          "changes": "This document still has tracked changes",
+          "changesComments": "This document still has changes and comments",
+          "changesHidden": "This document still has changes and hidden text",
+          "comments": "This document still has comments",
+          "commentsHidden": "This document still has comments and hidden text",
+          "hidden": "This document still has hidden text"
+        },
+        "where": {
+          "changes": "Changes: {places}",
+          "comments": "Comments: {places}",
+          "hidden": "Hidden text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Collapse all folders",

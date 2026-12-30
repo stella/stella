@@ -47,4 +47,4 @@ export const DIALOG_MOTION = {
  * than the screen covered.
  */
 export const MODAL_BACKDROP_CLASS_NAME =
-  "fixed inset-0 min-h-dvh bg-black/32 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute";
+  "fixed inset-0 min-h-dvh soft-scrim transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute";

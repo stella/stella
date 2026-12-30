@@ -50,6 +50,12 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
+    label: "Word download inspection worker",
+    pattern: "dist/client/assets/word-download-worker-????????.js",
+    sourceEntry: "src/workers/word-download-worker.ts",
+  },
+  {
+    expectedCount: 1,
     label: "Darkline renderer",
     pattern: "dist/client/assets/darkline_bg-????????.wasm",
   },

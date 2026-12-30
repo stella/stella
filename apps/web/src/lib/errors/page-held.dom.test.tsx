@@ -1139,6 +1139,8 @@ test.each([
   "then sign out",
   "clean page then sign out",
   "clean page then another person",
+  "clean page then typing",
+  "clean page then typing and saving",
 ])(
   "another tab is choosing a firm when navigation is refused: %s",
   async (order) => {
@@ -1169,12 +1171,24 @@ test.each([
     };
     await readNavigation();
     expect(server.navigationReads).toBe(1);
-    expect(screen.queryByText(messages.session.expired)).toBeNull();
     if (order.startsWith("clean page")) {
+      // A refused request never goes without a notice.
+      await findPageNotice(screen, messages.session.expired);
       expect(
         screen.queryByText(messages.session.noOrganization.title),
       ).toBeNull();
       expect(isDocumentEnding()).toBe(true);
+      if (order.startsWith("clean page then typing")) {
+        fireEvent.change(screen.getByLabelText("Name"), {
+          target: { value: TYPED },
+        });
+        await (order.endsWith("and saving") ? save() : readNavigation());
+        await findPageNotice(screen, messages.session.noOrganization.title);
+        expect(screen.queryByText(messages.session.expired)).toBeNull();
+        expect(isDocumentEnding()).toBe(false);
+        expectTypedText();
+        return;
+      }
       server.signedOut = order === "clean page then sign out";
       server.anotherPerson = !server.signedOut;
       await readNavigation();
@@ -1185,6 +1199,7 @@ test.each([
       return;
     }
     await findPageNotice(screen, messages.session.noOrganization.title);
+    expect(screen.queryByText(messages.session.expired)).toBeNull();
     expect(
       screen.getAllByText(messages.session.noOrganization.title),
     ).toHaveLength(1);

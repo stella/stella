@@ -19,8 +19,12 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
-import { FORMAT_GROUPS } from "@/features/billing/invoice-export-formats";
+import {
+  FORMAT_GROUPS,
+  invoiceExportAccept,
+} from "@/features/billing/invoice-export-formats";
 import { InvoiceActionButton } from "@/features/billing/invoice-transition";
+import { useInvoiceXmlRefusal } from "@/features/billing/invoice-xml-refusal";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -30,7 +34,6 @@ import type { BillingReadGrant } from "@/lib/organization/permissions/permission
 import { toSafeId } from "@/lib/safe-id";
 
 import { downloadInvoiceFile } from "./invoice-download";
-import { useInvoiceXmlRefusal } from "./invoice-xml-refusal";
 import { MonthlyReportDialog } from "./monthly-report-dialog";
 
 type InvoiceExportMenuProps = {
@@ -70,7 +73,12 @@ export const useInvoiceExport = ({
               ? {}
               : { invoiceIds: [toSafeId<"invoice">(invoiceId)] }),
           },
-          { headers: { "Accept-Language": messageLocale } },
+          {
+            headers: {
+              "Accept-Language": messageLocale,
+              Accept: invoiceExportAccept(format),
+            },
+          },
         );
       if (!refusal.review(response.error)) {
         downloadInvoiceFile(unwrapApiResponse(response).downloadUrl);

@@ -27,12 +27,13 @@ export const LOCAL_MODEL = "stella-local";
  * The only provider is the one at `baseUrl`, which needs no sign-in, and a
  * failed request is not sent again. Codex keeps credentials in its home alone,
  * so it never asks the operating system's credential store. `features` turns
- * on features of Codex by name.
+ * on features of Codex by name; `settings` are further top-level lines.
  */
 export const writeLocalCodexConfig = (
   codexHome: string,
   baseUrl: string,
   features: readonly string[] = [],
+  settings: readonly string[] = [],
 ) => {
   writeFileSync(
     path.join(codexHome, "config.toml"),
@@ -41,6 +42,7 @@ export const writeLocalCodexConfig = (
       'model_provider = "local"',
       'cli_auth_credentials_store = "file"',
       'mcp_oauth_credentials_store = "file"',
+      ...settings,
       "[model_providers.local]",
       'name = "local"',
       `base_url = "${baseUrl}"`,

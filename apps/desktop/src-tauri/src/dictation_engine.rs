@@ -299,13 +299,79 @@ enum Keying {
   Resuming,
 }
 
-/// What the pause and resume controls ask of the capture thread. The panel
-/// shows a pause only in [`Keying::Paused`].
-const fn pause_step(keying: Keying, action: Action) -> Option<(CaptureSignal, Keying)> {
-  match (keying, action) {
-    (Keying::Locked, Action::Pause) => Some((CaptureSignal::Pause, Keying::Pausing)),
-    (Keying::Paused, Action::Resume) => Some((CaptureSignal::Resume, Keying::Resuming)),
+/// Desired pause/resume state queued while a transition is already in flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PauseRequest {
+  Pause,
+  Resume,
+}
+
+/// Applies a Pause or Resume click to `(keying, pending)`. The last click wins
+/// while a transition is already in flight.
+fn apply_pause_action(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  action: Action,
+) -> Option<CaptureSignal> {
+  match (*keying, action) {
+    (Keying::Locked, Action::Pause) => {
+      *keying = Keying::Pausing;
+      *pending = None;
+      Some(CaptureSignal::Pause)
+    }
+    (Keying::Paused, Action::Resume) => {
+      *keying = Keying::Resuming;
+      *pending = None;
+      Some(CaptureSignal::Resume)
+    }
+    (Keying::Resuming, Action::Pause) => {
+      *pending = Some(PauseRequest::Pause);
+      None
+    }
+    (Keying::Resuming, Action::Resume) => {
+      *pending = None;
+      None
+    }
+    (Keying::Pausing, Action::Resume) => {
+      *pending = Some(PauseRequest::Resume);
+      None
+    }
+    (Keying::Pausing, Action::Pause) => {
+      *pending = None;
+      None
+    }
     _ => None,
+  }
+}
+
+/// Advances `keying` on a recording tick once the capture thread finishes a
+/// pause or resume, firing any queued request so the last click wins.
+/// Returns `(signal_to_send, preview_paused_update)`.
+fn advance_pause_state(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  tape_paused: bool,
+) -> (Option<CaptureSignal>, Option<bool>) {
+  match *keying {
+    Keying::Pausing if tape_paused => {
+      if pending.take() == Some(PauseRequest::Resume) {
+        *keying = Keying::Resuming;
+        (Some(CaptureSignal::Resume), None)
+      } else {
+        *keying = Keying::Paused;
+        (None, Some(true))
+      }
+    }
+    Keying::Resuming if !tape_paused => {
+      if pending.take() == Some(PauseRequest::Pause) {
+        *keying = Keying::Pausing;
+        (Some(CaptureSignal::Pause), None)
+      } else {
+        *keying = Keying::Locked;
+        (None, None)
+      }
+    }
+    _ => (None, None),
   }
 }
 
@@ -355,6 +421,54 @@ const fn stop_step(signals: StopSignals) -> StopStep {
     }
     Keying::Locked if heard && !speech_held => StopStep::Finish,
     Keying::Locked => StopStep::Ask,
+  }
+}
+
+/// Flushes any held pre-pause speech as an earlier stretch and advances the
+/// stop-phrase boundary on resume; a no-op when no stop phrases are listened for.
+fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
+  segmenter: &mut Segmenter,
+  live: &mut Live<T>,
+  listening: bool,
+  recorded: Duration,
+) {
+  if !listening {
+    return;
+  }
+  if let Some(rest) = segmenter.cut_for_resume() {
+    live.send_rest(rest);
+  }
+  live.resume(recorded);
+}
+
+/// Evaluates stop-phrase progress on a recording tick, draining any stale
+/// answer while paused.
+fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
+  segmenter: &mut Segmenter,
+  live: &mut Live<T>,
+  keying: Keying,
+  listening: bool,
+  recorded: Duration,
+) -> bool {
+  // Drain any outstanding answer even when paused. The next stream must
+  // not act on a stop phrase heard before the microphone closed.
+  let step = stop_step(StopSignals {
+    keying,
+    listening,
+    quiet: segmenter.quiet_for(),
+    heard: live.stop_heard(),
+    speech_held: segmenter.holds_speech(),
+  });
+  match step {
+    StopStep::Wait => false,
+    StopStep::Ask => {
+      if let Some(stretch) = segmenter.cut_at_pause() {
+        live.send(stretch);
+      }
+      live.pause(recorded);
+      false
+    }
+    StopStep::Finish => true,
   }
 }
 
@@ -527,16 +641,19 @@ fn act(
     }
     Action::Pause | Action::Resume => {
       let capture = &mut active.capture;
-      let Some((signal, pending)) = pause_step(capture.keying, action) else {
+      let previous = capture.keying;
+      let Some(signal) =
+        apply_pause_action(&mut capture.keying, &mut capture.pending_pause, action)
+      else {
         return Some(active);
       };
       // Before the owner can open the microphone, never after.
-      if pending == Keying::Resuming {
+      if capture.keying == Keying::Resuming {
+        capture.on_resume();
         dictation_preview::paused(app, false);
       }
-      if capture.recorder.stop.0.send(signal).is_ok() {
-        capture.keying = pending;
-      } else {
+      if capture.recorder.stop.0.send(signal).is_err() {
+        capture.keying = previous;
         lock(&capture.recorder.tape).lost = true;
       }
       Some(active)
@@ -572,6 +689,10 @@ fn tick(
   mut active: Active,
   worker: &mut LocalSpeech,
 ) -> Option<Active> {
+  // Read pause state before draining the tape: once `pause.is_on()` is true
+  // the capture thread has already dropped the microphone, so `listen()`
+  // drains the complete pre-pause tail before any resume snapshot.
+  let tape_paused = lock(&active.capture.recorder.tape).pause.is_on();
   active.open(app, OpeningEvent::Listened);
   active.capture.listen();
   if let Some(Fallback { missing, using }) = active.capture.recorder.take_fallback() {
@@ -591,16 +712,18 @@ fn tick(
   }
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
-  match capture.keying {
-    Keying::Pausing if lock(&capture.recorder.tape).pause.is_on() => {
-      capture.keying = Keying::Paused;
-      dictation_preview::paused(app, true);
+  let (signal, preview_paused) =
+    advance_pause_state(&mut capture.keying, &mut capture.pending_pause, tape_paused);
+  if let Some(paused) = preview_paused {
+    dictation_preview::paused(app, paused);
+  }
+  if let Some(signal) = signal {
+    if capture.keying == Keying::Resuming {
+      capture.on_resume();
     }
-    // The panel stopped saying so when the speaker asked to go on.
-    Keying::Resuming if !lock(&capture.recorder.tape).pause.is_on() => {
-      capture.keying = Keying::Locked;
+    if capture.recorder.stop.0.send(signal).is_err() {
+      lock(&capture.recorder.tape).lost = true;
     }
-    _ => {}
   }
   if active.capture.stop_phrase_heard() {
     dictation::ended_without_key(app, active.id);
@@ -779,6 +902,8 @@ struct Capture {
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
   keying: Keying,
+  /// A pause/resume click received while the previous transition is in flight.
+  pending_pause: Option<PauseRequest>,
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
   /// The account the dictation started for, and its custom words.
@@ -802,32 +927,36 @@ impl Capture {
     }
   }
 
+  fn recorded_duration(&self) -> Duration {
+    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
+  }
+
+  /// Drains any pre-pause samples on the closed microphone's tape, flushes
+  /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
+  /// boundary so only post-resume text can finish the dictation.
+  fn on_resume(&mut self) {
+    self.listen();
+    let recorded = self.recorded_duration();
+    resume_stop_phrases(
+      &mut self.segmenter,
+      &mut self.live,
+      !self.stop_phrases.is_empty(),
+      recorded,
+    );
+  }
+
   /// Whether a hands-free dictation's last words were a stop phrase and
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
-    // Drain any outstanding answer even when paused. The next stream must
-    // not act on a stop phrase heard before the microphone closed.
-    let step = stop_step(StopSignals {
-      keying: self.keying,
-      listening: !self.stop_phrases.is_empty(),
-      quiet: self.segmenter.quiet_for(),
-      heard: self.live.stop_heard(),
-      speech_held: self.segmenter.holds_speech(),
-    });
-    match step {
-      StopStep::Wait => false,
-      StopStep::Ask => {
-        if let Some(stretch) = self.segmenter.cut_at_pause() {
-          self.live.send(stretch);
-        }
-        self.live.pause(Duration::from_secs_f64(
-          self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
-        ));
-        false
-      }
-      StopStep::Finish => true,
-    }
+    let recorded = self.recorded_duration();
+    check_stop_phrase(
+      &mut self.segmenter,
+      &mut self.live,
+      self.keying,
+      !self.stop_phrases.is_empty(),
+      recorded,
+    )
   }
 
   /// Discards the dictation, texts in progress included, without waiting
@@ -934,6 +1063,7 @@ fn begin(
     sounded: false,
     media: None,
     keying: Keying::Held,
+    pending_pause: None,
     stop_phrases,
     account,
     custom_words,
@@ -1844,6 +1974,18 @@ struct Signals {
   pause_requested: Cell<bool>,
 }
 
+/// How waiting for a replacement stream to deliver its first buffer ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReplacementWait {
+  Ready,
+  TimedOut,
+  Interrupted,
+}
+
+/// Per-format wait cap while switching microphones; total wait across all
+/// candidate formats is capped by [`FIRST_BUFFER_WITHIN`].
+const SWITCH_CANDIDATE_BUDGET: Duration = Duration::from_secs(2);
+
 impl Signals {
   const fn new(
     sender: Sender<CaptureSignal>,
@@ -1949,20 +2091,30 @@ impl Signals {
 
   /// A provisional stream reports errors through its own probe. Channel
   /// errors belong to the previous input, which may already be unplugged.
-  fn wait_for_replacement(&self, mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + FIRST_BUFFER_WITHIN;
+  fn wait_for_replacement(
+    &self,
+    tape: &Shared,
+    budget: Duration,
+    mut done: impl FnMut() -> bool,
+  ) -> ReplacementWait {
+    let deadline = Instant::now() + budget;
     let mut previous_error = None;
-    let ready = loop {
+    let outcome = loop {
+      if lock(tape).switch.is_some() {
+        break ReplacementWait::Interrupted;
+      }
       if done() {
-        break true;
+        break ReplacementWait::Ready;
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
       if remaining.is_zero() {
-        break false;
+        break ReplacementWait::TimedOut;
       }
       match self.next(PROBE_POLL.min(remaining)) {
         Some(error @ CaptureSignal::StreamError { .. }) => previous_error = Some(error),
-        Some(CaptureSignal::Stop | CaptureSignal::Pause) => break false,
+        Some(CaptureSignal::Stop | CaptureSignal::Pause) => {
+          break ReplacementWait::Interrupted;
+        }
         Some(CaptureSignal::Resume) | None => {}
       }
     };
@@ -1971,7 +2123,7 @@ impl Signals {
     if let Some(error) = previous_error {
       drop(self.sender.send(error));
     }
-    ready
+    outcome
   }
 }
 
@@ -3354,15 +3506,20 @@ fn listen_reopened(
   }
 }
 
-fn switch_input<D, S>(
+#[allow(clippy::too_many_arguments)]
+fn switch_input<D, S, I>(
   opened: &Opened,
   active: &mut LiveInput<S>,
   id: Option<&str>,
   resolve: impl FnOnce(Option<&str>, bool) -> Option<(D, InputDevice)>,
-  open: impl FnOnce(&D) -> Option<(S, Format, Arc<InputProbe>)>,
-  wait: impl FnOnce(&InputProbe) -> bool,
+  candidates: impl FnOnce(&D) -> I,
+  mut open: impl FnMut(&D, Format) -> Option<(S, Arc<InputProbe>)>,
+  mut wait: impl FnMut(&InputProbe) -> ReplacementWait,
   save: impl FnOnce() -> bool,
-) -> Result<(), OpenFailure> {
+) -> Result<(), OpenFailure>
+where
+  I: IntoIterator<Item = Format>,
+{
   if device_cut_off_by_lid(id, opened.lid_closed) {
     return Err(OpenFailure::LidClosed);
   }
@@ -3371,15 +3528,31 @@ fn switch_input<D, S>(
   if device_cut_off_by_lid(Some(&input.id), opened.lid_closed) {
     return Err(OpenFailure::LidClosed);
   }
-  let (stream, format, probe) = open(&device).ok_or(OpenFailure::Microphone)?;
-  if !wait(&probe) {
-    return Err(OpenFailure::Microphone);
+  for format in candidates(&device) {
+    if lock(&opened.tape).switch.is_some() {
+      return Err(OpenFailure::Microphone);
+    }
+    let Some((stream, probe)) = open(&device, format) else {
+      continue;
+    };
+    let waited = wait(&probe);
+    if waited == ReplacementWait::Ready
+      && probe.delivered.load(Ordering::Acquire)
+      && !probe.failed.load(Ordering::Acquire)
+    {
+      return if replace_input(active, &opened.tape, stream, input, format, &probe, save)
+      {
+        Ok(())
+      } else {
+        Err(OpenFailure::Microphone)
+      };
+    }
+    drop(stream);
+    if waited == ReplacementWait::Interrupted {
+      return Err(OpenFailure::Microphone);
+    }
   }
-  if replace_input(active, &opened.tape, stream, input, format, &probe, save) {
-    Ok(())
-  } else {
-    Err(OpenFailure::Microphone)
-  }
+  Err(OpenFailure::Microphone)
 }
 
 fn switch_microphone(
@@ -3389,6 +3562,7 @@ fn switch_microphone(
   signals: &Signals,
   id: Option<&str>,
 ) -> Result<(), OpenFailure> {
+  let total_deadline = Instant::now() + FIRST_BUFFER_WITHIN;
   switch_input(
     opened,
     active,
@@ -3407,29 +3581,48 @@ fn switch_microphone(
         .ok()
         .and_then(|id| dictation_stream_format::remembered(&id.to_string()));
       let system = device.default_input_config().ok();
-      formats(device, remembered, system.as_ref()).find_map(|candidate| {
-        let probe = Arc::new(InputProbe::default());
-        let target = TapeTarget {
-          tape: opened.tape.clone(),
-          source_channels: usize::from(candidate.format.channels),
-          source_rate: candidate.format.rate,
-          target_channels: opened.channels,
-          target_rate: opened.rate,
-          limit: opened.limit,
-          metered: true,
-          signals: signals.sender.clone(),
-          generation,
-          heard_sound: Arc::default(),
-          probe: Some(probe.clone()),
-        };
-        let (stream, _) = play_stream(device, candidate.format, target)?;
-        Some((stream, candidate.format, probe))
-      })
+      formats(device, remembered, system.as_ref())
+        .map(|candidate| candidate.format)
+        .collect::<Vec<_>>()
+    },
+    |device, format| {
+      if signals.stopped.get()
+        || signals.pause_requested.get()
+        || Instant::now() >= total_deadline
+      {
+        return None;
+      }
+      let probe = Arc::new(InputProbe::default());
+      let target = TapeTarget {
+        tape: opened.tape.clone(),
+        source_channels: usize::from(format.channels),
+        source_rate: format.rate,
+        target_channels: opened.channels,
+        target_rate: opened.rate,
+        limit: opened.limit,
+        metered: true,
+        signals: signals.sender.clone(),
+        generation,
+        heard_sound: Arc::default(),
+        probe: Some(probe.clone()),
+      };
+      let (stream, _) = play_stream(device, format, target)?;
+      Some((stream, probe))
     },
     |probe| {
-      signals.wait_for_replacement(|| {
+      let remaining = total_deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return ReplacementWait::Interrupted;
+      }
+      let budget = SWITCH_CANDIDATE_BUDGET.min(remaining);
+      let outcome = signals.wait_for_replacement(&opened.tape, budget, || {
         probe.delivered.load(Ordering::Acquire) || probe.failed.load(Ordering::Acquire)
-      })
+      });
+      if outcome == ReplacementWait::TimedOut && Instant::now() >= total_deadline {
+        ReplacementWait::Interrupted
+      } else {
+        outcome
+      }
     },
     || dictation_microphone::choose(id).is_ok(),
   )
@@ -3447,6 +3640,7 @@ fn replace_input<S>(
   if !probe.delivered.load(Ordering::Acquire)
     || probe.failed.load(Ordering::Acquire)
     || !save()
+    || probe.failed.load(Ordering::Acquire)
   {
     return false;
   }
@@ -3947,6 +4141,456 @@ mod tests {
       ..heard
     };
     assert_eq!(stop_step(more), StopStep::Ask);
+  }
+
+  struct ScriptedTranscriber {
+    replies: std::collections::VecDeque<&'static str>,
+    gate: Option<(Sender<()>, Receiver<()>)>,
+  }
+
+  impl crate::dictation_live::Transcribe for ScriptedTranscriber {
+    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+      self.local(samples)
+    }
+
+    fn local(&mut self, _samples: &[f32]) -> Option<String> {
+      if let Some((entered, release)) = self.gate.take() {
+        entered.send(()).expect("test gate entered receiver");
+        release.recv().expect("test gate release sender");
+      }
+      Some(self.replies.pop_front().unwrap_or_default().to_string())
+    }
+  }
+
+  struct StopHarness {
+    rate: u32,
+    segmenter: Segmenter,
+    live: Live<ScriptedTranscriber>,
+    keying: Keying,
+    listening: bool,
+    recorded: usize,
+  }
+
+  impl StopHarness {
+    fn new(replies: &[&'static str], gate: Option<(Sender<()>, Receiver<()>)>) -> Self {
+      Self::with_destination(Destination::Local, replies, gate)
+    }
+
+    fn with_destination(
+      destination: Destination,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
+      Self::configure(destination, true, replies, gate)
+    }
+
+    fn configure(
+      destination: Destination,
+      listening: bool,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
+      Self::configure_rate(16_000, destination, listening, replies, gate)
+    }
+
+    fn configure_rate(
+      rate: u32,
+      destination: Destination,
+      listening: bool,
+      replies: &[&'static str],
+      gate: Option<(Sender<()>, Receiver<()>)>,
+    ) -> Self {
+      let mut transcription = Transcription::new(
+        ScriptedTranscriber {
+          replies: replies.iter().copied().collect(),
+          gate,
+        },
+        destination,
+        true,
+      );
+      if listening {
+        transcription = transcription.listening_for(vec!["stop dictation".to_string()]);
+      }
+      let live = Live::start(transcription, rate, Arc::default()).unwrap();
+      Self {
+        rate,
+        segmenter: Segmenter::new(rate),
+        live,
+        keying: Keying::Locked,
+        listening,
+        recorded: 0,
+      }
+    }
+
+    fn push_audio(&mut self, millis: usize, amplitude: f32) -> bool {
+      let count = (self.rate as usize * millis) / 1_000;
+      let samples: Vec<f32> = (0..count)
+        .map(|i| if i % 2 == 0 { amplitude } else { -amplitude })
+        .collect();
+      self.recorded += samples.len();
+      for stretch in self.segmenter.push(&samples) {
+        self.live.send(stretch);
+      }
+      self.tick()
+    }
+
+    fn push_silence_ticks(&mut self, millis: usize) -> bool {
+      let ticks = millis / 100;
+      for _ in 0..ticks {
+        if self.push_audio(100, 0.0) {
+          return true;
+        }
+        self.live.sync();
+      }
+      false
+    }
+
+    fn recorded_duration(&self) -> Duration {
+      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
+    }
+
+    fn tick(&mut self) -> bool {
+      let recorded = self.recorded_duration();
+      check_stop_phrase(
+        &mut self.segmenter,
+        &mut self.live,
+        self.keying,
+        self.listening,
+        recorded,
+      )
+    }
+
+    fn resume_cut(&mut self) {
+      let recorded = self.recorded_duration();
+      resume_stop_phrases(
+        &mut self.segmenter,
+        &mut self.live,
+        self.listening,
+        recorded,
+      );
+    }
+
+    fn pause_and_resume(&mut self) {
+      self.keying = Keying::Paused;
+      assert!(!self.tick());
+      self.resume_cut();
+      self.keying = Keying::Resuming;
+      assert!(!self.tick());
+      self.keying = Keying::Locked;
+    }
+
+    fn finish_text(mut self) -> String {
+      let rest = self.segmenter.finish();
+      if rest.signal {
+        self.live.send_rest(rest);
+      }
+      match self.live.finish().unwrap().0 {
+        Ended::Text(text) => text,
+        other => panic!("unexpected dictation outcome: {other:?}"),
+      }
+    }
+  }
+
+  #[test]
+  fn late_stop_phrase_answer_after_resume_does_not_finish() {
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let mut harness =
+      StopHarness::new(&["stop dictation"], Some((entered_tx, release_rx)));
+    // Speak a stop phrase and wait for the stop-phrase ask to be queued.
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_audio(2_000, 0.0));
+    entered_rx.recv().unwrap();
+    // Pause and resume while the pre-pause stop-phrase answer is still in flight.
+    harness.pause_and_resume();
+    // Release the pre-pause transcription so its stop-phrase answer arrives after resume.
+    release_tx.send(()).unwrap();
+    harness.live.sync();
+    // Neither the late answer nor subsequent silence finishes the resumed dictation.
+    assert!(!harness.tick());
+    assert!(!harness.push_silence_ticks(2_000));
+  }
+
+  #[test]
+  fn resume_followed_only_by_silence_does_not_finish() {
+    let mut harness = StopHarness::new(&["stop dictation"], None);
+    // Speak a stop phrase, then pause before any stop-phrase check fires.
+    assert!(!harness.push_audio(1_200, 0.4));
+    harness.pause_and_resume();
+    // 5 s of silence after resume must not finish the dictation.
+    assert!(!harness.push_silence_ticks(5_000));
+    assert_eq!(harness.finish_text(), "stop dictation");
+  }
+
+  #[test]
+  fn stop_phrase_then_pause_resume_silence_and_more_speech_stays_one_dictation() {
+    for (first, second, expected) in [
+      (
+        "stop dictation",
+        "continue after pause",
+        "stop dictation continue after pause",
+      ),
+      (
+        "we should stop dictation",
+        "only after the hearing",
+        "we should stop dictation only after the hearing",
+      ),
+    ] {
+      let mut harness = StopHarness::new(&[first, second], None);
+      // Speak the first utterance (a stop phrase or sentence ending in one),
+      // pause, resume, stay silent for 2 s (and 5 s for the sentence), then speak more.
+      assert!(!harness.push_audio(1_200, 0.4));
+      harness.pause_and_resume();
+      assert!(!harness.push_silence_ticks(2_000));
+      assert!(!harness.push_silence_ticks(3_000));
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), expected);
+    }
+  }
+
+  #[test]
+  fn stop_phrase_said_after_resume_still_finishes() {
+    let mut harness = StopHarness::new(&["hello", "stop dictation"], None);
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_silence_ticks(1_000));
+    harness.pause_and_resume();
+    assert!(!harness.push_silence_ticks(2_000));
+    // Saying a stop phrase after resume still finishes once quiet.
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(harness.push_silence_ticks(2_500));
+  }
+
+  #[test]
+  fn pause_clicked_while_resuming_is_queued_and_last_click_wins() {
+    let mut keying = Keying::Paused;
+    let mut pending = None;
+
+    // Click Resume from Paused -> Resuming.
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    assert_eq!(keying, Keying::Resuming);
+
+    // Click Pause while microphone is still reopening -> queued, not dropped.
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Pause).is_none());
+    assert_eq!(keying, Keying::Resuming);
+    assert_eq!(pending, Some(PauseRequest::Pause));
+
+    // Once the microphone finishes reopening (!tape_paused), it immediately pauses.
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, false);
+    assert!(matches!(signal, Some(CaptureSignal::Pause)));
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Pausing);
+    assert_eq!(pending, None);
+
+    // Once the microphone drops (tape_paused), it settles in Paused and notifies the panel.
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, true);
+    assert!(signal.is_none());
+    assert_eq!(preview, Some(true));
+    assert_eq!(keying, Keying::Paused);
+
+    // Last click wins: Resume -> Pause -> Resume while still Resuming stays Locked.
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Pause).is_none());
+    assert!(apply_pause_action(&mut keying, &mut pending, Action::Resume).is_none());
+    let (signal, preview) = advance_pause_state(&mut keying, &mut pending, false);
+    assert!(signal.is_none());
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Locked);
+  }
+
+  #[test]
+  fn loud_tail_frame_on_tape_at_pause_does_not_clear_resume_stop_gate() {
+    fn wave(rate: u32, millis: usize, amplitude: f32) -> Vec<f32> {
+      let count = (rate as usize * millis) / 1_000;
+      (0..count)
+        .map(|i| if i % 2 == 0 { amplitude } else { -amplitude })
+        .collect()
+    }
+
+    for queued_resume in [true, false] {
+      let mut harness =
+        StopHarness::new(&["stop dictation", "words after resume"], None);
+      let tape = Shared::default();
+      let mut live_input = LiveInput::new((), lock(&tape).pause.clone());
+      let mut mixer = ChannelMixer::new(1, harness.rate);
+      let mut pending = None;
+
+      let drain_tape = |harness: &mut StopHarness, mixer: &mut ChannelMixer| {
+        let taken = std::mem::take(&mut lock(&tape).samples);
+        let mono = mixer.mix(&taken);
+        harness.recorded += mono.len();
+        for stretch in harness.segmenter.push(&mono) {
+          harness.live.send(stretch);
+        }
+      };
+
+      // Speak a stop phrase before pausing, leaving a loud tail frame on the tape
+      // as the microphone closes.
+      lock(&tape).samples.extend(wave(harness.rate, 1_100, 0.4));
+      drain_tape(&mut harness, &mut mixer);
+      assert!(!harness.tick());
+
+      assert!(matches!(
+        apply_pause_action(&mut harness.keying, &mut pending, Action::Pause),
+        Some(CaptureSignal::Pause)
+      ));
+      // The capture thread appends the last loud pre-pause tail frame and sets pause on.
+      lock(&tape).samples.extend(wave(harness.rate, 100, 0.4));
+      live_input.pause();
+
+      if queued_resume {
+        // (a) Resume clicked while Pausing: tick reads tape_paused before draining the tail.
+        assert!(
+          apply_pause_action(&mut harness.keying, &mut pending, Action::Resume)
+            .is_none()
+        );
+        let tape_paused = lock(&tape).pause.is_on();
+        drain_tape(&mut harness, &mut mixer);
+        let (signal, _) =
+          advance_pause_state(&mut harness.keying, &mut pending, tape_paused);
+        assert!(matches!(signal, Some(CaptureSignal::Resume)));
+        assert_eq!(harness.keying, Keying::Resuming);
+        // Drain-and-cut mirrors `on_resume`.
+        drain_tape(&mut harness, &mut mixer);
+        harness.resume_cut();
+      } else {
+        // (b) Pause settles, then Resume is clicked while a loud tail frame is on the tape.
+        harness.keying = Keying::Paused;
+        assert!(matches!(
+          apply_pause_action(&mut harness.keying, &mut pending, Action::Resume),
+          Some(CaptureSignal::Resume)
+        ));
+        // `act()` drains the closed microphone's tape and cuts before resuming.
+        drain_tape(&mut harness, &mut mixer);
+        harness.resume_cut();
+      }
+
+      // Microphone reopens -> Locked.
+      live_input.resume();
+      let tape_paused = lock(&tape).pause.is_on();
+      drain_tape(&mut harness, &mut mixer);
+      let (signal, _) =
+        advance_pause_state(&mut harness.keying, &mut pending, tape_paused);
+      assert!(signal.is_none());
+      assert_eq!(harness.keying, Keying::Locked);
+
+      // 2 s of silence after resume must not finish the dictation.
+      assert!(!harness.push_silence_ticks(2_000));
+      // Words spoken afterwards all land in the same dictation.
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "stop dictation words after resume");
+    }
+  }
+
+  #[test]
+  fn stop_phrase_without_pause_still_finishes() {
+    for destination in [Destination::Local, Destination::Cloud] {
+      let mut harness =
+        StopHarness::with_destination(destination, &["hello stop dictation"], None);
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(harness.push_silence_ticks(2_500));
+    }
+  }
+
+  #[test]
+  fn noise_after_resume_does_not_finish_with_pre_pause_stop_phrase() {
+    for destination in [Destination::Local, Destination::Cloud] {
+      // (a) 100 ms loud noise (click/bump, skipped by holds_speech) after resume.
+      let mut harness = StopHarness::with_destination(
+        destination,
+        &["stop dictation", "words after click"],
+        None,
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(800));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(100, 0.4));
+      assert!(
+        !harness.push_silence_ticks(2_000),
+        "100 ms noise on {destination:?} must not finish dictation"
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "stop dictation words after click");
+
+      // (b) 1 s loud noise that transcribes to empty text after resume.
+      let mut harness = StopHarness::with_destination(
+        destination,
+        &["we should stop dictation", "", "words after cough"],
+        None,
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(800));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(1_000, 0.4));
+      assert!(
+        !harness.push_silence_ticks(2_000),
+        "1 s empty-transcript noise on {destination:?} must not finish dictation"
+      );
+      assert!(!harness.push_audio(1_200, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(
+        harness.finish_text(),
+        "we should stop dictation words after cough"
+      );
+    }
+  }
+
+  #[test]
+  fn stop_phrase_split_across_pause_does_not_finish() {
+    let mut harness = StopHarness::new(&["stop", "dictation"], None);
+    assert!(!harness.push_audio(500, 0.4));
+    harness.pause_and_resume();
+    assert!(!harness.push_audio(500, 0.4));
+    assert!(!harness.push_silence_ticks(2_000));
+    assert_eq!(harness.finish_text(), "stop dictation");
+  }
+
+  #[test]
+  fn short_word_before_pause_is_kept_in_text() {
+    for rate in [16_000, 11_025] {
+      let mut harness = StopHarness::configure_rate(
+        rate,
+        Destination::Local,
+        true,
+        &["yes", "continue"],
+        None,
+      );
+      // 200 ms spoken word right before pausing (< MIN_SPEECH_MILLIS) must survive
+      // resume, including at 11025 Hz where rounded-up padding yields 3308 samples.
+      assert!(!harness.push_audio(200, 0.4));
+      harness.pause_and_resume();
+      assert!(!harness.push_audio(500, 0.4));
+      assert!(!harness.push_silence_ticks(2_000));
+      assert_eq!(harness.finish_text(), "yes continue");
+    }
+  }
+
+  #[test]
+  fn without_stop_phrases_resume_leaves_requests_and_text_unchanged() {
+    let run = |do_pause: bool| {
+      let mut harness =
+        StopHarness::configure(Destination::Cloud, false, &["all words"], None);
+      assert!(!harness.push_audio(500, 0.4));
+      if do_pause {
+        harness.pause_and_resume();
+      }
+      assert!(!harness.push_audio(500, 0.4));
+      let rest = harness.segmenter.finish();
+      if rest.signal {
+        harness.live.send_rest(rest);
+      }
+      let (ended, _, tally) = harness.live.finish_tallied().unwrap();
+      (ended, tally.requests)
+    };
+    assert_eq!(run(true), run(false));
   }
 
   #[test]
@@ -4517,6 +5161,7 @@ mod tests {
 
         let mut choices = Choices(seed);
         let mut keying = Keying::Locked;
+        let mut pending = None;
         for step in 0..24 {
           let action = match choices.below(12) {
             0..=3 => Some(Action::Pause),
@@ -4548,26 +5193,25 @@ mod tests {
             _ if step < 8 => None,
             _ => break,
           };
-          if let Some((signal, pending)) =
-            action.and_then(|action| pause_step(keying, action))
+          if let Some(signal) = action
+            .and_then(|action| apply_pause_action(&mut keying, &mut pending, action))
           {
-            if pending == Keying::Resuming {
+            if keying == Keying::Resuming {
               watched.shown_paused.store(false, Ordering::SeqCst);
             }
             drop(sender.send(signal));
-            keying = pending;
           }
           // Half the steps follow at once, the others after things settled.
           let settle = choices.below(2) == 0;
           loop {
             let paused = lock(tape).pause.is_on();
-            match keying {
-              Keying::Pausing if paused => {
-                keying = Keying::Paused;
-                watched.shown_paused.store(true, Ordering::SeqCst);
-              }
-              Keying::Resuming if !paused => keying = Keying::Locked,
-              _ => {}
+            let (signal, show_paused) =
+              advance_pause_state(&mut keying, &mut pending, paused);
+            if let Some(show) = show_paused {
+              watched.shown_paused.store(show, Ordering::SeqCst);
+            }
+            if let Some(signal) = signal {
+              drop(sender.send(signal));
             }
             let open = watched.open.load(Ordering::SeqCst);
             if keying == Keying::Paused {
@@ -4670,10 +5314,14 @@ mod tests {
       .unwrap();
     // The first buffer arrives after processing the queued error.
     let mut delivered = false;
-    assert!(
+    assert_eq!(
       mic
         .signals
-        .wait_for_replacement(|| std::mem::replace(&mut delivered, true))
+        .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || std::mem::replace(
+          &mut delivered,
+          true
+        )),
+      ReplacementWait::Ready
     );
     assert!(matches!(
       mic.signals.next(Duration::ZERO),
@@ -5523,11 +6171,12 @@ mod tests {
           assert_eq!(requested, None);
           Some((built_in_id, built_in.clone()))
         },
-        |_| {
+        |_| [OTHER],
+        |_, _| {
           opened_new = true;
-          Some((OTHER, OTHER, Arc::new(InputProbe::default())))
+          Some((OTHER, Arc::new(InputProbe::default())))
         },
-        |_| true,
+        |_| ReplacementWait::Ready,
         || {
           saved = true;
           true
@@ -5561,12 +6210,13 @@ mod tests {
         assert_eq!(requested, Some("usb:mic"));
         Some(("usb:mic", usb.clone()))
       },
-      |_| {
+      |_| [OTHER],
+      |_, _| {
         let probe = Arc::new(InputProbe::default());
         probe.delivered.store(true, Ordering::Release);
-        Some((OTHER, OTHER, probe))
+        Some((OTHER, probe))
       },
-      |_| true,
+      |_| ReplacementWait::Ready,
       || {
         saved = true;
         true
@@ -5580,6 +6230,172 @@ mod tests {
       Some("usb:mic")
     );
     assert_eq!(lock(tape).samples, [0.75]);
+  }
+
+  #[test]
+  fn switch_input_falls_back_across_formats_while_keeping_current_stream() {
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let mut input = FakeInput::new("earlier-input", true);
+    input.microphone.deliver(0.5);
+    let broken = Format {
+      channels: 2,
+      rate: 48_000,
+      ..OTHER
+    };
+    let silent = Format {
+      channels: 1,
+      rate: 44_100,
+      ..OTHER
+    };
+    let working = OTHER;
+    let mut tried = Vec::new();
+    let mut saved = false;
+    let outcome = switch_input(
+      &input.opened,
+      &mut input.stream,
+      Some(&usb.id),
+      |_, _| Some(("usb:mic", usb.clone())),
+      |_| [broken, silent, working],
+      |_, format| {
+        tried.push(format);
+        let probe = Arc::new(InputProbe::default());
+        if format == broken {
+          probe.failed.store(true, Ordering::Release);
+        } else if format == working {
+          probe.delivered.store(true, Ordering::Release);
+        }
+        Some((format, probe))
+      },
+      |probe| {
+        // The current stream stays untouched while candidates are probed.
+        assert_eq!(lock(&input.opened.tape).samples, [0.5]);
+        if probe.delivered.load(Ordering::Acquire)
+          || probe.failed.load(Ordering::Acquire)
+        {
+          ReplacementWait::Ready
+        } else {
+          ReplacementWait::TimedOut
+        }
+      },
+      || {
+        saved = true;
+        true
+      },
+    );
+    assert_eq!(outcome, Ok(()));
+    assert!(saved);
+    assert_eq!(tried, vec![broken, silent, working]);
+    assert_eq!(input.stream.stream(), Some(&working));
+    assert_eq!(
+      lock(&input.opened.tape)
+        .input
+        .as_ref()
+        .map(|d| d.id.as_str()),
+      Some("usb:mic")
+    );
+  }
+
+  #[test]
+  fn switch_input_stops_at_once_on_stop_pause_or_newer_choice() {
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let first = Format {
+      channels: 2,
+      rate: 48_000,
+      ..OTHER
+    };
+    let second = OTHER;
+
+    // Interrupted wait stops without trying the next format and keeps the active stream.
+    let mut input = FakeInput::new("earlier-input", true);
+    let mut tried = Vec::new();
+    let outcome = switch_input(
+      &input.opened,
+      &mut input.stream,
+      Some(&usb.id),
+      |_, _| Some(("usb:mic", usb.clone())),
+      |_| [first, second],
+      |_, format| {
+        tried.push(format);
+        Some((format, Arc::new(InputProbe::default())))
+      },
+      |_| ReplacementWait::Interrupted,
+      || panic!("must not save after interruption"),
+    );
+    assert_eq!(outcome, Err(OpenFailure::Microphone));
+    assert_eq!(tried, vec![first]);
+    assert_eq!(input.stream.stream(), Some(&SYSTEM));
+
+    // Stop, Pause, and a newer switch request each interrupt wait_for_replacement at once.
+    for signal in [CaptureSignal::Stop, CaptureSignal::Pause] {
+      let mic = FakeMicrophone::new();
+      mic.signals.sender.send(signal).unwrap();
+      assert_eq!(
+        mic
+          .signals
+          .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || false),
+        ReplacementWait::Interrupted
+      );
+    }
+    let mic = FakeMicrophone::new();
+    lock(&mic.tape).switch =
+      Some((DictationId::for_tests(55), Some("usb:other".into())));
+    assert_eq!(
+      mic
+        .signals
+        .wait_for_replacement(&mic.tape, FIRST_BUFFER_WITHIN, || false),
+      ReplacementWait::Interrupted
+    );
+  }
+
+  #[test]
+  fn replace_input_keeps_old_stream_if_replacement_fails_during_save() {
+    let mut input = FakeInput::new("earlier-input", true);
+    input.microphone.deliver(0.25);
+    let usb = InputDevice {
+      name: "USB Microphone".into(),
+      id: "usb:mic".into(),
+      bluetooth: false,
+      built_in: false,
+    };
+    let probe = Arc::new(InputProbe::default());
+    probe.delivered.store(true, Ordering::Release);
+    let saved = Cell::new(false);
+    let committed = replace_input(
+      &mut input.stream,
+      &input.opened.tape,
+      OTHER,
+      usb,
+      OTHER,
+      &probe,
+      || {
+        saved.set(true);
+        // The replacement stream errors after the pre-save check, before commit.
+        probe.failed.store(true, Ordering::Release);
+        true
+      },
+    );
+    assert!(saved.get());
+    assert!(!committed);
+    assert!(!probe.committed.load(Ordering::Acquire));
+    assert_eq!(input.stream.stream(), Some(&SYSTEM));
+    assert_eq!(
+      lock(&input.opened.tape)
+        .input
+        .as_ref()
+        .map(|d| d.id.as_str()),
+      Some("earlier-input")
+    );
+    assert_eq!(lock(&input.opened.tape).samples, [0.25]);
   }
 
   #[test]

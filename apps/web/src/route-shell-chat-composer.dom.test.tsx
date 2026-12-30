@@ -38,6 +38,9 @@ test("direct chat route mounts its editable composer through the actual member f
       expect(caughtErrors).toEqual([]);
       expect(fixture.unexpectedRequests).toEqual([]);
     });
+    expect(
+      fixture.requests.filter((path) => path === "/v1/dictation/models").length,
+    ).toBeLessThanOrEqual(1);
   } finally {
     await fixture.act(async () => {
       fixture.cleanup();

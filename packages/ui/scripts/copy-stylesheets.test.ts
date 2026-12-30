@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import postcss from "postcss";
 
 import manifest from "../package.json" with { type: "json" };
 import { copyStylesheets } from "./copy-stylesheets";
@@ -27,13 +26,16 @@ afterAll(() => {
 });
 
 const relativeImports = (css: string): string[] => {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//gu, "");
   const targets: string[] = [];
-  postcss.parse(css).walkAtRules("import", ({ params }) => {
-    const target = /^(?:url\(\s*)?["']?(\.{1,2}\/[^"')\s]+)/u.exec(params)?.[1];
+  for (const match of stripped.matchAll(
+    /@import\s+(?:url\(\s*)?["']?(\.{1,2}\/[^"')\s;]+)/gu,
+  )) {
+    const target = match[1];
     if (target !== undefined) {
       targets.push(target);
     }
-  });
+  }
   return targets;
 };
 

@@ -363,7 +363,7 @@ const useCopyActions = ({
     remove,
     download: async () => {
       const downloadText = (file: File) => {
-        downloadFile(file, file.name);
+        downloadFile(file, file.name, "recovery");
         stellaToast.add({
           title: t("folio.unsavedCopyDownloadText"),
           type: "warning",
@@ -373,7 +373,7 @@ const useCopyActions = ({
         if (restored.holds === "words") {
           downloadText(restored.file);
         } else {
-          downloadFile(restored.file, restored.file.name);
+          downloadFile(restored.file, restored.file.name, "recovery");
         }
         await Promise.resolve();
       }, downloadText);

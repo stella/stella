@@ -19,6 +19,7 @@ import type {
 import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import type {
   ChatLocalRunContext,
+  ChatLocalRunHarness,
   ChatLocalRunModel,
 } from "@stll/api-contract/chat-run-target";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -108,6 +109,11 @@ export type ChatTurnOutcome =
        * failure whose harness reported it.
        */
       limitResetsAt?: string;
+      /**
+       * The harness on the member's computer, for a turn that could not start
+       * with its permissions.
+       */
+      harness?: ChatLocalRunHarness;
     }
   | {
       type: "interrupted";

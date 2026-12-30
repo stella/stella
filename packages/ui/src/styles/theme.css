@@ -17,6 +17,7 @@
 @import "./inline-rename.css";
 @import "./collapsible.css";
 @import "./matter-tile.css";
+@import "./soft-surface.css";
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";

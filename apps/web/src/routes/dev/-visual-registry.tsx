@@ -94,6 +94,13 @@ const visualLoaders = {
       return { default: InvoiceInstructionsPlayground };
     },
   },
+  "invoice-xml-review": {
+    load: async () => {
+      const { InvoiceXmlReviewPlayground } =
+        await import("./-components/invoice-xml-review-playground");
+      return { default: InvoiceXmlReviewPlayground };
+    },
+  },
   "invoice-removal": {
     load: async () => {
       const { InvoiceRemovalPlayground } =

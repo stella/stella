@@ -447,19 +447,18 @@ export const projectReferenceReaderPieces = (
       const ast = parseDocumentAst(decision.documentAst);
       const { primary, visibleBlocks: visible } = visibleDecisionParts(ast);
       const topMatter = decisionTopMatter({
-        blocks: primary,
+        primary,
         textFields: decision.textFields,
       });
+      const piecesOf = (block: Block) =>
+        decisionBlockTextPieces(block, topMatter);
       const pieces: ReferenceReaderPiece[] = [];
       for (const source of [topMatter.legalSentence, topMatter.abstract]) {
         if (source === null) {
           continue;
         }
         if (source.type === "blocks") {
-          for (const piece of bodyPieces(
-            source.blocks,
-            decisionBlockTextPieces,
-          )) {
+          for (const piece of bodyPieces(source.blocks, piecesOf)) {
             pieces.push(piece);
           }
           continue;
@@ -479,6 +478,7 @@ export const projectReferenceReaderPieces = (
       if (visible.length > 0) {
         for (const piece of bodyPieces(
           visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
+          piecesOf,
         )) {
           pieces.push(piece);
         }

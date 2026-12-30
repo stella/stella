@@ -1,49 +1,202 @@
 import type { CSSProperties } from "react";
 
 import { panic } from "better-result";
-import { Prism, useTokenize } from "prism-react-renderer";
-import type { PrismTheme, Token } from "prism-react-renderer";
 
 import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 
-const TOOL_CODE_THEME = {
-  plain: {
-    backgroundColor: "transparent",
-    color: "var(--color-foreground)",
-  },
-  styles: [
-    {
-      types: ["comment", "prolog", "doctype", "cdata"],
-      style: { color: "var(--color-muted-foreground)", fontStyle: "italic" },
-    },
-    {
-      types: ["punctuation"],
-      style: { color: "var(--color-foreground-muted)" },
-    },
-    {
-      types: ["keyword", "operator", "atrule"],
-      style: { color: "var(--color-destructive)" },
-    },
-    {
-      types: ["function", "class-name", "builtin"],
-      style: { color: "var(--color-primary)" },
-    },
-    {
-      types: ["string", "char", "attr-value"],
-      style: { color: "var(--color-info)" },
-    },
-    {
-      types: ["number", "boolean", "constant", "symbol"],
-      style: { color: "var(--color-warning)" },
-    },
-    {
-      types: ["property", "tag", "selector", "attr-name"],
-      style: { color: "var(--color-success)" },
-    },
-  ],
-} satisfies PrismTheme;
+type TokenKind =
+  | "boolean"
+  | "comment"
+  | "function"
+  | "keyword"
+  | "number"
+  | "operator"
+  | "plain"
+  | "property"
+  | "punctuation"
+  | "string";
+
+type Token = {
+  content: string;
+  kind: TokenKind;
+};
+
+const PLAIN_STYLE: CSSProperties = {
+  backgroundColor: "transparent",
+  color: "var(--color-foreground)",
+};
+
+const TOKEN_STYLES: Record<TokenKind, CSSProperties> = {
+  boolean: { color: "var(--color-warning)" },
+  comment: { color: "var(--color-muted-foreground)", fontStyle: "italic" },
+  function: { color: "var(--color-primary)" },
+  keyword: { color: "var(--color-destructive)" },
+  number: { color: "var(--color-warning)" },
+  operator: { color: "var(--color-destructive)" },
+  plain: {},
+  property: { color: "var(--color-success)" },
+  punctuation: { color: "var(--color-foreground-muted)" },
+  string: { color: "var(--color-info)" },
+};
+
+const TS_KEYWORDS: ReadonlySet<string> = new Set([
+  "as",
+  "async",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "finally",
+  "for",
+  "from",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "never",
+  "new",
+  "of",
+  "readonly",
+  "return",
+  "satisfies",
+  "switch",
+  "throw",
+  "try",
+  "type",
+  "typeof",
+  "unknown",
+  "var",
+  "void",
+  "while",
+]);
+
+const TS_BOOLEANS: ReadonlySet<string> = new Set([
+  "false",
+  "null",
+  "true",
+  "undefined",
+]);
+
+const JSON_TOKEN =
+  /"(?:\\[\s\S]|[^"\\])*\\?(?:"|$)|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}[\]:,]/gu;
+
+const TS_TOKEN =
+  /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[^\n]|[^"\\\n])*\\?(?:"|(?=\n)|$)|'(?:\\[^\n]|[^'\\\n])*\\?(?:'|(?=\n)|$)|`(?:\\[\s\S]|[^`\\])*\\?(?:`|$)|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b[A-Za-z_$][\w$]*\b|[{}[\]():;,.]|[=<>!+\-*/%&|^~?]+/gu;
+
+const classifyJsonToken = (
+  value: string,
+  source: string,
+  end: number,
+): TokenKind => {
+  if (value.startsWith('"')) {
+    let cursor = end;
+    while (cursor < source.length && /\s/u.test(source[cursor] ?? "")) {
+      cursor += 1;
+    }
+    return source[cursor] === ":" ? "property" : "string";
+  }
+  if (value === "true" || value === "false" || value === "null") {
+    return "boolean";
+  }
+  if (/^[{}[\]:,]$/u.test(value)) {
+    return "punctuation";
+  }
+  return "number";
+};
+
+const classifyTsToken = (
+  value: string,
+  source: string,
+  end: number,
+): TokenKind => {
+  if (value.startsWith("//") || value.startsWith("/*")) {
+    return "comment";
+  }
+  if (value.startsWith('"') || value.startsWith("'") || value.startsWith("`")) {
+    return "string";
+  }
+  if (/^\d/u.test(value)) {
+    return "number";
+  }
+  if (/^[{}[\]():;,.]$/u.test(value)) {
+    return "punctuation";
+  }
+  if (/^[=<>!+\-*/%&|^~?]+$/u.test(value)) {
+    return "operator";
+  }
+  if (TS_KEYWORDS.has(value)) {
+    return "keyword";
+  }
+  if (TS_BOOLEANS.has(value)) {
+    return "boolean";
+  }
+  return source[end] === "(" ? "function" : "plain";
+};
+
+const splitTokensIntoLines = (tokens: Token[]): Token[][] => {
+  const lines: Token[][] = [[]];
+  for (const token of tokens) {
+    const parts = token.content.split("\n");
+    for (let index = 0; index < parts.length; index += 1) {
+      if (index > 0) {
+        lines.push([]);
+      }
+      const part = parts[index] ?? "";
+      if (part.length > 0) {
+        lines.at(-1)?.push({ content: part, kind: token.kind });
+      }
+    }
+  }
+  return lines;
+};
+
+const tokenize = (
+  code: string,
+  language: "json" | "text" | "typescript",
+): Token[][] => {
+  if (language === "text") {
+    return code
+      .split("\n")
+      .map((line) =>
+        line.length > 0 ? [{ content: line, kind: "plain" }] : [],
+      );
+  }
+  const pattern = language === "json" ? JSON_TOKEN : TS_TOKEN;
+  const classify = language === "json" ? classifyJsonToken : classifyTsToken;
+  pattern.lastIndex = 0;
+  const tokens: Token[] = [];
+  let cursor = 0;
+  for (const match of code.matchAll(pattern)) {
+    const start = match.index;
+    if (start > cursor) {
+      tokens.push({ content: code.slice(cursor, start), kind: "plain" });
+    }
+    const value = match[0];
+    const end = start + value.length;
+    tokens.push({ content: value, kind: classify(value, code, end) });
+    cursor = end;
+  }
+  if (cursor < code.length) {
+    tokens.push({ content: code.slice(cursor), kind: "plain" });
+  }
+  return splitTokensIntoLines(tokens);
+};
 
 /**
  * `call` is what the agent sent (foreground); `result` is what came
@@ -78,7 +231,7 @@ export const ToolCallCodeBlock = ({
   tone: ToolCallCodeTone;
 }) => {
   const shouldShowLineNumbers = lineNumbers ?? false;
-  const tokens = useTokenize({ code, language, prism: Prism });
+  const tokens = tokenize(code, language);
   const keyedLines = addStableKeys(tokens);
 
   return (
@@ -94,10 +247,10 @@ export const ToolCallCodeBlock = ({
           "max-h-96 overflow-auto py-1 pe-8 font-mono text-xs leading-5",
           getToneClassName(tone),
         )}
-        style={TOOL_CODE_THEME.plain}
+        style={PLAIN_STYLE}
       >
         {keyedLines.map(({ key, lineNumber, tokens: lineTokens }) => (
-          <span className="block" key={key}>
+          <span className="block min-h-5" key={key}>
             {shouldShowLineNumbers && (
               <span
                 className="text-foreground-ghost me-4 inline-block w-5 text-end tabular-nums select-none"
@@ -106,11 +259,13 @@ export const ToolCallCodeBlock = ({
                 {lineNumber}
               </span>
             )}
-            {lineTokens.map(({ key: tokenKey, token }) => (
-              <span key={tokenKey} style={getTokenStyle(token)}>
-                {token.content}
-              </span>
-            ))}
+            {lineTokens.length > 0
+              ? lineTokens.map(({ key: tokenKey, token }) => (
+                  <span key={tokenKey} style={TOKEN_STYLES[token.kind]}>
+                    {token.content}
+                  </span>
+                ))
+              : !shouldShowLineNumbers && "\n"}
           </span>
         ))}
       </pre>
@@ -145,24 +300,5 @@ const addStableKeys = (lines: Token[][]) => {
   });
 };
 
-const getTokenSignature = ({ content, types }: Token): string =>
-  `${types.join(".")}:${content}`;
-
-const getTokenStyle = ({ types }: Token): CSSProperties => {
-  const style: CSSProperties = {};
-
-  for (const themeEntry of TOOL_CODE_THEME.styles) {
-    if (themeEntry.types.some((type) => types.includes(type))) {
-      for (const [key, value] of Object.entries(themeEntry.style)) {
-        Object.defineProperty(style, key, {
-          value,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-    }
-  }
-
-  return style;
-};
+const getTokenSignature = ({ content, kind }: Token): string =>
+  `${kind}:${content}`;

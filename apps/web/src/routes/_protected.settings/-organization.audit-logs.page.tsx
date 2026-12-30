@@ -530,7 +530,7 @@ export function AuditLogsPage() {
       const blob = new Blob([result.value], {
         type: "text/csv;charset=utf-8;",
       });
-      downloadFile(blob, "audit-logs.csv");
+      downloadFile(blob, "audit-logs.csv", "non-word");
     }
   };
 

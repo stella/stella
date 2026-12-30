@@ -78,6 +78,7 @@ import {
 import {
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_NOT_SHARED_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
@@ -482,16 +483,18 @@ const isPublicStreamChunk = (value: unknown): value is PublicStreamChunk =>
   isRecord(value) && EventSchema.safeParse(value).success;
 
 type RewriteContext = {
+  harness: ChatLocalRunHarness;
   runnerRunId: string;
   chatRunId: string;
   threadId: string;
 };
 
 const rewriteOf = (
-  context: LocalRunContext,
+  context: TurnRunContext,
   runnerRunId: string,
   chatRunId: string,
 ): RewriteContext => ({
+  harness: context.harness,
   runnerRunId,
   chatRunId,
   threadId: context.chatThreadId,
@@ -990,11 +993,13 @@ type LocalRunFailureDetails = {
   message: string;
   /** When the harness's usage limit resets; only on a limit failure. */
   limit?: ChatLocalRunLimit | undefined;
+  /** The harness that ran the turn; only on a failure that names it. */
+  harness?: ChatLocalRunHarness | undefined;
 };
 
 /** The run error that ends the turn; `code` names why for the member. */
 const runErrorChunks = (
-  { code, message, limit }: LocalRunFailureDetails,
+  { code, message, limit, harness }: LocalRunFailureDetails,
   { chatRunId, threadId }: Pick<RewriteContext, "chatRunId" | "threadId">,
 ): PublicStreamChunk[] =>
   publicChunks({
@@ -1004,9 +1009,18 @@ const runErrorChunks = (
     message,
     code,
     error: { message, code },
-    ...(limit === undefined
+    ...(limit === undefined && harness === undefined
       ? {}
-      : { metadata: { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit } }),
+      : {
+          metadata: {
+            ...(limit === undefined
+              ? {}
+              : { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit }),
+            ...(harness === undefined
+              ? {}
+              : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness }),
+          },
+        }),
     timestamp: nowMs(),
   });
 
@@ -1440,11 +1454,13 @@ const harnessFailureCode = (code: string | undefined): AIFailureCode =>
 
 /**
  * Why a failed run ended the turn: the outcome's own failure, else the
- * harness's error. Only a limit failure says when the limit resets.
+ * harness's error. Only a limit failure says when the limit resets, and only
+ * one that did not start over its permissions which harness it was.
  */
 const failedRunDetails = (
   code: LocalRunFailure | null,
   harnessError: HarnessError | null,
+  harness: ChatLocalRunHarness,
 ): LocalRunFailureDetails => {
   if (code !== null) {
     return {
@@ -1456,7 +1472,14 @@ const failedRunDetails = (
   }
   return harnessError === null
     ? failureOf(AI_FAILURE_CODES.local_runner_failed)
-    : { code: harnessError.code, message: harnessError.message };
+    : {
+        code: harnessError.code,
+        message: harnessError.message,
+        ...(harnessError.code ===
+        AI_FAILURE_CODES.local_runner_permissions_not_kept
+          ? { harness }
+          : {}),
+      };
 };
 
 /** The chunks that end the turn once the run said how it finished. */
@@ -1470,7 +1493,7 @@ const finishedRunChunks = ({
   /** Whether the harness's own finish already went out. */
   finishSent: boolean;
   harnessError: HarnessError | null;
-  rewrite: Pick<RewriteContext, "chatRunId" | "threadId">;
+  rewrite: Pick<RewriteContext, "chatRunId" | "harness" | "threadId">;
 }): PublicStreamChunk[] => {
   const ending = LOCAL_RUN_OUTCOME[outcome];
   switch (ending.type) {
@@ -1481,7 +1504,7 @@ const finishedRunChunks = ({
         : runFinishedChunks(rewrite, ending.type === "stopped");
     case "failed":
       return runErrorChunks(
-        failedRunDetails(ending.code, harnessError),
+        failedRunDetails(ending.code, harnessError, rewrite.harness),
         rewrite,
       );
     default:
