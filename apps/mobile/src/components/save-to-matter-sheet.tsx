@@ -81,7 +81,7 @@ const SaveToMatterForm = ({
     }
     return result;
   });
-  const ready = matterId !== null && !saving;
+  const [tried, setTried] = useState(false);
   const screen = useLinkedScreen({
     busy: saving,
     fallback: "/matters",
@@ -90,6 +90,7 @@ const SaveToMatterForm = ({
 
   const save = useLatestCallback(() => {
     if (matterId === null) {
+      setTried(true);
       return;
     }
     startSaving(async () => {
@@ -123,7 +124,7 @@ const SaveToMatterForm = ({
           title: scan("saveTitle"),
           ...screen.options,
           ...linkedFormAction({
-            disabled: !ready,
+            busy: saving,
             label: common("save"),
             onPress: save,
           }),
@@ -153,6 +154,7 @@ const SaveToMatterForm = ({
           <Suspense fallback={<Loader />}>
             <MatterPicker
               matters={matters}
+              missing={tried && matterId === null}
               onSelect={setMatterId}
               selected={matterId}
             />

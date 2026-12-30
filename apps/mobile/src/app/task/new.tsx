@@ -3,7 +3,7 @@ import { Suspense, useState, useTransition } from "react";
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Platform, ScrollView, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
 import { Loader } from "@stll/ui/loader";
@@ -67,6 +67,8 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const field = useDictationField(name, setName);
   const [when, setWhen] = useState(false);
   const [where, setWhere] = useState(false);
+  // Sent without a matter, so its row says it is needed.
+  const [tried, setTried] = useState(false);
   const [due, setDue] = useState<DueChoice>("none");
   const [pickedOn, setPickedOn] = useState(() =>
     today.add({ days: 1 }).toString(),
@@ -110,10 +112,15 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           { day: "numeric", month: "short", weekday: "short", timeZone },
         )
       : t(`dueChoice.${due}`);
-  const ready = matterId !== null && !adding && !dictating;
 
   const add = () => {
-    if (matterId === null || adding || dictating) {
+    if (adding || dictating) {
+      return;
+    }
+    if (matterId === null) {
+      setTried(true);
+      setWhere(true);
+      Keyboard.dismiss();
       return;
     }
     const days = DUE_CHOICES.find((choice) => choice.key === due)?.days ?? null;
@@ -158,7 +165,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           title: t("newTask"),
           ...screen.options,
           ...linkedFormAction({
-            disabled: !ready,
+            busy: adding || dictating,
             label: t("add"),
             onPress: add,
           }),
@@ -253,6 +260,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
               <MatterChoice
                 label={t("matterTitle")}
                 matters={matters}
+                missing={tried && matterId === null}
                 selected={matterId}
                 onRetry={() => {
                   setWhere(true);

@@ -1,13 +1,16 @@
-import { Suspense, use, useState, useTransition } from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
+import type { ComponentRef } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Stack, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
+import type { TextInput } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { Button } from "@stll/ui/button";
+import { useLatestCallback } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
@@ -76,7 +79,7 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const [addingClient, setAddingClient] = useState(false);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [creating, startCreating] = useTransition();
-  const ready = name.trim() !== "" && !creating && !addingClient;
+  const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const screen = useLinkedScreen({
     beforeClose: () => intent.reset(),
     busy: creating || addingClient,
@@ -91,8 +94,12 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
     }
   };
 
-  const create = () => {
-    if (!ready) {
+  const create = useLatestCallback(() => {
+    if (creating || addingClient) {
+      return;
+    }
+    if (name.trim() === "") {
+      nameField.current?.focus();
       return;
     }
     const clientId = client?.id ?? null;
@@ -125,7 +132,7 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
       }
       setFailure(writeFailure(created.error));
     });
-  };
+  });
 
   return (
     <>
@@ -134,7 +141,7 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
           title: t("newMatter"),
           ...screen.options,
           ...linkedFormAction({
-            disabled: !ready,
+            busy: creating || addingClient,
             label: t("create"),
             onPress: create,
           }),
@@ -151,6 +158,7 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
           autoFocus
           disabled={creating}
           label={t("name")}
+          ref={nameField}
           onChangeText={setName}
           onSubmitEditing={create}
           value={name}

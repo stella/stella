@@ -232,6 +232,7 @@ const ShareSheet = ({
     });
   });
 
+  const [tried, setTried] = useState(false);
   const screen = useLinkedScreen({
     busy: uploading,
     fallback: "/",
@@ -254,14 +255,16 @@ const ShareSheet = ({
           ...screen.options,
           ...linkedFormAction(
             destination === "chat"
-              ? { disabled: false, label: t("start"), onPress: startChat }
+              ? { busy: false, label: t("start"), onPress: startChat }
               : {
-                  disabled: matterId === null || uploading,
+                  busy: uploading,
                   label: scan("upload"),
                   onPress: () => {
-                    if (matterId !== null) {
-                      save(matterId);
+                    if (matterId === null) {
+                      setTried(true);
+                      return;
                     }
+                    save(matterId);
                   },
                 },
           ),
@@ -319,6 +322,7 @@ const ShareSheet = ({
               <Suspense fallback={<Loader />}>
                 <MatterPicker
                   matters={matters}
+                  missing={tried && matterId === null}
                   onSelect={setMatterId}
                   selected={matterId}
                 />
