@@ -212,6 +212,21 @@ test("a draft left by an earlier run starts over with this run's files", () => {
   expect(result.releases[0]?.draft).toBe(false);
 });
 
+// A job without write access cannot see a draft, so it reads one as absent.
+test("the state of a draft is the state of no release", () => {
+  for (const npm of ["200", "404"]) {
+    const absent = run("state", { npm });
+    const draft = run("state", {
+      npm,
+      releases: [release(true, old)],
+      served: old,
+    });
+    expect(absent.exitCode).toBe(0);
+    expect(draft.exitCode).toBe(0);
+    expect(draft.stdout).toBe(absent.stdout);
+  }
+});
+
 test("a public release without every verified file is refused, not repaired", () => {
   const incomplete = release(false, old, EXECUTABLES);
   const wrong = release(false, (name) => `other ${name}`);

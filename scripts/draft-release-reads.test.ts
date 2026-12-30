@@ -20,6 +20,8 @@ const PUBLISHED_ONLY_READERS: Readonly<Record<string, string>> = {
     "asks whether the release is published; a hidden draft is the not-yet-published answer",
   "release-desktop.yml/resolve":
     "runs after production publication, or on manual recovery of a stable ref production already serves",
+  "publish-npm.yml/pack":
+    "asks whether the CLI release is public; a draft and no release give one answer",
 };
 
 const ROOT = path.join(import.meta.dir, "..");
