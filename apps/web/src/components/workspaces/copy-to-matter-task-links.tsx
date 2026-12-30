@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 
 import { useShowMoreLabel } from "@/components/capped-items";
 import type { LinkedItem } from "@/components/workspaces/copy-to-matter-dialog.logic";
@@ -71,12 +72,19 @@ export const TaskLinksConfirmation = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button onClick={onCancel} variant="ghost">
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={onConfirm}>
-            {t("workspaces.copyToMatter.moveButton")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <Button onClick={onCancel} variant="outline">
+                {t("common.cancel")}
+              </Button>
+            }
+            main={
+              <Button onClick={onConfirm}>
+                {t("workspaces.copyToMatter.moveButton")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

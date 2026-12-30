@@ -574,18 +574,18 @@ test("dragging from the waveform reports screen deltas and releases capture in R
     throw new TypeError("Expected the microphone waveform");
   }
   await page.mouse.move(wave.x + 3, wave.y + 3);
-  const pressed = page.evaluate(
-    async () =>
-      await new Promise<{ id: number; x: number; y: number }>((resolve) => {
-        document.addEventListener(
-          "pointerdown",
-          ({ pointerId, screenX, screenY }) => {
-            resolve({ id: pointerId, x: screenX, y: screenY });
-          },
-          { capture: true, once: true },
-        );
-      }),
-  );
+  // The listener is in place before the press, which must not outrun it.
+  const pressed = await page.evaluateHandle(() => {
+    const start = { id: 0, x: 0, y: 0 };
+    document.addEventListener(
+      "pointerdown",
+      ({ pointerId, screenX, screenY }) => {
+        Object.assign(start, { id: pointerId, x: screenX, y: screenY });
+      },
+      { capture: true, once: true },
+    );
+    return start;
+  });
   await page.mouse.down();
   await expect
     .poll(async () => await latestRegions(page))
@@ -604,7 +604,7 @@ test("dragging from the waveform reports screen deltas and releases capture in R
         }),
       );
     },
-    await pressed,
+    await pressed.jsonValue(),
   );
   await page.mouse.up();
   await expect

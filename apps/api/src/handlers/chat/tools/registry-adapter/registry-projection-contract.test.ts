@@ -1371,6 +1371,14 @@ const CONTRACT_CORPUS = {
             }),
           },
           entityVersions: {
+            // Names the version that was read.
+            findMany: async () => [
+              {
+                id: uid(21),
+                versionNumber: 1,
+                entity: { currentVersionId: uid(24) },
+              },
+            ],
             findFirst: async () => ({
               id: uid(21),
               versionNumber: 1,

@@ -57,6 +57,7 @@ import {
   localRunContextUsage,
 } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
+import { resolveShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
 import type { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
@@ -350,35 +351,14 @@ export const createFileChatThread = async ({
   webResearch,
   requestedThreadId,
 }: CreateFileChatThreadOptions): Promise<FileThreadCreateResult> => {
-  const entity = await tx.query.entities.findFirst({
-    where: {
-      id: { eq: entityId },
-      workspaceId: { eq: workspaceId },
-    },
-    columns: {
-      id: true,
-    },
-    with: {
-      currentVersion: {
-        columns: {},
-        with: {
-          fields: {
-            columns: {
-              content: true,
-              id: true,
-            },
-          },
-        },
-      },
-    },
+  // A chat may start on any live version of the document, as it may be shown.
+  const shown = await resolveShownVersion(tx, {
+    entityId,
+    fieldId,
+    workspaceId,
   });
 
-  const field = entity?.currentVersion?.fields.find(
-    (candidate) => candidate.id === fieldId,
-  );
-  const content = field?.content;
-
-  if (content?.type !== "file") {
+  if (shown.type === "unavailable") {
     return {
       ok: false,
       status: 404,
@@ -466,7 +446,7 @@ export const createFileChatThread = async ({
       await tx
         .update(chatThreads)
         .set({
-          title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
+          title: headOf(shown.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
         })
         .where(eq(chatThreads.id, occupant.id));
       await enqueueChatThreadSearchRepairs(tx, [occupant.id]);
@@ -497,7 +477,7 @@ export const createFileChatThread = async ({
   await tx.insert(chatThreads).values({
     id: chatThreadId,
     organizationId,
-    title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
+    title: headOf(shown.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
     userId,
     workspaceId,
     contextMatterIds: [],

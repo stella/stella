@@ -43,6 +43,22 @@ describe("source-bound chat citation navigation", () => {
     expect(deps.requestBlockScroll).not.toHaveBeenCalled();
   });
 
+  test("opens a cited version and asks for no place in it", async () => {
+    const deps = createDeps();
+    const target = {
+      ...identity,
+      type: "document-version" as const,
+      mimeType: "text/plain",
+    };
+
+    await activateSourceCitation({ deps, target });
+
+    expect(deps.openSource).toHaveBeenCalledWith(target, expect.any(Function));
+    expect(deps.requestPdfPageScroll).not.toHaveBeenCalled();
+    expect(deps.requestPdfPassage).not.toHaveBeenCalled();
+    expect(deps.requestBlockScroll).not.toHaveBeenCalled();
+  });
+
   test("highlights a quoted PDF passage in the cited field after opening it", async () => {
     const deps = createDeps();
     const target = {

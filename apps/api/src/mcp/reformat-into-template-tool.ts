@@ -35,6 +35,7 @@ import {
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
+import { versionForRead } from "@/api/lib/entity-versions/shown-version";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import {
   fileDeliverySchema,
@@ -88,6 +89,7 @@ import {
   documentEntityNotAvailable,
   resolveEntityWorkspace,
 } from "@/api/mcp/document-entity-access";
+import { shownVersionGoneResult } from "@/api/mcp/document-version-text";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { refusalIssues } from "@/api/mcp/error-codes";
 import { nullAsAbsent, uuidInputSchema } from "@/api/mcp/input-schemas";
@@ -297,6 +299,7 @@ type SourceDocument = {
 
 type SourceLoad =
   | { status: "ok"; source: SourceDocument }
+  | { status: "version_not_found" }
   | { status: "error"; response: InternalToolErrorResult };
 
 /**
@@ -343,7 +346,7 @@ const loadSourceDocument = async ({
         workspaceId: { eq: workspaceId },
         deletedAt: { isNull: true },
       },
-      columns: { id: true },
+      columns: { id: true, versionNumber: true },
       with: {
         // SAFETY: one version's fields, bounded by LIMITS.propertiesCount via
         // the unique (propertyId, entityVersionId) index.
@@ -356,13 +359,14 @@ const loadSourceDocument = async ({
     }),
   );
   if (version === undefined) {
-    return {
-      status: "error",
-      response: notFoundResult(
-        "Version not found on this document",
-        "Omit version_id to reformat the current version, or call read_document with include_versions for the document's version ids.",
-      ),
-    };
+    return { status: "version_not_found" };
+  }
+  if (versionId === undefined) {
+    context.onCurrentVersionRead?.({
+      entityId,
+      versionId: version.id,
+      versionNumber: version.versionNumber,
+    });
   }
   // Counted before the encryption check: with an encrypted agreement beside
   // a readable exhibit, the exhibit is not the document to reformat.
@@ -619,6 +623,48 @@ type ReformatInput = v.InferOutput<
   typeof reformatIntoTemplateDownloadArgsSchema
 >;
 
+/** The version the call names, else the one on screen, else the current one. */
+const loadAskedVersion = async ({
+  context,
+  dependencies,
+  input,
+  workspaceId,
+}: {
+  context: AuthorizedMcpRequestContext;
+  dependencies: ReformatIntoTemplateDependencies;
+  input: ReformatInput;
+  workspaceId: SafeId<"workspace">;
+}): Promise<Exclude<SourceLoad, { status: "version_not_found" }>> => {
+  const asked = versionForRead({
+    entityId: input.document_id,
+    namedVersionId: input.version_id,
+    shownVersion: context.shownVersion,
+  });
+  const shown = asked.type === "shown" ? asked.version : undefined;
+  if (shown?.type === "unavailable") {
+    return { status: "error", response: shownVersionGoneResult() };
+  }
+  const loaded = await dependencies.loadSourceDocument({
+    context,
+    entityId: brandPersistedEntityId(input.document_id),
+    versionId: shown?.versionId ?? input.version_id,
+    workspaceId,
+  });
+  if (loaded.status !== "version_not_found") {
+    return loaded;
+  }
+  return {
+    status: "error",
+    response:
+      shown === undefined
+        ? notFoundResult(
+            "Version not found on this document",
+            "Omit version_id to reformat the current version, or call read_document with include_versions for the document's version ids.",
+          )
+        : shownVersionGoneResult(),
+  };
+};
+
 const renderReformat = async ({
   input,
   context,
@@ -656,10 +702,10 @@ const renderReformat = async ({
     return workspaceId;
   }
 
-  const loaded = await dependencies.loadSourceDocument({
+  const loaded = await loadAskedVersion({
     context,
-    entityId: brandPersistedEntityId(input.document_id),
-    versionId: input.version_id,
+    dependencies,
+    input,
     workspaceId,
   });
   if (loaded.status === "error") {

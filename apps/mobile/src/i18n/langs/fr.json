@@ -50,6 +50,7 @@
     "answerSendFailed": "Votre réponse n’a pas pu être envoyée. Réessayez.",
     "answerStopped": "Arrêté.",
     "answerWorking": "En cours…",
+    "answeredFromVersion": "Fondée sur la version {version}",
     "approvalAllowInConversation": "Autoriser dans cette conversation",
     "approvalAllowOnce": "Autoriser une fois",
     "approvalAlwaysAllow": "Toujours autoriser",

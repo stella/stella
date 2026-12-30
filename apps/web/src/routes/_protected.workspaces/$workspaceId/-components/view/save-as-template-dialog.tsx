@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -166,19 +167,26 @@ export const SaveAsTemplateDialogView = ({
             </Field>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={!canSubmit}
-              disabledReason={
-                pending ? t("common.saving") : t("common.enterName")
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              loading={pending}
-              type="submit"
-            >
-              {t("workspaces.views.templates.save")}
-            </Button>
+              main={
+                <Button
+                  disabled={!canSubmit}
+                  disabledReason={
+                    pending ? t("common.saving") : t("common.enterName")
+                  }
+                  loading={pending}
+                  type="submit"
+                >
+                  {t("workspaces.views.templates.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

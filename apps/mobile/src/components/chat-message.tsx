@@ -139,6 +139,9 @@ export const ChatMessage = ({
       {keyedFiles(entry.files).map(({ file, key }) => (
         <DeliveredFile file={file} key={`file:${key}`} />
       ))}
+      {entry.answeredFromVersion === undefined ? null : (
+        <AnsweredFromVersion version={entry.answeredFromVersion} />
+      )}
       {entry.failure === undefined ? null : (
         <FailedAnswer
           answerParts={entry.answerParts}
@@ -467,6 +470,16 @@ const LocalRunSilence = () => {
   return (
     <Text accessibilityLiveRegion="polite" variant="caption">
       {t("localRun.notices.silent")}
+    </Text>
+  );
+};
+
+/** The earlier version the answer went by, as the web says it. */
+const AnsweredFromVersion = ({ version }: { version: number }) => {
+  const t = useTranslations("chat");
+  return (
+    <Text variant="caption">
+      {t("answeredFromVersion", { version: String(version) })}
     </Text>
   );
 };

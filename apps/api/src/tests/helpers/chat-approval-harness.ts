@@ -886,6 +886,7 @@ export const createApprovalHarness = ({
     answerAgain,
     consult,
     contextMatterIds = [],
+    editApplyMode,
     edits = false,
     message,
     regenerates = false,
@@ -902,6 +903,9 @@ export const createApprovalHarness = ({
     consult?: ChatSendRequest["consult"];
     /** The matters the request names; none by default. */
     contextMatterIds?: ChatSendRequest["contextMatterIds"];
+    /** How the turn's edits of an open Word file apply; the default when not
+     *  named. */
+    editApplyMode?: ChatSendRequest["editApplyMode"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
@@ -927,6 +931,7 @@ export const createApprovalHarness = ({
       ...(consult === undefined ? {} : { consult }),
       ...(runTarget === undefined ? {} : { runTarget }),
       ...(shownCallInputs === undefined ? {} : { shownCallInputs }),
+      ...(editApplyMode === undefined ? {} : { editApplyMode }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
@@ -1350,7 +1355,15 @@ export const createApprovalHarness = ({
    */
   const send = async (
     ctx: SendMessageCtx,
-    options?: { ended?: "complete" | "stopped"; readAfterSettling?: boolean },
+    {
+      onStreamed,
+      ...options
+    }: {
+      ended?: "complete" | "stopped";
+      /** Given the response as a page would read it. */
+      onStreamed?: (body: string) => void;
+      readAfterSettling?: boolean;
+    } = {},
   ): Promise<
     { status: "streamed" } | { rejection: unknown; status: "rejected" }
   > => {
@@ -1358,6 +1371,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return outcome;
     }
+    onStreamed?.(outcome.text);
     const storedViolations = outcome.violations.filter(({ oracle }) =>
       STORED_THREAD_ORACLES.has(oracle),
     );

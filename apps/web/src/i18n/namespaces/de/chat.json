@@ -150,6 +150,7 @@
       "textMode": "Zellentext",
       "wrap": "Text umbrechen"
     },
+    "answeredFromVersion": "Beruht auf Version {version}",
     "applyMode": {
       "description": "Word speichert, wer welche Änderung vorgenommen hat. Wir merken uns Ihre Auswahl.",
       "direct": "Nein, direkt anwenden",

@@ -50,6 +50,7 @@
     "answerSendFailed": "Your answer could not be sent. Try again.",
     "answerStopped": "Stopped.",
     "answerWorking": "Working…",
+    "answeredFromVersion": "Based on version {version}",
     "approvalAllowInConversation": "Allow in this chat",
     "approvalAllowOnce": "Allow once",
     "approvalAlwaysAllow": "Always allow",

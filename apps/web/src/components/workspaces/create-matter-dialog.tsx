@@ -14,6 +14,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -383,20 +384,27 @@ const CreateMatterDialogBody = ({
         )}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          enterSends={name.trim() !== ""}
-          disabled={!canSubmit}
-          disabledReason={t("common.creating")}
-          loading={createWorkspace.isPending}
-          onClick={() => {
-            detached(handleSubmit(), "create-matter-dialog.submit");
-          }}
-        >
-          {t("workspaces.createNewWorkspace")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              enterSends={name.trim() !== ""}
+              disabled={!canSubmit}
+              disabledReason={t("common.creating")}
+              loading={createWorkspace.isPending}
+              onClick={() => {
+                detached(handleSubmit(), "create-matter-dialog.submit");
+              }}
+            >
+              {t("workspaces.createNewWorkspace")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

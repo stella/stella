@@ -431,12 +431,20 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Reads an uploaded comparison file back from storage.",
   },
   {
-    site: "apps/api/src/mcp/stella-tools.ts#LIMITS.docxMarkdownConversionTimeoutMs",
+    site: "apps/api/src/mcp/document-version-text.ts#LIMITS.docxMarkdownConversionTimeoutMs",
     path: "request",
     tools: ["read_content_across_matters"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Reads a stored DOCX and converts it to Markdown for the reply.",
+  },
+  {
+    site: "apps/api/src/mcp/document-version-text.ts#LIMITS.extractionTimeoutMs",
+    path: "request",
+    tools: ["read_content_across_matters"],
+    bound: "own",
+    onExpiry: "fails-fast",
+    why: "Reads the text of an earlier version's stored file for the reply.",
   },
   {
     site: "apps/api/src/mcp/template-tools.ts#SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS",

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
@@ -322,20 +323,27 @@ const LoadedStyleSetEditor = ({
           />
         </div>
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={saving || name.trim() === ""}
-            disabledReason={
-              saving
-                ? t("common.saving")
-                : t("knowledge.playbooks.nameRequired")
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            type="submit"
-          >
-            {saving ? t("common.loading") : t("common.save")}
-          </Button>
+            main={
+              <Button
+                disabled={saving || name.trim() === ""}
+                disabledReason={
+                  saving
+                    ? t("common.saving")
+                    : t("knowledge.playbooks.nameRequired")
+                }
+                type="submit"
+              >
+                {saving ? t("common.loading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </BlockingFields>
     </Form>

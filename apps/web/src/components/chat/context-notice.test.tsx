@@ -5,6 +5,7 @@ import { IntlProvider } from "use-intl";
 
 import type { ChatMessageMetadata } from "@/components/chat/chat-ui-tools";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunNotices,
 } from "@/components/chat/context-notice";
@@ -43,6 +44,26 @@ describe("an answer's context notice", () => {
 
   test("stays hidden once the live stream withdraws a replaced attempt's notice", () => {
     expect(render({ contextNotice: null })).toBe("");
+  });
+});
+
+describe("the earlier version an answer went by", () => {
+  const renderVersion = (metadata: ChatMessageMetadata | undefined) =>
+    renderToStaticMarkup(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <AnsweredFromVersionNotice metadata={metadata} />
+      </IntlProvider>,
+    );
+
+  test("is named under the answer", () => {
+    expect(renderVersion({ answeredFromVersion: 3 })).toContain(
+      ">Based on version 3<",
+    );
+  });
+
+  test("stays out of an answer that went by no earlier version", () => {
+    expect(renderVersion(undefined)).toBe("");
+    expect(renderVersion({})).toBe("");
   });
 });
 

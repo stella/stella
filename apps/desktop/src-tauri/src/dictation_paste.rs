@@ -190,6 +190,12 @@ fn plan_delivery(preference: InsertText, class: AppClass) -> Result<(), TypingRe
   Ok(())
 }
 
+// Type instead only when no paste shortcut has been sent in this dictation.
+#[cfg(any(dictation, test))]
+fn replaced_fallback(first: bool, sent: bool) -> Option<TypingReason> {
+  (first && !sent).then_some(TypingReason::ClipboardReplaced)
+}
+
 fn prepare<S: Clone>(
   preference: InsertText,
   class: AppClass,
@@ -610,6 +616,7 @@ pub mod delivery {
           }
           Step::Paste(text) => text,
         };
+        let first = owned.is_none();
         let signal = Arc::new(OnceLock::new());
         let mut fallback = |reason, owned: Option<Run>| {
           if let Some(run) = owned {
@@ -642,7 +649,12 @@ pub mod delivery {
         }
         expected = match published {
           Ok(count) => count,
-          Err(WriteError::Replaced) => return Err(Failure::PasteReplaced),
+          Err(WriteError::Replaced) => {
+            if let Some(reason) = replaced_fallback(first, false) {
+              return fallback(reason, owned.take());
+            }
+            return Err(Failure::PasteReplaced);
+          }
           Err(WriteError::Preparation | WriteError::Cleared(_)) => {
             return fallback(TypingReason::Preparation, owned.take());
           }
@@ -679,6 +691,12 @@ pub mod delivery {
             #[cfg(target_os = "windows")]
             Err(Failure::Accessibility) => {
               return fallback(TypingReason::ShortcutBlocked, owned.take());
+            }
+            Err(Failure::PasteReplaced) => {
+              if let Some(reason) = replaced_fallback(first, false) {
+                return fallback(reason, owned.take());
+              }
+              return Err(Failure::PasteReplaced);
             }
             Err(failure) => return Err(failure),
           }
@@ -1132,6 +1150,22 @@ mod tests {
       assert_eq!(
         steps(&strokes).collect::<Vec<_>>(),
         [Step::Paste(expected.into())]
+      );
+    }
+  }
+
+  #[test]
+  fn clipboard_replacement_falls_back_to_typing_only_before_any_shortcut() {
+    for (first, sent, expected) in [
+      (true, false, Some(TypingReason::ClipboardReplaced)),
+      (true, true, None),
+      (false, false, None),
+      (false, true, None),
+    ] {
+      assert_eq!(
+        replaced_fallback(first, sent),
+        expected,
+        "first={first}, sent={sent}"
       );
     }
   }

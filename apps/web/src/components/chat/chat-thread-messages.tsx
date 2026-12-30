@@ -92,6 +92,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useExternalSyncEffect,
@@ -218,6 +219,7 @@ import {
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
@@ -2825,19 +2827,26 @@ const QueuedUserMessages = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (confirming !== null) {
-                  actions.replaceWith(confirming);
-                }
-                setConfirming(null);
-              }}
-            >
-              {t("chat.sendQueuedMessageNow")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (confirming !== null) {
+                      actions.replaceWith(confirming);
+                    }
+                    setConfirming(null);
+                  }}
+                >
+                  {t("chat.sendQueuedMessageNow")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -4280,6 +4289,7 @@ const AssistantMessageTrailingParts = ({
   threadRef: ChatThreadRef | undefined;
 }) => (
   <>
+    <AnsweredFromVersionNotice metadata={message.metadata} />
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
       chat={

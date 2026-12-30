@@ -103,6 +103,7 @@ pub enum TypingReason {
   SnapshotUnavailable,
   Preparation,
   HistoryBusy,
+  ClipboardReplaced,
   #[cfg(any(target_os = "windows", test))]
   UnknownShortcut,
   #[cfg(target_os = "windows")]

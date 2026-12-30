@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -161,18 +162,25 @@ const TemplateGuidanceDialogBody = ({
         </fieldset>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving}
-          disabledReason={t("common.saving")}
-          onClick={() => {
-            detached(handleSave(), "template-guidance-dialog.save");
-          }}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={saving}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                detached(handleSave(), "template-guidance-dialog.save");
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

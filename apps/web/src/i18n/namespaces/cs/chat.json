@@ -150,6 +150,7 @@
       "textMode": "Text buněk",
       "wrap": "Zalamovat text"
     },
+    "answeredFromVersion": "Vychází z verze {version}",
     "applyMode": {
       "description": "Word ukládá, kdo provedl každou změnu. Vaši volbu si zapamatujeme.",
       "direct": "Ne, použít přímo",
