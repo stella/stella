@@ -128,7 +128,9 @@ export const createAnswerReasoningStamp = (
   return {
     /** `model` writes the answer from here on. */
     answerWith: (model: ProducingModel): void => {
-      relieved = answering;
+      // A model that is relieved before it wrote anything leaves the answer to
+      // the one before it.
+      relieved ??= answering;
       answering = model;
     },
     /** Called before each new part of the stream joins the answer. */

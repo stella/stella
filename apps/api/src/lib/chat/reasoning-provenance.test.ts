@@ -183,6 +183,32 @@ describe("reasoning provenance survives transcript boundaries", () => {
     },
   );
 
+  test("reasoning keeps its model when the next one is relieved before it writes", () => {
+    const [first, silent, last] = [
+      "gemini-3.6-flash",
+      "gemini-3.7-flash",
+      "gemini-3.8-flash",
+    ].map((modelId) => ({ provider: "google", modelId }) as const);
+    if (first === undefined || silent === undefined || last === undefined) {
+      return panic("Three models answer");
+    }
+    const firstThought = { type: "thinking", content: "First" } as const;
+    const answers = createAnswerReasoningStamp([]);
+    answers.answerWith(first);
+    answers.answerWith(silent);
+    answers.answerWith(last);
+    answers.beforeChunk(() => message([firstThought]));
+    const { parts } = answers.stamp(
+      message([firstThought, { type: "thinking", content: "Last" }]),
+      last,
+    );
+    expect(
+      parts.map((part) =>
+        part.type === "thinking" ? part.provenance?.model : part.type,
+      ),
+    ).toEqual([first.modelId, last.modelId]);
+  });
+
   test("adopting an unsigned historical part during streaming never invents its provenance", () => {
     const initial = message([{ type: "thinking", content: "Historical" }]);
     const resumed = message([
