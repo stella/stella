@@ -11,7 +11,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
-import { decisionParkIdentities } from "@/api/lib/case-law/ingestion-failure-identity";
+import { decisionParkIdentityRanges } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -57,7 +57,15 @@ export const parkAttachmentsOfErasedDecisionTx = async (
   // sources drive the read, since the evidence is keyed by source first.
   const parkedForDecision = sql`
     ${evidence.sourceId} IN (SELECT ${caseLawSources.id} FROM ${caseLawSources})
-    AND ${inArray(evidence.recordIdentity, erasedIds.flatMap(decisionParkIdentities))}
+    AND (${sql.join(
+      erasedIds
+        .flatMap(decisionParkIdentityRanges)
+        .map(
+          ({ bare, prefix, end }) =>
+            sql`(${evidence.recordIdentity} >= ${bare} AND ${evidence.recordIdentity} < ${end} AND (${evidence.recordIdentity} = ${bare} OR starts_with(${evidence.recordIdentity}, ${prefix})))`,
+        ),
+      sql` OR `,
+    )})
   `;
   // Rejected observations of a known publisher identity belong to the same
   // takedown, including copies another source had already attached.

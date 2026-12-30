@@ -1,4 +1,6 @@
 // parser-output-unchanged: Failure identity kinds classify retained ingestion evidence; adapter parser inputs and output are unchanged.
+import { sha256Hex } from "@stll/sha256/bun";
+
 import type { SafeId } from "@/api/lib/branded-types";
 
 export const INGESTION_FAILURE_IDENTITY_KIND = {
@@ -40,18 +42,43 @@ const DECISION_PARK_KINDS = [
   INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
 ] as const;
 
+type DecisionParkIdentityOptions = {
+  kind: (typeof DECISION_PARK_KINDS)[number];
+  decisionId: SafeId<"caseLawDecision">;
+  /** The publisher document the input is, where it names one. */
+  sourceDocumentId: string | undefined;
+};
+
 /**
  * The record identity of an input parked for a stored decision. Such an input
  * can carry a publisher id nothing links to that decision, so its record names
- * the decision: a takedown finds it by this key.
+ * the decision: a takedown finds it by this key. It names the document too,
+ * since a record holds one input's failure and retries: two documents parked
+ * for one decision are two records. The digest bounds the key's length.
  */
-export const decisionParkIdentity = (
-  kind: (typeof DECISION_PARK_KINDS)[number],
-  decisionId: SafeId<"caseLawDecision">,
-): string => `${kind}:${decisionId}`;
+export const decisionParkIdentity = ({
+  kind,
+  decisionId,
+  sourceDocumentId,
+}: DecisionParkIdentityOptions): string =>
+  sourceDocumentId === undefined
+    ? `${kind}:${decisionId}`
+    : `${kind}:${decisionId}:${sha256Hex(sourceDocumentId)}`;
 
-/** Every record identity an input parked for the decision can have. */
-export const decisionParkIdentities = (
+/**
+ * The keys an input parked for the decision can have: `bare` itself, and every
+ * key that starts with `prefix`. Those sort between `bare` and `end` in any
+ * collation, as a digest starts with a hexadecimal digit, so an index on the
+ * key bounds the read.
+ */
+export const decisionParkIdentityRanges = (
   decisionId: SafeId<"caseLawDecision">,
-): string[] =>
-  DECISION_PARK_KINDS.map((kind) => decisionParkIdentity(kind, decisionId));
+): { bare: string; prefix: string; end: string }[] =>
+  DECISION_PARK_KINDS.map((kind) => {
+    const bare = decisionParkIdentity({
+      kind,
+      decisionId,
+      sourceDocumentId: undefined,
+    });
+    return { bare, prefix: `${bare}:`, end: `${bare}:g` };
+  });

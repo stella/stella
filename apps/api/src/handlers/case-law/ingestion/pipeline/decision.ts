@@ -1240,7 +1240,7 @@ const runDecisionAttempt = async <
 /**
  * Park an observation whose identity reached a decision another source owns.
  * Nothing is written to that decision; the ledger keeps one row per linked
- * decision and source, and the latest input. Nothing consumes the park
+ * decision and document, and its latest input. Nothing consumes the park
  * automatically: an operator resolves it, for example by linking the pair
  * again with this source's row canonical. The publisher identity is left as
  * it was, so a later observation resolves the same way.
@@ -1271,10 +1271,11 @@ const parkForeignOwnedObservation = async (
           "Publisher identity resolves to a decision another source owns",
         // Keyed by the decision, not the payload: a keyless record would
         // otherwise park again each time its payload changes.
-        recordIdentity: decisionParkIdentity(
-          INGESTION_PARK_KIND.FOREIGN_OWNER,
+        recordIdentity: decisionParkIdentity({
+          kind: INGESTION_PARK_KIND.FOREIGN_OWNER,
           decisionId,
-        ),
+          sourceDocumentId: input.sourceDocumentId,
+        }),
         evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
       }),
   );
@@ -1314,10 +1315,11 @@ const parkHeldConflict = async (
       errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
       errorMessage:
         "Ruling identity differs from a decision with an attachment",
-      recordIdentity: decisionParkIdentity(
-        INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+      recordIdentity: decisionParkIdentity({
+        kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
         decisionId,
-      ),
+        sourceDocumentId: input.sourceDocumentId,
+      }),
     },
     async (tx) => {
       await lockParkedDecisionTx(tx, {

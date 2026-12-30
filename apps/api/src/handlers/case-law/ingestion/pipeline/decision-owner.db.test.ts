@@ -146,6 +146,10 @@ const DOCKET = "30 Cdo 2417/2025";
 const DECISION_DATE = "2025-09-16";
 const HOST_ORDER = 5;
 
+/** Stated here apart from the code: rows in the ledger carry these keys. */
+const parkIdentity = (kind: string, decisionId: string, document: string) =>
+  `${kind}:${decisionId}:${createSha256().update(document).digest("hex")}`;
+
 const COLLECTION_METADATA_KEY = "collectionEntry";
 const HELD_DOCKET = "2 Cdon 1548/97";
 const HELD_DATE = "1999-05-20";
@@ -1021,7 +1025,11 @@ describe("an observation reaching another source's decision", () => {
     expect(await failuresOf(republisher.id)).toEqual([
       {
         errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
-        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+        recordIdentity: parkIdentity(
+          INGESTION_PARK_KIND.FOREIGN_OWNER,
+          hostRow.id,
+          PUBLICATION_ID,
+        ),
       },
     ]);
     // The latest input is retained for review, and the identity still names
@@ -1062,7 +1070,11 @@ describe("an observation reaching another source's decision", () => {
     expect(await failuresOf(republisher.id)).toEqual([
       {
         errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
-        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+        recordIdentity: parkIdentity(
+          INGESTION_PARK_KIND.FOREIGN_OWNER,
+          hostRow.id,
+          PUBLICATION_ID,
+        ),
       },
     ]);
     expect(await evidenceOrdersOf(republisher.id)).toEqual([12n]);
@@ -1896,7 +1908,11 @@ describe("a record that declares a held-decision attachment", () => {
         earlier,
         {
           errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-          recordIdentity: `${INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT}:${hostRow.id}`,
+          recordIdentity: parkIdentity(
+            INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+            hostRow.id,
+            "new",
+          ),
         },
       ]);
       if (owner === "decision") {
@@ -1947,6 +1963,90 @@ describe("a record that declares a held-decision attachment", () => {
       expect(denied).toHaveLength(isFree ? 1 : 0);
     },
   );
+
+  test("two documents parked for one ruling are two records, and one takedown removes both", async () => {
+    const docket = `2 Cdon ${++ordinal}/1997`;
+    const { host, collection, declaration, hostRow } =
+      await heldSources(docket);
+    await store({
+      sourceId: collection.id,
+      input: collectionEntry("9586", docket),
+      order: 1,
+      declaration,
+    });
+    // As long as a publisher id may be: the key's own length must not follow it.
+    const documents = ["first", "second".padEnd(256, "x")];
+    for (const [index, sourceDocumentId] of documents.entries()) {
+      await store({
+        sourceId: host.id,
+        input: observation({
+          sourceDocumentId,
+          sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
+          caseNumber: docket,
+          court: "Krajský soud v Brně",
+          text: `Jiné znění ${index}.`,
+        }),
+        order: 20 + index,
+      });
+    }
+    // A park that names no document, as a record without a publisher id has.
+    const bare = `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`;
+    const { sourceDocumentId: _named, ...unnamed } = observation({
+      sourceDocumentId: "unnamed",
+    });
+    const keyless = await scopedDb(
+      async (tx) =>
+        await parkIngestionFailureTx(tx, {
+          sourceId: host.id,
+          input: unnamed,
+          observation: { order: 22n, observedAt: new Date("2026-11-02") },
+          errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+          errorMessage: "A record without a publisher id",
+          recordIdentity: bare,
+        }),
+    );
+    expect(keyless.isOk()).toBe(true);
+
+    expect(await failureKindsOf(host.id)).toHaveLength(3);
+    const parked = await db
+      .select({
+        document: caseLawIngestionFailureEvidence.sourceDocumentId,
+        identity: caseLawIngestionFailureEvidence.recordIdentity,
+        payloadHash: caseLawIngestionFailureEvidence.payloadHash,
+      })
+      .from(caseLawIngestionFailureEvidence)
+      .where(eq(caseLawIngestionFailureEvidence.sourceId, host.id));
+    expect(new Set(parked.map(({ document }) => document))).toEqual(
+      new Set([...documents, null]),
+    );
+    const records = async () =>
+      await db
+        .select({
+          recordKey: caseLawFailureEvidenceRetryRecords.recordKey,
+          payloadHash: caseLawFailureEvidenceRetryRecords.payloadHash,
+          holdReason: caseLawFailureEvidenceRetryRecords.holdReason,
+        })
+        .from(caseLawFailureEvidenceRetryRecords)
+        .where(eq(caseLawFailureEvidenceRetryRecords.sourceId, host.id));
+    // Each input is the current one of its own record.
+    expect(new Set((await records()).map((row) => row.payloadHash))).toEqual(
+      new Set(parked.map(({ payloadHash }) => payloadHash)),
+    );
+
+    await scopedDb(async (tx) => {
+      await lockCaseLawDecisionRows({ tx, decisionIds: [hostRow.id] });
+      await parkAttachmentsOfErasedDecisionTx(tx, hostRow.id);
+    });
+    expect(await evidenceOrdersOf(host.id)).toEqual([]);
+    const after = new Map(
+      (await records()).map((row) => [row.recordKey, row] as const),
+    );
+    for (const { identity } of parked) {
+      expect(
+        after.get(createSha256().update(identity).digest("hex")),
+      ).toMatchObject({ payloadHash: null, holdReason: "withdrawn" });
+    }
+  });
 
   test.each([
     { withdrawn: "before the replay" },
