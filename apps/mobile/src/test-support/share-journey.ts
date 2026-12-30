@@ -19,6 +19,7 @@ export {
   createSseParser,
   editChatTurn,
   EMPTY_ANSWER,
+  endedParts,
   joinChatTurn,
   parseChatEvent,
   probeChatTurn,
