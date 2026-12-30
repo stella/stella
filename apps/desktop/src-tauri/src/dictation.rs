@@ -691,9 +691,15 @@ impl DictationState {
     &self,
     expected_epoch: u64,
     generation: u64,
+    screen_locked: bool,
     transcript: String,
     cleaned: Option<Vec<Segment>>,
   ) -> Option<(bool, std::time::Instant)> {
+    // Do not store if the screen is already locked; a lock and unlock
+    // completing within this check-to-store moment is accepted.
+    if screen_locked {
+      return None;
+    }
     let expires_at = std::time::Instant::now() + dictation_retype::TEMPORARY_RETENTION;
     self.update(|inner| {
       if inner.temporary_epoch != expected_epoch {
@@ -711,6 +717,16 @@ impl DictationState {
         })
         .is_none();
       Some((first, expires_at))
+    })
+  }
+
+  pub(crate) fn stop_state(&self) -> Option<EventId> {
+    self.update(|inner| {
+      inner.commands = None;
+      inner.failure = None;
+      inner.last = None;
+      inner.temporary_epoch = inner.temporary_epoch.wrapping_add(1);
+      inner.history_listener.take()
     })
   }
 
@@ -1457,7 +1473,8 @@ pub fn temporary_epoch(app: &AppHandle) -> u64 {
 /// off, another copy replaced the board mid-dictation, and a non-password
 /// guard refused typing. Dropped at the next dictation start, quit, screen
 /// lock, account change, or after `TEMPORARY_RETENTION` (10 minutes).
-/// Returns the stored generation if `expected_epoch` is still current.
+/// Returns the stored generation if `expected_epoch` is still current and
+/// the screen is not locked.
 pub fn remember_temporary_last(
   app: &AppHandle,
   expected_epoch: u64,
@@ -1466,10 +1483,14 @@ pub fn remember_temporary_last(
 ) -> Option<u64> {
   use std::sync::atomic::{AtomicU64, Ordering};
   static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+  // Called from the dictation-engine worker thread (never the main thread).
+  let screen_locked =
+    stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked;
   let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
   let (first, expires_at) = app.state::<DictationState>().store_temporary_last(
     expected_epoch,
     generation,
+    screen_locked,
     transcript,
     cleaned,
   )?;
@@ -2225,13 +2246,11 @@ fn stop(app: &AppHandle) {
   unlisten(app);
   unlisten_retype(app);
   unlisten_fix(app);
-  // Dropping the sender ends the engine thread and with it the worker.
-  let history_listener = change(app, |inner| {
-    inner.commands = None;
-    inner.failure = None;
-    inner.last = None;
-    inner.history_listener.take()
-  });
+  // Dropping the sender ends the engine thread and with it the worker;
+  // raising temporary_epoch in the same update prevents an in-flight delivery
+  // from storing after stop.
+  let history_listener = app.state::<DictationState>().stop_state();
+  change(app, |_inner| ());
   if let Some(history_listener) = history_listener {
     app.unlisten(history_listener);
   }
@@ -3427,34 +3446,55 @@ mod tests {
     let stored = state.store_temporary_last(
       started_epoch,
       1,
+      false,
       "previous account secret".to_string(),
       None,
     );
     assert!(stored.is_none());
     assert!(state.update(|inner| inner.last.is_none()));
 
-    // Screen lock between refusal and store also leaves last empty.
+    // Screen lock at store time refuses to store even when epoch matches.
     let locked_epoch = state.temporary_epoch();
+    let stored_while_locked = state.store_temporary_last(
+      locked_epoch,
+      2,
+      true,
+      "screen locked dictation".to_string(),
+      None,
+    );
+    assert!(stored_while_locked.is_none());
+    assert!(state.update(|inner| inner.last.is_none()));
+
+    // Screen lock event between refusal and store also leaves last empty.
     state.invalidate_temporary_last();
     let stored_after_lock = state.store_temporary_last(
       locked_epoch,
-      2,
+      3,
+      false,
       "pre-lock dictation".to_string(),
       None,
     );
     assert!(stored_after_lock.is_none());
     assert!(state.update(|inner| inner.last.is_none()));
 
-    // Without invalidation, storing succeeds.
+    // stop_state raises temporary_epoch and clears last.
     let current_epoch = state.temporary_epoch();
     let stored_ok = state.store_temporary_last(
       current_epoch,
-      3,
+      4,
+      false,
       "current dictation".to_string(),
       None,
     );
     assert!(matches!(stored_ok, Some((true, _))));
-    assert!(state.update(|inner| inner.last.is_some()));
+    let _ = state.stop_state();
+    assert!(state.update(|inner| inner.last.is_none()));
+    assert_ne!(state.temporary_epoch(), current_epoch);
+    assert!(
+      state
+        .store_temporary_last(current_epoch, 5, false, "stale after stop".into(), None)
+        .is_none()
+    );
   }
 
   #[test]

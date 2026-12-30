@@ -236,13 +236,18 @@ impl DictationNotice {
     state.epoch
   }
 
-  fn should_close(&self, epoch: u64) -> bool {
-    self
-      .state
-      .lock()
-      .unwrap_or_else(|error| error.into_inner())
-      .epoch
-      == epoch
+  #[allow(
+    clippy::significant_drop_tightening,
+    reason = "hold the notice lock across the close call so a concurrent notice cannot race between check and close"
+  )]
+  fn try_close_for_epoch(&self, epoch: u64, on_close: impl FnOnce()) -> bool {
+    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+    if state.epoch != epoch {
+      return false;
+    }
+    state.epoch = state.epoch.wrapping_add(1);
+    on_close();
+    true
   }
 
   fn shown(&self) -> Option<Shown> {
@@ -612,34 +617,46 @@ const fn panel_action(notified: bool, panel_open: bool) -> PanelAction {
   }
 }
 
-const fn schedules_close_timer(action: PanelAction) -> bool {
-  matches!(action, PanelAction::Show | PanelAction::EmitChanged)
+fn tell_with(
+  notice: &DictationNotice,
+  shown: Shown,
+  notify: impl FnOnce(&Shown) -> bool,
+  panel_open: impl FnOnce() -> bool,
+  on_emit: impl FnOnce(),
+  on_show: impl FnOnce(u64),
+  on_schedule: impl FnOnce(u64),
+) -> Option<u64> {
+  notice.admit(shown.kind)?;
+  let notified = notify(&shown);
+  let epoch = notice.set_shown(shown);
+  let action = panel_action(notified, panel_open());
+  match action {
+    PanelAction::EmitChanged => {
+      on_emit();
+      on_schedule(epoch);
+    }
+    PanelAction::None => {}
+    PanelAction::Show => on_show(epoch),
+  }
+  Some(epoch)
 }
 
 fn tell(app: &AppHandle, shown: Shown) {
   let notice = app.state::<DictationNotice>();
-  if notice.admit(shown.kind).is_none() {
-    return;
-  }
-  let notified = shown.retype_generation.is_none() && notify(app, &shown);
-  let epoch = notice.set_shown(shown);
-  let action = panel_action(
-    notified,
-    app.get_webview_window(NOTICE_WINDOW_LABEL).is_some(),
-  );
-  match action {
-    PanelAction::EmitChanged => {
+  let _ = tell_with(
+    &notice,
+    shown,
+    |shown| shown.retype_generation.is_none() && notify(app, shown),
+    || app.get_webview_window(NOTICE_WINDOW_LABEL).is_some(),
+    || {
       crate::logging::best_effort(
         app.emit_to(NOTICE_WINDOW_LABEL, CHANGED_EVENT, ()),
         "emit dictation notice change",
       );
-      if schedules_close_timer(action) {
-        schedule_close(app, epoch);
-      }
-    }
-    PanelAction::None => {}
-    PanelAction::Show => show(app, epoch),
-  }
+    },
+    |epoch| show(app, epoch),
+    |epoch| schedule_close(app, epoch),
+  );
 }
 
 fn show(app: &AppHandle, epoch: u64) {
@@ -680,10 +697,17 @@ fn schedule_close(app: &AppHandle, epoch: u64) {
 }
 
 fn close_if_current(app: &AppHandle, epoch: u64) {
-  if !app.state::<DictationNotice>().should_close(epoch) {
-    return;
-  }
-  close(app);
+  // Check, invalidate, and close under the same state lock so a notice
+  // arriving in between cannot be closed by an earlier timer.
+  let _ = app
+    .state::<DictationNotice>()
+    .try_close_for_epoch(epoch, || {
+      if let Some(window) = app.get_webview_window(NOTICE_WINDOW_LABEL)
+        && window.close().is_err()
+      {
+        tracing::warn!("dictation notice could not be closed");
+      }
+    });
 }
 
 fn close(app: &AppHandle) {
@@ -1293,34 +1317,89 @@ mod tests {
   }
 
   #[test]
+  fn a_repeat_the_gate_refuses_sends_no_system_notification() {
+    let notice = DictationNotice::default();
+    let mut notified = 0usize;
+    for _ in 0..2 {
+      tell_with(
+        &notice,
+        Shown {
+          kind: NoticeKind::Microphone,
+          input_device: None,
+          missing: None,
+          retype_generation: None,
+        },
+        |_shown| {
+          notified += 1;
+          true
+        },
+        || false,
+        || {},
+        |_epoch| {},
+        |_epoch| {},
+      );
+    }
+    assert_eq!(notified, 1);
+  }
+
+  #[test]
   fn close_timer_renews_on_open_panel_and_ignores_stale_epochs() {
     let notice = DictationNotice::default();
-    let e1 = notice.set_shown(Shown {
-      kind: NoticeKind::PasteReplaced,
-      input_device: None,
-      missing: None,
-      retype_generation: Some(1),
-    });
-    assert!(notice.should_close(e1));
+    let mut shown_epochs = Vec::new();
+    let mut emitted = 0usize;
+    let mut scheduled = Vec::new();
 
-    // A second notice on an open panel gets a fresh epoch and timer.
-    assert!(schedules_close_timer(PanelAction::Show));
-    assert!(schedules_close_timer(PanelAction::EmitChanged));
-    assert!(!schedules_close_timer(PanelAction::None));
+    // First notice opens the panel via Show.
+    let e1 = tell_with(
+      &notice,
+      Shown {
+        kind: NoticeKind::PasteReplaced,
+        input_device: None,
+        missing: None,
+        retype_generation: Some(1),
+      },
+      |_shown| false,
+      || false,
+      || emitted += 1,
+      |epoch| shown_epochs.push(epoch),
+      |epoch| scheduled.push(epoch),
+    )
+    .expect("admitted");
+    assert_eq!(shown_epochs, vec![e1]);
+    assert_eq!(emitted, 0);
 
-    let e2 = notice.set_shown(Shown {
-      kind: NoticeKind::PasteReplaced,
-      input_device: None,
-      missing: None,
-      retype_generation: Some(2),
-    });
+    // Second notice on an open panel takes EmitChanged and MUST schedule a fresh timer.
+    let e2 = tell_with(
+      &notice,
+      Shown {
+        kind: NoticeKind::PasteReplaced,
+        input_device: None,
+        missing: None,
+        retype_generation: Some(2),
+      },
+      |_shown| false,
+      || true,
+      || emitted += 1,
+      |epoch| shown_epochs.push(epoch),
+      |epoch| scheduled.push(epoch),
+    )
+    .expect("admitted");
     assert_ne!(e1, e2);
-    assert!(!notice.should_close(e1));
-    assert!(notice.should_close(e2));
+    assert_eq!(emitted, 1);
+    assert_eq!(
+      scheduled,
+      vec![e2],
+      "EmitChanged arm of tell must schedule a fresh close timer for the new epoch"
+    );
 
-    // Dismissing invalidates e2, and reopening gets e3; earlier timers cannot close e3.
+    // Stale timer e1 cannot close e2.
+    let mut closed = 0usize;
+    assert!(!notice.try_close_for_epoch(e1, || closed += 1));
+    assert_eq!(closed, 0);
+
+    // Dismissing invalidates e2; reopening gets e3; neither e1 nor e2 can close e3.
     notice.invalidate_epoch();
-    assert!(!notice.should_close(e2));
+    assert!(!notice.try_close_for_epoch(e2, || closed += 1));
     let e3 = notice.set_shown(Shown {
       kind: NoticeKind::PasteReplaced,
       input_device: None,
@@ -1328,9 +1407,13 @@ mod tests {
       retype_generation: Some(3),
     });
     assert_ne!(e2, e3);
-    assert!(!notice.should_close(e1));
-    assert!(!notice.should_close(e2));
-    assert!(notice.should_close(e3));
+    assert!(!notice.try_close_for_epoch(e1, || closed += 1));
+    assert!(!notice.try_close_for_epoch(e2, || closed += 1));
+    assert_eq!(closed, 0);
+    // Current timer e3 closes once and invalidates itself atomically.
+    assert!(notice.try_close_for_epoch(e3, || closed += 1));
+    assert_eq!(closed, 1);
+    assert!(!notice.try_close_for_epoch(e3, || closed += 1));
   }
 
   #[test]
