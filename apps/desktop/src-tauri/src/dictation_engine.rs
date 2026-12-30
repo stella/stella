@@ -44,6 +44,7 @@ use crate::{
   dictation_hold_key::{Action, GlobeKey, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
+  dictation_live_input::{LiveInput, Pause},
   dictation_local_cleanup,
   dictation_media::{self, MediaGuard},
   dictation_microphone::{self, Choice, InputDevice},
@@ -298,6 +299,16 @@ enum Keying {
   Resuming,
 }
 
+/// What the pause and resume controls ask of the capture thread. The panel
+/// shows a pause only in [`Keying::Paused`].
+const fn pause_step(keying: Keying, action: Action) -> Option<(CaptureSignal, Keying)> {
+  match (keying, action) {
+    (Keying::Locked, Action::Pause) => Some((CaptureSignal::Pause, Keying::Pausing)),
+    (Keying::Paused, Action::Resume) => Some((CaptureSignal::Resume, Keying::Resuming)),
+    _ => None,
+  }
+}
+
 /// What a tick of a dictation listening for a stop phrase does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StopStep {
@@ -510,11 +521,13 @@ fn act(
     }
     Action::Pause | Action::Resume => {
       let capture = &mut active.capture;
-      let (signal, pending) = match (capture.keying, action) {
-        (Keying::Locked, Action::Pause) => (CaptureSignal::Pause, Keying::Pausing),
-        (Keying::Paused, Action::Resume) => (CaptureSignal::Resume, Keying::Resuming),
-        _ => return Some(active),
+      let Some((signal, pending)) = pause_step(capture.keying, action) else {
+        return Some(active);
       };
+      // Before the owner can open the microphone, never after.
+      if pending == Keying::Resuming {
+        dictation_preview::paused(app, false);
+      }
       if capture.recorder.stop.0.send(signal).is_ok() {
         capture.keying = pending;
       } else {
@@ -573,13 +586,13 @@ fn tick(
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
   match capture.keying {
-    Keying::Pausing if lock(&capture.recorder.tape).paused => {
+    Keying::Pausing if lock(&capture.recorder.tape).pause.is_on() => {
       capture.keying = Keying::Paused;
       dictation_preview::paused(app, true);
     }
-    Keying::Resuming if !lock(&capture.recorder.tape).paused => {
+    // The panel stopped saying so when the speaker asked to go on.
+    Keying::Resuming if !lock(&capture.recorder.tape).pause.is_on() => {
       capture.keying = Keying::Locked;
-      dictation_preview::paused(app, false);
     }
     _ => {}
   }
@@ -1685,7 +1698,7 @@ struct Tape {
   /// Only the thread owning the stream can replace it.
   switch: Option<(DictationId, Option<String>)>,
   awaiting_input: bool,
-  paused: bool,
+  pause: Pause,
   samples: Vec<f32>,
   taken: usize,
   /// Sticky across drains and reopens. A pause after sound, however long,
@@ -2276,7 +2289,7 @@ impl Startup {
     &mut self,
     opened: &Opened,
     now: Duration,
-    stream: &mut Option<S>,
+    stream: &mut LiveInput<S>,
     generation: &mut u64,
     signals: &Signals,
     permission: impl FnOnce() -> PermissionStatus,
@@ -2395,13 +2408,13 @@ impl Startup {
             return;
           }
           tried.push(next);
-          drop(stream.take());
+          stream.close();
           *generation += 1;
           if signals.stopped_within(Duration::ZERO) {
             return;
           }
           if let Some(reopened) = open(&device, next, *generation) {
-            *stream = Some(reopened);
+            stream.keep(reopened);
             return;
           }
         }
@@ -2410,10 +2423,10 @@ impl Startup {
     if signals.stopped_within(Duration::ZERO) {
       return;
     }
-    if stream.is_none() && !dictating {
+    if !stream.is_open() && !dictating {
       lock(&opened.tape).lost = true;
     }
-    if stream.is_none() || tried.is_empty() {
+    if !stream.is_open() || tried.is_empty() {
       warn(true);
     }
     *phase = StartPhase::Warned { started: *started };
@@ -2529,7 +2542,7 @@ fn capture(
         }),
       );
       let Some((app, _)) = meter else { return };
-      if stream.is_none() {
+      if !stream.is_open() {
         // Format recovery can leave no stream at all. The warning still
         // offers a new input until the speaker releases the key.
         lock(&opened.tape).awaiting_input = true;
@@ -2609,10 +2622,10 @@ fn keep_capturing<S>(
   signals: &Signals,
   look_every: Duration,
   now: impl Fn() -> Moment,
-  mut on_look: impl FnMut(&mut Option<S>, &mut u64, bool),
+  mut on_look: impl FnMut(&mut LiveInput<S>, &mut u64, bool),
   mut reopen: impl FnMut(Attempt) -> Option<S>,
 ) {
-  let mut active_stream = Some(stream);
+  let mut input = LiveInput::new(stream, lock(tape).pause.clone());
   let mut generation = 0_u64;
   let mut reopens = 0_usize;
   let mut resumed = false;
@@ -2621,15 +2634,18 @@ fn keep_capturing<S>(
     let trouble = match signals.next(look_every) {
       Some(CaptureSignal::Stop) => break,
       Some(CaptureSignal::Pause) => {
-        drop(active_stream.take());
         {
           let mut tape = lock(tape);
           tape.latest_dbfs = None;
-          tape.paused = true;
+          // The panel forgets a pending choice when it pauses. Resuming
+          // opens the current input, never one asked for before the pause.
+          tape.switch = None;
         }
+        input.pause();
         if !signals.wait_for_resume() {
           break;
         }
+        input.resume();
         Trouble::Resume
       }
       Some(CaptureSignal::Resume) => continue,
@@ -2644,17 +2660,13 @@ fn keep_capturing<S>(
       }
       None => {
         let before = generation;
-        on_look(
-          &mut active_stream,
-          &mut generation,
-          std::mem::take(&mut resumed),
-        );
+        on_look(&mut input, &mut generation, std::mem::take(&mut resumed));
         if signals.pause_requested.get() {
           continue;
         }
         // A release can arrive while dropping the old stream. If no
         // replacement opened, leave the warning up until the user finishes.
-        if active_stream.is_none() {
+        if !input.is_open() {
           if lock(tape).awaiting_input {
             continue;
           }
@@ -2672,7 +2684,7 @@ fn keep_capturing<S>(
       }
     };
     // Drop the dead stream before trying to reopen the device.
-    active_stream = None;
+    input.close();
     let buffers = lock(tape).buffers;
     let next_generation = generation + 1;
     let mut number = 0_usize;
@@ -2704,12 +2716,11 @@ fn keep_capturing<S>(
         generation = next_generation;
         if trouble == Trouble::Resume {
           resumed = true;
-          lock(tape).paused = false;
         } else {
           reopens += 1;
           tracing::info!(reopens, ?trouble, "dictation microphone stream recovered");
         }
-        active_stream = Some(reopened);
+        input.keep(reopened);
         watch = StallWatch::new(now(), buffers);
       }
       BridgeOutcome::Stopped | BridgeOutcome::Lost => {
@@ -2740,7 +2751,7 @@ fn keep_capturing<S>(
       }
     }
   }
-  drop(active_stream);
+  drop(input);
 }
 
 /// An input device as Settings lists it; `None` without a stable id.
@@ -3231,7 +3242,7 @@ fn listen_reopened(
 
 fn switch_microphone(
   opened: &Opened,
-  active: &mut Option<cpal::Stream>,
+  active: &mut LiveInput<cpal::Stream>,
   generation: u64,
   signals: &Signals,
   id: Option<&str>,
@@ -3278,7 +3289,7 @@ fn switch_microphone(
 }
 
 fn replace_input<S>(
-  active: &mut Option<S>,
+  active: &mut LiveInput<S>,
   tape: &Shared,
   stream: S,
   input: InputDevice,
@@ -3294,7 +3305,9 @@ fn replace_input<S>(
   }
   // Closing a stream can invoke its last callback. Keep the tape unlocked
   // until it has returned, then start a new silence interval.
-  drop(active.replace(stream));
+  if !active.keep(stream) {
+    return false;
+  }
   {
     let mut tape = lock(tape);
     tape.begin_format(format);
@@ -3584,6 +3597,8 @@ where
 
 #[cfg(test)]
 mod tests {
+  use std::sync::atomic::{AtomicU64, AtomicUsize};
+
   use super::*;
 
   #[test]
@@ -4198,7 +4213,7 @@ mod tests {
       },
       |_, generation, resumed| {
         assert_eq!(resumed, *generation != 0);
-        assert!(!lock(&microphone.tape).paused);
+        assert!(!lock(&microphone.tape).pause.is_on());
         microphone.deliver(0.25);
         if *generation == rounds as u64 {
           microphone.stop();
@@ -4208,7 +4223,8 @@ mod tests {
       },
       |attempt| {
         assert_eq!(attempt.trouble, Trouble::Resume);
-        assert!(lock(&microphone.tape).paused);
+        // The pause is over before a stream opens.
+        assert!(!lock(&microphone.tape).pause.is_on());
         microphone.deliver(0.5);
         Some(Stream(&microphone))
       },
@@ -4219,6 +4235,204 @@ mod tests {
       tape.samples,
       [vec![0.25], [0.5, 0.25].repeat(rounds)].concat()
     );
+  }
+
+  #[test]
+  fn pausing_retires_a_microphone_choice_that_was_not_taken_up() {
+    let recorded = FakeMicrophone::new().record(
+      |microphone, look| {
+        if look == 1 {
+          microphone.deliver(0.25);
+          lock(&microphone.tape).switch =
+            Some((DictationId::for_tests(44), Some("usb".into())));
+          microphone.sender.send(CaptureSignal::Pause).unwrap();
+          microphone.sender.send(CaptureSignal::Resume).unwrap();
+          return;
+        }
+        let tape = lock(&microphone.tape);
+        assert!(
+          !tape.pause.is_on(),
+          "an open microphone is never shown as paused"
+        );
+        assert!(tape.switch.is_none());
+        drop(tape);
+        microphone.stop();
+      },
+      |microphone| {
+        microphone.deliver(0.5);
+        Some(())
+      },
+    );
+    assert_eq!(recorded.reopened, [(Trouble::Resume, 0)]);
+    assert!(!recorded.lost);
+    assert_eq!(recorded.samples, [0.25, 0.5]);
+  }
+
+  /// Repeatable choices, without a clock or a random device.
+  struct Choices(u64);
+
+  impl Choices {
+    fn below(&mut self, limit: u64) -> u64 {
+      self.0 = self
+        .0
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+      (self.0 >> 33) % limit
+    }
+  }
+
+  #[derive(Default)]
+  struct Watched {
+    open: AtomicUsize,
+    shown_paused: AtomicBool,
+    generation: AtomicU64,
+    clock: AtomicU64,
+  }
+
+  /// Fails the test the moment it is open while the panel shows a pause.
+  struct WatchedStream<'a>(&'a Watched);
+
+  impl<'a> WatchedStream<'a> {
+    fn open(watched: &'a Watched) -> Self {
+      watched.open.fetch_add(1, Ordering::SeqCst);
+      assert!(!watched.shown_paused.load(Ordering::SeqCst));
+      Self(watched)
+    }
+  }
+
+  impl Drop for WatchedStream<'_> {
+    fn drop(&mut self) {
+      let shown_paused = self.0.shown_paused.load(Ordering::SeqCst);
+      self.0.open.fetch_sub(1, Ordering::SeqCst);
+      assert!(std::thread::panicking() || !shown_paused);
+    }
+  }
+
+  /// The capture thread runs for real; the test plays the engine and the
+  /// speaker in random order.
+  #[test]
+  fn a_pause_is_never_shown_while_a_microphone_is_open() {
+    for seed in 0..64 {
+      let watched = &Watched::default();
+      let tape = &Shared::default();
+      let (sender, receiver) = mpsc::channel();
+      let signals = Signals::new(sender.clone(), receiver);
+      std::thread::scope(|scope| {
+        let capture = scope.spawn(move || {
+          let choices = std::cell::RefCell::new(Choices(seed + 1000));
+          let opens = || choices.borrow_mut().below(4) > 0;
+          keep_capturing(
+            WatchedStream::open(watched),
+            tape,
+            &signals,
+            TEST_TICK,
+            || {
+              let now = millis(watched.clock.fetch_add(100, Ordering::SeqCst));
+              Moment {
+                monotonic: now,
+                wall: now,
+              }
+            },
+            |input, generation, _| {
+              let request = lock(tape).switch.take();
+              if request.is_some() {
+                if opens() && input.keep(WatchedStream::open(watched)) {
+                  *generation += 1;
+                  lock(tape).awaiting_input = false;
+                }
+              } else if choices.borrow_mut().below(8) == 0 {
+                // A silent microphone is tried in another format.
+                input.close();
+                *generation += 1;
+                if opens() {
+                  input.keep(WatchedStream::open(watched));
+                }
+              }
+              watched.generation.store(*generation, Ordering::SeqCst);
+              let mut tape = lock(tape);
+              tape.buffers += 1;
+              if !input.is_open() {
+                tape.awaiting_input = true;
+              }
+            },
+            |attempt| {
+              watched
+                .generation
+                .store(attempt.generation, Ordering::SeqCst);
+              opens().then(|| WatchedStream::open(watched))
+            },
+          );
+        });
+
+        let mut choices = Choices(seed);
+        let mut keying = Keying::Locked;
+        for step in 0..24 {
+          let action = match choices.below(12) {
+            0..=3 => Some(Action::Pause),
+            4..=7 => Some(Action::Resume),
+            8 | 9 => {
+              if keying == Keying::Locked {
+                lock(tape).switch =
+                  Some((DictationId::for_tests(seed), Some("usb".into())));
+              }
+              None
+            }
+            10 => {
+              let lost = CaptureSignal::StreamError {
+                generation: watched.generation.load(Ordering::SeqCst),
+                kind: cpal::ErrorKind::DeviceNotAvailable,
+              };
+              drop(sender.send(lost));
+              None
+            }
+            _ if step < 8 => None,
+            _ => break,
+          };
+          if let Some((signal, pending)) =
+            action.and_then(|action| pause_step(keying, action))
+          {
+            if pending == Keying::Resuming {
+              watched.shown_paused.store(false, Ordering::SeqCst);
+            }
+            drop(sender.send(signal));
+            keying = pending;
+          }
+          // Half the steps follow at once, the others after things settled.
+          let settle = choices.below(2) == 0;
+          loop {
+            let paused = lock(tape).pause.is_on();
+            match keying {
+              Keying::Pausing if paused => {
+                keying = Keying::Paused;
+                watched.shown_paused.store(true, Ordering::SeqCst);
+              }
+              Keying::Resuming if !paused => keying = Keying::Locked,
+              _ => {}
+            }
+            let open = watched.open.load(Ordering::SeqCst);
+            if keying == Keying::Paused {
+              assert_eq!(open, 0, "seed {seed}, step {step}");
+            }
+            let settled = match keying {
+              Keying::Paused => true,
+              Keying::Locked => open > 0 || lock(tape).awaiting_input,
+              _ => false,
+            };
+            if !settle || settled || capture.is_finished() {
+              break;
+            }
+            std::thread::yield_now();
+          }
+          if capture.is_finished() {
+            break;
+          }
+        }
+        // Finishing sends the stop, discarding lets go of the recorder.
+        drop(StopOnDrop(sender));
+        capture.join().unwrap();
+        assert_eq!(watched.open.load(Ordering::SeqCst), 0, "seed {seed}");
+      });
+    }
   }
 
   #[test]
@@ -4376,7 +4590,7 @@ mod tests {
     opened: Opened,
     microphone: FakeMicrophone,
     startup: Startup,
-    stream: Option<Format>,
+    stream: LiveInput<Format>,
     generation: u64,
     attempts: Vec<Format>,
     warning: bool,
@@ -4406,7 +4620,7 @@ mod tests {
         opened,
         microphone,
         startup: Startup::default(),
-        stream: Some(SYSTEM),
+        stream: LiveInput::new(SYSTEM, Pause::default()),
         generation: 0,
         attempts: Vec::new(),
         warning: false,
@@ -4525,7 +4739,7 @@ mod tests {
           mic.looks.set(mic.looks.get() + 1);
           assert!(mic.looks.get() < 100);
           mic.clock.set(mic.clock.get() + millis(500));
-          deliver(active.as_mut().unwrap(), mic.looks.get());
+          deliver(active.stream_mut().unwrap(), mic.looks.get());
           self.startup.look(
             opened,
             mic.clock.get(),
@@ -4637,12 +4851,12 @@ mod tests {
       let tape = lock(tape);
       let current = &tape.input.as_ref().unwrap().id;
       if switched {
-        assert_eq!(input.stream, Some(OTHER));
+        assert_eq!(input.stream.stream(), Some(&OTHER));
         assert_eq!(current, "replacement");
         assert_eq!(tape.source, Some((11, OTHER)));
         assert_eq!(tape.samples, [0.75, -0.5]);
       } else {
-        assert_eq!(input.stream, Some(SYSTEM));
+        assert_eq!(input.stream.stream(), Some(&SYSTEM));
         assert_eq!(current, "earlier-input");
         assert_eq!(tape.source, Some((0, SYSTEM)));
         assert_eq!(tape.samples, [0.75]);
@@ -4868,7 +5082,7 @@ mod tests {
     }
     assert!(input.warning);
     assert_eq!(input.attempts, [SYSTEM, OTHER]);
-    assert_eq!(input.stream, Some(OTHER));
+    assert_eq!(input.stream.stream(), Some(&OTHER));
     input.send(&[f32::MIN_POSITIVE]);
     assert!(!input.warning);
     assert_eq!(
@@ -4914,7 +5128,7 @@ mod tests {
     assert_eq!(input.attempts, [SYSTEM, OTHER]);
     input.send(&[0.125]);
     assert_eq!(input.recorded, [[0.0; 10].as_slice(), &[0.125]].concat());
-    assert_eq!(input.stream, Some(OTHER));
+    assert_eq!(input.stream.stream(), Some(&OTHER));
     assert!(!input.warning);
   }
 
