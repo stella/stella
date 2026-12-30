@@ -23,6 +23,7 @@ import {
 } from "./dictation-notice";
 import type {
   DictationNoticeAction,
+  DictationNoticeKind,
   DictationNoticeSnapshot,
 } from "./dictation-notice";
 
@@ -44,11 +45,13 @@ const DictationNoticeApp = () => {
 
   useMountEffect(() => {
     let disposed = false;
+    let latestRequest = 0;
     const read = async () => {
+      const requestId = ++latestRequest;
       const result = await Result.tryPromise(async () =>
         invoke<unknown>("dictation_notice_get_state"),
       );
-      if (disposed) {
+      if (disposed || requestId !== latestRequest) {
         return;
       }
       if (Result.isError(result) || !isDictationNoticeSnapshot(result.value)) {
@@ -70,8 +73,10 @@ const DictationNoticeApp = () => {
         void read();
       },
       onError: reportFailure,
+      onSubscribed: () => {
+        void read();
+      },
     });
-    void read();
     return () => {
       disposed = true;
       stopListening();
@@ -119,6 +124,7 @@ const DictationNoticeApp = () => {
                   copy.action === "chooseMicrophone"
                     ? "chooseMicrophone"
                     : "fix",
+                  snapshot.kind,
                   copy.action === "retype"
                     ? (snapshot.retypeGeneration ?? undefined)
                     : undefined,
@@ -135,7 +141,7 @@ const DictationNoticeApp = () => {
           snapshot.kind === "nothingHeard" ? (
             <Button
               onClick={() => {
-                respond("chooseMicrophone");
+                respond("chooseMicrophone", snapshot.kind);
               }}
               size="sm"
               variant="outline"
@@ -149,7 +155,7 @@ const DictationNoticeApp = () => {
         aria-label={t("dismiss")}
         className="shrink-0"
         onClick={() => {
-          respond("dismiss");
+          respond("dismiss", snapshot.kind);
         }}
         size="icon-xs"
         variant="ghost"
@@ -160,11 +166,17 @@ const DictationNoticeApp = () => {
   );
 };
 
-const respond = (action: DictationNoticeAction, generation?: number) => {
+const respond = (
+  action: DictationNoticeAction,
+  kind: DictationNoticeKind,
+  generation?: number,
+) => {
   void Result.tryPromise(async () =>
     invoke(
       "dictation_notice_respond",
-      generation === undefined ? { action } : { action, generation },
+      generation === undefined
+        ? { action, kind }
+        : { action, generation, kind },
     ),
   ).then((result) => {
     if (Result.isError(result)) {

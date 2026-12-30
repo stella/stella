@@ -95,6 +95,7 @@ fn restore_next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
 enum QuitRestore<E> {
   Restored,
   Replaced,
+  Cleared(isize, E),
   Failed(E),
 }
 
@@ -102,10 +103,17 @@ fn quit_restore<S, E>(
   slot: &mut Option<Pending<S>>,
   restore: impl FnOnce(isize, &S) -> QuitRestore<E>,
 ) -> Option<QuitRestore<E>> {
-  let last = slot.take()?;
+  let mut last = slot.take()?;
   let outcome = restore(last.count, &last.original);
-  if matches!(outcome, QuitRestore::Failed(_)) {
-    *slot = Some(last);
+  match outcome {
+    QuitRestore::Cleared(new_count, _) => {
+      last.count = new_count;
+      *slot = Some(last);
+    }
+    QuitRestore::Failed(_) => {
+      *slot = Some(last);
+    }
+    QuitRestore::Restored | QuitRestore::Replaced => {}
   }
   Some(outcome)
 }
@@ -668,6 +676,9 @@ pub mod delivery {
       ) {
         Ok(_) => QuitRestore::Restored,
         Err(WriteError::Replaced) => QuitRestore::Replaced,
+        Err(WriteError::Cleared(new_count)) => {
+          QuitRestore::Cleared(new_count, WriteError::Cleared(new_count))
+        }
         Err(error) => QuitRestore::Failed(error),
       });
     match outcome {
@@ -678,7 +689,7 @@ pub mod delivery {
       Some(QuitRestore::Replaced) => {
         tracing::debug!("dictation clipboard already replaced at exit");
       }
-      Some(QuitRestore::Failed(error)) => {
+      Some(QuitRestore::Cleared(_, error) | QuitRestore::Failed(error)) => {
         tracing::debug!(?error, "dictation clipboard restore unavailable at exit");
       }
     }
@@ -2514,6 +2525,47 @@ mod tests {
     let retry = quit_restore(&mut busy_slot, |_, _| QuitRestore::<&str>::Restored);
     assert_eq!(retry, Some(QuitRestore::Restored));
     assert!(busy_slot.is_none());
+
+    // Partial restore that cleared the board advances Pending.count so a
+    // second restore still sees its own cleared board and succeeds, while a
+    // foreign copy in between still wins.
+    let mut cleared_slot = Some(Pending {
+      count: 16,
+      original: "user original copy",
+      signal: Arc::default(),
+    });
+    let cleared = quit_restore(&mut cleared_slot, |_, _| {
+      QuitRestore::Cleared(17, "partial")
+    });
+    assert_eq!(cleared, Some(QuitRestore::Cleared(17, "partial")));
+    assert_eq!(cleared_slot.as_ref().map(|p| p.count), Some(17));
+    let mut seen_expected = None;
+    let second_ok = quit_restore(&mut cleared_slot, |expected, _| {
+      seen_expected = Some(expected);
+      QuitRestore::<&str>::Restored
+    });
+    assert_eq!(seen_expected, Some(17));
+    assert_eq!(second_ok, Some(QuitRestore::Restored));
+    assert!(cleared_slot.is_none());
+
+    let mut cleared_then_foreign = Some(Pending {
+      count: 18,
+      original: "user original copy",
+      signal: Arc::default(),
+    });
+    let _ = quit_restore(&mut cleared_then_foreign, |_, _| {
+      QuitRestore::Cleared(19, "partial")
+    });
+    let foreign_count = 20;
+    let foreign_outcome = quit_restore(&mut cleared_then_foreign, |expected, _| {
+      if foreign_count != expected {
+        QuitRestore::<&str>::Replaced
+      } else {
+        QuitRestore::Restored
+      }
+    });
+    assert_eq!(foreign_outcome, Some(QuitRestore::Replaced));
+    assert!(cleared_then_foreign.is_none());
   }
 
   #[test]

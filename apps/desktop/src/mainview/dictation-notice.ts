@@ -27,7 +27,7 @@ const KINDS = [
   "pasteUnread",
   "pasteUnreadInsert",
 ] as const;
-type DictationNoticeKind = (typeof KINDS)[number];
+export type DictationNoticeKind = (typeof KINDS)[number];
 
 /**
  * `request` asks the OS for the microphone, `openSettings` opens its privacy
