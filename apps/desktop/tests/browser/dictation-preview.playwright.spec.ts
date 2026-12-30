@@ -882,7 +882,7 @@ for (const language of ["cs", "de", "pl"] as const) {
             sentence: sentenceRect.toJSON(),
             contentRight,
             surroundingTextWidth,
-            textContent: sentence.textContent ?? "",
+            textContent: sentence.textContent,
             chooser: chooser.getBoundingClientRect().toJSON(),
             chevronRight: chevron?.getBoundingClientRect().right ?? 0,
             controls: controls?.getBoundingClientRect().toJSON() ?? null,
