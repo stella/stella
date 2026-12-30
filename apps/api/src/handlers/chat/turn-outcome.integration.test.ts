@@ -1176,8 +1176,11 @@ describe.each(TANSTACK_AI_PROVIDERS)(
             // The page reads its chat again when one of its settings changes.
             await client.setWebSearch(true);
           }
+          await client.settle();
+          const exchanges = harness.recordThread(threadId);
           await client.approve(callId, approved);
           expect(client.takeErrors()).toEqual([]);
+          expect(answersInterrupt(exchanges)).toEqual([true]);
           expect(harness.executions).toHaveLength(runs);
           await harness.expectSoundWebClient({ client, threadId });
           expect((await latestTurnOf(threadId)).status).toBe("completed");
@@ -1189,36 +1192,88 @@ describe.each(TANSTACK_AI_PROVIDERS)(
   },
 );
 
-test("a call of the second model takes only its own answer, once", async () => {
-  const { callId, client, close, harness, threadId } =
-    await openSecondModelCall("openai");
-  try {
-    const asked = await harness.lastAssistant(threadId);
-    const interruptedRunId =
-      (await latestTurnOf(threadId)).runId ?? panic("The turn has a run");
-    const call = pendingApprovalCallOf(asked.parts);
-    const answerWith = async (approvalId: string) =>
-      await harness.sendUnchecked(
-        harness.approveContext({
-          call: { ...call, approval: { ...call.approval, id: approvalId } },
-          interruptedRunId,
-          messageId: asked.id,
-          parts: asked.parts,
-          threadId,
-        }),
-      );
-    expect(await answerWith("approval_of-another-call")).toMatchObject({
-      code: 400,
-    });
-    expect(harness.executions).toEqual([]);
-    await client.approve(callId, true);
-    expect(harness.executions).toHaveLength(1);
-    expect(await answerWith(call.approval.id)).toMatchObject({ code: 400 });
-    expect(harness.executions).toHaveLength(1);
-  } finally {
-    await close();
-  }
-});
+const ATTEMPT_RUN_ID = "chat-1767000000000-k3x9q2a";
+
+/** Stores the interrupt the thread waits on under the id of an attempt, as
+ *  releases up to v0.9.148 did where the second model asked. */
+const storeUnderAttempt = async (
+  harness: ReturnType<typeof createApprovalHarness>,
+  threadId: SafeId<"chatThread">,
+) => {
+  const { id } = await harness.lastAssistant(threadId);
+  const [stored] = await testDb
+    .update(chatMessages)
+    .set({
+      content: sql`regexp_replace(${chatMessages.content}::text, '("interruptedRunId": *)"[^"]+"', ${`\\1"${ATTEMPT_RUN_ID}"`})::jsonb`,
+    })
+    .where(eq(chatMessages.id, id))
+    .returning({ content: chatMessages.content });
+  expect(JSON.stringify(stored)).toContain(`"${ATTEMPT_RUN_ID}"`);
+};
+
+test.each(["its turn", "an attempt"] as const)(
+  "a call of the second model stored under the run id of %s takes only its own answer, once",
+  async (storedUnder) => {
+    const elsewhere = await openSecondModelCall("openai");
+    const otherRunId = (await latestTurnOf(elsewhere.threadId)).runId;
+    const otherAsked = await elsewhere.harness.lastAssistant(
+      elsewhere.threadId,
+    );
+    await elsewhere.close();
+    const { callId, client, close, harness, threadId } =
+      await openSecondModelCall("openai");
+    try {
+      client.dispose();
+      if (storedUnder === "an attempt") {
+        await storeUnderAttempt(harness, threadId);
+      }
+      const asked = await harness.lastAssistant(threadId);
+      const interruptedRunId =
+        (await latestTurnOf(threadId)).runId ?? panic("The turn has a run");
+      const call = pendingApprovalCallOf(asked.parts);
+      const own = {
+        approvalId: call.approval.id,
+        interruptedRunId,
+        messageId: asked.id,
+      };
+      const answerWith = async ({
+        approvalId,
+        ...answer
+      }: typeof own): Promise<unknown> =>
+        await harness.sendUnchecked(
+          harness.approveContext({
+            ...answer,
+            call: { ...call, approval: { ...call.approval, id: approvalId } },
+            parts: asked.parts,
+            threadId,
+          }),
+        );
+      for (const foreign of [
+        { ...own, approvalId: "approval_of-another-call" },
+        {
+          ...own,
+          interruptedRunId: otherRunId ?? panic("The other turn has a run"),
+          messageId: otherAsked.id,
+        },
+      ]) {
+        expect(await answerWith(foreign)).toMatchObject({
+          code: expect.any(Number),
+        });
+        expect(harness.executions).toEqual([]);
+        expect((await latestTurnOf(threadId)).status).toBe("awaiting-user");
+      }
+      const opened = await harness.openWebClient(threadId);
+      await opened.settle();
+      await opened.approve(callId, true);
+      opened.dispose();
+      expect(harness.executions).toHaveLength(1);
+      expect(await answerWith(own)).toMatchObject({ code: 400 });
+      expect(harness.executions).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  },
+);
 
 test("a turn answered by the second model records each model's call once", async () => {
   const own = eq(usageEvents.userId, ids.userA1);
@@ -1288,33 +1343,40 @@ test("a second model's call keeps the thinking before it, live and stored", asyn
   }
 });
 
-test("a stored call whose binding names its attempt is answered on a page opened anew", async () => {
-  const { callId, client, close, harness, threadId } =
-    await openSecondModelCall("openai");
-  try {
-    const { id } = await harness.lastAssistant(threadId);
-    const [stored] = await testDb
-      .update(chatMessages)
-      .set({
-        content: sql`regexp_replace(${chatMessages.content}::text, '("interruptedRunId": *)"[^"]+"', '\\1"chat-attempt"')::jsonb`,
-      })
-      .where(eq(chatMessages.id, id))
-      .returning({ content: chatMessages.content });
-    expect(JSON.stringify(stored)).toContain('"chat-attempt"');
-    client.dispose();
-    const opened = await harness.openWebClient(threadId);
+test.each([
+  { knowsInterrupt: true, page: "has read the turn" },
+  { knowsInterrupt: false, page: "still reads the turn" },
+])(
+  "a stored call whose binding names its attempt is answered on a page opened anew that $page",
+  async ({ knowsInterrupt }) => {
+    const { callId, client, close, harness, threadId } =
+      await openSecondModelCall("openai");
     try {
-      await opened.approve(callId, true);
-      expect(opened.takeErrors()).toEqual([]);
-      expect(harness.executions).toHaveLength(1);
-      expect((await latestTurnOf(threadId)).status).toBe("completed");
+      client.dispose();
+      await storeUnderAttempt(harness, threadId);
+      if (!knowsInterrupt) {
+        harness.holdTurnReadUntilAnswer(threadId);
+      }
+      const opened = await harness.openWebClient(threadId);
+      try {
+        if (knowsInterrupt) {
+          // No read of the page is open any more.
+          await opened.settle();
+        }
+        const exchanges = harness.recordThread(threadId);
+        await opened.approve(callId, true);
+        expect(opened.takeErrors()).toEqual([]);
+        expect(answersInterrupt(exchanges)).toEqual([knowsInterrupt]);
+        expect(harness.executions).toHaveLength(1);
+        expect((await latestTurnOf(threadId)).status).toBe("completed");
+      } finally {
+        opened.dispose();
+      }
     } finally {
-      opened.dispose();
+      await close();
     }
-  } finally {
-    await close();
-  }
-});
+  },
+);
 
 /** What a combination's turn owes: its settlement, and no violation. */
 const expectedResultOf = (combination: TurnCombination): TurnResult => {

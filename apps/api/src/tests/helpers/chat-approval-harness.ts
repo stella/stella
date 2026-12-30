@@ -1386,6 +1386,8 @@ export const createApprovalHarness = ({
   const recordings = new Map<string, RecordedExchange[]>();
   /** Threads whose responses reach the page as the server writes them. */
   const liveThreads = new Set<string>();
+  /** The turn reads held until the thread's next answer arrives. */
+  const heldTurnReads = new Map<string, PromiseWithResolvers<void>>();
   /** Per thread: drops the connection of the response still streaming. */
   const openConnections = new Map<string, () => void>();
   /** Threads whose streaming response the page has asked the server to
@@ -1711,6 +1713,8 @@ export const createApprovalHarness = ({
       };
     }
     const raw = decoded.output;
+    heldTurnReads.get(raw.threadId)?.resolve();
+    heldTurnReads.delete(raw.threadId);
     bufferedViews.delete(raw.threadId);
     const endRecord = beginRecord(raw);
     const { turnIntent } = raw.forwardedProps;
@@ -1909,6 +1913,7 @@ export const createApprovalHarness = ({
       (init?.method ?? "GET") === "GET"
     ) {
       const delivery = resume["delivery"] === "join" ? "join" : "resume";
+      await heldTurnReads.get(resume["threadId"])?.promise;
       const handler = delivery === "join" ? joinChatTurn : probeChatTurn;
       const set = { headers: {}, status: 200 };
       const answer: unknown = await dispatchChatRequest(
@@ -2411,6 +2416,11 @@ export const createApprovalHarness = ({
      *  writes them, so the page can stop one or lose its connection. */
     streamLive: (threadId: SafeId<"chatThread">) => {
       liveThreads.add(threadId);
+    },
+    /** Holds what a page opened on `threadId` reads of its turn, the interrupt
+     *  the turn waits on, until the thread's next answer has arrived. */
+    holdTurnReadUntilAnswer: (threadId: SafeId<"chatThread">) => {
+      heldTurnReads.set(threadId, Promise.withResolvers());
     },
     /** From now on, `threadId`'s responses reach the page whole again. */
     streamWhole: (threadId: SafeId<"chatThread">) => {
