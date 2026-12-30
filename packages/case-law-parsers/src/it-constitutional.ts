@@ -368,6 +368,99 @@ const parseYear = (xml: string, rootName: string) =>
     return Result.ok(entries);
   });
 
+const ALLOWED_DECISION_TEXT_PATHS = new Set([
+  "pronuncia/pronuncia_testata/anno_pronuncia",
+  "pronuncia/pronuncia_testata/numero_pronuncia",
+  "pronuncia/pronuncia_testata/ecli",
+  "pronuncia/pronuncia_testata/tipologia_pronuncia",
+  "pronuncia/pronuncia_testata/presidente",
+  "pronuncia/pronuncia_testata/relatore_pronuncia",
+  "pronuncia/pronuncia_testata/redattore_pronuncia",
+  "pronuncia/pronuncia_testata/data_decisione",
+  "pronuncia/pronuncia_testata/data_deposito",
+]);
+
+const CITATION_LEAF_FIELDS = [
+  "codice",
+  "descrizione",
+  "numero",
+  "data",
+  "articolo",
+  "specificazione_articolo",
+  "comma",
+  "specificazione_comma",
+] as const;
+
+const ALLOWED_MASSIME_TEXT_PATHS = new Set([
+  "pronuncia/pronuncia_testata/anno_pronuncia",
+  "pronuncia/pronuncia_testata/numero_pronuncia",
+  "pronuncia/pronuncia_testata/tipologia_pronuncia",
+  "pronuncia/pronuncia_testata/data_decisione",
+  "pronuncia/pronuncia_testata/data_deposito",
+  "pronuncia/pronuncia_testata/tipologia_giudizio",
+  "pronuncia/massime/massima/numero",
+  "pronuncia/massime/massima/titolo",
+  "pronuncia/massime/massima/testo",
+  ...CITATION_LEAF_FIELDS.map(
+    (leaf) => `pronuncia/massime/massima/parametri/parametro/${leaf}`,
+  ),
+  ...CITATION_LEAF_FIELDS.map(
+    (leaf) => `pronuncia/massime/massima/norme/norma/${leaf}`,
+  ),
+]);
+
+const isElement = (node: Node): node is Element =>
+  node.nodeType === Node.ELEMENT_NODE;
+
+const rejectUnknownTextPaths = ({
+  node,
+  path,
+  decisionId,
+  archive,
+  allowed,
+  allowSubtreePrefixes = [],
+}: {
+  node: Element;
+  path: string;
+  decisionId: string;
+  archive: "Pronunce" | "Massime";
+  allowed: ReadonlySet<string>;
+  allowSubtreePrefixes?: readonly string[];
+}): Result<void, ParseXmlError> => {
+  if (
+    allowSubtreePrefixes.some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+    )
+  ) {
+    return Result.ok(undefined);
+  }
+  for (const child of node.childNodes) {
+    if (isText(child) && (child.nodeValue ?? "").trim().length > 0) {
+      if (!allowed.has(path)) {
+        return invalid(
+          `Stopping Italian source: unknown text field "${path}" in ${archive} archive for decision ${decisionId}`,
+        );
+      }
+      continue;
+    }
+    if (!isElement(child)) {
+      continue;
+    }
+    const nested = rejectUnknownTextPaths({
+      node: child,
+      path: `${path}/${child.nodeName}`,
+      decisionId,
+      archive,
+      allowed,
+      allowSubtreePrefixes,
+    });
+    if (nested.isErr()) {
+      return nested;
+    }
+  }
+  return Result.ok(undefined);
+};
+
 export const parseItalianDecisions = (xml: string) =>
   Result.gen(function* () {
     const entries = yield* parseYear(xml, "elenco_pronunce");
@@ -375,6 +468,14 @@ export const parseItalianDecisions = (xml: string) =>
     const mappings = new Set<string>();
     const ids = new Set<string>();
     for (const { entry, head, identity } of entries) {
+      yield* rejectUnknownTextPaths({
+        node: entry,
+        path: "pronuncia",
+        decisionId: identity.decisionId,
+        archive: "Pronunce",
+        allowed: ALLOWED_DECISION_TEXT_PATHS,
+        allowSubtreePrefixes: ["pronuncia/pronuncia_testo"],
+      });
       const body = one(entry, "pronuncia_testo");
       if (
         !body ||
@@ -485,6 +586,17 @@ export const parseItalianMassime = (xml: string) =>
     let emptyGroupCount = 0;
     const byDecision = new Map<string, Set<string>>();
     for (const { entry, head, identity } of entries) {
+      yield* rejectUnknownTextPaths({
+        node: entry,
+        path: "pronuncia",
+        decisionId: identity.decisionId,
+        archive: "Massime",
+        allowed: ALLOWED_MASSIME_TEXT_PATHS,
+        allowSubtreePrefixes: [
+          "pronuncia/massime/massima/titolo",
+          "pronuncia/massime/massima/testo",
+        ],
+      });
       const groups = many(entry, "massime");
       if (!groups.length) {
         return invalid("Missing massime group");

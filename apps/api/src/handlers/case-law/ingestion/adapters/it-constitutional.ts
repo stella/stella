@@ -38,7 +38,6 @@ import {
   PUBLISHER_REQUEST,
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalListed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
   type SyncPage,
@@ -753,6 +752,8 @@ type AnnualListing = {
   year: number;
   nextYear: number | null;
   revision: string;
+  pronunceSha256: string;
+  massimeSha256: string;
   rows: ListedDecision[];
 };
 // Acquisition time and period-wide digests describe the observation, not
@@ -801,6 +802,56 @@ const reportCrossYearDuplicateDiff = ({
 
 type CachedPeriod = { loaded: LoadedPeriod; expires: number };
 type CachedSnapshot = { year: number; snapshot: AnnualSnapshot };
+
+const ARCHIVE_PERIOD_RESTARTED_EVENT =
+  "case_law.ingestion.archive_period_restarted";
+
+const emitAnnualArchiveSummary = ({
+  year,
+  snapshot,
+  rows,
+  leftToOwnYear,
+  retrieval,
+  cachedPeriods,
+  cachedSnapshots,
+}: {
+  year: number;
+  snapshot: AnnualSnapshot;
+  rows: readonly ListedDecision[];
+  leftToOwnYear: number;
+  retrieval: LoadedPeriod["retrieval"];
+  cachedPeriods: number;
+  cachedSnapshots: number;
+}) => {
+  const takenIds = new Set(rows.map((row) => row.decisionId));
+  const headnoteCount = snapshot.massime.filter((note) => {
+    const header = snapshot.massimaHeaders[note.headerIndex];
+    return header !== undefined && takenIds.has(header.decisionId);
+  }).length;
+  const hyphenatedLineBreaks = snapshot.decisions.reduce(
+    (sum, decision) => sum + decision.hyphenatedLineBreaks,
+    0,
+  );
+  const joinedSentenceEndBreaks = snapshot.decisions.reduce(
+    (sum, decision) => sum + decision.joinedSentenceEndBreaks,
+    0,
+  );
+  getIngestionDiagnosticsSink().info(ANNUAL_ARCHIVE_SUMMARY_EVENT, {
+    source: KEY,
+    year,
+    fileEntries: snapshot.decisions.length,
+    takenHere: rows.length,
+    headnoteCount,
+    leftToOwnYear,
+    emptyHeadnoteGroups: snapshot.emptyMassimeGroupCount,
+    hyphenatedLineBreaks,
+    joinedSentenceEndBreaks,
+    pronunceSha256: retrieval.pronunceSha256,
+    massimeSha256: retrieval.massimeSha256,
+    cachedPeriods,
+    cachedSnapshots,
+  });
+};
 
 // Keep at most the current period/year and one foreign period/year needed for a
 // cross-year lookup; evict expired periods on every read.
@@ -960,28 +1011,14 @@ const archiveReader = () => {
         });
       }
 
-      const hyphenatedLineBreaks = snapshot.decisions.reduce(
-        (sum, decision) => sum + decision.hyphenatedLineBreaks,
-        0,
-      );
-      const joinedSentenceEndBreaks = snapshot.decisions.reduce(
-        (sum, decision) => sum + decision.joinedSentenceEndBreaks,
-        0,
-      );
-      const cachedPeriods = (currentPeriod ? 1 : 0) + (foreignPeriod ? 1 : 0);
-      const cachedSnapshots =
-        (currentSnapshot ? 1 : 0) + (foreignSnapshot ? 1 : 0);
-      getIngestionDiagnosticsSink().info(ANNUAL_ARCHIVE_SUMMARY_EVENT, {
-        source: KEY,
+      emitAnnualArchiveSummary({
         year,
-        fileEntries: snapshot.decisions.length,
-        takenHere: rows.length,
+        snapshot,
+        rows,
         leftToOwnYear,
-        emptyHeadnoteGroups: snapshot.emptyMassimeGroupCount,
-        hyphenatedLineBreaks,
-        joinedSentenceEndBreaks,
-        cachedPeriods,
-        cachedSnapshots,
+        retrieval: loaded.retrieval,
+        cachedPeriods: (currentPeriod ? 1 : 0) + (foreignPeriod ? 1 : 0),
+        cachedSnapshots: (currentSnapshot ? 1 : 0) + (foreignSnapshot ? 1 : 0),
       });
 
       const revision = sha256Hex(
@@ -992,6 +1029,8 @@ const archiveReader = () => {
       annual = {
         year,
         revision,
+        pronunceSha256: loaded.retrieval.pronunceSha256,
+        massimeSha256: loaded.retrieval.massimeSha256,
         rows,
         nextYear:
           PERIODS[period].last === null && year === loaded.archive.years.at(-1)
@@ -1058,8 +1097,87 @@ const pageFor = async ({
     nextYear: current.nextYear,
     publisherCount: current.rows.length,
     revision: current.revision,
+    pronunceSha256: current.pronunceSha256,
+    massimeSha256: current.massimeSha256,
     publisherRequest: current.publisherRequest,
   });
+};
+
+type ParsedCursor = {
+  year: number;
+  page: number;
+  revision: string | undefined;
+  pronunceSha256: string | undefined;
+  massimeSha256: string | undefined;
+};
+
+const parseItalianCursor = (cursor: string | null): ParsedCursor | null => {
+  if (cursor === null) {
+    return {
+      year: FIRST_YEAR,
+      page: 0,
+      revision: undefined,
+      pronunceSha256: undefined,
+      massimeSha256: undefined,
+    };
+  }
+  // Formats:
+  //   year:0                                               (period start / legacy)
+  //   year:page:revision                                   (legacy without digests)
+  //   year:page:revisionOrEmpty:pronunceSha256:massimeSha256
+  const match =
+    /^(\d{4}):(\d+)(?::([a-f0-9]{64}|)(?::([a-f0-9]{64}):([a-f0-9]{64}))?)?$/u.exec(
+      cursor,
+    );
+  const parsedPage = parseIntegerToken(match?.[2], { min: 0 });
+  if (!match || parsedPage.isErr()) {
+    return null;
+  }
+  const revision = match[3] || undefined;
+  if (parsedPage.value > 0 && revision === undefined) {
+    return null;
+  }
+  return {
+    year: parseIntegerToken(match[1]).unwrap(
+      "The cursor grammar captures a four-digit year",
+    ),
+    page: parsedPage.value,
+    revision,
+    pronunceSha256: match[4],
+    massimeSha256: match[5],
+  };
+};
+
+const formatNextCursor = ({
+  year,
+  page,
+  totalPages,
+  nextYear,
+  revision,
+  pronunceSha256,
+  massimeSha256,
+}: {
+  year: number;
+  page: number;
+  totalPages: number;
+  nextYear: number | null;
+  revision: string;
+  pronunceSha256: string;
+  massimeSha256: string;
+}): string | null => {
+  if (page + 1 < totalPages) {
+    return `${year}:${page + 1}:${revision}:${pronunceSha256}:${massimeSha256}`;
+  }
+  if (nextYear === null) {
+    return null;
+  }
+  return periodFor(nextYear) === periodFor(year)
+    ? `${nextYear}:0::${pronunceSha256}:${massimeSha256}`
+    : `${nextYear}:0`;
+};
+
+export const resetItalianArchiveReaderForTesting = () => {
+  readAnnual = undefined;
 };
 
 let readAnnual: ReturnType<typeof archiveReader> | undefined;
@@ -1079,30 +1197,97 @@ const fetchPage = async (
   if (cursor === null) {
     readAnnual = archiveReader();
   }
-  const match = /^(\d{4}):(\d+)(?::([a-f0-9]{64}))?$/u.exec(
-    cursor ?? `${FIRST_YEAR}:0`,
-  );
-  const parsedPage = parseIntegerToken(match?.[2], { min: 0 });
-  if (!match || parsedPage.isErr() || (parsedPage.value > 0 && !match[3])) {
+  const parsed = parseItalianCursor(cursor);
+  if (parsed === null) {
     return Result.err(
       adapterCatch(KEY, cursor)(invalid("Invalid archive cursor")),
     );
   }
-  const year = parseIntegerToken(match[1]).unwrap(
-    "The cursor grammar captures a four-digit year",
-  );
-  const page = parsedPage.value;
-  const result = await pageFor({
-    year,
-    page,
+  const period = periodFor(parsed.year);
+  const periodFirst = PERIODS[period].first;
+  const legacyMidPeriod =
+    cursor !== null &&
+    parsed.pronunceSha256 === undefined &&
+    (parsed.year > periodFirst || parsed.page > 0);
+
+  let targetYear = legacyMidPeriod ? periodFirst : parsed.year;
+  let targetPage = legacyMidPeriod ? 0 : parsed.page;
+  const targetRevision = legacyMidPeriod ? undefined : parsed.revision;
+
+  let result = await pageFor({
+    year: targetYear,
+    page: targetPage,
     cursor,
-    revision: match[3],
+    revision: targetRevision,
     signal,
   });
   if (result.isErr()) {
-    return Result.err(result.error);
+    // If an annual revision changed mid-year, restart from the period start.
+    if (targetRevision !== undefined) {
+      getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
+        source: KEY,
+        period,
+        reason: "annual_revision_changed",
+        cursorYear: parsed.year,
+        restartYear: periodFirst,
+      });
+      targetYear = periodFirst;
+      targetPage = 0;
+      result = await pageFor({
+        year: targetYear,
+        page: 0,
+        cursor,
+        signal,
+      });
+    }
+    if (result.isErr()) {
+      return Result.err(result.error);
+    }
   }
-  const { rows, totalPages, revision } = result.value;
+
+  const digestsDiffer =
+    parsed.pronunceSha256 !== undefined &&
+    parsed.massimeSha256 !== undefined &&
+    (parsed.pronunceSha256 !== result.value.pronunceSha256 ||
+      parsed.massimeSha256 !== result.value.massimeSha256);
+
+  if (digestsDiffer) {
+    getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
+      source: KEY,
+      period,
+      reason: "period_digests_changed",
+      cursorYear: parsed.year,
+      restartYear: periodFirst,
+      previousPronunceSha256: parsed.pronunceSha256,
+      previousMassimeSha256: parsed.massimeSha256,
+      pronunceSha256: result.value.pronunceSha256,
+      massimeSha256: result.value.massimeSha256,
+    });
+    targetYear = periodFirst;
+    targetPage = 0;
+    result = await pageFor({
+      year: targetYear,
+      page: 0,
+      cursor,
+      signal,
+    });
+    if (result.isErr()) {
+      return Result.err(result.error);
+    }
+  } else if (legacyMidPeriod) {
+    getIngestionDiagnosticsSink().warn(ARCHIVE_PERIOD_RESTARTED_EVENT, {
+      source: KEY,
+      period,
+      reason: "cursor_missing_digests",
+      cursorYear: parsed.year,
+      restartYear: periodFirst,
+      pronunceSha256: result.value.pronunceSha256,
+      massimeSha256: result.value.massimeSha256,
+    });
+  }
+
+  const { rows, totalPages, revision, pronunceSha256, massimeSha256 } =
+    result.value;
   const decisions = [];
   for (const row of rows) {
     const built = buildItalianDecision(row);
@@ -1111,14 +1296,19 @@ const fetchPage = async (
     }
     decisions.push(built.value);
   }
-  const nextYear =
-    result.value.nextYear === null ? null : `${result.value.nextYear}:0`;
   return Result.ok({
     decisions,
     publisherRequest: result.value.publisherRequest,
-    sourceUrl: italianArchiveUrl(periodFor(year), "Pronunce"),
-    nextCursor:
-      page + 1 < totalPages ? `${year}:${page + 1}:${revision}` : nextYear,
+    sourceUrl: italianArchiveUrl(periodFor(targetYear), "Pronunce"),
+    nextCursor: formatNextCursor({
+      year: targetYear,
+      page: targetPage,
+      totalPages,
+      nextYear: result.value.nextYear,
+      revision,
+      pronunceSha256,
+      massimeSha256,
+    }),
   });
 };
 
@@ -1165,11 +1355,7 @@ export const itConstitutionalAdapter = defineSourceAdapter({
   },
   fetchPage,
   getTotalCount: async () =>
-    await Promise.resolve(
-      sourceTotalListed(
-        Object.values(INVENTORY.entries).reduce((sum, count) => sum + count, 0),
-      ),
-    ),
+    await Promise.resolve({ type: "no-count-endpoint" } as const),
   reparseStoredRaw: (stored) => {
     const read = readStoredRawListing({
       stored,

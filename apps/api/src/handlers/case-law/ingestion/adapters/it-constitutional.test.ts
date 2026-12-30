@@ -44,6 +44,7 @@ import {
   italianDecisionCensus,
   itConstitutionalAdapter,
   openItalianArchive,
+  resetItalianArchiveReaderForTesting,
 } from "./it-constitutional";
 
 const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
@@ -98,10 +99,13 @@ test("live Italian archives reject a shared missing tail and accept new years be
         await itConstitutionalAdapter.fetchPage("2001:0", {})
       ).unwrap();
       expect(historic.decisions.at(0)?.sourceDocumentId).toBe("2001:1:O");
+      const cursor2026 = `2026:0::${sha256Hex(documents)}:${sha256Hex(notes)}`;
       const prior = (
-        await itConstitutionalAdapter.fetchPage("2026:0", {})
+        await itConstitutionalAdapter.fetchPage(cursor2026, {})
       ).unwrap();
-      expect(prior.nextCursor).toBe("2027:0");
+      expect(prior.nextCursor).toBe(
+        `2027:0::${sha256Hex(documents)}:${sha256Hex(notes)}`,
+      );
       const newest = (
         await itConstitutionalAdapter.fetchPage(prior.nextCursor, {})
       ).unwrap();
@@ -118,7 +122,12 @@ test("live Italian archives reject a shared missing tail and accept new years be
         },
       });
       expect(
-        (await itConstitutionalAdapter.fetchPage("2028:0", {})).isErr(),
+        (
+          await itConstitutionalAdapter.fetchPage(
+            `2028:0::${sha256Hex(documents)}:${sha256Hex(notes)}`,
+            {},
+          )
+        ).isErr(),
       ).toBe(true);
     },
   );
@@ -856,10 +865,6 @@ test("the pending Italian source builds and replays one persistable decision wit
   if (!adapter?.reparseStoredRaw) {
     panic("Missing Italian adapter or replay");
   }
-  expect(await adapter.getTotalCount(AbortSignal.timeout(1000))).toMatchObject({
-    type: "count",
-    total: 22_458,
-  });
   const built = await adapter.reconciliation.buildDecision({
     period: "2001_oggi",
     asOf: "2026-12-19",
@@ -992,11 +997,14 @@ test("the archive cursor resumes the same publication year then advances without
         "1956:21:O",
       ]);
       expect(tail.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
-      expect(tail.nextCursor).toBe("1957:0");
-      const wrongRevision = `1956:1:${"0".repeat(64)}`;
-      expect(
-        (await itConstitutionalAdapter.fetchPage(wrongRevision, {})).isErr(),
-      ).toBe(true);
+      expect(tail.nextCursor).toBe(
+        `1957:0::${sha256Hex(documents)}:${sha256Hex(notes)}`,
+      );
+      const wrongRevision = `1956:1:${"0".repeat(64)}:${sha256Hex(documents)}:${sha256Hex(notes)}`;
+      const restarted = (
+        await itConstitutionalAdapter.fetchPage(wrongRevision, {})
+      ).unwrap();
+      expect(restarted.decisions.at(0)?.sourceDocumentId).toBe("1956:1:O");
       const next = (
         await itConstitutionalAdapter.fetchPage(tail.nextCursor, {})
       ).unwrap();
@@ -1438,8 +1446,9 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}</corte_costituzionale_archiviomassime>`,
   );
   await runWalk(p1981Without, async (events, urls) => {
+    const cursor1980 = `1980:0::${sha256Hex(p1956.pronunce)}:${sha256Hex(p1956.massime)}`;
     const page1980 = (
-      await itConstitutionalAdapter.fetchPage("1980:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1980, {})
     ).unwrap();
     expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
       "1980:1:S",
@@ -1509,8 +1518,10 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`,
   );
   await runWalk(p1981Equal, async (events) => {
+    const cursor1980 = `1980:0::${sha256Hex(p1956.pronunce)}:${sha256Hex(p1956.massime)}`;
+    const cursor1982 = `1982:0::${sha256Hex(p1981Equal.pronunce)}:${sha256Hex(p1981Equal.massime)}`;
     const page1980 = (
-      await itConstitutionalAdapter.fetchPage("1980:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1980, {})
     ).unwrap();
     expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
       "1980:1:S",
@@ -1529,7 +1540,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     expect(events.filter((e) => e.level === "warn")).toEqual([]);
 
     const page1982 = (
-      await itConstitutionalAdapter.fetchPage("1982:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1982, {})
     ).unwrap();
     expect(page1982.decisions.map((d) => d.sourceDocumentId)).toEqual([
       "1982:1:S",
@@ -1579,8 +1590,10 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     `<corte_costituzionale_archiviomassime>${makeMassima("1982", "1", "Nota 1 1982")}${makeMassima("1982", "69", "Nota 1982")}</corte_costituzionale_archiviomassime>`,
   );
   await runWalk(p1981Diff, async (events) => {
+    const cursor1980 = `1980:0::${sha256Hex(p1956.pronunce)}:${sha256Hex(p1956.massime)}`;
+    const cursor1982 = `1982:0::${sha256Hex(p1981Diff.pronunce)}:${sha256Hex(p1981Diff.massime)}`;
     const page1980 = (
-      await itConstitutionalAdapter.fetchPage("1980:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1980, {})
     ).unwrap();
     expect(page1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
       "1980:1:S",
@@ -1601,7 +1614,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
     });
 
     const page1982 = (
-      await itConstitutionalAdapter.fetchPage("1982:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1982, {})
     ).unwrap();
     const ownCopy =
       page1982.decisions.find((d) => d.sourceDocumentId === "1982:69:S") ??
@@ -1610,7 +1623,7 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
 
     // Re-reading 1980 after 1982 emits only 1980:1:S and never overwrites 1982:69:S.
     const reread1980 = (
-      await itConstitutionalAdapter.fetchPage("1980:0", {})
+      await itConstitutionalAdapter.fetchPage(cursor1980, {})
     ).unwrap();
     expect(reread1980.decisions.map((d) => d.sourceDocumentId)).toEqual([
       "1980:1:S",
@@ -1699,7 +1712,7 @@ test("1956-2000 fixed-width line wraps are joined safely while 2001+ stays byte-
 
   // 7. Property: non-whitespace characters are always preserved identically for 1956-2000.
   await assertProperty(
-    "ita-constitutional-unwrap-non-whitespace-identity",
+    "1956-2000 fixed-width line wraps are joined safely while 2001+ stays byte-for-byte unchanged",
     fc.property(
       fc.array(
         fc.constantFrom(
@@ -1951,7 +1964,11 @@ test("walk rests at the end without refetching, stops on broken archives with cu
     async () => {
       // 1) An aborted page mid-pair (Pronunce read, Massime aborted) fails
       // without caching half-read state or advancing the cursor.
-      const abortedRes = await itConstitutionalAdapter.fetchPage("2026:0", {});
+      const cursor2026 = `2026:0::${sha256Hex(valid2001.pronunce)}:${sha256Hex(valid2001.massime)}`;
+      const abortedRes = await itConstitutionalAdapter.fetchPage(
+        cursor2026,
+        {},
+      );
       expect(abortedRes.isErr()).toBe(true);
       expect(fetches).toBe(2);
 
@@ -1959,7 +1976,7 @@ test("walk rests at the end without refetching, stops on broken archives with cu
       abortMassime = false;
       fetches = 0;
       const tail = (
-        await itConstitutionalAdapter.fetchPage("2026:0", {})
+        await itConstitutionalAdapter.fetchPage(cursor2026, {})
       ).unwrap();
       expect(tail.decisions).toHaveLength(1);
       expect(tail.nextCursor).toBeNull();
@@ -1967,7 +1984,7 @@ test("walk rests at the end without refetching, stops on broken archives with cu
 
       // 3) Re-reading the resting tail within the cache window does not refetch.
       const rested = (
-        await itConstitutionalAdapter.fetchPage("2026:0", {})
+        await itConstitutionalAdapter.fetchPage(cursor2026, {})
       ).unwrap();
       expect(rested.decisions).toHaveLength(1);
       expect(rested.nextCursor).toBeNull();
@@ -2093,4 +2110,197 @@ test("deeply indented full-width right-column signature or centered heading stay
   const lines = parsed?.fullText.split("\n") ?? [];
   expect(lines.at(-2)?.trim()).toBe("- NOME UNO ALFA - NOME DUE BETA.");
   expect(lines.at(-1)?.trim()).toBe("NOME TRE GAMMA - Cancelliere");
+});
+
+test("rejects unknown text-bearing elements anywhere in the tree by full path, naming decision, archive, and stopping source", () => {
+  const cases = [
+    {
+      label: "renamed testo",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            /<testo>([\s\S]*?)<\/testo>/u,
+            "<testo_nuovo>$1</testo_nuovo>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/testo_nuovo",
+      archive: "Massime",
+    },
+    {
+      label: "unknown inside norme",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "</norme>",
+            "<odd>Contenuto imprevisto</odd></norme>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/norme/odd",
+      archive: "Massime",
+    },
+    {
+      label: "unknown inside parametri",
+      run: () =>
+        parseItalianMassime(
+          massime.replace(
+            "</parametri>",
+            "<odd>Parametro imprevisto</odd></parametri>",
+          ),
+        ),
+      expectedPath: "pronuncia/massime/massima/parametri/odd",
+      archive: "Massime",
+    },
+    {
+      label: "unknown inside pronuncia",
+      run: () =>
+        parseItalianDecisions(
+          wrap(
+            entry("<testo>Testo.</testo>").replace(
+              "</pronuncia>",
+              "<campo_nuovo>Testo extra</campo_nuovo></pronuncia>",
+            ),
+          ),
+        ),
+      expectedPath: "pronuncia/campo_nuovo",
+      archive: "Pronunce",
+    },
+    {
+      label: "unknown inside pronuncia_testata",
+      run: () =>
+        parseItalianDecisions(
+          wrap(
+            entry("<testo>Testo.</testo>").replace(
+              "</pronuncia_testata>",
+              "<intestazione_nuova>Valore</intestazione_nuova></pronuncia_testata>",
+            ),
+          ),
+        ),
+      expectedPath: "pronuncia/pronuncia_testata/intestazione_nuova",
+      archive: "Pronunce",
+    },
+  ];
+
+  for (const item of cases) {
+    const result = item.run();
+    expect(result.isErr(), item.label).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain(item.expectedPath);
+      expect(result.error.message).toContain(item.archive);
+      expect(result.error.message).toContain("2001:1:O");
+      expect(result.error.message.toLowerCase()).toContain("stopping");
+    }
+  }
+});
+
+test("getTotalCount returns no-count-endpoint with zero requests, cursor carries period digests across restarts, restarts period on digest drift, and reconciliation reads live archive", async () => {
+  const makePeriodRangeZip = async (
+    collection: "Pronunce" | "Massime",
+    first: number,
+    last: number,
+    templateForYear: (year: number) => string,
+  ) => {
+    const outer = new ZipArchive();
+    for (let year = first; year <= last; year++) {
+      const inner = new ZipArchive();
+      inner.set(`Cc_Opendata_${collection}_${year}.xml`, templateForYear(year));
+      outer.set(
+        `Cc_Opendata_${collection}_${year}.zip`,
+        await inner.generate({ compression: "store" }),
+      );
+    }
+    return outer.generate({ compression: "store" });
+  };
+
+  let fetches = 0;
+  let mutated2025 = false;
+  let masV2 = false;
+
+  const decFor = (year: number) =>
+    wrap(
+      entry(
+        year === 2025 && mutated2025
+          ? "<testo>Testo 2025 aggiornato.</testo>"
+          : `<testo>Testo ${year}.</testo>`,
+      ).replaceAll("2001", () => String(year)),
+    );
+  const masFor = (year: number) =>
+    (masV2
+      ? massime.replace("Intervento & natura", "Intervento & natura modificata")
+      : massime
+    ).replaceAll("2001", () => String(year));
+
+  await withTestFetch(
+    asFetchMock(async (input: string | URL | Request) => {
+      fetches++;
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("CC_OpenPronunce_2001_oggi.zip")) {
+        return new Response(
+          await makePeriodRangeZip("Pronunce", 2001, 2026, decFor),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        await makePeriodRangeZip("Massime", 2001, 2026, masFor),
+        { status: 200 },
+      );
+    }),
+    async () => {
+      // 1) getTotalCount makes ZERO requests and reports no-count-endpoint.
+      const total = await itConstitutionalAdapter.getTotalCount(
+        AbortSignal.timeout(1000),
+      );
+      expect(total).toEqual({ type: "no-count-endpoint" });
+      expect(fetches).toBe(0);
+
+      // 2) Same digests across a simulated process restart continue normally.
+      resetItalianArchiveReaderForTesting();
+      const page2001 = (
+        await itConstitutionalAdapter.fetchPage("2001:0", {})
+      ).unwrap();
+      expect(page2001.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
+      const cursor2002 = page2001.nextCursor;
+      expect(cursor2002).toMatch(/^2002:0::[a-f0-9]{64}:[a-f0-9]{64}$/u);
+
+      resetItalianArchiveReaderForTesting();
+      const page2002 = (
+        await itConstitutionalAdapter.fetchPage(cursor2002, {})
+      ).unwrap();
+      expect(page2002.decisions[0]?.sourceDocumentId).toBe("2002:1:O");
+      const cursor2003 = page2002.nextCursor;
+
+      // 3) 2025 changes AFTER the cursor is at 2003 -> after restart, digests differ,
+      //    so the walk restarts from 2001:0 (beginning of 2001_oggi) instead of mixing versions.
+      mutated2025 = true;
+      resetItalianArchiveReaderForTesting();
+      const restarted = (
+        await itConstitutionalAdapter.fetchPage(cursor2003, {})
+      ).unwrap();
+      expect(restarted.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
+      expect(restarted.nextCursor).not.toBe(cursor2002);
+
+      // 4) Legacy cursor without digests in mid-period restarts once at period start.
+      resetItalianArchiveReaderForTesting();
+      const legacy = (
+        await itConstitutionalAdapter.fetchPage("2025:0", {})
+      ).unwrap();
+      expect(legacy.decisions[0]?.sourceDocumentId).toBe("2001:1:O");
+
+      // 5) Reconciliation reads the live archive after a headnote-only change without walk memory.
+      const slice1 = await itConstitutionalAdapter.reconciliation.listSlicePage(
+        { slice: "2025", page: 0 },
+      );
+      const rev1 = itConstitutionalAdapter.reconciliation.revisionOf(
+        slice1.items[0]?.payload,
+      );
+      masV2 = true;
+      resetItalianArchiveReaderForTesting();
+      const slice2 = await itConstitutionalAdapter.reconciliation.listSlicePage(
+        { slice: "2025", page: 0 },
+      );
+      const rev2 = itConstitutionalAdapter.reconciliation.revisionOf(
+        slice2.items[0]?.payload,
+      );
+      expect(rev2).not.toEqual(rev1);
+    },
+  );
 });
