@@ -1915,7 +1915,8 @@
       "styleSquiggly": "Ondulato",
       "styleStrikethrough": "Barrato",
       "visibilityShared": "Condivisa con l’organizzazione",
-      "visibilitySharedWithMatter": "Condiviso con la pratica"
+      "visibilitySharedWithMatter": "Condiviso con la pratica",
+      "wordsUnavailable": "Al momento non è possibile mostrare evidenziazioni e commenti nel testo. Sono salvati e torneranno visibili."
     },
     "contents": {
       "aiSection": "{section} (sezione generata dall’AI)",

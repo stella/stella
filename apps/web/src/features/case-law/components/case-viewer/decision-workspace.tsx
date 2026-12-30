@@ -56,6 +56,7 @@ import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations
 import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import { UnavailableMarksNotice } from "@/components/legal-reader/annotations/unavailable-marks-notice";
 import { DocumentRestStatus } from "@/components/legal-reader/document-rest-status";
 import type { DocumentRest } from "@/components/legal-reader/document-rest-status";
 import { HeaderCurrentSection } from "@/components/legal-reader/header-current-section";
@@ -1199,6 +1200,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           </>
         )}
         <GuestAnnotationPrompt count={annotations.guestCount} />
+        <UnavailableMarksNotice marks={annotations.unavailable} />
         <OrphanedAnnotationsNotice
           removal={{ type: "undoable", run: annotations.removeOrphaned }}
           orphaned={shownOrphans(annotations.orphaned, wholeShown)}

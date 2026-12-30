@@ -105,6 +105,7 @@ const tabStore = () => {
   };
   const refused = () => Result.err(new Error("refused"));
   const writes: ReaderAnnotationWrites = {
+    unavailableIds: () => [],
     create: async (input) => {
       if (failing.has("create")) {
         return refused();
@@ -401,6 +402,32 @@ describe("reader annotation history", () => {
     (await writes.remove(first)).unwrap();
     expect((await reader.step("undo"))?.result.status).toBe("gone");
     expect(reader.history().undo).toEqual([]);
+  });
+
+  test("a step on a mark whose words are unavailable stays owed until they are back", async () => {
+    const { writes } = tabStore();
+    let away: readonly string[] = [];
+    const reader = readerOn({
+      ...writes,
+      rows: () => writes.rows().filter((row) => !away.includes(row.id)),
+      unavailableIds: () => away,
+    });
+    const rows = await reader.create(highlight);
+    const [first] = rows;
+    if (first === undefined) {
+      throw new Error("The mark has no rows");
+    }
+    await reader.update({ change: "color", color: "green", id: first });
+    const owed = reader.history();
+
+    away = rows;
+    expect((await reader.step("undo"))?.result.status).toBe("unavailable");
+    expect(reader.history()).toEqual(owed);
+    expect(writes.rows()[0]?.color).toBe("green");
+
+    away = [];
+    expect((await reader.step("undo"))?.result.status).toBe("done");
+    expect(writes.rows()[0]?.color).toBe(highlight.color);
   });
 
   test("a created mark changed elsewhere is not removed by undoing its creation", async () => {

@@ -6162,6 +6162,7 @@
   "legalReader.annotations.styleStrikethrough": "Strikethrough",
   "legalReader.annotations.visibilityShared": "Shared with organization",
   "legalReader.annotations.visibilitySharedWithMatter": "Shared with the matter",
+  "legalReader.annotations.wordsUnavailable": "Highlights and comments can't be shown in the text right now. They are saved and will appear again.",
   "legalReader.contents.aiSection": "{section} (AI-generated section)",
   "legalReader.contents.headingWithAiSection": "{heading} (AI-generated section: {section})",
   "legalReader.copyFormats": "Copy formats",

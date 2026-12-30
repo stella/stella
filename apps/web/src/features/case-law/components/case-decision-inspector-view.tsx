@@ -27,6 +27,7 @@ import type { InspectorViewRenderProps } from "@/components/inspector/view-regis
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
+import { UnavailableMarksNotice } from "@/components/legal-reader/annotations/unavailable-marks-notice";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { LegalReaderControls } from "@/components/legal-reader/legal-reader-controls";
 import {
@@ -266,6 +267,10 @@ export const CaseDecisionInspectorView = ({
       <GuestAnnotationPrompt
         className="shrink-0"
         count={annotations.guestCount}
+      />
+      <UnavailableMarksNotice
+        className="shrink-0"
+        marks={annotations.unavailable}
       />
       <OrphanedAnnotationsNotice
         className="shrink-0"
