@@ -1168,6 +1168,8 @@
       "checkBodyPc": "Controlla l’accesso al microfono nelle Impostazioni di Windows, poi riprova.",
       "chooseMicrophone": "Scegli il microfono…",
       "chooseModel": "Scegli il modello…",
+      "cloudPartialBody": "stella AI non ha risposto. Ciò che era già stato trascritto è stato inserito.",
+      "cloudPartialTitle": "Manca la fine della dettatura",
       "dismiss": "Ignora",
       "inputDevice": "Ingresso: {device}",
       "instructionBody": "Il testo è stato digitato senza applicarla: la pulizia con l’AI era disattivata o non disponibile, oppure non l’ha recepita.",

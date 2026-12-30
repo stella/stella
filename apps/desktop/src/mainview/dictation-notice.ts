@@ -11,10 +11,13 @@ import type { DesktopPlatform } from "../shared/shortcut-keys";
  * `nothingHeard`: sound, no words;
  * `modelWithdrawn`: the chosen stella AI model is no longer offered, so this
  * computer transcribed; `lengthLimit`: the dictation reached its length
- * limit and was transcribed up to there; `instructionNotApplied`: a spoken
- * instruction for AI cleanup was left out of the typed text.
+ * limit and was transcribed up to there; `cloudPartial`: stella AI did not
+ * answer for the end of a cloud-only dictation and the earlier text was
+ * inserted; `instructionNotApplied`: a spoken instruction for AI cleanup was
+ * left out of the typed text.
  */
 const KINDS = [
+  "cloudPartial",
   "instructionNotApplied",
   "lengthLimit",
   "lidClosed",
@@ -100,6 +103,7 @@ type DictationNoticeCopy =
     }
   | {
       title:
+        | "cloudPartialTitle"
         | "instructionTitle"
         | "lidClosedTitle"
         | "limitTitle"
@@ -113,6 +117,7 @@ type DictationNoticeCopy =
         | "allowBody"
         | "checkBodyMac"
         | "checkBodyPc"
+        | "cloudPartialBody"
         | "instructionBody"
         | "lidClosedBody"
         | "limitBody"
@@ -157,6 +162,13 @@ export const dictationNoticeCopy = (
   }
   if (kind === "lengthLimit") {
     return { action: null, body: "limitBody", title: "limitTitle" };
+  }
+  if (kind === "cloudPartial") {
+    return {
+      action: null,
+      body: "cloudPartialBody",
+      title: "cloudPartialTitle",
+    };
   }
   if (kind === "instructionNotApplied") {
     return {

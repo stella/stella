@@ -363,6 +363,9 @@ pub struct Tally {
   pub fell_back: bool,
   /// How much speech was transcribed.
   pub speech: Duration,
+  /// Cloud-only transcription failed mid-dictation or after the final wait,
+  /// leaving already-transcribed text to be delivered with this failure.
+  pub cut_short: Option<Failure>,
 }
 
 /// Audio queued for the next stella AI request.
@@ -1392,7 +1395,12 @@ impl<T: Transcribe> Transcription<T> {
       self.destination,
       self.local_installed,
     ));
-    self.texts = Transcripts::default();
+    let keep_partial = self.destination == Destination::Cloud
+      && !self.local_installed
+      && !self.texts.joined().is_empty();
+    if !keep_partial {
+      self.texts = Transcripts::default();
+    }
     self.waiting.clear();
     self.kept = Vec::new();
     self.seam_audio.clear();
@@ -1429,11 +1437,22 @@ impl<T: Transcribe> Transcription<T> {
         self.repair_question_seams();
       }
     }
-    let result = match self.failure {
-      Some(failure) => Err(failure),
-      None => Ok(self.texts.joined()),
+    let (result, cut_short) = match self.failure {
+      Some(failure) => {
+        let joined = self.texts.joined();
+        if self.destination == Destination::Cloud
+          && !self.local_installed
+          && !joined.is_empty()
+        {
+          (Ok(joined), Some(failure))
+        } else {
+          (Err(failure), None)
+        }
+      }
+      None => (Ok(self.texts.joined()), None),
     };
-    let tally = self.tally();
+    let mut tally = self.tally();
+    tally.cut_short = cut_short;
     (result, self.transcriber, tally)
   }
 
@@ -1463,9 +1482,25 @@ impl<T: Transcribe> Transcription<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
   Text(String),
+  /// Cloud-only transcription failed after already transcribing earlier
+  /// stretches: deliver `text` and report `failure` via `cut_short`.
+  Partial {
+    text: String,
+    failure: Failure,
+  },
   Failed(Failure),
   /// Cancelled: every text is discarded.
   Cancelled,
+}
+
+/// Result of [`Live::finish_interruptible`].
+pub enum FinishRun<T> {
+  Done(Ended, T, Tally),
+  /// Cancelled while the transcription thread was still blocked in a cloud
+  /// or local request: hand the thread over to `WorkerSlot::Returning`.
+  Cancelled(CancelledRun<T>),
+  /// The transcription thread did not survive.
+  Panicked,
 }
 
 /// What the recording thread hands the background thread.
@@ -1558,9 +1593,10 @@ impl<T: Transcribe + Send + 'static> Live<T> {
         let ended = if discarded() {
           Ended::Cancelled
         } else {
-          match result {
-            Ok(text) => Ended::Text(text),
-            Err(failure) => Ended::Failed(failure),
+          match (result, tally.cut_short) {
+            (Ok(text), Some(failure)) => Ended::Partial { text, failure },
+            (Ok(text), None) => Ended::Text(text),
+            (Err(failure), _) => Ended::Failed(failure),
           }
         };
         (ended, transcriber, tally)
@@ -1645,9 +1681,33 @@ impl<T: Transcribe + Send + 'static> Live<T> {
   /// Waits for every queued stretch, then how the transcription ended, the
   /// transcriber back and what the transcription did; `None` if the thread
   /// did not survive.
+  #[cfg(test)]
   pub fn finish_tallied(self) -> Option<(Ended, T, Tally)> {
     drop(self.inputs);
     self.thread.join().ok()
+  }
+
+  /// Waits for every queued stretch, polling `cancelled` in short steps so
+  /// cancellation ends immediately even while a cloud or local request is
+  /// still running (handing the thread over as [`Self::cancel`] does).
+  pub fn finish_interruptible(self) -> FinishRun<T> {
+    self.finish_interruptible_with(|| thread::sleep(WAIT_POLL_STEP))
+  }
+
+  fn finish_interruptible_with(self, mut poll: impl FnMut()) -> FinishRun<T> {
+    drop(self.inputs);
+    loop {
+      if self.thread.is_finished() {
+        return match self.thread.join() {
+          Ok((ended, transcriber, tally)) => FinishRun::Done(ended, transcriber, tally),
+          Err(_) => FinishRun::Panicked,
+        };
+      }
+      if self.cancelled.load(Ordering::SeqCst) {
+        return FinishRun::Cancelled(CancelledRun(self.thread));
+      }
+      poll();
+    }
   }
 
   /// Stretches queued so far, silent ones included.
@@ -2029,12 +2089,12 @@ mod tests {
   #[test]
   fn a_stella_ai_failure_without_the_model_fails_the_dictation() {
     let fake = Fake {
-      cloud_fails: vec![2],
+      cloud_fails: vec![1],
       ..Fake::default()
     };
     let (result, fake) = run_long(fake, false, 4);
     assert_eq!(result, Err(Failure::CloudTranscription));
-    assert_eq!(fake.cloud_calls, vec![1, 2]);
+    assert_eq!(fake.cloud_calls, vec![1]);
     assert!(fake.local_calls.is_empty());
   }
 
@@ -2069,6 +2129,7 @@ mod tests {
         requests: 2,
         fell_back: false,
         speech: Duration::from_secs(6),
+        cut_short: None,
       }
     );
     let fake = Fake {
@@ -2185,12 +2246,23 @@ mod tests {
     };
     let (_, fake) = run(fake, Destination::Local, true, 3);
     assert_eq!(fake.previews, previews(&["local1", ""]));
+    // A cloud failure whose fallback also fails discards everything and clears
+    // the preview.
+    let fake = Fake {
+      cloud_fails: vec![2],
+      local_fails: vec![1],
+      ..Fake::default()
+    };
+    let (_, fake) = run_long(fake, true, 3);
+    assert_eq!(fake.previews, previews(&["cloud1", ""]));
+    // A cloud-only failure after text was already transcribed keeps that text
+    // for partial delivery instead of clearing the preview.
     let fake = Fake {
       cloud_fails: vec![2],
       ..Fake::default()
     };
     let (_, fake) = run_long(fake, false, 3);
-    assert_eq!(fake.previews, previews(&["cloud1", ""]));
+    assert_eq!(fake.previews, previews(&["cloud1"]));
   }
 
   #[test]
@@ -4045,6 +4117,200 @@ mod tests {
       !t2.pause(),
       "repaired text 'gap words start dictation' does not end with stop phrase"
     );
+  }
+
+  #[test]
+  fn cloud_only_refused_for_whole_wait_delivers_prior_stretches_as_partial() {
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    struct RefusedAtEnd {
+      budget: CloudBudget,
+      replies: VecDeque<CloudOutcome>,
+    }
+    impl Transcribe for RefusedAtEnd {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        let out = self.replies.pop_front().unwrap_or(CloudOutcome::RetryLater);
+        if out == CloudOutcome::RetryLater {
+          self.budget.note_retry_after(Duration::from_secs(60));
+        }
+        out
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        panic!("cloud-only must not call local")
+      }
+    }
+    let mut t = Transcription::new(
+      RefusedAtEnd {
+        budget: budget.clone(),
+        replies: VecDeque::from([
+          CloudOutcome::Text("first stretch.".into()),
+          CloudOutcome::Text("second stretch.".into()),
+          CloudOutcome::RetryLater,
+        ]),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_budget(budget)
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| {
+        *now.lock().unwrap() += step;
+      }
+    });
+    t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+    t.upload_due();
+    t.add(1, speech(1, 5 * SECOND), Speech::Sustained);
+    t.upload_due();
+    t.add(2, speech(2, 2 * SECOND), Speech::Sustained);
+    let (result, _transcriber, tally) = t.finish_tallied();
+    assert_eq!(result, Ok("first stretch. second stretch.".to_string()));
+    assert_eq!(tally.cut_short, Some(Failure::CloudTranscription));
+  }
+
+  #[test]
+  fn cloud_only_failure_in_middle_keeps_prior_text_as_partial() {
+    let mut t = Transcription::new(
+      Scripted::new([Some("already transcribed."), None]),
+      Destination::Cloud,
+      false,
+    );
+    t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+    t.upload_due();
+    t.add(1, speech(1, 5 * SECOND), Speech::Sustained);
+    t.upload_due();
+    assert!(!t.wants_audio(), "stops taking further audio after failure");
+    let (result, _scripted, tally) = t.finish_tallied();
+    assert_eq!(result, Ok("already transcribed.".to_string()));
+    assert_eq!(tally.cut_short, Some(Failure::CloudTranscription));
+  }
+
+  #[test]
+  fn cloud_only_failure_with_nothing_transcribed_stays_failure() {
+    let mut t = Transcription::new(Scripted::new([None]), Destination::Cloud, false);
+    t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+    t.upload_due();
+    let (result, _scripted, tally) = t.finish_tallied();
+    assert_eq!(result, Err(Failure::CloudTranscription));
+    assert_eq!(tally.cut_short, None);
+  }
+
+  #[test]
+  fn local_model_installed_still_transcribes_everything_on_cloud_failure() {
+    struct CloudFailLocalAll {
+      cloud_calls: usize,
+      local_calls: usize,
+    }
+    impl Transcribe for CloudFailLocalAll {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.cloud_calls += 1;
+        if self.cloud_calls == 1 {
+          CloudOutcome::Text("cloud one".into())
+        } else {
+          CloudOutcome::Failed
+        }
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        self.local_calls += 1;
+        Some(format!("local {}", self.local_calls))
+      }
+    }
+    let mut t = Transcription::new(
+      CloudFailLocalAll {
+        cloud_calls: 0,
+        local_calls: 0,
+      },
+      Destination::Cloud,
+      true,
+    );
+    t.add(0, speech(0, 3 * SECOND), Speech::Sustained);
+    t.upload_due();
+    t.add(1, speech(1, 5 * SECOND), Speech::Sustained);
+    t.upload_due();
+    let (result, transcriber, tally) = t.finish_tallied();
+    assert_eq!(result, Ok("local 1 local 2".to_string()));
+    assert_eq!(tally.cut_short, None);
+    assert_eq!(transcriber.local_calls, 2);
+  }
+
+  #[test]
+  fn finish_interruptible_returns_cancelled_while_request_blocks_and_waits_otherwise() {
+    struct BlockedCloud {
+      entered: Option<Sender<()>>,
+      release: Receiver<()>,
+    }
+    impl Transcribe for BlockedCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        if let Some(entered) = self.entered.take() {
+          entered.send(()).unwrap();
+        }
+        self.release.recv().unwrap();
+        CloudOutcome::Text("after release".into())
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        None
+      }
+    }
+
+    // 1. Cancelled while cloud request is blocked: finish_interruptible returns
+    // Cancelled without the channel being released.
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let transcription = Transcription::new(
+      BlockedCloud {
+        entered: Some(entered_tx),
+        release: release_rx,
+      },
+      Destination::Cloud,
+      false,
+    );
+    let mut live =
+      Live::start(transcription, MODEL_SAMPLE_RATE, Arc::clone(&cancelled)).unwrap();
+    live.send(speech(0, SECOND));
+    let cancelled_for_poll = Arc::clone(&cancelled);
+    let outcome = live.finish_interruptible_with(move || {
+      if entered_rx.try_recv().is_ok() {
+        cancelled_for_poll.store(true, Ordering::SeqCst);
+      }
+      thread::yield_now();
+    });
+    let FinishRun::Cancelled(returning) = outcome else {
+      panic!("expected Cancelled while request is blocked");
+    };
+    assert!(!returning.is_finished());
+    release_tx.send(()).unwrap();
+    assert!(returning.wait().is_some());
+
+    // 2. Without cancel, finish_interruptible waits for the text as before.
+    let (entered_tx2, entered_rx2) = mpsc::channel();
+    let (release_tx2, release_rx2) = mpsc::channel();
+    let cancelled2 = Arc::new(AtomicBool::new(false));
+    let transcription2 = Transcription::new(
+      BlockedCloud {
+        entered: Some(entered_tx2),
+        release: release_rx2,
+      },
+      Destination::Cloud,
+      false,
+    );
+    let mut live2 = Live::start(transcription2, MODEL_SAMPLE_RATE, cancelled2).unwrap();
+    live2.send(speech(0, SECOND));
+    let mut released = false;
+    let outcome2 = live2.finish_interruptible_with(move || {
+      if !released && entered_rx2.try_recv().is_ok() {
+        release_tx2.send(()).unwrap();
+        released = true;
+      }
+      thread::yield_now();
+    });
+    match outcome2 {
+      FinishRun::Done(Ended::Text(text), _, _) => assert_eq!(text, "after release"),
+      _ => panic!("expected Done(Text) when not cancelled"),
+    }
   }
 
   #[test]

@@ -1726,5 +1726,7 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "dictation.notice.cloudPartialTitle": "The end of your dictation is missing",
+  "dictation.notice.cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted."
 }

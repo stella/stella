@@ -432,7 +432,6 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
-  _recorded: Duration,
 ) {
   if !listening {
     return;
@@ -450,7 +449,6 @@ fn check_stop_phrase<T: crate::dictation_live::Transcribe + Send + 'static>(
   live: &mut Live<T>,
   keying: Keying,
   listening: bool,
-  _recorded: Duration,
 ) -> bool {
   // Drain any outstanding answer even when paused. The next stream must
   // not act on a stop phrase heard before the microphone closed.
@@ -790,6 +788,9 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     Ok(Delivered::Inserted { method, cut_short }) => {
       if let Some(failed) = cut_short {
         dictation::report_input_failure(app, failed, device);
+        if failed.failure == Failure::CloudTranscription {
+          crate::dictation_notice::on_cloud_partial(app);
+        }
       }
       match method {
         Method::Typed(_) => Outcome::Typed,
@@ -942,21 +943,15 @@ impl Capture {
     }
   }
 
-  fn recorded_duration(&self) -> Duration {
-    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
-  }
-
   /// Drains any pre-pause samples on the closed microphone's tape, flushes
   /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    let recorded = self.recorded_duration();
     resume_stop_phrases(
       &mut self.segmenter,
       &mut self.live,
       !self.stop_phrases.is_empty(),
-      recorded,
     );
   }
 
@@ -964,13 +959,11 @@ impl Capture {
   /// the speaker stayed quiet since; asks again at each tick of the pause
   /// until the background thread answers.
   fn stop_phrase_heard(&mut self) -> bool {
-    let recorded = self.recorded_duration();
     check_stop_phrase(
       &mut self.segmenter,
       &mut self.live,
       self.keying,
       !self.stop_phrases.is_empty(),
-      recorded,
     )
   }
 
@@ -1223,9 +1216,20 @@ fn finish(
     });
     claim
   });
-  let finish_result = live.finish_tallied();
+  let finish_result = live.finish_interruptible();
   drop(escape_claim);
-  let (ended, engines, tally) = finish_result.ok_or(Failure::Transcription)?;
+  let (ended, engines, tally) = match finish_result {
+    crate::dictation_live::FinishRun::Done(ended, engines, tally) => {
+      (ended, engines, tally)
+    }
+    crate::dictation_live::FinishRun::Cancelled(returning) => {
+      worker.slot = WorkerSlot::Returning(returning);
+      return Ok(Delivered::Cancelled);
+    }
+    crate::dictation_live::FinishRun::Panicked => {
+      return Err(Failure::Transcription.into());
+    }
+  };
   // Some stretches went to the speech model on this computer, which takes
   // no custom words.
   let transcribed_here = engines.destination == Destination::Local || tally.fell_back;
@@ -1242,19 +1246,20 @@ fn finish(
   }
   .log();
   worker.slot = engines.worker;
-  let text = match ended {
-    Ended::Text(text) => text,
+  let (text, partial_failure) = match ended {
+    Ended::Text(text) => (text, None),
+    Ended::Partial { text, failure } => (text, Some(failure)),
     Ended::Failed(failure) => return Err(failure.into()),
     Ended::Cancelled => return Ok(Delivered::Cancelled),
   };
   // The stop phrase goes first, so no later pass reads it as text.
   let stopped;
   let text = match ending {
-    Ending::StopPhrase => {
+    Ending::StopPhrase if partial_failure.is_none() => {
       stopped = dictation_voice_commands::strip_trailing(&text, &stop_phrases);
       stopped.as_deref().unwrap_or(text.as_str())
     }
-    Ending::Key | Ending::Capture(_) => text.as_str(),
+    Ending::StopPhrase | Ending::Key | Ending::Capture(_) => text.as_str(),
   }
   .trim();
   if text.is_empty() {
@@ -1271,11 +1276,16 @@ fn finish(
       .map_err(DeliveryFailure::from);
   }
   // A spoken instruction is split off next, before any pass reads it as
-  // text: what follows its phrase is for cleanup, never typed.
-  let instructed = dictation_voice_commands::split_instruction(
-    text,
-    &dictation::instruction_phrases(app, &language.speaker),
-  );
+  // text: what follows its phrase is for cleanup, never typed. Skip this
+  // on a partial cloud transcript so a cut-off instruction is never applied.
+  let instructed = if partial_failure.is_some() {
+    None
+  } else {
+    dictation_voice_commands::split_instruction(
+      text,
+      &dictation::instruction_phrases(app, &language.speaker),
+    )
+  };
   let (text, spoken) = match &instructed {
     Some(Instructed { text, instruction }) => {
       (text.as_str(), Some(instruction.as_str()))
@@ -1386,8 +1396,9 @@ fn finish(
   {
     crate::dictation_notice::on_instruction_not_applied(app);
   }
+  let cut_short = partial_failure.or_else(|| lost.then_some(Failure::Microphone));
   result
-    .map(|()| inserted(insertion_trace.method, lost, kept_in_history))
+    .map(|()| inserted(insertion_trace.method, cut_short, kept_in_history))
     .map_err(|failed| DeliveryFailure {
       failed,
       retype_generation,
@@ -1400,11 +1411,15 @@ const fn instruction_applied(sent: bool, cleanup: Cleanup) -> bool {
   sent && matches!(cleanup, Cleanup::Applied)
 }
 
-fn inserted(method: Method, lost: bool, kept_in_history: bool) -> Delivered {
+fn inserted(
+  method: Method,
+  cut_short: Option<Failure>,
+  kept_in_history: bool,
+) -> Delivered {
   Delivered::Inserted {
     method,
-    cut_short: lost.then_some(Failed {
-      failure: Failure::Microphone,
+    cut_short: cut_short.map(|failure| Failed {
+      failure,
       kept_in_history,
     }),
   }
@@ -4355,29 +4370,17 @@ mod tests {
       false
     }
 
-    fn recorded_duration(&self) -> Duration {
-      Duration::from_secs_f64(self.recorded as f64 / f64::from(self.rate))
-    }
-
     fn tick(&mut self) -> bool {
-      let recorded = self.recorded_duration();
       check_stop_phrase(
         &mut self.segmenter,
         &mut self.live,
         self.keying,
         self.listening,
-        recorded,
       )
     }
 
     fn resume_cut(&mut self) {
-      let recorded = self.recorded_duration();
-      resume_stop_phrases(
-        &mut self.segmenter,
-        &mut self.live,
-        self.listening,
-        recorded,
-      );
+      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
     }
 
     fn pause_and_resume(&mut self) {
@@ -4802,17 +4805,27 @@ mod tests {
   fn a_microphone_that_stopped_is_told_even_when_its_words_were_typed() {
     let method = Method::Typed(dictation_trace::TypingReason::Remote);
     assert!(matches!(
-      inserted(method, false, true),
+      inserted(method, None, true),
       Delivered::Inserted {
         cut_short: None,
         ..
       }
     ));
     assert!(matches!(
-      inserted(method, true, true),
+      inserted(method, Some(Failure::Microphone), true),
       Delivered::Inserted {
         cut_short: Some(Failed {
           failure: Failure::Microphone,
+          kept_in_history: true,
+        }),
+        ..
+      }
+    ));
+    assert!(matches!(
+      inserted(method, Some(Failure::CloudTranscription), true),
+      Delivered::Inserted {
+        cut_short: Some(Failed {
+          failure: Failure::CloudTranscription,
           kept_in_history: true,
         }),
         ..

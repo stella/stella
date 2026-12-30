@@ -1168,6 +1168,8 @@
       "checkBodyPc": "Ellenőrizze a mikrofon-hozzáférést a Windows beállításaiban, majd próbálja újra.",
       "chooseMicrophone": "Mikrofon kiválasztása…",
       "chooseModel": "Modell választása…",
+      "cloudPartialBody": "A stella AI nem válaszolt. A már átírt rész be lett szúrva.",
+      "cloudPartialTitle": "A diktálás vége hiányzik",
       "dismiss": "Bezárás",
       "inputDevice": "Bemenet: {device}",
       "instructionBody": "A szöveg nélküle került begépelésre: az AI-javítás ki volt kapcsolva, nem volt elérhető, vagy nem fogadta el.",

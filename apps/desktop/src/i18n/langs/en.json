@@ -1168,6 +1168,8 @@
       "checkBodyPc": "Check microphone access in Windows Settings, then try again.",
       "chooseMicrophone": "Choose microphone…",
       "chooseModel": "Choose model…",
+      "cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted.",
+      "cloudPartialTitle": "The end of your dictation is missing",
       "dismiss": "Dismiss",
       "inputDevice": "Input: {device}",
       "instructionBody": "The text was typed without it: AI cleanup was off, unavailable or did not take it.",

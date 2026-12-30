@@ -1168,6 +1168,8 @@
       "checkBodyPc": "Verifique o acesso ao microfone nas Configurações do Windows e tente de novo.",
       "chooseMicrophone": "Escolher microfone…",
       "chooseModel": "Escolher modelo…",
+      "cloudPartialBody": "A stella IA não respondeu. O que já havia sido transcrito foi inserido.",
+      "cloudPartialTitle": "Falta o final do seu ditado",
       "dismiss": "Fechar",
       "inputDevice": "Entrada: {device}",
       "instructionBody": "O texto foi digitado sem ela: a revisão com IA estava desativada, indisponível ou não a aceitou.",

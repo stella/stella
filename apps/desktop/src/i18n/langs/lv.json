@@ -1168,6 +1168,8 @@
       "checkBodyPc": "Pārbaudiet piekļuvi mikrofonam Windows iestatījumos un mēģiniet vēlreiz.",
       "chooseMicrophone": "Izvēlēties mikrofonu…",
       "chooseModel": "Izvēlēties modeli…",
+      "cloudPartialBody": "stella AI neatbildēja. Jau transkribētā daļa tika ievietota.",
+      "cloudPartialTitle": "Trūkst diktāta beigu",
       "dismiss": "Aizvērt",
       "inputDevice": "Ievade: {device}",
       "instructionBody": "Teksts tika ierakstīts bez tā: labošana ar AI bija izslēgta, nebija pieejama vai to nepieņēma.",
