@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,19 +6,24 @@ import { MegaphoneIcon } from "@stll/ui/icons";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import type { FeedbackChannel } from "@/components/feedback-dialog.logic";
+import { framePart } from "@/components/frame-part";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebarDialogFocus,
 } from "@/components/sidebar";
+import { getTranslator } from "@/i18n/i18n-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 
 // Lazy so the form stack stays out of the shell bundle until someone reports
 // something.
-const FeedbackDialog = lazy(async () => {
-  const module = await import("@/components/feedback-dialog");
-  return { default: module.FeedbackDialog };
-});
+const FeedbackDialog = framePart(
+  async () => {
+    const module = await import("@/components/feedback-dialog");
+    return { default: module.FeedbackDialog };
+  },
+  ({ open }) => (open ? getTranslator()("feedback.trigger") : null),
+);
 
 const DIALOG_STATES = {
   idle: "idle",
@@ -63,18 +68,16 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
     </SidebarMenuItem>
   );
   const dialog = channel !== null && dialogState !== DIALOG_STATES.idle && (
-    <Suspense fallback={null}>
-      <FeedbackDialog
-        channel={channel}
-        finalFocus={feedbackFinalFocus}
-        popupRef={feedbackPopup}
-        onOpenChange={(nextOpen) =>
-          setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
-        }
-        open={open}
-        source="sidebar"
-      />
-    </Suspense>
+    <FeedbackDialog
+      channel={channel}
+      finalFocus={feedbackFinalFocus}
+      popupRef={feedbackPopup}
+      onOpenChange={(nextOpen) =>
+        setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
+      }
+      open={open}
+      source="sidebar"
+    />
   );
   return { item, dialog, open };
 };

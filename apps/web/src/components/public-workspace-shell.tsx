@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -26,6 +26,7 @@ import {
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { useSidebarFeedback } from "@/components/feedback-sidebar-item";
+import { framePart } from "@/components/frame-part";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
 import {
   PUBLIC_RAIL_STATUS,
@@ -60,6 +61,7 @@ import {
   type PublicAudience,
   usePublicAudience,
 } from "@/hooks/use-public-audience";
+import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
@@ -68,39 +70,56 @@ import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
-const SignInDialog = lazy(async () => {
-  const module = await import("@/components/auth/sign-in-dialog");
-  return { default: module.SignInDialog };
-});
+const SignInDialog = framePart(
+  async () => {
+    const module = await import("@/components/auth/sign-in-dialog");
+    return { default: module.SignInDialog };
+  },
+  () => getTranslator()("session.signIn"),
+);
 
-const AppSidebar = lazy(async () => {
-  const module = await import("@/components/app-sidebar");
-  return { default: module.AppSidebar };
-});
+const AppSidebar = framePart(
+  async () => {
+    const module = await import("@/components/app-sidebar");
+    return { default: module.AppSidebar };
+  },
+  "quiet",
+  () => <MemberSidebarLoading />,
+);
 
-const CreateMatterDialog = lazy(async () => {
-  const module = await import("@/components/workspaces/create-matter-dialog");
-  return { default: module.CreateMatterDialog };
-});
+const CreateMatterDialog = framePart(
+  async () => {
+    const module = await import("@/components/workspaces/create-matter-dialog");
+    return { default: module.CreateMatterDialog };
+  },
+  () => getTranslator()("common.newMatter"),
+);
 
-const EntityDeletionDialog = lazy(async () => {
-  const module = await import("@/components/workspaces/entity-deletion-dialog");
-  return { default: module.EntityDeletionDialog };
-});
+const EntityDeletionDialog = framePart(
+  async () => {
+    const module =
+      await import("@/components/workspaces/entity-deletion-dialog");
+    return { default: module.EntityDeletionDialog };
+  },
+  () => getTranslator()("common.delete"),
+);
 
-const SearchDialog = lazy(async () => {
-  const module = await import("@/components/search-dialog");
-  return { default: module.SearchDialog };
-});
+const SearchDialog = framePart(
+  async () => {
+    const module = await import("@/components/search-dialog");
+    return { default: module.SearchDialog };
+  },
+  ({ open }) => (open ? getTranslator()("common.partSearch") : null),
+);
 
 // Loaded lazily so its authed deps (the browser auth client via
 // use-sign-out, and the organization query module) never enter the
 // SSR-reachable graph of this public shell. It only renders client-side
 // once auth resolves to authenticated.
-const SidebarUserMenu = lazy(async () => {
+const SidebarUserMenu = framePart(async () => {
   const module = await import("@/components/sidebar-user-menu");
   return { default: module.SidebarUserMenu };
-});
+}, "quiet");
 
 type PublicWorkspaceShellProps = {
   /**
@@ -179,27 +198,21 @@ export const PublicWorkspaceShell = ({
                 {content ?? <Outlet />}
               </WorkspaceShell>
               {authRedirectTo !== null && (
-                <Suspense fallback={null}>
-                  <SignInDialog
-                    onOpenChange={(open) => {
-                      if (!open) {
-                        setAuthRedirectTo(null);
-                      }
-                    }}
-                    open
-                    redirectTo={authRedirectTo}
-                  />
-                </Suspense>
+                <SignInDialog
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      setAuthRedirectTo(null);
+                    }
+                  }}
+                  open
+                  redirectTo={authRedirectTo}
+                />
               )}
               {audience.type === "member" && deletionAsked && (
-                <Suspense fallback={null}>
-                  <EntityDeletionDialog />
-                </Suspense>
+                <EntityDeletionDialog />
               )}
               {authStatus.isAuthenticated && createMatterDialogMounted && (
-                <Suspense fallback={null}>
-                  <CreateMatterDialog />
-                </Suspense>
+                <CreateMatterDialog />
               )}
             </SidebarProvider>
           </PublicSignInRequestContext>
@@ -250,11 +263,7 @@ const PublicShellSidebar = ({
     case "member-loading":
       return <MemberSidebarLoading />;
     case "member":
-      return (
-        <Suspense fallback={<MemberSidebarLoading />}>
-          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-        </Suspense>
-      );
+      return <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />;
     default:
       audience satisfies never;
       return panic("Unhandled public audience");
@@ -450,9 +459,7 @@ const PublicSidebar = ({
             </SidebarMenuItem>
           )}
           {authStatus.isAuthenticated && (
-            <Suspense fallback={null}>
-              <SidebarUserMenu user={authStatus.user} />
-            </Suspense>
+            <SidebarUserMenu user={authStatus.user} />
           )}
         </SidebarMenu>
       </SidebarFooter>
@@ -463,15 +470,13 @@ const PublicSidebar = ({
       {navigation}
       {feedback.dialog}
       {authStatus.isAuthenticated && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            finalFocus={searchFinalFocus}
-            popupRef={searchPopup}
-            initialQuery=""
-            onOpenChange={setSearchOpen}
-            open={searchOpen}
-          />
-        </Suspense>
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery=""
+          onOpenChange={setSearchOpen}
+          open={searchOpen}
+        />
       )}
     </>
   );

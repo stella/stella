@@ -7,6 +7,7 @@ import { panic } from "better-result";
 
 import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 
+import { framePart } from "@/components/frame-part";
 import { ProtectedPendingInspectorScopeContext } from "@/components/inspector/protected-pending-inspector-scope";
 import { useLeafRouteInspectorEntry } from "@/components/inspector/route-inspector-entry";
 import { FrameHasMainContext, PageMain } from "@/components/page-main";
@@ -53,10 +54,14 @@ const LazyProtectedAppFrame = lazy(async () => {
   return { default: module.ProtectedAppFrame };
 });
 
-const AuthFramePickers = lazy(async () => {
-  const module = await import("@/routes/-auth-frame-pickers");
-  return { default: module.AuthFramePickers };
-});
+const AuthFramePickers = framePart(
+  async () => {
+    const module = await import("@/routes/-auth-frame-pickers");
+    return { default: module.AuthFramePickers };
+  },
+  "quiet",
+  () => <AuthPickersPending />,
+);
 
 const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser =>
   typeof value === "object" &&
@@ -370,11 +375,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
         <AuthFrameShell
           note={<AuthFrameNote />}
           notice={<PageNoticeSlot />}
-          pickers={
-            <Suspense fallback={<AuthPickersPending />}>
-              <AuthFramePickers />
-            </Suspense>
-          }
+          pickers={<AuthFramePickers />}
           wordmark={StellaWordmark}
         >
           {page}

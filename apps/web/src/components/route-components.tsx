@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { CancelledError, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
@@ -21,6 +21,7 @@ import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
 import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
 import { focusHeading } from "@/components/focus-heading";
+import { framePart } from "@/components/frame-part";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
@@ -35,6 +36,7 @@ import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
+import { getTranslator } from "@/i18n/i18n-store";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -48,10 +50,13 @@ import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
 
 // Lazy so the form stack is fetched only when someone reports the error.
-const FeedbackDialog = lazy(async () => {
-  const module = await import("@/components/feedback-dialog");
-  return { default: module.FeedbackDialog };
-});
+const FeedbackDialog = framePart(
+  async () => {
+    const module = await import("@/components/feedback-dialog");
+    return { default: module.FeedbackDialog };
+  },
+  ({ open }) => (open ? getTranslator()("feedback.trigger") : null),
+);
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
@@ -486,16 +491,14 @@ const UnexpectedRouteError = ({
         title={t("routeError.title")}
       />
       {reportMounted && errorReference !== null && (
-        <Suspense fallback={null}>
-          <FeedbackDialog
-            // `report` support is offered to signed-in members only.
-            channel={FEEDBACK_CHANNELS.account}
-            errorReference={errorReference}
-            onOpenChange={setReportOpen}
-            open={reportOpen}
-            source="route_error"
-          />
-        </Suspense>
+        <FeedbackDialog
+          // `report` support is offered to signed-in members only.
+          channel={FEEDBACK_CHANNELS.account}
+          errorReference={errorReference}
+          onOpenChange={setReportOpen}
+          open={reportOpen}
+          source="route_error"
+        />
       )}
     </>
   );

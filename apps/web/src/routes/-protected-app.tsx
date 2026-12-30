@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -32,6 +32,7 @@ import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-re
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
+import { FramePart, framePart } from "@/components/frame-part";
 import { WordDownloadHost } from "@/components/inspector/word-download-host";
 import "@/components/inspector/workspace-inspector-views";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
@@ -102,7 +103,7 @@ import { useUserEventRefreshes } from "@/lib/user-events-sse";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 import { shouldForceSidebarCollapsed } from "@/routes/-inspector-pane-width";
-import { ChatMenuContent } from "@/routes/-protected-app/-components/chat-menu-content";
+import { ChatMenuPending } from "@/routes/-protected-app/-components/chat-menu-content";
 import { ExactDuplicateUploadDialog } from "@/routes/-protected-app/-components/exact-duplicate-upload-dialog";
 import { PaymentRetryBanner } from "@/routes/-protected-app/-components/payment-retry-banner";
 import {
@@ -112,18 +113,19 @@ import {
 } from "@/routes/-session-activity";
 import { UploadUnloadGuard } from "@/routes/-upload-unload-guard";
 
-const LazyInspectorPanel = lazy(
-  async () =>
-    await import("@/components/inspector/inspector-panel").then((m) => ({
-      default: m.InspectorPanel,
-    })),
-);
-
-const LazyNewChatMenuItem = lazy(async () => {
-  const module =
-    await import("@/routes/-protected-app/-components/new-chat-menu-item");
-  return { default: module.NewChatMenuItem };
+const loadInspector = async () => ({
+  default: (await import("@/components/inspector/inspector-panel"))
+    .InspectorPanel,
 });
+const LazyNewChatMenuItem = framePart(
+  async () => {
+    const module =
+      await import("@/routes/-protected-app/-components/new-chat-menu-item");
+    return { default: module.NewChatMenuItem };
+  },
+  "inline",
+  ({ label }) => <ChatMenuPending label={label} />,
+);
 
 // Visual shell for the inspector rail while the panel chunk is
 // loading. Mirrors the real rail's chrome (top toggle, bottom
@@ -532,12 +534,10 @@ function ProtectedContent() {
             anchor={chatMenuAnchor ?? undefined}
             finalFocus={() => chatMenuOpener}
           >
-            <ChatMenuContent label={t("chat.newChat")}>
-              <LazyNewChatMenuItem
-                label={t("chat.newChat")}
-                onClick={handleOpenNewChatFromMenu}
-              />
-            </ChatMenuContent>
+            <LazyNewChatMenuItem
+              label={t("chat.newChat")}
+              onClick={handleOpenNewChatFromMenu}
+            />
           </MenuPopup>
         </Menu>
       </header>
@@ -704,12 +704,13 @@ function WorkspaceInspectorSidePanel({
           <SheetHeader className="sr-only">
             <SheetTitle>{t("inspector.title")}</SheetTitle>
           </SheetHeader>
-          <Suspense fallback={<InspectorPanelPending />}>
-            <LazyInspectorPanel
-              routeMatterColor={routeMatterColor}
-              workspaceId={activeWorkspaceId}
-            />
-          </Suspense>
+
+          <FramePart
+            load={loadInspector}
+            props={{ routeMatterColor, workspaceId: activeWorkspaceId }}
+            place={"inline"}
+            pending={<InspectorPanelPending />}
+          />
         </SheetPopup>
       </Sheet>
     );
@@ -726,12 +727,12 @@ function WorkspaceInspectorSidePanel({
       width={dockWidth}
       onResetWidth={resetWidth}
     >
-      <Suspense fallback={<InspectorRailFallback />}>
-        <LazyInspectorPanel
-          routeMatterColor={routeMatterColor}
-          workspaceId={activeWorkspaceId}
-        />
-      </Suspense>
+      <FramePart
+        load={loadInspector}
+        props={{ routeMatterColor, workspaceId: activeWorkspaceId }}
+        place={showPaneContent ? "inline" : "quiet"}
+        pending={<InspectorRailFallback />}
+      />
     </InspectorDock>
   );
 }

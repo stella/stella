@@ -7,10 +7,11 @@ GlobalRegistrator.register();
 
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { lazy, Suspense, useState } = await import("react");
+const { Suspense, useState } = await import("react");
 const { Menu, MenuItem, MenuPopup, MenuTrigger } =
   await import("@stll/ui/menu");
-const { ChatMenuContent } = await import("./chat-menu-content");
+const { framePart } = await import("@/components/frame-part");
+const { ChatMenuPending } = await import("./chat-menu-content");
 const en = (await import("@/i18n/langs/en.json")).default;
 const ar = (await import("@/i18n/langs/ar.json")).default;
 
@@ -41,10 +42,14 @@ for (const { locale, label, direction } of [
     );
     const chunk = Promise.withResolvers<{ default: typeof LoadedItem }>();
     let chunkRequested = false;
-    const ColdItem = lazy(async () => {
-      chunkRequested = true;
-      return chunk.promise;
-    });
+    const ColdItem = framePart(
+      async () => {
+        chunkRequested = true;
+        return chunk.promise;
+      },
+      "inline",
+      () => <ChatMenuPending label={label} />,
+    );
     const Shell = () => {
       const [open, setOpen] = useState(false);
       return (
@@ -60,9 +65,7 @@ for (const { locale, label, direction } of [
                 {label}
               </MenuTrigger>
               <MenuPopup>
-                <ChatMenuContent label={label}>
-                  <ColdItem />
-                </ChatMenuContent>
+                <ColdItem />
               </MenuPopup>
             </Menu>
           </header>

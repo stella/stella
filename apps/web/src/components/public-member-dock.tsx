@@ -1,16 +1,20 @@
-import { lazy, Suspense } from "react";
 import type { ReactElement } from "react";
 
+import { framePart } from "@/components/frame-part";
 import {
   PUBLIC_RAIL_STATUS,
   PublicInspectorRail,
 } from "@/components/public-inspector-rail";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
-const LazyPublicMemberInspector = lazy(async () => {
-  const module = await import("@/components/public-member-inspector");
-  return { default: module.PublicMemberInspector };
-});
+const LazyPublicMemberInspector = framePart(
+  async () => {
+    const module = await import("@/components/public-member-inspector");
+    return { default: module.PublicMemberInspector };
+  },
+  "quiet",
+  () => <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />,
+);
 
 type PublicMemberDockProps = {
   /** Override for the body of the member's inspector. */
@@ -28,13 +32,9 @@ export const PublicMemberDock = ({
   sessionInspector,
   user,
 }: PublicMemberDockProps) => (
-  <Suspense
-    fallback={<PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />}
-  >
-    <LazyPublicMemberInspector
-      key={`${user.activeOrganizationId}:${user.id}`}
-      sessionInspector={sessionInspector}
-      user={user}
-    />
-  </Suspense>
+  <LazyPublicMemberInspector
+    key={`${user.activeOrganizationId}:${user.id}`}
+    sessionInspector={sessionInspector}
+    user={user}
+  />
 );
