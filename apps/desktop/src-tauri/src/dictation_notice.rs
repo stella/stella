@@ -287,6 +287,9 @@ pub struct NoticeSnapshot {
   input_device: Option<String>,
   /// The chosen microphone that was not connected.
   missing: Option<String>,
+  /// Generation of the temporary dictation offered by `NoticeFix::Retype`.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  retype_generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -624,12 +627,15 @@ fn snapshot_for(
       .map_or(NoticeKind::Microphone, |shown| shown.kind)
   });
   let matching = shown.filter(|shown| shown.kind == kind);
-  let fix = if kind == NoticeKind::PasteReplaced
-    && matching
+  let held_generation = if kind == NoticeKind::PasteReplaced {
+    matching
       .as_ref()
       .and_then(|shown| shown.retype_generation)
-      .is_some_and(generation_held)
-  {
+      .filter(|&gen_id| generation_held(gen_id))
+  } else {
+    None
+  };
+  let fix = if held_generation.is_some() {
     Some(NoticeFix::Retype)
   } else {
     fix_for(kind, permission, has_settings_page)
@@ -641,6 +647,7 @@ fn snapshot_for(
       .as_ref()
       .and_then(|shown| shown.input_device.clone()),
     missing: matching.and_then(|shown| shown.missing),
+    retype_generation: held_generation,
   }
 }
 
@@ -653,22 +660,28 @@ pub async fn dictation_notice_get_state(
   app: AppHandle,
   kind: Option<NoticeKind>,
 ) -> Result<NoticeSnapshot, String> {
+  let shown = app.state::<DictationNotice>().shown();
+  let permission = permissions::status(&app, Permission::Microphone);
+  let check_app = app.clone();
+  let held_generation = shown
+    .as_ref()
+    .and_then(|s| s.retype_generation)
+    .filter(|_| true);
+  let is_held = match held_generation {
+    #[cfg(dictation)]
+    Some(generation) => tokio::task::spawn_blocking(move || {
+      crate::dictation::is_temporary_generation_held(&check_app, generation)
+    })
+    .await
+    .unwrap_or(false),
+    _ => false,
+  };
   Ok(snapshot_for(
-    app.state::<DictationNotice>().shown(),
+    shown,
     kind,
-    permissions::status(&app, Permission::Microphone),
+    permission,
     HAS_SETTINGS_PAGE,
-    |generation| {
-      #[cfg(dictation)]
-      {
-        crate::dictation::is_temporary_generation_held(&app, generation)
-      }
-      #[cfg(not(dictation))]
-      {
-        let _ = generation;
-        false
-      }
-    },
+    |_| is_held,
   ))
 }
 
@@ -677,6 +690,7 @@ pub async fn dictation_notice_respond(
   app: AppHandle,
   action: NoticeAction,
   kind: Option<NoticeKind>,
+  generation: Option<u64>,
 ) -> Result<(), String> {
   close(&app);
   match action {
@@ -689,7 +703,6 @@ pub async fn dictation_notice_respond(
   }
   let shown = app.state::<DictationNotice>().shown();
   let kind = action_kind(shown.as_ref(), kind);
-  let retype_generation = shown.and_then(|s| s.retype_generation);
   let fix_app = app.clone();
   tauri::async_runtime::spawn_blocking(move || match kind {
     NoticeKind::Microphone => permissions::request(&fix_app, Permission::Microphone),
@@ -705,12 +718,14 @@ pub async fn dictation_notice_respond(
       Ok(())
     }
     NoticeKind::PasteReplaced => {
+      // Only honor the generation the clicked notice was drawn for; a newer
+      // notice arriving just before the click never types dictation 2.
       #[cfg(dictation)]
-      if let Some(generation) = retype_generation {
-        crate::dictation::retype_temporary_generation(&fix_app, generation);
+      if let Some(clicked_generation) = generation {
+        crate::dictation::retype_temporary_generation(&fix_app, clicked_generation);
       }
       #[cfg(not(dictation))]
-      let _ = retype_generation;
+      let _ = generation;
       Ok(())
     }
     // Offers nothing to fix.
@@ -1015,6 +1030,7 @@ mod tests {
         fix: Some(NoticeFix::ChooseMicrophone),
         input_device: None,
         missing: None,
+        retype_generation: None,
       })
       .unwrap(),
       serde_json::json!({
@@ -1061,6 +1077,7 @@ mod tests {
         fix: Some(NoticeFix::OpenSound),
         input_device: Some("AirPods Pro 3".to_string()),
         missing: None,
+        retype_generation: None,
       })
       .unwrap(),
       serde_json::json!({
@@ -1115,6 +1132,7 @@ mod tests {
         fix: Some(NoticeFix::ChooseMicrophone),
         input_device: None,
         missing: None,
+        retype_generation: None,
       }
     );
     assert_eq!(
@@ -1152,6 +1170,7 @@ mod tests {
       |generation| generation == 42,
     );
     assert_eq!(with_held.fix, Some(NoticeFix::Retype));
+    assert_eq!(with_held.retype_generation, Some(42));
 
     // Once that generation is dropped or replaced by another generation, the
     // button disappears at once.

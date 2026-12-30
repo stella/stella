@@ -76,6 +76,21 @@ pub struct LastDictation<T = Instant> {
   pub cleaned: Option<Vec<Segment>>,
 }
 
+/// Whether `last` satisfies a retype request for `requested` generation
+/// (`None` for tray/shortcut; `Some(gen)` for a notice button click).
+pub fn matches_retype_generation<T>(
+  last: &LastDictation<T>,
+  requested: Option<u64>,
+) -> bool {
+  match requested {
+    None => true,
+    Some(expected) => matches!(
+      last.source,
+      LastSource::Temporary { generation, .. } if generation == expected
+    ),
+  }
+}
+
 /// Whether a temporary in-memory dictation must be dropped now.
 pub fn should_drop_temporary<T: Copy + Ord>(
   source: &LastSource<T>,
@@ -119,6 +134,35 @@ mod tests {
 
     let history = LastSource::History("clip-1".to_owned());
     assert!(!should_drop_temporary(&history, TEMPORARY_RETENTION, true));
+
+    // Generation matching: click for 1 never types dictation 2 (memory or history).
+    let temp1 = LastDictation {
+      source: LastSource::Temporary {
+        generation: 1,
+        expires_at: TEMPORARY_RETENTION,
+      },
+      transcript: "one".into(),
+      cleaned: None,
+    };
+    let temp2 = LastDictation {
+      source: LastSource::Temporary {
+        generation: 2,
+        expires_at: TEMPORARY_RETENTION,
+      },
+      transcript: "two".into(),
+      cleaned: None,
+    };
+    let hist2 = LastDictation {
+      source: LastSource::<Duration>::History("clip-2".into()),
+      transcript: "two".into(),
+      cleaned: None,
+    };
+    assert!(matches_retype_generation(&temp1, Some(1)));
+    assert!(!matches_retype_generation(&temp2, Some(1)));
+    assert!(!matches_retype_generation(&hist2, Some(1)));
+    // Tray and shortcut pass None and match any active LastDictation.
+    assert!(matches_retype_generation(&temp2, None));
+    assert!(matches_retype_generation(&hist2, None));
   }
 
   #[test]

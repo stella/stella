@@ -409,10 +409,10 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
           );
         }
       }
-      Ok(Command::Retype(focus)) => {
+      Ok(Command::Retype { focus, generation }) => {
         // A dictation recording now has the keyboard to itself.
         if active.is_none() {
-          retype(app, focus.as_ref());
+          retype(app, focus.as_ref(), generation);
         }
       }
       Ok(Command::Discard) => {
@@ -1230,7 +1230,8 @@ fn deliver(
     moved,
   );
   if !kept_in_history
-    && matches!(typed, Err(Failure::PasteReplaced))
+    && typed.is_err()
+    && !matches!(typed, Err(Failure::PasswordField))
     && insertion_trace.paste_replaced_refused
   {
     dictation::remember_temporary_last(
@@ -1254,11 +1255,15 @@ fn deliver(
 /// was asked for, through the same guards as a dictation's typing. A
 /// refusal is only logged: nothing new was kept, and the field shows that
 /// nothing was typed.
-fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
+fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>, generation: Option<u64>) {
   let Some(last) = dictation::last_dictation(app) else {
     tracing::info!("dictation retype: no last dictation in clipboard history");
     return;
   };
+  if !crate::dictation_retype::matches_retype_generation(&last, generation) {
+    tracing::info!("dictation retype: requested generation no longer active");
+    return;
+  }
   if !dictation_input::request_access() {
     tracing::info!("dictation retype: no Accessibility access");
     return;

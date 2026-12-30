@@ -119,6 +119,9 @@ const DictationNoticeApp = () => {
                   copy.action === "chooseMicrophone"
                     ? "chooseMicrophone"
                     : "fix",
+                  copy.action === "retype"
+                    ? (snapshot.retypeGeneration ?? undefined)
+                    : undefined,
                 );
               }}
               size="sm"
@@ -157,9 +160,12 @@ const DictationNoticeApp = () => {
   );
 };
 
-const respond = (action: DictationNoticeAction) => {
+const respond = (action: DictationNoticeAction, generation?: number) => {
   void Result.tryPromise(async () =>
-    invoke("dictation_notice_respond", { action }),
+    invoke(
+      "dictation_notice_respond",
+      generation === undefined ? { action } : { action, generation },
+    ),
   ).then((result) => {
     if (Result.isError(result)) {
       reportFailure();

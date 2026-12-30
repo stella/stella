@@ -446,11 +446,12 @@ mod native {
   }
 
   fn render(hwnd: HWND, reason: Render) -> bool {
-    // A request can precede Ctrl+V even when the allocation finishes later.
-    let requested = Instant::now();
     let Ok(mut publication) = PUBLICATION.lock() else {
       return false;
     };
+    // Take the timestamp after acquiring `PUBLICATION` so any read that runs
+    // after `check_read_and_stamp` sees `requested >= sent`.
+    let requested = Instant::now();
     let Some(item) = publication.as_mut() else {
       return false;
     };
@@ -493,6 +494,16 @@ mod native {
     };
     let closed = || CLOSED.load(Ordering::Acquire);
     closed() || close_owner(|ms| send_close(hwnd as HWND, ms), closed)
+  }
+
+  /// Checks whether `signal` was already read and captures `sent` while
+  /// holding `PUBLICATION`, ordering it against `render()`.
+  pub fn check_read_and_stamp(signal: &OnceLock<Instant>) -> (bool, Instant) {
+    let _publication = PUBLICATION
+      .lock()
+      .unwrap_or_else(|error| error.into_inner());
+    let already_read = signal.get().is_some();
+    (already_read, Instant::now())
   }
 
   pub fn materialize(expected: isize) -> bool {

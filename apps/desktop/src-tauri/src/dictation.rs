@@ -169,8 +169,12 @@ pub enum Command {
   /// Stop any recording and discard it: the key's listener was replaced.
   Discard,
   /// Type the last dictation again into the app focused when it was asked
-  /// for; ignored while one is recording.
-  Retype(Option<FocusTarget>),
+  /// for; ignored while one is recording. When `generation` is `Some`, only
+  /// that temporary dictation generation may be typed.
+  Retype {
+    focus: Option<FocusTarget>,
+    generation: Option<u64>,
+  },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1525,11 +1529,12 @@ pub fn is_temporary_generation_held(app: &AppHandle, generation: u64) -> bool {
   temporary_last_generation(app) == Some(generation)
 }
 
-/// Runs the retype path only if `generation` is still the active temporary
-/// `LastDictation`; never types another dictation.
+/// Runs the retype path carrying `generation` all the way to the engine, so
+/// even if another dictation arrives during the settle time nothing of it is
+/// typed.
 pub fn retype_temporary_generation(app: &AppHandle, generation: u64) {
   if is_temporary_generation_held(app, generation) {
-    retype_from_tray(app);
+    request_retype(app, Request::Tray, Some(generation));
   }
 }
 
@@ -1544,10 +1549,10 @@ pub fn last_dictation(app: &AppHandle) -> Option<LastDictation> {
       if crate::clipboard::holds_dictation(app, id) {
         return Some(last);
       }
-      forget_last(app);
+      forget_last_history_id(app, id);
       None
     }
-    LastSource::Temporary { .. } => {
+    LastSource::Temporary { generation, .. } => {
       let locked = stella_desktop_macos::screen_state()
         == stella_desktop_macos::ScreenState::Locked;
       if dictation_retype::should_drop_temporary(
@@ -1555,7 +1560,7 @@ pub fn last_dictation(app: &AppHandle) -> Option<LastDictation> {
         std::time::Instant::now(),
         locked,
       ) {
-        drop_temporary_last(app);
+        drop_temporary_generation(app, *generation);
         return None;
       }
       Some(last)
@@ -1608,18 +1613,9 @@ fn forget_last_history_id(app: &AppHandle, id: &str) {
   }
 }
 
-fn forget_last(app: &AppHandle) {
-  let forgot = app
-    .state::<DictationState>()
-    .update(|inner| inner.last.take().is_some());
-  if forgot {
-    crate::activity::refresh_tray(app);
-  }
-}
-
 /// The tray's "type the last dictation again".
 pub fn retype_from_tray(app: &AppHandle) {
-  request_retype(app, Request::Tray);
+  request_retype(app, Request::Tray, None);
 }
 
 /// What the tray's start, stop or cancel came to.
@@ -1670,7 +1666,7 @@ pub fn from_tray(app: &AppHandle, command: MenuCommand) -> FromTray {
 /// it (the focus lookup waits for the main thread), and only then queues
 /// it: a request that waits behind a dictation types only into the app
 /// that was focused when it was made.
-fn request_retype(app: &AppHandle, request: Request) {
+fn request_retype(app: &AppHandle, request: Request, generation: Option<u64>) {
   let app = app.clone();
   let spawned = std::thread::Builder::new()
     .name("dictation-retype".to_string())
@@ -1679,7 +1675,7 @@ fn request_retype(app: &AppHandle, request: Request) {
         std::thread::sleep(dictation_retype::TRAY_SETTLE);
       }
       let focus = dictation_focus::current(&app);
-      send_command(&app, Command::Retype(focus));
+      send_command(&app, Command::Retype { focus, generation });
     });
   if let Err(error) = spawned {
     tracing::warn!(%error, "dictation retype could not start");
@@ -2097,7 +2093,7 @@ fn unlisten_fix(app: &AppHandle) {
 
 fn on_retype_shortcut(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
   if event.state == ShortcutState::Pressed {
-    request_retype(app, Request::Shortcut);
+    request_retype(app, Request::Shortcut, None);
   }
 }
 

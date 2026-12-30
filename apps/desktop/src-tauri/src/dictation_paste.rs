@@ -91,12 +91,23 @@ fn restore_next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
   }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum QuitRestore<E> {
+  Restored,
+  Replaced,
+  Failed(E),
+}
+
 fn quit_restore<S, E>(
   slot: &mut Option<Pending<S>>,
-  restore: impl FnOnce(isize, &S) -> Result<(), E>,
-) -> Option<Result<(), E>> {
+  restore: impl FnOnce(isize, &S) -> QuitRestore<E>,
+) -> Option<QuitRestore<E>> {
   let last = slot.take()?;
-  Some(restore(last.count, &last.original))
+  let outcome = restore(last.count, &last.original);
+  if matches!(outcome, QuitRestore::Failed(_)) {
+    *slot = Some(last);
+  }
+  Some(outcome)
 }
 
 // The engine can finish after a read even when the board is unavailable.
@@ -371,7 +382,12 @@ fn type_or_recover(
     ops.restore_owned();
   }
   if let Err(err) = ops.type_strokes(strokes, reason) {
-    return recover_untypable_rest(err, any_pasted, false, strokes, ops);
+    // Keep the real typing failure (e.g. Accessibility), never turning it into
+    // PasteReplaced; still mark for temporary memory copy unless PasswordField.
+    if err != Failure::PasswordField && strokes.iter().any(pastable) {
+      ops.mark_paste_replaced_refused();
+    }
+    return Err(err);
   }
   Ok(())
 }
@@ -646,40 +662,31 @@ pub mod delivery {
   pub fn restore_pending() {
     #[cfg(target_os = "windows")]
     let _turn = BOARD.lock().unwrap_or_else(|error| error.into_inner());
-    let outcome = quit_restore(&mut pending(), |count, original| {
-      pasteboard::restore(count, original).map(|_| ())
-    });
+    let outcome =
+      quit_restore(&mut pending(), |count, original| match pasteboard::restore(
+        count, original,
+      ) {
+        Ok(_) => QuitRestore::Restored,
+        Err(WriteError::Replaced) => QuitRestore::Replaced,
+        Err(error) => QuitRestore::Failed(error),
+      });
     match outcome {
       None => {}
-      Some(Ok(())) => tracing::debug!("restored dictation clipboard at exit"),
-      Some(Err(WriteError::Replaced)) => {
+      Some(QuitRestore::Restored) => {
+        tracing::debug!("restored dictation clipboard at exit")
+      }
+      Some(QuitRestore::Replaced) => {
         tracing::debug!("dictation clipboard already replaced at exit");
       }
-      Some(Err(error)) => {
+      Some(QuitRestore::Failed(error)) => {
         tracing::debug!(?error, "dictation clipboard restore unavailable at exit");
       }
     }
   }
 
-  #[cfg(test)]
-  static QUIT_CALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-  #[cfg(test)]
-  pub(crate) fn reset_quit_called_for_test() {
-    QUIT_CALLED.store(false, std::sync::atomic::Ordering::SeqCst);
-  }
-
-  #[cfg(test)]
-  pub(crate) fn quit_called_for_test() -> bool {
-    QUIT_CALLED.load(std::sync::atomic::Ordering::SeqCst)
-  }
-
   /// Restores any pending dictation clipboard and closes the Windows owner
   /// window. Call only on paths where the process certainly ends.
   pub fn quit() {
-    #[cfg(test)]
-    QUIT_CALLED.store(true, std::sync::atomic::Ordering::SeqCst);
     restore_pending();
     #[cfg(target_os = "windows")]
     if !pasteboard::quit() {
@@ -977,6 +984,7 @@ pub mod delivery {
     backup: Arc<Snapshot>,
     owned: Option<Run>,
     current_signal: Option<Arc<OnceLock<Instant>>>,
+    sent_already_read: bool,
     read: Option<Duration>,
     early_read: bool,
     method: &'a mut Method,
@@ -985,12 +993,10 @@ pub mod delivery {
 
   impl RealOps<'_> {
     fn record_read(&mut self, sent: Instant, signal: &OnceLock<Instant>) {
-      if let Some(&at) = signal.get() {
-        if at < sent {
-          self.early_read = true;
-        } else {
-          self.read = self.read.max(Some(at - sent));
-        }
+      if self.sent_already_read {
+        self.early_read = true;
+      } else if let Some(&at) = signal.get() {
+        self.read = self.read.max(Some(at.saturating_duration_since(sent)));
       }
     }
   }
@@ -1069,10 +1075,10 @@ pub mod delivery {
       enum PostAttempt {
         Unknown,
         EarlyRead,
-        Posted(Instant),
+        Posted { sent: Instant, already_read: bool },
       }
       let start = Instant::now();
-      let sent = loop {
+      let (sent, already_read) = loop {
         if let Err(err) = guard(self.app, self.focus) {
           return Ok(PasteOutcome::Failed(err));
         }
@@ -1083,8 +1089,11 @@ pub mod delivery {
             Ownership::Replaced => return Err(Failure::PasteReplaced),
             Ownership::Ours => {}
           }
-          let sent = Instant::now();
-          if has_later_text && check_signal.get().is_some() {
+          #[cfg(target_os = "macos")]
+          let (already_read, sent) = (check_signal.get().is_some(), Instant::now());
+          #[cfg(target_os = "windows")]
+          let (already_read, sent) = pasteboard::check_read_and_stamp(&check_signal);
+          if has_later_text && already_read {
             return Ok(PostAttempt::EarlyRead);
           }
           #[cfg(target_os = "macos")]
@@ -1093,10 +1102,10 @@ pub mod delivery {
           if !dictation_input::paste(shortcut) {
             return Err(Failure::Accessibility);
           }
-          Ok(PostAttempt::Posted(sent))
+          Ok(PostAttempt::Posted { sent, already_read })
         })?;
         match posted {
-          Ok(PostAttempt::Posted(at)) => break at,
+          Ok(PostAttempt::Posted { sent, already_read }) => break (sent, already_read),
           Ok(PostAttempt::EarlyRead) => {
             return Ok(PasteOutcome::Fallback(TypingReason::EarlyRead));
           }
@@ -1120,6 +1129,7 @@ pub mod delivery {
         }
       };
       let signal = self.current_signal.take().unwrap_or(signal);
+      self.sent_already_read = already_read;
       self.owned = Some(Run {
         signal,
         sent: Some(sent),
@@ -1140,11 +1150,12 @@ pub mod delivery {
         return RunOutcome::Replaced { read: false };
       };
       loop {
-        if !has_later_text && run.signal.get().is_some_and(|&at| at < sent) {
+        if !has_later_text && self.sent_already_read {
           self.record_read(sent, &run.signal);
           return RunOutcome::Continued;
         }
-        let read_at_or_after_sent = run.signal.get().is_some_and(|&at| at >= sent);
+        let read_at_or_after_sent =
+          !self.sent_already_read && run.signal.get().is_some_and(|&at| at >= sent);
         match foreground(run.poll(), sent.elapsed(), read_at_or_after_sent) {
           Next::Wait => thread::sleep(POLL),
           Next::Replaced => {
@@ -1292,7 +1303,14 @@ pub mod delivery {
 
     fn restore_owned(&mut self) {
       if let Some(run) = self.owned.take() {
-        run.restore_immediate(self.app);
+        let clipboard = run.restore_immediate(self.app);
+        if matches!(self.method, Method::Pasted { .. }) {
+          *self.method = Method::Pasted {
+            read: self.read,
+            early_read: self.early_read,
+            clipboard,
+          };
+        }
       }
     }
 
@@ -1365,6 +1383,7 @@ pub mod delivery {
       backup,
       owned: None,
       current_signal: None,
+      sent_already_read: false,
       read: None,
       early_read: false,
       method,
@@ -1881,6 +1900,7 @@ mod tests {
     place_rest_calls: usize,
     place_rest_pauses: Vec<u128>,
     fail_place_rest: bool,
+    fail_type_strokes: Option<Failure>,
     left_unread: bool,
     restored: bool,
     paste_replaced_refused: bool,
@@ -1901,6 +1921,7 @@ mod tests {
         place_rest_calls: 0,
         place_rest_pauses: Vec::new(),
         fail_place_rest: false,
+        fail_type_strokes: None,
         left_unread: false,
         restored: false,
         paste_replaced_refused: false,
@@ -1938,6 +1959,9 @@ mod tests {
       strokes: &[Stroke],
       _reason: TypingReason,
     ) -> Result<(), Failure> {
+      if let Some(err) = self.fail_type_strokes {
+        return Err(err);
+      }
       for stroke in strokes {
         match stroke {
           Stroke::Text(_) => self
@@ -2444,18 +2468,18 @@ mod tests {
     // First quit/update during hold restores the user's original copy.
     let first = quit_restore(&mut slot, |count, orig| {
       restored_calls.push((count, *orig));
-      Ok::<(), ()>(())
+      QuitRestore::<()>::Restored
     });
-    assert_eq!(first, Some(Ok(())));
+    assert_eq!(first, Some(QuitRestore::Restored));
     assert_eq!(restored_calls, vec![(11, "user original copy")]);
 
     // Second quit call does nothing (never twice).
-    let second = quit_restore(&mut slot, |_, _| -> Result<(), ()> {
+    let second = quit_restore(&mut slot, |_, _| -> QuitRestore<()> {
       panic!("quit_restore must never run twice")
     });
     assert_eq!(second, None);
 
-    // If the user already copied something new, restore refuses and keeps it.
+    // If the user already copied something new, restore refuses and drops slot.
     let mut replaced_slot = Some(Pending {
       count: 12,
       original: "user original copy",
@@ -2465,13 +2489,31 @@ mod tests {
     let mut board_text = "user new copy";
     let outcome = quit_restore(&mut replaced_slot, |expected, orig| {
       if current_board_count != expected {
-        return Err("replaced");
+        return QuitRestore::<()>::Replaced;
       }
       board_text = orig;
-      Ok(())
+      QuitRestore::Restored
     });
-    assert_eq!(outcome, Some(Err("replaced")));
+    assert_eq!(outcome, Some(QuitRestore::Replaced));
     assert_eq!(board_text, "user new copy");
+    assert!(replaced_slot.is_none());
+
+    // If restore fails because the clipboard is busy, the pending copy stays
+    // pending so a failed update does not lose the user's original copy.
+    let mut busy_slot = Some(Pending {
+      count: 14,
+      original: "user original copy",
+      signal: Arc::default(),
+    });
+    let busy = quit_restore(&mut busy_slot, |_, _| QuitRestore::Failed("busy"));
+    assert_eq!(busy, Some(QuitRestore::Failed("busy")));
+    assert_eq!(
+      busy_slot.as_ref().map(|p| p.original),
+      Some("user original copy")
+    );
+    let retry = quit_restore(&mut busy_slot, |_, _| QuitRestore::<&str>::Restored);
+    assert_eq!(retry, Some(QuitRestore::Restored));
+    assert!(busy_slot.is_none());
   }
 
   #[test]
@@ -2481,8 +2523,8 @@ mod tests {
       original: "prior user clipboard",
       signal: Arc::default(),
     });
-    let restored = quit_restore(&mut slot, |_, _| Ok::<(), ()>(()));
-    assert_eq!(restored, Some(Ok(())));
+    let restored = quit_restore(&mut slot, |_, _| QuitRestore::<()>::Restored);
+    assert_eq!(restored, Some(QuitRestore::Restored));
     assert!(slot.is_none());
 
     // After a failed update install, pasting a new dictation still succeeds.
@@ -2494,6 +2536,23 @@ mod tests {
     ]);
     assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
     assert_eq!(board.inserted_text, "alpha beta gamma ");
+  }
+
+  #[test]
+  fn typing_failure_keeps_accessibility_error_and_marks_temporary_memory() {
+    let strokes = three_formatted_runs();
+    for scripts in [
+      vec![RunScript::ReplacedBeforePublish],
+      vec![RunScript::Continue, RunScript::ReplacedBeforePublish],
+    ] {
+      let mut board = FakeBoard::new(scripts);
+      board.fail_type_strokes = Some(Failure::Accessibility);
+      assert_eq!(
+        deliver_runs(&strokes, &mut board),
+        Err(Failure::Accessibility)
+      );
+      assert!(board.paste_replaced_refused);
+    }
   }
 
   #[test]
@@ -2608,11 +2667,16 @@ mod tests {
       }
     }
 
-    // Trailing formatting key alone (no pastable stroke left) marks nothing.
+    // Trailing formatting key after a read last run is still pressed when
+    // guard allows, and a refusal there marks nothing.
     let trailing_key_only = [
       Stroke::Text(crate::dictation_format::TypedText::new("only")),
       Stroke::Command(Key::B),
     ];
+    let mut trailing_ok = FakeBoard::new([RunScript::Continue]);
+    assert_eq!(deliver_runs(&trailing_key_only, &mut trailing_ok), Ok(()));
+    assert_eq!(trailing_ok.formatting_keys, 1);
+
     let mut trailing =
       FakeBoard::new([RunScript::Continue]).with_guards([Err(Failure::FocusChanged)]);
     assert_eq!(
