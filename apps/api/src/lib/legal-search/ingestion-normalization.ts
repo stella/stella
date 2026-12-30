@@ -251,9 +251,11 @@ const withDetailRefutations = (
 ): RawIngestionResult => {
   const open =
     detail === OBSERVATION_DETAIL.LISTING_ONLY
-      ? []
-      : (refutedFields ?? []).filter((key) => result[key] === undefined);
-  return open.length === 0 ? result : { ...result, refutedFields: open };
+      ? undefined
+      : refutedFields?.filter((key) => result[key] === undefined);
+  return open === undefined || open.length === 0
+    ? result
+    : { ...result, refutedFields: open };
 };
 
 /**
