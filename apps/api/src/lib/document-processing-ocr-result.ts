@@ -15,6 +15,7 @@ import {
   OCR_MAX_PAGES,
   serializeDocumentOcrPayload,
 } from "@/api/lib/document-processing-contract";
+import { DOCUMENT_STRUCTURE_LIMITS } from "@/api/lib/document-understanding/layers";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -42,10 +43,17 @@ export const isSupportedOcrPageCount = (pageCount: number): boolean =>
 export const validateOcrResult = (
   parsed: DocumentOcrResult,
 ): DocumentOcrResult => {
-  if (!isSupportedOcrPageCount(parsed.pageCount)) {
+  const recognized = parsed.payload.pages.filter(
+    ({ origin }) => origin !== "file",
+  );
+  const isFileTooLong =
+    parsed.payload.pages.length > DOCUMENT_STRUCTURE_LIMITS.units;
+  if (isFileTooLong || !isSupportedOcrPageCount(recognized.length)) {
     throw new DocumentOcrError({
       code: "page_limit_exceeded",
-      message: `OCR supports PDFs up to ${OCR_MAX_PAGES} pages`,
+      message: isFileTooLong
+        ? `OCR supports files up to ${DOCUMENT_STRUCTURE_LIMITS.units} pages`
+        : `OCR supports PDFs up to ${OCR_MAX_PAGES} pages`,
     });
   }
   const payloadBytes = Buffer.byteLength(
@@ -198,7 +206,28 @@ export const parseOcrPage = (value: unknown): DocumentOcrPage | null => {
     }
     lines.push(line);
   }
-  return { height, lines, width };
+  return value["origin"] === "file"
+    ? { height, lines, origin: "file", width }
+    : { height, lines, width };
+};
+
+/** A page as the file itself gives it; see `DocumentOcrPage`. */
+const filePage = (text: string): DocumentOcrPage => ({
+  origin: "file",
+  width: 1,
+  height: 1,
+  lines: text === "" ? [] : [{ box: [0, 0, 1, 1], confidence: 1, text }],
+});
+
+/** Every page in order: the recognized ones in the place of the unread ones. */
+export const composeDocumentPages = (
+  texts: readonly string[],
+  recognized: readonly { pageNumber: number; content: DocumentOcrPage }[],
+): DocumentOcrPage[] => {
+  const byNumber = new Map(
+    recognized.map(({ pageNumber, content }) => [pageNumber, content]),
+  );
+  return texts.map((text, index) => byNumber.get(index + 1) ?? filePage(text));
 };
 
 /**

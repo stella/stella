@@ -865,16 +865,25 @@ const SEARCH_CALL = {
   type: "tool-call",
 } as const;
 
-/** A web search that finds nothing. */
-const SEARCH_SOURCES = {
-  web: {
-    urlFetcher: null,
-    webSearchProvider: {
-      name: "tavily",
-      search: async () => await Promise.resolve({ results: [] }),
-    },
-  },
-} as const;
+/** A web search that finds nothing, with the queries it was sent. */
+const emptySearch = () => {
+  const queries: string[] = [];
+  return {
+    queries,
+    sources: {
+      web: {
+        urlFetcher: null,
+        webSearchProvider: {
+          name: "tavily",
+          search: async ({ query }: { query: string }) => {
+            queries.push(query);
+            return await Promise.resolve({ results: [] });
+          },
+        },
+      },
+    } as const,
+  };
+};
 
 /** Whether each recorded send answers its call through the interrupt the
  *  page loaded (`resume`), rather than through the stored message alone. */
@@ -888,21 +897,22 @@ const answersInterrupt = (
   );
 
 // The card of a web search reads nothing before it can be answered, so its
-// answer can leave before the page has loaded the turn's interrupt. Only such
-// an answer, sent without `resume`, may go on to the fallback model
-// (`shouldAttemptChatFallback`).
+// answer can leave before the page has loaded the turn's interrupt. The allowed
+// call ran, so no second model follows such an answer (one sent without
+// `resume`) either, however the chat picks its model.
 const checkPinnedContinuationFallback = async (
   selection: "automatic" | "explicit",
 ) => {
   const provider = "openai";
   const threadId = newThreadId();
+  const search = emptySearch();
   const asking = createApprovalHarness({
     ids,
     model: installScriptedProvider({ testState }),
     organizationAIConfig: orgConfigOf(provider, { fallback: false }),
     safeDb,
     scopedDb,
-    sources: SEARCH_SOURCES,
+    sources: search.sources,
     testDb,
   });
   try {
@@ -935,7 +945,7 @@ const checkPinnedContinuationFallback = async (
     organizationAIConfig: orgConfigOf(provider, { fallback: true }),
     safeDb,
     scopedDb,
-    sources: SEARCH_SOURCES,
+    sources: search.sources,
     testDb,
   });
   const client = await harness.openWebClient(threadId);
@@ -954,25 +964,18 @@ const checkPinnedContinuationFallback = async (
         answersFor(provider, answer.exchanges, primaryModel),
       ).exchanges.at(0),
     );
-    replay.serve(
-      answersFor(
-        provider,
-        selection === "automatic" ? answer.exchanges : [],
-        fallbackModel,
-      ),
-    );
+    replay.serve(answersFor(provider, [], fallbackModel));
     const exchanges = harness.recordThread(threadId);
     await client.approve(CALL_UNDER_TEST, true);
     expect(answersInterrupt(exchanges)).toEqual([false]);
     const sent = seam.sentRequests();
     expect(sent.some(({ model }) => model === primaryModel)).toBe(true);
-    expect(sent.some(({ model }) => model === fallbackModel)).toBe(
-      selection === "automatic",
-    );
+    expect(sent.some(({ model }) => model === fallbackModel)).toBe(false);
+    expect(search.queries).toHaveLength(1);
     expect(
       await harness.checkWebClient({
         client,
-        expected: { runFailure: selection === "explicit" },
+        expected: { runFailure: true },
         threadId,
       }),
     ).toEqual([]);
@@ -982,9 +985,7 @@ const checkPinnedContinuationFallback = async (
       .where(eq(chatTurns.threadId, threadId))
       .orderBy(...NEWEST_CHAT_TURN_FIRST)
       .limit(1);
-    expect(turn?.status).toBe(
-      selection === "automatic" ? "completed" : "failed",
-    );
+    expect(turn?.status).toBe("failed");
   } finally {
     client.dispose();
     await harness.close();
@@ -994,7 +995,7 @@ const checkPinnedContinuationFallback = async (
 };
 
 test.each(["automatic", "explicit"] as const)(
-  "an empty pinned continuation follows %s model selection for fallback",
+  "an empty pinned continuation ends on its own model with %s model selection",
   checkPinnedContinuationFallback,
   TURN_TIMEOUT_MS,
 );

@@ -79,10 +79,12 @@
     "rotateAddress": "Mainīt adresi",
     "rotateConsequence": "Lieta saņem jaunu adresi. Uz veco adresi nosūtītie e-pasti vairs nenonāks lietā. Šo darbību nevar atsaukt.",
     "rotateTitle": "Vai mainīt {address}?",
+    "senderNotVerified": "nav pārbaudīts",
     "senderUnconfirmed": "Šis ziņojums, iespējams, patiesībā nav no <address>{sender}</address>.",
     "sentAt": "Nosūtīts",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithShown": "Rāda {shown, number} no {total, number}",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
     "states": {
       "handled": "Izskatīts"
@@ -93,13 +95,19 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "adjustment": "Korekcija",
+    "allowance": "Atlaide",
+    "allowanceTotal": "Atlaides kopā",
     "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
     "batchPosition": "Dokuments {position, number} no {count, number}",
     "bic": "BIC kods",
+    "charge": "Piemaksa",
+    "chargeTotal": "Piemaksas kopā",
     "customer": "Pircējs",
+    "documentAdjustments": "Dokumenta korekcijas",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
     "documentTypes": {
       "advance": "Avansa rēķins",
@@ -114,6 +122,7 @@
     "issueDate": "Izrakstīšanas datums",
     "lineId": "Nr.",
     "lineItems": "Pozīcijas",
+    "lineNetTotal": "Rindu summa bez PVN",
     "linesShown": "Rāda {shown, number} no {count, plural, zero {# pozīcijām} one {# pozīcijas} other {# pozīcijām}}",
     "netAmount": "Summa bez PVN",
     "netTotal": "Kopā bez PVN",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Apmaksas termiņš",
     "paymentMeansCode": "Maksājuma veida kods",
     "paymentReference": "Maksājuma mērķis",
+    "paymentTermDate": "Maksājuma termiņš saskaņā ar apmaksas nosacījumiem",
+    "precedingInvoice": "Iepriekšējais rēķins",
     "prepaidAmount": "Samaksāts avansā",
     "quantity": "Daudzums un mērvienība",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Dzēst versiju",
     "descriptionPlaceholder": "Pievienot piezīmi par šo versiju…",
     "displayFailed": "Šo failu neizdevās parādīt.",
+    "displayProtected": "Dokuments ir aizsargāts ar paroli. Noņemiet paroli programmā Word un augšupielādējiet failu vēlreiz.",
+    "displayTextPending": "Lasa tekstu…",
+    "displayTooLarge": "Dokuments ir pārāk liels, lai to šeit parādītu.",
+    "displayUnavailable": "Šo dokumentu šeit nevar parādīt. Fails nav mainīts.",
+    "displayWrongType": "Šis fails nav Word dokuments (.docx).",
     "documentActions": "Darbības ar dokumentu",
     "downloadRedline": "Lejupielādēt redline",
     "dropToUploadVersion": "Nometiet, lai augšupielādētu kā jaunu versiju",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, zero {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.} one {# izsekoto izmaiņu nevarēja ne pieņemt, ne noraidīt, un tā ir palikusi salīdzinātajās versijās.} other {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Šis avots jau ir pārbaudīts.",
     "archivedReadOnly": "Šī lieta ir arhivēta un ir tikai lasāma.",
+    "byClient": "Pēc klienta",
     "calculations": {
       "choose": "Aprēķināt",
       "kinds": {

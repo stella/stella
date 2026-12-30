@@ -73,7 +73,7 @@ const Dialog = <Payload,>({
     clearConfirmation: () => setDismissal("idle"),
   }));
   return (
-    <DialogFormContext value={forms}>
+    <DialogFormContext value={props.open === false ? null : forms}>
       <DialogDismissalContext value={dismissal}>
         <DialogPrimitive.Root
           {...props}

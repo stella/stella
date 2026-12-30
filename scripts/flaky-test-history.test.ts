@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +27,7 @@ import {
   HISTORY_FILE,
   jobFamily,
   jobSummary,
+  MAX_UNREAD_READS,
   type Observation,
   PROPOSAL_THRESHOLD,
   proposalBody,
@@ -837,19 +838,63 @@ describe("evidence collection", () => {
     expect(collected.isOk() ? collected.value.skipped : -1).toBe(0);
   });
 
-  test("a download that fails starts no further downloads", async () => {
+  /**
+   * A scan of runs that each failed a test and passed it on a re-run. `fails`
+   * says whether a read (`digest:1`, `jobs:1`, `quarantine:1`) fails on its
+   * nth try.
+   */
+  const scanWithFailures = async (
+    runIds: readonly number[],
+    fails: (read: string, attempt: number) => boolean,
+  ) => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
-    const runIds = Array.from({ length: 20 }, (_, index) => index + 1);
-    const downloaded: number[] = [];
+    const reads: string[] = [];
+    const answer = (
+      read: string,
+      respond: () => string,
+    ): Result<string, GhCommandError> => {
+      reads.push(read);
+      return fails(read, reads.filter((other) => other === read).length)
+        ? Result.err(new GhCommandError({ message: "HTTP 502" }))
+        : Result.ok(respond());
+    };
+    const digest: FailureRecord[] = [
+      {
+        job: "ci-tests (rest-web)",
+        step: "Test web",
+        kind: "test",
+        url: "",
+        lines: [],
+        tests: [
+          {
+            scope: "@stll/web",
+            file: "src/widget.test.ts",
+            name: "widget > renders",
+          },
+        ],
+      },
+    ];
+    const quarantineArtifact = quarantineArtifactName(
+      FULL_TEST_JOB_SHARDS.at(0) ?? panic("no test shards"),
+    );
     const gh: Gh = async (args) => {
       const [command, ...rest] = args;
       if (command === "run") {
-        const runId = Number(rest.at(1));
-        downloaded.push(runId);
-        return runId === 1
-          ? Result.err(new GhCommandError({ message: "artifact gone" }))
-          : Result.ok("");
+        const runId = rest.at(1) ?? "";
+        const name = rest.at(rest.indexOf("--name") + 1) ?? "";
+        const dir = rest.at(rest.indexOf("--dir") + 1) ?? "";
+        const isDigest = name === "ci-failures";
+        return answer(`${isDigest ? "digest" : "quarantine"}:${runId}`, () => {
+          mkdirSync(dir, { recursive: true });
+          if (isDigest) {
+            writeFileSync(
+              path.join(dir, "ci-failures.json"),
+              JSON.stringify(digestFile(digest, { GITHUB_RUN_ID: runId })),
+            );
+          }
+          return "";
+        });
       }
       const url = rest.at(-1) ?? "";
       if (
@@ -863,7 +908,7 @@ describe("evidence collection", () => {
               workflow_runs: runIds.map((id) => ({
                 id,
                 head_sha: sha(id),
-                conclusion: "failure",
+                conclusion: "success",
                 head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
@@ -876,23 +921,98 @@ describe("evidence collection", () => {
           JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
         );
       }
+      const jobsOf = /\/actions\/runs\/(\d+)\/jobs/u.exec(url)?.at(1);
+      if (jobsOf !== undefined) {
+        return answer(`jobs:${jobsOf}`, () =>
+          JSON.stringify([
+            {
+              jobs: [
+                {
+                  name: "ci-tests (rest-web)",
+                  steps: [{ name: "Test web", conclusion: "success" }],
+                },
+              ],
+            },
+          ]),
+        );
+      }
       return Result.ok(
-        url.includes("name=ci-failures") ? artifacts(runIds) : artifacts([]),
+        url.includes("name=ci-failures") ||
+          url.includes(`name=${quarantineArtifact}&`)
+          ? artifacts(runIds)
+          : artifacts([]),
       );
     };
-
     const collected = await collectEvidence({
       gh,
       repository: "stella/stella",
       now: NOW,
       workdir,
     });
+    return { collected, reads };
+  };
 
-    expect(collected.isErr() ? collected.error.message : "").toBe(
-      "Failed to download ci-failures for run 1: artifact gone",
+  /** The commits a scan saw fail and then pass. */
+  const flakyCommits = (seen: Evidence) =>
+    (buildHistory({ evidence: seen, exists })[ID] ?? [])
+      .map(({ headSha }) => headSha)
+      .toSorted();
+
+  test.each(["digest", "jobs", "quarantine"])(
+    "a %s read that fails once is read again and nothing is lost",
+    async (kind) => {
+      const { collected } = await scanWithFailures(
+        [1, 2, 3],
+        (read, attempt) => read === `${kind}:2` && attempt === 1,
+      );
+      const scan = Result.unwrap(collected);
+      expect(scan.unread).toEqual([]);
+      expect(flakyCommits(scan.evidence)).toEqual([sha(1), sha(2), sha(3)]);
+    },
+  );
+
+  // Without its quarantine report a green run may hide the test's failure, so
+  // every lost read must take the commit out, never count it as passed.
+  test.each(["digest", "jobs", "quarantine"])(
+    "a %s read that keeps failing costs only its own run",
+    async (kind) => {
+      const { collected } = await scanWithFailures(
+        [1, 2, 3],
+        (read) => read === `${kind}:2`,
+      );
+      const scan = Result.unwrap(collected);
+      expect(scan.unread).toHaveLength(1);
+      expect(scan.unread.at(0)).toContain("run 2: HTTP 502");
+      expect(flakyCommits(scan.evidence)).toEqual([sha(1), sha(3)]);
+    },
+  );
+
+  test("an outage ends the scan without trying every read", async () => {
+    const runIds = Array.from(
+      { length: MAX_UNREAD_READS * 5 },
+      (_, index) => index + 1,
     );
-    // Only the downloads already in flight when the first one failed.
-    expect(downloaded).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const { collected, reads } = await scanWithFailures(runIds, () => true);
+    expect(collected.isErr() ? collected.error.message : "").toContain(
+      `More than ${MAX_UNREAD_READS} GitHub reads failed`,
+    );
+    // The reads over the limit, and those in flight beside the last of them.
+    expect(reads.length).toBeLessThanOrEqual(MAX_UNREAD_READS + 8);
+  });
+
+  test("reads lost in different kinds of evidence share one limit", async () => {
+    const runIds = Array.from(
+      { length: MAX_UNREAD_READS },
+      (_, index) => index + 1,
+    );
+    const half = MAX_UNREAD_READS / 2;
+    const { collected } = await scanWithFailures(runIds, (read) => {
+      const [kind, id] = read.split(":");
+      return kind === "digest"
+        ? Number(id) <= half
+        : kind === "quarantine" && Number(id) >= half;
+    });
+    expect(collected.isErr()).toBe(true);
   });
 
   test("quarantine reports are listed for every ci-tests matrix job", async () => {

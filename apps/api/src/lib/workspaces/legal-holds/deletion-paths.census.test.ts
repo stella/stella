@@ -470,6 +470,10 @@ const EXCEPTIONS = new Map([
     "Edit object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
+    "lib/entity-versions/edit-draft-files.ts",
+    "Replaced, finished and unrecorded draft files delegate to the guarded organization-file deletion owner; a held one stays with its removal owed.",
+  ],
+  [
     "handlers/entities/copy-utils.ts",
     "Failed copy object cleanup delegates to the guarded organization-file deletion owner.",
   ],

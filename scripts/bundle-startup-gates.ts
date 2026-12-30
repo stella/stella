@@ -428,6 +428,11 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   /** Modules under the segment that hold only what startup reads. */
   readonly leaves?: readonly string[];
 }[] = [
+  // Code and direction checks at boot do not need the names shown by pickers.
+  {
+    target: "packages/locales/src/languages.ts",
+    segment: "packages/locales/src/languages.ts",
+  },
   // The index brings every contract with it; startup code imports the subpath
   // that holds what it needs.
   {

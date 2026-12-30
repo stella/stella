@@ -8,7 +8,6 @@ import {
   DocumentTooLargeError,
   WorkflowIntegrationError,
 } from "@/api/lib/errors/tagged-errors";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
 import type { AnswerShape } from "@/api/lib/workflow/ai-answer-schema";
@@ -28,8 +27,9 @@ import { requestBudgetBytesForTask } from "@/api/lib/workflow/request-budget";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
 
-const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+const modelPdf = await createTestModelPdf();
 
 const organizationId = toSafeId<"organization">("organization-1");
 const userId = toSafeId<"user">("user-1");

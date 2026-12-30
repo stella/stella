@@ -23,6 +23,7 @@ import {
   agentSkillGrants,
   agentSkillLawMemberSettings,
   billingDraftUserSettings,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatLimitReminders,
@@ -2085,8 +2086,9 @@ const clearMemberConnectorAuthorization = async ({
   // them (queued messages, an unsettled turn) ends by the same routine as
   // leaving, before the shares that let them write go.
   await endMemberCoworkOnTx({ tx, organizationId, recordAuditEvent, userId });
-  // The member's own chat settings: tool grants, limit reminders, browser
-  // site approvals and the agent's notes about websites. Also every share of
+  // The member's own chat settings: tool grants, what their agents may do
+  // without asking, limit reminders, browser site approvals and the agent's
+  // notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization
   // restores none of it, with their own read markers and pins of such
   // threads; shares they made of their own threads stay with those threads.
@@ -2095,6 +2097,7 @@ const clearMemberConnectorAuthorization = async ({
   const clearedSettings = [];
   for (const table of [
     chatToolGrants,
+    chatAgentPermissions,
     chatLimitReminders,
     chatBrowserSiteNotes,
     chatThreadShares,
@@ -2114,19 +2117,20 @@ const clearMemberConnectorAuthorization = async ({
       ),
     );
   }
-  const [tools, reminders, notes, shares, readers] = clearedSettings;
+  const [tools, agents, reminders, notes, shares, readers] = clearedSettings;
   if (
     !tools ||
+    !agents ||
     !reminders ||
     !notes ||
     !shares ||
     !readers ||
-    clearedSettings.length !== 5
+    clearedSettings.length !== 6
   ) {
     panic("Every member setting must have a clearing CTE");
   }
   await tx
-    .with(tools, reminders, notes, shares, readers)
+    .with(tools, agents, reminders, notes, shares, readers)
     .delete(chatBrowserSiteGrants)
     .where(
       and(
@@ -2458,6 +2462,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [desktopEditHandoffs.createdBy, "cleared"],
   [pdfSigningSessions.createdBy, "cleared"],
   [chatToolGrants.userId, "cleared"],
+  [chatAgentPermissions.userId, "cleared"],
   [chatLimitReminders.userId, "cleared"],
   [chatBrowserSiteGrants.userId, "cleared"],
   [chatBrowserSiteNotes.userId, "cleared"],

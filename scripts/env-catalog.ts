@@ -1910,7 +1910,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_SCOPE_UNKNOWN",
   // ci-plan tells its API test planners whether the generated sources exist.
   "RUNTIME_SOURCES_READY",
-  // Set on the API shards that leave the Tear models to the first one.
+  // Set on the API shards that leave the Tear models to another job.
   "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
@@ -2097,6 +2097,13 @@ export const TOOLING_ENV_KEYS = new Set([
   "REHEARSAL_BASE_DATABASE_URL",
   "REHEARSAL_BASE_IMAGE_REPOSITORY",
   "REHEARSAL_BASE_REF",
+  // The migration rehearsal's base: named by hand while production cannot be
+  // asked, and what the choosing step hands to the confirming one.
+  "MIGRATION_REHEARSAL_BASE",
+  "REHEARSED_COMMIT",
+  "REHEARSED_REF",
+  "REHEARSED_SOURCE",
+  "RELEASE_CANDIDATE",
   "REHEARSAL_CI_TOOLING",
   "REHEARSAL_DECISIONS",
   "REHEARSAL_MIGRATE_BUDGET_SECONDS",

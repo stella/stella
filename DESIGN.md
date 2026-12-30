@@ -412,6 +412,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `AlertDialogFooter`, `DialogFooter`, `SheetFooter` `variant`: `bare`, `default`
 - `AnimatedPreview`, `AnimatedPreviewMotion` `pace`: `beat`, `glance`, `read`
 - `AnimatedPreview` `playback`: `loop`, `once`
+- `Avatar` `size`: `default`, `prose`
 - `Badge`, `EntityActionsButton`, `ReviewDecisionActions`, `ReviewStatusBadge` `size`: `sm`, `xs`
 - `Badge` `tone`: `destructive`, `info`, `media`, `neutral`, `success`, `warning`
 - `BidiText`, `UserText` `as`: `bdi`, `div`, `p`, `span`
@@ -506,6 +507,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
 - `Prose`, `TableCell`, `TableCellFace`, `TableRow` `tone`: `default`, `muted`
+- `Quote` `variant`: `annotation`, `answer`, `citation`, `confirmation`, `evidence`, `excerpt`, `finding`, `history`, `passage`, `review`
 - `ReviewCommentNote` `presence`: `dimmed`, `highlighted`, `normal`
 - `ReviewDecisionActions` `emphasis`: `primary`, `quiet`
 - `ReviewDecisionActions` `state`: `accepted`, `applying`, `dismissed`, `pending`, `rejected`

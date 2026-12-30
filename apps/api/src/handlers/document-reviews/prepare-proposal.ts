@@ -41,6 +41,8 @@ export type PrepareProposalArgs = {
   orgAIConfigStatus: OrgAIConfigStatus;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
+  /** Ends the preparation when nobody waits for its answer any more. */
+  signal: AbortSignal;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 };
@@ -51,6 +53,7 @@ export const prepareReferenceProposal = async function* ({
   orgAIConfigStatus,
   organizationId,
   safeDb,
+  signal,
   userId,
   workspaceId,
 }: PrepareProposalArgs): SafeHandlerGenerator<PreparedProposal> {
@@ -127,7 +130,11 @@ export const prepareReferenceProposal = async function* ({
     ].map((document) => document.file);
     const preparedResult = await Result.tryPromise({
       try: async () =>
-        await fetchAndPrepareReviewFiles(resolvedFiles, checked.organizationId),
+        await fetchAndPrepareReviewFiles(
+          resolvedFiles,
+          checked.organizationId,
+          signal,
+        ),
       catch: (cause) =>
         new HandlerError({
           status: 500,

@@ -79,10 +79,12 @@
     "rotateAddress": "تغيير العنوان",
     "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
     "rotateTitle": "تغيير العنوان {address}؟",
+    "senderNotVerified": "غير متحقق منه",
     "senderUnconfirmed": "قد لا تكون هذه الرسالة من <address>{sender}</address> فعلًا.",
     "sentAt": "أُرسل في",
     "sentTo": "إلى <name>{recipients}</name>",
     "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
+    "sentWithShown": "عرض {shown, number} من {total, number}",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
     "states": {
       "handled": "مُعالج"
@@ -93,13 +95,19 @@
     "uploadedFile": "ملف بريد إلكتروني مرفوع"
   },
   "eInvoice": {
+    "adjustment": "تعديل",
+    "allowance": "خصم",
+    "allowanceTotal": "إجمالي الخصومات",
     "alreadyClaimedGross": "المبلغ المخصوم سابقًا شاملًا ضريبة القيمة المضافة",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "الملفات المرفقة",
     "bankCode": "رمز البنك",
     "batchPosition": "المستند {position, number} من {count, number}",
     "bic": "رمز BIC",
+    "charge": "رسم إضافي",
+    "chargeTotal": "إجمالي الرسوم الإضافية",
     "customer": "العميل",
+    "documentAdjustments": "تعديلات المستند",
     "documentTitleNumbered": "{documentType, select, invoice {فاتورة {number}} creditNote {إشعار دائن {number}} debitNote {إشعار مدين {number}} advance {فاتورة دفعة مقدمة {number}} other {مستند {number}}}",
     "documentTypes": {
       "advance": "فاتورة دفعة مقدمة",
@@ -114,6 +122,7 @@
     "issueDate": "تاريخ الإصدار",
     "lineId": "الرقم",
     "lineItems": "البنود",
+    "lineNetTotal": "إجمالي البنود دون ضريبة القيمة المضافة",
     "linesShown": "عرض {shown, number} من {count, plural, zero {# بند} one {بند واحد} two {بندين} few {# بنود} many {# بندًا} other {# بند}}",
     "netAmount": "المبلغ الصافي",
     "netTotal": "الإجمالي غير شامل ضريبة القيمة المضافة",
@@ -124,6 +133,8 @@
     "paymentDueDate": "تاريخ استحقاق الدفع",
     "paymentMeansCode": "رمز وسيلة الدفع",
     "paymentReference": "مرجع الدفع",
+    "paymentTermDate": "تاريخ الاستحقاق وفق شروط الدفع",
+    "precedingInvoice": "الفاتورة السابقة",
     "prepaidAmount": "المدفوع مقدمًا",
     "quantity": "الكمية والوحدة",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "حذف الإصدار",
     "descriptionPlaceholder": "أضف ملاحظة حول هذا الإصدار…",
     "displayFailed": "تعذّر عرض هذا الملف.",
+    "displayProtected": "هذا المستند محمي بكلمة مرور. أزل كلمة المرور في Word ثم ارفع الملف من جديد.",
+    "displayTextPending": "جارٍ قراءة النص…",
+    "displayTooLarge": "حجم المستند أكبر من أن يُعرض هنا.",
+    "displayUnavailable": "يتعذّر عرض هذا المستند هنا. لم يتغيّر الملف.",
+    "displayWrongType": "هذا الملف ليس مستند Word ‏(.docx).",
     "documentActions": "إجراءات المستند",
     "downloadRedline": "تنزيل نسخة التتبّع",
     "dropToUploadVersion": "أفلِت للرفع كإصدار جديد",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "تغيّر الملف في SharePoint قبل أن يصل إليه إصدار محفوظ هنا. يبقى ذلك الإصدار في سجل الإصدارات.",
       "changedInSharepoint": "تغيّر هذا الملف في SharePoint. سيُضاف الإصدار الأحدث عند انتهاء التحرير.",
-      "choose": "اختر",
       "compareDescription": "احفظ مقارنة بين إصدار SharePoint والإصدار المحفوظ هنا كإصدار للمراجعة. لا يتغيّر الإصدار الحالي.",
       "compared": "حُفظت المقارنة كالإصدار {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, zero {لم يبقَ أي تغيير متعقب في الإصدارات التي قورنت.} one {تعذّر قبول تغيير متعقب واحد أو رفضه، وما زال موجودًا في الإصدارات التي قورنت.} two {تعذّر قبول تغييرين متعقبين أو رفضهما، وما زالا موجودين في الإصدارات التي قورنت.} few {تعذّر قبول # تغييرات متعقبة أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.} many {تعذّر قبول # تغييرًا متعقبًا أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.} other {تعذّر قبول # تغيير متعقب أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "تم التحقق من هذا المصدر بالفعل.",
     "archivedReadOnly": "هذا الملف مؤرشف ومتاح للقراءة فقط.",
+    "byClient": "حسب العميل",
     "calculations": {
       "choose": "حساب",
       "kinds": {

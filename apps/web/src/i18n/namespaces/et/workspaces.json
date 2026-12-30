@@ -60,8 +60,8 @@
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
-    "forwardedBy": "Edasi saatis <address>{sender}</address>",
-    "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
+    "forwardedBy": "Edasi saatnud: <address>{sender}</address>",
+    "forwardedByAuthenticated": "Edasi saatnud: <address>{sender}</address> · autenditud",
     "inboundNotConfigured": "Saabuv e-post pole seadistatud. Paluge administraatoril seadistada saabuva posti domeen.",
     "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
@@ -79,10 +79,12 @@
     "rotateAddress": "Vaheta aadress",
     "rotateConsequence": "Toimik saab uue aadressi. Vanale aadressile saadetud e-kirjad ei jõua enam toimikusse. Seda toimingut ei saa tagasi võtta.",
     "rotateTitle": "Kas vahetada {address}?",
+    "senderNotVerified": "kontrollimata",
     "senderUnconfirmed": "See sõnum ei pruugi tegelikult pärineda aadressilt <address>{sender}</address>.",
     "sentAt": "Saadetud",
     "sentTo": "Saaja: <name>{recipients}</name>",
     "sentToWithCopies": "Saaja: <name>{recipients}</name>, koopia: <name>{copies}</name>",
+    "sentWithShown": "Kuvatud {shown, number}, kokku {total, number}",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "states": {
       "handled": "Käsitletud"
@@ -93,13 +95,19 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "adjustment": "Korrigeerimine",
+    "allowance": "Allahindlus",
+    "allowanceTotal": "Allahindlused kokku",
     "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
     "batchPosition": "Dokument {position, number}/{count, number}",
     "bic": "BIC-kood",
+    "charge": "Lisatasu",
+    "chargeTotal": "Lisatasud kokku",
     "customer": "Ostja",
+    "documentAdjustments": "Dokumendi korrigeerimised",
     "documentTitleNumbered": "{documentType, select, invoice {Arve {number}} creditNote {Kreeditarve {number}} debitNote {Deebetarve {number}} advance {Ettemaksuarve {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Ettemaksuarve",
@@ -114,6 +122,7 @@
     "issueDate": "Väljastamise kuupäev",
     "lineId": "Nr",
     "lineItems": "Read",
+    "lineNetTotal": "Ridade summa käibemaksuta",
     "linesShown": "Kuvatakse {shown, number} rida {count, plural, one {#-st} other {#-st}}",
     "netAmount": "Netosumma",
     "netTotal": "Kokku käibemaksuta",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Maksetähtaeg",
     "paymentMeansCode": "Makseviisi kood",
     "paymentReference": "Viitenumber",
+    "paymentTermDate": "Maksetingimustes märgitud tähtpäev",
+    "precedingInvoice": "Eelnev arve",
     "prepaidAmount": "Ettemakstud",
     "quantity": "Kogus ja ühik",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Kustuta versioon",
     "descriptionPlaceholder": "Lisa märkus selle versiooni kohta…",
     "displayFailed": "Seda faili ei õnnestunud kuvada.",
+    "displayProtected": "Dokument on parooliga kaitstud. Eemalda parool Wordis ja laadi fail uuesti üles.",
+    "displayTextPending": "Teksti lugemine…",
+    "displayTooLarge": "Dokument on siin kuvamiseks liiga suur.",
+    "displayUnavailable": "Seda dokumenti ei saa siin kuvada. Fail on muutmata.",
+    "displayWrongType": "See fail ei ole Wordi dokument (.docx).",
     "documentActions": "Dokumendi toimingud",
     "downloadRedline": "Laadi alla redline",
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. See versioon jääb versiooniajalukku.",
       "changedInSharepoint": "See fail muutus SharePointis. Uuem versioon lisatakse, kui redigeerimine lõpeb.",
-      "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja see on võrreldud versioonides alles.} other {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja need on võrreldud versioonides alles.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "See allikas on juba kontrollitud.",
     "archivedReadOnly": "See toimik on arhiveeritud ja kirjutuskaitstud.",
+    "byClient": "Kliendi järgi",
     "calculations": {
       "choose": "Arvuta",
       "kinds": {

@@ -41,6 +41,7 @@
     "scripts/capability-shard-pack.test.ts": ["**"],
     "scripts/cargo-deny-fetch.test.ts": ["**"],
     "scripts/cargo-deny-install.test.ts": ["**"],
+    "scripts/changed-journeys.test.ts": ["**"],
     "scripts/changeset-entry.test.ts": ["**"],
     "scripts/changeset-guard.test.ts": ["**"],
     "scripts/check-action-commit-pins.test.ts": ["**"],
@@ -430,6 +431,7 @@
     "scripts/migration-commute.test.ts": ["**"],
     "scripts/migration-lock-census.test.ts": ["**"],
     "scripts/migration-order-refs.test.ts": ["**"],
+    "scripts/migration-rehearsal-base.test.ts": ["**"],
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp-targets.test.ts": ["**"],
@@ -505,6 +507,11 @@
       "scripts/prune-superseded-release-drafts.sh"
     ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
+    "scripts/publish-cli-release.test.ts": [
+      "scripts/publish-cli-release.sh",
+      "scripts/release-create-once.sh",
+      "scripts/upload-release-assets.sh"
+    ],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
     "scripts/publish-npm-dist-tag.test.ts": ["**"],

@@ -4,8 +4,10 @@ import type { PermissionInput } from "@stll/permissions";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { checkRestrictedAccountOperation } from "@/api/lib/auth/review-account";
+import type { LinkedSkillReader } from "@/api/lib/docx/ai-skill-tools";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import type { McpMode } from "@/api/mcp/constants";
 import type {
   McpRequestContext,
   McpRequestDataAccess,
@@ -14,6 +16,7 @@ import {
   type McpEffectiveAuthority,
   mcpMemberAuthority,
 } from "@/api/mcp/effective-authority";
+import type { templateSkillReader as createTemplateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 
 /** One operation a write tool's input can select, with the grant it needs. */
 export type McpWriteToolOperation = {
@@ -314,26 +317,31 @@ const authorizedMcpRequestContextBrand: unique symbol = Symbol(
 
 export type AuthorizedMcpRequestContext = McpRequestContext &
   McpRequestDataAccess & {
+    readonly templateSkills: { type: "session"; reader: LinkedSkillReader };
     readonly [authorizedMcpRequestContextBrand]: true;
   };
 
 /** Constructs an authorized context for tests without weakening the production brand. */
-export const authorizedMcpContextForTest = <
-  TContext extends McpRequestContext & McpRequestDataAccess,
->(
-  context: TContext,
-): AuthorizedMcpRequestContext & TContext => ({
-  ...context,
-  [authorizedMcpRequestContextBrand]: true,
-  testDependencies: {
-    admitPublicRead: async ({ run }) =>
-      Result.ok({
-        status: "leased",
-        value: await run(new AbortController().signal),
-      }),
-    ...context.testDependencies,
-  },
-});
+export const authorizedMcpContextForTest =
+  (templateSkillReader: typeof createTemplateSkillReader, mode: McpMode) =>
+  <TContext extends McpRequestContext & McpRequestDataAccess>(
+    context: TContext,
+  ): AuthorizedMcpRequestContext & TContext => ({
+    ...context,
+    templateSkills: {
+      type: "session",
+      reader: templateSkillReader(context, mode),
+    },
+    [authorizedMcpRequestContextBrand]: true,
+    testDependencies: {
+      admitPublicRead: async ({ run }) =>
+        Result.ok({
+          status: "leased",
+          value: await run(new AbortController().signal),
+        }),
+      ...context.testDependencies,
+    },
+  });
 
 /**
  * The refusal for `subject` (a tool, or the operation its input selects). A
@@ -397,6 +405,8 @@ export const mcpToolAuthorityRefusal = ({
 };
 
 type AuthorizeMcpToolContextOptions = {
+  templateSkillReader: typeof createTemplateSkillReader;
+  mode: McpMode;
   context: McpRequestContext;
   dataAccess: McpRequestDataAccess;
   definition: McpToolAuthorityDeclaration;
@@ -410,6 +420,8 @@ export type AuthorizeMcpToolContextResult =
 
 /** The sole boundary that grants tool handlers access to request-scoped data. */
 export const authorizeMcpToolContext = ({
+  templateSkillReader,
+  mode,
   context,
   dataAccess,
   definition,
@@ -440,6 +452,10 @@ export const authorizeMcpToolContext = ({
     context: {
       ...context,
       ...dataAccess,
+      templateSkills: {
+        type: "session",
+        reader: templateSkillReader({ ...context, ...dataAccess }, mode),
+      },
       [authorizedMcpRequestContextBrand]: true,
     },
   };

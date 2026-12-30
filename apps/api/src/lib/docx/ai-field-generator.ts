@@ -48,12 +48,13 @@ import {
   conditionState,
 } from "@/api/lib/docx/ai-condition-question";
 import {
+  applyLinkedSkills,
   maybeSkillTools,
   prepareConditionSkills,
   promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
   SKILL_REF_GENERATOR_GUIDANCE,
-  type SkillToolsContext,
+  type TemplateSkillSource,
 } from "@/api/lib/docx/ai-skill-tools";
 import { AI_FIELD_GENERATION_FAILURE_MESSAGE } from "@/api/lib/docx/resolve-ai-fields";
 import type {
@@ -397,7 +398,7 @@ export const buildAiFieldGenerator = ({
   organizationId,
   admission,
   tenantWorkspaceIds,
-  skillContext,
+  skillContext: source,
   aiAnalytics,
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
@@ -414,8 +415,8 @@ export const buildAiFieldGenerator = ({
   admission: ModelDispatchAdmission;
   /** Tenant set for the model-ingress guard on every field generation. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
-  /** When present, prompts that reference a skill get load-skill tools. */
-  skillContext?: SkillToolsContext | undefined;
+  /** A session reader inlines the linked methods. Web fills offer skill tools. */
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -428,12 +429,29 @@ export const buildAiFieldGenerator = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while one of its fields is written.
   const isOver = () => operationSignal?.aborted === true;
-  return async ({ prompt, values, documentText, item, maxLength }) => {
+  return async ({
+    prompt: instruction,
+    values,
+    documentText,
+    item,
+    maxLength,
+  }) => {
     if (isOver()) {
       return FIELD_NOT_REACHED;
     }
+    const linked = await applyLinkedSkills(instruction, source);
+    if (Result.isError(linked)) {
+      observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+      return {
+        type: "failed",
+        reason: "generation-failed",
+        message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
+      };
+    }
+    const prompt = linked.value;
     // Injected only for fields that opted in via aiSeesDocument; omitted
     // entirely otherwise so non-opted fields cost the same tokens as before.
     const documentSection =
@@ -596,7 +614,7 @@ export const buildAiConditionDecider = ({
   organizationId,
   admission,
   tenantWorkspaceIds,
-  skillContext,
+  skillContext: source,
   aiAnalytics,
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
@@ -614,8 +632,8 @@ export const buildAiConditionDecider = ({
   admission: ModelDispatchAdmission;
   /** Tenant set for the model-ingress guard on every field generation. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
-  /** When present, prompts that reference a skill get load-skill tools. */
-  skillContext?: SkillToolsContext | undefined;
+  /** A session reader inlines the linked methods. Web fills offer skill tools. */
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -635,13 +653,20 @@ export const buildAiConditionDecider = ({
   ) {
     return undefined;
   }
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while a condition is decided.
   const isOver = () => operationSignal?.aborted === true;
-  return async ({ prompt, values }) => {
+  return async ({ prompt: instruction, values }) => {
     if (isOver()) {
       return { decidedBy: "undecided", reason: "failed" };
     }
     try {
+      const linked = await applyLinkedSkills(instruction, source);
+      if (Result.isError(linked)) {
+        observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+        return { decidedBy: "undecided", reason: "failed" };
+      }
+      const prompt = linked.value;
       const skillToolsResult = await prepareConditionSkills(
         prompt,
         skillContext,
@@ -863,7 +888,7 @@ export const buildAiOccurrenceAdapter = ({
   admission,
   tenantWorkspaceIds,
   documentLanguages = [],
-  skillContext,
+  skillContext: source,
   aiAnalytics,
   operationSignal,
   resolveTextModel = resolveTanStackTextModel,
@@ -884,8 +909,8 @@ export const buildAiOccurrenceAdapter = ({
    *  is told which languages the document uses, which improves
    *  inflection in bilingual templates. */
   documentLanguages?: readonly string[];
-  /** When present, instructions that reference a skill get load-skill tools. */
-  skillContext?: SkillToolsContext | undefined;
+  /** A session reader inlines the linked methods. Web fills offer skill tools. */
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -898,13 +923,23 @@ export const buildAiOccurrenceAdapter = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while an occurrence is adapted.
   const isOver = () => operationSignal?.aborted === true;
-  return async (input) => {
+  return async (original) => {
     if (isOver()) {
       return { type: "failed" };
     }
-    const instruction = input.prompt ?? "";
+    const linked = await applyLinkedSkills(original.prompt ?? "", source);
+    if (Result.isError(linked)) {
+      observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+      return { type: "failed" };
+    }
+    const instruction = linked.value;
+    const input =
+      original.prompt === undefined
+        ? original
+        : { ...original, prompt: instruction };
     const adaptPrompt = buildAdaptPrompt(input, documentLanguages);
     try {
       const skillToolsResult = await maybeSkillTools(instruction, skillContext);

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The link between an original and what a forwarder sent with it is written in the transaction that files both records, and the filing of each is recorded there."
+}

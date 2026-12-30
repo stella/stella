@@ -402,6 +402,7 @@
         "replacementNext": "Most állítsa ki a helyesbített számlát",
         "replacementNumber": "Helyesbített számla: {number}",
         "replacementReopened": "A helyesbített számla már ki volt állítva, és most ismét piszkozat. Állítsa ki újra, majd érvénytelenítse.",
+        "replacementVatFinal": "A már nem érvényteleníthető jóváírások áfája eltér az eredeti számláétól. Törölje a helyesbített számlát, és számlázza ki a munkát egy új számlán.",
         "replacementVoided": "A helyesbített számlát érvénytelenítették. A munka újbóli számlázásához állítson ki jóváírást teljes tételekről, majd egy új számlát.",
         "replacementVoidedCreditNote": "A helyesbített számlát érvénytelenítették, de a munka továbbra is ezen a számlán szerepel. Az újbóli számlázáshoz érvénytelenítse a jóváírást, és állítson ki újat teljes tételekről. Ha az ügyfélnél ott van az érvénytelenített jóváírás, tájékoztassa, hogy az új lép a helyébe.",
         "replacementVoidedCreditNoteNumber": "A helyesbített számlát érvénytelenítették, de a munka továbbra is ezen a számlán szerepel. Az újbóli számlázáshoz érvénytelenítse a(z) {number} jóváírást, és állítson ki újat teljes tételekről. Ha az ügyfélnél ott van az érvénytelenített jóváírás, tájékoztassa, hogy az új lép a helyébe.",
@@ -559,6 +560,7 @@
       "askForRate": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására, vagy rögzítse az időt nem számlázhatóként.",
       "clearBillableOrAdd": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy törölje a(z) „{billable}” jelölését.",
       "clearBillableOrAsk": "Ehhez az ügyhöz, személyhez és dátumhoz nincs beállítva óradíj. Kérje meg a rendszergazdát a beállítására, vagy törölje a(z) „{billable}” jelölését.",
+      "competingRate": "Az óradíjat időközben {current} összegben határozták meg. Az időt ezzel a díjjal rögzítjük, nem a megadott {entered} összeggel.",
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "Az első díjszabás az alapértelmezett.",
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
+      "inThisMatter": "ebben az ügyben",
+      "inlineFrom": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}.",
+      "inlineUntil": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}, utolsó napja {to}.",
       "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",
       "noRateFound": "Nincs beállított díjszabás",
@@ -594,15 +599,20 @@
       "rateCards": "Díjszabások",
       "rateCount": "{count, plural, one {# díjtétel} other {# díjtétel}}",
       "rateResolved": "Díjszabás meghatározva",
+      "rateSavedCheckEntry": "A díjat mentettük. Mentés előtt ellenőrizze az időbejegyzést.",
       "rateTables": "Díjtáblázatok",
+      "rateUnavailable": "Az óradíj most nem menthető. Az időt nem rögzítettük.",
       "rates": "Díjszabások",
+      "saveRateAndLogTime": "Díj mentése és idő rögzítése",
+      "saveRateAndUpdateTime": "Díj mentése és idő módosítása",
       "setAsDefault": "Beállítás alapértelmezettként",
       "source": {
         "client": "Az ügyfél díjszabásából",
         "matter": "Az ügy díjtáblázatából",
         "organization": "A csapat díjszabásából"
       },
-      "tableNamePlaceholder": "pl. Standard 2025"
+      "tableNamePlaceholder": "pl. Standard 2025",
+      "usualRate": "szokásos óradíj"
     },
     "refunds": {
       "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",

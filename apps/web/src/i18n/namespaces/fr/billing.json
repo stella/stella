@@ -402,6 +402,7 @@
         "replacementNext": "Émettez maintenant la facture corrigée",
         "replacementNumber": "Facture corrigée {number}",
         "replacementReopened": "La facture corrigée avait déjà été émise et est de nouveau un brouillon. Émettez-la à nouveau, puis annulez-la.",
+        "replacementVatFinal": "Des avoirs qui ne peuvent plus être annulés indiquent une TVA différente de celle de la facture d'origine. Supprimez la facture corrigée et facturez le travail sur une nouvelle facture.",
         "replacementVoided": "La facture corrigée a été annulée. Pour facturer à nouveau le travail, émettez un avoir portant sur des lignes entières, puis une nouvelle facture.",
         "replacementVoidedCreditNote": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
         "replacementVoidedCreditNoteNumber": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir {number} et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
@@ -559,6 +560,7 @@
       "askForRate": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
       "clearBillableOrAdd": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou décochez « {billable} ».",
       "clearBillableOrAsk": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou décochez « {billable} ».",
+      "competingRate": "Le tarif horaire a entre-temps été fixé à {current}. Votre temps sera enregistré à ce tarif, et non à {entered}.",
       "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "La première grille tarifaire est celle par défaut.",
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
+      "inThisMatter": "dans ce dossier",
+      "inlineFrom": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from}.",
+      "inlineUntil": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from} jusqu’au {to}.",
       "noRateCards": "Aucune grille tarifaire",
       "noRateEntries": "Aucune entrée tarifaire",
       "noRateFound": "Aucun tarif configuré",
@@ -594,15 +599,20 @@
       "rateCards": "Grilles tarifaires",
       "rateCount": "{count, plural, one {# tarif} other {# tarifs} many {# tarifs}}",
       "rateResolved": "Tarif résolu",
+      "rateSavedCheckEntry": "Tarif enregistré. Vérifiez la saisie du temps avant de l’enregistrer.",
       "rateTables": "Barèmes",
+      "rateUnavailable": "Impossible d’enregistrer le tarif pour le moment. Le temps n’a pas été enregistré.",
       "rates": "Tarifs",
+      "saveRateAndLogTime": "Enregistrer le tarif et le temps",
+      "saveRateAndUpdateTime": "Enregistrer le tarif et modifier le temps",
       "setAsDefault": "Définir par défaut",
       "source": {
         "client": "De la grille tarifaire du client",
         "matter": "Du barème du dossier",
         "organization": "De la grille tarifaire de l’équipe"
       },
-      "tableNamePlaceholder": "p. ex. Standard 2025"
+      "tableNamePlaceholder": "p. ex. Standard 2025",
+      "usualRate": "taux habituel"
     },
     "refunds": {
       "confirmVoid": "Ce remboursement restera enregistré comme annulé. Aucun transfert d’argent ne sera effectué.",

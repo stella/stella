@@ -244,6 +244,9 @@ export const ENUM_COLUMN_ROLES = {
   cell_metadata: {
     entity_feature_gate: ATTRIBUTE,
   },
+  chat_agent_permissions: {
+    harness: ATTRIBUTE,
+  },
   // What a site note records; a replacement may change it either way.
   chat_browser_site_notes: {
     kind: ATTRIBUTE,
@@ -396,6 +399,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   correspondence_drop_logs: {
     reason: ATTRIBUTE,
+  },
+  correspondence_coverings: {
+    entity_feature_gate: ATTRIBUTE,
   },
   correspondence_filers: {
     entity_feature_gate: ATTRIBUTE,

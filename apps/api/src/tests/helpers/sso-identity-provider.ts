@@ -7,11 +7,13 @@ import * as v from "valibot";
 import { sha256Bytes } from "@stll/sha256/browser";
 
 import {
+  account,
   member,
   organizationSsoDomain,
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
+import type { RootDatabase } from "@/api/db/types";
 import { env } from "@/api/env";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
@@ -232,6 +234,31 @@ export const fixtureOidcConfig = (overrides: Record<string, unknown> = {}) =>
       ...overrides,
     }),
   );
+
+export const linkCompanyAccount = async (
+  db: Pick<RootDatabase, "insert">,
+  browser: { userId: string; organizationId: string },
+) => {
+  const generation = Bun.randomUUIDv7();
+  const providerId = `sso_${unique()}`;
+  await db.insert(ssoProvider).values({
+    id: generation,
+    providerId,
+    organizationId: browser.organizationId,
+    issuer: IDP_ORIGIN,
+    oidcConfig: fixtureOidcConfig(),
+    domain: "example.test",
+  });
+  await db.insert(account).values({
+    id: Bun.randomUUIDv7(),
+    userId: browser.userId,
+    ssoProviderId: generation,
+    providerId,
+    accountId: Bun.randomUUIDv7(),
+    updatedAt: new Date(0),
+  });
+  return generation;
+};
 
 /** Stores `domain` as one the organization proved over DNS. */
 export const holdVerifiedDomain = async (

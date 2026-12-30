@@ -250,6 +250,7 @@ export const createFillTemplateToWorkspace = (
 ) =>
   createSafeHandler(config, async function* (context) {
     const {
+      templateSkills,
       safeDb,
       scopedDb,
       session,
@@ -323,6 +324,7 @@ export const createFillTemplateToWorkspace = (
     );
 
     const { aiFill, ranOn } = buildTemplateFillAiWiring({
+      templateSkills,
       organizationId,
       userId: user.id,
       safeDb,

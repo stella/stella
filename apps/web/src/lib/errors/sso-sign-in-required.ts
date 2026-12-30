@@ -7,6 +7,7 @@ import {
 } from "@/features/sso/sso-sign-in.logic";
 import { getCoreTranslator } from "@/i18n/translator";
 import { APIError } from "@/lib/errors/api";
+import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
 const SSO_REQUIRED_TOAST_ID = "sso-sign-in-required";
@@ -47,7 +48,7 @@ export const notifySsoSignInRequired = (error: unknown): boolean => {
         const redirectPath = normalizeRedirectTo(
           window.location.pathname + window.location.search,
         );
-        window.location.assign(buildSsoReauthUrl(redirectPath));
+        openIsolatedWindow(buildSsoReauthUrl(redirectPath));
       },
     },
   });

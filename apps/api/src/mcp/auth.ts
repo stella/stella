@@ -22,7 +22,10 @@ import type {
   McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import {
+  McpAuthenticationError,
+  McpCredentialLimitedError,
+} from "@/api/mcp/errors";
 import {
   getMcpResourceScopes,
   MCP_MODES,
@@ -60,7 +63,10 @@ export {
  * then authorizes identically: same member lookup, same RLS identity.
  */
 export type McpAuthenticationFailure =
-  McpAuthenticationError | McpRunEndedError | McpTokenVerificationError;
+  | McpAuthenticationError
+  | McpCredentialLimitedError
+  | McpRunEndedError
+  | McpTokenVerificationError;
 
 type VerifyMcpAccessTokenOptions = {
   mode: McpMode;
@@ -102,7 +108,11 @@ export const authenticateMcpRequest = async (
   if (isMachineApiKeyCredential(bearerToken)) {
     const authenticated = await Result.tryPromise({
       try: async () => await resolveApiKeySession(bearerToken, { mode }),
-      catch: classifyMcpTokenVerificationError,
+      // Only a key has a request limit of its own; a token never does.
+      catch: (error) =>
+        error instanceof McpCredentialLimitedError
+          ? error
+          : classifyMcpTokenVerificationError(error),
     });
     if (authenticated.isErr()) {
       return authenticated;

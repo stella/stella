@@ -923,6 +923,15 @@ const awaitedAtOpen = (
   approvalIdsAwaitedAtOpen: ReadonlySet<string>,
 ) => approvalId !== null && approvalIdsAwaitedAtOpen.has(approvalId);
 
+const hasStoredAnswer = (
+  asked: Parameters<typeof takesStoredAnswer>[0],
+  tool: boolean,
+  browser: ReturnType<typeof useBrowserCardApproval>,
+) =>
+  (tool && takesStoredAnswer(asked, "tool")) ||
+  (browser.answersByLevel && takesStoredAnswer(asked, "gate")) ||
+  (browser.siteGrantOrigin !== null && takesStoredAnswer(asked, "site"));
+
 export const ToolApprovalCard = ({
   action,
   activeFileName,
@@ -940,6 +949,7 @@ export const ToolApprovalCard = ({
     conversationApprovedTools,
     confirmStoredApprovalGrant,
     blockedApprovalTools,
+    waitsForDocument,
     handleApprove: onApprove,
     handleDeny: onDeny,
     questionAnswers,
@@ -1039,14 +1049,12 @@ export const ToolApprovalCard = ({
       ? async () => await confirmStoredApprovalGrant(name)
       : async () => await browserApproval.confirmSiteGrant();
   const shouldAutoApprove =
+    !waitsForDocument?.(name) &&
     !isBlocked &&
     automaticStep !== "answered" &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
-    ((isGrantAutoApproval && takesStoredAnswer(asked, "tool")) ||
-      (browserApproval.answersByLevel && takesStoredAnswer(asked, "gate")) ||
-      (browserApproval.siteGrantOrigin !== null &&
-        takesStoredAnswer(asked, "site")));
+    hasStoredAnswer(asked, isGrantAutoApproval, browserApproval);
   const automaticResponse =
     approvalId === null
       ? null
@@ -1238,25 +1246,30 @@ const ApprovalAnswers = ({
   waitingInput: WaitingInputView;
 }) => {
   const t = useTranslations();
-  // A call is allowed only once the card shows what it sends.
-  const notShownReason =
-    waitingInput.type === "shown"
-      ? undefined
-      : t(NOT_SHOWN_REASON[waitingInput.type]);
   const {
     handleAllowInConversation,
     handleAlwaysAllow,
     handleApprove,
     handleApproveForRun,
     handleDeny,
+    waitsForDocument,
   } = useChatApproval();
+  // A call is allowed only once the card shows what it sends.
+  const notShownReason =
+    waitingInput.type === "shown"
+      ? undefined
+      : t(NOT_SHOWN_REASON[waitingInput.type]);
+  const blockedReason =
+    waitsForDocument?.(name) === true
+      ? t("docxReview.blockedOpening")
+      : notShownReason;
   return (
     <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
         <Button
           autoFocus
-          disabled={notShownReason !== undefined}
-          disabledReason={notShownReason}
+          disabled={blockedReason !== undefined}
+          disabledReason={blockedReason}
           onClick={() => {
             handleApprove(approvalId, name);
           }}
@@ -1276,8 +1289,8 @@ const ApprovalAnswers = ({
       )}
       {offered.conversation !== null && (
         <Button
-          disabled={notShownReason !== undefined}
-          disabledReason={notShownReason}
+          disabled={blockedReason !== undefined}
+          disabledReason={blockedReason}
           onClick={() => {
             if (offered.conversation === "run") {
               handleApproveForRun(approvalId);
@@ -1293,8 +1306,8 @@ const ApprovalAnswers = ({
       )}
       {offered.always && (
         <Button
-          disabled={notShownReason !== undefined}
-          disabledReason={notShownReason}
+          disabled={blockedReason !== undefined}
+          disabledReason={blockedReason}
           onClick={() => {
             handleAlwaysAllow(approvalId, name);
           }}

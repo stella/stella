@@ -15,6 +15,7 @@ import { dbClock } from "@stll/test-kit/db";
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   desktopEditSessions,
   entities,
@@ -33,6 +34,7 @@ import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/del
 import { removeWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/remove";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { detachKeptDraftsOnTx } from "@/api/lib/entities/end-edits";
 import { createFileKey } from "@/api/lib/file-key";
@@ -748,5 +750,223 @@ describe("saved text of an edit somebody else ends", () => {
       })
       .where(eq(desktopEditSessions.id, id));
     expect(await matter.draftsOfMatter("owner")).toEqual(NO_DRAFTS);
+  });
+});
+
+describe("a removal that is due while an edit may need its file", () => {
+  /** Records the removal of the file, due now, whoever recorded others. */
+  const oweRemoval = async (
+    { organizationId, workspaceId }: Seeded,
+    fileId: SafeId<"userFile">,
+    status: (typeof BUFFER_OBJECT_CLEANUP_INTENT_STATUS)[keyof typeof BUFFER_OBJECT_CLEANUP_INTENT_STATUS],
+  ) => {
+    const objectKey = createFileKey({
+      organizationId,
+      workspaceId,
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const id = createSafeId<"pendingUpload">();
+    await db.insert(bufferObjectCleanupIntents).values({
+      id,
+      objectKey,
+      organizationId,
+      workspaceId,
+      status,
+      nextAttemptAt: new Date(0),
+    });
+    return { id, objectKey };
+  };
+
+  /** Runs the cleanup once, and names what it removed of this matter. */
+  const cleanUp = async ({ workspaceId }: Seeded, limit = 100) => {
+    const removed: string[] = [];
+    await reconcileBufferObjectCleanupIntents({
+      safeDb: asTestRaw<SafeDb>(
+        async (run: (tx: unknown) => Promise<unknown>) =>
+          Result.ok(await db.transaction(async (tx) => await run(tx))),
+      ),
+      limit,
+      deleteObject: async (key) => {
+        removed.push(key);
+        return await Promise.resolve(Result.ok(undefined));
+      },
+    });
+    return removed.filter((key) => key.includes(workspaceId));
+  };
+
+  const isOwed = async (id: SafeId<"pendingUpload">) =>
+    (await db.$count(
+      bufferObjectCleanupIntents,
+      eq(bufferObjectCleanupIntents.id, id),
+    )) === 1;
+
+  const makeDue = async (id: SafeId<"pendingUpload">) =>
+    await db
+      .update(bufferObjectCleanupIntents)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(bufferObjectCleanupIntents.id, id));
+
+  const statuses = Object.values(BUFFER_OBJECT_CLEANUP_INTENT_STATUS);
+
+  test.each(statuses)(
+    "the saved text of an open edit stays, and its removal stays owed (%s)",
+    async (status) => {
+      const matter = await seed();
+      const { checkpointFileId } = await matter.edit("saved");
+      const { id } = await oweRemoval(matter, checkpointFileId, status);
+
+      expect(await cleanUp(matter)).toEqual([]);
+      expect(await isOwed(id)).toBe(true);
+    },
+  );
+
+  test("a kept draft stays until its period is over, and then goes", async () => {
+    const matter = await seed();
+    const edit = await matter.edit("saved");
+    await matter.end["deleting the document"]();
+    const { id, objectKey } = await oweRemoval(
+      matter,
+      edit.checkpointFileId,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+
+    expect(await cleanUp(matter)).toEqual([]);
+    expect(await isOwed(id)).toBe(true);
+
+    await db
+      .update(desktopEditSessions)
+      .set({ closedAt: dbClock.ago(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS) })
+      .where(eq(desktopEditSessions.id, edit.id));
+    await makeDue(id);
+    expect(await cleanUp(matter)).toEqual([objectKey]);
+    expect(await isOwed(id)).toBe(false);
+  });
+
+  test.each(["finalized", "cancelled", "expired"] as const)(
+    "the file of an edit that is %s goes, though the edit still names it",
+    async (status) => {
+      const matter = await seed();
+      const edit = await matter.edit("saved");
+      await db
+        .update(desktopEditSessions)
+        .set({ status, closedAt: dbClock.now() })
+        .where(eq(desktopEditSessions.id, edit.id));
+      const { id, objectKey } = await oweRemoval(
+        matter,
+        edit.checkpointFileId,
+        BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      );
+
+      expect(await cleanUp(matter)).toEqual([objectKey]);
+      expect(await isOwed(id)).toBe(false);
+      expect(await readEdit(edit.id)).toMatchObject({
+        checkpointFileId: edit.checkpointFileId,
+        sizeBytes: 8,
+      });
+    },
+  );
+
+  test("a file goes that no saved text of an open edit is in", async () => {
+    const matter = await seed();
+    const edit = await matter.edit("saved");
+    const older = await oweRemoval(
+      matter,
+      createSafeId<"userFile">(),
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    expect(await cleanUp(matter)).toEqual([older.objectKey]);
+
+    await db
+      .update(desktopEditSessions)
+      .set({ checkpointSizeBytes: null, checkpointUpdatedAt: null })
+      .where(eq(desktopEditSessions.id, edit.id));
+    const unsaved = await oweRemoval(
+      matter,
+      edit.checkpointFileId,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    expect(await cleanUp(matter)).toEqual([unsaved.objectKey]);
+  });
+
+  test("a file kept through many rounds goes within a day of the edit's end", async () => {
+    const matter = await seed();
+    const edit = await matter.edit("saved");
+    const { id, objectKey } = await oweRemoval(
+      matter,
+      edit.checkpointFileId,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    await db
+      .update(bufferObjectCleanupIntents)
+      .set({ attemptCount: 10_000 })
+      .where(eq(bufferObjectCleanupIntents.id, id));
+
+    expect(await cleanUp(matter)).toEqual([]);
+    const [owed] = await db
+      .select({
+        status: bufferObjectCleanupIntents.status,
+        isWithinADay: sql<boolean>`${bufferObjectCleanupIntents.nextAttemptAt} <= now() + interval '24 hours'`,
+      })
+      .from(bufferObjectCleanupIntents)
+      .where(eq(bufferObjectCleanupIntents.id, id));
+    expect(owed).toEqual({
+      status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+      isWithinADay: true,
+    });
+
+    await db
+      .update(desktopEditSessions)
+      .set({ status: "finalized", closedAt: dbClock.now() })
+      .where(eq(desktopEditSessions.id, edit.id));
+    await makeDue(id);
+    expect(await cleanUp(matter)).toEqual([objectKey]);
+    expect(await isOwed(id)).toBe(false);
+  });
+
+  test("kept files that fill a round let the others through in the next", async () => {
+    const matter = await seed();
+    const { checkpointFileId } = await matter.edit("saved");
+    const round = 3;
+    const kept = [];
+    for (let index = 0; index < round; index += 1) {
+      kept.push(
+        // db-await-in-loop: a handful of seeded rows
+        await oweRemoval(
+          matter,
+          checkpointFileId,
+          BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+        ),
+      );
+    }
+    const other = await oweRemoval(
+      matter,
+      createSafeId<"userFile">(),
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+    // Due after all of the kept ones.
+    await db
+      .update(bufferObjectCleanupIntents)
+      .set({ nextAttemptAt: new Date(1) })
+      .where(eq(bufferObjectCleanupIntents.id, other.id));
+
+    expect(await cleanUp(matter, round)).toEqual([]);
+    expect(await cleanUp(matter, round)).toEqual([other.objectKey]);
+    expect(
+      await Promise.all(kept.map(async ({ id }) => await isOwed(id))),
+    ).toEqual(kept.map(() => true));
+  });
+
+  test("another matter's edit keeps nothing here", async () => {
+    const matter = await seed();
+    const other = await seed();
+    const { checkpointFileId } = await other.edit("saved");
+    const { objectKey } = await oweRemoval(
+      matter,
+      checkpointFileId,
+      BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+    );
+
+    expect(await cleanUp(matter)).toEqual([objectKey]);
   });
 });

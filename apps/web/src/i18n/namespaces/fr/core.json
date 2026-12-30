@@ -80,6 +80,7 @@
     "changeColor": "Changer la couleur",
     "changeNotSaved": "La modification n’a pas été enregistrée. Réessayez.",
     "changedTo": "remplacé par",
+    "choose": "Choisir",
     "chooseAction": "Choisissez l’action à confirmer.",
     "chooseFile": "Choisir un fichier",
     "citations": "Citations",
@@ -1101,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continuer dans {organization}",
+      "signInToSave": "Votre texte appartient à {organization}. Connectez-vous pour ouvrir {organization}, puis revenez dans cet onglet et enregistrez à nouveau.",
+      "signInToSaveUnnamed": "Votre texte appartient à une autre organisation. Connectez-vous pour l’ouvrir, puis revenez dans cet onglet et enregistrez à nouveau.",
       "stillShown": "Cette page affiche toujours l’organisation {organization}. Votre saisie reste ici. Pour continuer à y travailler, revenez à cette organisation.",
       "switchBack": "Revenir à l’organisation",
       "switchBackFailed": "Impossible de revenir à l’organisation",
@@ -1112,9 +1115,20 @@
     "reauthenticationRequired": "Reconnectez-vous pour poursuivre cette action.",
     "signIn": "Se connecter",
     "sso": {
+      "accessLost": "Cette connexion ne donne plus accès à votre organisation. Connectez-vous autrement pour continuer.",
       "continueWithSso": "Continuer avec SSO",
-      "signInRequiredDescription": "Cette organisation exige une connexion via son fournisseur d'identité. Vos sessions dans d'autres organisations restent actives.",
-      "signInRequiredTitle": "Connexion SSO requise"
+      "created": "Vous avez créé {organization}.",
+      "different": "Cette connexion ne permet pas d’ouvrir cette organisation.",
+      "emailMethod": "avec votre adresse e-mail",
+      "invitation": "Connectez-vous autrement pour répondre à l’invitation.",
+      "onlyOpen": "Vous vous êtes connecté via {organization}. Seule cette organisation est accessible.",
+      "openAnother": "Pour ouvrir une autre organisation, connectez-vous {method} ou via cette organisation.",
+      "openCreated": "Pour ouvrir {organization}, connectez-vous {method}.",
+      "passwordMethod": "avec votre mot de passe",
+      "providerMethod": "avec {provider}",
+      "signInRequiredDescription": "Connectez-vous via cette organisation, puis revenez dans cet onglet et réessayez.",
+      "signInRequiredTitle": "Connexion SSO requise",
+      "throughAnother": "Pour ouvrir une autre organisation, connectez-vous via celle-ci."
     },
     "twoFactor": {
       "setUp": "Configurer l'authentification à deux facteurs",

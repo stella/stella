@@ -2,7 +2,7 @@ import { Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import {
   PAGE_MEMBER_CHANGED_CODE,
@@ -13,6 +13,11 @@ import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
+import {
+  ORGANIZATION_SIGN_IN_HEADER,
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
 import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -27,18 +32,27 @@ const OTHER = { id: "org_2", name: "Other Office" };
 const TYPED = "Test contact";
 const threadReads: (string | null)[] = [];
 
-const sessionIn = (activeOrganizationId: string | null) => ({
+const sessionIn = (
+  activeOrganizationId: string | null,
+  id = MEMBER_SESSION.session.id,
+) => ({
   ...MEMBER_SESSION,
-  session: { ...MEMBER_SESSION.session, activeOrganizationId },
+  session: { ...MEMBER_SESSION.session, activeOrganizationId, id },
 });
 
 /** How the server answers the request to open the page's organization. */
-type SwitchAnswer = "opened" | "not-a-member" | "session-ended" | "lost";
+type SwitchAnswer =
+  "opened" | "company" | "not-a-member" | "session-ended" | "lost";
 
 /** The browser's one session and what the server was asked to do in it. */
+let contactAnswer: Promise<undefined> | null = null;
+let listResponse: Promise<Response> | null = null;
 const server = {
   /** Null once the person has no organization open. */
   open: SHOWN.id as string | null,
+  needsCompany: false,
+  sessionId: MEMBER_SESSION.session.id,
+  contacts: new Map<string | null, unknown>(),
   switchAnswer: "opened" satisfies SwitchAnswer as SwitchAnswer,
   saved: [] as (string | null)[],
   switches: [] as unknown[],
@@ -50,6 +64,11 @@ const answerSwitch = async (request: Request): Promise<Response> => {
     case "opened":
       server.open = SHOWN.id;
       return Response.json(SHOWN);
+    case "company":
+      return Response.json(
+        { code: ORGANIZATION_SIGN_IN_REQUIRED_CODE, message: "Sign in again" },
+        { status: 403 },
+      );
     case "not-a-member":
       return Response.json(
         {
@@ -95,9 +114,16 @@ globalThis.fetch = Object.assign(
         });
       }
       case "/api/auth/get-session":
-        return Response.json(sessionIn(server.open));
+        return Response.json(sessionIn(server.open, server.sessionId));
       case "/api/auth/organization/set-active":
         return await answerSwitch(request);
+      case "/api/auth/organization/list":
+        if (listResponse) {
+          return await listResponse;
+        }
+        return Response.json([OTHER], {
+          headers: { [ORGANIZATION_SIGN_IN_HEADER]: "company" },
+        });
       case "/v1/contacts":
         if (request.headers.get(PAGE_ORGANIZATION_HEADER) !== server.open) {
           return Response.json(
@@ -108,7 +134,18 @@ globalThis.fetch = Object.assign(
             },
           );
         }
+        if (server.needsCompany) {
+          return Response.json(
+            {
+              code: SSO_SIGN_IN_REQUIRED_CODE,
+              message: "Organization sign-in required",
+            },
+            { status: 403 },
+          );
+        }
+        server.contacts.set(server.open, await request.json());
         server.saved.push(server.open);
+        await contactAnswer;
         return Response.json({ id: "contact-1" });
       default:
         throw new TypeError(`Unexpected request: ${pathname}`);
@@ -130,10 +167,19 @@ const { __resetChatRequestStateForTests } =
 const { buildThreadData, threadRef } =
   await import("@/features/chat/member-wait-test-fixtures");
 const { chatThreadOptions } = await import("@/features/chat/queries");
+const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
-const { registerOpenWork, registerOpenWorkQuestion } =
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
+const { Dialog } = await import("@stll/ui/dialog");
+const { Form } = await import("@stll/ui/form");
+const { leavePhase, registerOpenWorkQuestion } =
   await import("@/hooks/open-work");
+const { OpenWorkQuestionHost } =
+  await import("@/routes/-open-work-question-host");
+const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { leaveOpenWork, settleBeforeSessionChange } =
+  await import("@/hooks/settle-open-work");
 const { leaveHeldPage } = await import("@/lib/account/page-document");
 const { claimPageForSession, installPageDocument } =
   await import("@/lib/account/page-document-install");
@@ -143,7 +189,8 @@ const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 
@@ -161,22 +208,35 @@ const CONTINUE = texts.continueIn.replace("{organization}", () => OTHER.name);
 
 const ContactForm = () => {
   const createContact = useCreateContact();
+  const [stored, setStored] = useState("");
+  const [open, setOpen] = useState(true);
   const [displayName, setDisplayName] = useState("");
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        createContact.mutate({ type: "person", displayName });
-      }}
-    >
-      <input
-        aria-label="Name"
-        dir="ltr"
-        onChange={(event) => setDisplayName(event.target.value)}
-        value={displayName}
-      />
-      <button type="submit">{messages.common.save}</button>
-    </form>
+    <DialogTranslations>
+      <Dialog open={open}>
+        <Form
+          dirty={displayName !== stored}
+          onSubmit={(event) => {
+            event.preventDefault();
+            createContact.mutate(
+              { type: "person", displayName },
+              { onSuccess: () => setStored(displayName) },
+            );
+          }}
+        >
+          <input
+            aria-label="Name"
+            dir="ltr"
+            onChange={(event) => setDisplayName(event.target.value)}
+            value={displayName}
+          />
+          <button type="button" onClick={() => setOpen(false)}>
+            {messages.common.cancel}
+          </button>
+          <button type="submit">{messages.common.save}</button>
+        </Form>
+      </Dialog>
+    </DialogTranslations>
   );
 };
 
@@ -187,12 +247,18 @@ let opened: string[] = [];
 afterEach(async () => {
   await act(async () => stellaToast.dismiss());
   cleanup();
+  await leaveOpenWork(async () => await Promise.resolve());
   for (const remove of uninstall) {
     remove();
   }
   uninstall = [];
   opened = [];
   server.open = SHOWN.id;
+  server.needsCompany = false;
+  server.sessionId = MEMBER_SESSION.session.id;
+  server.contacts.clear();
+  listResponse = null;
+  contactAnswer = null;
   server.switchAnswer = "opened";
   server.saved = [];
   threadReads.length = 0;
@@ -205,12 +271,14 @@ afterAll(async () => {
 });
 
 type OpenFormOptions = {
+  question?: boolean;
   organizations?: (typeof SHOWN)[];
   notice?: Parameters<typeof installPageHeldNotice>[1];
 };
 
 /** The form of the shown organization, with a name typed into it. */
 const openForm = ({
+  question = true,
   organizations = [SHOWN, OTHER],
   notice,
 }: OpenFormOptions = {}) => {
@@ -226,11 +294,12 @@ const openForm = ({
       })),
     );
   }
+  const reload = mock(() => undefined);
   uninstall = [
     installSessionCacheGuard(queryClient, {
       isAuthFlowPage: () => false,
-      reloadDocument: () => undefined,
-      reloadDocumentAt: () => undefined,
+      reloadDocument: reload,
+      reloadDocumentAt: reload,
     }),
     installSessionExpiredNotice(queryClient),
     installPageDocument(
@@ -240,16 +309,17 @@ const openForm = ({
           await Promise.resolve();
           opened.push(href);
         },
-        isTypedTextHeld: () => true,
+        isTypedTextHeld,
       }),
     ),
     installPageHeldNotice(queryClient, notice),
   ];
   claimPageForSession(queryClient);
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ContactForm />
+        {question && <OpenWorkQuestionHost />}
         <ToastProvider closeLabel="Close notification" />
       </IntlProvider>
     </QueryClientProvider>,
@@ -264,7 +334,12 @@ const openForm = ({
       async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
     );
   };
-  return { queryClient, readSession, save };
+  const expectStored = () => {
+    expect(server.contacts.get(SHOWN.id)).toMatchObject({ displayName: TYPED });
+    expect(server.contacts.has(OTHER.id)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  };
+  return { queryClient, readSession, save, expectStored, unmount };
 };
 
 // The notice appears before its actions and organization names load.
@@ -279,6 +354,26 @@ const expectNoNotice = async () => {
     expect(screen.queryByText(texts.title) === null).toBe(true),
   );
 };
+
+test("a dialog releases its hold on clearing or closing", () => {
+  const view = (open: boolean, dirty: boolean) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <DialogTranslations>
+        <Dialog open={open}>
+          <Form dirty={dirty} />
+        </Dialog>
+      </DialogTranslations>
+    </IntlProvider>
+  );
+  const { rerender } = render(view(true, true));
+  expect(isTypedTextHeld()).toBe(true);
+  rerender(view(true, false));
+  expect(isTypedTextHeld()).toBe(false);
+  rerender(view(true, true));
+  expect(isTypedTextHeld()).toBe(true);
+  rerender(view(false, true));
+  expect(isTypedTextHeld()).toBe(false);
+});
 
 test("a refused save shows one notice that names the way back", async () => {
   const { save } = openForm();
@@ -344,7 +439,7 @@ test.each(["button", "other tab"])(
 );
 
 test("switching back saves nothing by itself, and the next save takes the same text", async () => {
-  const { save } = openForm();
+  const { save, expectStored } = openForm();
   server.open = OTHER.id;
   await save();
 
@@ -356,7 +451,99 @@ test("switching back saves nothing by itself, and the next save takes the same t
   expectTypedText();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
+  expectStored();
   expect(screen.queryByText(texts.title)).toBeNull();
+});
+
+test("the original page keeps its text while the member signs back in through its organization", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { save, readSession, expectStored } = openForm();
+    server.sessionId = "independent";
+    server.open = null;
+    await readSession();
+    expectTypedText();
+    server.open = OTHER.id;
+    await readSession();
+    await save();
+    expect(server.saved).toEqual([]);
+    await switchBack();
+    await expectNoNotice();
+    expect(server.open).toBe(SHOWN.id);
+    server.needsCompany = true;
+    await save();
+    fireEvent.click(
+      await screen.findByText(messages.session.sso.continueWithSso),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      "/auth?sso=required&redirectTo=%2Fcontacts",
+      "_blank",
+    ]);
+    expectTypedText();
+    expect(server.saved).toEqual([]);
+    server.needsCompany = false;
+    server.sessionId = "back-through-A";
+    await readSession();
+    expectTypedText();
+    await save();
+    expect(server.saved).toEqual([SHOWN.id]);
+    expectStored();
+  } finally {
+    open.mockRestore();
+  }
+});
+
+test("the other company's session cannot switch back, so the page names its original organization for sign-in", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    const { save, readSession, expectStored } = openForm({
+      organizations: [SHOWN],
+    });
+    server.sessionId = "company-B";
+    server.open = OTHER.id;
+    server.switchAnswer = "company";
+    await readSession();
+    await save();
+    await screen.findByText(CONTINUE);
+    await switchBack();
+    await screen.findByText(
+      texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
+    );
+    fireEvent.click(screen.getByText(messages.session.signIn));
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      "/auth?reauth=1&redirectTo=%2Fcontacts",
+      "_blank",
+    ]);
+    expectTypedText();
+    expect(server.saved).toEqual([]);
+    server.open = SHOWN.id;
+    server.sessionId = "company-A";
+    await readSession();
+    expectTypedText();
+    await save();
+    expect(server.saved).toEqual([SHOWN.id]);
+    expectStored();
+  } finally {
+    open.mockRestore();
+  }
+});
+
+test("a late list cannot remove sign-in when the original name is missing", async () => {
+  const list = Promise.withResolvers<Response>();
+  listResponse = list.promise;
+  const { save } = openForm({ organizations: [] });
+  server.open = OTHER.id;
+  server.switchAnswer = "company";
+  await save();
+  fireEvent.click(await screen.findByText(texts.switchBack));
+  await screen.findByText(texts.signInToSaveUnnamed);
+  await act(async () => {
+    list.resolve(Response.json([OTHER]));
+    await list.promise;
+  });
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
+  expect(screen.getByText(messages.session.signIn)).toBeTruthy();
+  expectTypedText();
 });
 
 test("a notice the person closed comes back with the next refused save", async () => {
@@ -427,6 +614,31 @@ test("a way back that got no answer can be tried again", async () => {
   expect(server.saved).toEqual([SHOWN.id]);
 });
 
+test("Switch back keeps focus and a press while the other name arrives", async () => {
+  const list = Promise.withResolvers<Response>();
+  listResponse = list.promise;
+  const { save } = openForm({ organizations: [] });
+  server.open = OTHER.id;
+  await save();
+  const back = await screen.findByText(texts.switchBack);
+  back.focus();
+  expect(document.activeElement).toBe(back);
+  fireEvent.pointerDown(back);
+
+  await act(async () => {
+    list.resolve(Response.json([OTHER]));
+    await list.promise;
+  });
+  await screen.findByText(CONTINUE);
+  expect(screen.getByText(texts.switchBack)).toBe(back);
+  expect(document.activeElement).toBe(back);
+  fireEvent.pointerUp(back);
+  fireEvent.click(back);
+  await expectNoNotice();
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expectTypedText();
+});
+
 test("a page that does not know its organization's name still offers the way back", async () => {
   const { save } = openForm({ organizations: [] });
   server.open = OTHER.id;
@@ -491,39 +703,226 @@ test("a page nothing was saved on says whose it still is", async () => {
   expectTypedText();
 });
 
-test("continuing in the other organization opens a new document", async () => {
-  const { readSession } = openForm();
+const continueFrom = async (label: string) => {
+  const button = await screen.findByText(label);
+  await act(async () => fireEvent.click(button));
+};
+
+test("continuing after a refused switch asks before leaving the typed contact", async () => {
+  const { save } = openForm();
   server.open = OTHER.id;
-  await readSession();
+  server.switchAnswer = "not-a-member";
+  await save();
+  await screen.findByText(WAY_BACK);
+  await switchBack();
+  await screen.findByText(texts.unsaved);
+  expect(screen.queryByText(texts.switchBack)).toBeNull();
 
-  fireEvent.click(await screen.findByText(CONTINUE));
-
-  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
-  expect(server.switches).toEqual([]);
-});
-
-test("whoever stays with open work keeps the page and its notice", async () => {
-  uninstall.push(
-    registerOpenWork({ asks: "with-the-rest", isUnsaved: () => true }),
-    registerOpenWorkQuestion({
-      ask: async () => await Promise.resolve("stay" as const),
-      showWait: () => () => undefined,
-    }),
-  );
-  const taken = uninstall;
-  const { readSession } = openForm();
-  uninstall.push(...taken);
-  server.open = OTHER.id;
-  await readSession();
-
-  fireEvent.click(await screen.findByText(CONTINUE));
-  await act(async () => await Promise.resolve());
-
+  await continueFrom(CONTINUE);
+  await screen.findByRole("alertdialog");
   expect(opened).toEqual([]);
-  await screen.findByText(STILL_SHOWN);
-  expect(screen.getByText(CONTINUE)).toBeDefined();
+  await continueFrom(messages.common.goBackToEditing);
+  await screen.findByText(CONTINUE);
+  expect(opened).toEqual([]);
+  expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
+  expect(server.saved).toEqual([]);
   expectTypedText();
 });
+
+const destinations = [
+  { goal: "B", target: OTHER.id, button: CONTINUE },
+  { goal: "selection", target: null, button: messages.onboarding.continue },
+];
+test.each(
+  destinations.flatMap((destination) => [
+    { ...destination, answer: messages.common.goBackToEditing },
+    { ...destination, answer: messages.common.confirm },
+  ]),
+)(
+  "continuing to $goal asks once about the open dialog before $answer",
+  async ({ target, button, answer }) => {
+    const { readSession, unmount } = openForm();
+    server.open = target;
+    await readSession();
+    await continueFrom(button);
+    await waitFor(() =>
+      expect(opened.length > 0 || screen.queryByText(answer) !== null).toBe(
+        true,
+      ),
+    );
+    expect(opened).toEqual([]);
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await continueFrom(answer);
+    if (answer === messages.common.goBackToEditing) {
+      await screen.findByText(button);
+      expect(opened).toEqual([]);
+      expectTypedText();
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "Edited" },
+      });
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "Edited");
+      return;
+    }
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+    expect(server.switches).toEqual([]);
+    unmount();
+    expect(isTypedTextHeld()).toBe(false);
+  },
+);
+
+test("a return during a write cancels departure and a later Continue asks anew", async () => {
+  const { readSession } = openForm();
+  const answer = Promise.withResolvers<undefined>();
+  contactAnswer = answer.promise;
+  fireEvent.click(screen.getByText(messages.common.save));
+  await waitFor(() => expect(server.saved).toEqual([SHOWN.id]));
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "New words" },
+  });
+  server.open = OTHER.id;
+  await readSession();
+  try {
+    await continueFrom(CONTINUE);
+    await waitFor(() => expect(leavePhase()).toBe("asking"));
+    server.open = SHOWN.id;
+    await readSession();
+  } finally {
+    await act(async () => answer.resolve(undefined));
+  }
+  await waitFor(() => expect(leavePhase()).toBe("idle"));
+  expect(opened).toEqual([]);
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "New words");
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.goBackToEditing);
+  expect(opened).toEqual([]);
+  expect(server.saved).toEqual([SHOWN.id]);
+});
+
+test("an answer for a previous hold cannot leave a later one", async () => {
+  const { readSession } = openForm();
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  await screen.findByText(messages.common.confirm);
+  server.open = SHOWN.id;
+  await readSession();
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(messages.common.confirm);
+  await waitFor(() => expect(leavePhase()).toBe("idle"));
+  expect(opened).toEqual([]);
+  expectTypedText();
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.goBackToEditing);
+  expect(opened).toEqual([]);
+});
+
+test.each(["failure", "timeout"])(
+  "a held dialog can retry Continue after a question %s",
+  async (failure) => {
+    const { readSession } = openForm({ question: false });
+    server.open = OTHER.id;
+    await readSession();
+    const remove =
+      failure === "failure"
+        ? registerOpenWorkQuestion({
+            ask: async () => {
+              throw new TypeError("Unavailable");
+            },
+            showWait: () => () => undefined,
+          })
+        : undefined;
+    try {
+      await continueFrom(CONTINUE);
+      await waitFor(() =>
+        expect(
+          opened.length > 0 ||
+            screen.queryByText(messages.errors.api.unknown) !== null,
+        ).toBe(true),
+      );
+      expect(opened).toEqual([]);
+      expectTypedText();
+      expect(leavePhase()).toBe("idle");
+    } finally {
+      remove?.();
+    }
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <OpenWorkQuestionHost />
+      </IntlProvider>,
+    );
+    await continueFrom(CONTINUE);
+    await continueFrom(messages.common.confirm);
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  },
+);
+
+test("one answer covers the dialog and other open work together", async () => {
+  const { readSession } = openForm();
+  uninstall.push(holdUnsavedWork("chat-draft"));
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  await continueFrom(messages.common.confirm);
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+});
+
+test.each(["cleared", "closed", "stored"])(
+  "a %s dialog can leave without a question",
+  async (state) => {
+    const { readSession, save } = openForm();
+    if (state === "cleared") {
+      fireEvent.change(screen.getByLabelText("Name"), {
+        target: { value: "" },
+      });
+    } else if (state === "closed") {
+      fireEvent.click(screen.getByText(messages.common.cancel));
+    } else {
+      await save();
+    }
+    await waitFor(() => expect(isTypedTextHeld()).toBe(false));
+    server.open = OTHER.id;
+    await readSession();
+    await continueFrom(CONTINUE);
+    await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  },
+);
+
+test("continuing waits for the contact already sent without sending twice", async () => {
+  const { readSession, expectStored } = openForm();
+  const answer = Promise.withResolvers<undefined>();
+  contactAnswer = answer.promise;
+  fireEvent.click(screen.getByText(messages.common.save));
+  await waitFor(() => expect(server.saved).toEqual([SHOWN.id]));
+  server.open = OTHER.id;
+  await readSession();
+  await continueFrom(CONTINUE);
+  expect(opened).toEqual([]);
+  try {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  } finally {
+    await act(async () => answer.resolve(undefined));
+  }
+  await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
+  expect(server.saved).toEqual([SHOWN.id]);
+  expectStored();
+});
+
+test.each([{ kind: "organization" }, { kind: "sign-out" }] as const)(
+  "ordinary $kind keeps its existing settlement",
+  async ({ kind }) => {
+    openForm();
+    await act(async () => {
+      const outcome = await settleBeforeSessionChange(
+        async () => await Promise.resolve("changed"),
+        kind,
+      );
+      expect(outcome).toEqual({ type: "ran", result: "changed" });
+    });
+  },
+);
 
 test("a page nothing can be saved on any more keeps the text to be copied", async () => {
   const { readSession, save } = openForm();
@@ -541,7 +940,8 @@ test("a page nothing can be saved on any more keeps the text to be copied", asyn
   expectTypedText();
   expect(opened).toEqual([]);
 
-  fireEvent.click(screen.getByText(messages.onboarding.continue));
+  await continueFrom(messages.onboarding.continue);
+  await continueFrom(messages.common.confirm);
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
 });

@@ -1921,6 +1921,18 @@ test.each([
     },
   },
   {
+    waits: "a credit note whose VAT is final for the replacement's deletion",
+    text: removalMessages.replacementVatFinal,
+    shown: {
+      documentType: "credit_note",
+      creditNoteReplacement: {
+        type: "vat_is_final",
+        invoiceId: FOLLOW_UP_ID,
+        invoiceNumber: null,
+      },
+    },
+  },
+  {
     waits: "an issued credit note for the replacement",
     text: removalMessages.replacementNext,
     shown: {
@@ -1956,6 +1968,19 @@ test.each([
   expect(view.getByRole("link", { name: text }).getAttribute("href")).toBe(
     `/workspaces/${WORKSPACE_ID}/invoices/${FOLLOW_UP_ID}`,
   );
+  expect(
+    view.queryByRole("button", { name: messages.billing.invoices.finalize }),
+  ).toBeNull();
+});
+
+test("a replacement whose credit notes keep other VAT says how the work is billed", async () => {
+  const { view } = await mountInvoice("member", true, true, [], {
+    ...invoice,
+    status: "draft",
+    finalizedAt: null,
+    replacementIssue: { type: "vat_is_final", invoiceId: FOLLOW_UP_ID },
+  });
+  expect(view.getByText(removalMessages.replacementVatFinal)).toBeTruthy();
   expect(
     view.queryByRole("button", { name: messages.billing.invoices.finalize }),
   ).toBeNull();

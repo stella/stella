@@ -402,6 +402,7 @@
         "replacementNext": "Teď vystavte opravenou fakturu",
         "replacementNumber": "Opravená faktura {number}",
         "replacementReopened": "Opravená faktura už byla vystavená a je zpět v konceptu. Vystavte ji znovu a potom ji stornujte.",
+        "replacementVatFinal": "Dobropisy, které už nelze stornovat, mají jinou DPH než původní faktura. Smažte opravenou fakturu a práci vyfakturujte na nové.",
         "replacementVoided": "Opravená faktura byla stornována. Chcete-li práci znovu vyfakturovat, vystavte dobropis na celé položky a potom novou fakturu.",
         "replacementVoidedCreditNote": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
         "replacementVoidedCreditNoteNumber": "Opravená faktura byla stornována, práce je ale stále vyfakturovaná zde. Chcete-li ji vyfakturovat znovu, stornujte dobropis {number} a vystavte nový na celé položky. Pokud klient stornovaný dobropis má, sdělte mu, že ho nahrazuje nový.",
@@ -559,6 +560,7 @@
       "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
       "clearBillableOrAdd": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu, nebo zrušte zaškrtnutí „{billable}“.",
       "clearBillableOrAsk": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zrušte zaškrtnutí „{billable}“.",
+      "competingRate": "Hodinová sazba je mezitím nastavená na {current}. Čas se uloží s touto sazbou, ne s vašimi {entered}.",
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "První sazebník je výchozí.",
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
+      "inThisMatter": "v tomto spisu",
+      "inlineFrom": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from}.",
+      "inlineUntil": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from} do {to}.",
       "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",
       "noRateFound": "Není nastavena žádná sazba",
@@ -594,15 +599,20 @@
       "rateCards": "Sazebníky",
       "rateCount": "{count, plural, one {# sazba} few {# sazby} other {# sazeb} many {# sazby}}",
       "rateResolved": "Sazba určena",
+      "rateSavedCheckEntry": "Sazba je uložená. Před uložením zkontrolujte záznam času.",
       "rateTables": "Tabulky sazeb",
+      "rateUnavailable": "Sazbu teď nelze uložit. Čas se nezapsal.",
       "rates": "Sazby",
+      "saveRateAndLogTime": "Uložit sazbu a zaznamenat čas",
+      "saveRateAndUpdateTime": "Uložit sazbu a upravit záznam",
       "setAsDefault": "Nastavit jako výchozí",
       "source": {
         "client": "Ze sazebníku klienta",
         "matter": "Z tabulky sazeb spisu",
         "organization": "Ze sazebníku týmu"
       },
-      "tableNamePlaceholder": "např. Standard 2025"
+      "tableNamePlaceholder": "např. Standard 2025",
+      "usualRate": "obvyklá sazba"
     },
     "refunds": {
       "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",

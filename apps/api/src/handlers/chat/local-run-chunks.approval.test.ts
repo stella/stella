@@ -3,6 +3,7 @@ import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
 import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";
+import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
 import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 
@@ -21,6 +22,7 @@ import {
   harnessChunks,
   localSource,
 } from "@/api/tests/helpers/fake-local-computer";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const REQUEST_ID = "00000000-0000-4000-8000-0000000000a1";
 const OPENED = {
@@ -64,10 +66,10 @@ const EVENTS: HarnessEvent[] = [
   { type: "turn.completed", usage: null, boundary: null },
 ];
 
-/** The answer `events` make as it streams, and as it loads once stored. */
-const answerOf = async (events: HarnessEvent[]) => {
+/** What a chat reads of the run that wrote `chunks`. */
+const readOf = async (chunks: Awaited<ReturnType<typeof harnessChunks>>) => {
   const computer = createComputer();
-  computer.events(await harnessChunks(events));
+  computer.events(chunks);
   computer.finish();
   const read: StreamChunk[] = [];
   for await (const chunk of localSource(computer)(
@@ -75,6 +77,15 @@ const answerOf = async (events: HarnessEvent[]) => {
   )) {
     read.push(chunk);
   }
+  return read;
+};
+
+/** The answer `events` make as it streams, and as it loads once stored. */
+const answerOf = async (events: HarnessEvent[]) =>
+  storedAnswerOf(await readOf(await harnessChunks(events)));
+
+/** The answer `read` folds into, and what a reload shows of it. */
+const storedAnswerOf = (read: StreamChunk[]) => {
   const processor = new StreamProcessor({ initialMessages: [] });
   for (const chunk of read) {
     processor.processChunk(
@@ -125,6 +136,79 @@ describe("a step the run asked the member to approve", () => {
     // The step itself stays the one call it opened as.
     const steps = live.parts.filter(({ type }) => type === "tool-call");
     expect(steps).toMatchObject([{ name: OPENED.name }]);
+  });
+
+  describe("the permission an answer may be stored as", () => {
+    const searchAsked = (
+      standingPermission?: ChatAgentPermissionSubject,
+    ): HarnessEvent[] => [
+      ...EVENTS.slice(0, 1),
+      {
+        type: "approval.requested",
+        request: {
+          requestId: REQUEST_ID,
+          kind: "tool",
+          toolCall: {
+            id: "call-3",
+            name: CHAT_LOCAL_RUN_TOOL_NAMES.webSearch,
+            input: { query: "weather" },
+          },
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
+          ...(standingPermission === undefined ? {} : { standingPermission }),
+          reason: null,
+          options: [{ id: "accept", decision: "approve" }],
+        },
+      },
+      { type: "turn.completed", usage: null, boundary: null },
+    ];
+    /** What a reload shows while the run still waits. */
+    const reloadedWhileAsking = (read: StreamChunk[]) => {
+      const asked = read.findIndex((chunk) => askedIn([chunk]) !== undefined);
+      return chatLocalRunRequestsOf(
+        storedAnswerOf(read.slice(0, asked + 1)).reloaded.metadata,
+      );
+    };
+
+    test("reaches the chat live and is still there after a reload", async () => {
+      const { read } = await answerOf(searchAsked({ type: "web_search" }));
+      const live = askedIn(read);
+      expect(live).toMatchObject({
+        status: "pending",
+        ask: { standingPermission: { type: "web_search" } },
+      });
+      expect(reloadedWhileAsking(read)).toEqual(
+        live === undefined ? [] : [live],
+      );
+    });
+
+    test("is absent where the computer names none", async () => {
+      const { read } = await answerOf(searchAsked());
+      expect(askedIn(read)?.ask).toMatchObject({ kind: "approval" });
+      expect(JSON.stringify(read)).not.toContain("standingPermission");
+      expect(JSON.stringify(reloadedWhileAsking(read))).not.toContain(
+        "standingPermission",
+      );
+    });
+
+    test("a kind this API does not know is dropped, and the request is still asked", async () => {
+      const chunks = await harnessChunks(searchAsked({ type: "web_search" }));
+      const newer: unknown = JSON.parse(
+        JSON.stringify(chunks).replaceAll(
+          '"standingPermission":{"type":"web_search"}',
+          '"standingPermission":{"type":"a_later_kind"}',
+        ),
+      );
+      const read = await readOf(asTestRaw<typeof chunks>(newer));
+      expect(askedIn(read)).toMatchObject({
+        status: "pending",
+        ask: { kind: "approval", decisions: ["approve"] },
+      });
+      expect(JSON.stringify(read)).not.toContain("a_later_kind");
+    });
   });
 
   test("carries its whole command while it is asked about, and its short form after", async () => {

@@ -19,6 +19,7 @@ import { SignInPage } from "./-index.page";
 import { SignInPending } from "./-index.pending";
 
 const searchSchema = routeSearchSchema({
+  reauth: v.optional(v.literal("1")),
   redirectTo: v.optional(v.pipe(v.string(), v.transform(normalizeRedirectTo))),
   // A link can open the page on the password form (`?method=password`).
   method: v.optional(v.literal(SIGN_IN_ENTRY_METHOD.password)),
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/auth/")({
   },
   validateSearch: searchSchema,
   beforeLoad: ({ context, location, search }) => {
-    if (context.session && !search.sso && !search.error) {
+    if (context.session && !search.sso && !search.error && !search.reauth) {
       // A client that asks for a fresh sign-in gets the form even with a
       // session; the provider resumes the request for whoever signs in.
       if (

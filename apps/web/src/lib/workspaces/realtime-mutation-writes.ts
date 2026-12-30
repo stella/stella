@@ -753,6 +753,18 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/rates/:workspaceId/:rateTableId/entries",
     },
   ],
+  createTimeEntryRate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/first",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
   deleteRateEntry: [
     {
       type: "handler-route",

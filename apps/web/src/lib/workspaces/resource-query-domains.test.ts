@@ -20,7 +20,7 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { roleOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { inboxCountOptions, inboxSignalOptions } from "@/lib/inbox/queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,

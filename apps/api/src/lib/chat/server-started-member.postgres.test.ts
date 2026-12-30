@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, organization, session, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { PROFESSIONAL_USE_ACCEPTANCE_SOURCE } from "@/api/db/schema";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
@@ -111,6 +111,24 @@ if (!databaseUrl || !enabled) {
           expect(value.caller.session.id.startsWith("chat-queue:")).toBe(true);
           expect(value.caller.session.originConsentId).toBeNull();
         }
+      } finally {
+        await owner.cleanUp();
+      }
+    });
+
+    test("queued work still belongs to the member after the browser session expires", async () => {
+      const owner = await seedMember({ accepted: true });
+      try {
+        await db.insert(session).values({
+          id: mintAuthProviderIdValue(),
+          token: mintAuthProviderIdValue(),
+          userId: owner.userId,
+          activeOrganizationId: owner.organizationId,
+          updatedAt: new Date(0),
+          expiresAt: new Date(1),
+        });
+        const result = await resolve(owner);
+        expect(result.isOk() && result.value.type).toBe("member");
       } finally {
         await owner.cleanUp();
       }

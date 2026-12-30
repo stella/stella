@@ -246,14 +246,15 @@ const readInvoiceById = createSafeHandler(
       "name the invoice a replacement draft corrects. replacementIssue says " +
       "whether that draft can be finalized yet: ready, issue_credit_note " +
       "(finalize creditNoteId first), credit_the_rest (invoiceId is not " +
-      "credited in full) or correct_the_vat (its credit notes state other " +
-      "VAT: void one, issue it right); null for any other invoice. draftNumber " +
+      "credited in full), correct_the_vat (its credit notes state other " +
+      "VAT: void one, issue it right) or vat_is_final (the ones that cannot be " +
+      "voided do: delete this draft, bill the work anew); null for any other invoice. draftNumber " +
       "says whether a draft that was never finalized can take its " +
       "invoiceNumber: available, or taken (its seller already used it: set " +
       "another with invoices.update). On a " +
       "credit note creditNoteReplacement names the invoice that replaces " +
       "the credited one: waiting (that one is not credited in full yet), " +
-      "waiting_for_vat (as correct_the_vat), ready (issue " +
+      "waiting_for_vat (as correct_the_vat), vat_is_final, ready (issue " +
       "it next) or issued. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +

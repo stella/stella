@@ -12,6 +12,8 @@ import {
   type EInvoiceUnitName,
 } from "@stll/api-contract/e-invoice-codes";
 
+import { arrayOrEmpty } from "@/api/lib/array";
+
 /**
  * The invoice as text for search and AI reads: the same fields, in the same
  * order, as the Files preview shows them. Values are the file's own literals.
@@ -31,6 +33,15 @@ const DOCUMENT_TYPE_NAMES = {
   advance: "Advance invoice",
   other: "Document",
 } satisfies Record<EInvoice["documentType"], string>;
+
+const ADJUSTMENT_NAMES = {
+  allowance: "Allowance",
+  charge: "Charge",
+  unspecified: "Adjustment",
+} satisfies Record<
+  NonNullable<EInvoice["documentAdjustments"]>[number]["kind"],
+  string
+>;
 
 const IDENTIFIER_NAMES = {
   vat: "VAT ID",
@@ -124,6 +135,11 @@ const invoiceText = (invoice: EInvoice): string[] => {
     ...field("Tax point date", invoice.taxPointDate),
     ...field("Due date", invoice.dueDate),
     ...field("Currency", invoice.currency),
+    ...arrayOrEmpty(invoice.precedingInvoices).map(({ number, issueDate }) =>
+      issueDate === null
+        ? `Preceding invoice: ${number}`
+        : `Preceding invoice: ${number} (${issueDate})`,
+    ),
     ...partyText("Seller", invoice.seller),
     ...partyText("Buyer", invoice.buyer),
     ...(invoice.lines.length === 0
@@ -164,6 +180,16 @@ const invoiceText = (invoice: EInvoice): string[] => {
             ].join("; "),
           ),
         ]),
+    ...arrayOrEmpty(invoice.documentAdjustments).map(
+      ({ kind, amount: value, reasons }) => {
+        const details = [amount(value), ...reasons]
+          .filter((part) => part !== null)
+          .join("; ");
+        return details
+          ? `${ADJUSTMENT_NAMES[kind]}: ${details}`
+          : ADJUSTMENT_NAMES[kind];
+      },
+    ),
     ...(invoice.vatBreakdown.length === 0
       ? []
       : [
@@ -182,6 +208,9 @@ const invoiceText = (invoice: EInvoice): string[] => {
     ...field(
       "Totals",
       fields(
+        ["lines", amount(invoice.totals.lineNetTotal ?? null)],
+        ["allowances", amount(invoice.totals.allowanceTotal ?? null)],
+        ["charges", amount(invoice.totals.chargeTotal ?? null)],
         ["net", amount(invoice.totals.netAmount)],
         ["VAT", amount(invoice.totals.taxAmount)],
         ["gross", amount(invoice.totals.grossAmount)],
@@ -193,6 +222,10 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ["prepaid", amount(invoice.totals.prepaidAmount)],
         ["payable", amount(invoice.totals.payableAmount)],
       ).join("; ") || null,
+    ),
+    ...field("Payment reference", invoice.settlementReference ?? null),
+    ...arrayOrEmpty(invoice.paymentTermDates).map(
+      (day) => `Payment term due date: ${day}`,
     ),
     ...invoice.payments.flatMap((payment) => {
       const details = fields(

@@ -463,6 +463,7 @@ const startOwner = async ({
       {
         type: "start",
         browserSiteGrants: [],
+        agentPermissions: { limit: "none", stored: [] },
         target: {
           kind: "local",
           harness: "codex",
@@ -699,6 +700,7 @@ const uninterrupted = async (chunks: readonly StreamChunk[]) => {
     source: createLocalChatRun(computer.context, {
       type: "start",
       browserSiteGrants: [],
+      agentPermissions: { limit: "none", stored: [] },
       target: {
         kind: "local",
         harness: "codex",

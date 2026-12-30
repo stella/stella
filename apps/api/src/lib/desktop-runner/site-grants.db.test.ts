@@ -122,6 +122,7 @@ const startRun = async (of: RunOwner, desktopId: string) => {
       approvals: "ask",
       network: { mode: "open" },
       browserSiteGrants: [],
+      agentPermissions: { granted: [], offered: [] },
       session: { type: "fresh" } as const satisfies ChatRunSession,
       instructions: "Summarize the matter.",
       messages: [{ role: "user", content: "Summarize the matter." }],

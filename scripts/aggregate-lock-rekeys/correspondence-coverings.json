@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/email/inbound/store.ts",
+    "from": "c77d2331db82219da5d0d8b93d1b3d0366c70deccc79c93d28049116bf6798a6",
+    "to": "299974cb772d82a1cf04d0d3993338b90237aa18e02eb164b3a614698a11e5d4",
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the email's record key is read from the delivery instead of being derived here; same rows, locks and order."
+  }
+]

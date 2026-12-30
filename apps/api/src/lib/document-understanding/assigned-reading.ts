@@ -6,10 +6,7 @@ import { documentProcessingRuns } from "@/api/db/schema";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import {
-  type DocumentOcrPayload,
-  OCR_MAX_PAGES,
-} from "@/api/lib/document-processing-contract";
+import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import {
   assembleDocumentOcrResult,
   parseOcrPage,
@@ -20,11 +17,16 @@ import {
   activeAssignment,
   type AssignmentTarget,
 } from "@/api/lib/document-understanding/assignment-dispatch";
+import { DOCUMENT_STRUCTURE_LIMITS } from "@/api/lib/document-understanding/layers";
 import { LIMITS } from "@/api/lib/limits";
 
 type Run = typeof documentProcessingRuns.$inferSelect;
 type Reading =
-  | { kind: "native-extraction"; text: string | null }
+  | {
+      kind: "native-extraction";
+      text: string | null;
+      unreadPages: readonly number[] | null;
+    }
   | { kind: "ocr"; pages: DocumentOcrPayload["pages"] };
 
 const envelope = v.object({
@@ -37,10 +39,18 @@ const envelope = v.object({
       text: v.nullable(
         v.pipe(v.string(), v.maxLength(LIMITS.extractedContentMaxChars)),
       ),
+      // A worker of the release before gives none.
+      unreadPages: v.optional(
+        v.nullable(v.array(v.pipe(v.number(), v.integer(), v.minValue(1)))),
+        null,
+      ),
     }),
     v.object({
       kind: v.literal("ocr"),
-      pages: v.pipe(v.array(v.unknown()), v.maxLength(OCR_MAX_PAGES)),
+      pages: v.pipe(
+        v.array(v.unknown()),
+        v.maxLength(DOCUMENT_STRUCTURE_LIMITS.units),
+      ),
     }),
   ]),
 });

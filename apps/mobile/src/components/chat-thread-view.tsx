@@ -109,7 +109,7 @@ import {
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
 import type { ChatPlace } from "@/state/chat-place";
-import { answerEntry } from "@/state/chat-stream";
+import { answerEntry, turnParts } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import {
   DRAFT_TAKEN,
@@ -432,6 +432,7 @@ const namedOwn = (
  */
 const ThreadEnd = ({
   answerable,
+  entries,
   inputNotice,
   onAnswer,
   onRefresh,
@@ -443,6 +444,7 @@ const ThreadEnd = ({
   turn,
 }: {
   answerable: boolean;
+  entries: readonly ChatEntry[];
   /** In a shared chat, the member, who the question they just sent names. */
   self: ChatThreadPerson | undefined;
   inputNotice: InputNotice | undefined;
@@ -459,7 +461,12 @@ const ThreadEnd = ({
     <View style={styles.live}>
       <ThreadCommentsStatus />
       {live === null ? null : (
-        <LiveTurnView accepted={turn.accepted} self={self} turn={live} />
+        <LiveTurnView
+          accepted={turn.accepted}
+          continued={entries.find(({ id }) => id === live.continues)}
+          self={self}
+          turn={live}
+        />
       )}
       {live?.answer.status === "streaming" ? (
         <LocalRunRequestCard
@@ -862,6 +869,7 @@ const ThreadMessages = ({
               end={
                 <ThreadEnd
                   answerable={actsOn(pausedEntryOf(entries, pending))}
+                  entries={entries}
                   inputNotice={inputNotice}
                   onAnswer={answer}
                   onRefresh={refreshPending}
@@ -1397,10 +1405,13 @@ const sendStateOf = ({
  */
 const LiveTurnView = ({
   accepted,
+  continued,
   self,
   turn,
 }: {
   accepted: boolean;
+  /** The paused message the turn continues. */
+  continued: ChatEntry | undefined;
   self: ChatThreadPerson | undefined;
   turn: LiveTurn;
 }) => {
@@ -1411,6 +1422,7 @@ const LiveTurnView = ({
     turn.answer.failure === undefined
       ? null
       : failureText({
+          answerParts: turnParts(turn.answer, continued?.answerParts),
           failure: turn.answer.failure,
           provider: turn.answer.failureProvider,
         });

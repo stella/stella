@@ -517,6 +517,14 @@ export const ARTIFACT_DOWNLOAD_EXCEPTIONS: readonly ArtifactDownloadException[] 
         "The artifact-only signer grants no repository-token permissions and has no checkout or repository scripts.",
     },
     {
+      file: ".github/workflows/publish-npm.yml",
+      job: "cli-native-smoke",
+      step: "Download signed standalone CLI",
+      reason: ARTIFACT_DOWNLOAD_EXCEPTION_REASON.noActionsRead,
+      detail:
+        "The clean runner grants no repository-token permissions and has no checkout or repository scripts.",
+    },
+    {
       file: ".github/workflows/type-cost-measurement.yml",
       job: "measure",
       step: "Download compiler inputs",

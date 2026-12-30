@@ -111,6 +111,17 @@ const position =
 const ToastFixture = () => (
   <ToastProvider closeLabel="Close notification" position={position}>
     <main>
+      <button
+        type="button"
+        onClick={() => {
+          stellaToast.warning("Choose an organization", {
+            data: { actionPlacement: "below" },
+            action: { label: "Continue in North Harbour Legal Services and Associates for Commercial and Maritime Law" },
+          });
+        }}
+      >
+        Long action
+      </button>
       {Object.entries(createErrorToasts).map(([entry, create]) => (
         <button
           type="button"

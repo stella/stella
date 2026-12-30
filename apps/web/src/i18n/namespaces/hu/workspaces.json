@@ -79,10 +79,12 @@
     "rotateAddress": "Cím cseréje",
     "rotateConsequence": "Az ügy új címet kap. A régi címre küldött e-mailek többé nem érkeznek meg az ügybe. Ez a művelet nem vonható vissza.",
     "rotateTitle": "Lecseréli a következő címet: {address}?",
+    "senderNotVerified": "nem ellenőrzött",
     "senderUnconfirmed": "Lehet, hogy ez az üzenet valójában nem innen érkezett: <address>{sender}</address>.",
     "sentAt": "Elküldve",
     "sentTo": "Címzett: <name>{recipients}</name>",
     "sentToWithCopies": "Címzett: <name>{recipients}</name>, másolat: <name>{copies}</name>",
+    "sentWithShown": "{shown, number} látható, összesen {total, number}",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
     "states": {
       "handled": "Elintézett"
@@ -93,13 +95,19 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "adjustment": "Korrekció",
+    "allowance": "Engedmény",
+    "allowanceTotal": "Engedmények összesen",
     "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
     "batchPosition": "{position, number}. bizonylat ({count, number} közül)",
     "bic": "BIC-kód",
+    "charge": "Felár",
+    "chargeTotal": "Felárak összesen",
     "customer": "Vevő",
+    "documentAdjustments": "Bizonylatszintű korrekciók",
     "documentTitleNumbered": "{documentType, select, invoice {Számla: {number}} creditNote {Jóváíró számla: {number}} debitNote {Terhelési értesítő: {number}} advance {Előlegszámla: {number}} other {Bizonylat: {number}}}",
     "documentTypes": {
       "advance": "Előlegszámla",
@@ -114,6 +122,7 @@
     "issueDate": "Kiállítás dátuma",
     "lineId": "Sorsz.",
     "lineItems": "Tételek",
+    "lineNetTotal": "Tételek összege áfa nélkül",
     "linesShown": "{count, plural, one {# tételből} other {# tételből}} {shown, number} látható",
     "netAmount": "Nettó érték",
     "netTotal": "Nettó végösszeg",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Fizetési határidő",
     "paymentMeansCode": "Fizetési mód kódja",
     "paymentReference": "Közlemény",
+    "paymentTermDate": "Fizetési feltételek szerinti esedékesség",
+    "precedingInvoice": "Korábbi számla",
     "prepaidAmount": "Előlegként fizetve",
     "quantity": "Mennyiség és egység",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Verzió törlése",
     "descriptionPlaceholder": "Megjegyzés hozzáadása ehhez a verzióhoz…",
     "displayFailed": "Ezt a fájlt nem sikerült megjeleníteni.",
+    "displayProtected": "A dokumentumot jelszó védi. Távolítsd el a jelszót a Wordben, majd töltsd fel újra a fájlt.",
+    "displayTextPending": "Szöveg olvasása…",
+    "displayTooLarge": "Ez a dokumentum túl nagy az itteni megjelenítéshez.",
+    "displayUnavailable": "Ez a dokumentum itt nem jeleníthető meg. A fájl változatlan.",
+    "displayWrongType": "Ez a fájl nem Word-dokumentum (.docx).",
     "documentActions": "Dokumentumműveletek",
     "downloadRedline": "Redline letöltése",
     "dropToUploadVersion": "Engedje el új verzióként való feltöltéshez",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "A fájl megváltozott a SharePointban, mielőtt egy itt mentett verzió odakerült volna. Ez a verzió a verzióelőzményekben marad.",
       "changedInSharepoint": "Ez a fájl megváltozott a SharePointban. Az újabb verzió a szerkesztés végén kerül hozzáadásra.",
-      "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
       "comparedUnresolved": "{count, plural, one {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt az összehasonlított verziókban.} other {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak az összehasonlított verziókban.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Ezt a forrást már ellenőrizték.",
     "archivedReadOnly": "Ez az ügy archivált és csak olvasható.",
+    "byClient": "Ügyfél szerint",
     "calculations": {
       "choose": "Számítás",
       "kinds": {

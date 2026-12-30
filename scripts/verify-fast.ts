@@ -3,10 +3,10 @@ import path from "node:path";
 
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
-import { readRevisionFiles } from "../packages/scripts/src/git-objects";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
+import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -26,7 +26,6 @@ export type FastPreflightContext = {
   missingFiles?: ReadonlySet<string>;
   deletedOrRenamedFiles?: ReadonlySet<string>;
   apiTestTopologyChanged?: boolean;
-  scriptImportsChanged?: boolean;
 };
 
 export type FastPreflightDiff = {
@@ -53,8 +52,6 @@ const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
-const RATCHET_SOURCE_RE =
-  /^(?:apps|packages|scripts)\/.+\.(?:[cm]?[jt]sx?|css|astro)$/u;
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>
@@ -89,7 +86,7 @@ const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
           id: "mcp-surface-compat",
           name: "MCP surface compatibility with the last release",
           command: ["bun", "run", "check:mcp-surface-compat"],
-          // Restores the generated capability modules, removing them for a moment.
+          // Run after the planned readers even though generated modules now change by rename.
           after: [...RESULT_CONSUMPTION_STEP_IDS, "projection-totality"],
         },
       ]
@@ -290,14 +287,24 @@ const CODE_FILE = String.raw`\.(?:[cm]?[jt]s|[jt]sx)$`;
 const WORKFLOW_FILE = String.raw`^\.github/(?:workflows|actions|ci-checks)/`;
 const MANIFEST_FILE = String.raw`(?:^|/)package\.json$|^bun\.lock$`;
 
-const SCRIPT_TS = /^scripts\/.+\.ts$/u;
+// A new use of an existing import can turn a script into a file reader.
+// The root census tests this selector against the declared readers and rules.
+export const CI_CENSUS_INPUT = new RegExp(
+  [
+    WORKFLOW_FILE,
+    String.raw`^\.github/(?:global-rule-inputs|ci-event-policy)\.json$`,
+    String.raw`^(?:scripts|apps/(?:api|web)/scripts|apps/web/e2e/helpers)/`,
+    String.raw`^packages/(?:scripts|property-testing)/src/`,
+    String.raw`^(?:lint|\.oxlint-plugins)/|^oxlint\.config\.ts$`,
+  ].join("|"),
+  "u",
+);
 
 type RepositoryCheck = {
   id: string;
   name: string;
   /** The files the check reads: one of them, not its own test, breaks it. */
   reads: RegExp;
-  when?: (context: FastPreflightContext) => boolean;
   command: readonly string[];
   /** What CI's run of this check sees and this one does not. */
   unseen?: string;
@@ -327,15 +334,14 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
   },
   {
     id: "root-check-closure",
-    name: "Root check imports and file readers",
-    reads: SCRIPT_TS,
-    when: (context) => context.scriptImportsChanged !== false,
+    name: "CI check inputs and quarantine evidence",
+    reads: CI_CENSUS_INPUT,
     command: [
       "bun",
       "test",
       "scripts/ci-root-checks.test.ts",
-      "-t",
-      "narrow Bun root checks declare their static module closure and file readers",
+      "scripts/flaky-test-evidence.test.ts",
+      "scripts/global-rule-inputs.test.ts",
     ],
   },
   {
@@ -420,9 +426,9 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
   },
   {
     id: "workflow-cache-policy",
-    name: "Workflow cache policy",
+    name: "Workflow policies",
     reads: new RegExp(
-      `${WORKFLOW_FILE}|^scripts/(?:workflow-(?:cache-policy|run-trust|concurrency)|ci-install-store|ci-store-save)`,
+      `${WORKFLOW_FILE}|^scripts/(?:workflow-(?:cache-policy|run-trust|concurrency)|ci-install-store|ci-store-save|diff-scoped-steps|committed-side-effects-workflows|ci/guard-committed-side-effects)`,
       "u",
     ),
     command: [
@@ -431,6 +437,8 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
       "scripts/workflow-cache-policy.test.ts",
       "scripts/workflow-run-trust.test.ts",
       "scripts/workflow-concurrency.test.ts",
+      "scripts/diff-scoped-steps.test.ts",
+      "scripts/committed-side-effects-workflows.test.ts",
     ],
   },
   {
@@ -504,12 +512,10 @@ const envUsageSteps = (changed: readonly string[]): FastPreflightStep[] => {
 
 const repositoryCheckSteps = (
   changed: readonly string[],
-  context: FastPreflightContext = {},
 ): FastPreflightStep[] =>
-  REPOSITORY_CHECKS.filter(
-    ({ reads, when }) =>
-      changed.some((file) => reads.test(file)) && (!when || when(context)),
-  ).map(({ reads: _reads, when: _when, ...step }) => step);
+  REPOSITORY_CHECKS.filter(({ reads }) =>
+    changed.some((file) => reads.test(file)),
+  ).map(({ reads: _reads, ...step }) => step);
 
 const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
   const steps: FastPreflightStep[] = [];
@@ -754,7 +760,7 @@ export const planFastPreflightSteps = (
     ...pathGuardSteps(normalized),
     ...packageLaunchSteps(normalized),
     ...envUsageSteps(normalized),
-    ...repositoryCheckSteps(normalized, context),
+    ...repositoryCheckSteps(normalized),
   ]) {
     steps.push(item);
   }
@@ -984,46 +990,6 @@ export const parseNameStatusZ = (
   };
 };
 
-// Compare runtime module edges as the root check does. If the base is
-// incomplete or the source cannot be scanned, keep the check in the plan.
-const scriptImportsChanged = (
-  repository: string,
-  revision: string,
-  changed: readonly string[],
-): boolean => {
-  const files = changed.filter((file) => SCRIPT_TS.test(file));
-  if (files.length === 0) {
-    return false;
-  }
-  const base = readRevisionFiles({
-    repository,
-    revision,
-    files,
-    missingObjects: "fail",
-  });
-  if (base.type === "failed") {
-    return true;
-  }
-  const scanner = new Bun.Transpiler({ loader: "ts" });
-  const imports = (source: string) =>
-    JSON.stringify(scanner.scanImports(source.replace(/^#![^\n]*/u, "")));
-  return files.some((file) => {
-    const before = base.contents.get(file);
-    const current = path.join(repository, file);
-    if (!before || !existsSync(current)) {
-      return true;
-    }
-    try {
-      return (
-        imports(new TextDecoder().decode(before)) !==
-        imports(readFileSync(current, "utf-8"))
-      );
-    } catch {
-      return true;
-    }
-  });
-};
-
 export const collectFastPreflightDiff = (
   repo: string,
   baseRef: string,
@@ -1064,7 +1030,6 @@ export const collectFastPreflightDiff = (
         changedFiles.filter((file) => !existsSync(path.join(repo, file))),
       ),
       deletedOrRenamedFiles: nameStatus.deletedOrRenamedFiles,
-      scriptImportsChanged: scriptImportsChanged(repo, base, changedFiles),
       apiTestTopologyChanged:
         nameStatus.apiTestTopologyChanged || untrackedHasApiTest,
     },

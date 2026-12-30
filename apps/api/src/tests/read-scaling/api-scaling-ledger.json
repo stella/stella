@@ -1677,6 +1677,12 @@
       }
     },
     {
+      "id": "DELETE /v1/chat/agent-permissions/:permissionId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/chat/browser-site-grants/:grantId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2928,6 +2934,12 @@
     },
     {
       "id": "POST /v1/chat",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/agent-permissions",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5329,6 +5341,13 @@
       "id": "PUT /v1/rates/:workspaceId/arrangement",
       "reason": {
         "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/rates/:workspaceId/first",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The matter lock serializes the first write. One table and one person rate are created only when the matter has no table. The workflow tests cover concurrent managers and receipt replay."
       }
     },
     {

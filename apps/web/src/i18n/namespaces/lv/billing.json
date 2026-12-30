@@ -402,6 +402,7 @@
         "replacementNext": "Tagad izrakstiet laboto rēķinu",
         "replacementNumber": "Labotais rēķins {number}",
         "replacementReopened": "Labotais rēķins jau bija izrakstīts un atkal ir melnraksts. Izrakstiet to vēlreiz un pēc tam anulējiet.",
+        "replacementVatFinal": "Kredītrēķinos, kurus vairs nevar anulēt, PVN atšķiras no sākotnējā rēķina PVN. Dzēsiet laboto rēķinu un iekļaujiet darbu jaunā rēķinā.",
         "replacementVoided": "Labotais rēķins ir anulēts. Lai par darbu atkal izrakstītu rēķinu, izrakstiet kredītrēķinu par veselām rindām un pēc tam jaunu rēķinu.",
         "replacementVoidedCreditNote": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
         "replacementVoidedCreditNoteNumber": "Labotais rēķins ir anulēts, bet darbs joprojām ir iekļauts šajā rēķinā. Lai par to atkal izrakstītu rēķinu, anulējiet kredītrēķinu {number} un izrakstiet jaunu par veselām rindām. Ja klientam ir anulētais kredītrēķins, informējiet, ka to aizstāj jaunais.",
@@ -559,6 +560,7 @@
       "askForRate": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
       "clearBillableOrAdd": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai noņemiet atzīmi “{billable}”.",
       "clearBillableOrAsk": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai noņemiet atzīmi “{billable}”.",
+      "competingRate": "Pa šo laiku stundas likme ir noteikta {current} apmērā. Laiks tiks reģistrēts ar šo likmi, nevis ar ievadīto likmi {entered}.",
       "createRateCard": "Izveidot likmju sarakstu",
       "createRateTable": "Izveidot likmju tabulu",
       "defaultRate": "Noklusējuma likme",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "Pirmais likmju saraksts ir noklusējuma saraksts.",
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
+      "inThisMatter": "šajā lietā",
+      "inlineFrom": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from}.",
+      "inlineUntil": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from} līdz {to}.",
       "noRateCards": "Likmju sarakstu vēl nav",
       "noRateEntries": "Likmju ierakstu vēl nav",
       "noRateFound": "Likme nav konfigurēta",
@@ -594,15 +599,20 @@
       "rateCards": "Likmju saraksti",
       "rateCount": "{count, plural, zero {# likmes} one {# likme} other {# likmes}}",
       "rateResolved": "Likme noteikta",
+      "rateSavedCheckEntry": "Likme saglabāta. Pirms saglabāšanas pārbaudiet laika ierakstu.",
       "rateTables": "Likmju tabulas",
+      "rateUnavailable": "Pašlaik likmi nevar saglabāt. Laiks netika reģistrēts.",
       "rates": "Likmes",
+      "saveRateAndLogTime": "Saglabāt likmi un reģistrēt laiku",
+      "saveRateAndUpdateTime": "Saglabāt likmi un atjaunināt laiku",
       "setAsDefault": "Iestatīt kā noklusējumu",
       "source": {
         "client": "No klienta likmju saraksta",
         "matter": "No lietas likmju tabulas",
         "organization": "No komandas likmju saraksta"
       },
-      "tableNamePlaceholder": "piem. Standarta 2025"
+      "tableNamePlaceholder": "piem. Standarta 2025",
+      "usualRate": "ierastā likme"
     },
     "refunds": {
       "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",

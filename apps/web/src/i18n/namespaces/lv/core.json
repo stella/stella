@@ -80,6 +80,7 @@
     "changeColor": "Mainīt krāsu",
     "changeNotSaved": "Izmaiņas netika saglabātas. Mēģiniet vēlreiz.",
     "changedTo": "mainīts uz",
+    "choose": "Izvēlēties",
     "chooseAction": "Atlasiet apstiprināmo darbību.",
     "chooseFile": "Izvēlēties failu",
     "citations": "Citējumi",
@@ -1101,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Turpināt organizācijā {organization}",
+      "signInToSave": "Jūsu teksts pieder organizācijai {organization}. Pierakstieties, atveriet organizāciju {organization}, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
+      "signInToSaveUnnamed": "Jūsu teksts pieder citai organizācijai. Pierakstieties, atveriet to, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
       "stillShown": "Šī lapa joprojām pieder organizācijai {organization}. Ievadītais paliek šeit. Lai turpinātu tajā strādāt, pārslēdzieties atpakaļ.",
       "switchBack": "Pārslēgties atpakaļ",
       "switchBackFailed": "Neizdevās pārslēgties atpakaļ",
@@ -1112,9 +1115,20 @@
     "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
     "signIn": "Pieslēgties",
     "sso": {
+      "accessLost": "Šādi pierakstoties, vairs nevarat atvērt savu organizāciju. Lai turpinātu, pierakstieties citā veidā.",
       "continueWithSso": "Turpināt ar SSO",
-      "signInRequiredDescription": "Šī organizācija pieprasa pieteikšanos ar tās identitātes nodrošinātāju. Jūsu sesijas citās organizācijās paliek aktīvas.",
-      "signInRequiredTitle": "Nepieciešama SSO pieteikšanās"
+      "created": "Izveidota organizācija {organization}.",
+      "different": "Šādi pierakstoties, šo organizāciju nevar atvērt.",
+      "emailMethod": "ar e-pasta adresi",
+      "invitation": "Lai atbildētu uz uzaicinājumu, pierakstieties citā veidā.",
+      "onlyOpen": "Jūs pieteicāties ar organizācijas “{organization}” starpniecību, tāpēc varat atvērt tikai šo organizāciju.",
+      "openAnother": "Lai atvērtu citu organizāciju, piesakieties {method} vai ar šīs organizācijas starpniecību.",
+      "openCreated": "Lai atvērtu {organization}, pierakstieties {method}.",
+      "passwordMethod": "ar paroli",
+      "providerMethod": "ar {provider} kontu",
+      "signInRequiredDescription": "Pierakstieties ar šīs organizācijas starpniecību, atgriezieties šajā cilnē un mēģiniet vēlreiz.",
+      "signInRequiredTitle": "Nepieciešama SSO pieteikšanās",
+      "throughAnother": "Lai atvērtu citu organizāciju, piesakieties ar tās starpniecību."
     },
     "twoFactor": {
       "setUp": "Iestatīt divu faktoru autentifikāciju",

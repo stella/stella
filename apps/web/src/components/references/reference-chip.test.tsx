@@ -215,7 +215,7 @@ const VIEWER = {
   wordEditShortcut: null,
 } satisfies AuthenticatedUser;
 
-const renderPerson = (image: string | null) => {
+const renderPerson = (image: string | null, interactive = false) => {
   const queryClient = new QueryClient();
   queryClient.setQueryData(
     organizationKeys.byOrganization(VIEWER.activeOrganizationId),
@@ -225,7 +225,7 @@ const renderPerson = (image: string | null) => {
     queryClient,
     <AuthenticatedUserProvider user={VIEWER}>
       <ReferenceChip
-        interactive={false}
+        interactive={interactive}
         reference={{ type: "user", userId: PERSON_ID, label: PERSON_NAME }}
       />
     </AuthenticatedUserProvider>,
@@ -246,3 +246,37 @@ describe("a person's chip", () => {
     expect(html).toContain('data-slot="avatar"');
   });
 });
+
+const expectStaticChip = (html: string, type: string) => {
+  expect(html).toContain(`data-reference-type="${type}"`);
+  expect(html).not.toMatch(/<button|<a |tabindex="0"|aria-haspopup/iu);
+};
+
+test("a colleague in a sent message keeps the photo without a destination", () => {
+  const html = renderPerson("https://example.test/eva.png", true);
+  expectStaticChip(html, "user");
+  expect(html).toContain(PERSON_NAME);
+  expect(html).toContain('data-slot="avatar"');
+});
+
+for (const reference of [
+  { type: "registry", registry: "ares", label: "ARES" },
+  { type: "connector", connector: "legal-search", label: "Legal search" },
+  {
+    type: "corpus",
+    scope: { corpus: "case_law", country: "CZE" },
+    label: "Case law",
+  },
+] as const) {
+  test(`a sent ${reference.type} scope keeps its keyboard tooltip`, () => {
+    const html = render(
+      new QueryClient(),
+      <ReferenceChip interactive reference={reference} />,
+    );
+    expect(html).toContain(`data-reference-type="${reference.type}"`);
+    expect(html).toContain("<button");
+    expect(html).toContain('data-slot="tooltip-trigger"');
+    expect(html).not.toContain("aria-haspopup");
+    expect(html).toContain(reference.label);
+  });
+}

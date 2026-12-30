@@ -20,6 +20,8 @@ import {
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
+import { classifyFailure } from "@stll/errors";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
@@ -112,6 +114,7 @@ import {
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import type { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
   classifyCorpusReadFailure,
@@ -125,6 +128,9 @@ import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombst
 import { LIMITS } from "@/api/lib/limits";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { getActiveRequest } from "@/api/lib/observability/request-context";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -133,6 +139,7 @@ import {
   definePublicLawSharedQuery,
   PUBLIC_LAW_SHARED_QUERY,
 } from "@/api/lib/public-law-shared-query";
+import { isObjectStoreServerError } from "@/api/lib/s3";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 import {
@@ -1483,6 +1490,34 @@ type CorpusReadOutcome<TPayload> = {
   unavailable: boolean;
 };
 
+const corpusStoreUnavailable = failureSink({
+  event: "case_law.decision.corpus_store_unavailable",
+  expected: [],
+});
+
+/** A store that answered with a server error may answer the next read. */
+const observeStoreUnavailable = (
+  error: CorpusPayloadUnavailableError,
+  decisionId: SafeId<"caseLawDecision">,
+): void => {
+  const failure = classifyFailure(error, "upstream_unavailable");
+  const ctx = { decisionId, step: "readDecision.corpusPayloadUnavailable" };
+  const request = getActiveRequest();
+  if (request === undefined) {
+    observeFailure(failure, { sink: corpusStoreUnavailable, ctx });
+    return;
+  }
+  observeFailure(failure, {
+    sink: corpusStoreUnavailable,
+    ctx,
+    request,
+    scope: {
+      type: "handler",
+      handlerId: "decisions.containPayloadUnavailable",
+    },
+  });
+};
+
 /** One reporting owner for failures contained by a public document read. */
 const reportDecisionPayloadReadFailure = (
   error: unknown,
@@ -1530,7 +1565,11 @@ export const containPayloadUnavailable = async <TPayload>(
     );
   }
 
-  reportDecisionPayloadReadFailure(failure.raised, decisionId, "corpus");
+  if (isObjectStoreServerError(rejectionCause(failure.raised.cause))) {
+    observeStoreUnavailable(failure.raised, decisionId);
+  } else {
+    reportDecisionPayloadReadFailure(failure.raised, decisionId, "corpus");
+  }
   return { payload: null, unavailable: true };
 };
 

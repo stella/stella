@@ -79,10 +79,12 @@
     "rotateAddress": "Adresse erneuern",
     "rotateConsequence": "Die Akte erhält eine neue Adresse. An die alte Adresse gesendete E-Mails erreichen die Akte nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
     "rotateTitle": "{address} erneuern?",
+    "senderNotVerified": "nicht verifiziert",
     "senderUnconfirmed": "Diese Nachricht stammt möglicherweise nicht von <address>{sender}</address>.",
     "sentAt": "Gesendet am",
     "sentTo": "An <name>{recipients}</name>",
     "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
+    "sentWithShown": "{shown, number} von {total, number} angezeigt",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "states": {
       "handled": "Erledigt"
@@ -93,13 +95,19 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "adjustment": "Anpassung",
+    "allowance": "Nachlass",
+    "allowanceTotal": "Nachlässe gesamt",
     "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
     "batchPosition": "Beleg {position, number} von {count, number}",
     "bic": "BIC-Code",
+    "charge": "Zuschlag",
+    "chargeTotal": "Zuschläge gesamt",
     "customer": "Kunde",
+    "documentAdjustments": "Anpassungen auf Belegebene",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
     "documentTypes": {
       "advance": "Anzahlungsrechnung",
@@ -114,6 +122,7 @@
     "issueDate": "Ausstellungsdatum",
     "lineId": "Nr.",
     "lineItems": "Positionen",
+    "lineNetTotal": "Positionssumme ohne USt.",
     "linesShown": "{shown, number} von {count, plural, one {# Position} other {# Positionen}} angezeigt",
     "netAmount": "Nettobetrag",
     "netTotal": "Gesamtbetrag ohne USt.",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Fälligkeitsdatum",
     "paymentMeansCode": "Code der Zahlungsart",
     "paymentReference": "Verwendungszweck",
+    "paymentTermDate": "Fälligkeit laut Zahlungsbedingungen",
+    "precedingInvoice": "Vorherige Rechnung",
     "prepaidAmount": "Bereits gezahlt",
     "quantity": "Menge und Einheit",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Version löschen",
     "descriptionPlaceholder": "Notiz zu dieser Version hinzufügen…",
     "displayFailed": "Diese Datei konnte nicht angezeigt werden.",
+    "displayProtected": "Dieses Dokument ist durch ein Passwort geschützt. Entfernen Sie das Passwort in Word und laden Sie die Datei erneut hoch.",
+    "displayTextPending": "Text wird gelesen…",
+    "displayTooLarge": "Dieses Dokument ist zu groß, um es hier anzuzeigen.",
+    "displayUnavailable": "Dieses Dokument kann hier nicht angezeigt werden. Die Datei ist unverändert.",
+    "displayWrongType": "Diese Datei ist kein Word-Dokument (.docx).",
     "documentActions": "Aktionen für das Dokument",
     "downloadRedline": "Redline herunterladen",
     "dropToUploadVersion": "Zum Hochladen als neue Version ablegen",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Die Datei wurde in SharePoint geändert, bevor eine hier gespeicherte Version dort ankam. Diese Version bleibt im Versionsverlauf.",
       "changedInSharepoint": "Diese Datei wurde in SharePoint geändert. Die neuere Version wird hinzugefügt, wenn die Bearbeitung endet.",
-      "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
       "comparedUnresolved": "{count, plural, one {# nachverfolgte Änderung konnte weder angenommen noch abgelehnt werden und ist in den verglichenen Versionen noch enthalten.} other {# nachverfolgte Änderungen konnten weder angenommen noch abgelehnt werden und sind in den verglichenen Versionen noch enthalten.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Diese Quelle wurde bereits geprüft.",
     "archivedReadOnly": "Diese Akte ist archiviert und schreibgeschützt.",
+    "byClient": "Nach Mandanten",
     "calculations": {
       "choose": "Berechnen",
       "kinds": {

@@ -79,10 +79,12 @@
     "rotateAddress": "Renouveler l’adresse",
     "rotateConsequence": "Le dossier reçoit une nouvelle adresse. Les e-mails envoyés à l’ancienne adresse n’arriveront plus dans le dossier. Cette action est irréversible.",
     "rotateTitle": "Renouveler {address} ?",
+    "senderNotVerified": "non vérifié",
     "senderUnconfirmed": "Ce message ne provient peut-être pas de <address>{sender}</address>.",
     "sentAt": "Envoyé le",
     "sentTo": "À <name>{recipients}</name>",
     "sentToWithCopies": "À <name>{recipients}</name>, copie à <name>{copies}</name>",
+    "sentWithShown": "Affichage de {shown, number} sur {total, number}",
     "sharedMailboxFiler": "Boîte partagée {address}, approuvée par {approver}",
     "states": {
       "handled": "Traité"
@@ -93,13 +95,19 @@
     "uploadedFile": "Fichier e-mail importé"
   },
   "eInvoice": {
+    "adjustment": "Ajustement",
+    "allowance": "Remise",
+    "allowanceTotal": "Total des remises",
     "alreadyClaimedGross": "Montant déjà déduit TTC",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Fichiers joints",
     "bankCode": "Code banque",
     "batchPosition": "Document {position, number} sur {count, number}",
     "bic": "Code BIC",
+    "charge": "Majoration",
+    "chargeTotal": "Total des majorations",
     "customer": "Client",
+    "documentAdjustments": "Ajustements du document",
     "documentTitleNumbered": "{documentType, select, invoice {Facture {number}} creditNote {Avoir {number}} debitNote {Note de débit {number}} advance {Facture d’acompte {number}} other {Document {number}}}",
     "documentTypes": {
       "advance": "Facture d’acompte",
@@ -114,6 +122,7 @@
     "issueDate": "Date d’émission",
     "lineId": "N°",
     "lineItems": "Lignes",
+    "lineNetTotal": "Total des lignes hors TVA",
     "linesShown": "Affichage de {shown, number} sur {count, plural, one {# ligne} many {# lignes} other {# lignes}}",
     "netAmount": "Montant HT",
     "netTotal": "Total HT",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Date d’échéance",
     "paymentMeansCode": "Code du moyen de paiement",
     "paymentReference": "Référence de paiement",
+    "paymentTermDate": "Échéance selon les conditions de paiement",
+    "precedingInvoice": "Facture précédente",
     "prepaidAmount": "Acompte versé",
     "quantity": "Quantité et unité",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Supprimer la version",
     "descriptionPlaceholder": "Ajouter une note sur cette version…",
     "displayFailed": "Impossible d’afficher ce fichier.",
+    "displayProtected": "Ce document est protégé par un mot de passe. Supprimez le mot de passe dans Word et importez à nouveau le fichier.",
+    "displayTextPending": "Lecture du texte…",
+    "displayTooLarge": "Ce document est trop volumineux pour être affiché ici.",
+    "displayUnavailable": "Impossible d’afficher ce document ici. Le fichier reste inchangé.",
+    "displayWrongType": "Ce fichier n’est pas un document Word (.docx).",
     "documentActions": "Actions sur le document",
     "downloadRedline": "Télécharger le redline",
     "dropToUploadVersion": "Déposer pour téléverser comme nouvelle version",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. Cette version reste dans l’historique des versions.",
       "changedInSharepoint": "Ce fichier a été modifié dans SharePoint. Sa version plus récente sera ajoutée à la fin de la modification.",
-      "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# modification suivie n’a pu être ni acceptée ni refusée et figure toujours dans les versions comparées.} many {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.} other {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Cette source a déjà été vérifiée.",
     "archivedReadOnly": "Ce dossier est archivé et en lecture seule.",
+    "byClient": "Par client",
     "calculations": {
       "choose": "Calculer",
       "kinds": {

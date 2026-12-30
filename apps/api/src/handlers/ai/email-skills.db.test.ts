@@ -364,7 +364,7 @@ test("the list costs the same reads however many skills there are", async () => 
   const large = await measureWith(60);
 
   expect(large.rows).toBe(small.rows + 60);
-  // A member rejoining can regain starter skills after filling their quota.
+  // Existing members can still have more skills than the current quota.
   // Their existing chat and the picker still get the same bounded catalog.
   const atCap = await measureWith(LIMITS.agentSkillsChatMetadataMax - 70);
   const overCap = await measureWith(1);

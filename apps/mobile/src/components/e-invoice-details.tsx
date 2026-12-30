@@ -289,6 +289,7 @@ const InvoiceDetails = ({
     const value = amount(invoice.totals[key]);
     return value === null ? [] : [{ key, label: t(label), value }];
   });
+  const reference = invoice.settlementReference ?? null;
   const payments = keyed(invoice.payments)
     .map(({ item: payment, key }) => ({
       key,
@@ -471,8 +472,11 @@ const InvoiceDetails = ({
           })}
         </View>
       ) : null}
-      {payments.length > 0 && (
+      {(reference !== null || payments.length > 0) && (
         <Section title={t("paymentDetails")}>
+          {reference !== null && (
+            <Rows rows={[{ label: t("paymentReference"), value: reference }]} />
+          )}
           {payments.map(({ key, rows }) => (
             <Rows key={key} rows={rows} />
           ))}

@@ -79,10 +79,12 @@
     "rotateAddress": "Trocar endereço",
     "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
     "rotateTitle": "Trocar {address}?",
+    "senderNotVerified": "não verificado",
     "senderUnconfirmed": "Esta mensagem pode não ter vindo de fato de <address>{sender}</address>.",
     "sentAt": "Enviado em",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, com cópia para <name>{copies}</name>",
+    "sentWithShown": "Exibindo {shown, number} de {total, number}",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "states": {
       "handled": "Resolvido"
@@ -93,13 +95,19 @@
     "uploadedFile": "Arquivo de e-mail enviado"
   },
   "eInvoice": {
+    "adjustment": "Ajuste",
+    "allowance": "Desconto",
+    "allowanceTotal": "Total de descontos",
     "alreadyClaimedGross": "Valor já deduzido com IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Arquivos anexados",
     "bankCode": "Código do banco",
     "batchPosition": "Documento {position, number} de {count, number}",
     "bic": "Código BIC",
+    "charge": "Acréscimo",
+    "chargeTotal": "Total de acréscimos",
     "customer": "Cliente",
+    "documentAdjustments": "Ajustes do documento",
     "documentTitleNumbered": "{documentType, select, invoice {Fatura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Fatura de adiantamento {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Fatura de adiantamento",
@@ -114,6 +122,7 @@
     "issueDate": "Data de emissão",
     "lineId": "Nº",
     "lineItems": "Itens",
+    "lineNetTotal": "Total dos itens sem IVA",
     "linesShown": "Exibindo {shown, number} de {count, plural, one {# item} many {# itens} other {# itens}}",
     "netAmount": "Valor líquido",
     "netTotal": "Total sem IVA",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Data de vencimento",
     "paymentMeansCode": "Código do meio de pagamento",
     "paymentReference": "Referência de pagamento",
+    "paymentTermDate": "Vencimento conforme as condições de pagamento",
+    "precedingInvoice": "Fatura anterior",
     "prepaidAmount": "Pago antecipadamente",
     "quantity": "Quantidade e unidade",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Excluir versão",
     "descriptionPlaceholder": "Adicione uma observação sobre esta versão…",
     "displayFailed": "Não foi possível exibir este arquivo.",
+    "displayProtected": "Este documento está protegido por senha. Remova a senha no Word e envie o arquivo novamente.",
+    "displayTextPending": "Lendo o texto…",
+    "displayTooLarge": "Este documento é grande demais para ser exibido aqui.",
+    "displayUnavailable": "Não é possível exibir este documento aqui. O arquivo não foi alterado.",
+    "displayWrongType": "Este arquivo não é um documento do Word (.docx).",
     "documentActions": "Ações do documento",
     "downloadRedline": "Baixar comparativo",
     "dropToUploadVersion": "Solte para fazer upload como nova versão",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "O arquivo foi alterado no SharePoint antes que uma versão salva aqui chegasse lá. Essa versão permanece no histórico de versões.",
       "changedInSharepoint": "Este arquivo foi alterado no SharePoint. A versão mais recente será adicionada quando a edição terminar.",
-      "choose": "Escolher",
       "compareDescription": "Salve uma comparação da versão do SharePoint com a versão salva aqui como uma versão para revisar. A versão atual não muda.",
       "compared": "Comparação salva como versão {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# alteração controlada não pôde ser aceita nem rejeitada e continua nas versões comparadas.} many {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.} other {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Esta fonte já foi verificada.",
     "archivedReadOnly": "Este caso está arquivado e é somente leitura.",
+    "byClient": "Por cliente",
     "calculations": {
       "choose": "Calcular",
       "kinds": {

@@ -329,6 +329,7 @@ describe("a failed answer", () => {
     const { whereToChange, ...accountFailure } = chat.accountFailure;
     expect(webMessages(web, WEB_ACCOUNT_FAILURE_KEYS)).toEqual(accountFailure);
     expect(whereToChange).not.toBe("");
+    expect(at(web, ["chat", "emptyReply"])).toEqual(chat.emptyReply);
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
   });
 

@@ -79,10 +79,12 @@
     "rotateAddress": "Pakeisti adresą",
     "rotateConsequence": "Byla gauna naują adresą. Senuoju adresu siunčiami el. laiškai nebepateks į bylą. Šio veiksmo negalima atšaukti.",
     "rotateTitle": "Pakeisti {address}?",
+    "senderNotVerified": "nepatvirtintas",
     "senderUnconfirmed": "Šis laiškas iš tikrųjų gali būti ne iš <address>{sender}</address>.",
     "sentAt": "Išsiųsta",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithShown": "Rodoma {shown, number} iš {total, number}",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "states": {
       "handled": "Sutvarkyta"
@@ -93,13 +95,19 @@
     "uploadedFile": "Įkeltas el. laiško failas"
   },
   "eInvoice": {
+    "adjustment": "Koregavimas",
+    "allowance": "Nuolaida",
+    "allowanceTotal": "Nuolaidų suma",
     "alreadyClaimedGross": "Jau išskaičiuota su PVM",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pridėti failai",
     "bankCode": "Banko kodas",
     "batchPosition": "Dokumentas {position, number} iš {count, number}",
     "bic": "BIC kodas",
+    "charge": "Priemoka",
+    "chargeTotal": "Priemokų suma",
     "customer": "Pirkėjas",
+    "documentAdjustments": "Dokumento koregavimai",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
     "documentTypes": {
       "advance": "Išankstinė sąskaita faktūra",
@@ -114,6 +122,7 @@
     "issueDate": "Išrašymo data",
     "lineId": "Nr.",
     "lineItems": "Eilutės",
+    "lineNetTotal": "Eilučių suma be PVM",
     "linesShown": "Rodoma {shown, number} iš {count, plural, one {# eilutės} few {# eilučių} many {# eilutės} other {# eilučių}}",
     "netAmount": "Suma be PVM",
     "netTotal": "Iš viso be PVM",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Apmokėjimo terminas",
     "paymentMeansCode": "Mokėjimo būdo kodas",
     "paymentReference": "Mokėjimo paskirtis",
+    "paymentTermDate": "Mokėjimo sąlygose nurodyta data",
+    "precedingInvoice": "Ankstesnė sąskaita faktūra",
     "prepaidAmount": "Sumokėta avansu",
     "quantity": "Kiekis ir matavimo vienetas",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Ištrinti versiją",
     "descriptionPlaceholder": "Pridėti pastabą apie šią versiją…",
     "displayFailed": "Šio failo nepavyko parodyti.",
+    "displayProtected": "Šis dokumentas apsaugotas slaptažodžiu. Pašalinkite slaptažodį programoje „Word“ ir iš naujo įkelkite failą.",
+    "displayTextPending": "Skaitomas tekstas…",
+    "displayTooLarge": "Šis dokumentas per didelis, kad jį būtų galima čia parodyti.",
+    "displayUnavailable": "Šio dokumento čia parodyti negalima. Failas nepakeistas.",
+    "displayWrongType": "Šis failas nėra „Word“ dokumentas (.docx).",
     "documentActions": "Veiksmai su dokumentu",
     "downloadRedline": "Atsisiųsti redline",
     "dropToUploadVersion": "Vilkite, kad įkeltumėte kaip naują versiją",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. Ta versija lieka versijų istorijoje.",
       "changedInSharepoint": "Šis failas SharePoint pasikeitė. Naujesnė versija bus pridėta baigus redaguoti.",
-      "choose": "Pasirinkti",
       "compareDescription": "Išsaugoti SharePoint versijos ir čia išsaugotos versijos palyginimą kaip versiją peržiūrai. Dabartinė versija nesikeičia.",
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl liko palygintose versijose.} few {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} many {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} other {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Šis šaltinis jau patikrintas.",
     "archivedReadOnly": "Ši byla archyvuota ir yra tik skaitoma.",
+    "byClient": "Pagal klientą",
     "calculations": {
       "choose": "Apskaičiuoti",
       "kinds": {

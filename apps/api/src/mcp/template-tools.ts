@@ -1206,16 +1206,13 @@ const handleFillTemplateTool: McpToolHandler<
     workMs: REQUEST_WORK_LIMIT_MS,
     signal: request?.signal ?? new AbortController().signal,
   });
-  // AI fields behave here as in the web fill routes, except that a skill an
-  // instruction links stays plain text. fill_template is org-scoped (no matter
-  // binding), so there is no workspace id to redact tenant ids against.
   const { aiFill } = buildTemplateFillAiWiring({
+    templateSkills: context.templateSkills,
     organizationId: context.organizationId,
     userId: context.userId,
     safeDb: context.safeDb,
     scopedDb: context.scopedDb,
     feature: "templates.fill",
-    linkedSkills: "plain-text",
     // Every protocol version answers a tool call over HTTP with one body, so
     // the texts keep to the time that answer has.
     modelTime:
@@ -1652,6 +1649,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       ? renderDeadline
       : AbortSignal.any([request.signal, renderDeadline]);
   const { aiFill } = buildTemplateFillAiWiring({
+    templateSkills: context.templateSkills,
     organizationId: context.organizationId,
     userId: context.userId,
     safeDb: context.safeDb,
@@ -3000,6 +2998,7 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
     abortSignal: context.request?.signal ?? new AbortController().signal,
     runDecisions: async ({ fields, values, abortSignal }) =>
       await previewMemberConditions({
+        templateSkills: context.templateSkills,
         abortSignal,
         completionDeps: context.testDependencies?.completionDeps,
         decideConditions: context.testDependencies?.decideTemplateConditions,

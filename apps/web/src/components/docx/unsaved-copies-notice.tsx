@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
@@ -562,7 +563,7 @@ const CopyNotice = (props: CopyNoticeProps) => {
                     <span className="wrap-anywhere">
                       {t("folio.unsavedCopyDetails", {
                         target: copy.isMainFile ? "main" : "other",
-                        file: `\u2068${copy.fileName}\u2069`,
+                        file: isolatedText(copy.fileName),
                         time,
                       })}
                     </span>

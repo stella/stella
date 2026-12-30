@@ -92,6 +92,7 @@ test.each([
   ["bedrock_image_invalid", messages.chat.sendErrorImageInvalid],
   ["image_input_unsupported", messages.chat.sendErrorImageUnsupported],
   ["chat_pdf_hidden_text", messages.chat.sendErrorPdfHiddenText],
+  ["chat_pdf_not_checked", messages.chat.sendErrorPdfNotChecked],
   ["chat_tools_unsupported", messages.chat.sendErrorToolsUnsupported],
 ] as const)("the %s refusal says what to change", async (code, expected) => {
   const error = await refusedChatRequest({

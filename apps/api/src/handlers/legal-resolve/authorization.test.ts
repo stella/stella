@@ -15,6 +15,7 @@ import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import {
   McpAuthenticationError,
+  McpCredentialLimitedError,
   McpOrganizationAccessError,
   McpRunEndedError,
   McpTokenVerificationError,
@@ -221,6 +222,32 @@ test("legal resolve reports verifier outages as a captured 503", async () => {
   });
   expect(captured).toHaveLength(1);
   expect(captured.at(0)).toBeInstanceOf(McpTokenVerificationError);
+});
+
+test("legal resolve tells a limited API key to wait, not to reconnect", async () => {
+  const captured: unknown[] = [];
+  const result = await authorizeLegalResolveRequest(
+    authorizationRequest(tokenForAudience(getMcpResourceUrl("law"))),
+    {
+      authenticate: async () =>
+        Result.err(
+          new McpCredentialLimitedError({
+            message: "Limited",
+            retryAfterMs: 1500,
+          }),
+        ),
+      captureError: (error) => {
+        captured.push(error);
+      },
+    },
+  );
+
+  expect(result).toEqual({
+    status: 429,
+    body: { error: "rate_limited" },
+    retryAfterMs: 1500,
+  });
+  expect(captured).toEqual([]);
 });
 
 test("legal resolve reports token rejection as an uncaptured 401", async () => {

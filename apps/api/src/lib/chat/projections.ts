@@ -343,6 +343,8 @@ export const SEARCH_ACROSS_MATTERS_PROJECTION = v.strictObject({
       name: contentText(),
       kind: v.picklist(ENTITY_KINDS),
       headline: v.nullable(contentText()),
+      /** Names the pages of the file no search finds; null when none. */
+      missingText: v.nullable(v.string()),
     }),
   ),
 });
@@ -368,6 +370,8 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
   // declaration, kept verbatim) only backs a non-echo payload.
   documentId: chatEntityRef({ from: "sibling", key: "matterId" }),
   kind: v.picklist(ENTITY_KINDS),
+  /** Names the pages of the file `text` has nothing of; null when whole. */
+  missingText: v.nullable(v.string()),
   name: contentText(),
   text: contentText(),
   truncated: v.boolean(),
@@ -615,6 +619,34 @@ const documentContentStateProjection = v.variant("status", [
       source: v.picklist(["direct_docx", "extracted_text"]),
       sourceVersionId: passthroughId(),
       updatedAt: v.string(),
+      /** Pages recognition found no text on, such as "7, 9-11". */
+      pagesWithoutText: v.optional(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("partial"),
+      source: v.literal("extracted_text"),
+      sourceVersionId: passthroughId(),
+      updatedAt: v.string(),
+      /** Pages the text lacks, such as "2, 5-9". */
+      unreadPages: v.string(),
+      recognition: v.variant("status", [
+        projectionBranch(v.strictObject({ status: v.literal("pending") })),
+        projectionBranch(
+          v.strictObject({
+            status: v.literal("failed"),
+            retryable: v.boolean(),
+            remediation: documentProcessingRemediationProjection,
+          }),
+        ),
+        projectionBranch(
+          v.strictObject({
+            status: v.literal("not_started"),
+            remediation: documentProcessingRemediationProjection,
+          }),
+        ),
+      ]),
     }),
   ),
   projectionBranch(

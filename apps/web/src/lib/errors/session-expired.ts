@@ -1,8 +1,10 @@
+import { ORGANIZATION_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
+import { getOauthHashFragment } from "@/lib/oauth-provider";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
@@ -24,6 +26,19 @@ export const expectSession = (expected: boolean): void => {
 const isSessionRejection = (error: unknown): boolean =>
   (APIError.is(error) || AuthClientError.is(error)) && isSessionRefusal(error);
 
+export const openAnotherSignIn = (
+  redirectTo: string,
+  signedQuery?: string | null,
+) => {
+  if (signedQuery) {
+    openIsolatedWindow(`/auth?reauth=1#${getOauthHashFragment(signedQuery)}`);
+    return;
+  }
+  openIsolatedWindow(
+    `/auth?reauth=1&redirectTo=${encodeURIComponent(normalizeRedirectTo(redirectTo))}`,
+  );
+};
+
 const openSignIn = () => {
   const path = normalizeRedirectTo(
     window.location.pathname + window.location.search,
@@ -37,10 +52,16 @@ const openSignIn = () => {
  * whether it did, so the caller drops its own toast. The page is left alone:
  * nothing navigates and nothing runs again, the person decides when to save.
  */
+export const isOrganizationSignInRequired = (error: unknown): boolean =>
+  (APIError.is(error) || AuthClientError.is(error)) &&
+  error.status === 403 &&
+  error.code === ORGANIZATION_SIGN_IN_REQUIRED_CODE;
+
 export const notifySessionExpired = (error: unknown): boolean => {
+  const needsAnotherSignIn = isOrganizationSignInRequired(error);
   if (
     !isSessionExpected ||
-    !isSessionRejection(error) ||
+    (!needsAnotherSignIn && !isSessionRejection(error)) ||
     isAuthFlowPathname(window.location.pathname)
   ) {
     return false;
@@ -48,11 +69,23 @@ export const notifySessionExpired = (error: unknown): boolean => {
   const t = getCoreTranslator();
   stellaToast.add({
     id: SESSION_EXPIRED_TOAST_ID,
-    title: t("session.expired"),
+    title: needsAnotherSignIn
+      ? t("session.sso.different")
+      : t("session.expired"),
     description: t("session.expiredDescription"),
     type: "warning",
     timeout: 0,
-    action: { label: t("session.signIn"), onClick: openSignIn },
+    action: {
+      label: t("session.signIn"),
+      onClick: needsAnotherSignIn
+        ? () =>
+            openAnotherSignIn(
+              window.location.pathname +
+                window.location.search +
+                window.location.hash,
+            )
+        : openSignIn,
+    },
   });
   return true;
 };

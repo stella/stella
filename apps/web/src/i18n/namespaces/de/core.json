@@ -80,6 +80,7 @@
     "changeColor": "Farbe ändern",
     "changeNotSaved": "Die Änderung wurde nicht gespeichert. Versuchen Sie es erneut.",
     "changedTo": "geändert in",
+    "choose": "Auswählen",
     "chooseAction": "Wählen Sie die zu bestätigende Aktion.",
     "chooseFile": "Datei auswählen",
     "citations": "Zitierungen",
@@ -1101,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "In der Organisation {organization} fortfahren",
+      "signInToSave": "Ihr Text gehört zu {organization}. Melden Sie sich an, um {organization} zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
+      "signInToSaveUnnamed": "Ihr Text gehört zu einer anderen Organisation. Melden Sie sich an, um sie zu öffnen. Kehren Sie dann zu diesem Tab zurück und speichern Sie erneut.",
       "stillShown": "Diese Seite gehört weiterhin zur Organisation {organization}. Ihre Eingaben bleiben hier erhalten. Um darin weiterzuarbeiten, wechseln Sie zurück.",
       "switchBack": "Zurückwechseln",
       "switchBackFailed": "Das Zurückwechseln ist fehlgeschlagen",
@@ -1112,9 +1115,20 @@
     "reauthenticationRequired": "Melden Sie sich erneut an, um diese Aktion fortzusetzen.",
     "signIn": "Anmelden",
     "sso": {
+      "accessLost": "Mit dieser Anmeldung können Sie Ihre Organisation nicht mehr öffnen. Melden Sie sich auf anderem Weg an, um fortzufahren.",
       "continueWithSso": "Mit SSO fortfahren",
-      "signInRequiredDescription": "Diese Organisation erfordert die Anmeldung über ihren Identitätsanbieter. Ihre Sitzungen in anderen Organisationen bleiben aktiv.",
-      "signInRequiredTitle": "SSO-Anmeldung erforderlich"
+      "created": "Sie haben {organization} erstellt.",
+      "different": "Mit dieser Anmeldung können Sie diese Organisation nicht öffnen.",
+      "emailMethod": "mit Ihrer E-Mail-Adresse",
+      "invitation": "Melden Sie sich anders an, um auf die Einladung zu antworten.",
+      "onlyOpen": "Sie haben sich über {organization} angemeldet. Daher steht Ihnen nur {organization} zur Verfügung.",
+      "openAnother": "Um eine andere Organisation zu öffnen, melden Sie sich {method} oder über diese Organisation an.",
+      "openCreated": "Um {organization} zu öffnen, melden Sie sich {method} an.",
+      "passwordMethod": "mit Ihrem Passwort",
+      "providerMethod": "über {provider}",
+      "signInRequiredDescription": "Melden Sie sich über diese Organisation an. Kehren Sie dann zu diesem Tab zurück und versuchen Sie es erneut.",
+      "signInRequiredTitle": "SSO-Anmeldung erforderlich",
+      "throughAnother": "Um eine andere Organisation zu öffnen, melden Sie sich über diese an."
     },
     "twoFactor": {
       "setUp": "Zwei-Faktor-Authentifizierung einrichten",

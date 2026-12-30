@@ -8949,6 +8949,17 @@ export const lockStyleSetForEdit = async (
 const SKILL_TEAM_CAP_LOCK_NAMESPACE = 0x53_4b_54_4d;
 const SKILL_USER_CAP_LOCK_NAMESPACE = 0x53_4b_55_53;
 
+type SkillOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+const personalSkillKey = ({ organizationId, userId }: SkillOwner) =>
+  sql`${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`})`;
+
+/** Membership creation must never queue behind an install or take the team lock. */
+export const tryLockPersonalSkillCapacity = (owner: SkillOwner) =>
+  sql<boolean>`pg_try_advisory_xact_lock(${personalSkillKey(owner)})`;
+
 // Take the organization lock before the personal lock. Private skills only
 // need the latter. Keep both keys stable across installations and authoring.
 export const lockSkillCapacity = async (
@@ -8969,7 +8980,7 @@ export const lockSkillCapacity = async (
     );
   }
   await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`}))`,
+    sql`SELECT pg_advisory_xact_lock(${personalSkillKey({ organizationId, userId })})`,
   );
 };
 

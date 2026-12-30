@@ -63,6 +63,7 @@ import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { AppSidebarHeader } from "@/components/app-sidebar-header";
@@ -114,6 +115,7 @@ import {
   SidebarMenuSubItem,
   SidebarSeparator,
   useSidebar,
+  useSidebarDialogFocus,
 } from "@/components/sidebar";
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
@@ -290,6 +292,19 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const user = useAuthenticatedUser();
 
+  const {
+    trigger: searchTrigger,
+    finalFocus: searchFinalFocus,
+    popupRef: searchPopup,
+    rememberItem: searchRememberItem,
+    rememberShortcut: searchRememberShortcut,
+  } = useSidebarDialogFocus(useSearchDialogStore.subscribe);
+  const {
+    trigger: helpTrigger,
+    finalFocus: helpFinalFocus,
+    popupRef: helpPopup,
+    rememberItem: helpRememberItem,
+  } = useSidebarDialogFocus(useGuideDrawerStore.subscribe);
   const searchState = useSearchDialogStore((store) => store.state);
   const searchHandOff = useSearchDialogStore((store) => store.handOff);
   const setSearchOpen = useSearchDialogStore((store) => store.setOpen);
@@ -431,7 +446,12 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   };
 
   const searchHotkey = useEffectiveHotkey("search");
-  useHotkey(searchHotkey, toggleSearch);
+  useHotkey(searchHotkey, (event) => {
+    if (searchState !== SEARCH_DIALOG_STATES.open) {
+      searchRememberShortcut(event);
+    }
+    toggleSearch();
+  });
 
   useHotkey(useEffectiveHotkey("newMatter"), () => {
     handleCreateWorkspace();
@@ -562,15 +582,19 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     });
   }
 
+  const openSidebarSearch = () => {
+    searchRememberItem();
+    setSearchOpen(true);
+  };
   const fixedNavTargetsById = {
     search: {
-      action: () => setSearchOpen(true),
+      action: openSidebarSearch,
       contextMenu: {
         primaryAction: {
           id: "search-primary",
           label: t("navigation.search"),
           icon: <SearchIcon />,
-          onClick: () => setSearchOpen(true),
+          onClick: openSidebarSearch,
         },
       },
     },
@@ -704,8 +728,15 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return () => document.removeEventListener("keydown", handler);
   }, [showNavBadges, runNavTarget]);
 
-  return (
-    <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
+  const navigation = (
+    <Sidebar
+      {...appSidebarSurfaceProps(surface)}
+      collapsible="icon"
+      dialogOpen={
+        searchState === SEARCH_DIALOG_STATES.open ||
+        guideDrawerState === GUIDE_DRAWER_STATES.open
+      }
+    >
       <AppSidebarHeader />
 
       <SidebarContent>
@@ -722,7 +753,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                     return (
                       <SidebarMenuButton
                         aria-label={label}
-                        onClick={navTarget.action}
+                        ref={searchTrigger}
+                        onClick={containedEventHandler(() =>
+                          navTarget.action(),
+                        )}
                         tooltip={{ children: searchTooltip }}
                       >
                         <Icon />
@@ -878,7 +912,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
               aria-expanded={guideDrawerState === GUIDE_DRAWER_STATES.open}
               aria-haspopup="dialog"
               className="relative"
-              onClick={() => openGuideDrawer()}
+              ref={helpTrigger}
+              onClick={containedEventHandler(() => {
+                helpRememberItem();
+                openGuideDrawer();
+              })}
               size="sm"
               tooltip={t("guides.help.buttonLabel")}
             >
@@ -892,32 +930,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
               <CircleHelpIcon className="relative size-4" />
               <span className="relative">{t("guides.help.buttonLabel")}</span>
             </SidebarMenuButton>
-            {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
-              <Suspense fallback={null}>
-                <GuideHelpDrawer
-                  onOpenChange={setGuideDrawerOpen}
-                  open={guideDrawerState === GUIDE_DRAWER_STATES.open}
-                  workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
-                  workspaceList={guideWorkspaceList}
-                />
-              </Suspense>
-            )}
           </SidebarMenuItem>
           <SidebarUserMenu user={user} />
         </SidebarMenu>
       </SidebarFooter>
-
-      {/* Retain the dialog after first opening so its close-completion actions run. */}
-      {searchState !== SEARCH_DIALOG_STATES.idle && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            initialQuery={searchHandOff.query}
-            key={searchHandOff.id}
-            onOpenChange={setSearchOpen}
-            open={searchState === SEARCH_DIALOG_STATES.open}
-          />
-        </Suspense>
-      )}
 
       {pendingEntityDrop && (
         <CopyToMatterDialog
@@ -933,6 +949,36 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         />
       )}
     </Sidebar>
+  );
+  return (
+    <>
+      {navigation}
+      {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
+        <Suspense fallback={null}>
+          <GuideHelpDrawer
+            finalFocus={helpFinalFocus}
+            popupRef={helpPopup}
+            onOpenChange={setGuideDrawerOpen}
+            open={guideDrawerState === GUIDE_DRAWER_STATES.open}
+            workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
+            workspaceList={guideWorkspaceList}
+          />
+        </Suspense>
+      )}
+      {/* Retain the dialog after first opening so its close-completion actions run. */}
+      {searchState !== SEARCH_DIALOG_STATES.idle && (
+        <Suspense fallback={null}>
+          <SearchDialog
+            finalFocus={searchFinalFocus}
+            popupRef={searchPopup}
+            initialQuery={searchHandOff.query}
+            key={searchHandOff.id}
+            onOpenChange={setSearchOpen}
+            open={searchState === SEARCH_DIALOG_STATES.open}
+          />
+        </Suspense>
+      )}
+    </>
   );
 };
 

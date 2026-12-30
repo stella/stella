@@ -7,6 +7,10 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { isNativelyRenderableMimeType } from "@/api/lib/files/pdf-derivative-policy";
 import { isOfficeDocumentMimeType } from "@/api/lib/search/extractable-mime-types";
+import {
+  unreadPagesMarkOf,
+  type UnreadPagesRow,
+} from "@/api/lib/search/unread-pages";
 
 export type ActiveFileSourceForModel =
   | {
@@ -77,7 +81,7 @@ export const getActiveFileSourceForModel = (
   };
 };
 
-type ActiveFileExtractedContent = {
+type ActiveFileExtractedContent = UnreadPagesRow & {
   charCount: number;
   sourceEntityVersionId: string | null;
   sourceFieldId: string | null;
@@ -111,6 +115,8 @@ export const getActiveFileModelBinding = ({
     version === "current" &&
     extractedContent !== null &&
     extractedContent.charCount > 0 &&
+    // A text that lacks pages does not stand for the file.
+    (unreadPagesMarkOf(extractedContent)?.pages.length ?? 0) === 0 &&
     extractedContent.sourceEntityVersionId === fieldVersionId &&
     extractedContent.sourceFieldId === fieldId &&
     extractedContent.sourceFileId === content.id &&

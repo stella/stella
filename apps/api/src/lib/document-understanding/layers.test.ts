@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { PDF_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
 import {
   composeDocumentStructure,
   DOCUMENT_STRUCTURE_LIMITS,
@@ -239,18 +240,22 @@ describe("readings", () => {
 
 describe("composed structure", () => {
   test("takes Markdown headings when the reading found none", () => {
-    const structure = composeDocumentStructure({
-      format: PDF_MIME_TYPE,
-      maxChars: 1000,
-      reading: pagesReading([true]),
-      text: "# Judgment\n\n## Reasons\n\nThe appeal is dismissed.",
-      textIsMarkdown: true,
-    });
+    const compose = (reading: DocumentStructureReading) =>
+      composeDocumentStructure({
+        format: XLSX_MIME_TYPE,
+        maxChars: 1000,
+        reading,
+        text: "# Judgment\n\n## Reasons\n\nThe appeal is dismissed.",
+        textIsMarkdown: true,
+      });
+    const structure = compose(fileReading("text"));
     expect(structure.headings.map(({ text }) => text)).toEqual([
       "Judgment",
       "Reasons",
     ]);
     expect(v.is(documentStructureSchema, structure)).toBe(true);
+    // A PDF stored under an Office type.
+    expect(compose(pagesReading([true])).headings).toEqual([]);
   });
 
   test("describes a file without a reading by its text", () => {
@@ -315,7 +320,7 @@ describe("OCR structure", () => {
     const structure = ocrDocumentStructure({
       format: PDF_MIME_TYPE,
       maxChars: 12,
-      pageLineCounts: [1, 0, 1, 1],
+      pageReadabilities: ["ocr", "unreadable", "text", "ocr"],
       pageSeparatorChars: 2,
       pageTextLengths: [4, 0, 4, 4],
       textCharCount: 12,
@@ -324,7 +329,7 @@ describe("OCR structure", () => {
     expect(structure.units.map((unit) => unit.readability)).toEqual([
       "ocr",
       "unreadable",
-      "ocr",
+      "text",
       "truncated",
     ]);
   });

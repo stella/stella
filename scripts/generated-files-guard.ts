@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { pushEach } from "@stll/collections";
+import { portablePath } from "@stll/portable-path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
@@ -383,7 +384,7 @@ const workspaceDirectory = (name: string): string => {
       "name" in parsed &&
       parsed.name === name
     ) {
-      return path.posix.dirname(manifest);
+      return path.posix.dirname(portablePath(manifest));
     }
   }
   return panic(`No workspace package named ${name}`);

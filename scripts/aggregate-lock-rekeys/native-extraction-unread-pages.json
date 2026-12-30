@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "from": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "to": "52d91b4e9f15efa6cda76bcab0970adececc5f39362fbfcb3ce15049e5818df1",
+    "reason": "The native extraction write also reads which pages the stored text of the same file lacks, under the entity lock it already holds. Its lock order and transaction scope are unchanged."
+  }
+]

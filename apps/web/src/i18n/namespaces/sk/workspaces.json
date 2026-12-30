@@ -60,8 +60,8 @@
     },
     "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
-    "forwardedBy": "Preposlal <address>{sender}</address>",
-    "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
+    "forwardedBy": "Preposlané od <address>{sender}</address>",
+    "forwardedByAuthenticated": "Preposlané od <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
@@ -79,10 +79,12 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderNotVerified": "neoverené",
     "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
     "sentTo": "Komu: <name>{recipients}</name>",
     "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
+    "sentWithShown": "Zobrazuje sa {shown, number} z {total, number}",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "states": {
       "handled": "Vybavené"
@@ -93,13 +95,19 @@
     "uploadedFile": "Nahraný súbor e-mailu"
   },
   "eInvoice": {
+    "adjustment": "Úprava",
+    "allowance": "Zľava",
+    "allowanceTotal": "Zľavy spolu",
     "alreadyClaimedGross": "Už uplatnené vrátane DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Priložené súbory",
     "bankCode": "Kód banky",
     "batchPosition": "Doklad {position, number} z {count, number}",
     "bic": "Kód BIC",
+    "charge": "Príplatok",
+    "chargeTotal": "Príplatky spolu",
     "customer": "Odberateľ",
+    "documentAdjustments": "Úpravy za celý doklad",
     "documentTitleNumbered": "{documentType, select, invoice {Faktúra {number}} creditNote {Dobropis {number}} debitNote {Ťarchopis {number}} advance {Zálohová faktúra {number}} other {Doklad {number}}}",
     "documentTypes": {
       "advance": "Zálohová faktúra",
@@ -114,6 +122,7 @@
     "issueDate": "Dátum vyhotovenia",
     "lineId": "Č.",
     "lineItems": "Položky",
+    "lineNetTotal": "Položky spolu bez DPH",
     "linesShown": "Zobrazuje sa {shown, number} z {count, plural, one {# položky} few {# položiek} many {# položky} other {# položiek}}",
     "netAmount": "Cena bez DPH",
     "netTotal": "Spolu bez DPH",
@@ -124,6 +133,8 @@
     "paymentDueDate": "Dátum splatnosti",
     "paymentMeansCode": "Kód spôsobu platby",
     "paymentReference": "Identifikácia platby",
+    "paymentTermDate": "Dátum splatnosti podľa platobných podmienok",
+    "precedingInvoice": "Predchádzajúca faktúra",
     "prepaidAmount": "Uhradené zálohou",
     "quantity": "Množstvo a jednotka",
     "quantityWithUnit": "{quantity} {unit}",
@@ -228,6 +239,11 @@
     "deleteVersion": "Odstrániť verziu",
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
+    "displayProtected": "Dokument je chránený heslom. Odstráňte heslo vo Worde a nahrajte súbor znova.",
+    "displayTextPending": "Načítava sa text…",
+    "displayTooLarge": "Dokument je príliš veľký na zobrazenie.",
+    "displayUnavailable": "Dokument sa tu nedá zobraziť. Súbor zostal nezmenený.",
+    "displayWrongType": "Tento súbor nie je dokument programu Word (.docx).",
     "documentActions": "Akcie s dokumentom",
     "downloadRedline": "Stiahnuť redline",
     "dropToUploadVersion": "Pustite súbor pre nahranie ako novej verzie",
@@ -400,7 +416,6 @@
     "conflict": {
       "changed": "Súbor sa v SharePointe zmenil skôr, ako sa doň dostala verzia uložená tu. Táto verzia zostáva v histórii verzií.",
       "changedInSharepoint": "Tento súbor sa v SharePointe zmenil. Novšia verzia sa pridá po skončení úprav.",
-      "choose": "Vybrať",
       "compareDescription": "Uložiť porovnanie verzie zo SharePointu s verziou uloženou tu ako verziu na kontrolu. Aktuálna verzia sa nemení.",
       "compared": "Porovnanie bolo uložené ako verzia {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# sledovanú zmenu nebolo možné prijať ani odmietnuť a zostala v porovnaných verziách.} few {# sledované zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} many {# sledovanej zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} other {# sledovaných zmien nebolo možné prijať ani odmietnuť a zostalo v porovnaných verziách.}}",
@@ -684,6 +699,7 @@
   "workspaces": {
     "alreadyVerified": "Tento zdroj už bol overený.",
     "archivedReadOnly": "Tento spis je archivovaný a je iba na čítanie.",
+    "byClient": "Podľa klienta",
     "calculations": {
       "choose": "Vypočítať",
       "kinds": {

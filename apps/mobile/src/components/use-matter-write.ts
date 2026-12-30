@@ -20,11 +20,13 @@ export const useMatterWrite = (source: AccessTokenSource) => {
   const { end } = useSession();
   const changed = useChanged();
   const [failure, setFailure] = useState<WriteFailure | null>(null);
+  const [failureRow, setFailureRow] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
   const write = <T>(
     save: () => Promise<Result<T, ApiError>>,
     then: (saved: T) => void,
+    rowId: string | null = null,
   ): void => {
     startSaving(async () => {
       setFailure(null);
@@ -38,9 +40,10 @@ export const useMatterWrite = (source: AccessTokenSource) => {
         end(source);
         return;
       }
+      setFailureRow(rowId);
       setFailure(writeFailure(saved.error));
     });
   };
 
-  return { failure, saving, write };
+  return { failure, failureRow, saving, write };
 };

@@ -28,6 +28,7 @@ import {
   browseCourtsScalingScenario,
 } from "./case-law-browse-hubs";
 import { chatActiveRunsScalingScenario } from "./chat-active-runs";
+import { agentPermissionsScalingScenario } from "./chat-agent-permissions";
 import { chatBackgroundTasksScalingScenario } from "./chat-background-tasks";
 import { browserSiteGrantsScalingScenario } from "./chat-browser-site-grants";
 import { browserSiteNotesScalingScenario } from "./chat-browser-site-notes";
@@ -116,6 +117,7 @@ import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
 import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
+import { rateSuggestionScalingScenario } from "./rate-suggestions";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import {
   matterRecoveryDraftDownloadScalingScenario,
@@ -242,6 +244,7 @@ const measuredApiScenarios = [
   chatLimitReminderScalingScenario,
   chatQueueReadScalingScenario,
   chatQueuedMessageReadScalingScenario,
+  agentPermissionsScalingScenario,
   browserSiteGrantsScalingScenario,
   browserSiteNotesScalingScenario,
   conflictCheckListScalingScenario,
@@ -321,6 +324,7 @@ const measuredApiScenarios = [
   desktopBatchUndoScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
+  rateSuggestionScalingScenario,
   ...internalLibraryScalingScenarios,
   myLawSuggestionsScalingScenario,
   emailSkillsScalingScenario,

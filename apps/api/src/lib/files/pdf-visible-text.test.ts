@@ -66,7 +66,7 @@ describe("text a PDF page does not show", () => {
     for (const rotation of [0, 90]) {
       test(`${name}, turned ${rotation}`, async () => {
         const source = fixture(add, rotation);
-        // The premise: the converter behind extraction does read it.
+        // The premise: a reader that does not check the pages does read it.
         expect(await markdown(source)).toContain("Liability");
 
         const scan = (await scanVisiblePdf(source)).unwrap();
@@ -124,7 +124,7 @@ test("a signed PDF can be copied for a model without its hidden text", async () 
       pageCount: 1,
       pages: new Map([[0, page]]),
       texts: [SHOWN],
-      scannedPages: [],
+      unreadPages: [],
     })
   ).unwrap();
   const document = (await openDarklineDocument(copy)).unwrap();
@@ -366,18 +366,18 @@ describe("the other pages of a document that hides text", () => {
     return (await scanVisiblePdf(document.bytes())).unwrap();
   };
 
-  test("a logo alone is no scan", async () => {
+  test("a logo alone asks for its text", async () => {
     const scan = await scanWith((page) =>
       page.drawImage(GREY_PIXEL, { x: 72, y: 700, width: 80, height: 40 }),
     );
-    expect(scan.scannedPages).toEqual([]);
+    expect(scan.unreadPages).toEqual([2]);
   });
 
   test("a picture over the page is a scan", async () => {
     const scan = await scanWith((page) =>
       page.drawImage(GREY_PIXEL, { x: 0, y: 0, width: 595, height: 842 }),
     );
-    expect(scan.scannedPages).toEqual([2]);
+    expect(scan.unreadPages).toEqual([2]);
   });
 
   test("a lone tiny mark stays in the text of its page", async () => {

@@ -27,7 +27,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("tool duration respects the selected numbering system", () => {
+test("a completed tool leaves duration to the answer menu", () => {
   const queryClient = new QueryClient();
   render(
     <QueryClientProvider client={queryClient}>
@@ -36,7 +36,6 @@ test("tool duration respects the selected numbering system", () => {
           <ToolCallCard
             activeOrganizationId="test-org"
             failureOutcome="terminal"
-            durationMs={2000}
             part={{
               type: "tool-call",
               id: "completed-search",
@@ -52,8 +51,7 @@ test("tool duration respects the selected numbering system", () => {
     </QueryClientProvider>,
   );
 
-  expect(screen.getByText(/٢/u)).toBeDefined();
-  expect(screen.queryByText(/2/u)).toBeNull();
+  expect(screen.queryByText(/٢|2/u)).toBeNull();
 });
 
 test("a running tool is not announced as waiting", () => {
@@ -145,12 +143,24 @@ test("an approved call its turn ended before it started reads as not run, withou
   expect(notRun.innerHTML.includes("bg-destructive")).toBe(false);
   cleanup();
   const mayHaveRun = card("may-have-started").container;
-  expect(mayHaveRun.innerHTML.includes(enMessages.chat.toolCall.failed)).toBe(
-    true,
-  );
+  expect(mayHaveRun.textContent.includes(enMessages.common.failed)).toBe(true);
   expect(
     mayHaveRun.innerHTML.includes(enMessages.chat.toolCall.notStarted),
   ).toBe(false);
+  expect(screen.getByRole("status").textContent).toContain(
+    enMessages.chat.toolCall.mayHaveStarted,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: enMessages.chat.toolCall.toggleDetails,
+    }),
+  );
+  expect(
+    screen.queryByText(enMessages.chat.toolCall.mayHaveStarted),
+  ).toBeNull();
+  expect(mayHaveRun.textContent).not.toContain(
+    endedApprovedCallOutput("may-have-started").error,
+  );
   queryClient.clear();
 });
 
@@ -178,9 +188,7 @@ test("a connector call that failed with a plain-text error reads as failed, not 
     </QueryClientProvider>,
   );
 
-  expect(container.innerHTML.includes(messages.chat.toolCall.failed)).toBe(
-    true,
-  );
+  expect(container.textContent.includes(messages.common.failed)).toBe(true);
   expect(container.innerHTML.includes(messages.chat.toolCall.interrupted)).toBe(
     false,
   );
@@ -240,13 +248,10 @@ test("a coding agent's step that reports it failed reads as failed, not as stopp
     </QueryClientProvider>,
   );
 
-  expect(container.innerHTML.includes(messages.chat.toolCall.failed)).toBe(
-    true,
-  );
+  expect(container.textContent.includes(messages.common.failed)).toBe(true);
   expect(container.innerHTML.includes(messages.chat.toolCall.interrupted)).toBe(
     false,
   );
-  // Only the status mark says so; the row keeps the step colours.
   expect(container.innerHTML.includes("bg-destructive")).toBe(false);
 });
 
@@ -402,7 +407,7 @@ describe("a step names the legal action, not the mechanism", () => {
   });
 });
 
-describe("a finished step sits on the rail; only live and failed steps draw a mark", () => {
+describe("a settled step carries its status after its name", () => {
   test("a finished step draws no mark and still names its status", () => {
     const { container } = renderStep({
       locale: "en",
@@ -434,24 +439,22 @@ describe("a finished step sits on the rail; only live and failed steps draw a ma
     expect(container.querySelector('[data-slot="status-mark"]')).not.toBeNull();
   });
 
-  test("a failed step draws its mark with an accessible name", () => {
+  test("a failed step names its outcome inside the button", () => {
     renderStep({ locale: "en", part: failedSectionRead() });
 
-    expect(
-      screen.getByRole("img", { name: enMessages.chat.toolCall.failed }),
-    ).toBeDefined();
+    expect(screen.getByRole("button", { name: /Failed$/u })).toBeDefined();
   });
 });
 
 describe("a failed step stays calm when its turn went on past it", () => {
-  test("a recovered failure reads as retried, with the reason behind its disclosure", () => {
+  test("a recovered failure explains the retry behind its disclosure", () => {
     const { container } = renderStep({
       failureOutcome: "recovered",
       locale: "cs",
       part: failedSectionRead(),
     });
 
-    expect(screen.getByText(csMessages.chat.toolCall.retried)).toBeDefined();
+    expect(screen.getByText(csMessages.common.failed)).toBeDefined();
     expect(container.innerHTML.includes("destructive")).toBe(false);
     expect(
       container.textContent.includes(csMessages.chat.toolCall.failed),
@@ -475,27 +478,15 @@ describe("a failed step stays calm when its turn went on past it", () => {
     expect(container.textContent.includes(SECTION_ERROR)).toBe(false);
   });
 
-  test("a failure that ended the turn is named by its mark alone, in the step colours", () => {
+  test("a terminal failure has one trailing label and no leading mark", () => {
     const { container } = renderStep({
       failureOutcome: "terminal",
       locale: "cs",
       part: failedSectionRead(),
     });
 
-    // The mark keeps the failure colour and its accessible name; the row,
-    // its title and its body draw none, and no line under it repeats it.
-    expect(
-      screen.getByRole("img", { name: csMessages.chat.toolCall.failed }),
-    ).toBeDefined();
-    expect(
-      container.textContent.includes(csMessages.chat.toolCall.failed),
-    ).toBe(false);
-    expect(container.innerHTML.includes("bg-destructive")).toBe(false);
-    expect(
-      container.querySelectorAll(
-        '.text-destructive:not([data-slot="status-mark"])',
-      ),
-    ).toHaveLength(0);
-    expect(screen.queryByText(csMessages.chat.toolCall.retried)).toBeNull();
+    expect(screen.getByText(csMessages.common.failed)).toBeDefined();
+    expect(container.querySelector('[data-slot="status-mark"]')).toBeNull();
+    expect(container.innerHTML.includes("destructive")).toBe(false);
   });
 });

@@ -105,6 +105,7 @@ test("an unreachable provider returns a safe retryable response", async () => {
         safeDb: NO_DB,
         scopedDb: NO_DB,
         sessionScope: {
+          signInScope: { kind: "independent" },
           type: "active-organization",
           sessionId: "session_test",
           organizationId: null,

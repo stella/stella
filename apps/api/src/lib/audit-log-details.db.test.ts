@@ -109,6 +109,7 @@ testState.beforeAll(async () => {
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_FILE ||
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_EXECUTION ||
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_AGENT_PERMISSION ||
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_GRANT ||
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE ||
           resourceType === AUDIT_RESOURCE_TYPE.CHAT_LOCAL_FOLDER_APPROVAL

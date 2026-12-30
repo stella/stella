@@ -75,6 +75,15 @@ for (const { name, account } of ACCOUNT_STATES) {
         scheme: "light",
         width,
       });
+      if (name === "linked") {
+        await expect(
+          page.locator("[data-slot=sidebar-account-status]"),
+        ).toHaveCSS("position", "absolute");
+        await expect(
+          page.locator("[data-sidebar-account]"),
+        ).toHaveAccessibleName(/Connected/u);
+        return;
+      }
       await expect(
         page.locator("[data-slot=sidebar-account-status]"),
       ).toBeVisible();
@@ -94,7 +103,7 @@ for (const { name, account } of ACCOUNT_STATES) {
   }
 }
 
-test("a long name is cut on one row and the status stays whole", async ({
+test("a long name stays on one row with its link status in the accessible name", async ({
   page,
 }) => {
   await openSettingsWindow(page, "about", {
@@ -120,7 +129,5 @@ test("a long name is cut on one row and the status stays whole", async ({
   }));
   expect(box.cut).toBe(true);
   expect(box.height).toBeLessThanOrEqual(box.lineHeight + 1);
-  const line = await statusLine(page);
-  expect(line.statusCut).toBe(false);
-  expect(line.lines).toBe(1);
+  await expect(button).toHaveAccessibleName(/Connected/u);
 });

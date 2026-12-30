@@ -24,7 +24,13 @@ import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
-import { ChevronDownIcon, FileTextIcon, InfoIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  FileTextIcon,
+  InfoIcon,
+  SaveIcon,
+  SlidersHorizontalIcon,
+} from "@stll/ui/icons";
 import {
   Menu,
   MenuGroup,
@@ -581,7 +587,11 @@ const CleanedBlocks = ({ blocks }: { blocks: readonly CleanedBlock[] }) =>
   });
 
 const Pending = () => (
-  <div aria-hidden="true" className="flex flex-col gap-2 pt-1">
+  <div
+    aria-hidden="true"
+    data-cleanup-pending=""
+    className="flex flex-col gap-2 pt-1"
+  >
     <Skeleton className="h-2.5 w-11/12 rounded-full" />
     <Skeleton className="h-2.5 w-4/5 rounded-full" />
     <Skeleton className="h-2.5 w-1/2 rounded-full" />
@@ -826,11 +836,9 @@ const FixSuggestionBar = ({
 export const CleanedText = ({
   cleanup,
   editing,
-  transcribing,
 }: {
   cleanup: RecordingCleanup;
   editing: CleanedEditing;
-  transcribing: boolean;
 }) => {
   const t = useTranslations("transcribe.cleaned");
   const { parts, instructions } = cleanup;
@@ -909,12 +917,6 @@ export const CleanedText = ({
           );
         })
       )}
-      {transcribing && !parts.some((part) => part.status === "running") ? (
-        <>
-          <Pending />
-          <p className="text-muted-foreground text-xs">{t("waiting")}</p>
-        </>
-      ) : null}
     </div>
   );
 };
@@ -1005,6 +1007,8 @@ export const PaneActions = ({
       <div className="flex items-center">
         <CopyButton
           copiedLabel={t("result.copied")}
+          labelClassName="max-lg:sr-only"
+          tooltip={t("result.copy")}
           disabled={disabled}
           disabledReason={disabledReason}
           label={t("result.copy")}
@@ -1059,15 +1063,17 @@ export const PaneActions = ({
           render={
             <Button
               disabledReason={disabledReason}
+              tooltip={t("result.saveAs")}
               size="xs"
               variant="outline"
             />
           }
         >
-          {t("result.saveAs")}
+          <SaveIcon aria-hidden="true" className="lg:hidden" />
+          <span className="max-lg:sr-only">{t("result.saveAs")}</span>
           <ChevronDownIcon
             aria-hidden="true"
-            className="text-muted-foreground"
+            className="text-muted-foreground max-lg:hidden"
           />
         </MenuTrigger>
         <MenuPopup align="end" className="w-64">
@@ -1122,14 +1128,19 @@ export const CleanupStyleMenu = ({
         render={
           <Button
             aria-label={tStyle("title")}
+            tooltip={currentLabel}
             disabledReason={disabledReason}
             size="xs"
             variant="outline"
           />
         }
       >
-        {currentLabel}
-        <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
+        <SlidersHorizontalIcon aria-hidden="true" className="lg:hidden" />
+        <span className="max-lg:sr-only">{currentLabel}</span>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="text-muted-foreground max-lg:hidden"
+        />
       </MenuTrigger>
       <MenuPopup align="end" className="w-60">
         <MenuGroup>

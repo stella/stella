@@ -67,6 +67,7 @@ import {
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
 import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
+import { isUnaskedReadTool } from "@stll/api-contract/chat-unasked-read";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -285,7 +286,11 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  hydrateFilePart,
+  isRefusedChatPdf,
+  leftOutFileText,
+} from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -371,6 +376,7 @@ import type {
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
   createProviderDiagnostic,
@@ -388,7 +394,8 @@ import type {
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
+import { failureLabel, failureSink } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -2013,6 +2020,8 @@ type ChatAttemptState = {
   moderatedCompletion: ModelOutputModeratedError | null;
   /** Whether the attempt has streamed an answer (`chunkCarriesAnswer`). */
   producedAnswer: boolean;
+  /** The tools whose calls the attempt started, whatever became of them. */
+  startedTools: Set<string>;
 };
 
 export const createChatAttemptState = (): ChatAttemptState => ({
@@ -2020,6 +2029,7 @@ export const createChatAttemptState = (): ChatAttemptState => ({
   finalLoopDetection: null,
   moderatedCompletion: null,
   producedAnswer: false,
+  startedTools: new Set(),
 });
 
 type ChatAttemptModelInfo = Pick<
@@ -2096,18 +2106,25 @@ type ShouldAttemptChatFallbackInput = {
   hasNativeContinuation: boolean;
   primaryError: ChatAttemptTerminalError;
   runMode: ChatRunMode | undefined;
+  startedTools: ReadonlySet<string>;
 };
 
+/**
+ * A second model answers from the start of the turn, so it follows only an
+ * attempt that started no call, or none but reads that need no approval.
+ */
 export const shouldAttemptChatFallback = ({
   hasFallbackModel,
   hasNativeContinuation,
   primaryError,
   runMode,
+  startedTools,
 }: ShouldAttemptChatFallbackInput): boolean =>
   runMode !== CHAT_RUN_MODE.agent &&
   !hasNativeContinuation &&
   primaryError instanceof ChatEmptyCompletionError &&
-  hasFallbackModel;
+  hasFallbackModel &&
+  [...startedTools].every(isUnaskedReadTool);
 const projectServerToolsForProvider = ({
   provider,
   serverTools,
@@ -2883,6 +2900,7 @@ const runModelAttempts = async function* ({
       hasNativeContinuation: resume !== undefined,
       primaryError,
       runMode,
+      startedTools: primaryState.startedTools,
     })
   ) {
     // An explicit sandbox request must never cross execution or credential
@@ -3350,6 +3368,14 @@ const createChatRuntimeMiddleware = ({
       state.producedAnswer ||= chunkCarriesAnswer(chunk);
       return attachSnapshotMessageOwners(ctx, chunk);
     },
+    // The engine's last hook before a call runs, also for the calls a
+    // continuation runs before its first model request. A call the page runs
+    // has no `execute` and starts nothing here.
+    onGuardToolCall: (_ctx, { tool, toolName }) => {
+      if (tool === undefined || tool.execute !== undefined) {
+        state.startedTools.add(toolName);
+      }
+    },
     onConfig: async (ctx, config) => {
       if (ctx.phase !== "beforeModel") {
         return undefined;
@@ -3582,7 +3608,10 @@ export const classifyRunErrorChunk = (chunk: RunErrorChunk): AIErrorKind => {
   // cause; choosing either one would discard evidence the adapter preserved.
   // Reporting still receives the original provider detail above, so this
   // synthetic wrapper cannot replace its established telemetry fingerprint.
-  return classifyAIError(errorFromRunErrorChunk(chunk, providerDetail));
+  return kindWithProviderSetup(
+    classifyAIError(errorFromRunErrorChunk(chunk, providerDetail)),
+    providerDiagnosticFromChunk(chunk),
+  );
 };
 
 // Classified kinds (quota, billing, retired model, provider outage) are
@@ -7145,16 +7174,28 @@ export const hydrateMessages = async ({
           }
         }
 
-        const hydratedPart = yield* Result.await(
-          hydrateFilePart({
-            extractedText: userFile.extractedText,
-            fileName: userFile.fileName,
-            mimeType: userFile.mimeType,
-            sendMode,
-            s3Key: userFile.s3Key,
-            zipNameCodePage,
-          }),
-        );
+        const hydrated = await hydrateFilePart({
+          extractedText: userFile.extractedText,
+          fileName: userFile.fileName,
+          mimeType: userFile.mimeType,
+          sendMode,
+          s3Key: userFile.s3Key,
+          zipNameCodePage,
+        });
+        // The member can take a file only off the message being sent. One that
+        // an earlier message holds would refuse every later turn of the chat.
+        if (
+          hydrated.isErr() &&
+          message.id !== sentMessageId &&
+          isRefusedChatPdf(hydrated.error)
+        ) {
+          logger.info("chat.earlier_pdf_left_out", {
+            "error.code": failureLabel(readEvidence(hydrated.error)).code,
+          });
+          parts.push(createChatTextPart(leftOutFileText(userFile.fileName)));
+          continue;
+        }
+        const hydratedPart = yield* hydrated;
 
         if (
           hydratedPart.type === "blocked" ||

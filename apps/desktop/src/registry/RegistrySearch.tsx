@@ -15,6 +15,7 @@ import type {
   DesktopRegistryDefaultFormat,
   DesktopRegistrySearchResponse,
 } from "@stll/api-contract/desktop-registry";
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   parseRegistryFormatMarkdown,
   stripRegistryFormatMarkdown,
@@ -48,7 +49,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { accountExpiryDelay } from "../shared/account-expiry";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { disconnectStepAfter } from "../shared/disconnect-step";
+import {
+  disconnectNeedsSpace,
+  disconnectStepAfter,
+} from "../shared/disconnect-step";
 import type { DisconnectStep } from "../shared/disconnect-step";
 import { DisconnectDialog } from "../shared/DisconnectDialog";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
@@ -141,7 +145,7 @@ const registrySearchHint = (
   if (capabilities?.nameSearch !== "unsupported") {
     // Isolated so a left-to-right registry name keeps its order in a
     // right-to-left sentence.
-    return t("registrySearchHint", { registry: `⁨${registry.name}⁩` });
+    return t("registrySearchHint", { registry: isolatedText(registry.name) });
   }
   return t("registryIdentifierSearchHint", {
     identifiers: capabilities.identifierKinds.join(", "),
@@ -192,7 +196,7 @@ const registryEmptyText = ({
   if (awaitsConfirmation) {
     return t("registryConfirmSearch", {
       query,
-      registry: `⁨${registry.name}⁩`,
+      registry: isolatedText(registry.name),
     });
   }
   return registrySearchHint(t, connection, registryId);
@@ -508,7 +512,12 @@ export const RegistrySearch = ({
       invoke<unknown>("account_disconnect"),
     );
     if (files.isErr()) {
-      return { type: "failed", message: t("registryErrorDisconnect") };
+      return {
+        type: "failed",
+        message: disconnectNeedsSpace(files.error.cause)
+          ? settingsT("errorDisconnectSpace")
+          : t("registryErrorDisconnect"),
+      };
     }
     connectionGeneration.current += 1;
     setConnection({ status: "disconnected" });
@@ -736,7 +745,7 @@ export const RegistrySearch = ({
             render={
               <Button
                 variant="ghost"
-                className="h-11 max-w-48 min-w-0 text-xs"
+                className="h-11 min-w-0 shrink text-xs"
                 disabled={!connected}
                 disabledReason={
                   connection?.status === "unavailable"

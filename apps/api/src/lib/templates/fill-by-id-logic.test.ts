@@ -122,6 +122,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          templateSkills: { type: "member" },
           budget: testRequestBudget(),
           safeDb,
           scopedDb,
@@ -171,6 +172,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          templateSkills: { type: "member" },
           budget: testRequestBudget(),
           safeDb,
           scopedDb,
@@ -213,6 +215,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          templateSkills: { type: "member" },
           budget: testRequestBudget(),
           safeDb,
           scopedDb,
@@ -258,6 +261,7 @@ describe("fillByIdLogic required fields", () => {
 
       const result = await Result.gen(() =>
         fillByIdLogic({
+          templateSkills: { type: "member" },
           budget: testRequestBudget(),
           safeDb,
           scopedDb,
@@ -288,6 +292,7 @@ test("stored-template download preserves the typed clause refusal", async () => 
     const { safeDb, scopedDb } = stubDb("terms.docx");
     const result = await Result.gen(() =>
       fillByIdLogic({
+        templateSkills: { type: "member" },
         budget: testRequestBudget(),
         safeDb,
         scopedDb,
@@ -374,6 +379,7 @@ describe("fillByIdLogic records the completion decision", () => {
       const db = recordingDb(fileName);
       const result = await Result.gen(() =>
         fillByIdLogic({
+          templateSkills: { type: "member" },
           budget: testRequestBudget(),
           safeDb: db.safeDb,
           scopedDb: db.scopedDb,

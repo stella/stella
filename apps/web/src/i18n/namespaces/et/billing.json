@@ -402,6 +402,7 @@
         "replacementNext": "Väljastage nüüd parandatud arve",
         "replacementNumber": "Parandatud arve {number}",
         "replacementReopened": "Parandatud arve oli juba väljastatud ja on taas mustand. Väljastage see uuesti ja seejärel tühistage.",
+        "replacementVatFinal": "Kreeditarvetel, mida ei saa enam tühistada, on teistsugune käibemaks kui algsel arvel. Kustutage parandatud arve ja arveldage töö uuel arvel.",
         "replacementVoided": "Parandatud arve tühistati. Töö uuesti arveldamiseks väljastage kreeditarve tervete ridade kohta ja seejärel uus arve.",
         "replacementVoidedCreditNote": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
         "replacementVoidedCreditNoteNumber": "Parandatud arve tühistati, kuid töö on endiselt arveldatud siin. Selle uuesti arveldamiseks tühistage kreeditarve {number} ja väljastage uus tervete ridade kohta. Kui kliendil on tühistatud kreeditarve, andke talle teada, et uus asendab seda.",
@@ -559,6 +560,7 @@
       "askForRate": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või registreerige aeg mittearveldatavana.",
       "clearBillableOrAdd": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või eemaldage märge „{billable}”.",
       "clearBillableOrAsk": "Selle toimiku, isiku ja kuupäeva jaoks pole tunnihinda määratud. Paluge administraatoril see määrata või eemaldage märge „{billable}”.",
+      "competingRate": "Vahepeal määrati tunnihinnaks {current}. Aeg salvestatakse selle hinnaga, mitte teie sisestatud hinnaga {entered}.",
       "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
+      "inThisMatter": "selles toimikus",
+      "inlineFrom": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from}.",
+      "inlineUntil": "{name} on selles toimikus veel tunnitasuta. Uus tunnitasu kehtib alates {from} kuni {to}.",
       "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",
       "noRateFound": "Määr seadistamata",
@@ -594,15 +599,20 @@
       "rateCards": "Hinnakirjad",
       "rateCount": "{count, plural, one {# määr} other {# määra}}",
       "rateResolved": "Määr leitud",
+      "rateSavedCheckEntry": "Määr on salvestatud. Kontrollige ajakirjet enne salvestamist.",
       "rateTables": "Määratabelid",
+      "rateUnavailable": "Praegu ei saa tunnihinda salvestada. Aega ei kantud sisse.",
       "rates": "Määrad",
+      "saveRateAndLogTime": "Salvesta määr ja aeg",
+      "saveRateAndUpdateTime": "Salvesta määr ja uuenda ajakirjet",
       "setAsDefault": "Määra vaikimisi",
       "source": {
         "client": "Kliendi hinnakirjast",
         "matter": "Toimiku määratabelist",
         "organization": "Meeskonna hinnakirjast"
       },
-      "tableNamePlaceholder": "nt Standard 2025"
+      "tableNamePlaceholder": "nt Standard 2025",
+      "usualRate": "tavapärane tunnitasu"
     },
     "refunds": {
       "confirmVoid": "Tagasimakse jääb kirja tühistatuna. Raha ei kanta üle.",

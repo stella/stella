@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { FieldContent } from "@/api/db/schema-validators";
 import {
+  answerFailedCopy,
   collectFileCopySources,
   copyEntities,
   type CopyEntitiesDependencies,
@@ -347,20 +348,21 @@ const duplicateEntityHandler = async function* ({
     },
   );
   if (Result.isError(written)) {
-    if (targetEntityId) {
-      // Another request may have made the copy under this target id.
-      const replayed = await findDuplicateReplay({
-        safeDb,
-        workspaceId,
-        userId,
-        sourceEntityId,
-        targetEntityId,
-      });
-      if (replayed.isOk() && replayed.value) {
-        return Result.ok(duplicateReplayPayload(replayed.value));
-      }
-    }
-    return Result.err(written.error);
+    const answer = await answerFailedCopy({
+      error: written.error,
+      readReplay:
+        targetEntityId === undefined
+          ? undefined
+          : async () =>
+              await findDuplicateReplay({
+                safeDb,
+                workspaceId,
+                userId,
+                sourceEntityId,
+                targetEntityId,
+              }),
+    });
+    return answer.map(duplicateReplayPayload);
   }
 
   const txResult = written.value;

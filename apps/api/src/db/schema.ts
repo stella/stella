@@ -70,6 +70,7 @@ export * from "./schema/mcp";
 export * from "./schema/chat-limit-reminders";
 export * from "./schema/chat-tool-grants";
 export * from "./schema/chat-thread-shares";
+export * from "./schema/chat-agent-permissions";
 export * from "./schema/chat-browser-site-grants";
 export * from "./schema/chat-browser-site-notes";
 export * from "./schema/conflict-checks";

@@ -5,8 +5,6 @@ import * as React from "react";
 import { Toast } from "@base-ui/react/toast";
 import type { ToastManagerAddOptions, ToastObject } from "@base-ui/react/toast";
 
-import { useLayoutSyncEffect } from "../effects/effects";
-import { useScreenHeight } from "../hooks/use-screen-height";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -15,14 +13,10 @@ import {
   XIcon,
 } from "../icons";
 import {
-  NOTICE_ROOM_VAR,
-  NOTICE_STACK_CLASS_NAME,
-  noticeRoom,
-  noticeStackRef,
   readDialogOpen,
   readServerDialogOpen,
   subscribeDialogOpen,
-} from "../lib/notice-room";
+} from "../lib/dialog-stack";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { TOAST_MOTION } from "../lib/overlay-motion-toast";
 import { SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME } from "../lib/safe-area";
@@ -33,6 +27,8 @@ import { ScrollArea } from "./scroll-area";
 
 type ToastData = {
   tooltipStyle?: boolean;
+  /** Keep the action in place when a second choice may arrive later. */
+  actionPlacement?: "below";
   /** The other choice beside the action, as `toastActionProps` made it. */
   alternativeProps?: ToastActionProps;
   timeoutPolicy?: { type: "automatic" } | { type: "explicit"; timeout: number };
@@ -306,26 +302,7 @@ const Toasts = ({
   const position = besideDialog
     ? TOP_POSITION[restingPosition]
     : restingPosition;
-  const screen = useScreenHeight();
-  const shown = shownToasts(toasts);
-  const room =
-    besideDialog && shown.length > 0
-      ? noticeRoom({
-          count: shown.length,
-          height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
-          screen,
-        })
-      : undefined;
-  useLayoutSyncEffect(() => {
-    if (room === undefined) {
-      return undefined;
-    }
-    const { style } = document.documentElement;
-    style.setProperty(NOTICE_ROOM_VAR, room);
-    return () => {
-      style.removeProperty(NOTICE_ROOM_VAR);
-    };
-  }, [room]);
+  const shown = besideDialog ? shownToasts(toasts) : [];
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
     subscribeWindowFocus,
@@ -335,6 +312,7 @@ const Toasts = ({
 
   return (
     <Toast.Portal data-slot="toast-portal">
+      {besideDialog && shown.length > 0 && <besideDialog.Room shown={shown} />}
       <Toast.Viewport
         className={cn(
           // z-[90]: above the floating document composer and its blur veil
@@ -344,10 +322,10 @@ const Toasts = ({
           // menus (z-[100]). See @stll/ui/overlay-layer for the ladder.
           "fixed z-[90] mx-auto flex max-w-90 [--toast-inset:--spacing(4)]",
           besideDialog
-            ? NOTICE_STACK_CLASS_NAME
+            ? besideDialog.className
             : "sm:[--toast-inset:--spacing(8)]",
           // Empty, or with its last notice leaving, the stack holds no room.
-          besideDialog && room === undefined && "pointer-events-none",
+          besideDialog && shown.length === 0 && "pointer-events-none",
           SAFE_AREA_TOAST_GEOMETRY_CLASS_NAME,
           // Vertical positioning, clear of the status bar and home indicator
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--safe-area-top))]",
@@ -356,7 +334,7 @@ const Toasts = ({
         data-position={position}
         data-slot="toast-viewport"
         data-window-blurred={windowFocused ? undefined : ""}
-        ref={noticeStackRef}
+        ref={besideDialog?.ref}
       >
         {toasts.map((toastItem) => (
           <Toast.Root
@@ -413,47 +391,52 @@ const Toasts = ({
               <div className="flex min-w-0 flex-1 gap-2">
                 <ToastIcon type={toastItem.type} />
 
-                <ScrollArea
-                  axis="vertical"
-                  className={cn(
-                    "h-auto min-w-0 flex-1",
-                    // A long notice scrolls sooner, so the dialog keeps room.
-                    besideDialog
-                      ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
-                      : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
-                  )}
+                <div
+                  className={
+                    toastItem.data?.actionPlacement === "below"
+                      ? "min-w-0 flex-1"
+                      : "contents"
+                  }
                 >
-                  <div className="flex min-w-0 flex-col gap-0.5 select-text">
-                    <Toast.Title
-                      className="font-medium wrap-anywhere whitespace-pre-wrap"
-                      data-slot="toast-title"
-                    />
-                    <Toast.Description
-                      className="text-muted-foreground wrap-anywhere whitespace-pre-wrap"
-                      data-slot="toast-description"
-                    />
-                    {toastItem.data?.alternativeProps && (
-                      <div className="flex flex-wrap gap-2 pt-2">
-                        <ToastActionButton toast={toastItem} />
-                        <button
-                          {...toastItem.data.alternativeProps}
-                          className={cn(
-                            buttonVariants({ size: "xs", variant: "outline" }),
-                            "select-none",
-                          )}
-                          data-slot="toast-alternative"
-                          disabled={toastItem.transitionStatus === "ending"}
-                          type="button"
-                        />
-                      </div>
+                  <ScrollArea
+                    axis="vertical"
+                    className={cn(
+                      "h-auto min-w-0 flex-1",
+                      // A long notice scrolls sooner, so the dialog keeps room.
+                      besideDialog
+                        ? "[&_[data-slot=scroll-area-viewport]]:max-h-[20dvh]"
+                        : "[&_[data-slot=scroll-area-viewport]]:max-h-[60dvh]",
                     )}
-                  </div>
-                </ScrollArea>
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5 select-text">
+                      <Toast.Title
+                        className="font-medium wrap-anywhere whitespace-pre-wrap"
+                        data-slot="toast-title"
+                      />
+                      <Toast.Description
+                        className="text-muted-foreground wrap-anywhere whitespace-pre-wrap"
+                        data-slot="toast-description"
+                      />
+                      {toastItem.data?.alternativeProps &&
+                        toastItem.data.actionPlacement !== "below" && (
+                          <div className="flex flex-wrap gap-2 pt-2">
+                            <ToastActionButton toast={toastItem} />
+                            <ToastAlternative toast={toastItem} />
+                          </div>
+                        )}
+                    </div>
+                  </ScrollArea>
+                  {toastItem.data?.actionPlacement === "below" &&
+                    toastItem.actionProps && (
+                      <StackedActions toast={toastItem} isTop={isTop} />
+                    )}
+                </div>
               </div>
               <div className="ms-auto flex shrink-0 items-center gap-2">
-                {!toastItem.data?.alternativeProps && (
-                  <ToastActionButton toast={toastItem} />
-                )}
+                {toastItem.data?.actionPlacement !== "below" &&
+                  !toastItem.data?.alternativeProps && (
+                    <ToastActionButton toast={toastItem} />
+                  )}
                 <Toast.Close
                   className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none"
                   data-slot="toast-close"
@@ -471,10 +454,52 @@ const Toasts = ({
   );
 };
 
+const actionLabelClass = ({ data }: ToastObject<ToastData>) =>
+  data?.actionPlacement === "below" &&
+  "h-auto min-h-7 py-1 wrap-anywhere whitespace-normal sm:h-auto sm:min-h-6";
+
+const ToastAlternative = ({ toast }: { toast: ToastObject<ToastData> }) =>
+  toast.data?.alternativeProps !== undefined ? (
+    <button
+      {...toast.data.alternativeProps}
+      className={cn(
+        buttonVariants({ size: "xs", variant: "outline" }),
+        "select-none",
+        actionLabelClass(toast),
+      )}
+      data-slot="toast-alternative"
+      disabled={toast.transitionStatus === "ending"}
+      type="button"
+    />
+  ) : null;
+
+const StackedActions = ({
+  toast,
+  isTop,
+}: {
+  toast: ToastObject<ToastData>;
+  isTop: boolean;
+}) => {
+  // Grow away from the original action. Opening a dialog later must not
+  // reorder the buttons while the person is tabbing through them.
+  const [startedAtTop] = React.useState(isTop);
+  const primary = <ToastActionButton key="primary" toast={toast} />;
+  const alternative = <ToastAlternative key="alternative" toast={toast} />;
+  return (
+    <div className="flex flex-col items-start gap-2 pt-2.5">
+      {startedAtTop ? [primary, alternative] : [alternative, primary]}
+    </div>
+  );
+};
+
 const ToastActionButton = ({ toast }: { toast: ToastObject<ToastData> }) =>
   toast.actionProps === undefined ? null : (
     <Toast.Action
-      className={cn(buttonVariants({ size: "xs" }), "select-none")}
+      className={cn(
+        buttonVariants({ size: "xs" }),
+        "select-none",
+        actionLabelClass(toast),
+      )}
       data-slot="toast-action"
       disabled={toast.transitionStatus === "ending"}
     >

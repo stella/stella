@@ -8,7 +8,10 @@ import { apikey, member } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
+import {
+  apiKeyRowReader,
+  verifyApiKeyOutcome,
+} from "@/api/lib/auth/api-key-verification";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DESKTOP_ACCOUNT_PERMISSION,
@@ -216,8 +219,8 @@ export const renewDesktopCredential = async ({
 
 type VerifyDesktopCredentialKeyOptions = Omit<
   Parameters<typeof verifyApiKeyOutcome>[0],
-  "configId" | "db"
-> & { db?: Parameters<typeof verifyApiKeyOutcome>[0]["db"] };
+  "configId" | "readKeyRow"
+> & { db?: Parameters<typeof apiKeyRowReader>[0] };
 
 /** Whether a presented desktop key is live, refused, limited or undecided. */
 export const verifyDesktopCredentialKey = async ({
@@ -227,7 +230,7 @@ export const verifyDesktopCredentialKey = async ({
   await verifyApiKeyOutcome({
     ...options,
     configId: DESKTOP_REGISTRY_KEY_CONFIG,
-    db,
+    readKeyRow: apiKeyRowReader(db),
   });
 
 type ProbeDesktopCredentialOptions = Omit<

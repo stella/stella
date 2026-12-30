@@ -80,6 +80,7 @@
     "changeColor": "Mudar cor",
     "changeNotSaved": "A alteração não foi salva. Tente novamente.",
     "changedTo": "alterado para",
+    "choose": "Escolher",
     "chooseAction": "Selecione a ação a confirmar.",
     "chooseFile": "Escolher arquivo",
     "citations": "Citações",
@@ -1101,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Continuar em {organization}",
+      "signInToSave": "Seu texto pertence a {organization}. Entre para abrir {organization}, volte a esta aba e salve novamente.",
+      "signInToSaveUnnamed": "Seu texto pertence a outra organização. Entre para abri-la, volte a esta aba e salve novamente.",
       "stillShown": "Esta página ainda mostra a organização {organization}. O que você digitou continua aqui. Para continuar trabalhando nela, volte para essa organização.",
       "switchBack": "Voltar para a organização",
       "switchBackFailed": "Não foi possível voltar para a organização",
@@ -1112,9 +1115,20 @@
     "reauthenticationRequired": "Entre novamente para continuar com esta ação.",
     "signIn": "Faça login",
     "sso": {
+      "accessLost": "Este login não permite mais abrir sua organização. Entre de outra forma para continuar.",
       "continueWithSso": "Continuar com SSO",
-      "signInRequiredDescription": "Esta organização exige login pelo provedor de identidade. Suas sessões em outras organizações permanecem ativas.",
-      "signInRequiredTitle": "Login com SSO obrigatório"
+      "created": "Você criou {organization}.",
+      "different": "Este login não permite abrir esta organização.",
+      "emailMethod": "com seu e-mail",
+      "invitation": "Entre de outra forma para responder ao convite.",
+      "onlyOpen": "Você entrou por meio de {organization}, por isso só tem acesso a essa organização.",
+      "openAnother": "Para abrir outra organização, entre {method} ou por meio dessa organização.",
+      "openCreated": "Para abrir {organization}, entre {method}.",
+      "passwordMethod": "com sua senha",
+      "providerMethod": "com {provider}",
+      "signInRequiredDescription": "Entre por meio desta organização, volte a esta aba e tente de novo.",
+      "signInRequiredTitle": "Login com SSO obrigatório",
+      "throughAnother": "Para abrir outra organização, entre por meio dela."
     },
     "twoFactor": {
       "setUp": "Configurar autenticação em dois fatores",

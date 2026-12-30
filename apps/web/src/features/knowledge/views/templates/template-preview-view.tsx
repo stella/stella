@@ -225,10 +225,10 @@ const PreviewParagraph = ({
         <ConnectorLines activeSpans={activeSpans} />
         <div
           className={cn(
-            "rounded-sm border-s-[3px] py-1.5 ps-3 pe-2",
+            "rounded-sm py-1.5 ps-3 pe-2",
             isConditional
-              ? "border-foreground-disabled bg-accent/50 dark:border-foreground-disabled dark:bg-accent/30"
-              : "border-success/40 bg-success/10 dark:border-success/40 dark:bg-success/10",
+              ? "bg-accent/50 dark:bg-accent/30"
+              : "bg-success/10 dark:bg-success/10",
           )}
           style={{ marginInlineStart: depth * LINE_OFFSET }}
         >

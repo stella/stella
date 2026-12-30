@@ -211,11 +211,7 @@ const ActivityWelcomePreview = ({
                     </TruncatedText>
                   </span>
                 ),
-                tone: {
-                  color: matter.color,
-                  matterId: matter.id,
-                  type: "matter",
-                },
+                tone: { matter, type: "matter" },
               })),
               id: "activity",
               label: t("title"),
@@ -225,7 +221,7 @@ const ActivityWelcomePreview = ({
             {
               blocks: [
                 {
-                  accessibleLabel: matter.name,
+                  accessibleLabel: `${matter.name}, ${t("dayLine.left")}`,
                   endMs: cursor,
                   id: "entry",
                   kind: "entry",
@@ -234,11 +230,7 @@ const ActivityWelcomePreview = ({
                   onActivate: () =>
                     panic("Static activity previews cannot open suggestions"),
                   title: matter.name,
-                  tone: {
-                    color: matter.color,
-                    matterId: matter.id,
-                    type: "matter",
-                  },
+                  tone: { matter, type: "matter" },
                 },
               ],
               id: "entries",

@@ -203,6 +203,7 @@ export const createMcpWebHandoffPlugin = ({
               }
               const authTransaction = createHandoffAuthTransaction();
               const consumed = await currentService.consume({
+                ...(sameUser ? { browserSessionId: existing.session.id } : {}),
                 code,
                 path: canonical,
                 request,

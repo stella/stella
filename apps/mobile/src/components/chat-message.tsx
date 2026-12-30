@@ -141,6 +141,7 @@ export const ChatMessage = ({
       ))}
       {entry.failure === undefined ? null : (
         <FailedAnswer
+          answerParts={entry.answerParts}
           failure={entry.failure}
           provider={entry.failureProvider}
           limitResetsAt={entry.limitResetsAt}
@@ -325,11 +326,13 @@ const UserMessage = ({
  * continue by itself, or notify, once the limit resets.
  */
 const FailedAnswer = ({
+  answerParts,
   failure,
   limitResetsAt,
   onRetry,
   provider,
 }: {
+  answerParts: ChatEntry["answerParts"];
   failure: AIErrorKind;
   limitResetsAt: string | undefined;
   onRetry: (() => void) | undefined;
@@ -337,6 +340,7 @@ const FailedAnswer = ({
 }) => {
   const t = useTranslations("chat");
   const { reason, whereToChange } = useChatFailureText()({
+    answerParts,
     failure,
     provider,
   });

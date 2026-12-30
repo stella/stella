@@ -1001,6 +1001,7 @@ mod tests {
         api_base_url: origin.clone(),
         web_origin: "https://web.example.test".into(),
         account: crate::types::LinkedAccountSnapshot {
+          organization_name: None,
           email: "desktop@example.test".into(),
           name: None,
           verified_at: "2026-10-01T00:00:00Z".into(),
@@ -1283,6 +1284,7 @@ mod tests {
           api_base_url: "https://other.example.test".into(),
           web_origin: "https://web.example.test".into(),
           account: crate::types::LinkedAccountSnapshot {
+            organization_name: None,
             email: "desktop@example.test".into(),
             name: None,
             verified_at: "2026-10-01T00:00:00Z".into(),
@@ -1342,6 +1344,7 @@ mod tests {
       api_base_url: api_base_url.into(),
       web_origin: "https://web.example.test".into(),
       account: crate::types::LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),

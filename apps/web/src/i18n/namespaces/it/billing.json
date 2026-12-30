@@ -402,6 +402,7 @@
         "replacementNext": "Ora emetti la fattura corretta",
         "replacementNumber": "Fattura corretta {number}",
         "replacementReopened": "La fattura corretta era già stata emessa ed è di nuovo una bozza. Emettila di nuovo, poi annullala.",
+        "replacementVatFinal": "Alcune note di credito che non possono più essere annullate riportano un’IVA diversa da quella della fattura originale. Elimina la fattura corretta e fattura il lavoro in una nuova.",
         "replacementVoided": "La fattura corretta è stata annullata. Per fatturare di nuovo il lavoro, emetti una nota di credito per righe intere e poi una nuova fattura.",
         "replacementVoidedCreditNote": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",
         "replacementVoidedCreditNoteNumber": "La fattura corretta è stata annullata, ma il lavoro risulta ancora fatturato qui. Per fatturarlo di nuovo, annulla la nota di credito {number} ed emettine una nuova per righe intere. Se il cliente ha la nota di credito annullata, comunicagli che la nuova la sostituisce.",
@@ -559,6 +560,7 @@
       "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
       "clearBillableOrAdd": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o deseleziona «{billable}».",
       "clearBillableOrAsk": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o deseleziona «{billable}».",
+      "competingRate": "Nel frattempo la tariffa oraria è stata fissata a {current}. Il tempo verrà registrato a questa tariffa, non a {entered}.",
       "createRateCard": "Crea listino tariffe",
       "createRateTable": "Crea tabella tariffe",
       "defaultRate": "Tariffa predefinita",
@@ -580,6 +582,9 @@
       "firstCardIsDefault": "Il primo listino tariffe è quello predefinito.",
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
+      "inThisMatter": "in questa pratica",
+      "inlineFrom": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from}.",
+      "inlineUntil": "{name} non ha ancora una tariffa per questa pratica. La nuova tariffa si applica dal {from} al {to}.",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",
       "noRateFound": "Nessuna tariffa configurata",
@@ -594,15 +599,20 @@
       "rateCards": "Listini tariffe",
       "rateCount": "{count, plural, one {# tariffa} many {# tariffe} other {# tariffe}}",
       "rateResolved": "Tariffa applicata",
+      "rateSavedCheckEntry": "Tariffa salvata. Controlla la voce di tempo prima di salvarla.",
       "rateTables": "Tabelle tariffe",
+      "rateUnavailable": "Al momento non è possibile salvare la tariffa. Il tempo non è stato registrato.",
       "rates": "Tariffe",
+      "saveRateAndLogTime": "Salva tariffa e registra tempo",
+      "saveRateAndUpdateTime": "Salva tariffa e aggiorna tempo",
       "setAsDefault": "Imposta come predefinita",
       "source": {
         "client": "Dal listino tariffe del cliente",
         "matter": "Dalla tabella tariffe della pratica",
         "organization": "Dal listino tariffe del team"
       },
-      "tableNamePlaceholder": "es. Standard 2025"
+      "tableNamePlaceholder": "es. Standard 2025",
+      "usualRate": "tariffa abituale"
     },
     "refunds": {
       "confirmVoid": "Il rimborso resterà registrato come annullato. Non verrà trasferito denaro.",

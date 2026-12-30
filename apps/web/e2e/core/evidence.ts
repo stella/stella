@@ -145,6 +145,8 @@ export type WorkflowSequence =
 
 export const EVIDENCE_ANNOTATION = "core-evidence";
 export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
+/** Names a write whose answer could not be read, so its step may be missing. */
+export const UNREAD_ANSWER_ANNOTATION = "core-unread-answer";
 export const MOCK_ANNOTATION = "core-mocked-response";
 /** Names a screen the journey opened, never the address it was opened at. */
 export const SCREEN_ANNOTATION = "core-screen";
@@ -554,12 +556,28 @@ const batchOutcome = v.object({
   results: v.array(v.object({ id: v.string(), status: v.string() })),
 });
 
-const batchIdentities = async (response: BrowserResponse, status: string) => {
+type WriteAnswer = {
+  owner: EvidenceOwner;
+  kind: BrowserWriteKind | "open";
+  response: BrowserResponse;
+};
+
+// The browser drops a body once its page navigates. The write then counts for
+// nothing, and the note says why its step is missing.
+const readAnswer = async ({ owner, kind, response }: WriteAnswer) => {
   const decoded = await Result.tryPromise(async () => await response.json?.());
   if (Result.isError(decoded)) {
+    owner.annotations.push({
+      type: UNREAD_ANSWER_ANNOTATION,
+      description: kind,
+    });
     return undefined;
   }
-  const parsed = v.safeParse(batchOutcome, decoded.value);
+  return decoded.value;
+};
+
+const batchIdentities = async (answer: WriteAnswer, status: string) => {
+  const parsed = v.safeParse(batchOutcome, await readAnswer(answer));
   return parsed.success
     ? parsed.output.results
         .filter((result) => result.status === status)
@@ -568,14 +586,10 @@ const batchIdentities = async (response: BrowserResponse, status: string) => {
 };
 
 const responseIdentity = async <T>(
-  response: BrowserResponse,
+  answer: WriteAnswer,
   id: v.GenericSchema<unknown, T>,
 ) => {
-  const decoded = await Result.tryPromise(async () => await response.json?.());
-  if (Result.isError(decoded)) {
-    return undefined;
-  }
-  const parsed = v.safeParse(id, decoded.value);
+  const parsed = v.safeParse(id, await readAnswer(answer));
   return parsed.success ? parsed.output : undefined;
 };
 
@@ -695,7 +709,7 @@ const observeBrowserResponse = (
         const { entityId } = parsed.output;
         withIdentity(
           owner,
-          responseIdentity(response, openedSession),
+          responseIdentity({ owner, kind: "open", response }, openedSession),
           (sessionId) => {
             owner.sessions.set(sessionId, { workspaceId, entityId });
           },
@@ -721,25 +735,26 @@ const observeBrowserResponse = (
     if (!target) {
       return kind;
     }
+    const answer = { owner, kind, response };
     if (kind === "upload") {
       const uploadId = match.at(2);
-      withIdentity(owner, responseIdentity(response, storedUpload), (stored) =>
+      withIdentity(owner, responseIdentity(answer, storedUpload), (stored) =>
         bindUpload({ owner, target, uploadId, stored }),
       );
     } else if (kind === "upload-folder") {
       owner.pending = Promise.all([
         owner.pending,
-        responseIdentity(response, reservedUploads),
+        responseIdentity(answer, reservedUploads),
       ]).then(([, uploadIds]) => bindFolder(owner, target, uploadIds));
     } else if (moves) {
-      withIdentity(owner, batchIdentities(response, moves.status), (moved) => {
+      withIdentity(owner, batchIdentities(answer, moves.status), (moved) => {
         const id = owner.targets.get(moves.target);
         if (id !== undefined && moved.includes(id)) {
           bindWrite(owner, kind, { ...target, [moves.target]: id });
         }
       });
     } else if (creates) {
-      withIdentity(owner, responseIdentity(response, creates.id), (id) => {
+      withIdentity(owner, responseIdentity(answer, creates.id), (id) => {
         bindWrite(owner, kind, { ...target, [creates.target]: id });
       });
     } else {

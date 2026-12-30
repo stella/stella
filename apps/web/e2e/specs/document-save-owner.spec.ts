@@ -7,11 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import {
-  apiDownloadFileField,
-  apiUploadDocx,
-  E2E_API_ORIGIN,
-} from "../helpers/api";
+import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
 import {
   plainDocumentText,
   readDocumentHistory,
@@ -19,7 +15,11 @@ import {
 } from "../helpers/docx";
 import { e2eEnv } from "../helpers/env";
 import { test as memberTest } from "../helpers/own-organization-test";
-import { watchPageRefusals } from "../helpers/repeated-session-refusal";
+import {
+  matterReadsSentAsPost,
+  watchOwnSwitches,
+  watchPageRefusals,
+} from "../helpers/repeated-session-refusal";
 import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
@@ -75,46 +75,11 @@ const watchSwitch = (
   firstId: string,
   secondId: string,
 ) => {
-  // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
-  const postReads = new Set([
-    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
-    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
-  ]);
-  const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
-  let started = 0;
-  let switches = 0;
-  let navigated = 0;
-  const held = watchPageRefusals(
-    page,
-    [firstId],
-    () => started,
-    () => (switches === 2 ? 1 : 0),
+  const postReads = matterReadsSentAsPost(workspaceId);
+  const switching = watchOwnSwitches(other, [firstId, secondId]);
+  const held = watchPageRefusals(page, [firstId], switching.started, () =>
+    switching.switched() === 2 ? 1 : 0,
   );
-  const switching = watchPageRefusals(
-    other,
-    [firstId, secondId],
-    () => started,
-    () => navigated,
-  );
-  other.on("request", (request) => {
-    if (request.method() === "POST" && request.url() === activate) {
-      started += 1;
-    }
-  });
-  other.on("framenavigated", (frame) => {
-    if (frame === other.mainFrame()) {
-      navigated = started;
-    }
-  });
-  other.on("response", (response) => {
-    if (
-      response.request().method() === "POST" &&
-      response.url() === activate &&
-      response.ok()
-    ) {
-      switches += 1;
-    }
-  });
   const posted: string[] = [];
   const writes: [string, number][] = [];
   page.on("request", (request) => {
@@ -141,8 +106,8 @@ const watchSwitch = (
   return {
     posted,
     checkReads: async () => {
-      expect(started).toBe(2);
-      expect(switches).toBe(2);
+      expect(switching.started()).toBe(2);
+      expect(switching.switched()).toBe(2);
       await held.checkRefusals(postReads);
       await switching.checkRefusals(postReads);
     },

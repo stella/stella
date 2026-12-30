@@ -38,6 +38,19 @@ test("reports every selected package and the failed dependency behind each skip"
   ).toContain("@stll/middle (skipped)");
 });
 
+test("a CLI held back by its executables names the job it waits for", () => {
+  const report = summarizeNpmRelease({
+    graph: [{ directory: "cli", dependencies: [] }],
+    selected: ["cli"],
+    results: {
+      [npmReleaseJobId("cli")]: "skipped",
+      "cli-native-upload": "skipped",
+    },
+  });
+  expect(report.status).toBe("failed");
+  expect(report.rows.at(0)?.detail).toContain("cli-native-upload");
+});
+
 test("single-package dispatch ignores unselected skipped dependency jobs", () => {
   const report = summarizeNpmRelease({
     graph,

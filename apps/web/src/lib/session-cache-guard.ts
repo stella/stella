@@ -18,6 +18,7 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import { isAuthFlowPathname } from "@/lib/redirect";
+import { organizationListKey } from "@/lib/resource-query-roots.logic";
 
 /**
  * The client cache holds what one signed-in member read. A document belongs to
@@ -429,6 +430,7 @@ export const installSessionCacheGuard = (
   }
   // Kept once the session ends, so the next sign-in can be told apart.
   let cachedFor = signedInUserId(initial?.data);
+  let sessionId = queryClient.getQueryData(sessionOptions.queryKey)?.session.id;
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") {
       return;
@@ -438,6 +440,16 @@ export const installSessionCacheGuard = (
     }
     const session: unknown = event.query.state.data;
     const userId = signedInUserId(session);
+    const nextSessionId = queryClient.getQueryData(sessionOptions.queryKey)
+      ?.session.id;
+    if (userId && cachedFor === userId && sessionId !== nextSessionId) {
+      // The same person and organization may have a different sign-in origin.
+      detached(
+        queryClient.resetQueries({ queryKey: organizationListKey(userId) }),
+        "session-cache.organization-list",
+      );
+    }
+    sessionId = nextSessionId;
     observeAuthQueryOwner(queryClient);
     detached(observeAuthTransition(queryClient), "session-cache.transition");
     if (userId === undefined) {

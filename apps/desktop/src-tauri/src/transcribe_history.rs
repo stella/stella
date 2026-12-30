@@ -941,7 +941,18 @@ const DISCONNECT: &str = "disconnect";
 
 fn cleanup_unavailable(error: std::io::Error) -> String {
   tracing::warn!(kind = ?error.kind(), "transcript cleanup unavailable");
+  if error.kind() == std::io::ErrorKind::StorageFull {
+    return "disconnect_storage_full".to_owned();
+  }
   LOCKED.to_owned()
+}
+
+// Only the existence of this empty file matters. The subsequent private
+// rename publishes the intent and syncs its parent.
+fn reserve_slot(slot: &Path) -> Result<(), String> {
+  local_store::open_private(local_store::OpenMode::CreateNew, slot)
+    .and_then(|file| file.sync_all())
+    .map_err(cleanup_unavailable)
 }
 
 fn reserve_space(
@@ -968,9 +979,30 @@ fn prepare(
     .map_err(cleanup_unavailable)
 }
 
+fn disconnect_target(directory: &Path) -> Option<(&Path, &str)> {
+  let root = directory.parent()?;
+  let owner = directory.file_name()?.to_str()?;
+  if root.file_name()? != DIRECTORY || !is_namespace(owner) {
+    return None;
+  }
+  Some((root.parent()?, owner))
+}
+
 fn settle(directory: &Path, disconnected: bool) -> Result<(), String> {
   let staged = directory.with_extension(DISCONNECT);
   if staged.try_exists().map_err(cleanup_unavailable)? {
+    // Keep the intent until the owner's learned fixes are gone too. This
+    // also runs at startup, even when there was no transcript directory.
+    if disconnected && let Some((data, owner)) = disconnect_target(directory) {
+      crate::dictation_learned::erase_disconnected(data, owner)
+        .map_err(cleanup_unavailable)?;
+    }
+    if disconnected
+      && disconnect_target(directory).is_some()
+      && !directory.try_exists().map_err(cleanup_unavailable)?
+    {
+      return remove_file(&staged);
+    }
     let target = if disconnected { ERASE_MARKER } else { RESERVED };
     local_store::rename_private(&staged, &directory.with_extension(target))
       .map_err(cleanup_unavailable)?;
@@ -985,6 +1017,15 @@ pub(crate) struct DisconnectGuard<'a> {
   namespace: String,
 }
 
+impl DisconnectGuard<'_> {
+  pub(crate) fn cancel(self) -> Result<(), String> {
+    if let Some(root) = history_root() {
+      settle(&root.join(&self.namespace), false)?;
+    }
+    Ok(())
+  }
+}
+
 impl Drop for DisconnectGuard<'_> {
   fn drop(&mut self) {
     self.state.lock().preparing.remove(&self.namespace);
@@ -995,35 +1036,40 @@ pub(crate) fn prepare_disconnect<'a>(
   state: &'a TranscribeHistoryState,
   namespace: &str,
 ) -> Result<DisconnectGuard<'a>, String> {
-  let root = if memory_only() {
-    None
-  } else {
-    Some(history_root().ok_or(LOCKED)?)
-  };
-  prepare_at(state, namespace, root.as_deref())
+  // Even when transcripts are memory-only, learned fixes use the disk.
+  let root = history_root().ok_or(LOCKED)?;
+  prepare_at(state, namespace, &root, !memory_only())
 }
 
 fn prepare_at<'a>(
   state: &'a TranscribeHistoryState,
   namespace: &str,
-  root: Option<&Path>,
+  root: &Path,
+  disk_history: bool,
 ) -> Result<DisconnectGuard<'a>, String> {
   let guard = DisconnectGuard {
     state,
     namespace: namespace.to_owned(),
   };
   state.lock().preparing.insert(namespace.to_owned());
-  if let Some(root) = root {
-    let directory = root.join(namespace);
-    if directory.try_exists().map_err(cleanup_unavailable)?
-      && let Err(error) = prepare(&directory, |slot| {
-        local_store::write_private_atomic(slot, b"")
-      })
-    {
-      // A rename can succeed even when syncing its parent then fails.
-      settle(&directory, false)?;
-      return Err(error);
-    }
+  let directory = root.join(namespace);
+  let learned = disconnect_target(&directory)
+    .map(|(data, owner)| {
+      crate::dictation_learned::disconnect_file(data, owner).try_exists()
+    })
+    .transpose()
+    .map_err(cleanup_unavailable)?
+    .unwrap_or(false);
+  if learned {
+    local_store::create_private_dir(root).map_err(cleanup_unavailable)?;
+  }
+  if (learned
+    || (disk_history && directory.try_exists().map_err(cleanup_unavailable)?))
+    && let Err(error) = prepare(&directory, reserve_slot)
+  {
+    // A rename can succeed even when syncing its parent then fails.
+    settle(&directory, false)?;
+    return Err(error);
   }
   Ok(guard)
 }
@@ -1284,7 +1330,7 @@ fn open_locked<T>(
     StoreKey::Key(key) => {
       if reserve_space(&directory, |slot| {
         local_store::create_private_dir(root).map_err(cleanup_unavailable)?;
-        local_store::write_private_atomic(slot, b"")
+        reserve_slot(slot)
       })
       .is_err()
       {
@@ -1595,19 +1641,35 @@ pub(crate) async fn erase_account(
     .and_then(|gates| gates.generation())
     .unwrap_or(u64::MAX);
   erase_with(app, move |state, storage| {
-    state.erase_disconnected(storage, &namespace, generation)
+    let erased = state.erase_disconnected(storage, &namespace, generation);
+    if memory_only() {
+      settle(&history_root().ok_or(LOCKED)?.join(namespace), true)?;
+    }
+    erased
   })
   .await
 }
 
-pub(crate) fn resume_disconnect() -> Result<(), String> {
-  if memory_only() {
-    return Ok(());
+// Called only for an explicit pending Disconnect. The owner record can
+// outlive the device proof when a later Keychain operation failed.
+fn linked_history_owner(
+  owner: Option<String>,
+  has_proof: impl FnOnce() -> Result<bool, String>,
+) -> Result<Option<String>, String> {
+  if owner.is_some() && has_proof()? {
+    Ok(owner)
+  } else {
+    Ok(None)
   }
-  settle_pending(
-    &history_root().ok_or(LOCKED)?,
-    crate::account::stored_account_namespace_for_cleanup,
-  )
+}
+
+pub(crate) fn resume_disconnect() -> Result<(), String> {
+  settle_pending(&history_root().ok_or(LOCKED)?, || {
+    linked_history_owner(
+      crate::account::stored_account_namespace_for_cleanup()?,
+      crate::keychain::account_device_key_present,
+    )
+  })
 }
 
 /// Tries again to delete the histories disconnected accounts left behind.
@@ -1696,7 +1758,34 @@ fn open_read_only_disk_vault(namespace: &str) -> Result<Option<DiskVault>, Strin
   }
 }
 
-fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
+// A switch reads only the existing settings and index for the outgoing
+// link. Do not repair files, create a key, or require an open Transcribe window.
+fn switch_days(vault: &dyn Vault, now: i64) -> Option<u16> {
+  let days = read_only_settings(vault).ok()?.retention_days;
+  let summaries = read_only_summaries(vault, days, now).ok()?;
+  (!summaries.is_empty()).then_some(days)
+}
+
+pub(crate) async fn switch_retention(app: &AppHandle, namespace: &str) -> Option<u16> {
+  let app = app.clone();
+  let namespace = namespace.to_owned();
+  tauri::async_runtime::spawn_blocking(move || {
+    let state = app.try_state::<TranscribeHistoryState>()?;
+    let stores = state.lock();
+    // A memory-only history cannot promise a number of days across restarts.
+    if stores.memory.contains_key(&namespace) {
+      return None;
+    }
+    drop(stores);
+    let vault = open_read_only_disk_vault(&namespace).ok()??;
+    switch_days(&vault, now_ms())
+  })
+  .await
+  .ok()
+  .flatten()
+}
+
+fn read_only_settings(vault: &dyn Vault) -> Result<Settings, String> {
   match vault.load_settings() {
     Ok(settings) => Ok(settings.unwrap_or_default()),
     Err(EncryptedReadError::Unavailable(error)) => Err(error),
@@ -1707,7 +1796,7 @@ fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
 }
 
 fn read_only_summaries(
-  vault: &DiskVault,
+  vault: &dyn Vault,
   retention_days: u16,
   now_ms: i64,
 ) -> Result<Vec<Summary>, String> {
@@ -2099,6 +2188,26 @@ mod tests {
       .into_iter()
       .map(|item| item.id)
       .collect()
+  }
+
+  #[test]
+  fn switch_notice_uses_only_unexpired_transcripts_and_their_real_retention() {
+    for days in [7, 30, 90] {
+      let mut vault = MemoryVault::default();
+      assert_eq!(switch_days(&vault, NOW), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(days, NOW)
+        .unwrap();
+      put(&mut vault, transcript("memo.mp3", "Dobrý den."), NOW);
+      assert_eq!(switch_days(&vault, NOW), Some(days));
+      assert_eq!(switch_days(&vault, NOW + i64::from(days) * DAY_MS), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(0, NOW)
+        .unwrap();
+      assert_eq!(switch_days(&vault, NOW), None);
+    }
   }
 
   #[test]
@@ -2767,7 +2876,7 @@ mod tests {
     let root = temp_directory();
     let state = TranscribeHistoryState::default();
     let owner = "a".repeat(64);
-    let guard = prepare_at(&state, &owner, Some(&root)).unwrap();
+    let guard = prepare_at(&state, &owner, &root, true).unwrap();
     let write = || state.with_history(Storage::Memory, &owner, 1, NOW, |_| Ok(()));
     assert_eq!(write(), Err(LOCKED.to_owned()));
     assert!(!root.join(&owner).with_extension(RESERVED).exists());
@@ -2776,19 +2885,68 @@ mod tests {
   }
 
   #[test]
+  fn interrupted_disconnect_retries_only_the_named_learned_file_without_transcripts() {
+    let data = temp_directory();
+    local_store::create_private_dir(&data).unwrap();
+    let root = data.join(DIRECTORY);
+    let owner = "a".repeat(64);
+    let learned = crate::dictation_learned::disconnect_file(&data, &owner);
+    let other = crate::dictation_learned::disconnect_file(&data, &"b".repeat(64));
+    local_store::write_test_fixture(&other, b"other").unwrap();
+    local_store::create_private_dir(&learned).unwrap();
+    let state = TranscribeHistoryState::default();
+    drop(prepare_at(&state, &owner, &root, false).unwrap());
+    assert!(settle_pending(&root, || Ok(None)).is_err());
+    assert!(root.join(&owner).with_extension(DISCONNECT).exists());
+    fs::remove_dir(&learned).unwrap();
+    local_store::write_test_fixture(&learned, b"retry").unwrap();
+    settle_pending(&root, || Ok(None)).unwrap();
+    assert!(!learned.exists());
+    assert_eq!(fs::read(other).unwrap(), b"other");
+    fs::remove_dir_all(data).unwrap();
+  }
+
+  #[test]
+  fn interrupted_disconnect_checks_proof_before_releasing_pending_deletion() {
+    let root = temp_directory();
+    local_store::create_private_dir(&root).unwrap();
+    let owner = "a".repeat(64);
+    let directory = root.join(&owner);
+    prepare(&directory, reserve_slot).unwrap();
+    let resume = |proof: Result<bool, String>| {
+      settle_pending(&root, || {
+        linked_history_owner(Some(owner.clone()), || proof.clone())
+      })
+    };
+    assert!(resume(Err("locked".to_owned())).is_err());
+    assert!(directory.with_extension(DISCONNECT).exists());
+    resume(Ok(true)).unwrap();
+    assert!(!pending_erase(&directory).unwrap());
+    prepare(&directory, reserve_slot).unwrap();
+    resume(Ok(false)).unwrap();
+    assert!(pending_erase(&directory).unwrap());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
   fn disconnect_can_use_reserved_space_and_can_be_retried_after_a_full_disk() {
     let root = temp_directory();
     local_store::create_private_dir(&root).unwrap();
     let owner = "a".repeat(64);
     let directory = root.join(&owner);
-    let full = |_: &Path| Err("full".to_owned());
-    assert!(prepare(&directory, full).is_err());
+    let full =
+      |_: &Path| Err(cleanup_unavailable(std::io::ErrorKind::StorageFull.into()));
+    assert_eq!(
+      prepare(&directory, full).unwrap_err(),
+      "disconnect_storage_full"
+    );
+    assert_eq!(
+      cleanup_unavailable(std::io::ErrorKind::PermissionDenied.into()),
+      LOCKED
+    );
     assert!(!pending_erase(&directory).unwrap());
     assert!(!directory.with_extension(DISCONNECT).exists());
-    prepare(&directory, |slot| {
-      local_store::write_private_atomic(slot, b"")
-    })
-    .unwrap();
+    prepare(&directory, reserve_slot).unwrap();
     // Revocation did not complete. On restart the account is still linked.
     settle_pending(&root, || Ok(Some(owner.clone()))).unwrap();
     assert!(!pending_erase(&directory).unwrap());

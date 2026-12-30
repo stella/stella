@@ -80,6 +80,7 @@
     "changeColor": "Szín módosítása",
     "changeNotSaved": "A módosítás nem lett mentve. Próbálja újra.",
     "changedTo": "erre módosítva:",
+    "choose": "Válasszon",
     "chooseAction": "Válassza ki a megerősítendő műveletet.",
     "chooseFile": "Fájl kiválasztása",
     "citations": "Hivatkozások",
@@ -1101,6 +1102,8 @@
     },
     "otherOrganization": {
       "continueIn": "Folytatás itt: {organization}",
+      "signInToSave": "A szöveg a(z) {organization} szervezethez tartozik. Jelentkezzen be, nyissa meg a(z) {organization} szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
+      "signInToSaveUnnamed": "A szöveg egy másik szervezethez tartozik. Jelentkezzen be, nyissa meg a szervezetet, majd térjen vissza erre a lapra, és mentse újra a szöveget.",
       "stillShown": "Ez az oldal továbbra is a(z) {organization} szervezethez tartozik. A beírt tartalom itt marad. Ha ebben szeretne tovább dolgozni, váltson vissza.",
       "switchBack": "Visszaváltás",
       "switchBackFailed": "Nem sikerült visszaváltani",
@@ -1112,9 +1115,20 @@
     "reauthenticationRequired": "A művelet folytatásához jelentkezzen be újra.",
     "signIn": "Bejelentkezés",
     "sso": {
+      "accessLost": "Ezzel a bejelentkezéssel már nem nyithatja meg a szervezetét. A folytatáshoz jelentkezzen be más módon.",
       "continueWithSso": "Folytatás SSO-val",
-      "signInRequiredDescription": "Ez a szervezet megköveteli a saját identitásszolgáltatóján keresztüli bejelentkezést. Más szervezetekben lévő munkamenetei aktívak maradnak.",
-      "signInRequiredTitle": "SSO bejelentkezés szükséges"
+      "created": "Létrejött a(z) {organization} szervezet.",
+      "different": "Ezzel a bejelentkezéssel nem nyithatja meg ezt a szervezetet.",
+      "emailMethod": "az e-mail-címével",
+      "invitation": "A meghívó megválaszolásához jelentkezzen be más módon.",
+      "onlyOpen": "A bejelentkezés a(z) {organization} szervezeten keresztül történt, ezért csak ez a szervezet érhető el.",
+      "openAnother": "Másik szervezet megnyitásához jelentkezzen be {method} vagy az adott szervezeten keresztül.",
+      "openCreated": "A(z) {organization} megnyitásához jelentkezzen be {method}.",
+      "passwordMethod": "a jelszavával",
+      "providerMethod": "a(z) {provider}-fiókjával",
+      "signInRequiredDescription": "Jelentkezzen be ezen a szervezeten keresztül, majd térjen vissza erre a lapra, és próbálja újra.",
+      "signInRequiredTitle": "SSO bejelentkezés szükséges",
+      "throughAnother": "Másik szervezet megnyitásához jelentkezzen be az adott szervezeten keresztül."
     },
     "twoFactor": {
       "setUp": "Kétlépcsős hitelesítés beállítása",

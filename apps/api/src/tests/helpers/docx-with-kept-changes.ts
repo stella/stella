@@ -8,7 +8,7 @@ const run = (text: string) =>
   `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 
 /** An inserted custom XML range: Word records it, and it stays as it is. */
-const customXmlChange = (id: number, text: string) =>
+export const customXmlChange = (id: number, text: string) =>
   `<w:customXmlInsRangeStart w:id="${String(id)}" ${MARK}/>${run(text)}` +
   `<w:customXmlInsRangeEnd w:id="${String(id)}"/>`;
 
@@ -23,6 +23,7 @@ type KeptChangesDocxOptions = {
   term: string;
   /** Whether the file carries the three changes nobody can accept or reject. */
   keptChanges: boolean;
+  insertedFootnote?: boolean;
 };
 
 /**
@@ -32,10 +33,15 @@ type KeptChangesDocxOptions = {
  */
 export const docxWithKeptChanges = async ({
   keptChanges,
+  insertedFootnote = false,
   term,
 }: KeptChangesDocxOptions): Promise<ArrayBuffer> => {
   const kept = (id: number, text: string) =>
     keptChanges ? customXmlChange(id, text) : run(text);
+  const noteInsertion = (id: number, xml: string) =>
+    insertedFootnote
+      ? `<w:ins w:id="${String(id)}" ${MARK}>${xml}</w:ins>`
+      : xml;
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -57,7 +63,7 @@ export const docxWithKeptChanges = async ({
     "word/document.xml",
     `<w:document ${NAMESPACES}><w:body>` +
       `<w:p>${run(`Payment is due in ${term}`)}<w:ins w:id="1" ${MARK}>${run(" by transfer")}</w:ins></w:p>` +
-      `<w:p>${kept(2, "The buyer pays the price.")}<w:r><w:footnoteReference w:id="1"/></w:r></w:p>` +
+      `<w:p>${kept(2, "The buyer pays the price.")}${noteInsertion(21, '<w:r><w:footnoteReference w:id="1"/></w:r>')}</w:p>` +
       '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>' +
       "</w:body></w:document>",
   );
@@ -67,7 +73,7 @@ export const docxWithKeptChanges = async ({
   );
   zip.set(
     "word/footnotes.xml",
-    `<w:footnotes ${NAMESPACES}><w:footnote w:id="1"><w:p>${kept(4, "Plus tax.")}</w:p></w:footnote></w:footnotes>`,
+    `<w:footnotes ${NAMESPACES}><w:footnote w:id="1"><w:p>${noteInsertion(25, kept(4, "Plus tax."))}</w:p></w:footnote></w:footnotes>`,
   );
   return new Uint8Array(await zip.generate({ compression: "store" })).buffer;
 };

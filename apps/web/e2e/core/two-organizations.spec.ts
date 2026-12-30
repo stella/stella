@@ -20,8 +20,15 @@ import {
   apiUploadDocx,
   E2E_API_ORIGIN,
 } from "../helpers/api";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { openedThread, retryOf } from "../helpers/chat-page";
 import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
+import {
+  matterReadsSentAsPost,
+  watchChatListRefresh,
+  watchOwnSwitches,
+} from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect } from "../helpers/test";
@@ -194,6 +201,101 @@ test(
   async ({ browserErrors, organizations, page }) => {
     browserErrors.expectCaptured(REFUSED_SETTINGS);
     await typeWhileAnotherTabSwitches({ page, organizations });
+    await test.step("a chat keeps the question for its own organization", async () => {
+      const { first, second, email, outside } = organizations;
+      await page.goto("about:blank", { waitUntil: "domcontentloaded" });
+      await activateOrganization(page.request, second.id);
+      const original = "What does this agreement cover?";
+      await page.goto("/chat", { waitUntil: "commit" });
+      const composer = page.locator('[role="textbox"][contenteditable="true"]');
+      // The first draft loads both lists. A later draft may use the cache.
+      const readList = async (list: "connections" | "connectors") => {
+        const response = await page.waitForResponse(
+          (answer) =>
+            answer.request().method() === "GET" &&
+            answer.url() === `${E2E_API_ORIGIN}/v1/mcp/${list}`,
+          ready,
+        );
+        expect(response.status()).toBe(200);
+        expect(response.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+          second.id,
+        );
+        expect(await response.finished()).toBeNull();
+      };
+      await Promise.all([
+        readList("connections"),
+        readList("connectors"),
+        composer.fill(original, ready),
+      ]);
+      await page.getByRole("button", { name: "Send message" }).click(ready);
+      const thread = await openedThread(page);
+      await expect(retryOf(page, original)).toBeVisible(ready);
+      const question = "Which notice period applies?";
+      await composer.fill(question, ready);
+      const other = await page.context().newPage();
+      await other.goto("/chat", { waitUntil: "commit" });
+      await switchOrganization(other, { email, name: first.name });
+      await other.close();
+      const notice = otherOrganizationNotice(page, {
+        shown: second.name,
+        open: first.name,
+      });
+      await expect(notice.stillShown).toBeVisible(ready);
+      browserErrors.expectCaptured(
+        /status of 412 \(Precondition Failed\).*\/v1\/chat\)$/u,
+      );
+      // The composer checks the stored turn before returning the question.
+      browserErrors.expectCaptured(
+        new RegExp(
+          String.raw`status of 412 \(Precondition Failed\).*/v1/chat/threads/${thread.slice(6)}/messages\)$`,
+          "u",
+        ),
+      );
+      using list = watchChatListRefresh(page, second.id);
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url() === `${E2E_API_ORIGIN}/v1/chat`,
+          ready,
+        ),
+        composer.press("Enter", ready),
+      ]);
+      expect(answer.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+        second.id,
+      );
+      expect(answer.status()).toBe(412);
+      expect(await answer.json()).toMatchObject({
+        code: PAGE_MEMBER_CHANGED_CODE,
+      });
+      await expect(notice.unsaved).toBeVisible(ready);
+      await expect(composer).toHaveText(question, ready);
+      await expect(notice.title).toBeVisible(ready);
+      await notice.switchBack.click(ready);
+      await expect(notice.title).toBeHidden(ready);
+      await expect(notice.switchBack).toBeHidden(ready);
+      await expect(composer).toHaveText(question, ready);
+      expect(
+        (await readOrganizationSession(page.request)).session
+          .activeOrganizationId,
+      ).toBe(second.id);
+      await expectSavedTextTurns(await outside(second), thread, [original]);
+      expect(
+        (
+          await apiGet<ApiOk<"v1/chat/threads", "get">>(
+            await outside(first),
+            "/chat/threads",
+          )
+        ).global,
+      ).toEqual([]);
+      await composer.press("Enter", ready);
+      await expect(retryOf(page, question)).toBeVisible(ready);
+      await expectSavedTextTurns(await outside(second), thread, [
+        original,
+        question,
+      ]);
+      list.check();
+    });
   },
 );
 
@@ -287,6 +389,7 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
+    const switching = watchOwnSwitches(page, [first.id]);
     await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
@@ -313,6 +416,10 @@ test(
     upload.release();
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     await expect
@@ -401,6 +508,7 @@ test(
     const openIn = async () =>
       (await readOrganizationSession(page.request)).session
         .activeOrganizationId;
+    const switching = watchOwnSwitches(page, [first.id]);
 
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
@@ -451,9 +559,14 @@ test(
     ).toBeHidden(ready);
 
     // Nothing is left to ask about, so the switch goes straight through.
+    expect(switching.started()).toBe(0);
     await chooseOrganization(page, { email, name: second.name });
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     const { versions } = await readDocumentHistory(
@@ -482,8 +595,13 @@ test(
         country: "CZE",
       });
     }
+    const switching = watchOwnSwitches(page, [first.id]);
     await page.goto("/chat", { waitUntil: "commit" });
     await switchOrganization(page, { email, name: second.name });
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(new Set());
+    expect(switching.unexpected).toEqual([]);
     const { session, user } = await readOrganizationSession(page.request);
     expect(session.activeOrganizationId).toBe(second.id);
 

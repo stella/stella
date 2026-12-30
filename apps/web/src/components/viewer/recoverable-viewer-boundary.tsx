@@ -72,6 +72,7 @@ export type RecoverableViewerBoundaryProps = {
    *  no access); retries that run out always show the generic state, which
    *  can try again. */
   finalFallback?: ViewerFinalFallback | undefined;
+  renderFailure?: ((error: Error, retry: () => void) => ReactNode) | undefined;
   onDownload?: (() => void) | undefined;
   /** Called once a failure is shown to the user, not on self-healed ones. */
   onError?: ((error: Error) => void) | undefined;
@@ -312,6 +313,10 @@ class ViewerErrorBoundary extends Component<
         return this.props.pending ?? <ViewerPending />;
       }
       case "failed": {
+        const recovery = this.props.renderFailure?.(state.error, this.remount);
+        if (recovery !== undefined) {
+          return recovery;
+        }
         const custom =
           state.failure === "final"
             ? resolveFinalFallback(this.props.finalFallback, state.error)
