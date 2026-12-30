@@ -25,7 +25,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { anonymizeTextFields } from "@/api/mcp/anonymization";
-import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import {
+  createApprovalHarness,
+  HARNESS_CHAT_MODEL_ID,
+  HARNESS_SECOND_MODEL_ID,
+} from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -506,6 +510,57 @@ describe("a call to a connected service that asks first", () => {
     harness.script(threadId, [done]);
     await page.approve(write.toolCallId, true);
 
+    expect(received.slice(1)).toEqual([shown]);
+    expect(await waitingInputsOf(threadId)).toEqual([]);
+    page.dispose();
+    await harness.close();
+  });
+
+  test("sends what the live card showed, once, when the second model asks", async () => {
+    const { allow, call, harness, received, threadId } = createThread(
+      await seedConnection(),
+      () => ({ person: RETURNED }),
+    );
+    const page = await harness.openWebClient(threadId);
+    const read = call(READ, { query: "register" });
+    harness.script(threadId, [read]);
+    await page.sendUserMessage(
+      Bun.randomUUIDv7(),
+      `Who does the register name for ${TYPED}?`,
+      anonymized,
+    );
+    await allow(page, read, done);
+    harness.takeModels(threadId);
+
+    const write = call(WRITE, { note: "[PERSON_2]", query: "[PERSON_3]" });
+    harness.script(threadId, [
+      { finishReason: "stop", text: "", type: "text" },
+      write,
+    ]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Enter it", anonymized);
+    expect(harness.takeModels(threadId)).toEqual([
+      HARNESS_CHAT_MODEL_ID,
+      HARNESS_SECOND_MODEL_ID,
+    ]);
+    expect(page.cards()).toMatchObject([
+      { kind: "approval", toolCallId: write.toolCallId },
+    ]);
+    expect(
+      (await waitingInputsOf(threadId)).map(({ inputJson, toolCallId }) => ({
+        input: JSON.parse(inputJson ?? "null") as unknown,
+        toolCallId,
+      })),
+    ).toEqual([{ input: shown, toolCallId: write.toolCallId }]);
+    expect(received).toHaveLength(1);
+
+    const exchanges = harness.recordThread(threadId);
+    await allow(page, write, done);
+    expect(page.takeErrors()).toEqual([]);
+    expect(exchanges).toMatchObject([
+      {
+        request: { forwardedProps: { shownCallInputs: [write.toolCallId] } },
+      },
+    ]);
     expect(received.slice(1)).toEqual([shown]);
     expect(await waitingInputsOf(threadId)).toEqual([]);
     page.dispose();
