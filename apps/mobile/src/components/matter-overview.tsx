@@ -264,7 +264,7 @@ const RecentDocuments = ({
             onPress={() => {
               router.push({
                 pathname: "/matter/[workspaceId]/files",
-                params: { workspaceId },
+                params: { filter: "documents", workspaceId },
               });
             }}
           >
