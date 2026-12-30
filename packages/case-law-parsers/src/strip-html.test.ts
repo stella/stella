@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { hasHtmlTags } from "@stll/html/stray-marks";
 import { assertProperty } from "@stll/property-testing";
 
 import { plDecisionText } from "./pl-courts";
@@ -55,6 +56,31 @@ test("plain text decodes references once and keeps literal and decoded brackets"
   const text = "&amp; &lt;5 <5 mg &lt;b&gt; &amp;lt;";
   expect(readPlainText(text)).toBe("& <5 <5 mg <b> &lt;");
   expect(plDecisionText(text)).toBe("& <5 <5 mg <b> &lt;");
+});
+
+test("a comment ends at either of its closing marks", () => {
+  expect(stripHtml({ html: "A<!--x--!>B<!--y-->C" })).toBe("ABC");
+});
+
+for (const text of ["pozn. <! platí > dál", "pozn. <? platí > dál"]) {
+  test(`${text} holds no markup`, () => {
+    expect(stripHtml({ html: text })).toBe(text);
+    expect(plDecisionText(text)).toBe(text);
+  });
+}
+
+test("a comment alone does not make plain text a page", () => {
+  expect(hasHtmlTags("první\ndruhá <!-- pozn. --> řádka")).toBe(false);
+  expect(hasHtmlTags("první</p>")).toBe(false);
+  expect(hasHtmlTags("první <P class='a'>druhá")).toBe(true);
+});
+
+test("drawings and formulas leave no element names behind", () => {
+  expect(
+    stripHtml({
+      html: 'A<svg><g><path d="M0 0"/><use/></g></svg>B<math><mrow><mi>x</mi></mrow></math>',
+    }),
+  ).toBe("ABx");
 });
 
 test("HTML consumes complete comments and qualified elements", () => {

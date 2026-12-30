@@ -43,7 +43,7 @@ export type EscapedMarkup =
   | { readonly status: "unsettled" };
 
 /** Every element the HTML standard names, the obsolete ones included. */
-export const HTML_ELEMENTS: ReadonlySet<string> = new Set(
+const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   `a abbr acronym address applet area article aside audio b base basefont bdi
   bdo bgsound big blink blockquote body br button canvas caption center cite
   code col colgroup data datalist dd del details dfn dialog dir div dl dt em
@@ -57,9 +57,21 @@ export const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   time title tr track tt u ul var video wbr xmp`.split(/\s+/u),
 );
 
+/** Drawings and formulas inside a page; only names no court prints as a word. */
+const EMBEDDED_ELEMENTS: ReadonlySet<string> = new Set(
+  `circle clippath defs ellipse g lineargradient path polygon polyline
+  radialgradient rect tspan use mfrac mi mn mo mover mrow mspace msqrt mstyle
+  msub msubsup msup mtable mtd mtext mtr munder munderover`.split(/\s+/u),
+);
+
 // Sticky matching checks only the name at the given opening bracket.
 const TAG_START =
-  /<(?:[!?]|\/?(?<name>[a-zA-Z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/uy;
+  /<(?:!--|!doctype\b|!\[cdata\[|\?[a-z]|\/?(?<name>[a-z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/iuy;
+
+const isElementName = (name: string): boolean =>
+  name.includes(":") ||
+  HTML_ELEMENTS.has(name.toLowerCase()) ||
+  EMBEDDED_ELEMENTS.has(name.toLowerCase());
 
 export const isHtmlTagAt = (text: string, offset: number): boolean => {
   TAG_START.lastIndex = offset;
@@ -68,16 +80,15 @@ export const isHtmlTagAt = (text: string, offset: number): boolean => {
     return false;
   }
   const name = match.groups?.["name"];
-  return (
-    name === undefined ||
-    name.includes(":") ||
-    HTML_ELEMENTS.has(name.toLowerCase())
-  );
+  return name === undefined || isElementName(name);
 };
 
+/** Whether a text is a page: a comment or a lone closing tag makes none. */
 export const hasHtmlTags = (text: string): boolean => {
   for (let i = text.indexOf("<"); i !== -1; i = text.indexOf("<", i + 1)) {
-    if (isHtmlTagAt(text, i)) {
+    TAG_START.lastIndex = i;
+    const name = TAG_START.exec(text)?.groups?.["name"];
+    if (name !== undefined && text[i + 1] !== "/" && isElementName(name)) {
       return text.includes(">", i + 1);
     }
   }

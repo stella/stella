@@ -6,8 +6,8 @@ import { isHtmlTagAt } from "@stll/html/stray-marks";
 
 // parser-output-unchanged: [sk-courts] The adapter does not call stripHtml.
 // parser-output-unchanged: [sk-us] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-sn] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
-// parser-output-unchanged: [pl-ncourt] Only the shared Polish parser's plain-text branch calls stripHtml; this source's renderer tags every block it writes and an empty rendering is never parsed.
+// parser-output-unchanged: [pl-sn] This source always hands the shared Polish parser HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-ncourt] This source's renderer tags every block it writes and an empty rendering is never parsed.
 // parser-output-unchanged: [pl-tk] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-nsa] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-courts] The adapter does not call stripHtml.
@@ -24,12 +24,14 @@ import { isHtmlTagAt } from "@stll/html/stray-marks";
 // parser-output-unchanged: [at-findok] The adapter does not call stripHtml.
 // parser-output-unchanged: [hu-bhgy] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-uodo] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-uokik] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-uokik] This source always hands the shared Polish parser HTML built from PDF paragraphs.
 // parser-output-unchanged: [br-tst] The adapter does not call stripHtml.
 // parser-output-unchanged: [coe-echr] The adapter does not call stripHtml.
 // parser-output-unchanged: [cz-isir] The adapter does not call stripHtml.
 // parser-output-unchanged: [cz-ns-sbirka] The adapter does not call stripHtml.
 // parser-output-unchanged: [uk-fcl] The adapter does not call stripHtml.
+const COMMENT_END = /--!?>/gu;
+
 // Seek a closer only for real tags. Consume nested '<' in malformed
 // tags like <script <x>, but retry the second bracket of <<b> immediately.
 const stripTags = (html: string): string => {
@@ -48,9 +50,9 @@ const stripTags = (html: string): string => {
       continue;
     }
     if (commentsClosed && html.startsWith("<!--", open)) {
-      const end = html.indexOf("-->", open + 4);
-      if (end !== -1) {
-        cursor = end + 3;
+      COMMENT_END.lastIndex = open + 4;
+      if (COMMENT_END.test(html)) {
+        cursor = COMMENT_END.lastIndex;
         continue;
       }
       // No later opener can have a terminator either.
