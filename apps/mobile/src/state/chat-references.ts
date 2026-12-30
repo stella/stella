@@ -49,7 +49,7 @@ export type ChatTextReference =
       /** The docket or ECLI the link names it by otherwise, found by a search. */
       readonly docket: string | null;
     }
-  /** A person, a skill or a source the turn was scoped to: a label alone. */
+  /** A person, a skill, a memory or a source the turn was scoped to: a label alone. */
   | { readonly kind: "label"; readonly label: string };
 
 /**
@@ -138,6 +138,7 @@ const toTextReference = (reference: ChatReference): ChatTextReference => {
     case "corpus":
     case "registry":
     case "connector":
+    case "memory":
       return { kind: "label", label: reference.label };
     default:
       reference satisfies never;

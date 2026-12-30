@@ -43,6 +43,18 @@ describe("where a reference in chat text opens", () => {
     });
   });
 
+  test("a cited memory is its words, never its href", () => {
+    expect(
+      chatTextReference(`#stella-memory=${ENTITY}`, "sold in Q4", MATTER),
+    ).toEqual({
+      kind: "label",
+      label: "sold in Q4",
+    });
+    expect(
+      chatTextReference("#stella-memory=mem_1", "sold in Q4", MATTER),
+    ).toBe("unresolved");
+  });
+
   test("an item with no matter, in a thread with none, opens nothing", () => {
     expect(target(`#stella-entity=${ENTITY}`, "Lease")).toBeUndefined();
     expect(target(`#stella-entity=${ENTITY}`, "Lease", MATTER)).toEqual({
@@ -73,7 +85,10 @@ describe("where a reference in chat text opens", () => {
   test("a decision named by its docket is found by a search", () => {
     expect(
       target("#stella-decision=Pl.%20%C3%9AS%201%2F23", "Pl. ÚS 1/23"),
-    ).toEqual({ type: "find", docket: "Pl. ÚS 1/23" });
+    ).toEqual({
+      type: "find",
+      docket: "Pl. ÚS 1/23",
+    });
   });
 
   test("a person and a skill open nothing", () => {

@@ -11,7 +11,8 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 });
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { isFolioBlockId } = await import("@stll/folio-react");
 const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
@@ -23,7 +24,20 @@ const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
   await import("@stll/api-contract/mime-types");
 const { sourceCitationMimeType } = await import("./citation-file-type.logic");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
+
+const USER = {
+  activeOrganizationId: "org_1",
+  email: "member@example.com",
+  id: "user_1",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 
 afterEach(async () => {
   await act(async () => {
@@ -354,4 +368,68 @@ test("a cell citation renders as a chip carrying its label", async () => {
   expect(view.container.textContent).toBe(CHIP_LABEL);
   expect(view.container.querySelector("a")).toBeNull();
   expect(view.container.querySelector("svg")).not.toBeNull();
+});
+
+describe("a memory citation", () => {
+  const MEMORY_ID = "55555555-5555-4555-8555-555555555555";
+  const memory = {
+    id: MEMORY_ID,
+    content: "Northstar is being sold in Q4.",
+    kind: "fact",
+    pinned: false,
+    scope: "user",
+    status: "active",
+    workspaceId: null,
+  };
+  const renderCitation = (href: string, answer: () => Response) => {
+    globalThis.fetch = Object.assign(async () => answer(), {
+      preconnect: () => undefined,
+    });
+    return render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AuthenticatedUserProvider user={USER}>
+            <StreamdownMentionLink href={href} interactive>
+              {CHIP_LABEL}
+            </StreamdownMentionLink>
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+  };
+  const chip = (view: ReturnType<typeof render>) =>
+    view.container.querySelector('[data-chip-kind="reference"]');
+
+  test("a memory the viewer can read is a chip that opens it", async () => {
+    const view = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json(memory),
+    );
+    await waitFor(() => expect(chip(view)).not.toBeNull());
+    fireEvent.click(view.getByRole("button", { name: CHIP_LABEL }));
+    expect(await view.findByText(memory.content)).toBeDefined();
+  });
+
+  test("an invented, forgotten or walled memory is its plain words", async () => {
+    let reads = 0;
+    const view = renderCitation(`#stella-memory=${MEMORY_ID}`, () => {
+      reads += 1;
+      return Response.json({ message: "Memory not found" }, { status: 404 });
+    });
+    await waitFor(() => expect(reads).toBe(1));
+    expect(chip(view)).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
+    expect(view.container.querySelector("a")).toBeNull();
+  });
+
+  test("a link that names no memory is its plain words", () => {
+    const view = renderCitation("#stella-memory=mem_1", () =>
+      Response.json(memory),
+    );
+    expect(chip(view)).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
+  });
 });

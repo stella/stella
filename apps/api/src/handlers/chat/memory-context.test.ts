@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  parseChatMemoryCitationHref,
+  toChatMemoryCitationHref,
+} from "@stll/api-contract/chat-memory-citation";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
@@ -7,14 +12,14 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 
-import { renderMemoryBlock } from "./memory-context";
+import { fitMemoryBlocks, renderMemoryBlock } from "./memory-context";
 
 const MEMORY_ID = toSafeId<"aiMemory">("memory_test");
 const keepText = (text: string) => text;
 
 describe("memory prompt rendering", () => {
   test("an oversized first memory cannot suppress later memories", () => {
-    const { block } = renderMemoryBlock({
+    const { block, uncitedBlock } = renderMemoryBlock({
       hydrateRefs: keepText,
       contextMatterIds: [],
       rows: [
@@ -39,26 +44,28 @@ describe("memory prompt rendering", () => {
 
     expect(block).toContain("a".repeat(100));
     expect(block).toContain("Use concise headings");
-    expect(block.length).toBeLessThanOrEqual(2100);
+    expect(uncitedBlock.length).toBeLessThanOrEqual(2100);
   });
 
   test("reports how many rows the budget excluded", () => {
     // Silent truncation was the bug: the block just got shorter, and firm
     // memories (ordered last) disappeared with no signal anywhere.
-    const { block, omittedRowCount, renderedRowIds } = renderMemoryBlock({
-      hydrateRefs: keepText,
-      contextMatterIds: [],
-      rows: Array.from({ length: 8 }, (_unused, index) => ({
-        id: toSafeId<"aiMemory">(`memory_${index}`),
-        content: "b".repeat(900),
-        kind: "preference" as const,
-        pinned: false,
-        scope: "user" as const,
-        workspaceId: null,
-      })),
-    });
+    const { omittedRowCount, renderedRowIds, uncitedBlock } = renderMemoryBlock(
+      {
+        hydrateRefs: keepText,
+        contextMatterIds: [],
+        rows: Array.from({ length: 8 }, (_unused, index) => ({
+          id: toSafeId<"aiMemory">(`memory_${index}`),
+          content: "b".repeat(900),
+          kind: "preference" as const,
+          pinned: false,
+          scope: "user" as const,
+          workspaceId: null,
+        })),
+      },
+    );
 
-    expect(block.length).toBeLessThanOrEqual(2100);
+    expect(uncitedBlock.length).toBeLessThanOrEqual(2100);
     expect(omittedRowCount).toBeGreaterThan(0);
     expect(renderedRowIds).toHaveLength(8 - omittedRowCount);
   });
@@ -157,7 +164,7 @@ describe("memory prompt rendering", () => {
     const matterId = brandPersistedWorkspaceId(
       "01a0df7d-c93a-7105-99f9-c66cf1b14d99",
     );
-    const { block, renderedRowIds } = renderMemoryBlock({
+    const { block, renderedRowIds, uncitedBlock } = renderMemoryBlock({
       hydrateRefs: keepText,
       contextMatterIds: [matterId],
       rows: [
@@ -192,7 +199,7 @@ describe("memory prompt rendering", () => {
       "Always cite EU directives with full CELEX numbers.",
     );
     expect(renderedRowIds).toContain(toSafeId<"aiMemory">("firm_policy_1"));
-    expect(block.length).toBeLessThanOrEqual(2100);
+    expect(uncitedBlock.length).toBeLessThanOrEqual(2100);
     // Stable prefix order: firm -> user -> matter.
     const firmPos = block.indexOf("Always cite EU directives");
     const userPos = block.indexOf("User pref 0:");
@@ -200,5 +207,69 @@ describe("memory prompt rendering", () => {
     expect(firmPos).toBeGreaterThan(-1);
     expect(userPos).toBeGreaterThan(firmPos);
     expect(matterPos).toBeGreaterThan(userPos);
+  });
+
+  test("every memory carries the id its citation link names", () => {
+    const ids = [
+      toSafeId<"aiMemory">("01a0df7d-c93a-7105-99f9-c66cf1b14d1a"),
+      toSafeId<"aiMemory">("01a0df7d-c93a-7105-99f9-c66cf1b14d1b"),
+    ];
+    const { block } = renderMemoryBlock({
+      hydrateRefs: keepText,
+      contextMatterIds: [],
+      rows: ids.map((id, index) => ({
+        id,
+        content: `Fact ${index}`,
+        kind: "fact" as const,
+        pinned: false,
+        scope: "user" as const,
+        workspaceId: null,
+      })),
+    });
+
+    for (const [index, id] of ids.entries()) {
+      expect(block).toContain(`- [fact] Fact ${index} (id: ${id})`);
+      expect(parseChatMemoryCitationHref(toChatMemoryCitationHref(id))).toBe(
+        id,
+      );
+    }
+    expect(block).toContain(toChatMemoryCitationHref("<id>"));
+  });
+
+  test("a turn without memories is not told to cite any", () => {
+    expect(
+      renderMemoryBlock({
+        hydrateRefs: keepText,
+        contextMatterIds: [],
+        rows: [],
+      }).block,
+    ).toBe("");
+  });
+
+  test("citing gives way before the memories do", () => {
+    const blocks = renderMemoryBlock({
+      hydrateRefs: keepText,
+      contextMatterIds: [],
+      rows: [
+        {
+          id: MEMORY_ID,
+          content: "Use concise headings",
+          kind: "instruction",
+          pinned: false,
+          scope: "user",
+          workspaceId: null,
+        },
+      ],
+    });
+    const { block, uncitedBlock } = blocks;
+
+    expect(fitMemoryBlocks(blocks, block.length)).toBe(block);
+    expect(fitMemoryBlocks(blocks, block.length - 1)).toBe(uncitedBlock);
+    expect(fitMemoryBlocks(blocks, uncitedBlock.length)).toBe(uncitedBlock);
+    expect(uncitedBlock).toContain("Use concise headings");
+    expect(uncitedBlock).not.toContain(MEMORY_ID);
+    const leftOut = fitMemoryBlocks(blocks, uncitedBlock.length - 1);
+    expect(leftOut).toContain("did not fit");
+    expect(leftOut.length).toBeLessThanOrEqual(150);
   });
 });

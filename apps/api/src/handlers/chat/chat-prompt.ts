@@ -168,7 +168,11 @@ import type {
   LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
 import { LOCAL_RUN_WEB_SEARCH } from "@/api/handlers/chat/local-run-web-search-prompt";
-import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
+import {
+  buildMemoryPromptParts,
+  fitMemoryBlocks,
+  NO_MEMORY_BLOCKS,
+} from "@/api/handlers/chat/memory-context";
 import {
   fixedPromptSection,
   promptSection,
@@ -1879,7 +1883,7 @@ export const buildChatSystemPromptParts = async ({
     // firm + own-user + accessible-matter rows. Without an authorized
     // session (e.g. anonymous prompt-preview builders) there is no
     // memory to inject.
-    const memorySection =
+    const memoryBlocks =
       organizationId && userId
         ? yield* Result.await(
             buildMemoryPromptParts({
@@ -1894,7 +1898,7 @@ export const buildChatSystemPromptParts = async ({
               workspaceId,
             }),
           )
-        : "";
+        : NO_MEMORY_BLOCKS;
 
     const untrustedParts: ChatUntrustedPromptParts = [
       // The workspace / global prompt builder may itself have
@@ -1938,7 +1942,7 @@ export const buildChatSystemPromptParts = async ({
       activeFileSection,
       activeTemplateSection,
       promptSection("memories", (maxChars) =>
-        memorySection.length <= maxChars ? memorySection : MEMORIES_LEFT_OUT,
+        fitMemoryBlocks(memoryBlocks, maxChars),
       ),
       ...(yield* Result.await(
         storedAnswerSections({
@@ -1960,9 +1964,6 @@ export const buildChatSystemPromptParts = async ({
       scopedMatterIds: scopedMatterIdsOf({ contextMatterIds, workspaceId }),
     });
   });
-
-const MEMORIES_LEFT_OUT =
-  "RELEVANT MEMORY: What is remembered for this chat did not fit here. Never say that nothing is remembered.";
 
 /** The matters a turn is about: the chat's own, then the pinned ones. */
 export const scopedMatterIdsOf = ({
@@ -2564,7 +2565,9 @@ const buildActiveFileToRead = ({
 }: Pick<
   BuildActiveFilePromptProps,
   "activeFile" | "refRegistry" | "workspaceId"
-> & { maxChars: number }): string => {
+> & {
+  maxChars: number;
+}): string => {
   const { docxEditSnapshot, entityId, fileName } = activeFile;
   return buildDocumentToRead({
     citationParts: activeFileCitationParts(activeFile, "prompt_only"),
@@ -2834,7 +2837,10 @@ export const buildActiveTemplatePrompt = (
     case "cloud":
       return [
         `ACTIVE TEMPLATE: The user is authoring the reusable document template ${quotedPromptName(
-          { maxLength: 200, text: activeTemplate.fileName },
+          {
+            maxLength: 200,
+            text: activeTemplate.fileName,
+          },
         )} in the template studio. It is an org-level template, not a matter document — do not call matter retrieval (\`${SCRIPT_FUNCTION_PREFIX}*\`) or \`create-document\` for requests about it; the full text is in the block list below. Plain questions about the template get a normal text answer.`,
         TEMPLATE_MARKERS_RULE,
         ...(text === null
@@ -3963,7 +3969,9 @@ const describeStatuteWindow = ({
 type StatuteTextOptions = Pick<
   BuildActiveStatutePromptProps,
   "fulltext" | "selection"
-> & { maxTextChars: number };
+> & {
+  maxTextChars: number;
+};
 
 /** The act's wording as the prompt shows it, and what is said about it. */
 const statuteText = ({

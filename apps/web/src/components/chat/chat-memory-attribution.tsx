@@ -108,7 +108,9 @@ type MemoryAttributionItemProps = {
   reference: ChatMemoryAttributionRef;
 };
 
-const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
+export const MemoryAttributionItem = ({
+  reference,
+}: MemoryAttributionItemProps) => {
   const t = useTranslations("chat.memoryAttribution");
   const rootT = useTranslations();
   const commonT = useTranslations("common");
