@@ -1021,7 +1021,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
         "that a live one replaces (invoice_replacement_live). After invoices.corrections.create, " +
         "finalize the credit note first: the replacement is refused with correction_credit_note_first " +
         "until issued credit notes credit its original in full or the original is voided; until then " +
-        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed). Once " +
+        "one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed), and " +
+        "at no time lines with VAT the original does not state. Once " +
         "the replacement was issued the credit note can be neither voided nor reverted " +
         "(credit_note_replacement_issued) until the replacement is voided. Voiding releases " +
         "attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work " +

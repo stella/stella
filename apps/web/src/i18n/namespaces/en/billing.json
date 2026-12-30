@@ -402,6 +402,7 @@
         "replacementNext": "Now issue the corrected invoice",
         "replacementNumber": "Corrected invoice {number}",
         "replacementReopened": "The corrected invoice was already issued and is back in draft. Issue it again, then void it.",
+        "replacementVatFinal": "Credit notes that can no longer be voided state other VAT than the original invoice. Delete the corrected invoice and bill the work on a new one.",
         "replacementVoided": "The corrected invoice was voided. To bill the work again, issue a credit note for whole lines, then a new invoice.",
         "replacementVoidedCreditNote": "The corrected invoice was voided, but the work is still billed here. To bill it again, void the credit note and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",
         "replacementVoidedCreditNoteNumber": "The corrected invoice was voided, but the work is still billed here. To bill it again, void credit note {number} and issue a new one for whole lines. If the client has the voided credit note, tell them that the new one replaces it.",

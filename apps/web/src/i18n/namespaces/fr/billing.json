@@ -402,6 +402,7 @@
         "replacementNext": "Émettez maintenant la facture corrigée",
         "replacementNumber": "Facture corrigée {number}",
         "replacementReopened": "La facture corrigée avait déjà été émise et est de nouveau un brouillon. Émettez-la à nouveau, puis annulez-la.",
+        "replacementVatFinal": "Des avoirs qui ne peuvent plus être annulés indiquent une TVA différente de celle de la facture d'origine. Supprimez la facture corrigée et facturez le travail sur une nouvelle facture.",
         "replacementVoided": "La facture corrigée a été annulée. Pour facturer à nouveau le travail, émettez un avoir portant sur des lignes entières, puis une nouvelle facture.",
         "replacementVoidedCreditNote": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
         "replacementVoidedCreditNoteNumber": "La facture corrigée a été annulée, mais le travail reste facturé ici. Pour le facturer à nouveau, annulez l'avoir {number} et émettez-en un nouveau portant sur des lignes entières. Si le client a l'avoir annulé, informez-le que le nouveau le remplace.",
