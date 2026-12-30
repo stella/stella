@@ -1,3 +1,4 @@
+// parser-output-unchanged: The field names and their lookup serve the reader. No parser reads them.
 export const SUPPLEMENT_PIECE_IDS = {
   legalSentence: "supplement-legal-sentence",
   abstract: "supplement-abstract",
