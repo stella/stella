@@ -262,11 +262,12 @@ describe("the activity disclosure", () => {
     );
     for (const message of [
       messages.aiDraftConsent,
-      messages.disclosure.sent.aiDrafts,
+      messages.disclosure.sent.aiDraftsDetail,
     ]) {
       expect(message).toContain("{inputs}");
       expect(message).toContain("{provider}");
     }
+    expect(messages.disclosure.sent.aiDrafts).toContain("{provider}");
   });
 
   // A segment keeps a document's full local path; the drafts fact names

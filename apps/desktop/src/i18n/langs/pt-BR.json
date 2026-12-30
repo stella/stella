@@ -164,7 +164,7 @@
         "titles": "os títulos de janela e nomes de documentos registrados"
       },
       "aiDraftProvider": "o provedor de IA que o escritório usa, ou o da stella IA",
-      "control": "Nada é registrado até você clicar em Começar a registrar. Pause, exclua apps ou apague qualquer dia quando quiser.",
+      "control": "Nada é registrado até você clicar em Começar a registrar. Pause, exclua apps ou apague qualquer dia.",
       "never": {
         "audio": "Som do microfone",
         "keystrokes": "Teclas digitadas ou texto",
@@ -182,8 +182,11 @@
       },
       "recordedTitle": "O que é registrado",
       "sent": {
-        "aiDrafts": "Rascunhos da stella IA que você pede, depois de permitir. Para cada um, a stella IA usa: {inputs}. Tudo vai para {provider} só para redigir o rascunho; a stella não salva o rascunho nem o que foi enviado para ele.",
-        "timeEntries": "Lançamentos de horas que você cria: caso, data, duração, descrição (que pode citar janelas e documentos), se é faturável e eventuais códigos de faturamento"
+        "aiDrafts": "Rascunhos de IA que você pede, enviados para {provider}; a stella não salva",
+        "aiDraftsDetail": "Depois de permitir, cada rascunho envia: {inputs}. Tudo vai para {provider} só para redigir o rascunho; a stella não salva o rascunho nem o que foi enviado para ele.",
+        "aiDraftsTitle": "Rascunhos de IA",
+        "timeEntries": "Lançamentos de horas que você cria",
+        "timeEntriesDetail": "Caso, data, duração, descrição (que pode citar janelas e documentos), se é faturável e eventuais códigos de faturamento."
       },
       "sentTitle": "O que sai deste computador",
       "storedMac": "Criptografado neste Mac, só para a sua conta",
@@ -1018,8 +1021,8 @@
       "outsideRegion": "Fora da sua região",
       "retainsData": "Guarda seu áudio",
       "retainsDataTitle": "{provider} guarda o que você dita",
-      "retainsDataWarning": "Este modelo usa uma conta sem retenção zero de dados. {provider} armazena o áudio e a transcrição de tudo o que você dita conforme os próprios termos, fora do controle da stella. Não dite informações confidenciais nem dados de clientes com ele.",
-      "retentionSummary": "{provider} guarda o áudio. Não envie dados de clientes.",
+      "retainsDataWarning": "Este modelo usa uma conta sem retenção zero de dados. {provider} armazena o áudio e a transcrição de tudo o que você dita conforme os próprios termos, fora do controle da stella. Verifique os termos de serviço de {provider}.",
+      "retentionSummary": "{provider} guarda o áudio. Verifique os termos de serviço.",
       "title": "Transcrever com",
       "unavailable": "A transcrição pela stella IA não está disponível no momento. Tente novamente mais tarde.",
       "unavailableProvider": "O provedor de IA da sua organização não oferece transcrição.",
@@ -1763,7 +1766,7 @@
       "localMissing": "Baixe o modelo de voz em Configurações, em Ditado, para transcrever neste computador.",
       "localMissingCloud": "Baixe o modelo de voz em Configurações, em Ditado, ou transcreva com a stella IA.",
       "modelFailed": "Não foi possível ler o modelo do stella IA, então o stella IA não pode transcrever agora. Tente novamente ou transcreva neste computador.",
-      "retainsData": "{provider} armazena a gravação e a transcrição de acordo com seus próprios termos, fora do controle da stella. Não envie informações confidenciais nem dados de clientes.",
+      "retainsData": "{provider} armazena a gravação e a transcrição de acordo com seus próprios termos, fora do controle da stella. Verifique os termos de serviço de {provider}.",
       "thisComputer": "Este computador",
       "title": "Transcrever com",
       "useLocal": "Escolha este computador para transcrever a gravação."

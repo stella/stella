@@ -164,7 +164,7 @@
         "titles": "salvestatud akende pealkirjad ja dokumentide nimed"
       },
       "aiDraftProvider": "teie büroo kasutatavale AI-teenuse pakkujale või stella AI pakkujale",
-      "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Peatage, välistage rakendusi või kustutage mis tahes päev, millal soovite.",
+      "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Saate salvestamise peatada, rakendusi välistada või mis tahes päeva kustutada.",
       "never": {
         "audio": "Mikrofoni heli",
         "keystrokes": "Klahvivajutused või sisestatud tekst",
@@ -182,8 +182,11 @@
       },
       "recordedTitle": "Mida salvestatakse",
       "sent": {
-        "aiDrafts": "stella AI mustandid, mida pärast lubamist küsite. Iga mustandi jaoks kasutab stella AI: {inputs}. Kõik see läheb {provider} ainult mustandi kirjutamiseks; stella ei salvesta mustandit ega selle jaoks saadetut.",
-        "timeEntries": "Teie loodud ajakanded: toimik, kuupäev, kestus, kirjeldus (milles võib olla akende ja dokumentide nimesid), arveldatavus ja võimalikud arvelduskoodid"
+        "aiDrafts": "Teie küsitud AI mustandid; lähevad {provider}, stella neid ei salvesta",
+        "aiDraftsDetail": "Pärast lubamist saadab iga mustand: {inputs}. Kõik see läheb {provider} ainult mustandi kirjutamiseks; stella ei salvesta mustandit ega selle jaoks saadetut.",
+        "aiDraftsTitle": "AI mustandid",
+        "timeEntries": "Teie loodud ajakanded",
+        "timeEntriesDetail": "Toimik, kuupäev, kestus, kirjeldus (milles võib olla akende ja dokumentide nimesid), arveldatavus ja võimalikud arvelduskoodid."
       },
       "sentTitle": "Mis sellest arvutist lahkub",
       "storedMac": "Krüptitud selles Macis, ainult teie kontole",
@@ -1018,8 +1021,8 @@
       "outsideRegion": "Väljaspool teie piirkonda",
       "retainsData": "Säilitab teie heli",
       "retainsDataTitle": "{provider} säilitab, mida dikteerite",
-      "retainsDataWarning": "See mudel töötab kontol, millel puudub andmete nullsäilitus. {provider} talletab kõige dikteeritu heli ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge dikteerige sellega konfidentsiaalset teavet ega kliendiandmeid.",
-      "retentionSummary": "{provider} säilitab heli. Ärge saatke kliendiandmeid.",
+      "retainsDataWarning": "See mudel töötab kontol, millel puudub andmete nullsäilitus. {provider} talletab kõige dikteeritu heli ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Tutvuge {provider} teenusetingimustega.",
+      "retentionSummary": "{provider} säilitab heli. Tutvuge teenusetingimustega.",
       "title": "Teisenda kasutades",
       "unavailable": "stella AI teisendamine pole praegu saadaval. Proovige hiljem uuesti.",
       "unavailableProvider": "Teie organisatsiooni tehisintellekti teenusepakkuja ei paku kõne teisendamist.",
@@ -1763,7 +1766,7 @@
       "localMissing": "Selles arvutis transkribeerimiseks laadige seadetes jaotises Dikteerimine alla kõnemudel.",
       "localMissingCloud": "Laadige seadetes jaotises Dikteerimine alla kõnemudel või transkribeerige stella AI abil.",
       "modelFailed": "stella AI mudelit ei õnnestunud lugeda, seega ei saa stella AI praegu transkribeerida. Proovige uuesti või transkribeerige selles arvutis.",
-      "retainsData": "{provider} säilitab salvestise ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge saatke konfidentsiaalset teavet ega kliendiandmeid.",
+      "retainsData": "{provider} säilitab salvestise ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Tutvuge {provider} teenusetingimustega.",
       "thisComputer": "See arvuti",
       "title": "Transkribeeri kasutades",
       "useLocal": "Salvestise transkribeerimiseks valige see arvuti."

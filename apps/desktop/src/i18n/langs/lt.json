@@ -164,7 +164,7 @@
         "titles": "įrašyti langų ir dokumentų pavadinimai"
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
-      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Bet kada galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
+      "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
       "never": {
         "audio": "Mikrofono garsas",
         "keystrokes": "Klavišų paspaudimai ar įvestas tekstas",
@@ -182,8 +182,11 @@
       },
       "recordedTitle": "Kas įrašoma",
       "sent": {
-        "aiDrafts": "stella DI juodraščiai, kurių paprašote leidę. Kiekvienam stella DI naudoja: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
-        "timeEntries": "Jūsų sukurti laiko įrašai: byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai"
+        "aiDrafts": "DI juodraščiai, kurių paprašote; siunčiami {provider}, stella jų nesaugo",
+        "aiDraftsDetail": "Leidus, kiekvienam juodraščiui išsiunčiama: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
+        "aiDraftsTitle": "DI juodraščiai",
+        "timeEntries": "Jūsų sukurti laiko įrašai",
+        "timeEntriesDetail": "Byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai."
       },
       "sentTitle": "Kas palieka šį kompiuterį",
       "storedMac": "Užšifruota šiame „Mac“, tik jūsų paskyrai",
@@ -1018,8 +1021,8 @@
       "outsideRegion": "Už jūsų regiono ribų",
       "retainsData": "Saugo jūsų garsą",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
-      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
-      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
+      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Patikrinkite {provider} paslaugų sąlygas.",
+      "retentionSummary": "{provider} saugo garsą. Patikrinkite paslaugų sąlygas.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1763,7 +1766,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis, už stella kontrolės ribų. Patikrinkite {provider} paslaugų sąlygas.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."

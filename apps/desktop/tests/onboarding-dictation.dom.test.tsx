@@ -458,9 +458,33 @@ test("a chosen stella AI model whose provider keeps the audio warns", async () =
     await emit("dictation-changed");
   });
 
-  await view.findByText(
+  const summary = await view.findByText(
     dictation.destination.retentionSummary.replace("{provider}", "ElevenLabs"),
   );
+  const region = view.getByText(dictation.destination.outsideRegion);
+  const warning = view.getByRole("alert");
+  expect(region.className).toContain("text-xs");
+  expect(region.className).toContain("text-muted-foreground");
+  expect(region.parentElement).toBe(warning.parentElement);
+  expect(region.nextElementSibling).toBe(warning);
+  expect(summary).toBeTruthy();
+});
+
+test("a withdrawn model note in setup uses small muted text", async () => {
+  const native = nativeSide({
+    dictation: {
+      ...DICTATION_WITH_CLOUD,
+      cloudModel: "removed/model",
+      destination: "cloud",
+      destinationChosen: true,
+    },
+  });
+  const view = await renderSetup(native);
+  await continueTo(view, setup.transcription.title);
+
+  const withdrawn = await view.findByText(dictation.destination.modelWithdrawn);
+  expect(withdrawn.className).toContain("text-xs");
+  expect(withdrawn.className).toContain("text-muted-foreground");
 });
 
 test("stella AI turned off by the organization shows who decided and cannot be chosen", async () => {

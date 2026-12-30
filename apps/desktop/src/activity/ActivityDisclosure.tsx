@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useFormatter, useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { CheckIcon, SendIcon, XIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -37,18 +38,16 @@ export const ActivityDisclosure = () => {
       <div className="grid grid-cols-2 gap-x-6">
         <FactList title={t("recordedTitle")}>
           {ACTIVITY_RECORDED.map((fact) => (
-            <Fact
-              key={fact}
-              kind="recorded"
-              text={t(
-                fact === "details" ? RECORDED_DETAILS : `recorded.${fact}`,
-              )}
-            />
+            <Fact key={fact} kind="recorded">
+              {t(fact === "details" ? RECORDED_DETAILS : `recorded.${fact}`)}
+            </Fact>
           ))}
         </FactList>
         <FactList title={t("neverTitle")}>
           {ACTIVITY_NEVER_RECORDED.map((fact) => (
-            <Fact key={fact} kind="never" text={t(`never.${fact}`)} />
+            <Fact key={fact} kind="never">
+              {t(`never.${fact}`)}
+            </Fact>
           ))}
         </FactList>
       </div>
@@ -67,14 +66,26 @@ export const ActivitySentFacts = () => {
   return ACTIVITY_SENT.map((fact) => {
     switch (fact) {
       case "timeEntries":
-        return <Fact key={fact} kind="sent" text={t("sent.timeEntries")} />;
+        return (
+          <Fact key={fact} kind="sent">
+            <DottedDetail
+              detail={t("sent.timeEntriesDetail")}
+              title={t("sent.timeEntries")}
+            >
+              {t("sent.timeEntries")}
+            </DottedDetail>
+          </Fact>
+        );
       case "aiDrafts":
         return (
-          <Fact
-            key={fact}
-            kind="sent"
-            text={t("sent.aiDrafts", aiDraftInputs)}
-          />
+          <Fact key={fact} kind="sent">
+            <DottedDetail
+              detail={t("sent.aiDraftsDetail", aiDraftInputs)}
+              title={t("sent.aiDraftsTitle")}
+            >
+              {t("sent.aiDrafts", { provider: aiDraftInputs.provider })}
+            </DottedDetail>
+          </Fact>
         );
       default:
         fact satisfies never;
@@ -129,11 +140,11 @@ const FACT_ICONS = {
 } as const;
 
 const Fact = ({
+  children,
   kind,
-  text,
 }: {
+  children: ReactNode;
   kind: keyof typeof FACT_ICONS;
-  text: string;
 }) => {
   const Icon = FACT_ICONS[kind];
   return (
@@ -149,7 +160,7 @@ const Fact = ({
       >
         <Icon className="size-2.5" />
       </span>
-      {text}
+      <span className="min-w-0">{children}</span>
     </li>
   );
 };

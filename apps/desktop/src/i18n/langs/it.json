@@ -164,7 +164,7 @@
         "titles": "i titoli delle finestre e i nomi dei documenti registrati"
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
-      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno quando vuoi.",
+      "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno.",
       "never": {
         "audio": "Audio del microfono",
         "keystrokes": "Tasti premuti o testo digitato",
@@ -182,8 +182,11 @@
       },
       "recordedTitle": "Cosa viene registrato",
       "sent": {
-        "aiDrafts": "Bozze di stella AI che richiedi, una volta consentite. Per ciascuna, stella AI usa: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
-        "timeEntries": "Registrazioni del tempo che crei: pratica, data, durata, descrizione (che può citare finestre e documenti), stato di fatturabilità ed eventuali codici di fatturazione"
+        "aiDrafts": "Bozze AI richieste, inviate a {provider}; non salvate da stella",
+        "aiDraftsDetail": "Una volta consentite, ogni bozza invia: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
+        "aiDraftsTitle": "Bozze AI",
+        "timeEntries": "Registrazioni del tempo che crei",
+        "timeEntriesDetail": "Pratica, data, durata, descrizione (che può citare finestre e documenti), stato di fatturabilità ed eventuali codici di fatturazione."
       },
       "sentTitle": "Cosa lascia questo computer",
       "storedMac": "Cifrato su questo Mac, solo per il tuo account",
@@ -1018,8 +1021,8 @@
       "outsideRegion": "Fuori dalla tua regione",
       "retainsData": "Conserva il tuo audio",
       "retainsDataTitle": "{provider} conserva ciò che detti",
-      "retainsDataWarning": "Questo modello è eseguito su un account senza zero data retention. {provider} conserva l’audio e la trascrizione di tutto ciò che detti secondo i propri termini, fuori dal controllo di stella. Non dettare con questo modello informazioni riservate o dei clienti.",
-      "retentionSummary": "{provider} salva l’audio. Non inviare dati dei clienti.",
+      "retainsDataWarning": "Questo modello è eseguito su un account senza zero data retention. {provider} conserva l’audio e la trascrizione di tutto ciò che detti secondo i propri termini, fuori dal controllo di stella. Verifica i termini di servizio di {provider}.",
+      "retentionSummary": "{provider} salva l’audio. Verifica i suoi termini di servizio.",
       "title": "Trascrivi con",
       "unavailable": "La trascrizione di stella AI non è disponibile al momento. Riprova più tardi.",
       "unavailableProvider": "Il provider AI della tua organizzazione non offre la trascrizione.",
@@ -1763,7 +1766,7 @@
       "localMissing": "Scarica il modello vocale in Impostazioni, sotto Dettatura, per trascrivere su questo computer.",
       "localMissingCloud": "Scarica il modello vocale in Impostazioni, sotto Dettatura, oppure trascrivi con stella AI.",
       "modelFailed": "Non è stato possibile leggere il modello di stella AI, quindi al momento non è possibile trascrivere con stella AI. Riprova oppure trascrivi su questo computer.",
-      "retainsData": "{provider} conserva la registrazione e la trascrizione alle proprie condizioni, al di fuori del controllo di stella. Non inviare informazioni riservate o dati dei clienti.",
+      "retainsData": "{provider} conserva la registrazione e la trascrizione alle proprie condizioni, al di fuori del controllo di stella. Verifica i termini di servizio di {provider}.",
       "thisComputer": "Questo computer",
       "title": "Trascrivi con",
       "useLocal": "Scegli questo computer per trascrivere la registrazione."

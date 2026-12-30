@@ -164,7 +164,7 @@
         "titles": "zaznamenané názvy oken a dokumentů"
       },
       "aiDraftProvider": "poskytovateli AI, kterého používá vaše kancelář, nebo poskytovateli stella AI",
-      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Kdykoli můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
+      "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
       "never": {
         "audio": "Zvuk z mikrofonu",
         "keystrokes": "Stisky kláves ani psaný text",
@@ -182,8 +182,11 @@
       },
       "recordedTitle": "Co se zaznamenává",
       "sent": {
-        "aiDrafts": "Návrhy od služby stella AI, o které po udělení souhlasu požádáte. Ke každému stella AI použije: {inputs}. Vše jde k {provider}, jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
-        "timeEntries": "Časové záznamy, které vytvoříte: spis, datum, délka, popis (může obsahovat názvy oken a dokumentů), fakturovatelnost a případné fakturační kódy"
+        "aiDrafts": "AI návrhy, o které požádáte; jdou k {provider} a stella je neukládá",
+        "aiDraftsDetail": "Po udělení souhlasu každý návrh odešle: {inputs}. Vše jde k {provider} jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
+        "aiDraftsTitle": "AI návrhy",
+        "timeEntries": "Časové záznamy, které vytvoříte",
+        "timeEntriesDetail": "Spis, datum, délka, popis (může obsahovat názvy oken a dokumentů), fakturovatelnost a případné fakturační kódy."
       },
       "sentTitle": "Co opouští tento počítač",
       "storedMac": "Šifrováno v tomto Macu, jen pro váš účet",
@@ -1018,8 +1021,8 @@
       "outsideRegion": "Mimo váš region",
       "retainsData": "Uchovává váš zvuk",
       "retainsDataTitle": "{provider} si ponechává, co diktujete",
-      "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Nediktujte s ním důvěrné ani klientské informace.",
-      "retentionSummary": "{provider} ukládá zvuk. Neposílejte údaje klientů.",
+      "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Zkontrolujte obchodní podmínky {provider}.",
+      "retentionSummary": "{provider} ukládá zvuk. Zkontrolujte jeho obchodní podmínky.",
       "title": "Převádět pomocí",
       "unavailable": "Převod pomocí stella AI teď není k dispozici. Zkuste to později.",
       "unavailableProvider": "Poskytovatel AI vaší organizace převod řeči nenabízí.",
@@ -1763,7 +1766,7 @@
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",
       "localMissingCloud": "Stáhněte si v Nastavení v části Diktování řečový model, nebo přepisujte pomocí stella AI.",
       "modelFailed": "Model stella AI se nepodařilo načíst, takže stella AI teď nemůže přepisovat. Zkuste to znovu, nebo přepisujte na tomto počítači.",
-      "retainsData": "{provider} ukládá nahrávku a přepis podle vlastních podmínek mimo kontrolu aplikace stella. Neposílejte důvěrné informace ani údaje klientů.",
+      "retainsData": "{provider} ukládá nahrávku a přepis podle vlastních podmínek mimo kontrolu aplikace stella. Zkontrolujte obchodní podmínky {provider}.",
       "thisComputer": "Tento počítač",
       "title": "Přepsat pomocí",
       "useLocal": "Pro přepis nahrávky vyberte tento počítač."
