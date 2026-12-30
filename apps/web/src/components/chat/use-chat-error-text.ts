@@ -28,6 +28,7 @@ export const useChatErrorText = () => {
         ? startedActionsText(answer.parts, {
             title: (call) =>
               toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
+            delegated: () => t("chat.emptyReply.delegated"),
             // Commas alone: a joining word would follow the formatting locale.
             list: (names) => format.list(names, { type: "unit" }),
             more: (values) => t("chat.emptyReply.more", values),

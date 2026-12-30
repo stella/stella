@@ -152,6 +152,7 @@
     "elsewhereUnreadable": "Programėlei nepavyko įkelti kito veiksmo. Norėdami tęsti, atnaujinkite pokalbį arba atverkite jį naršyklėje.",
     "emptyDescription": "Klauskite apie savo bylas ir dokumentus, o prie kiekvieno atsakymo grįžkite vėliau.",
     "emptyReply": {
+      "delegated": "Darbo skaidymas į dalines užduotis",
       "done": "Atsakymo negauta. Jau atlikta: {done}. Bandant dar kartą tai gali būti pakartota.",
       "mixed": "Atsakymo negauta. Jau atlikta: {done}. Galbūt jau atlikta: {unknown}. Patikrinkite prieš bandydami dar kartą, nes veiksmai gali pasikartoti.",
       "more": "{action} ir dar {count, plural, one {#} few {#} many {#} other {#}}",

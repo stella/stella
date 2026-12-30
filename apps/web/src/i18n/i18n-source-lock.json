@@ -2062,6 +2062,7 @@
   "chat.editableFilePlaceholder": "Chat about or edit {title}",
   "chat.editableFilePlaceholderAction": "Chat about or edit",
   "chat.editorLoading": "Loading editor…",
+  "chat.emptyReply.delegated": "Splitting the work into smaller tasks",
   "chat.emptyReply.done": "No answer came back. Already done: {done}. Trying again may do it again.",
   "chat.emptyReply.mixed": "No answer came back. Already done: {done}. May already have been done: {unknown}. Check before you try again, as it may repeat them.",
   "chat.emptyReply.more": "{action} and {count, plural, one {# more} other {# more}}",

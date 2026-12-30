@@ -152,6 +152,7 @@
     "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a csevegést, vagy nyissa meg a böngészőben.",
     "emptyDescription": "Kérdezzen az ügyeiről és dokumentumairól, és később térjen vissza bármelyik válaszhoz.",
     "emptyReply": {
+      "delegated": "A munka felosztása részfeladatokra",
       "done": "Nem érkezett válasz. Már megtörtént: {done}. Az újabb próbálkozás megismételheti.",
       "mixed": "Nem érkezett válasz. Már megtörtént: {done}. Lehet, hogy már megtörtént: {unknown}. Ellenőrizze, mielőtt újra próbálkozik, mert a műveletek megismétlődhetnek.",
       "more": "{action} és még {count, plural, one {#} other {#}}",

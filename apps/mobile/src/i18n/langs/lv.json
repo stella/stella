@@ -152,6 +152,7 @@
     "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet tērzēšanu vai atveriet to pārlūkā.",
     "emptyDescription": "Jautājiet par savām lietām un dokumentiem un vēlāk atgriezieties pie katras atbildes.",
     "emptyReply": {
+      "delegated": "Darba sadalīšana apakšuzdevumos",
       "done": "Atbilde netika saņemta. Jau izdarīts: {done}. Mēģinot vēlreiz, tas var atkārtoties.",
       "mixed": "Atbilde netika saņemta. Jau izdarīts: {done}. Iespējams, jau izdarīts: {unknown}. Pārbaudiet to, pirms mēģināt vēlreiz, jo darbības var atkārtoties.",
       "more": "{action} un vēl {count, plural, zero {#} one {#} other {#}}",

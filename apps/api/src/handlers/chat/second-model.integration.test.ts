@@ -222,6 +222,7 @@ const noticeOf = (
 ) =>
   startedActionsText(messages ?? [], {
     title: ({ name }) => name,
+    delegated: () => "delegated",
     list: (names) => names.join(", "),
     more: ({ action, count }) => `${action} +${count}`,
     done: ({ done }) => `done: ${done}`,

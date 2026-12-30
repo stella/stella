@@ -42,6 +42,7 @@ export const useChatFailureText = () => {
       failure === "empty_completion" && answerParts !== undefined
         ? startedActionsText(answerParts, {
             title,
+            delegated: () => t("emptyReply.delegated"),
             list: (names) => format.list(names, { type: "unit" }),
             more: (values) => t("emptyReply.more", values),
             done: (values) => t("emptyReply.done", values),

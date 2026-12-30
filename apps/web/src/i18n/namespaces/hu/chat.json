@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Csevegés vagy szerkesztés",
     "editorLoading": "Szerkesztő betöltése…",
     "emptyReply": {
+      "delegated": "A munka felosztása részfeladatokra",
       "done": "Nem érkezett válasz. Már megtörtént: {done}. Az újabb próbálkozás megismételheti.",
       "mixed": "Nem érkezett válasz. Már megtörtént: {done}. Lehet, hogy már megtörtént: {unknown}. Ellenőrizze, mielőtt újra próbálkozik, mert a műveletek megismétlődhetnek.",
       "more": "{action} és még {count, plural, one {#} other {#}}",

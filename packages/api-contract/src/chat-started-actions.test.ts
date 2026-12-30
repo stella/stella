@@ -7,6 +7,7 @@ import { chatToolLabel } from "./chat-tool-activity";
 
 const words = {
   title: ({ name }: { name: string }) => chatToolLabel(name),
+  delegated: () => "Delegated",
   list: (names: readonly string[]) => names.join(", "),
   more: ({ action, count }: { action: string; count: number }) =>
     `${action} +${count}`,
@@ -63,6 +64,31 @@ describe("startedActionsText", () => {
       "no result",
       [{ ...call("web_search", "approval-responded"), ...APPROVED }],
       "unknown: web_search",
+    ],
+    [
+      "a call without its result",
+      [call(DELETE, "complete")],
+      "unknown: Delete file (External)",
+    ],
+    [
+      "delegated work",
+      [call("spawn_subagents", "complete", { results: [] })],
+      "unknown: Delegated",
+    ],
+    [
+      "delegated work on the member's computer",
+      [
+        {
+          ...call("harness_native_tool", "complete", { status: "completed" }),
+          input: { detail: { kind: "subagent" } },
+        },
+      ],
+      "unknown: Delegated",
+    ],
+    [
+      "a message sent while the turn ran",
+      [call("user_message", "complete", {})],
+      null,
     ],
     [
       "a turn that ended first",

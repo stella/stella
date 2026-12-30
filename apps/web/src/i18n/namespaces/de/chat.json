@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Chatten oder bearbeiten",
     "editorLoading": "Editor wird geladen…",
     "emptyReply": {
+      "delegated": "Aufteilen der Arbeit in Teilaufgaben",
       "done": "Es kam keine Antwort. Bereits ausgeführt: {done}. Ein neuer Versuch kann dies wiederholen.",
       "mixed": "Es kam keine Antwort. Bereits ausgeführt: {done}. Möglicherweise bereits ausgeführt: {unknown}. Prüfen Sie das, bevor Sie es erneut versuchen, da sich die Schritte wiederholen können.",
       "more": "{action} und {count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",

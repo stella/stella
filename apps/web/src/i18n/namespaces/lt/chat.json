@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Kalbėtis arba redaguoti",
     "editorLoading": "Įkeliamas redaktorius…",
     "emptyReply": {
+      "delegated": "Darbo skaidymas į dalines užduotis",
       "done": "Atsakymo negauta. Jau atlikta: {done}. Bandant dar kartą tai gali būti pakartota.",
       "mixed": "Atsakymo negauta. Jau atlikta: {done}. Galbūt jau atlikta: {unknown}. Patikrinkite prieš bandydami dar kartą, nes veiksmai gali pasikartoti.",
       "more": "{action} ir dar {count, plural, one {#} few {#} many {#} other {#}}",

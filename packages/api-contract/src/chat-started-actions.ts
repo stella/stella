@@ -3,6 +3,8 @@ import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "./chat-declined-call";
+import { CHAT_LOCAL_RUN_TOOL_NAMES } from "./chat-local-run-tool";
+import { CHAT_LOCAL_RUN_STEER_TOOL } from "./chat-run-target";
 import {
   type ChatActivityPart,
   isFailedToolOutput,
@@ -40,6 +42,21 @@ const isDeclined = ({ approval, output, type }: StartedCallPart): boolean =>
     "error" in output &&
     output.error === CHAT_TOOL_DECLINED_ERROR);
 
+/**
+ * Whether the call hands work to runs of their own: the chat's own tool for
+ * it, or the same step of a run on the member's computer.
+ */
+const isDelegation = ({ input, name }: StartedCallPart): boolean =>
+  name === "spawn_subagents" ||
+  (name === CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool &&
+    typeof input === "object" &&
+    input !== null &&
+    "detail" in input &&
+    typeof input.detail === "object" &&
+    input.detail !== null &&
+    "kind" in input.detail &&
+    input.detail.kind === "subagent");
+
 /** How the call stands, or null for one that did not start. */
 const startedCallOutcome = (
   part: StartedCallPart,
@@ -53,7 +70,13 @@ const startedCallOutcome = (
     case "approval-requested":
       return null;
     case "complete":
-      return isFailedToolOutput(part.output) ? "unknown" : "done";
+      // Only a result proves the call done, and a delegation's result does
+      // not say how each step of its runs ended.
+      return part.output === undefined ||
+        isFailedToolOutput(part.output) ||
+        isDelegation(part)
+        ? "unknown"
+        : "done";
     case "error":
       return approvedCallEndingOf(part.output) === "not-started"
         ? null
@@ -78,6 +101,8 @@ const NAMED_ACTIONS_MAX = 3;
 export type StartedActionsWords = {
   /** The title the surface's card gives a tool of stella's own. */
   readonly title: (call: StartedCall) => string;
+  /** Work handed to runs of their own, whatever its card is titled. */
+  readonly delegated: () => string;
   readonly list: (names: readonly string[]) => string;
   readonly more: (values: { action: string; count: number }) => string;
   readonly done: (values: { done: string }) => string;
@@ -85,7 +110,13 @@ export type StartedActionsWords = {
   readonly mixed: (values: { done: string; unknown: string }) => string;
 };
 
-const actionName = (call: StartedCall, words: StartedActionsWords): string => {
+const actionName = (
+  call: StartedCall & { readonly type: string },
+  words: StartedActionsWords,
+): string => {
+  if (isDelegation(call)) {
+    return words.delegated();
+  }
   const connector = externalMcpConnectorSlugOf(call.name);
   if (connector === null) {
     return words.title(call);
@@ -122,6 +153,8 @@ export const startedActionsText = (
     if (
       part.type !== "tool-call" ||
       typeof name !== "string" ||
+      // What the person sent while the turn ran is no action of the turn.
+      name === CHAT_LOCAL_RUN_STEER_TOOL ||
       isUserInputChatToolName(name) ||
       isUnaskedReadTool(name)
     ) {
@@ -129,7 +162,9 @@ export const startedActionsText = (
     }
     const outcome = startedCallOutcome(part);
     if (outcome !== null) {
-      names[outcome].add(actionName({ input, name, output }, words));
+      names[outcome].add(
+        actionName({ input, name, output, type: part.type }, words),
+      );
     }
   }
   const done = namesText(names.done, words);

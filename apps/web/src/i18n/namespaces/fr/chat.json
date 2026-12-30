@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Discuter ou modifier",
     "editorLoading": "Chargement de l’éditeur…",
     "emptyReply": {
+      "delegated": "Répartition du travail en sous-tâches",
       "done": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Un nouvel essai peut le refaire.",
       "mixed": "Aucune réponse n’est arrivée. Déjà effectué : {done}. Peut-être déjà effectué : {unknown}. Vérifiez avant de réessayer, car ces actions peuvent se répéter.",
       "more": "{action} et {count, plural, one {# autre} many {# autres} other {# autres}}",

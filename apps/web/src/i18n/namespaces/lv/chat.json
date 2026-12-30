@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Tērzēt vai rediģēt",
     "editorLoading": "Ielādē redaktoru…",
     "emptyReply": {
+      "delegated": "Darba sadalīšana apakšuzdevumos",
       "done": "Atbilde netika saņemta. Jau izdarīts: {done}. Mēģinot vēlreiz, tas var atkārtoties.",
       "mixed": "Atbilde netika saņemta. Jau izdarīts: {done}. Iespējams, jau izdarīts: {unknown}. Pārbaudiet to, pirms mēģināt vēlreiz, jo darbības var atkārtoties.",
       "more": "{action} un vēl {count, plural, zero {#} one {#} other {#}}",

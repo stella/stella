@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Vestle või muuda",
     "editorLoading": "Redaktori laadimine…",
     "emptyReply": {
+      "delegated": "Töö jagamine alamülesanneteks",
       "done": "Vastust ei tulnud. Juba tehtud: {done}. Uuesti proovimine võib seda korrata.",
       "mixed": "Vastust ei tulnud. Juba tehtud: {done}. Võib-olla juba tehtud: {unknown}. Kontrollige seda enne uuesti proovimist, sest toimingud võivad korduda.",
       "more": "{action} ja veel {count, plural, one {#} other {#}}",

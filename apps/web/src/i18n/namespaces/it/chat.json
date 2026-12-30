@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Chatta o modifica",
     "editorLoading": "Caricamento dell’editor…",
     "emptyReply": {
+      "delegated": "Suddivisione del lavoro in attività più piccole",
       "done": "Non è arrivata alcuna risposta. Già eseguito: {done}. Un nuovo tentativo può ripeterlo.",
       "mixed": "Non è arrivata alcuna risposta. Già eseguito: {done}. Forse già eseguito: {unknown}. Verifichi prima di riprovare, perché le azioni possono ripetersi.",
       "more": "{action} e {count, plural, one {un’altra azione} many {altre # azioni} other {altre # azioni}}",

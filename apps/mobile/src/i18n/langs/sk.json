@@ -152,6 +152,7 @@
     "elsewhereUnreadable": "Aplikácii sa nepodarilo načítať ďalší krok. Obnovte chat alebo ho otvorte na webe.",
     "emptyDescription": "Pýtajte sa na svoje spisy a dokumenty a ku každej odpovedi sa neskôr vráťte.",
     "emptyReply": {
+      "delegated": "Rozdelenie práce na čiastkové úlohy",
       "done": "Neprišla žiadna odpoveď. Už vykonané: {done}. Ďalší pokus to môže vykonať znova.",
       "mixed": "Neprišla žiadna odpoveď. Už vykonané: {done}. Možno už vykonané: {unknown}. Skôr než to skúsite znova, overte to, inak sa kroky môžu zopakovať.",
       "more": "{action} a {count, plural, one {# ďalší} few {# ďalšie} many {# ďalšieho} other {# ďalších}}",

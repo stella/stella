@@ -152,6 +152,7 @@
     "elsewhereUnreadable": "La aplicación no pudo cargar el siguiente paso. Actualiza el chat o ábrelo en la web para continuar.",
     "emptyDescription": "Pregunte sobre sus asuntos y documentos, y vuelva a cada respuesta más tarde.",
     "emptyReply": {
+      "delegated": "División del trabajo en tareas parciales",
       "done": "No llegó ninguna respuesta. Ya realizado: {done}. Si lo intenta de nuevo, puede repetirse.",
       "mixed": "No llegó ninguna respuesta. Ya realizado: {done}. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo, porque puede repetirse.",
       "more": "{action} y {count, plural, one {# más} many {# más} other {# más}}",

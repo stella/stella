@@ -431,6 +431,7 @@
     "editableFilePlaceholderAction": "Chat o editar",
     "editorLoading": "Cargando el editor…",
     "emptyReply": {
+      "delegated": "División del trabajo en tareas parciales",
       "done": "No llegó ninguna respuesta. Ya realizado: {done}. Si lo intenta de nuevo, puede repetirse.",
       "mixed": "No llegó ninguna respuesta. Ya realizado: {done}. Puede que ya se haya realizado: {unknown}. Compruébelo antes de intentarlo de nuevo, porque puede repetirse.",
       "more": "{action} y {count, plural, one {# más} many {# más} other {# más}}",
