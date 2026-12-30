@@ -28,24 +28,30 @@ export type DownloadQuestion = {
 const inspectionNotices = (
   warn: (name: string, answer: (yes: boolean) => void) => () => void,
 ) => {
-  const notices = new Set<() => void>();
-  const warnUnchecked = (fileName: string, answer: (yes: boolean) => void) => {
+  const notices = new Map<string | symbol, () => void>();
+  const warnUnchecked = (
+    fileName: string,
+    answer: (yes: boolean) => void,
+    key: string | symbol = Symbol("unchecked"),
+  ) => {
+    const finish = (yes: boolean) => {
+      if (notices.get(key) === stop) {
+        notices.delete(key);
+        answer(yes);
+      }
+    };
     const stop = () => {
       finish(false);
       dismiss();
     };
-    const finish = (yes: boolean) => {
-      if (notices.delete(stop)) {
-        answer(yes);
-      }
-    };
-    notices.add(stop);
+    notices.set(key, stop);
     const dismiss = warn(fileName, finish);
   };
   return {
     warnUnchecked,
+    retire: (key: string) => notices.get(key)?.(),
     closeNotices: () => {
-      for (const stop of notices) {
+      for (const stop of notices.values()) {
         stop();
       }
     },
@@ -74,7 +80,7 @@ export const createDownloadVisit = (
   let cancel: (() => void) | undefined;
   let live = true;
   const current = () => live;
-  const { warnUnchecked, closeNotices } = inspectionNotices(warn);
+  const { warnUnchecked, retire, closeNotices } = inspectionNotices(warn);
   let tail = Promise.resolve();
   const decide = async (
     fileName: string,
@@ -145,6 +151,8 @@ export const createDownloadVisit = (
       save(blob, fileName, "reviewed");
       return true;
     }
+    const copy = JSON.stringify([attempts.identity, report.digest]);
+    retire(copy);
     const key = JSON.stringify([attempts.identity, report]);
     const previous = attempts.decisions.get(key);
     if (previous) {
@@ -175,11 +183,15 @@ export const createDownloadVisit = (
       if (answer === "unavailable") {
         // The notice owns the remaining choice. Release the initiating button
         // and never remember a download made without the question.
-        warnUnchecked(fileName, (accepted) => {
-          if (accepted) {
-            save(blob, fileName, "reviewed");
-          }
-        });
+        warnUnchecked(
+          fileName,
+          (accepted) => {
+            if (accepted) {
+              save(blob, fileName, "reviewed");
+            }
+          },
+          copy,
+        );
         return false;
       }
       save(blob, fileName, "reviewed");

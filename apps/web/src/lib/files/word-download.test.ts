@@ -324,3 +324,45 @@ test("dismissing a failed prompt's notice releases the same file for a fresh dec
   expect(saved).toEqual([doc]);
   visit.close();
 });
+
+test("retry retires only the fallback notice for the same file and bytes before the new question", async () => {
+  let next = Promise.withResolvers<DownloadQuestion>();
+  const saved: Blob[] = [];
+  const notices: { answer: (yes: boolean) => void; closed: boolean }[] = [];
+  const visit = createDownloadVisit(
+    (question) => {
+      if (question) {
+        next.resolve(question);
+      }
+    },
+    (_file, answer) => {
+      const entry = { answer, closed: false };
+      notices.push(entry);
+      return () => {
+        entry.closed = true;
+      };
+    },
+    async (bytes) => ({ ...changed, digest: await bytes.text() }),
+    (bytes) => {
+      saved.push(bytes);
+    },
+  );
+  const ask = async (
+    fieldId: string,
+    text: string,
+    decision: false | "unavailable",
+  ) => {
+    const result = visit.offer({ ...matter, fieldId }, new Blob([text]), name);
+    (await next.promise).answer(decision);
+    next = Promise.withResolvers<DownloadQuestion>();
+    expect(await result).toBe(false);
+  };
+  await ask("a", "first", "unavailable");
+  await ask("b", "first", "unavailable");
+  await ask("a", "second", "unavailable");
+  await ask("a", "first", false);
+  notices[0]?.answer(true);
+  expect(saved).toEqual([]);
+  expect(notices.map((n) => n.closed)).toEqual([true, false, false]);
+  visit.close();
+});

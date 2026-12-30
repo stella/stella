@@ -17,11 +17,15 @@ export const LazyPart = <P extends object>({
   pending?: ReactNode;
 }) => {
   const create = () => lazy(load);
-  const [Part, replace] = useState(create);
+  const [Part, replace] = useState<ReturnType<typeof create> | null>(create);
+  if (!Part) {
+    return <>{failure(() => replace(create()))}</>;
+  }
   return (
     <CatchBoundary
-      getResetKey={() => Part}
-      errorComponent={() => <>{failure(() => replace(create()))}</>}
+      getResetKey={() => 0}
+      errorComponent={() => null}
+      onCatch={() => replace(null)}
     >
       <Suspense fallback={pending}>
         <Part {...props} />

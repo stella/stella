@@ -2,7 +2,6 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-import { stellaToast } from "@stll/ui/toast";
 
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import englishMessages from "@/i18n/langs/en.json";
@@ -11,6 +10,7 @@ import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
+const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { CatchBoundary } = await import("@tanstack/react-router");
 const { createRootCaughtErrorHandler } =
   await import("@/lib/analytics/root-caught-error");
@@ -102,4 +102,45 @@ test("a missing question chunk leaves unsaved work open, releases the download a
     release();
     toast.mockRestore();
   }
+});
+
+test("cancelling the next question leaves no earlier Download action on screen", async () => {
+  using downloads = observeDownloads();
+  const load = mock(async () => ({
+    default: ({ question }: { question: DownloadQuestion }) => (
+      <button type="button" onClick={() => question.answer(false)}>
+        {englishMessages.common.cancel}
+      </button>
+    ),
+  }));
+  load.mockRejectedValueOnce(
+    new TypeError("Failed to fetch dynamically imported module"),
+  );
+  const frame = render(
+    <ToastProvider closeLabel="Close notification">
+      <WordDownloadHost
+        load={load}
+        inspect={async () => ({
+          status: "checked",
+          digest: "one",
+          changes: ["header"],
+          comments: [],
+          hidden: [],
+        })}
+      />
+    </ToastProvider>,
+    { onCaughtError: () => undefined },
+  );
+  const download = prepareDownload({ kind: "chat", id: "draft" });
+  const start = async () =>
+    await download(new Blob(["original"]), "draft.docx");
+  const first = start();
+  const old = await frame.findByText(englishMessages.common.download);
+  expect(await first).toBe(false);
+  const retry = start();
+  fireEvent.click(await frame.findByText(englishMessages.common.cancel));
+  expect(await retry).toBe(false);
+  await waitFor(() => expect(old.isConnected).toBe(false));
+  fireEvent.click(old);
+  expect(downloads.clicks).toEqual([]);
 });
