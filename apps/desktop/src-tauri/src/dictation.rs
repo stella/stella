@@ -48,6 +48,7 @@ use crate::{
   dictation_edits::{self, LearnFromEdits, LearnFromEditsState},
   dictation_fix,
   dictation_focus::{self, FocusTarget},
+  dictation_format::Segment,
   dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
   dictation_hold_key::{
     self, Action, Gesture, GlobeKey, HoldChoice, KeyMode, LockGestures, MenuCommand,
@@ -56,7 +57,7 @@ use crate::{
   dictation_local_cleanup::{self, CleanupPlace, End, LocalMiss, LocalSkip, Side},
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
-  dictation_retype::{self, LastDictation, Request},
+  dictation_retype::{self, LastDictation, LastSource, Request},
   dictation_voice_commands::{Phrases, PhrasesSnapshot, VoiceCommand},
   dictation_words,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
@@ -1387,17 +1388,153 @@ pub fn remember_last(app: &AppHandle, last: LastDictation) {
   }
 }
 
-/// The last dictation, while clipboard history still holds it; one it no
-/// longer holds is forgotten.
+/// Remembers the whole dictation in memory ONLY when clipboard history was
+/// off, another copy replaced the board mid-dictation, and a non-password
+/// guard refused typing. Dropped at the next dictation start, quit, screen
+/// lock, or after `TEMPORARY_RETENTION` (10 minutes).
+pub fn remember_temporary_last(
+  app: &AppHandle,
+  transcript: String,
+  cleaned: Option<Vec<Segment>>,
+) {
+  use std::sync::atomic::{AtomicU64, Ordering};
+  static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+  let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+  let expires_at = std::time::Instant::now() + dictation_retype::TEMPORARY_RETENTION;
+  let last = LastDictation {
+    source: LastSource::Temporary {
+      generation,
+      expires_at,
+    },
+    transcript,
+    cleaned,
+  };
+  let first = app
+    .state::<DictationState>()
+    .update(|inner| inner.last.replace(last).is_none());
+  if first {
+    crate::activity::refresh_tray(app);
+  }
+  let watch_app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    loop {
+      tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+      let still_held = watch_app.state::<DictationState>().update(|inner| {
+        matches!(
+          inner.last,
+          Some(LastDictation {
+            source: LastSource::Temporary {
+              generation: active,
+              ..
+            },
+            ..
+          }) if active == generation
+        )
+      });
+      if !still_held {
+        break;
+      }
+      let locked = stella_desktop_macos::screen_state()
+        == stella_desktop_macos::ScreenState::Locked;
+      if locked || std::time::Instant::now() >= expires_at {
+        drop_temporary_generation(&watch_app, generation);
+        break;
+      }
+    }
+  });
+}
+
+fn drop_temporary_generation(app: &AppHandle, generation: u64) {
+  let dropped = app.state::<DictationState>().update(|inner| {
+    let matches = matches!(
+      inner.last,
+      Some(LastDictation {
+        source: LastSource::Temporary {
+          generation: active,
+          ..
+        },
+        ..
+      }) if active == generation
+    );
+    if matches {
+      inner.last = None;
+      true
+    } else {
+      false
+    }
+  });
+  if dropped {
+    crate::activity::refresh_tray(app);
+  }
+}
+
+/// Drops any temporary in-memory `LastDictation` (next dictation start or quit).
+pub fn drop_temporary_last(app: &AppHandle) {
+  let dropped = app.state::<DictationState>().update(|inner| {
+    if matches!(
+      inner.last,
+      Some(LastDictation {
+        source: LastSource::Temporary { .. },
+        ..
+      })
+    ) {
+      inner.last = None;
+      true
+    } else {
+      false
+    }
+  });
+  if dropped {
+    crate::activity::refresh_tray(app);
+  }
+}
+
+/// Whether a live temporary in-memory `LastDictation` is currently held.
+pub fn has_temporary_last(app: &AppHandle) -> bool {
+  let source = app
+    .state::<DictationState>()
+    .update(|inner| inner.last.as_ref().map(|last| last.source.clone()));
+  let Some(source @ LastSource::Temporary { .. }) = source else {
+    return false;
+  };
+  let locked =
+    stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked;
+  if dictation_retype::should_drop_temporary(&source, std::time::Instant::now(), locked)
+  {
+    drop_temporary_last(app);
+    return false;
+  }
+  true
+}
+
+/// The last dictation, while clipboard history still holds it (or while a
+/// temporary in-memory copy is still within its lifetime and unlocked).
 pub fn last_dictation(app: &AppHandle) -> Option<LastDictation> {
   let last = app
     .state::<DictationState>()
     .update(|inner| inner.last.clone())?;
-  if crate::clipboard::holds_dictation(app, &last.history_id) {
-    return Some(last);
+  match &last.source {
+    LastSource::History(id) => {
+      if crate::clipboard::holds_dictation(app, id) {
+        return Some(last);
+      }
+      forget_last(app);
+      None
+    }
+    LastSource::Temporary { .. } => {
+      let locked = stella_desktop_macos::screen_state()
+        == stella_desktop_macos::ScreenState::Locked;
+      if dictation_retype::should_drop_temporary(
+        &last.source,
+        std::time::Instant::now(),
+        locked,
+      ) {
+        drop_temporary_last(app);
+        return None;
+      }
+      Some(last)
+    }
   }
-  forget_last(app);
-  None
 }
 
 /// Forgets the last dictation once clipboard history no longer holds it:
@@ -1406,7 +1543,13 @@ pub fn last_dictation(app: &AppHandle) -> Option<LastDictation> {
 fn forget_last_unless_held(app: &AppHandle) {
   let Some(id) = app
     .state::<DictationState>()
-    .update(|inner| inner.last.as_ref().map(|last| last.history_id.clone()))
+    .update(|inner| match &inner.last {
+      Some(LastDictation {
+        source: LastSource::History(id),
+        ..
+      }) => Some(id.clone()),
+      _ => None,
+    })
   else {
     return;
   };
@@ -1564,7 +1707,12 @@ pub fn report_input_failure(
       input_device: input_device.clone(),
     });
   });
-  crate::dictation_notice::on_failure(app, failed.failure, input_device);
+  crate::dictation_notice::on_failure_with_retype(
+    app,
+    failed.failure,
+    input_device,
+    failed.failure == Failure::PasteReplaced && has_temporary_last(app),
+  );
 }
 
 pub fn clear_failure(app: &AppHandle) {

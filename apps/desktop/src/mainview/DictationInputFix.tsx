@@ -66,7 +66,7 @@ export const DictationInputFix = ({
     { fix: snapshot.fix, kind: failure },
     DESKTOP_PLATFORM,
   );
-  if (action === null) {
+  if (action === null || action === "retype") {
     return null;
   }
   const inputDevice =

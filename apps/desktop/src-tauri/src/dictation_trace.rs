@@ -138,6 +138,9 @@ pub enum Method {
 pub struct InsertionTrace {
   pub focus_read: Option<Duration>,
   pub method: Method,
+  /// True only when an external copy arrived mid-dictation (after at least
+  /// one run was pasted) and a non-password guard refused typing the rest.
+  pub paste_replaced_refused: bool,
 }
 
 /// One line of the local log.
@@ -625,6 +628,7 @@ mod tests {
           early_read: false,
           clipboard: ClipboardEnd::Restored,
         },
+        paste_replaced_refused: false,
       },
       kept_in_history: true,
     };

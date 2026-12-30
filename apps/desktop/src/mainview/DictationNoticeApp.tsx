@@ -37,6 +37,7 @@ const NOTICE_CHANGED_EVENT = "dictation-notice-changed";
 const DictationNoticeApp = () => {
   const t = useTranslations("dictation.notice");
   const microphoneT = useTranslations("dictation.microphone");
+  const trayT = useTranslations("tray");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(
     null,
   );
@@ -122,7 +123,9 @@ const DictationNoticeApp = () => {
               }}
               size="sm"
             >
-              {t(copy.action)}
+              {copy.action === "retype"
+                ? trayT("dictationRetype")
+                : t(copy.action)}
             </Button>
           )}
           {snapshot.kind === "microphone" ||

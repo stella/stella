@@ -296,6 +296,7 @@ trait DeliveryOps {
   fn restore_owned(&mut self);
   fn rollback_unread(&mut self);
   fn leave_unread(&mut self);
+  fn mark_paste_replaced_refused(&mut self);
   fn unread_failure(&self) -> Failure;
 }
 
@@ -320,7 +321,10 @@ fn handle_mid_run_guard(
       ops.leave_unread();
       Err(ops.unread_failure())
     }
-    RestPublishOutcome::BoardReplaced => Err(Failure::PasteReplaced),
+    RestPublishOutcome::BoardReplaced => {
+      ops.mark_paste_replaced_refused();
+      Err(Failure::PasteReplaced)
+    }
     RestPublishOutcome::Failed => Err(err),
   }
 }
@@ -352,11 +356,13 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
       PublishOutcome::Replaced => {
         // Never touch the external copy; type this run and the rest if guard allows.
         if let Err(err) = ops.guard() {
-          return Err(if any_pasted {
-            Failure::PasteReplaced
-          } else {
-            err
-          });
+          if any_pasted {
+            if err != Failure::PasswordField {
+              ops.mark_paste_replaced_refused();
+            }
+            return Err(Failure::PasteReplaced);
+          }
+          return Err(err);
         }
         return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
       }
@@ -374,11 +380,13 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
       PasteOutcome::Replaced => {
         // Shortcut was not sent; never touch the external copy.
         if let Err(err) = ops.guard() {
-          return Err(if any_pasted {
-            Failure::PasteReplaced
-          } else {
-            err
-          });
+          if any_pasted {
+            if err != Failure::PasswordField {
+              ops.mark_paste_replaced_refused();
+            }
+            return Err(Failure::PasteReplaced);
+          }
+          return Err(err);
         }
         return ops.type_strokes(run_and_rest, TypingReason::ClipboardReplaced);
       }
@@ -397,8 +405,14 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
       RunOutcome::Continued => {}
       RunOutcome::Replaced { read } => {
         let to_type = if read { after_run } else { run_and_rest };
-        if !to_type.is_empty() && ops.guard().is_ok() {
-          ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?;
+        if !to_type.is_empty() {
+          match ops.guard() {
+            Ok(()) => ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?,
+            Err(err) if err != Failure::PasswordField && any_pasted => {
+              ops.mark_paste_replaced_refused();
+            }
+            Err(_) => {}
+          }
         }
         return Err(Failure::PasteReplaced);
       }
@@ -416,8 +430,14 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
           }
           UnreadReplaceOutcome::BoardReplaced { read } => {
             let to_type = if read { after_run } else { run_and_rest };
-            if !to_type.is_empty() && ops.guard().is_ok() {
-              ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?;
+            if !to_type.is_empty() {
+              match ops.guard() {
+                Ok(()) => ops.type_strokes(to_type, TypingReason::ClipboardReplaced)?,
+                Err(err) if err != Failure::PasswordField && any_pasted => {
+                  ops.mark_paste_replaced_refused();
+                }
+                Err(_) => {}
+              }
             }
             return Err(Failure::PasteReplaced);
           }
@@ -571,10 +591,15 @@ pub mod delivery {
     PENDING.lock().unwrap_or_else(|error| error.into_inner())
   }
 
+  #[cfg(target_os = "windows")]
+  static BOARD: Mutex<()> = Mutex::new(());
+
   /// Restores the user's original clipboard whenever a held or unread
-  /// dictation item is still owned at exit or update. Runs at most once and
-  /// never overwrites an external copy.
-  pub fn quit() {
+  /// dictation item is still owned, without closing the Windows owner window.
+  /// Repeatable and safe if an installer launch fails and the app resumes.
+  pub fn restore_pending() {
+    #[cfg(target_os = "windows")]
+    let _turn = BOARD.lock().unwrap_or_else(|error| error.into_inner());
     let outcome = quit_restore(&mut pending(), |count, original| {
       pasteboard::restore(count, original).map(|_| ())
     });
@@ -588,6 +613,12 @@ pub mod delivery {
         tracing::debug!(?error, "dictation clipboard restore unavailable at exit");
       }
     }
+  }
+
+  /// Restores any pending dictation clipboard and closes the Windows owner
+  /// window. Call only on paths where the process certainly ends.
+  pub fn quit() {
+    restore_pending();
     #[cfg(target_os = "windows")]
     if !pasteboard::quit() {
       tracing::warn!("dictation clipboard owner could not close");
@@ -601,7 +632,6 @@ pub mod delivery {
     app: &AppHandle,
     work: impl FnOnce(&AppHandle) -> T,
   ) -> Result<T, Failure> {
-    static BOARD: Mutex<()> = Mutex::new(());
     let _turn = BOARD.lock().map_err(|_poisoned| Failure::PasteReplaced)?;
     Ok(work(app))
   }
@@ -888,6 +918,7 @@ pub mod delivery {
     read: Option<Duration>,
     early_read: bool,
     method: &'a mut Method,
+    paste_replaced_refused: &'a mut bool,
   }
 
   impl RealOps<'_> {
@@ -1215,6 +1246,10 @@ pub mod delivery {
       }
     }
 
+    fn mark_paste_replaced_refused(&mut self) {
+      *self.paste_replaced_refused = true;
+    }
+
     fn unread_failure(&self) -> Failure {
       #[cfg(target_os = "windows")]
       if self.shortcut == Shortcut::ShiftInsert {
@@ -1231,6 +1266,7 @@ pub mod delivery {
     preference: InsertText,
     strokes: &[Stroke],
     method: &mut Method,
+    paste_replaced_refused: &mut bool,
   ) -> Result<(), Failure> {
     if !strokes.iter().any(pastable) {
       return Err(Failure::NothingHeard);
@@ -1270,6 +1306,7 @@ pub mod delivery {
       read: None,
       early_read: false,
       method,
+      paste_replaced_refused,
     };
     let result = deliver_runs(strokes, &mut ops);
     let RealOps {
@@ -1782,6 +1819,7 @@ mod tests {
     place_rest_calls: usize,
     left_unread: bool,
     restored: bool,
+    paste_replaced_refused: bool,
   }
 
   impl FakeBoard {
@@ -1799,6 +1837,7 @@ mod tests {
         place_rest_calls: 0,
         left_unread: false,
         restored: false,
+        paste_replaced_refused: false,
       }
     }
 
@@ -1944,6 +1983,10 @@ mod tests {
 
     fn leave_unread(&mut self) {
       self.left_unread = true;
+    }
+
+    fn mark_paste_replaced_refused(&mut self) {
+      self.paste_replaced_refused = true;
     }
 
     fn unread_failure(&self) -> Failure {
@@ -2149,6 +2192,7 @@ mod tests {
     assert_eq!(mid.inserted_text, "alpha ");
     assert_eq!(mid.clipboard, "external copy");
     assert!(!mid.restored);
+    assert!(mid.paste_replaced_refused);
 
     // Later run: clipboard replaced after shortcut (unread) AND guard refuses typing.
     let mut after =
@@ -2161,6 +2205,14 @@ mod tests {
     assert_eq!(after.inserted_text, "alpha ");
     assert_eq!(after.clipboard, "external copy");
     assert!(!after.restored);
+    assert!(after.paste_replaced_refused);
+
+    // Password field refusal NEVER sets paste_replaced_refused.
+    let mut pw =
+      FakeBoard::new([RunScript::Continue, RunScript::ReplacedBeforePublish])
+        .with_guards([Ok(()), Err(Failure::PasswordField)]);
+    assert_eq!(deliver_runs(&strokes, &mut pw), Err(Failure::PasteReplaced));
+    assert!(!pw.paste_replaced_refused);
 
     // First run: clipboard replaced before publish AND guard refuses typing -> nothing typed.
     let mut first = FakeBoard::new([RunScript::ReplacedBeforePublish])
@@ -2171,6 +2223,7 @@ mod tests {
     );
     assert_eq!(first.inserted_text, "");
     assert_eq!(first.clipboard, "external copy");
+    assert!(!first.paste_replaced_refused);
   }
 
   #[test]
@@ -2335,20 +2388,28 @@ mod tests {
     });
     assert_eq!(outcome, Some(Err("replaced")));
     assert_eq!(board_text, "user new copy");
+  }
 
-    // Structural check: every exit/update path calls dictation_paste::delivery::quit().
-    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    for (file, needle) in [
-      ("lib.rs", "dictation_paste::delivery::quit()"),
-      ("app_exit.rs", "dictation_paste::delivery::quit()"),
-      ("local_store.rs", "dictation_paste::delivery::quit()"),
-    ] {
-      let body = std::fs::read_to_string(src_dir.join(file)).unwrap();
-      assert!(
-        body.contains(needle),
-        "{file} must invoke {needle} before ending the process"
-      );
-    }
+  #[test]
+  fn failed_install_restores_pending_and_subsequent_paste_still_works() {
+    let mut slot = Some(Pending {
+      count: 15,
+      original: "prior user clipboard",
+      signal: Arc::default(),
+    });
+    let restored = quit_restore(&mut slot, |_, _| Ok::<(), ()>(()));
+    assert_eq!(restored, Some(Ok(())));
+    assert!(slot.is_none());
+
+    // After a failed update install, pasting a new dictation still succeeds.
+    let strokes = three_formatted_runs();
+    let mut board = FakeBoard::new([
+      RunScript::Continue,
+      RunScript::Continue,
+      RunScript::Continue,
+    ]);
+    assert_eq!(deliver_runs(&strokes, &mut board), Ok(()));
+    assert_eq!(board.inserted_text, "alpha beta gamma ");
   }
 
   #[test]

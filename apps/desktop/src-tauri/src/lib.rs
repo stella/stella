@@ -735,7 +735,10 @@ pub fn run() {
       }
       tauri::RunEvent::Exit => {
         #[cfg(dictation)]
-        dictation_paste::delivery::quit();
+        {
+          dictation::drop_temporary_last(app);
+          dictation_paste::delivery::quit();
+        }
         app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.

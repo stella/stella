@@ -50,7 +50,7 @@ use crate::{
   dictation_microphone::{self, Choice, InputDevice},
   dictation_pauses::Segmenter,
   dictation_preview,
-  dictation_retype::LastDictation,
+  dictation_retype::{LastDictation, LastSource},
   dictation_sounds::{self, Cue},
   dictation_spelling,
   dictation_stall::{FIRST_BUFFER_WITHIN, Flow, Moment, StallWatch},
@@ -451,6 +451,8 @@ fn press(
   worker: &mut LocalSpeech,
 ) -> Option<Active> {
   let trace = Trace::pressed();
+  // Any temporary in-memory dictation from a prior refusal ends on the next start.
+  dictation::drop_temporary_last(app);
   // Read first, closest to the press.
   let continues = dictation_continuation::at_press();
   dictation::clear_failure(app);
@@ -1212,7 +1214,7 @@ fn deliver(
     dictation::remember_last(
       app,
       LastDictation {
-        history_id,
+        source: LastSource::History(history_id),
         transcript: text.to_string(),
         cleaned: cleaned.map(<[Segment]>::to_vec),
       },
@@ -1227,6 +1229,16 @@ fn deliver(
     &mut insertion_trace,
     moved,
   );
+  if !kept_in_history
+    && matches!(typed, Err(Failure::PasteReplaced))
+    && insertion_trace.paste_replaced_refused
+  {
+    dictation::remember_temporary_last(
+      app,
+      text.to_string(),
+      cleaned.map(<[Segment]>::to_vec),
+    );
+  }
   if let (Ok(typed), Some(target)) = (&typed, focus) {
     // What went into the field, joined to the dictation before.
     crate::dictation_edits::after_typing(app, typed, target.process_id());
@@ -1419,6 +1431,7 @@ fn type_checked(
     insert_text,
     &strokes,
     &mut insertion_trace.method,
+    &mut insertion_trace.paste_replaced_refused,
   )?;
   Ok(strokes)
 }
