@@ -22,6 +22,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import {
   useExternalSyncEffect,
@@ -1730,19 +1731,26 @@ const LoadedPDFPageOrganizer = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {tCommon("cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (navigationBlocker.status === "blocked") {
-                  navigationBlocker.proceed();
-                }
-              }}
-              variant="destructive"
-            >
-              {tPageEditor("discard")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {tCommon("cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (navigationBlocker.status === "blocked") {
+                      navigationBlocker.proceed();
+                    }
+                  }}
+                  variant="destructive"
+                >
+                  {tPageEditor("discard")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

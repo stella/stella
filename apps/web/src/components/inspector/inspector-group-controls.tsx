@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -279,16 +280,23 @@ export const InspectorGroupEditor = ({
             </fieldset>
           </DialogPanel>
           <DialogFooter>
-            <Button onClick={onClose} type="button" variant="ghost">
-              {t("common.cancel")}
-            </Button>
-            <Button
-              disabled={!trimmedName}
-              disabledReason={t("inspector.enterGroupName")}
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <Button onClick={onClose} type="button" variant="outline">
+                  {t("common.cancel")}
+                </Button>
+              }
+              main={
+                <Button
+                  disabled={!trimmedName}
+                  disabledReason={t("inspector.enterGroupName")}
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

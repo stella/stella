@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useMountEffect } from "@stll/ui/effects";
 
 type WorkflowStartConfirmationInput = {
@@ -93,12 +94,19 @@ export const WorkflowStartConfirmationPromptProvider = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <Button onClick={() => settlePrompt(false)} variant="ghost">
-              {t("common.cancel")}
-            </Button>
-            <Button onClick={() => settlePrompt(true)}>
-              {t("workspaces.workflow.largeRunPrompt.start")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <Button onClick={() => settlePrompt(false)} variant="outline">
+                  {t("common.cancel")}
+                </Button>
+              }
+              main={
+                <Button onClick={() => settlePrompt(true)}>
+                  {t("workspaces.workflow.largeRunPrompt.start")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
