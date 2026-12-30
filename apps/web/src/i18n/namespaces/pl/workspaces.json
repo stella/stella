@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Niezapisana kopia (autor: {names}) zostanie trwale usunięta. Nie zostanie zachowana.} few {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} many {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.} other {Niezapisane kopie (autorzy: {names}) zostaną trwale usunięte. Nie zostaną zachowane.}}",
       "lostOwn": "Twoja niezapisana kopia zostanie trwale usunięta. Nie zostanie zachowana.",
       "matterFailed": "Nie udało się sprawdzić, czy są tu nieopublikowane zmiany, dlatego sprawy nie można jeszcze usunąć.",
-      "matterLost": "Nieopublikowane zmiany, które zostaną trwale usunięte, według autora:",
+      "matterListChanged": "Nieopublikowane zmiany są teraz inne niż przed chwilą. Nic jeszcze nie zostało usunięte.",
+      "matterLost": "{count, plural, one {Nieopublikowane zmiany w # dokumencie, autorzy:} few {Nieopublikowane zmiany w # dokumentach, autorzy:} many {Nieopublikowane zmiany w # dokumentach, autorzy:} other {Nieopublikowane zmiany w # dokumentu, autorzy:}}",
       "more": "{count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
       "nothingDeletedYet": "Nic jeszcze nie zostało usunięte.",
       "unnamed": "{count, plural, one {ktoś inny} few {# inne osoby} many {# innych osób} other {# innej osoby}}"

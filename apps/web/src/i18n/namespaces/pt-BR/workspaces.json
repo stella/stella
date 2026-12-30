@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Uma cópia não salva de {names} será excluída definitivamente. Ela não será mantida.} many {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.} other {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.}}",
       "lostOwn": "Sua cópia não salva será excluída definitivamente. Ela não será mantida.",
       "matterFailed": "Não foi possível verificar se há alterações não publicadas, por isso o caso ainda não pode ser excluído.",
-      "matterLost": "Alterações não publicadas que serão excluídas definitivamente, por autor:",
+      "matterListChanged": "As alterações não publicadas já não são as mesmas. Nada foi excluído ainda.",
+      "matterLost": "{count, plural, one {Alterações não publicadas em # documento, de:} many {Alterações não publicadas em # de documentos, de:} other {Alterações não publicadas em # documentos, de:}}",
       "more": "{count, plural, one {mais # pessoa} many {mais # de pessoas} other {mais # pessoas}}",
       "nothingDeletedYet": "Nada foi excluído ainda.",
       "unnamed": "{count, plural, one {outra pessoa} many {outras # de pessoas} other {outras # pessoas}}"

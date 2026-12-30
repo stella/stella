@@ -66,6 +66,9 @@ export const endingTextOptions = ({
       // Each question is about the text there is now.
       gcTime: 0,
       staleTime: 0,
+      // Without a network the question fails and says so; a paused one would
+      // look like a check that never ends.
+      networkMode: "always",
       retry: shouldRetryAPIRequest,
       queryFn: async ({ signal }) => {
         const matter = api.entities({

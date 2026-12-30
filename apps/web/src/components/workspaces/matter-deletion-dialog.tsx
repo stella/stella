@@ -113,7 +113,7 @@ export const MatterDeletionDialog = ({
         <>
           {question.askedAgain && (
             <>
-              {t("workspaces.endingText.nothingDeletedYet")}
+              {t("workspaces.endingText.matterListChanged")}
               <br />
             </>
           )}

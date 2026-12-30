@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Una copia sin guardar de {names} se eliminará definitivamente. No se conserva.} many {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.} other {Las copias sin guardar de {names} se eliminarán definitivamente. No se conservan.}}",
       "lostOwn": "Tu copia sin guardar se eliminará definitivamente. No se conserva.",
       "matterFailed": "No se pudo comprobar si hay cambios sin publicar, por lo que el asunto aún no se puede eliminar.",
-      "matterLost": "Cambios sin publicar que se eliminarán definitivamente, por autor:",
+      "matterListChanged": "Los cambios sin publicar ya no son los mismos. Todavía no se ha eliminado nada.",
+      "matterLost": "{count, plural, one {Cambios sin publicar en # documento, de:} many {Cambios sin publicar en # de documentos, de:} other {Cambios sin publicar en # documentos, de:}}",
       "more": "{count, plural, one {# persona más} many {# de personas más} other {# personas más}}",
       "nothingDeletedYet": "Todavía no se ha eliminado nada.",
       "unnamed": "{count, plural, one {otra persona} many {otras # de personas} other {otras # personas}}"

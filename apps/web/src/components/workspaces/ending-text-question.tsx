@@ -119,12 +119,11 @@ export const EndingMatterTextQuestion = ({
   const text = shownEndingText(view);
   if (text === null) {
     return (
-      <div className="[&_button]:-ms-2">
-        <SettledQueryViewFeedback
-          message={t("workspaces.endingText.matterFailed")}
-          view={view}
-        />
-      </div>
+      <SettledQueryViewFeedback
+        message={t("workspaces.endingText.matterFailed")}
+        retryVariant="outline"
+        view={view}
+      />
     );
   }
   const { documents, lost } = text;
@@ -136,7 +135,7 @@ export const EndingMatterTextQuestion = ({
   const more = people.length - lines.length + lost.others;
   return (
     <div className="space-y-2 text-sm" role="status">
-      <p>{t("workspaces.endingText.matterLost")}</p>
+      <p>{t("workspaces.endingText.matterLost", { count: documents })}</p>
       <ul className="list-disc space-y-1 ps-5">
         {lines.map(({ name, place }) => (
           <li key={place}>
@@ -151,9 +150,6 @@ export const EndingMatterTextQuestion = ({
           </li>
         )}
       </ul>
-      {documents > 1 && (
-        <p>{t("workspaces.endingText.documents", { count: documents })}</p>
-      )}
     </div>
   );
 };

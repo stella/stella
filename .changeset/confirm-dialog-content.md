@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-`DestructiveConfirmDialog` takes `children`, shown above the name field, and `disabledReason`, which keeps the action off and says why.
+`DestructiveConfirmDialog` takes `children`, shown above the name field, and `disabledReason`, which keeps the action off and says why. When the action settles with `keep-open`, the focus goes to the name field.

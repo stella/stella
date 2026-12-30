@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Egy nem mentett másolat (szerző: {names}) véglegesen törlődik. Nem őrizzük meg.} other {A nem mentett másolatok (szerzők: {names}) véglegesen törlődnek. Nem őrizzük meg őket.}}",
       "lostOwn": "Az Ön nem mentett másolata véglegesen törlődik. Nem őrizzük meg.",
       "matterFailed": "Nem sikerült ellenőrizni, hogy vannak-e közzé nem tett módosítások, ezért az ügy még nem törölhető.",
-      "matterLost": "Véglegesen törlődő, közzé nem tett módosítások szerzők szerint:",
+      "matterListChanged": "A közzé nem tett módosítások már mások, mint az imént. Még semmi sem törlődött.",
+      "matterLost": "{count, plural, one {Közzé nem tett módosítások # dokumentumban, szerzők:} other {Közzé nem tett módosítások # dokumentumban, szerzők:}}",
       "more": "{count, plural, one {még # személy} other {még # személy}}",
       "nothingDeletedYet": "Még semmi sem törlődött.",
       "unnamed": "{count, plural, one {valaki más} other {# másik személy}}"

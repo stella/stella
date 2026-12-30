@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Eine nicht gespeicherte Kopie (von: {names}) wird endgültig gelöscht. Sie wird nicht aufbewahrt.} other {Nicht gespeicherte Kopien (von: {names}) werden endgültig gelöscht. Sie werden nicht aufbewahrt.}}",
       "lostOwn": "Ihre nicht gespeicherte Kopie wird endgültig gelöscht. Sie wird nicht aufbewahrt.",
       "matterFailed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt. Deshalb kann die Akte noch nicht gelöscht werden.",
-      "matterLost": "Unveröffentlichte Änderungen, die endgültig gelöscht werden, von:",
+      "matterListChanged": "Die unveröffentlichten Änderungen sind jetzt andere als eben noch. Es wurde noch nichts gelöscht.",
+      "matterLost": "{count, plural, one {Unveröffentlichte Änderungen in # Dokument, von:} other {Unveröffentlichte Änderungen in # Dokumenten, von:}}",
       "more": "{count, plural, one {# weitere Person} other {# weitere Personen}}",
       "nothingDeletedYet": "Es wurde noch nichts gelöscht.",
       "unnamed": "{count, plural, one {eine andere Person} other {# andere Personen}}"

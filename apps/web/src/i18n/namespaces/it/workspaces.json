@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Una copia non salvata di {names} verrà eliminata definitivamente. Non viene conservata.} many {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.} other {Le copie non salvate di {names} verranno eliminate definitivamente. Non vengono conservate.}}",
       "lostOwn": "La tua copia non salvata verrà eliminata definitivamente. Non viene conservata.",
       "matterFailed": "Impossibile verificare se ci sono modifiche non pubblicate, quindi la pratica non può ancora essere eliminata.",
-      "matterLost": "Modifiche non pubblicate che verranno eliminate definitivamente, per autore:",
+      "matterListChanged": "Le modifiche non pubblicate non sono più le stesse. Non è ancora stato eliminato nulla.",
+      "matterLost": "{count, plural, one {Modifiche non pubblicate in # documento, di:} many {Modifiche non pubblicate in # di documenti, di:} other {Modifiche non pubblicate in # documenti, di:}}",
       "more": "{count, plural, one {# altra persona} many {# di altre persone} other {altre # persone}}",
       "nothingDeletedYet": "Non è ancora stato eliminato nulla.",
       "unnamed": "{count, plural, one {un’altra persona} many {# di altre persone} other {altre # persone}}"

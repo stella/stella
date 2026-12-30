@@ -179,7 +179,7 @@ test("asks only once it is opened, and always says that everything goes", async 
 
   expect(asked).toEqual([{ type: "matter" }]);
   expect(shown()).toContain(words.deleteWorkspaceConfirmDescription);
-  expect(shown()).not.toContain(words.endingText.matterLost);
+  expect(shown()).not.toContain("Unpublished changes in");
 
   fireEvent.click(confirm());
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
@@ -226,7 +226,7 @@ test("lists at most three people and counts the rest", async () => {
   expect(
     screen.getAllByRole("listitem").map(({ textContent }) => textContent),
   ).toEqual([messages.common.you, "Eva Malá", "Vojtěch Hanák", "4 others"]);
-  expect(shown()).toContain("3 documents");
+  expect(shown()).toContain("Unpublished changes in 3 documents, by:");
 });
 
 test("changes saved meanwhile ask again and keep the typed name", async () => {
@@ -236,14 +236,18 @@ test("changes saved meanwhile ask again and keep the typed name", async () => {
   });
   await openDialog();
   await canDelete();
+  confirm().focus();
   fireEvent.click(confirm());
 
   await waitFor(() => expect(asked).toHaveLength(2));
   await canDelete();
   expect(onDeleted).not.toHaveBeenCalled();
-  expect(shown()).toContain(words.endingText.nothingDeletedYet);
+  expect(shown()).toContain(words.endingText.matterListChanged);
   expect(shown()).toContain("Eva Malá");
-  expect(screen.getByRole("textbox")).toHaveProperty("value", MATTER.name);
+  const name = screen.getByRole("textbox");
+  expect(name).toHaveProperty("value", MATTER.name);
+  // Another Enter must not delete what the person has not read yet.
+  expect(document.activeElement === name).toBe(true);
 
   fireEvent.click(confirm());
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
@@ -273,18 +277,19 @@ test("a failed check keeps the deletion off, says why, and asks anew", async () 
   expect(shown()).not.toContain(words.endingText.matterFailed);
 });
 
-test("trying again without a network asks once it is back", async () => {
+test("without a network it says so instead of waiting, and asks once it is back", async () => {
+  onlineManager.setOnline(false);
   const { asked } = mount({ questions: ["fails", QUESTION] });
   await openDialog();
   const retry = await screen.findByRole("button", {
     name: messages.common.retry,
   });
-  onlineManager.setOnline(false);
-  fireEvent.click(retry);
-  await waitFor(() => expect(confirm().getAttribute("aria-busy")).toBe("true"));
-  expect(asked).toHaveLength(1);
+  expect(shown()).toContain(words.endingText.matterFailed);
+  expect(isDisabledControl(confirm())).toBe(true);
+  expect(confirm().getAttribute("aria-busy")).toBeNull();
 
   onlineManager.setOnline(true);
+  fireEvent.click(retry);
   await canDelete();
   expect(asked).toHaveLength(2);
   expect(shown()).toContain("Eva Malá");

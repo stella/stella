@@ -216,6 +216,15 @@ const DestructiveConfirmDialog = ({
     onOpenChange,
   });
   const pending = phase.type === "pending";
+  const nameField = React.useRef<HTMLInputElement>(null);
+  // Asked again, the person reads first: another Enter must not confirm.
+  const confirm: ConfirmAction = async () => {
+    const outcome = await onConfirm();
+    if (outcome === "keep-open") {
+      nameField.current?.focus();
+    }
+    return outcome;
+  };
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup>
@@ -230,6 +239,7 @@ const DestructiveConfirmDialog = ({
             label={inputLabel}
             onValueChange={setTyped}
             placeholder={confirmation}
+            ref={nameField}
             value={typed}
           />
           {phase.type === "failed" ? (
@@ -252,7 +262,7 @@ const DestructiveConfirmDialog = ({
                 disabled={disabledReason !== undefined || !confirmed}
                 disabledReason={disabledReason ?? inputLabel}
                 loading={loading || pending}
-                onClick={() => start("confirm", onConfirm)}
+                onClick={() => start("confirm", confirm)}
                 variant="destructive"
               >
                 {confirmLabel}

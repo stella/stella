@@ -819,7 +819,8 @@
       "lost": "{count, plural, =1 {Nesaglabātā kopija (autors: {names}) tiks neatgriezeniski dzēsta. Tā netiek paturēta.} zero {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} one {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.} other {Nesaglabātās kopijas (autori: {names}) tiks neatgriezeniski dzēstas. Tās netiek paturētas.}}",
       "lostOwn": "Jūsu nesaglabātā kopija tiks neatgriezeniski dzēsta. Tā netiek paturēta.",
       "matterFailed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas, tāpēc lietu vēl nevar dzēst.",
-      "matterLost": "Nepublicētās izmaiņas, kas tiks neatgriezeniski dzēstas, pēc autora:",
+      "matterListChanged": "Nepublicētās izmaiņas tagad ir citas nekā pirms brīža. Vēl nekas nav dzēsts.",
+      "matterLost": "{count, plural, zero {Nepublicētās izmaiņas # dokumentos, autori:} one {Nepublicētās izmaiņas # dokumentā, autori:} other {Nepublicētās izmaiņas # dokumentos, autori:}}",
       "more": "{count, plural, zero {vēl # cilvēku} one {vēl # cilvēks} other {vēl # cilvēki}}",
       "nothingDeletedYet": "Vēl nekas nav dzēsts.",
       "unnamed": "{count, plural, =1 {kāds cits} zero {# citu cilvēku} one {# cits cilvēks} other {# citi cilvēki}}"

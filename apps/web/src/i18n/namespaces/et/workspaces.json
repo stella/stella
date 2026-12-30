@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Salvestamata koopia (autor: {names}) kustutatakse jäädavalt. Seda ei säilitata.} other {Salvestamata koopiad (autorid: {names}) kustutatakse jäädavalt. Neid ei säilitata.}}",
       "lostOwn": "Teie salvestamata koopia kustutatakse jäädavalt. Seda ei säilitata.",
       "matterFailed": "Avaldamata muudatuste olemasolu ei saanud kontrollida, seepärast ei saa toimikut veel kustutada.",
-      "matterLost": "Avaldamata muudatused, mis kustutatakse jäädavalt, autorite järgi:",
+      "matterListChanged": "Avaldamata muudatused on nüüd teistsugused kui hetk tagasi. Midagi pole veel kustutatud.",
+      "matterLost": "{count, plural, one {Avaldamata muudatused # dokumendis, autorid:} other {Avaldamata muudatused # dokumendis, autorid:}}",
       "more": "{count, plural, one {veel # inimene} other {veel # inimest}}",
       "nothingDeletedYet": "Midagi pole veel kustutatud.",
       "unnamed": "{count, plural, one {keegi teine} other {# teist inimest}}"

@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Neuložená kopie (autor: {names}) se smaže natrvalo. Nezachová se.} few {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} many {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.} other {Neuložené kopie (autoři: {names}) se smažou natrvalo. Nezachovají se.}}",
       "lostOwn": "Vaše neuložená kopie se smaže natrvalo. Nezachová se.",
       "matterFailed": "Nepodařilo se ověřit, zda tu jsou nezveřejněné změny, proto spis zatím nejde smazat.",
-      "matterLost": "Nezveřejněné změny, které se natrvalo smažou, podle autora:",
+      "matterListChanged": "Nezveřejněné změny jsou teď jiné než před chvílí. Zatím se nic nesmazalo.",
+      "matterLost": "{count, plural, one {Nezveřejněné změny v # dokumentu, autoři:} few {Nezveřejněné změny ve # dokumentech, autoři:} many {Nezveřejněné změny v # dokumentu, autoři:} other {Nezveřejněné změny v # dokumentech, autoři:}}",
       "more": "{count, plural, one {# další} few {# další} many {# dalšího} other {# dalších}}",
       "nothingDeletedYet": "Zatím se nic nesmazalo.",
       "unnamed": "{count, plural, one {někdo jiný} few {# jiní lidé} many {# jiného člověka} other {# jiných lidí}}"

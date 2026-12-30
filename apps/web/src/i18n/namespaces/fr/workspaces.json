@@ -819,7 +819,8 @@
       "lost": "{count, plural, one {Une copie non enregistrée (auteur : {names}) sera définitivement supprimée. Elle n’est pas conservée.} many {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.} other {Des copies non enregistrées (auteurs : {names}) seront définitivement supprimées. Elles ne sont pas conservées.}}",
       "lostOwn": "Votre copie non enregistrée sera définitivement supprimée. Elle n’est pas conservée.",
       "matterFailed": "Impossible de vérifier s’il y a des modifications non publiées ; le dossier ne peut donc pas encore être supprimé.",
-      "matterLost": "Modifications non publiées qui seront définitivement supprimées, par auteur :",
+      "matterListChanged": "Les modifications non publiées ne sont plus les mêmes. Rien n’a encore été supprimé.",
+      "matterLost": "{count, plural, one {Modifications non publiées dans # document, par :} many {Modifications non publiées dans # de documents, par :} other {Modifications non publiées dans # documents, par :}}",
       "more": "{count, plural, one {# autre personne} many {# d’autres personnes} other {# autres personnes}}",
       "nothingDeletedYet": "Rien n’a encore été supprimé.",
       "unnamed": "{count, plural, one {une autre personne} many {# d’autres personnes} other {# autres personnes}}"
