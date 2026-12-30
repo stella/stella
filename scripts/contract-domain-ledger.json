@@ -44,10 +44,6 @@
     "reason": "Existing usagePoliciesKeys domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.tsx::ACTIVITY_SKELETON_WIDTHS::domain:[\"w-24\",\"w-32\",\"w-28\",\"w-36\"]::1",
-    "reason": "Existing ACTIVITY_SKELETON_WIDTHS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/dev/-components/ui-playground.tsx::BUTTON_SIZES::domain:[\"xs\",\"sm\",\"default\",\"lg\",\"xl\"]::1",
     "reason": "Existing BUTTON_SIZES domain; contract ownership pending migration."
   },

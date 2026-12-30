@@ -13,7 +13,6 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import {
-  List,
   ListGroup,
   ListGroupAction,
   ListGroupHeader,
@@ -29,6 +28,8 @@ import { SharepointFirstUseImportAction } from "@/features/sharepoint/sharepoint
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { isFileDisplayable } from "@/lib/types";
+
+import { OverviewDocumentsList } from "./overview-view.pending";
 
 const RECENT_DOCUMENTS_SHOWN = 3;
 
@@ -96,7 +97,7 @@ export const OverviewDocuments = ({
           </ListGroupAction>
         )}
       </ListGroupHeader>
-      <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">
+      <OverviewDocumentsList>
         {documentCount === 0 && (
           <ListItem layout="wrap">
             <ListItemContent>
@@ -126,7 +127,7 @@ export const OverviewDocuments = ({
             workspaceId={workspaceId}
           />
         ))}
-      </List>
+      </OverviewDocumentsList>
     </ListGroup>
   );
 };
