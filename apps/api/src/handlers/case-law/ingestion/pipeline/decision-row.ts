@@ -44,6 +44,7 @@ import type {
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
+  conflictsWithAttachmentTx,
   describeRowUpdateTx,
   finishRefreshedRowTx,
   lockRefreshedStatisticsTx,
@@ -801,6 +802,12 @@ const writeDecisionRow = async (
             });
       if (replacement !== undefined && prior === null) {
         return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
+      if (
+        !staleDatePolicyBasis &&
+        (await conflictsWithAttachmentTx(tx, write, { replacedState, where }))
+      ) {
+        return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations

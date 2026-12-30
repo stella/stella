@@ -165,7 +165,10 @@ type SettleRowWriteStatusOptions = {
   existing: DecisionRowWrite["existing"];
   composedSupplements: StoredSupplement[];
   observationOrder: bigint;
-  writeStatus: DecisionRowWriteStatus;
+  writeStatus: Exclude<
+    DecisionRowWriteStatus,
+    typeof DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT
+  >;
 };
 
 /**
@@ -527,7 +530,7 @@ type FinishAppliedDecisionOptions = Pick<
   "scopedDb" | "retention" | "corpus" | "corpusBatch" | "corpusDb" | "signal"
 > & {
   write: DecisionRowWrite;
-  writeStatus: DecisionRowWriteStatus;
+  writeStatus: SettleRowWriteStatusOptions["writeStatus"];
   observation: ObservedDecision;
 };
 
@@ -1009,7 +1012,6 @@ const runDecisionAttempt = async <
     metadataUrlSchema,
     heldDecisionAttachment,
     heldDecisionPayloadWriter,
-    retention,
     languageIdentity,
     inputProvenance,
     endsWithdrawal,
@@ -1022,7 +1024,6 @@ const runDecisionAttempt = async <
     sourceFingerprintFromStoredRaw,
     corpus,
     corpusBatch,
-    corpusDb,
     polarityRules,
     graphTurn = takeGraphTurnAlone,
     signal,
@@ -1188,19 +1189,21 @@ const runDecisionAttempt = async <
     return Result.ok(rowWrite.value);
   }
   const { write, writeStatus } = rowWrite.value;
-  // Neither a lost insert nor a withdrawn proceeding retains staged raw bytes.
+  if (writeStatus === DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT) {
+    await abandonRawWrite();
+    return await parkDecisionInput(options, {
+      errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+      errorMessage:
+        "Ruling identity differs from a decision with an attachment",
+    });
+  }
   if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
   }
 
   return await finishAppliedDecision({
+    ...options,
     writeStatus,
-    scopedDb,
-    retention,
-    corpus,
-    ...(corpusBatch === undefined ? {} : { corpusBatch }),
-    ...(corpusDb === undefined ? {} : { corpusDb }),
-    ...(signal === undefined ? {} : { signal }),
     write,
     observation: prepared.observation,
   });
@@ -1262,7 +1265,7 @@ const UNREAD_COURT_PARK = {
   errorMessage: "Listed decision detail is unread",
 };
 
-const parkUnstatedCourt = async (
+const parkDecisionInput = async (
   options: ProcessDecisionAttemptOptions,
   diagnostic: { errorType: string; errorMessage: string },
 ) => {
@@ -1325,7 +1328,7 @@ const processDecisionAttempt = async <
     options.adapterKey === ADAPTER_KEYS.EU_ECJ &&
     unreadCourt === "part"
   ) {
-    return await parkUnstatedCourt(options, UNREAD_COURT_PARK);
+    return await parkDecisionInput(options, UNREAD_COURT_PARK);
   }
   const reread =
     options.inputProvenance.type === "stored" &&
@@ -1340,7 +1343,7 @@ const processDecisionAttempt = async <
       options.inputProvenance.type === "observation" &&
       error instanceof DecisionCourtUnrecognizedError
     ) {
-      return await parkUnstatedCourt(
+      return await parkDecisionInput(
         options,
         unreadCourt === "document"
           ? UNREAD_COURT_PARK

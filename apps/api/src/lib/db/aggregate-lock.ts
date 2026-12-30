@@ -4749,6 +4749,8 @@ export const lockCaseLawDecisionSnapshot = async ({
       citationKey: decisions.citationKey,
       country: decisions.country,
       court: decisions.court,
+      courtId: decisions.courtId,
+      caseNumber: decisions.caseNumber,
       docketFamilyKey: decisions.docketFamilyKey,
       language: decisions.language,
       decisionDate: decisions.decisionDate,

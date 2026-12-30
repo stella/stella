@@ -19,8 +19,10 @@ import {
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
@@ -70,6 +72,7 @@ import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-ext
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   lockCaseLawDecisionRowsForRemoval,
@@ -97,6 +100,8 @@ const replacedDecisionState = async (
   citationKey: string | null;
   country: string;
   court: string;
+  courtId: string | null;
+  caseNumber: string;
   docketFamilyKey: string | null;
   language: string;
   decisionDate: string | null;
@@ -135,6 +140,52 @@ const replacedDecisionState = async (
     .from(caseLawDecisionIdentifiers)
     .where(eq(caseLawDecisionIdentifiers.decisionId, id));
   return { ...row, identifiers };
+};
+
+/** Called with the graph and the replaced decision locked. Aliases are one hop. */
+export const conflictsWithAttachmentTx = async (
+  tx: Transaction,
+  { result, persistedDecisionDate }: DecisionRowWrite,
+  {
+    replacedState,
+    where,
+  }: Pick<
+    Awaited<ReturnType<typeof describeRowUpdateTx>>,
+    "replacedState" | "where"
+  >,
+) => {
+  if (
+    replacedState === null ||
+    keepsRulingIdentity({
+      stored: replacedState,
+      incoming: result,
+      decisionDate: persistedDecisionDate,
+    })
+  ) {
+    return false;
+  }
+  const d = caseLawDecisions;
+  const a = caseLawHeldDecisionAttachments;
+  const aliases = caseLawDecisionAliases;
+  const [binding] = await tx
+    .select({
+      bound: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${a} WHERE ${a.hostDecisionId} = ${d.id}
+        UNION ALL
+        SELECT 1 FROM ${aliases}
+          JOIN ${a} ON ${a.hostDecisionId} = ${aliases.retiredDecisionId}
+          WHERE ${aliases.canonicalDecisionId} = ${d.id}
+        UNION ALL
+        SELECT 1 FROM ${a}
+          WHERE ${a.sourceId} = ${d.sourceId}
+            AND ${a.sourceDocumentId} = ${d.sourceDocumentId}
+            AND ${a.hostDecisionId} IS NOT NULL
+      )`,
+    })
+    .from(d)
+    .where(where);
+  // A stale write still belongs to lostRowWriteStatus.
+  return binding?.bound === true;
 };
 
 /**
