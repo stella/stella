@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
-import { framePart } from "@/components/frame-part";
+import { FramePart } from "@/components/frame-part";
 import { InspectorLoadFailure } from "@/components/inspector/inspector-load-failure";
 import {
   PUBLIC_RAIL_STATUS,
@@ -10,34 +10,39 @@ import {
 } from "@/components/public-inspector-rail";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
-// The member scope is still loading. Do not read another visit's tabs.
-const DockFailure = ({ children }: { children: ReactNode }) => {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <PublicInspectorDock expanded={expanded}>
-      <InspectorLoadFailure
-        expanded={expanded}
-        onToggle={() => setExpanded(!expanded)}
-      >
-        {children}
-      </InspectorLoadFailure>
-    </PublicInspectorDock>
-  );
-};
-
-const LazyPublicMemberInspector = framePart(
-  async () => {
-    const module = await import("@/components/public-member-inspector");
-    return { default: module.PublicMemberInspector };
-  },
-  { wrap: (notice) => <DockFailure>{notice}</DockFailure> },
-  () => <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />,
-);
+const loadMemberInspector = async () => ({
+  default: (await import("@/components/public-member-inspector"))
+    .PublicMemberInspector,
+});
 
 type PublicMemberDockProps = {
   /** Override for the body of the member's inspector. */
   sessionInspector?: ReactElement | undefined;
   user: AuthenticatedUser;
+};
+
+// Keep the opened rail across retries without reading another visit's tabs.
+const MemberDock = (props: PublicMemberDockProps) => {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <FramePart
+      load={loadMemberInspector}
+      props={props}
+      place={{
+        wrap: (notice) => (
+          <PublicInspectorDock expanded={expanded}>
+            <InspectorLoadFailure
+              expanded={expanded}
+              onToggle={() => setExpanded(!expanded)}
+            >
+              {notice}
+            </InspectorLoadFailure>
+          </PublicInspectorDock>
+        ),
+      }}
+      pending={<PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />}
+    />
+  );
 };
 
 /**
@@ -50,7 +55,7 @@ export const PublicMemberDock = ({
   sessionInspector,
   user,
 }: PublicMemberDockProps) => (
-  <LazyPublicMemberInspector
+  <MemberDock
     key={`${user.activeOrganizationId}:${user.id}`}
     sessionInspector={sessionInspector}
     user={user}

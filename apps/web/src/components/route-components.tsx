@@ -375,6 +375,7 @@ const UnexpectedRouteError = ({
   const [reportOpen, setReportOpen] = useState<boolean | null>(null);
   const recoveryStarted = useRef(false);
   const [retriedReport, setRetriedReport] = useState(false);
+  const reportTrigger = useRef<HTMLButtonElement>(null);
   const authStatus = useClientAuthStatus();
   const recovery = resolveRouteErrorRecovery(routeError);
   const support = resolveRouteErrorSupport({
@@ -463,20 +464,21 @@ const UnexpectedRouteError = ({
           </div>
           {support.type === "report" && errorReference !== null && (
             <>
-              {reportOpen !== true && (
-                <Button
-                  onClick={() => {
-                    analytics.captureFeedbackDialogOpened({
-                      source: "route_error",
-                    });
-                    setReportOpen(true);
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  {t("routeError.reportProblem")}
-                </Button>
-              )}
+              <Button
+                disabled={reportOpen === true}
+                disabledReason={t("routeError.reportProblem")}
+                onClick={(event) => {
+                  reportTrigger.current = event.currentTarget;
+                  analytics.captureFeedbackDialogOpened({
+                    source: "route_error",
+                  });
+                  setReportOpen(true);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {t("routeError.reportProblem")}
+              </Button>
               {reportOpen !== null && (
                 <LazyPart
                   load={loadFeedback}
@@ -484,6 +486,7 @@ const UnexpectedRouteError = ({
                     channel: FEEDBACK_CHANNELS.account,
                     errorReference,
                     onOpenChange: setReportOpen,
+                    finalFocus: () => reportTrigger.current,
                     open: reportOpen,
                     source: "route_error" as const,
                   }}

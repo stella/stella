@@ -83,7 +83,7 @@ export const frameDialog = <P extends object>(
   request: (props: P) => DialogRequest | null,
 ) => {
   const Dialog = (props: P) => {
-    const [dismissed, setDismissed] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const current = request(props);
     const opener = useRef<HTMLElement | null>(null);
@@ -93,18 +93,18 @@ export const frameDialog = <P extends object>(
         opener.current = captureDialogReturnFocus().current;
       }
     }, [open]);
-    // Loaded dialogs stay mounted for their exit transition. Only a dismissed
-    // failure retires the rejected lazy type before the next request.
-    if (dismissed && !current) {
+    // Retain a loaded dialog for its exit transition. Closing a failed one
+    // (including by shortcut) retires the rejected lazy type instead.
+    if (!loaded && !current) {
       return null;
     }
     return (
       <FramePart
         key={attempt}
         load={async () => {
-          const loaded = await load();
-          setDismissed(false);
-          return loaded;
+          const module = await load();
+          setLoaded(true);
+          return module;
         }}
         props={props}
         place={
@@ -120,7 +120,7 @@ export const frameDialog = <P extends object>(
                         current.finalFocus?.() ?? opener.current,
                       close: () => {
                         current.close();
-                        setDismissed(true);
+                        setLoaded(false);
                         setAttempt((number) => number + 1);
                       },
                     }}
