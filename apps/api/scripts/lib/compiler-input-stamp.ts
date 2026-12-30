@@ -216,10 +216,10 @@ const toPortablePath = (value: string, base: string, token: string) => {
 
 const toLocalPath = (value: string, token: string, base: string) => {
   if (value === token) {
-    return base;
+    return portablePath(base);
   }
   return value.startsWith(`${token}/`)
-    ? path.join(base, value.slice(token.length + 1))
+    ? portablePath(path.join(base, value.slice(token.length + 1)))
     : value;
 };
 

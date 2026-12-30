@@ -199,6 +199,33 @@ test("portable stamps keep directory entries as names", async () => {
   expect(await isCompilerInputStampCurrent(localized, CONTEXT)).toBe(true);
 });
 
+test("a portable stamp placed under its own checkout names the paths it was made from", async () => {
+  const packageDirectory = path.join(directory, "node_modules/linked");
+  write("packages/linked/index.d.ts", "export type C = string;\n");
+  mkdirSync(path.dirname(packageDirectory));
+  symlinkSync(
+    path.join(directory, "packages/linked"),
+    packageDirectory,
+    // A directory link needs elevated rights on Windows; a junction does not.
+    "junction",
+  );
+  write("src/b.ts", 'export type { C as B } from "linked";\n');
+  const recorder = createCompilerInputRecorder();
+  expect(await buildProgram(recorder)).toBe(true);
+
+  const stamp = recorder.stamp(CONTEXT);
+  expect(Object.values(stamp.realpaths)).toContain(
+    named("packages/linked/index.d.ts"),
+  );
+  const localized =
+    localizeStamp(recorder.portableStamp(CONTEXT, directory), directory) ??
+    panic("The fixture's stamp has a checkout");
+  expect(localized.realpaths).toEqual(stamp.realpaths);
+  expect(localized.files).toEqual(stamp.files);
+  expect(localized.directories).toEqual(stamp.directories);
+  expect(await isCompilerInputStampCurrent(localized, CONTEXT)).toBe(true);
+});
+
 test("a portable stamp rejects an unrecorded destination ancestor dependency", async () => {
   const packageName = `stamp-ancestor-${process.pid}`;
   write(
