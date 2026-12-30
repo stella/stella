@@ -990,7 +990,7 @@ mod tests {
     // Asked while another caller's read is held.
     let asked_after = Duration::from_secs(1);
     let ((), ()) = tokio::join!(pace.admit(&refresh), async {
-      tokio::time::sleep(asked_after).await;
+      tokio::time::advance(asked_after).await;
       refresh.ask(RefreshCause::DictationAiUnknown);
     });
     assert_eq!(started.elapsed(), asked_after);
