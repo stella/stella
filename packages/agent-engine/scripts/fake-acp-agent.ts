@@ -16,6 +16,9 @@ import { FAKE_STELLA_SERVER } from "./fake-stella-turn";
  */
 
 export const FAKE_ACP_SESSION = "fake-acp-session-1";
+/** A source as Antigravity links it. */
+export const FAKE_ACP_SOURCE_LINK =
+  "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_a-b=";
 export const FAKE_ACP_RESUMED_SESSION = "fake-acp-session-0";
 /** The child session a subagent works in, announced during the turn. */
 export const FAKE_ACP_CHILD_SESSION = "fake-acp-child-1";
@@ -1070,6 +1073,17 @@ const FAKE_ACP_SCENARIOS = {
     },
     ...CONFIGURE,
     { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  source_link: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    text(
+      "agent_message_chunk",
+      `Open daily ([site](${FAKE_ACP_SOURCE_LINK.slice(0, 40)}`,
+    ),
+    text("agent_message_chunk", `${FAKE_ACP_SOURCE_LINK.slice(40)})).`),
     endTurn(),
     { expectNotification: "never" },
   ],
