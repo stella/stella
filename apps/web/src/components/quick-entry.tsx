@@ -1,14 +1,14 @@
-import { framePart } from "@/components/frame-part";
+import { frameDialog } from "@/components/frame-dialog";
+import { pendingTimeEntry } from "@/components/pending-dialogs";
 import { usePermissions } from "@/hooks/use-permissions";
-import { getTranslator } from "@/i18n/i18n-store";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { useAvailableHotkey } from "@/lib/use-effective-shortcuts";
 import { useQuickEntryStore } from "@/lib/workspaces/quick-entry-store";
 import { useQuickEntryHotkey } from "@/lib/workspaces/use-quick-entry-hotkey";
 
-const QuickEntryDialog = framePart(
+const QuickEntryDialog = frameDialog(
   async () => import("@/components/quick-entry-dialog"),
-  () => getTranslator()("common.logTime"),
+  pendingTimeEntry,
 );
 
 export const QuickEntry = () => {

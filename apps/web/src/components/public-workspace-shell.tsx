@@ -26,8 +26,14 @@ import {
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { useSidebarFeedback } from "@/components/feedback-sidebar-item";
+import {
+  controlledDialog,
+  frameDialog,
+  FrameNoticeTarget,
+} from "@/components/frame-dialog";
 import { framePart } from "@/components/frame-part";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
+import { pendingDeletion, pendingMatter } from "@/components/pending-dialogs";
 import {
   PUBLIC_RAIL_STATUS,
   PublicInspectorRail,
@@ -61,7 +67,6 @@ import {
   type PublicAudience,
   usePublicAudience,
 } from "@/hooks/use-public-audience";
-import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
@@ -70,47 +75,34 @@ import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
-const SignInDialog = framePart(
-  async () => {
-    const module = await import("@/components/auth/sign-in-dialog");
-    return { default: module.SignInDialog };
-  },
-  () => getTranslator()("session.signIn"),
-);
+const SignInDialog = frameDialog(async () => {
+  const module = await import("@/components/auth/sign-in-dialog");
+  return { default: module.SignInDialog };
+}, controlledDialog("settings.menu.signIn"));
 
 const AppSidebar = framePart(
   async () => {
     const module = await import("@/components/app-sidebar");
     return { default: module.AppSidebar };
   },
-  "quiet",
+  { wrap: (notice) => <MemberSidebarLoading notice={notice} /> },
   () => <MemberSidebarLoading />,
 );
 
-const CreateMatterDialog = framePart(
-  async () => {
-    const module = await import("@/components/workspaces/create-matter-dialog");
-    return { default: module.CreateMatterDialog };
-  },
-  () => getTranslator()("common.newMatter"),
-);
+const CreateMatterDialog = frameDialog(async () => {
+  const module = await import("@/components/workspaces/create-matter-dialog");
+  return { default: module.CreateMatterDialog };
+}, pendingMatter);
 
-const EntityDeletionDialog = framePart(
-  async () => {
-    const module =
-      await import("@/components/workspaces/entity-deletion-dialog");
-    return { default: module.EntityDeletionDialog };
-  },
-  () => getTranslator()("common.delete"),
-);
+const EntityDeletionDialog = frameDialog(async () => {
+  const module = await import("@/components/workspaces/entity-deletion-dialog");
+  return { default: module.EntityDeletionDialog };
+}, pendingDeletion);
 
-const SearchDialog = framePart(
-  async () => {
-    const module = await import("@/components/search-dialog");
-    return { default: module.SearchDialog };
-  },
-  ({ open }) => (open ? getTranslator()("common.partSearch") : null),
-);
+const SearchDialog = frameDialog(async () => {
+  const module = await import("@/components/search-dialog");
+  return { default: module.SearchDialog };
+}, controlledDialog("common.partSearch"));
 
 // Loaded lazily so its authed deps (the browser auth client via
 // use-sign-out, and the organization query module) never enter the
@@ -155,8 +147,9 @@ export const PublicWorkspaceShell = ({
     (state) => state.dialog.status !== "closed",
   );
   const deletionAsked = useEntityDeletionStore(
-    (state) => state.requests.length > 0,
+    (state) => state.requests.at(0)?.id,
   );
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [authRedirectTo, setAuthRedirectTo] = useState<string | null>(null);
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
@@ -170,51 +163,58 @@ export const PublicWorkspaceShell = ({
       <AppHotkeysProvider>
         <div className="contents" style={matterChromeStyle(null)}>
           <PublicSignInRequestContext value={requestAuth}>
-            <SidebarProvider>
-              <SidebarToggleHotkey />
-              <WorkspaceShell
-                endDock={
-                  inspector ?? (
-                    <DefaultInspector
-                      audience={audience}
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  )
-                }
-                navigation={{
-                  content: (
-                    <PublicShellSidebar
-                      audience={audience}
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  ),
-                  mode: "responsive",
-                }}
-                skipToContentLabel={t("common.skipToContent")}
-                topBar={() => topBar}
-              >
-                {content ?? <Outlet />}
-              </WorkspaceShell>
-              {authRedirectTo !== null && (
-                <SignInDialog
-                  onOpenChange={(open) => {
-                    if (!open) {
-                      setAuthRedirectTo(null);
-                    }
+            <FrameNoticeTarget value={target}>
+              <SidebarProvider>
+                <SidebarToggleHotkey />
+                <WorkspaceShell
+                  endDock={
+                    inspector ?? (
+                      <DefaultInspector
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    )
+                  }
+                  navigation={{
+                    content: (
+                      <PublicShellSidebar
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    ),
+                    mode: "responsive",
                   }}
-                  open
-                  redirectTo={authRedirectTo}
-                />
-              )}
-              {audience.type === "member" && deletionAsked && (
-                <EntityDeletionDialog />
-              )}
-              {authStatus.isAuthenticated && createMatterDialogMounted && (
-                <CreateMatterDialog />
-              )}
-            </SidebarProvider>
+                  skipToContentLabel={t("common.skipToContent")}
+                  topBar={() => (
+                    <>
+                      {topBar}
+                      <div ref={setTarget} />
+                    </>
+                  )}
+                >
+                  {content ?? <Outlet />}
+                </WorkspaceShell>
+                {authRedirectTo !== null && (
+                  <SignInDialog
+                    onOpenChange={(open) => {
+                      if (!open) {
+                        setAuthRedirectTo(null);
+                      }
+                    }}
+                    open
+                    redirectTo={authRedirectTo}
+                  />
+                )}
+                {audience.type === "member" && deletionAsked !== undefined && (
+                  <EntityDeletionDialog />
+                )}
+                {authStatus.isAuthenticated && createMatterDialogMounted && (
+                  <CreateMatterDialog />
+                )}
+              </SidebarProvider>
+            </FrameNoticeTarget>
           </PublicSignInRequestContext>
         </div>
       </AppHotkeysProvider>

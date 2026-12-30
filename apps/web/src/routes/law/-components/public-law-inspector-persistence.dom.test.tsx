@@ -339,3 +339,38 @@ describe("a member returning to a decision on the public law surface", () => {
     expect((await view.findByRole("status")).textContent).toBe("2");
   });
 });
+
+test("the public sidebar rail can reveal and retry a failed member menu", async () => {
+  const { framePart } = await import("@/components/frame-part");
+  const { MemberSidebarLoading } =
+    await import("@/components/member-sidebar-loading");
+  let attempts = 0;
+  const MemberMenu = framePart(
+    async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new TypeError("Failed to fetch dynamically imported module");
+      }
+      return { default: () => <div>{en.common.done}</div> };
+    },
+    { wrap: (notice) => <MemberSidebarLoading notice={notice} /> },
+  );
+  const view = render(
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+      <RouterContextProvider router={router}>
+        <SidebarProvider defaultOpen={false}>
+          <MemberMenu />
+        </SidebarProvider>
+      </RouterContextProvider>
+    </IntlProvider>,
+    { onCaughtError: () => undefined },
+  );
+  const toggle = await view.findByRole("button", {
+    name: en.inspector.showPane,
+  });
+  expect(view.queryByRole("alert")).toBeNull();
+  fireEvent.click(toggle);
+  fireEvent.click(await view.findByRole("button", { name: en.common.retry }));
+  await view.findByText(en.common.done);
+  expect(attempts).toBe(2);
+});

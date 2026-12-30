@@ -6,24 +6,20 @@ import { MegaphoneIcon } from "@stll/ui/icons";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import type { FeedbackChannel } from "@/components/feedback-dialog.logic";
-import { framePart } from "@/components/frame-part";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import {
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebarDialogFocus,
 } from "@/components/sidebar";
-import { getTranslator } from "@/i18n/i18n-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 
 // Lazy so the form stack stays out of the shell bundle until someone reports
 // something.
-const FeedbackDialog = framePart(
-  async () => {
-    const module = await import("@/components/feedback-dialog");
-    return { default: module.FeedbackDialog };
-  },
-  ({ open }) => (open ? getTranslator()("feedback.trigger") : null),
-);
+const FeedbackDialog = frameDialog(async () => {
+  const module = await import("@/components/feedback-dialog");
+  return { default: module.FeedbackDialog };
+}, controlledDialog("feedback.trigger"));
 
 const DIALOG_STATES = {
   idle: "idle",

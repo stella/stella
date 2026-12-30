@@ -77,7 +77,7 @@ import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
-import { framePart } from "@/components/frame-part";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MatterActivityRow } from "@/components/matter-activity-row";
 import {
@@ -146,7 +146,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
 import { useFormatter } from "@/i18n/formatting-context";
-import { getTranslator } from "@/i18n/i18n-store";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
@@ -188,21 +187,15 @@ import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
 // Lazy so the guides feature stays out of the shell bundle until the user
 // opens Help. The spotlight engine remains a second, runner-owned lazy chunk.
-const GuideHelpDrawer = framePart(
-  async () => {
-    const module = await import("@/features/guides/guide-help-drawer");
-    return { default: module.GuideHelpDrawer };
-  },
-  ({ open }) => (open ? getTranslator()("guides.help.buttonLabel") : null),
-);
+const GuideHelpDrawer = frameDialog(async () => {
+  const module = await import("@/features/guides/guide-help-drawer");
+  return { default: module.GuideHelpDrawer };
+}, controlledDialog("guides.help.buttonLabel"));
 
-const SearchDialog = framePart(
-  async () => {
-    const module = await import("@/components/search-dialog");
-    return { default: module.SearchDialog };
-  },
-  ({ open }) => (open ? getTranslator()("common.partSearch") : null),
-);
+const SearchDialog = frameDialog(async () => {
+  const module = await import("@/components/search-dialog");
+  return { default: module.SearchDialog };
+}, controlledDialog("common.partSearch"));
 
 // Hide scrollbars in the collapsed icon rail, where a track over the narrow
 // icon strip reads as an artifact rather than chrome.

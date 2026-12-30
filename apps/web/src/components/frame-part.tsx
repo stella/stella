@@ -4,45 +4,69 @@ import type { FunctionComponent, ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { cn } from "@stll/ui/utils";
 
 import { LazyPart } from "@/components/lazy-part";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
+import type { TranslationKey } from "@/i18n/types";
 import { reloadDocument } from "@/lib/account/document-load";
+
+type FailureLayout = {
+  partLabel?: TranslationKey | undefined;
+  bar?: boolean;
+  wrap?: (notice: ReactNode) => ReactNode;
+  action?: (label: string, run: () => void) => ReactNode;
+};
 
 const PartFailure = ({
   retry,
-  name,
+  layout,
 }: {
   retry: (() => void) | null;
-  name?: string | undefined;
-}) => {
-  const t = useTranslations("common");
-  return (
+  layout: FailureLayout | undefined;
+}): ReactNode => {
+  const t = useTranslations();
+  const label = retry ? t("common.retry") : t("common.reload");
+  const run = retry ?? reloadDocument;
+  const notice = (
     <RecoverableErrorStatus
-      className={cn(
-        "flex gap-3 p-3 text-sm",
-        name
-          ? "bg-background fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md items-end rounded-lg border shadow-md"
-          : "w-full items-start",
-      )}
-      messageClassName="min-w-0 flex-1"
+      className="flex w-full items-start gap-2 px-3 py-2 text-sm sm:py-2.5"
+      icon={
+        layout?.bar && (
+          <span
+            aria-hidden="true"
+            className="bg-warning mt-3 size-1.5 shrink-0 rounded-full sm:mt-2.5"
+          />
+        )
+      }
+      messageClassName="min-w-0 flex-1 pt-1.5 leading-5 sm:pt-1"
       message={
         <>
-          {name ? t("partLoadNamed", { name }) : t("partLoadFailed")}
+          {layout?.partLabel
+            ? t("common.partLoadNamed", { name: t(layout.partLabel) })
+            : t("common.partLoadFailed")}
           {!retry && (
-            <> {hasUnsavedWork() ? t("partSaveReload") : t("partReload")}</>
+            <>
+              {" "}
+              {hasUnsavedWork()
+                ? t("common.partSaveReload")
+                : t("common.partReload")}
+            </>
           )}
         </>
       }
       actions={
-        <Button size="sm" variant="outline" onClick={retry ?? reloadDocument}>
-          {retry ? t("retry") : t("reload")}
-        </Button>
+        layout?.action ? (
+          layout.action(label, run)
+        ) : (
+          <Button size="sm" variant="outline" onClick={run}>
+            {label}
+          </Button>
+        )
       }
     />
   );
+  return layout?.wrap ? layout.wrap(notice) : notice;
 };
 
 // A browser can remember a failed dependency even for a fresh lazy type.
@@ -50,7 +74,7 @@ const PartFailure = ({
 type PartLoad<P extends object> = () => Promise<{
   default: FunctionComponent<P>;
 }>;
-type Place<P> = "quiet" | "inline" | ((props: P) => string | null);
+type Place = "quiet" | "inline" | FailureLayout;
 
 export const FramePart = <P extends object>({
   load,
@@ -60,7 +84,7 @@ export const FramePart = <P extends object>({
 }: {
   load: PartLoad<P>;
   props: P;
-  place: Place<P>;
+  place: Place;
   pending?: ReactNode;
 }) => {
   const [retried, setRetried] = useState(false);
@@ -70,13 +94,12 @@ export const FramePart = <P extends object>({
       props={props}
       pending={pending}
       failure={(retry) => {
-        const name = typeof place === "function" ? place(props) : undefined;
-        if (place === "quiet" || name === null) {
+        if (place === "quiet") {
           return null;
         }
         return (
           <PartFailure
-            name={name}
+            layout={typeof place === "object" ? place : undefined}
             retry={
               retried
                 ? null
@@ -93,7 +116,7 @@ export const FramePart = <P extends object>({
 };
 export const framePart = <P extends object>(
   load: PartLoad<P>,
-  place: Place<P>,
+  place: Place,
   pending?: (props: P) => ReactNode,
 ) => {
   const Part = (props: P) => (

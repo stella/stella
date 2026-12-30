@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { useMainLegalDocument } from "@/components/ai-suggestions/use-main-legal-document";
 import { FramePart } from "@/components/frame-part";
+import { InspectorLoadFailure } from "@/components/inspector/inspector-load-failure";
 import { railChatOpenArgs } from "@/components/inspector/inspector-rail-chat.logic";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
@@ -59,6 +60,14 @@ export const PublicMemberInspector = ({
   const hasTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
   const minimized = useInspectorTabsStore((state) => state.minimized);
   const expanded = !minimized && hasTabs;
+  const openChat = useInspectorTabsStore((state) => state.openChat);
+  const legalDocument = useMainLegalDocument();
+  const startChat = () => {
+    openChat({
+      ...railChatOpenArgs({ legalDocument }),
+      focus: INSPECTOR_FOCUS_INTENT.claim,
+    });
+  };
 
   return (
     <>
@@ -82,8 +91,17 @@ export const PublicMemberInspector = ({
             <FramePart
               load={loadSessionInspector}
               props={{}}
-              place={expanded ? "inline" : "quiet"}
-              pending={<SessionRailPlaceholder />}
+              place={{
+                wrap: (notice) => (
+                  <InspectorLoadFailure
+                    expanded={expanded}
+                    onToggle={hasTabs ? toggleInspectorPane : startChat}
+                  >
+                    {notice}
+                  </InspectorLoadFailure>
+                ),
+              }}
+              pending={<SessionRailPlaceholder startChat={startChat} />}
             />
           )}
         </PublicInspectorDock>
@@ -117,23 +135,15 @@ const MemberInspectorPersistence = ({
  * reader can fold the pane or start a chat before it arrives; the tabs are the
  * inspector's own to draw, and it draws them a frame later.
  */
-const SessionRailPlaceholder = () => {
+const SessionRailPlaceholder = ({ startChat }: { startChat: () => void }) => {
   const t = useTranslations();
   const minimized = useInspectorTabsStore((state) => state.minimized);
-  const openChat = useInspectorTabsStore((state) => state.openChat);
-  const legalDocument = useMainLegalDocument();
-
   return (
     <div className="bg-background flex h-full shadow-lg">
       <PublicTabRail
         chatAction={{
           label: t("chat.newChat"),
-          onActivate: () => {
-            openChat({
-              ...railChatOpenArgs({ legalDocument }),
-              focus: INSPECTOR_FOCUS_INTENT.claim,
-            });
-          },
+          onActivate: startChat,
           status: "enabled",
         }}
         minimized={minimized}

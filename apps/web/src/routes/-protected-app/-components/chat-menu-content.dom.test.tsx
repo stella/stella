@@ -11,7 +11,8 @@ const { Suspense, useState } = await import("react");
 const { Menu, MenuItem, MenuPopup, MenuTrigger } =
   await import("@stll/ui/menu");
 const { framePart } = await import("@/components/frame-part");
-const { ChatMenuPending } = await import("./chat-menu-content");
+const { chatMenuFailure, ChatMenuPending } =
+  await import("./chat-menu-content");
 const en = (await import("@/i18n/langs/en.json")).default;
 const ar = (await import("@/i18n/langs/ar.json")).default;
 
@@ -47,7 +48,7 @@ for (const { locale, label, direction } of [
         chunkRequested = true;
         return chunk.promise;
       },
-      "inline",
+      chatMenuFailure,
       () => <ChatMenuPending label={label} />,
     );
     const Shell = () => {
@@ -102,3 +103,36 @@ for (const { locale, label, direction } of [
     expect(clicks).toBe(1);
   });
 }
+
+test("the new chat menu can retry with the keyboard and Escape returns to its opener", async () => {
+  const { IntlProvider } = await import("use-intl");
+  let attempts = 0;
+  const Item = framePart(async () => {
+    attempts += 1;
+    throw new TypeError("Failed to fetch dynamically imported module");
+  }, chatMenuFailure);
+  const view = render(
+    <IntlProvider locale="en" messages={en}>
+      <Menu>
+        <MenuTrigger>{en.chat.newChat}</MenuTrigger>
+        <MenuPopup>
+          <Item />
+        </MenuPopup>
+      </Menu>
+    </IntlProvider>,
+    { onCaughtError: () => undefined },
+  );
+  const opener = view.getByRole("button");
+  opener.focus();
+  fireEvent.keyDown(opener, { key: "ArrowDown" });
+  const retry = await view.findByRole("menuitem", { name: en.common.retry });
+  const menu = view.getByRole("menu");
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  await waitFor(() => expect(document.activeElement === retry).toBe(true));
+  fireEvent.keyDown(retry, { key: "Enter" });
+  await view.findByRole("menuitem", { name: en.common.reload });
+  expect(attempts).toBe(2);
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
+  await waitFor(() => expect(document.activeElement === opener).toBe(true));
+});

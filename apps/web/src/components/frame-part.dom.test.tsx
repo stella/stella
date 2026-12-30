@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { holdUnsavedWork } = await import("@/hooks/use-unsaved-work");
@@ -22,7 +22,10 @@ const { common } = messages;
 const failed = () =>
   new TypeError("Failed to fetch dynamically imported module");
 
-const mount = (place: "inline" | "quiet" | (() => string), dirty = true) => {
+const mount = (
+  place: "inline" | "quiet" | { partLabel: "common.partSearch" },
+  dirty = true,
+) => {
   const load = mock(async () => ({ default: () => <div>{common.done}</div> }));
   load.mockRejectedValueOnce(failed()).mockRejectedValueOnce(failed());
   const Part = framePart(load, place);
@@ -58,7 +61,7 @@ for (const { place } of [
     );
     try {
       const { page, editor, saved, captureError, load } = mount(
-        place === "named" ? () => common.partSearch : place,
+        place === "named" ? { partLabel: "common.partSearch" } : place,
       );
       await waitFor(() => expect(captureError).toHaveBeenCalledTimes(1));
       if (place === "quiet") {
@@ -99,23 +102,168 @@ test("a second failed load without unsaved changes asks only for a reload", asyn
   );
 });
 
-test("opening a pane after a quiet failure offers a retry without another report", async () => {
+test("the failed inspector's real rail opens the retry and folds again", async () => {
+  const { useState } = await import("react");
+  const { InspectorLoadFailure } =
+    await import("./inspector/inspector-load-failure");
   const load = mock(async () => ({ default: () => <div>{common.done}</div> }));
   load.mockRejectedValueOnce(failed());
   const captureError = mock(() => undefined);
-  const pane = (expanded: boolean) => (
+  const Dock = () => {
+    const [expanded, setExpanded] = useState(false);
+    return (
+      <FramePart
+        load={load}
+        props={{}}
+        place={{
+          wrap: (notice) => (
+            <InspectorLoadFailure
+              expanded={expanded}
+              onToggle={() => setExpanded(!expanded)}
+            >
+              {notice}
+            </InspectorLoadFailure>
+          ),
+        }}
+      />
+    );
+  };
+  const page = render(
     <IntlProvider locale="en" messages={messages}>
-      <FramePart load={load} props={{}} place={expanded ? "inline" : "quiet"} />
-    </IntlProvider>
+      <Dock />
+    </IntlProvider>,
+    { onCaughtError: createRootCaughtErrorHandler(() => ({ captureError })) },
   );
-  const page = render(pane(false), {
-    onCaughtError: createRootCaughtErrorHandler(() => ({ captureError })),
+  const open = await page.findByRole("button", {
+    name: messages.inspector.showPane,
   });
-  await waitFor(() => expect(captureError).toHaveBeenCalledTimes(1));
   expect(page.queryByRole("alert")).toBeNull();
-  page.rerender(pane(true));
-  fireEvent.click(await page.findByRole("button", { name: common.retry }));
+  fireEvent.click(open);
+  expect(page.getByRole("alert").textContent).toContain(common.partLoadFailed);
+  fireEvent.click(
+    page.getByRole("button", { name: messages.inspector.hidePane }),
+  );
+  expect(page.queryByRole("alert")).toBeNull();
+  fireEvent.click(
+    page.getByRole("button", { name: messages.inspector.showPane }),
+  );
+  fireEvent.click(page.getByRole("button", { name: common.retry }));
   await page.findByText(common.done);
   expect(load).toHaveBeenCalledTimes(2);
   expect(captureError).toHaveBeenCalledTimes(1);
+});
+
+test("closing the notice restores focus and the same opener loads the dialog afresh", async () => {
+  const { useState } = await import("react");
+  const { frameDialog, controlledDialog, FrameNoticeTarget } =
+    await import("./frame-dialog");
+  const load = mock(async () => ({
+    default: ({
+      open,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+    }) => (open ? <div>{common.done}</div> : null),
+  }));
+  load.mockRejectedValueOnce(failed());
+  const Dialog = frameDialog(load, controlledDialog("common.partSearch"));
+  const Page = () => {
+    const [open, setOpen] = useState<boolean | null>(null);
+    const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+    return (
+      <FrameNoticeTarget value={slot}>
+        <header>
+          <button type="button" onClick={() => setOpen(true)}>
+            {common.partSearch}
+          </button>
+          <div ref={setSlot} />
+        </header>
+        <textarea dir="ltr" aria-label="Draft" defaultValue="Edited draft" />
+        {open !== null && <Dialog open={open} onOpenChange={setOpen} />}
+      </FrameNoticeTarget>
+    );
+  };
+  const page = render(
+    <IntlProvider locale="en" messages={messages}>
+      <Page />
+    </IntlProvider>,
+    { onCaughtError: () => undefined },
+  );
+  const opener = page.getByRole("button");
+  opener.focus();
+  fireEvent.click(opener);
+  const close = await page.findByRole("button", { name: common.close });
+  expect(page.getByRole("banner").contains(close)).toBe(true);
+  close.focus();
+  fireEvent.click(close);
+  await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  expect(page.queryByRole("alert")).toBeNull();
+  expect(load).toHaveBeenCalledTimes(1);
+  fireEvent.click(opener);
+  await page.findByText(common.done);
+  expect(page.getByDisplayValue("Edited draft")).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test("dismissing a failed deletion leaves the next question and never confirms either", async () => {
+  const { pendingDeletion } = await import("./pending-dialogs");
+  const { useEntityDeletionStore } =
+    await import("@/lib/workspaces/entity-deletion-store");
+  const { ask, clear } = useEntityDeletionStore.getState();
+  try {
+    ask({ workspaceId: "example", entityIds: ["one"], name: "First" });
+    ask({ workspaceId: "example", entityIds: ["two"], name: "Second" });
+    pendingDeletion()?.close();
+    const remaining = useEntityDeletionStore.getState().requests;
+    expect(remaining.map(({ name, status }) => [name, status])).toEqual([
+      ["Second", "open"],
+    ]);
+  } finally {
+    clear();
+  }
+});
+
+test("dismissing an unloaded form ends just the request, without creating or changing text", async () => {
+  const { pendingMatter, pendingTimeEntry } = await import("./pending-dialogs");
+  const { useCreateMatterStore } =
+    await import("@/lib/workspaces/create-matter-store");
+  const { useQuickEntryStore } =
+    await import("@/lib/workspaces/quick-entry-store");
+  const created = mock(() => undefined);
+  const opener = document.createElement("button");
+  const { frameDialog } = await import("./frame-dialog");
+  const Dialog = frameDialog(async () => {
+    throw new TypeError("Failed to fetch dynamically imported module");
+  }, pendingMatter);
+  const Page = () => {
+    const open = useCreateMatterStore(
+      (state) => state.dialog.status === "open",
+    );
+    return (
+      <>
+        <textarea dir="ltr" aria-label="Draft" />
+        {open && <Dialog />}
+      </>
+    );
+  };
+  const page = render(
+    <IntlProvider locale="en" messages={messages}>
+      <Page />
+    </IntlProvider>,
+    { onCaughtError: () => undefined },
+  );
+  const editor = page.getByRole("textbox");
+  fireEvent.input(editor, { target: { value: "Draft in the page" } });
+  act(() =>
+    useCreateMatterStore.getState().openDialog({ opener, onCreated: created }),
+  );
+  fireEvent.click(await page.findByRole("button", { name: common.close }));
+  expect(useCreateMatterStore.getState().dialog.status).toBe("closed");
+  expect(created).not.toHaveBeenCalled();
+  useQuickEntryStore
+    .getState()
+    .openDialog({ userId: "user", organizationId: "org", opener });
+  pendingTimeEntry().close();
+  expect(useQuickEntryStore.getState().dialog.status).toBe("closed");
+  expect(page.getByDisplayValue("Draft in the page") === editor).toBe(true);
 });
