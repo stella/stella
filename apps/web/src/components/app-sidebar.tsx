@@ -51,7 +51,6 @@ import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -160,7 +159,10 @@ import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
-import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import {
+  useCallerFeatureEnabled,
+  useCallerFeaturesLoading,
+} from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { usePinnedStore } from "@/lib/pinned-store";
@@ -269,6 +271,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const canReadTimeEntries = usePermissions({ timeEntry: ["read"] });
   const canReadInvoices = usePermissions({ billing: ["read"] });
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const areCallerFeaturesLoading = useCallerFeaturesLoading();
   const matterPageLinks = getMatterPageLinks({
     canReadInvoices,
     canReadTimeEntries,
@@ -862,6 +865,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
                 onReorder={reorderPinned}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
@@ -879,6 +883,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onDeleted={handleMatterDeleted}
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
                 runs={runsByWorkspaceId.get(ws.id)}
@@ -1090,6 +1095,8 @@ type MatterItemProps = {
   isActive: boolean;
   isPinned?: boolean;
   isExpanded: boolean;
+  /** The links are still being decided, so the matter does not open yet. */
+  arePageLinksLoading?: boolean | undefined;
   pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
   onTogglePin: (id: string) => void;
@@ -1196,6 +1203,7 @@ export const MatterItem = ({
   activeOrganizationId,
   workspace: ws,
   isActive,
+  arePageLinksLoading = false,
   isExpanded,
   pageLinks,
   isPinned: _isPinnedProp,
@@ -1255,7 +1263,11 @@ export const MatterItem = ({
   // ever issuing a request: the expanded row owns the fetch, so `enabled: false`
   // keeps the sidebar at its current request count while still re-rendering the
   // disclosure once that fetch resolves.
-  const { data: cachedActivity, status: activityStatus } = useInfiniteQuery({
+  const {
+    data: cachedActivity,
+    fetchStatus: activityFetchStatus,
+    status: activityStatus,
+  } = useInfiniteQuery({
     ...workspaceActivityOptions({
       activeOrganizationId,
       key: { userId, workspaceId: ws.id },
@@ -1290,6 +1302,14 @@ export const MatterItem = ({
     status: activityStatus,
   });
   const hasExpandableContent = !activityIsKnownEmpty || pageLinks.length > 0;
+  // How many rows a matter opens to is unknown until its pages and activity
+  // are read, so
+  // it opens then, at its full height: rows that come one read later would
+  // move every matter below a second time. Offline there is nothing to wait
+  // for, and its pages still open.
+  const isOpening =
+    arePageLinksLoading ||
+    (activityStatus === "pending" && activityFetchStatus !== "paused");
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1491,6 +1511,7 @@ export const MatterItem = ({
             render={
               <Button
                 aria-controls={`matter-activity-${ws.id}`}
+                aria-busy={(isExpanded && isOpening) || undefined}
                 aria-expanded={isExpanded}
                 aria-label={
                   isExpanded ? t("common.showLess") : t("common.showMore")
@@ -1662,7 +1683,7 @@ export const MatterItem = ({
           </div>
         )}
         {isExpanded ? (
-          <div id={`matter-activity-${ws.id}`}>
+          <div hidden={isOpening} id={`matter-activity-${ws.id}`}>
             {pageLinks.length > 0 && (
               <SidebarMenuSub>
                 {pageLinks.map(({ kind }) => {
@@ -1819,19 +1840,9 @@ export const MatterActivityList = ({
     });
   };
 
+  // The matter row stays closed until this read settles.
   if (isPending) {
-    return (
-      <SidebarMenuSub className="border-0" id={id}>
-        {[0, 1, 2].map((index) => (
-          <SidebarMenuSubItem key={index}>
-            <div className="flex h-7 items-center gap-2 px-2">
-              <Skeleton className="size-3.5" />
-              <Skeleton className="h-3 flex-1" />
-            </div>
-          </SidebarMenuSubItem>
-        ))}
-      </SidebarMenuSub>
-    );
+    return null;
   }
 
   if (isError) {
