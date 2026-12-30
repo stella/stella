@@ -29,6 +29,7 @@ import {
   ASK_USER_TOOL_NAME,
   CREATE_DOCUMENT_TOOL_NAME,
 } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import { WEB_SEARCH_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -852,15 +853,68 @@ const runSurface = async (
 
 // --- Tests --------------------------------------------------------------------
 
+const SEARCH_CALL = {
+  arguments: JSON.stringify({
+    freshness: "any",
+    jurisdiction: "global",
+    maxResults: 6,
+    query: "notice periods",
+  }),
+  toolCallId: CALL_UNDER_TEST,
+  toolName: WEB_SEARCH_TOOL_NAME,
+  type: "tool-call",
+} as const;
+
+/** A web search that finds nothing. */
+const SEARCH_SOURCES = {
+  web: {
+    urlFetcher: null,
+    webSearchProvider: {
+      name: "tavily",
+      search: async () => await Promise.resolve({ results: [] }),
+    },
+  },
+} as const;
+
+/** Whether each recorded send answers its call through the interrupt the
+ *  page loaded (`resume`), rather than through the stored message alone. */
+const answersInterrupt = (
+  exchanges: ReturnType<
+    ReturnType<typeof createApprovalHarness>["recordThread"]
+  >,
+): boolean[] =>
+  exchanges.map(
+    ({ request }) => isRecord(request) && request["resume"] !== undefined,
+  );
+
+// The card of a web search reads nothing before it can be answered, so its
+// answer can leave before the page has loaded the turn's interrupt. Only such
+// an answer, sent without `resume`, may go on to the fallback model
+// (`shouldAttemptChatFallback`).
 const checkPinnedContinuationFallback = async (
   selection: "automatic" | "explicit",
 ) => {
   const provider = "openai";
   const threadId = newThreadId();
-  await prepareThread(
-    { provider, position: "after-approval", shape: "text" },
-    threadId,
-  );
+  const asking = createApprovalHarness({
+    ids,
+    model: installScriptedProvider({ testState }),
+    organizationAIConfig: orgConfigOf(provider, { fallback: false }),
+    safeDb,
+    scopedDb,
+    sources: SEARCH_SOURCES,
+    testDb,
+  });
+  try {
+    const page = await asking.openWebClient(threadId);
+    await page.setWebSearch(true);
+    asking.script(threadId, [SEARCH_CALL]);
+    await page.sendUserMessage(Bun.randomUUIDv7(), "Find the notice periods");
+    await asking.expectSoundWebClient({ client: page, threadId });
+    page.dispose();
+  } finally {
+    await asking.close();
+  }
   const primaryModel = chatModelOf(cassettes, provider);
   const fallbackModel = otherModelOf(provider);
   expect(fallbackModel).not.toBe(primaryModel);
@@ -881,6 +935,7 @@ const checkPinnedContinuationFallback = async (
     organizationAIConfig: orgConfigOf(provider, { fallback: true }),
     safeDb,
     scopedDb,
+    sources: SEARCH_SOURCES,
     testDb,
   });
   const client = await harness.openWebClient(threadId);
@@ -906,7 +961,9 @@ const checkPinnedContinuationFallback = async (
         fallbackModel,
       ),
     );
+    const exchanges = harness.recordThread(threadId);
     await client.approve(CALL_UNDER_TEST, true);
+    expect(answersInterrupt(exchanges)).toEqual([false]);
     const sent = seam.sentRequests();
     expect(sent.some(({ model }) => model === primaryModel)).toBe(true);
     expect(sent.some(({ model }) => model === fallbackModel)).toBe(
@@ -941,6 +998,99 @@ test.each(["automatic", "explicit"] as const)(
   checkPinnedContinuationFallback,
   TURN_TIMEOUT_MS,
 );
+
+test("an allowed call to a connected service keeps its result when the model answers nothing, and no second model takes over", async () => {
+  const provider = "openai";
+  const threadId = newThreadId();
+  const harness = createApprovalHarness({
+    ids,
+    model: installScriptedProvider({ testState }),
+    organizationAIConfig: orgConfigOf(provider, { fallback: true }),
+    safeDb,
+    scopedDb,
+    testDb,
+  });
+  const client = await harness.openWebClient(threadId);
+  const call = (toolCallId: string) =>
+    ({
+      arguments: approvalToolArguments("NDA"),
+      toolCallId,
+      toolName: APPROVAL_TOOL_NAME,
+      type: "tool-call",
+    }) as const;
+  const resultsIn = (
+    messages: readonly { parts: readonly { type: string }[] }[],
+  ) =>
+    messages
+      .flatMap(({ parts }) => parts)
+      .filter(({ type }) => type === "tool-result");
+  try {
+    harness.script(threadId, [call(CALL_UNDER_TEST)]);
+    await client.sendUserMessage(Bun.randomUUIDv7(), "Delete the NDA");
+    await harness.expectSoundWebClient({ client, threadId });
+    harness.takeModels(threadId);
+    const callsBefore = harness.promptsOf(threadId).length;
+
+    const exchanges = harness.recordThread(threadId);
+    harness.script(threadId, [
+      { finishReason: "stop", text: "", type: "text" },
+    ]);
+    await client.approve(CALL_UNDER_TEST, true);
+
+    expect(answersInterrupt(exchanges)).toEqual([true]);
+    // `takeModels` leaves out a call no script answers; the prompts hold it.
+    expect({
+      executions: harness.executions,
+      modelCalls: harness.promptsOf(threadId).length - callsBefore,
+      models: harness.takeModels(threadId),
+    }).toEqual({
+      executions: ["NDA"],
+      modelCalls: 1,
+      models: [chatModelOf(cassettes, provider)],
+    });
+    const [turn] = await testDb
+      .select({
+        failureCode: chatTurns.failureCode,
+        failureRetryable: chatTurns.failureRetryable,
+        status: chatTurns.status,
+      })
+      .from(chatTurns)
+      .where(eq(chatTurns.threadId, threadId))
+      .orderBy(...NEWEST_CHAT_TURN_FIRST)
+      .limit(1);
+    expect(turn).toEqual({
+      failureCode: "empty-response",
+      failureRetryable: true,
+      status: "failed",
+    });
+    expect(client.runtimeState().hasError).toBe(true);
+    expect(
+      await harness.checkWebClient({
+        client,
+        expected: { runFailure: true },
+        threadId,
+      }),
+    ).toEqual([]);
+    const kept = [{ state: "complete", toolCallId: CALL_UNDER_TEST }];
+    expect(resultsIn(client.messages())).toMatchObject(kept);
+    expect(resultsIn(await harness.readThreadMessages(threadId))).toMatchObject(
+      kept,
+    );
+
+    // Trying again answers the question anew. The service is called again
+    // only if the model asks for it and the member allows that call too.
+    harness.script(threadId, [call("call-asked-again")]);
+    await client.resend();
+    await harness.expectSoundWebClient({ client, threadId });
+    expect(client.cards()).toMatchObject([
+      { kind: "approval", toolCallId: "call-asked-again" },
+    ]);
+    expect(harness.executions).toEqual(["NDA"]);
+  } finally {
+    client.dispose();
+    await harness.close();
+  }
+});
 
 /** What a combination's turn owes: its settlement, and no violation. */
 const expectedResultOf = (combination: TurnCombination): TurnResult => {
