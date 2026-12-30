@@ -24,6 +24,7 @@ import { compile } from "tailwindcss";
 
 import {
   declarationsOf,
+  extraTextSizesOf,
   substitute,
 } from "../../../scripts/generate-mobile-ui-theme";
 import { writeOrCheckArtifacts } from "../../../scripts/generated-artifacts";
@@ -41,6 +42,10 @@ import type { OutcomeTone } from "../src/components/outcome-screen-view";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const UI_THEME = path.join(REPO_ROOT, "packages/ui/src/styles/theme.css");
+const UI_TEXT_SCALE_THEME = path.join(
+  REPO_ROOT,
+  "packages/ui/src/styles/text-scale-theme.css",
+);
 // The web app's tab icon, so a loopback tab reads as a stella tab.
 const FAVICON = path.join(REPO_ROOT, "apps/web/public/favicon.svg");
 const HTML_OUTPUT = (name: string) =>
@@ -160,18 +165,42 @@ const unresolvedVariables = (css: string): string[] => {
     .toSorted();
 };
 
+const unescapeClass = (selector: string): string =>
+  selector.replaceAll("\\", "");
+
+const compiledClassNames = (css: string): Set<string> =>
+  new Set(
+    [...css.matchAll(/\.((?:\\.|[\w-])+)/gu)].map(([, name]) =>
+      unescapeClass(name ?? ""),
+    ),
+  );
+
+type OutcomePageCssParams = {
+  readonly markups: readonly string[];
+  readonly uiCss: string;
+  readonly textScaleCss: string;
+  readonly tailwindThemePath: string;
+};
+
 /** The utilities `markup` uses, with the theme tokens they read. */
-export const outcomePageCss = async (
-  markups: readonly string[],
-  uiCss: string,
-  tailwindThemePath: string,
-): Promise<string> => {
+export const outcomePageCss = async ({
+  markups,
+  uiCss,
+  textScaleCss,
+  tailwindThemePath,
+}: OutcomePageCssParams): Promise<string> => {
   const tailwindTheme = await readFile(tailwindThemePath, "utf-8");
+  const textSizesBlock = [
+    "@theme {",
+    ...extraTextSizesOf(textScaleCss).map((size) => `  ${size}`),
+    "}",
+  ].join("\n");
   const compiler = await compile(
     [
       '@import "tailwindcss/theme.css" layer(theme);',
       "@tailwind utilities;",
       themeInlineBlock(uiCss),
+      textSizesBlock,
       ...themeUtilityBlocks(uiCss),
     ].join("\n"),
     {
@@ -188,7 +217,18 @@ export const outcomePageCss = async (
       },
     },
   );
-  const utilities = compiler.build(markups.flatMap(classesOf));
+  const usedClasses = [...new Set(markups.flatMap(classesOf))];
+  const utilities = compiler.build(usedClasses);
+  const styled = compiledClassNames(utilities);
+  // lucide's own marker classes carry no utility rule.
+  const unstyled = usedClasses
+    .filter((name) => !name.startsWith("lucide") && !styled.has(name))
+    .toSorted();
+  if (unstyled.length > 0) {
+    return panic(
+      `The outcome page uses classes with no compiled rule: ${unstyled.join(", ")}`,
+    );
+  }
   // Tailwind declares its palette once, in its `@theme default` block.
   const palette = new Map(
     [
@@ -300,22 +340,27 @@ const renderFragments = () => ({
 });
 
 export const outcomePageArtifacts = async (): Promise<GeneratedArtifact[]> => {
-  const uiCss = await readFile(UI_THEME, "utf-8");
-  const favicon = faviconHref(await readFile(FAVICON, "utf-8"));
+  const [uiCss, textScaleCss, faviconSvg] = await Promise.all([
+    readFile(UI_THEME, "utf-8"),
+    readFile(UI_TEXT_SCALE_THEME, "utf-8"),
+    readFile(FAVICON, "utf-8"),
+  ]);
+  const favicon = faviconHref(faviconSvg);
   const tailwindThemePath = createRequire(UI_THEME).resolve(
     "tailwindcss/theme.css",
   );
   const fragments = renderFragments();
   // The stylesheet covers both tones and every fragment, so the two pages
   // share one CSP hash.
-  const css = await outcomePageCss(
-    [
+  const css = await outcomePageCss({
+    markups: [
       ...TONES.map((tone) => renderOutcomeMarkup(tone, "", favicon)),
       ...Object.values(fragments),
     ],
     uiCss,
+    textScaleCss,
     tailwindThemePath,
-  );
+  });
   const pages = {
     success: renderOutcomeMarkup("success", css, favicon),
     error: renderOutcomeMarkup("error", css, favicon),

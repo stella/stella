@@ -227,7 +227,7 @@ const OutlineRowPortraits = ({
     {portraits.slice(0, MAX_ROW_PORTRAITS).map((portrait) => (
       <ReviewAuthorAvatar
         className={cn("size-6", HEAD_FRAME_CLASS)}
-        fallbackClassName="text-3xs leading-normal"
+        fallbackClassName="text-[length:var(--text-3xs)]"
         image={portrait.image}
         key={portrait.name}
         name={portrait.name}

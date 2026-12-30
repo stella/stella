@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import nodePath from "node:path";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   OUTCOME_FRAGMENT_SLOTS,
   OUTCOME_PAGE_SLOTS,
   outcomePageArtifacts,
+  outcomePageCss,
 } from "./generate-outcome-page";
 
 const artifacts = await outcomePageArtifacts();
@@ -128,4 +134,45 @@ test("the CLI carries the pages and fragments exactly, and both pages share one 
   }
   // The CLI admits the stylesheet by one hash, so the tones must not differ.
   expect(new Set(pages.map(({ contents }) => styleOf(contents))).size).toBe(1);
+});
+
+test("fails when a size class or the variable it reads has no rule or value", async () => {
+  const repoRoot = nodePath.resolve(import.meta.dirname, "../../..");
+  const uiThemePath = nodePath.join(
+    repoRoot,
+    "packages/ui/src/styles/theme.css",
+  );
+  const textScalePath = nodePath.join(
+    repoRoot,
+    "packages/ui/src/styles/text-scale-theme.css",
+  );
+  const [uiCss, textScaleCss] = await Promise.all([
+    readFile(uiThemePath, "utf-8"),
+    readFile(textScalePath, "utf-8"),
+  ]);
+  const tailwindThemePath = createRequire(uiThemePath).resolve(
+    "tailwindcss/theme.css",
+  );
+
+  const missingRule = await rejectionOf(
+    outcomePageCss({
+      markups: ['<code class="text-missing-size leading-normal">stella</code>'],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(missingRule.message).toContain("text-missing-size");
+
+  const missingToken = await rejectionOf(
+    outcomePageCss({
+      markups: [
+        '<code class="text-[length:var(--text-missing)]">stella</code>',
+      ],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(missingToken.message).toContain("--text-missing");
 });

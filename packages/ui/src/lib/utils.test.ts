@@ -149,14 +149,17 @@ describe("cx (clsx compatibility)", () => {
 
     for (const name of textTokens) {
       const utility = `text-${name}`;
-      expect(cn("text-muted-foreground", utility)).toBe(
-        `text-muted-foreground ${utility}`,
-      );
-      expect(cn(utility, "text-muted-foreground")).toBe(
-        `${utility} text-muted-foreground`,
-      );
-      expect(cn("text-sm", utility)).toBe(utility);
-      expect(cn(utility, "text-sm")).toBe("text-sm");
+      const lengthVar = `text-[length:var(--text-${name})]`;
+      for (const sizeClass of [utility, lengthVar]) {
+        expect(cn("text-muted-foreground", sizeClass)).toBe(
+          `text-muted-foreground ${sizeClass}`,
+        );
+        expect(cn(sizeClass, "text-muted-foreground")).toBe(
+          `${sizeClass} text-muted-foreground`,
+        );
+        expect(cn("text-sm", sizeClass)).toBe(sizeClass);
+        expect(cn(sizeClass, "text-sm")).toBe("text-sm");
+      }
     }
 
     for (const name of shadowTokens) {

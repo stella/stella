@@ -142,7 +142,7 @@ export const OutcomeButtonLabel = ({ children }: { children: ReactNode }) => (
 /** A command to run, set as code: left to right in every language. */
 export const OutcomeCommand = ({ children }: { children: ReactNode }) => (
   <code
-    className="bg-muted text-foreground text-desc mt-5 max-w-full rounded-lg px-3 py-1.5 font-mono leading-normal break-all select-all"
+    className="bg-muted text-foreground mt-5 max-w-full rounded-lg px-3 py-1.5 font-mono text-[length:var(--text-desc)] break-all select-all"
     data-slot="outcome-command"
     dir="ltr"
   >

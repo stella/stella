@@ -33,7 +33,7 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   /** A sign-in page's heading: the auth panel's light 2rem title. */
   display: "text-[32px] leading-[37px] tracking-tight",
   /** A small bordered tag, as the beta is marked. */
-  badge: "text-3xs leading-normal text-muted-foreground",
+  badge: "text-[length:var(--text-3xs)] text-muted-foreground",
   /** An inline link in a caption, underlined as legal links are. */
   link: "text-sm text-muted-foreground underline",
 } as const;
