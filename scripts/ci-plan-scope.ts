@@ -1956,6 +1956,9 @@ export const OUTPUT_RULES = {
             "packages/agent-engine/src/harness/process-tree.ts",
             "packages/agent-engine/src/harness/windows-process-job*.ts",
             // The folders the pinned Codex reports there.
+            "packages/agent-engine/scripts/fake-codex-app-server.ts",
+            "packages/agent-engine/src/harness/codex/adapter.ts",
+            "packages/agent-engine/src/harness/codex/adapter.test.ts",
             "packages/agent-engine/src/harness/codex/permissions-in-effect*.ts",
             "packages/agent-engine/src/harness/codex/thread.ts",
             "apps/desktop/src-tauri/harness/releases.gen.json",
