@@ -1007,10 +1007,6 @@
     "kind": "support",
     "qualifier": "Starts the built standalone CLI files on fresh runners; publishes nothing."
   },
-  "candidate:.github/workflows/standalone-cli-proof.yml/npm-windows": {
-    "kind": "support",
-    "qualifier": "Starts the published CLI package on Windows; publishes nothing."
-  },
   "candidate:.github/workflows/sync-branch-protection.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
