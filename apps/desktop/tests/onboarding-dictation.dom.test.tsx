@@ -731,51 +731,127 @@ test("the introduction ends in Done on the same screens, with Settings one click
   expect(sentCommands(native)).not.toContain("onboarding_advance");
 });
 
-test("in onboarding, a repeated closed-lid failure after a silent dictation keeps the choose-microphone button", async () => {
-  const native = nativeSide({
-    dictation: { ...DICTATION_ON, failure: "lidClosed" },
-    dictationNotice: {
-      kind: "lidClosed",
-      fix: "chooseMicrophone",
+const INPUT_FIX_CASES = [
+  {
+    button: dictation.notice.chooseMicrophone,
+    failure: "lidClosed" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: /Open (?:System )?Settings/u,
+    failure: "microphone" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: dictation.notice.chooseMicrophone,
+    failure: "microphoneSilent" as const,
+    otherButton: /Sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: /Sound settings/iu,
+    failure: "nothingHeard" as const,
+    otherButton: dictation.notice.chooseMicrophone,
+    otherDevice: "Other Mic",
+    otherFailure: "lidClosed" as const,
+  },
+] as const;
+
+type InputFixKind = (typeof INPUT_FIX_CASES)[number]["failure"];
+
+const fixForInputFailure = (kind: InputFixKind) => {
+  switch (kind) {
+    case "lidClosed":
+    case "microphoneSilent":
+      return "chooseMicrophone" as const;
+    case "microphone":
+      return "openSettings" as const;
+    case "nothingHeard":
+      return "openSound" as const;
+  }
+};
+
+const isInputFixKind = (value: unknown): value is InputFixKind =>
+  value === "lidClosed" ||
+  value === "microphone" ||
+  value === "microphoneSilent" ||
+  value === "nothingHeard";
+
+const requestedNoticeKind = (args: unknown): InputFixKind | null => {
+  if (typeof args !== "object" || args === null || !("kind" in args)) {
+    return null;
+  }
+  return isInputFixKind(args.kind) ? args.kind : null;
+};
+
+test.each(INPUT_FIX_CASES)(
+  "in onboarding, a repeated $failure failure after another notice within 30 s keeps its own button and action",
+  async ({ button, failure, otherButton, otherDevice, otherFailure }) => {
+    let lastNotice: {
+      inputDevice: string | null;
+      kind: InputFixKind;
+    } = {
       inputDevice: null,
-      missing: null,
-    },
-    permissions: MICROPHONE_ALLOWED,
-  });
-  const view = await renderSetup(native);
-
-  await view.findByRole("button", { name: dictation.notice.chooseMicrophone });
-
-  // A silent dictation updates the rate-limited notice panel to `nothingHeard`.
-  native.dictation = { ...DICTATION_ON, failure: "nothingHeard" };
-  native.dictationNotice = {
-    kind: "nothingHeard",
-    fix: "openSound",
-    inputDevice: "USB Mic",
-    missing: null,
-  };
-  await act(async () => {
-    await emit("dictation-changed");
-  });
-  await view.findByRole("button", { name: /Sound settings/u });
-
-  // Closed lid repeats within 30s: `dictationNotice` stays `nothingHeard`,
-  // yet onboarding must show "Choose microphone…" under the closed-lid line.
-  native.dictation = { ...DICTATION_ON, failure: "lidClosed" };
-  await act(async () => {
-    await emit("dictation-changed");
-  });
-  const chooseButton = await view.findByRole("button", {
-    name: dictation.notice.chooseMicrophone,
-  });
-  expect(view.queryByRole("button", { name: /Sound settings/u })).toBeNull();
-  expect(view.queryByText(/USB Mic/u)).toBeNull();
-
-  fireEvent.click(chooseButton);
-  await waitFor(() => {
-    expect(native.calls).toContainEqual({
-      args: { action: "fix", kind: "lidClosed" },
-      command: "dictation_notice_respond",
+      kind: failure,
+    };
+    const native = nativeSide({
+      dictation: { ...DICTATION_ON, failure },
+      dictationNotice: (args: unknown) => {
+        const kind = requestedNoticeKind(args) ?? lastNotice.kind;
+        return {
+          fix: fixForInputFailure(kind),
+          inputDevice: lastNotice.kind === kind ? lastNotice.inputDevice : null,
+          kind,
+          missing: null,
+        };
+      },
+      permissions: MICROPHONE_ALLOWED,
     });
-  });
-});
+    const view = await renderSetup(native);
+
+    await view.findByRole("button", { name: button });
+
+    // Another notice arrives and updates the rate-limited notice panel.
+    native.dictation = { ...DICTATION_ON, failure: otherFailure };
+    lastNotice = {
+      inputDevice: otherDevice,
+      kind: otherFailure,
+    };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    await view.findByRole("button", { name: otherButton });
+
+    // The original failure repeats within 30 s: `lastNotice` stays on
+    // `otherFailure`, yet onboarding must show `failure`'s button and run
+    // its action.
+    native.dictation = { ...DICTATION_ON, failure };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    const fixButton = await view.findByRole("button", { name: button });
+    expect(view.queryByRole("button", { name: otherButton })).toBeNull();
+    expect(view.queryByText(new RegExp(otherDevice, "u"))).toBeNull();
+
+    fireEvent.click(fixButton);
+    await waitFor(() => {
+      expect(native.calls).toContainEqual({
+        args: { action: "fix", kind: failure },
+        command: "dictation_notice_respond",
+      });
+    });
+    expect(
+      native.calls.findLast(
+        ({ command }) => command === "dictation_notice_get_state",
+      ),
+    ).toEqual({
+      args: { kind: failure },
+      command: "dictation_notice_get_state",
+    });
+  },
+);

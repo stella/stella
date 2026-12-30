@@ -211,7 +211,9 @@ export const installNativeSide = (native: NativeSide) => {
         case "dictation_set_microphone":
           return MICROPHONES;
         case "dictation_notice_get_state":
-          return native.dictationNotice;
+          return typeof native.dictationNotice === "function"
+            ? native.dictationNotice(args)
+            : native.dictationNotice;
         case "dictation_notice_respond":
           return null;
         case "dictation_test_microphone_start":

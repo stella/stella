@@ -4053,85 +4053,151 @@ test("stopping a microphone test shows no sentence", async () => {
   expect(view.queryByText(/No sound/u)).toBeNull();
 });
 
-test("a repeated closed-lid failure after a silent dictation keeps the choose-microphone button", async () => {
-  let failure: "lidClosed" | "nothingHeard" = "lidClosed";
-  // Simulates the rate-limited notice panel still holding `nothingHeard`
-  // when `lidClosed` repeats within 30 seconds.
-  let lastNotice: {
-    kind: "lidClosed" | "nothingHeard";
-    fix: "chooseMicrophone" | "openSound";
-    inputDevice: string | null;
-    missing: null;
-  } = {
-    kind: "lidClosed",
-    fix: "chooseMicrophone",
-    inputDevice: null,
-    missing: null,
-  };
-  const noticeReads: unknown[] = [];
-  const responds: unknown[] = [];
-  mockIPC(
-    (command, payload) => {
-      if (command === "dictation_get_snapshot") {
-        return { ...ENABLED_SNAPSHOT, failure };
-      }
-      if (command === "dictation_learned_get") {
-        return { fixes: [] };
-      }
-      if (command === "dictation_notice_get_state") {
-        noticeReads.push(payload);
-        return lastNotice;
-      }
-      if (command === "dictation_notice_respond") {
-        responds.push(payload);
-        return null;
-      }
-      return undefined;
-    },
-    { shouldMockEvents: true },
-  );
+const INPUT_FIX_CASES = [
+  {
+    button: () => defaultMessages.dictation.notice.chooseMicrophone,
+    failure: "lidClosed" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () =>
+      DESKTOP_PLATFORM === "mac"
+        ? defaultMessages.dictation.notice.openSettingsMac
+        : defaultMessages.dictation.notice.openSettingsPc,
+    failure: "microphone" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () => defaultMessages.dictation.notice.chooseMicrophone,
+    failure: "microphoneSilent" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () =>
+      DESKTOP_PLATFORM === "mac"
+        ? defaultMessages.dictation.notice.openSoundMac
+        : defaultMessages.dictation.notice.openSoundPc,
+    failure: "nothingHeard" as const,
+    otherButton: () => defaultMessages.dictation.notice.chooseMicrophone,
+    otherDevice: "Other Mic",
+    otherFailure: "lidClosed" as const,
+  },
+] as const;
 
-  const view = render(
-    <DesktopIntlProvider language="en" messages={defaultMessages}>
-      <DictationSetting />
-    </DesktopIntlProvider>,
-  );
+type InputFixKind = (typeof INPUT_FIX_CASES)[number]["failure"];
 
-  const notice = defaultMessages.dictation.notice;
-  await view.findByRole("button", { name: notice.chooseMicrophone });
+const fixForInputFailure = (kind: InputFixKind) => {
+  switch (kind) {
+    case "lidClosed":
+    case "microphoneSilent":
+      return "chooseMicrophone" as const;
+    case "microphone":
+      return "openSettings" as const;
+    case "nothingHeard":
+      return "openSound" as const;
+  }
+};
 
-  // 2. A silent dictation arrives and becomes the last notice shown.
-  failure = "nothingHeard";
-  lastNotice = {
-    kind: "nothingHeard",
-    fix: "openSound",
-    inputDevice: "USB Mic",
-    missing: null,
-  };
-  await act(async () => {
-    await emit("dictation-changed");
-  });
-  await view.findByRole("button", { name: /sound settings/iu });
+const isInputFixKind = (value: unknown): value is InputFixKind =>
+  value === "lidClosed" ||
+  value === "microphone" ||
+  value === "microphoneSilent" ||
+  value === "nothingHeard";
 
-  // 3. Closed lid repeats within 30s: notice is held back (`lastNotice` stays
-  //    `nothingHeard`), yet the button under the closed-lid sentence must still
-  //    be "Choose microphone…" and must not show the silent dictation's device.
-  failure = "lidClosed";
-  await act(async () => {
-    await emit("dictation-changed");
-  });
-  const chooseButton = await view.findByRole("button", {
-    name: notice.chooseMicrophone,
-  });
-  expect(view.queryByRole("button", { name: /sound settings/iu })).toBeNull();
-  expect(view.queryByText(/USB Mic/u)).toBeNull();
+const requestedNoticeKind = (payload: unknown): InputFixKind | null => {
+  if (typeof payload !== "object" || payload === null || !("kind" in payload)) {
+    return null;
+  }
+  return isInputFixKind(payload.kind) ? payload.kind : null;
+};
 
-  fireEvent.click(chooseButton);
-  await waitFor(() => {
-    expect(responds).toEqual([{ action: "fix", kind: "lidClosed" }]);
-  });
-  expect(noticeReads.at(-1)).toEqual({ kind: "lidClosed" });
-});
+test.each(INPUT_FIX_CASES)(
+  "a repeated $failure failure after another notice within 30 s keeps its own button and action",
+  async ({ button, failure, otherButton, otherDevice, otherFailure }) => {
+    let currentFailure: InputFixKind = failure;
+    // Simulates the rate-limited notice panel: `lastNotice` updates to
+    // `otherFailure` and stays there when `failure` repeats within 30 s,
+    // while `dictation_notice_get_state` resolves the requested `kind`.
+    let lastNotice: {
+      inputDevice: string | null;
+      kind: InputFixKind;
+    } = {
+      inputDevice: null,
+      kind: failure,
+    };
+    const noticeReads: unknown[] = [];
+    const responds: unknown[] = [];
+    mockIPC(
+      (command, payload) => {
+        if (command === "dictation_get_snapshot") {
+          return { ...ENABLED_SNAPSHOT, failure: currentFailure };
+        }
+        if (command === "dictation_learned_get") {
+          return { fixes: [] };
+        }
+        if (command === "dictation_notice_get_state") {
+          noticeReads.push(payload);
+          const kind = requestedNoticeKind(payload) ?? lastNotice.kind;
+          return {
+            fix: fixForInputFailure(kind),
+            inputDevice:
+              lastNotice.kind === kind ? lastNotice.inputDevice : null,
+            kind,
+            missing: null,
+          };
+        }
+        if (command === "dictation_notice_respond") {
+          responds.push(payload);
+          return null;
+        }
+        return undefined;
+      },
+      { shouldMockEvents: true },
+    );
+
+    const view = render(
+      <DesktopIntlProvider language="en" messages={defaultMessages}>
+        <DictationSetting />
+      </DesktopIntlProvider>,
+    );
+
+    await view.findByRole("button", { name: button() });
+
+    // 2. Another notice arrives and becomes the last notice shown.
+    currentFailure = otherFailure;
+    lastNotice = {
+      inputDevice: otherDevice,
+      kind: otherFailure,
+    };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    await view.findByRole("button", { name: otherButton() });
+
+    // 3. The original failure repeats within 30 s: the notice panel still
+    //    holds `otherFailure`, yet the button under this failure line must
+    //    match `failure` and run its own action.
+    currentFailure = failure;
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    const fixButton = await view.findByRole("button", { name: button() });
+    expect(view.queryByRole("button", { name: otherButton() })).toBeNull();
+    expect(view.queryByText(new RegExp(otherDevice, "u"))).toBeNull();
+
+    fireEvent.click(fixButton);
+    await waitFor(() => {
+      expect(responds).toEqual([{ action: "fix", kind: failure }]);
+    });
+    expect(noticeReads.at(-1)).toEqual({ kind: failure });
+  },
+);
 
 test.each(["stop", "unmount"] as const)(
   "a %s while subscribing starts no microphone test and leaves no listener",
