@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
@@ -18,6 +19,7 @@ import { screenStyles } from "@/components/empty-state-screen";
 import { KeyboardCaptureButtons } from "@/components/keyboard-capture-buttons";
 import { KeyboardHandoffHeader } from "@/components/keyboard-handoff-header";
 import { RetryButton } from "@/components/retry-button";
+import { SafeAreaView } from "@/components/ui/safe-area-view";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
@@ -50,24 +52,39 @@ const KeyboardDictateScreen = () => {
   const params = useLocalSearchParams();
   const signInId =
     state.status === "signed-in" ? state.source.session()?.signInId : undefined;
-  return (
+  return signInId !== undefined ? (
+    <Handoff key={JSON.stringify([signInId, params["job"]])} params={params} />
+  ) : (
+    <KeyboardHandoffHeader session={undefined} />
+  );
+};
+
+const HandoffBody = ({
+  children,
+  actions,
+}: {
+  children: ReactNode;
+  actions: ReactElement | null;
+}) =>
+  actions !== null ? (
+    <SafeAreaView>
+      <View style={[screenStyles.content, { flex: 1, gap: 12 }]}>
+        <ScrollView alwaysBounceVertical={false} style={{ flexGrow: 0 }}>
+          {children}
+        </ScrollView>
+        {actions}
+      </View>
+    </SafeAreaView>
+  ) : (
     <ScrollView
       alwaysBounceVertical={false}
       className="bg-background flex-1"
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      {signInId !== undefined ? (
-        <Handoff
-          key={JSON.stringify([signInId, params["job"]])}
-          params={params}
-        />
-      ) : (
-        <KeyboardHandoffHeader session={undefined} />
-      )}
+      {children}
     </ScrollView>
   );
-};
 
 const Handoff = ({
   params,
@@ -123,7 +140,24 @@ const Handoff = ({
           }
         }}
       />
-      {content}
+      <HandoffBody
+        actions={
+          outcome?.type === "started" &&
+          session?.type === "warm" &&
+          session.phase === "recording" ? (
+            <KeyboardCaptureButtons
+              onCancel={() => {
+                cancelKeyboardCapture(outcome.jobId);
+              }}
+              onStop={() => {
+                stopKeyboardCapture(outcome.jobId);
+              }}
+            />
+          ) : null
+        }
+      >
+        {content}
+      </HandoffBody>
     </>
   );
 };
@@ -256,14 +290,6 @@ const HandoffStatus = ({
             <DictationLevel level={session.audioLevel} />
           )}
           <Text>{t("keyboardDictation.recordingHere")}</Text>
-          <KeyboardCaptureButtons
-            onCancel={() => {
-              cancelKeyboardCapture(outcome.jobId);
-            }}
-            onStop={() => {
-              stopKeyboardCapture(outcome.jobId);
-            }}
-          />
         </View>
       );
     case "transcribing":
