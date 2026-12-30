@@ -19,7 +19,6 @@ const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
 const { toSafeId } = await import("@/lib/safe-id");
 const { DocumentIcon } = await import("@/components/document-icon");
 const { CHIP_ICON_CLASS } = await import("@/components/chip-scale");
-const { documentFormat } = await import("@stll/api-contract/document-format");
 const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
   await import("@stll/api-contract/mime-types");
 const { sourceCitationMimeType } = await import("./citation-file-type.logic");
@@ -69,6 +68,11 @@ const TARGETS = {
   "docx-folio": docxTarget,
   "pdf-bates": pdfTarget,
   "pdf-passage": pdfPassageTarget,
+  "document-version": {
+    ...identity,
+    type: "document-version",
+    mimeType: XLSX_MIME_TYPE,
+  },
 } satisfies {
   [K in ChatSourceCitationTarget["type"]]: Extract<
     ChatSourceCitationTarget,
@@ -122,13 +126,14 @@ describe("inline citation chips draw the cited file's type", () => {
       Object.fromEntries(
         Object.values(TARGETS).map((target) => [
           target.type,
-          documentFormat(sourceCitationMimeType(target.type)).kind,
+          sourceCitationMimeType(target),
         ]),
       ),
     ).toEqual({
-      "docx-folio": "word",
-      "pdf-bates": "pdf",
-      "pdf-passage": "pdf",
+      "docx-folio": DOCX_MIME_TYPE,
+      "pdf-bates": PDF_MIME_TYPE,
+      "pdf-passage": PDF_MIME_TYPE,
+      "document-version": XLSX_MIME_TYPE,
     });
   });
 
@@ -142,6 +147,16 @@ describe("inline citation chips draw the cited file's type", () => {
   test("a Bates citation draws the shared PDF glyph", () => {
     const view = renderChip(toChatSourceCitationHref(TARGETS["pdf-bates"]));
     expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
+  });
+
+  test("a cited version draws the glyph of its own file type", () => {
+    const view = renderChip(
+      toChatSourceCitationHref(TARGETS["document-version"]),
+    );
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(XLSX_MIME_TYPE));
+    expect(view.container.querySelector("button")?.textContent).toBe(
+      CHIP_LABEL,
+    );
   });
 
   test("a #folio block citation draws the shared Word glyph", () => {

@@ -4,6 +4,7 @@ import type { AuthorizedToolWorkspaceIds } from "@/api/handlers/chat/tools/autho
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { SOFT_LAW_READ_SURFACE } from "@/api/lib/legal-search/soft-law-serving";
 import {
@@ -28,6 +29,9 @@ export type ChatRegistryContextDeps = {
   testDependencies?: McpRequestResources["testDependencies"];
   /** The turn's own chat; a tool that reads it panics where it is missing. */
   chatTurn?: McpChatTurn | undefined;
+  /** The version of the open document that is on screen, if one is open. */
+  shownVersion?: ShownVersion | undefined;
+  onShownVersionRead?: McpRequestResources["onShownVersionRead"];
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   userEmail: string;
@@ -133,6 +137,8 @@ export const buildMcpContextFromChat = (
   return {
     softLawReadSurface: SOFT_LAW_READ_SURFACE.chat,
     chatTurn: deps.chatTurn ?? null,
+    shownVersion: deps.shownVersion,
+    onShownVersionRead: deps.onShownVersionRead,
     featureAccessSnapshot: deps.featureAccessSnapshot,
     ...(deps.testDependencies === undefined
       ? {}

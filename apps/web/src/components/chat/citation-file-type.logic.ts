@@ -10,21 +10,24 @@ import {
 
 /**
  * The file type an inline citation points into, read from the citation's own
- * data. Each citation format exists for exactly one file format, so the chip
- * can draw the same file-type glyph as the source chips without a lookup.
+ * data. A citation format exists for exactly one file format or names its
+ * file's type, so the chip can draw the same file-type glyph as the source
+ * chips without a lookup.
  */
 export const sourceCitationMimeType = (
-  kind: ChatSourceCitationTarget["type"],
+  target: ChatSourceCitationTarget,
 ): string => {
-  switch (kind) {
+  switch (target.type) {
     case "docx-folio":
       return DOCX_MIME_TYPE;
     case "pdf-bates":
     case "pdf-passage":
       return PDF_MIME_TYPE;
+    case "document-version":
+      return target.mimeType;
     default:
-      kind satisfies never;
-      return panic(`Unhandled source citation kind: ${String(kind)}`);
+      target satisfies never;
+      return panic(`Unhandled source citation: ${String(target)}`);
   }
 };
 

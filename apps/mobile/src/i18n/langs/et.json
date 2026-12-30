@@ -50,6 +50,7 @@
     "answerSendFailed": "Vastust ei õnnestunud saata. Proovige uuesti.",
     "answerStopped": "Peatatud.",
     "answerWorking": "Töötan…",
+    "answeredFromVersion": "Põhineb versioonil {version}",
     "approvalAllowInConversation": "Luba selles vestluses",
     "approvalAllowOnce": "Luba üks kord",
     "approvalAlwaysAllow": "Luba alati",

@@ -150,6 +150,7 @@
       "textMode": "Lahtrite tekst",
       "wrap": "Murra tekst"
     },
+    "answeredFromVersion": "Põhineb versioonil {version}",
     "applyMode": {
       "description": "Word salvestab, kes iga muudatuse tegi. Jätame teie valiku meelde.",
       "direct": "Ei, rakenda otse",

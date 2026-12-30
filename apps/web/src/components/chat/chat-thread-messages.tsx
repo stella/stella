@@ -218,6 +218,7 @@ import {
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
@@ -4280,6 +4281,7 @@ const AssistantMessageTrailingParts = ({
   threadRef: ChatThreadRef | undefined;
 }) => (
   <>
+    <AnsweredFromVersionNotice metadata={message.metadata} />
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
       chat={

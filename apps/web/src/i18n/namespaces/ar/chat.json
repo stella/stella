@@ -150,6 +150,7 @@
       "textMode": "نص الخلايا",
       "wrap": "التفاف النص"
     },
+    "answeredFromVersion": "تستند إلى الإصدار {version}",
     "applyMode": {
       "description": "يُخزّن Word مَن أجرى كل تغيير. وسنتذكّر اختيارك.",
       "direct": "لا، طبّق مباشرةً",

@@ -110,6 +110,18 @@ describe("where a reference in chat text opens", () => {
     });
   });
 
+  test("a named version of a document never opens the current one", () => {
+    const href = toChatSourceCitationHref({
+      type: "document-version",
+      workspaceId: toSafeId<"workspace">(MATTER),
+      entityId: toSafeId<"entity">(ENTITY),
+      entityVersionId: toSafeId<"entityVersion">(DECISION),
+      fieldId: toSafeId<"field">(DECISION),
+      mimeType: "application/pdf",
+    });
+    expect(chatTextReference(href, "Lease", undefined)).toBe("unresolved");
+  });
+
   test("a link that names nothing in stella is no reference", () => {
     expect(chatTextReference("https://x.test", "x", undefined)).toBeUndefined();
     expect(

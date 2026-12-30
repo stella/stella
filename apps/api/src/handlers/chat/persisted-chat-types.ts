@@ -171,6 +171,20 @@ export type ChatMessageMetadata = {
   /** Server-owned generated-document draft binding. Incoming client metadata
    * deliberately does not accept this field. */
   activeDraftContext?: GeneratedDocumentActiveDraftContext | undefined;
+  /** Server-owned: the version of the open document a question was asked on.
+   * Incoming client metadata deliberately does not accept this field. */
+  askedOnVersion?:
+    | {
+        entityId: SafeId<"entity">;
+        fieldId: SafeId<"field">;
+        versionId: SafeId<"entityVersion">;
+        versionNumber: number;
+      }
+    | undefined;
+  /** Server-owned: the number of the earlier version of the open document the
+   * answer read. Incoming client metadata deliberately does not accept this
+   * field. */
+  answeredFromVersion?: number | undefined;
   anonRestorations?: ChatAnonRestorationsData | undefined;
   /** Server-owned: what the answer's context left out (`context-notice.ts`).
    * `null` only on the live stream, withdrawing a notice a replaced attempt

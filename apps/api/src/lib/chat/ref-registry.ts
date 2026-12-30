@@ -255,6 +255,15 @@ const createSourceCitationRefKey = (target: ChatSourceCitationTarget) => {
         target.fieldId,
         target.text,
       ]);
+    case "document-version":
+      return JSON.stringify([
+        target.type,
+        target.workspaceId,
+        target.entityId,
+        target.entityVersionId,
+        target.fieldId,
+        target.mimeType,
+      ]);
     default:
       target satisfies never;
       return panic(`Unhandled target: ${String(target)}`);
