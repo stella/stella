@@ -174,7 +174,10 @@ const show = (
               : { standingPermission: permission }),
           }}
           part={{
-            approval: { id, needsApproval: true },
+            approval: {
+              id: engineApprovalId("search"),
+              needsApproval: true,
+            },
             arguments: JSON.stringify(input),
             id: "search",
             input,
