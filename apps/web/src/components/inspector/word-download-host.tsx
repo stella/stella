@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
-import { useMountLayoutEffect } from "@stll/ui/effects";
+import { useMountEffect, useMountLayoutEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { LazyPart } from "@/components/lazy-part";
 import { getTranslator } from "@/i18n/i18n-store";
 import {
   type DownloadQuestion,
@@ -21,17 +22,33 @@ const warn = (name: string, answer: (yes: boolean) => void) => {
   return () => stellaToast.close(id);
 };
 
-const Prompt = lazy(async () => ({
+const Unavailable = ({ question }: { question: DownloadQuestion }) => {
+  useMountEffect(() => {
+    question.answer("unavailable");
+  });
+  return null;
+};
+
+const loadQuestion = async () => ({
   default: (await import("./word-download-question")).WordDownloadQuestion,
-}));
+});
 
 /** Mounted once per signed-in member and organization. */
-export const WordDownloadHost = () => {
+export const WordDownloadHost = ({
+  load = loadQuestion,
+  inspect,
+}: {
+  load?: typeof loadQuestion;
+  inspect?: Parameters<typeof registerDownloadVisit>[2];
+}) => {
   const [question, show] = useState<DownloadQuestion | null>(null);
-  useMountLayoutEffect(() => registerDownloadVisit(show, warn));
+  useMountLayoutEffect(() => registerDownloadVisit(show, warn, inspect));
   return question ? (
-    <Suspense fallback={null}>
-      <Prompt key={question.id} question={question} />
-    </Suspense>
+    <LazyPart
+      key={question.id}
+      load={load}
+      props={{ question }}
+      failure={() => <Unavailable question={question} />}
+    />
   ) : null;
 };
