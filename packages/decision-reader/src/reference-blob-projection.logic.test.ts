@@ -442,9 +442,7 @@ test("projection admission reads only own data fields before owner parsing", () 
   const hiddenInline = Object.defineProperty(
     { type: "text", text: "Skrytá vlastnost." },
     "text",
-    {
-      enumerable: false,
-    },
+    { enumerable: false },
   );
   const hiddenAst = {
     ...parsed,

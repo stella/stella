@@ -3287,8 +3287,10 @@ const describeAuthor = ({
  * about "what I highlighted" has something to answer from. A mark over
  * several paragraphs is several rows under one group and reads as one.
  *
- * Use an anchor only when the reader can place the mark in the prompt's
- * current text. Otherwise keep its words and say it has no place.
+ * A mark is tied to the anchor where its quote is in the text the prompt
+ * prints, which a re-parse since the mark was made can have renumbered; a
+ * passage with no place in that text is said to have none rather than
+ * pinned to an anchor that now names other words.
  */
 export const formatAnnotationsForPrompt = (
   marks: PromptMarks,

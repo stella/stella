@@ -92,8 +92,8 @@ export const selectedLibraryPages = ({
   return libraryPageRange(pages.slice(start, pageIndex + 1));
 };
 
-// A rebuilt edition can reuse positional anchors. A short paragraph also
-// needs both edges to survive, even when its words occur just once.
+// A rebuilt edition can reuse positional anchors for different words. Only
+// follow a paragraph into the replacement section if its text is unique.
 export const resolveLibraryPassage = ({
   passage,
   blocks,

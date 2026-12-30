@@ -8,11 +8,13 @@ import {
   placeReaderMarks,
   READER_TEXT_QUOTE_CONTEXT_LENGTH,
   readerTextQuoteContext,
+  readerTextQuoteKey,
   readerTextQuoteMatchesAt,
   readerTextQuoteOccurrences,
 } from "./reader-text-quote.js";
 import type {
   ReaderTextPiece,
+  ReaderTextQuotePlacement,
   ReaderTextQuoteSelector,
 } from "./reader-text-quote.js";
 
@@ -381,10 +383,7 @@ const reparseCase = fc
   .record({
     paragraphs: fc.array(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
-      {
-        minLength: 1,
-        maxLength: 5,
-      },
+      { minLength: 1, maxLength: 5 },
     ),
     cuts: fc.array(fc.boolean(), { maxLength: 80 }),
     inserts: fc.array(fc.nat({ max: 12 }), { maxLength: 3 }),
@@ -531,9 +530,9 @@ describe("reader marks over any re-segmentation", () => {
     );
   });
 
-  test("a unique long passage survives re-segmentation", async () => {
+  test("a unique passage with context or enough words survives re-segmentation", async () => {
     await assertProperty(
-      "a unique long passage survives re-segmentation",
+      "a unique passage with context or enough words survives re-segmentation",
       fc.property(reparseCase, (reparse) => {
         const { marked, quote, selector } = selectorFor(reparse);
         // Only the boundaries move: no new text next to the passage.
@@ -556,10 +555,9 @@ describe("reader marks over any re-segmentation", () => {
         if (
           !keptTogether ||
           occurrences !== 1 ||
-          (selector.quotePrefix + quote + selector.quoteSuffix).replace(
-            /\s/gu,
-            "",
-          ).length < 32
+          (!selector.quotePrefix &&
+            !selector.quoteSuffix &&
+            readerTextQuoteKey(quote).length < 32)
         ) {
           return;
         }
@@ -660,12 +658,28 @@ test("a short mark without stored context from the middle of a line goes to the 
   ).toBe("orphaned");
 });
 
-test("an unknown kind gives a short mark no place", () => {
+test("the split original and an intact copy count as two occurrences", () => {
   expect(
-    createReaderTextQuoteLocator([line("Dismissed", "unknown")])(
-      whole("Dismissed"),
-    ).status,
+    createReaderTextQuoteLocator([
+      line("Appeal"),
+      { ...line("dismissed"), anchorId: "rest" },
+      { ...line("Appeal dismissed"), anchorId: "copy" },
+    ])(whole("Appeal dismissed")),
+  ).toEqual({ status: "orphaned", reason: "quote_ambiguous" });
+});
+
+test("a separate summary and a body line both count in the reader", () => {
+  const field = {
+    ...line("Dismissed", "supplement-summary"),
+    anchorId: summary,
+  };
+  expect(
+    createReaderTextQuoteLocator([field, line("Dismissed")])(whole("Dismissed"))
+      .status,
   ).toBe("orphaned");
+  expect(createReaderTextQuoteLocator([field])(whole("Dismissed")).status).toBe(
+    "orphaned",
+  );
 });
 
 test("now here and nowhere have different word boundaries", () => {
@@ -679,44 +693,69 @@ test("now here and nowhere have different word boundaries", () => {
   }
 });
 
-test("the context must keep its word breaks too", () => {
-  const selector = { ...whole("here"), quotePrefix: "now " };
-  expect(createReaderTextQuoteLocator([line("nowhere")])(selector).status).toBe(
-    "orphaned",
-  );
+test("stored context still matches across blocks, inside words and beside other occurrences", () => {
+  for (const [quote, quotePrefix, quoteSuffix, blocks] of [
+    ["dismissed", "Appeal ", "", ["Appeal", "dismissed"]],
+    ["rent", "net ", "", ["internet rent"]],
+    ["paid", "over", "", ["over", "paid"]],
+    ["Dismissed", "Order\n", "", ["Order\nDismissed"]],
+    ["Dismissed", "Order\n", "", ["Order", "Dismissed"]],
+    ["Appeal", "", " dismissed", ["Appeal dismissedly"]],
+    ["order", "here ", "", ["nowhere order"]],
+    [
+      "rent",
+      "The ",
+      " is due.",
+      ["The rent is due.", "This is a different case."],
+    ],
+    ["d", "abc", "", ["a", "b", "c", "d"]],
+    ["here", "now ", "", ["nowhere"]],
+    ["rent", "The ", "", ["The rent", "rent"]],
+  ] as const) {
+    const pieces = blocks.map((text, i) => ({
+      ...line(text),
+      anchorId: String(i),
+    }));
+    const selector = { ...whole(quote), quotePrefix, quoteSuffix };
+    const placement = createReaderTextQuoteLocator(pieces)(selector);
+    expect(wordsAt(pieces, placement)).toBe(quote);
+  }
   expect(
     createReaderTextQuoteLocator([
-      line("now"),
-      { ...line("here"), anchorId: "rest" },
-    ])(selector).status,
-  ).toBe("placed");
+      line("Appeal", "supplement-abstract"),
+      { ...line("dismissed"), anchorId: "body" },
+    ])({ ...whole("dismissed"), quotePrefix: "Appeal " }),
+  ).toMatchObject({
+    status: "placed",
+    blockAnchorId: "body",
+  });
 });
 
-test("short words repeated outside the stored context still have no single place", () => {
-  const selector = { ...whole("rent"), quotePrefix: "The " };
-  expect(
-    createReaderTextQuoteLocator([
-      line("The rent"),
-      { ...line("rent"), anchorId: "other" },
-    ])(selector).status,
-  ).toBe("orphaned");
-});
-
-test("a letter spaced heading keeps its mark", () => {
-  expect(
-    createReaderTextQuoteLocator([line("O d ů v o d n ě n í :")])(
-      whole("Odůvodnění:"),
-    ).status,
-  ).toBe("placed");
-});
-
-test("stored context counts toward the threshold but spaces do not", () => {
-  for (const length of [31, 32]) {
-    const quotePrefix = `${"a".repeat(length - 1)}   `;
-    const locate = createReaderTextQuoteLocator([line(`${quotePrefix}X more`)]);
-    expect(locate({ ...whole("X"), quotePrefix }).status).toBe(
-      length === 32 ? "placed" : "orphaned",
+test("letter spaced headings and spaces before punctuation keep their marks", () => {
+  for (const [from, to] of [
+    ["Order:", "Order :"],
+    ["الحكم:", "الحكم\u00a0:"],
+    ["ACT", "A C T"],
+    ["US", "U\tS"],
+    ["ORDER", "O\u00a0R\u00a0D\u00a0E\u00a0R"],
+    ["Odůvodnění:", "O d ů v o d n ě n í :"],
+    ["Odůvodnění:", "O d ů v o d n ě n í :".replaceAll(" ", "\u00a0")],
+    ["V ě c", "Věc"],
+    ["Odůvodnění :", "Odůvodnění:"],
+  ] as const) {
+    expect(createReaderTextQuoteLocator([line(to)])(whole(from)).status).toBe(
+      "placed",
     );
+  }
+});
+
+test("spaces do not count toward the short quote limit", () => {
+  for (const length of [31, 32]) {
+    const quote = `${"a".repeat(length - 1)}   X`;
+    expect(
+      createReaderTextQuoteLocator([line(`${quote} more`)])(whole(quote))
+        .status,
+    ).toBe(length === 32 ? "placed" : "orphaned");
   }
 });
 
@@ -733,7 +772,7 @@ test("after removing, hiding, splitting, joining or moving blocks a short mark s
       fc.nat(),
       (words, index) => {
         // Fresh anchors exclude reused positions. Short lines exclude long twins.
-        // The other passage never becomes an identical whole body line (the hidden twin case).
+        // Exclude hidden twins: an identical body copy only appears alongside the split original.
         const text = words.join(" ");
         const own = { ...line(text), anchorId: "own" };
         const other = line(`${text} upheld`);
@@ -750,22 +789,21 @@ test("after removing, hiding, splitting, joining or moving blocks a short mark s
           [
             line(text.slice(0, cut)),
             { ...line(text.slice(cut)), anchorId: "rest" },
-            other,
+            { ...line(text), anchorId: "copy" },
           ],
           [line(`Held ${text}`)],
-          [line("Other"), own],
           [other, own],
         ];
         for (const pieces of edits) {
-          const result = placeReaderMarks([mark], pieces);
-          if (result.placed.length === 0) {
-            expect(result.orphaned.map((entry) => entry.mark)).toEqual([mark]);
-          } else {
-            expect(result.placed).toEqual([
-              { ...mark, blockAnchorId: own.anchorId },
-            ]);
-          }
+          expect(
+            placeReaderMarks([mark], pieces).orphaned.map(
+              (entry) => entry.mark,
+            ),
+          ).toEqual([mark]);
         }
+        expect(placeReaderMarks([mark], [line("Other"), own]).placed).toEqual([
+          { ...mark, blockAnchorId: own.anchorId },
+        ]);
       },
     ),
   );
@@ -776,4 +814,98 @@ test("a long line can still follow its only surviving copy", () => {
   expect(
     createReaderTextQuoteLocator([line(`${text} upheld`)])(whole(text)).status,
   ).toBe("placed");
+});
+
+// Main's search for spans starting on a non-space character. The matching
+// stored start wins under prefer-stored, otherwise context must select one hit.
+const originalPlacement = (
+  pieces: ReaderTextPiece[],
+  mark: ReaderTextQuoteSelector,
+  policy: "prefer-stored" | "require-unique",
+): ReaderTextQuotePlacement => {
+  const stream = pieces.map(({ text }) => readerTextQuoteKey(text)).join("");
+  const prefix = readerTextQuoteKey(mark.quotePrefix);
+  const suffix = readerTextQuoteKey(mark.quoteSuffix);
+  let offset = 0;
+  const matches = [];
+  for (const { anchorId, text } of pieces) {
+    for (const span of readerTextQuoteOccurrences(text, mark.quote)) {
+      const start =
+        offset + readerTextQuoteKey(text.slice(0, span.startOffset)).length;
+      const end = start + readerTextQuoteKey(mark.quote).length;
+      if (
+        stream.slice(0, start).endsWith(prefix) &&
+        stream.slice(end).startsWith(suffix)
+      ) {
+        const match = {
+          status: "placed",
+          blockAnchorId: anchorId,
+          ...span,
+        } as const;
+        if (
+          policy === "prefer-stored" &&
+          anchorId === mark.blockAnchorId &&
+          span.startOffset === mark.startOffset
+        ) {
+          return match;
+        }
+        matches.push(match);
+      }
+    }
+    offset += readerTextQuoteKey(text).length;
+  }
+  const [only, ...others] = matches;
+  if (!only) {
+    return { status: "orphaned", reason: "quote_not_found" };
+  }
+  return others.length === 0
+    ? only
+    : { status: "orphaned", reason: "quote_ambiguous" };
+};
+
+test("a mark with any stored context gets exactly main's answer", async () => {
+  const context = fc.oneof(
+    fc.string(),
+    fc.constantFrom("", " ", "\n", "paid", "in "),
+  );
+  await assertProperty(
+    "a mark with any stored context gets exactly main's answer",
+    fc.property(
+      context,
+      context,
+      fc.constantFrom("rent", "paid", "costs due", "判決", "a".repeat(32)),
+      (quotePrefix, quoteSuffix, quote) => {
+        fc.pre(quotePrefix !== "" || quoteSuffix !== "");
+        const text = quotePrefix + quote + quoteSuffix;
+        const mark = {
+          ...whole(quote, summary),
+          startOffset: quotePrefix.length,
+          endOffset: quotePrefix.length + quote.length,
+          quotePrefix,
+          quoteSuffix,
+        };
+        const stored = {
+          ...line(text, "supplement-summary"),
+          anchorId: summary,
+        };
+        for (const pieces of [
+          [line(text)],
+          [line(quote)],
+          [line(text), stored],
+          [line("different"), stored],
+          [
+            line(quotePrefix),
+            { ...line(quote + quoteSuffix), anchorId: "rest" },
+          ],
+          [line(text), { ...line(text), anchorId: "other" }],
+        ]) {
+          for (const policy of ["prefer-stored", "require-unique"] as const) {
+            expect(createReaderTextQuoteLocator(pieces, policy)(mark)).toEqual(
+              originalPlacement(pieces, mark, policy),
+            );
+          }
+        }
+      },
+    ),
+  );
 });

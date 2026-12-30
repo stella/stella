@@ -27,6 +27,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
+  BLOCK_ROLES,
   DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
@@ -206,14 +207,7 @@ const anchoredEditorialSupplementBlocks = (
   });
 
 /** The two named sections the reader opens a decision with. */
-const TOP_MATTER_FIELDS = {
-  legalSentence: [
-    DECISION_TEXT_FIELD.LEGAL_SENTENCE,
-    DECISION_TEXT_FIELD.SUMMARY,
-  ],
-  abstract: [DECISION_TEXT_FIELD.ABSTRACT],
-} as const;
-type TopMatterSection = keyof typeof TOP_MATTER_FIELDS;
+type TopMatterSection = "abstract" | "legalSentence";
 
 /**
  * Which section each publisher-summary role opens the decision in.
@@ -232,22 +226,54 @@ const TOP_MATTER_SECTION_BY_ROLE = {
   syllabus: "abstract",
 } as const satisfies Record<PublisherSummaryRole, TopMatterSection>;
 
+type BlockRole = (typeof BLOCK_ROLES)[Block["type"]][number];
+
+export const SECTION_BY_BLOCK_ROLE = {
+  ...TOP_MATTER_SECTION_BY_ROLE,
+  "decision-title": null,
+  "section-heading": null,
+  "publisher-heading": null,
+  "case-number": null,
+  "opening-formula": null,
+  intro: null,
+  history: null,
+  argumentation: null,
+  holding: null,
+  dissent: null,
+  closing: null,
+  signature: null,
+  quote: null,
+  parties: null,
+  "front-matter": null,
+  apparatus: null,
+  "publisher-note": null,
+  counsel: null,
+  panel: null,
+  unknown: null,
+  "related-proceedings": null,
+  "metadata-table": null,
+} as const satisfies Record<BlockRole, TopMatterSection | null>;
+
+const SECTION_FIELDS = {
+  legalSentence: [
+    SUPPLEMENT_PIECE_IDS.legalSentence,
+    SUPPLEMENT_PIECE_IDS.summary,
+  ],
+  abstract: [SUPPLEMENT_PIECE_IDS.abstract],
+} as const satisfies Record<TopMatterSection, readonly SupplementField[]>;
+
 export const decisionBlockTextPieces = (block: Block): ReaderTextPiece[] => {
-  const role =
-    block.type === "paragraph"
-      ? PUBLISHER_SUMMARY_ROLES.find((candidate) => candidate === block.role)
-      : undefined;
   const pieces = readerAnchorPiecesOf(block);
-  if (role === undefined) {
+  if (block.type !== "paragraph" || !isHeadMatterBlock(block) || !block.role) {
     return pieces;
   }
-  const fields = TOP_MATTER_FIELDS[TOP_MATTER_SECTION_BY_ROLE[role]].map(
-    (field) => SUPPLEMENT_PIECE_IDS[field],
-  );
-  return pieces.map((piece) => ({
-    ...piece,
-    kind: { fields },
-  }));
+  const section = SECTION_BY_BLOCK_ROLE[block.role];
+  return section === null
+    ? pieces
+    : pieces.map((piece) => ({
+        ...piece,
+        kind: { fields: SECTION_FIELDS[section] },
+      }));
 };
 
 const rolesForSection = (
@@ -347,15 +373,24 @@ export const decisionTopMatter = ({
   blocks: readonly Block[];
   textFields: ReadDecisionTextFields;
 }): DecisionTopMatter => {
-  const sourceFor = (section: TopMatterSection) =>
-    firstAvailable([
-      blockSource(paragraphsWithRole(blocks, rolesForSection(section))),
-      ...TOP_MATTER_FIELDS[section].map((field) =>
-        textSource(SUPPLEMENT_PIECE_IDS[field], textFields[field]),
-      ),
-    ]);
-  const legalSentence = sourceFor("legalSentence");
-  const abstract = sourceFor("abstract");
+  const legalSentence = firstAvailable([
+    blockSource(paragraphsWithRole(blocks, rolesForSection("legalSentence"))),
+    textSource(
+      SUPPLEMENT_PIECE_IDS.legalSentence,
+      textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
+    ),
+    textSource(
+      SUPPLEMENT_PIECE_IDS.summary,
+      textFields[DECISION_TEXT_FIELD.SUMMARY],
+    ),
+  ]);
+  const abstract = firstAvailable([
+    blockSource(paragraphsWithRole(blocks, rolesForSection("abstract"))),
+    textSource(
+      SUPPLEMENT_PIECE_IDS.abstract,
+      textFields[DECISION_TEXT_FIELD.ABSTRACT],
+    ),
+  ]);
 
   const liftedBlockIds = new Set<string>();
   for (const source of [legalSentence, abstract]) {

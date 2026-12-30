@@ -99,13 +99,13 @@ describe("placeInheritedLibraryMarks", () => {
               continue;
             }
             if (mark.placement.status === "unplaced") {
-              // Long passages tolerate changed word boundaries.
+              // Context or a long quote still tolerates changed word breaks.
               if (
                 !isForeign &&
                 mark.groupId === null &&
-                readerTextQuoteKey(
-                  mark.quote + mark.quotePrefix + mark.quoteSuffix,
-                ).length >= 32
+                (mark.quotePrefix !== "" ||
+                  mark.quoteSuffix !== "" ||
+                  readerTextQuoteKey(mark.quote).length >= 32)
               ) {
                 expect(mark.placement.reason).toBe("quote_ambiguous");
               }
@@ -127,34 +127,27 @@ describe("placeInheritedLibraryMarks", () => {
     );
   });
 
-  test("a short library mark tolerates wider spaces but keeps its word breaks", () => {
-    const stored = {
-      id: "m-1",
-      groupId: null,
-      origin: "earlier_reading",
-      blockAnchorId: "b-7",
-      startOffset: 8,
-      endOffset: 14,
-      quote: "12/ 34",
-      quotePrefix: "sp. zn. ",
-      quoteSuffix: " nájem",
-    } as const;
-    const [joined] = placeInheritedLibraryMarks(
-      [stored],
-      [paragraph(0, "sp. zn. 12/34 nájem")],
-    );
-    expect(joined?.placement).toEqual({
-      status: "unplaced",
-      reason: "quote_not_found",
-    });
+  test("a mark whose words stand once keeps them after spaces change", () => {
     const [mark] = placeInheritedLibraryMarks(
-      [stored],
-      [paragraph(0, "sp. zn. 12/  34 nájem")],
+      [
+        {
+          id: "m-1",
+          groupId: null,
+          origin: "earlier_reading",
+          blockAnchorId: "b-7",
+          startOffset: 8,
+          endOffset: 14,
+          quote: "12/ 34",
+          quotePrefix: "sp. zn. ",
+          quoteSuffix: " nájem",
+        },
+      ],
+      [paragraph(0, "sp. zn. 12/34 nájem")],
     );
     expect(mark).toMatchObject({
       blockAnchorId: "b-0",
       startOffset: 8,
-      endOffset: 15,
+      endOffset: 13,
       placement: { status: "placed" },
     });
   });

@@ -279,6 +279,29 @@ describe("reader marks in the prompt", () => {
     expect(formatted).not.toContain("[stella: text missing here");
   });
 
+  test("a separate summary outside the prompt does not compete with its body line", () => {
+    const formatted = formatAnnotationsForPrompt(
+      {
+        rows: [
+          {
+            ...highlight,
+            blockAnchorId: "p-1",
+            endOffset: 9,
+            groupId: null,
+            id: "body",
+            quote: "Dismissed",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+        ],
+        total: 1,
+      },
+      [paragraph("p-2", "Dismissed")],
+    );
+    expect(formatted).toContain("at [p-2] (mark id body)");
+  });
+
   test("gives a short line no place after a paragraph join", () => {
     // Made when "przepisy ustawy." was its own paragraph p-2; the re-parse
     // joined it to the paragraph before, so p-2 now names the next one.

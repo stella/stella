@@ -1,7 +1,25 @@
-// parser-output-unchanged: Mark placement reads existing text and never changes parser output.
-import { panic } from "better-result";
+// parser-output-unchanged: Only library revision recovery opts into unique placement. Existing readers still prefer stored positions.
+/**
+ * Where a reader's mark sits in a document whose structure may have changed
+ * since it was made.
+ *
+ * A mark is stored as a position (a block anchor and offsets into that
+ * block's text) and as the words themselves with a little of the text on
+ * either side, the shape of a W3C `TextQuoteSelector`. A position alone is
+ * not an identity: a re-parse that joins or splits paragraphs renumbers the
+ * anchors after it, so `p-2` can name another paragraph and its offsets
+ * other words. The quote is what the reader marked, so it decides: a mark is
+ * placed where its quote is, or, when the quote is gone or the text gives
+ * no single place for it, reported as orphaned. It is never drawn on words
+ * it was not made on.
+ *
+ * Matching ignores whitespace: a plain space for a non-breaking one, a line
+ * break a re-parse turned into a paragraph boundary or a space, a
+ * letter-spaced heading. Every other character must agree. Short quotes
+ * without context also need matching word breaks when relocated.
+ */
 
-import { collapseSpacedLetters } from "@stll/text-normalize";
+import { panic } from "better-result";
 
 import {
   type ReaderTextField,
@@ -9,11 +27,11 @@ import {
   supplementFieldOf,
 } from "./reader-text-fields.js";
 
-const LONG_PASSAGE_LENGTH = 32;
+const SHORT_QUOTE_LIMIT = 32;
 
 /**
  * How much text either side of a quote is kept to tell its occurrences
- * apart, in UTF-16 code units.
+ * apart, in UTF-16 code units. The W3C selector's own default.
  */
 export const READER_TEXT_QUOTE_CONTEXT_LENGTH = 32;
 
@@ -21,7 +39,8 @@ export const READER_TEXT_QUOTE_CONTEXT_LENGTH = 32;
 export type ReaderTextPiece = {
   anchorId: string;
   text: string;
-  kind: ReaderTextField | "unknown" | { fields: readonly SupplementField[] };
+  /** A separate field, ordinary body text, or body text serving these fields. */
+  kind: ReaderTextField | { fields: readonly SupplementField[] };
 };
 
 /** A stored mark's position and the words it was made on. */
@@ -30,13 +49,18 @@ export type ReaderTextQuoteSelector = {
   startOffset: number;
   endOffset: number;
   quote: string;
-  /** The text just before the quote in its block; also empty for older marks. */
+  /** The text just before the quote in its block; empty at the block start. */
   quotePrefix: string;
-  /** The text just after the quote in its block; also empty for older marks. */
+  /** The text just after the quote in its block; empty at the block end. */
   quoteSuffix: string;
 };
 
-/** No supported match, or multiple possible matches. */
+/**
+ * Why a mark has no place in the current text: its words are not there (or
+ * only where the text around them contradicts the stored context), or they
+ * are in several places the stored context cannot tell apart. Short quotes
+ * without context may also lack a compatible whole block.
+ */
 export const READER_TEXT_QUOTE_ORPHAN_REASONS = [
   "quote_not_found",
   "quote_ambiguous",
@@ -88,7 +112,10 @@ const compact = (raw: string): CompactText => {
 
 const compactText = (raw: string): string => compact(raw).text;
 
-/** Whitespace-insensitive comparison key. Different words can share a key. */
+/**
+ * What identifies a quote's words, whatever whitespace they were spelled
+ * with. Different word breaks can yield the same key.
+ */
 export const readerTextQuoteKey = (quote: string): string => compactText(quote);
 
 type CompactSpan = { start: number; end: number };
@@ -160,7 +187,8 @@ export const readerTextQuoteContext = (
 };
 
 /**
- * Whether a span matches the compact quote, independent of placement.
+ * Whether the words at a position are the quote. The check every drawn mark
+ * passes, whoever placed it.
  */
 export const readerTextQuoteMatchesAt = (
   text: string,
@@ -180,6 +208,13 @@ export const readerTextQuoteMatchesAt = (
   );
 };
 
+/**
+ * Whether the text around an occurrence holds the whole stored context. A
+ * re-segmented text keeps every word around a passage, across whatever block
+ * boundary now falls there, so the passage a mark was made on always has all
+ * of it; an occurrence with less text on a side, at the start or end of the
+ * document, is another passage. An empty stored context asks for nothing.
+ */
 const contextAgrees = (
   stored: string,
   actual: string,
@@ -187,7 +222,9 @@ const contextAgrees = (
 ): boolean =>
   side === "before" ? actual.endsWith(stored) : actual.startsWith(stored);
 
-type IndexedPiece = Pick<ReaderTextPiece, "anchorId" | "kind"> & {
+type IndexedPiece = {
+  kind: ReaderTextPiece["kind"];
+  anchorId: string;
   compact: CompactText;
   /** Where the piece's compact text starts in the document's. */
   streamStart: number;
@@ -223,7 +260,8 @@ const storedSpanIn = (
   const end = start + needle.length;
   const last = rawIndex[end - 1];
   const next = rawIndex[end];
-  // The span must cover exactly the compact quote.
+  // The stored span holds exactly the quote: no word of it falls outside,
+  // and no other word falls inside.
   if (
     last === undefined ||
     last >= endOffset ||
@@ -251,44 +289,47 @@ export type ReaderTextQuoteLocator = (
 ) => ReaderTextQuotePlacement;
 
 const samePlace = (anchorId: string, kind: ReaderTextPiece["kind"]) => {
-  const field = supplementFieldOf(anchorId) ?? "body";
+  const field = supplementFieldOf(anchorId);
+  if (field === undefined) {
+    return kind === "body" || typeof kind !== "string";
+  }
   return typeof kind === "string"
     ? kind === field
-    : kind.fields.some((candidate) => candidate === field);
+    : kind.fields.includes(field);
 };
 
 const words = (text: string) =>
-  collapseSpacedLetters(text.toWellFormed()).trim().replaceAll(/\s+/gu, " ");
-
-/** Restore word breaks across the matched context, including paragraph breaks. */
-const passageWords = (
-  pieces: readonly IndexedPiece[],
-  { start, end }: CompactSpan,
-) => {
-  const fragments: string[] = [];
-  for (const { compact: block, streamStart } of pieces) {
-    if (streamStart >= end) {
-      break;
-    }
-    const from = Math.max(0, start - streamStart);
-    const to = Math.min(block.text.length, end - streamStart);
-    if (from < to) {
-      const { startOffset, endOffset } = rawSpanOf(block, {
-        start: from,
-        end: to,
-      });
-      fragments.push(block.raw.slice(startOffset, endOffset));
-    }
-  }
-  return words(fragments.join(" "));
-};
+  text
+    .toWellFormed()
+    .trim()
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(/ (?=\p{P})/gu, "")
+    .replaceAll(
+      /(?<![\p{L}\p{M}\p{N}])\p{L}\p{M}*(?: \p{L}\p{M}*)+(?![\p{L}\p{M}\p{N}])/gu,
+      (word) => word.replaceAll(" ", ""),
+    );
 
 /**
- * Prefer the stored span and context unless comparing library revisions.
- * A reused anchor can still hold the same words. Older marks without context
- * cannot be distinguished from whole lines there. Elsewhere a unique long
- * passage can cross changed boundaries, while short matches need the same
- * edges, word breaks and place. Identical replacement lines can still match.
+ * A locator over the document's anchored pieces, in reading order.
+ *
+ * A re-parse re-segments a text: it moves where blocks start and end, and
+ * with them anchors and offsets, but it does not change the words or their
+ * order. Read as one run with the whitespace dropped, the text around a
+ * passage is therefore the same before and after, across whatever block
+ * boundary now falls inside its context. So a candidate is an occurrence of
+ * the quote inside one block whose surroundings in that run agree with the
+ * whole stored context, and the mark is placed only on such a candidate:
+ *
+ * - by default at its stored position, which settles every mark on a
+ *   text nobody re-parsed by reading one block. Across revisions use
+ *   require-unique to ignore possibly reused positions;
+ * - at the only candidate, when there is one;
+ * - nowhere otherwise: no candidate means the words or the text around them
+ *   changed, several mean nothing the mark holds tells them apart.
+ *
+ * Without stored context a short quote must also be unique across block
+ * boundaries and fill a compatible block with the same word breaks when
+ * relocated. Identical replacement passages can still be indistinguishable.
  */
 export const createReaderTextQuoteLocator = (
   pieces: readonly ReaderTextPiece[],
@@ -392,17 +433,12 @@ export const createReaderTextQuoteLocator = (
     }
 
     const { pieces: indexedPieces, stream } = index();
-    const short =
-      quote.prefix.length + quote.needle.length + quote.suffix.length <
-      LONG_PASSAGE_LENGTH;
-    let occurrences = 0;
     const candidates: { piece: IndexedPiece; span: CompactSpan }[] = [];
     for (const piece of indexedPieces) {
       for (const start of compactOccurrences(
         piece.compact.text,
         quote.needle,
       )) {
-        occurrences += 1;
         if (agreesInStream(stream, piece.streamStart + start, quote)) {
           candidates.push({
             piece,
@@ -427,22 +463,22 @@ export const createReaderTextQuoteLocator = (
     if (only === undefined) {
       return { status: "orphaned", reason: "quote_not_found" };
     }
-    if (others.length > 0 || (short && occurrences !== 1)) {
+    if (others.length > 0) {
       return { status: "orphaned", reason: "quote_ambiguous" };
     }
     const { piece, span } = only;
-    if (short) {
-      const start = piece.streamStart + span.start - quote.prefix.length;
-      const end = piece.streamStart + span.end + quote.suffix.length;
-      const withinBlock =
-        start >= piece.streamStart &&
-        end <= piece.streamStart + piece.compact.text.length;
+    if (
+      selector.quotePrefix === "" &&
+      selector.quoteSuffix === "" &&
+      quote.needle.length < SHORT_QUOTE_LIMIT
+    ) {
+      if (stream.indexOf(quote.needle) !== stream.lastIndexOf(quote.needle)) {
+        return { status: "orphaned", reason: "quote_ambiguous" };
+      }
       if (
+        piece.compact.text !== quote.needle ||
         !samePlace(selector.blockAnchorId, piece.kind) ||
-        (quote.prefix === "" && span.start !== 0) ||
-        (quote.suffix === "" && span.end !== piece.compact.text.length) ||
-        passageWords(withinBlock ? [piece] : indexedPieces, { start, end }) !==
-          words(selector.quotePrefix + selector.quote + selector.quoteSuffix)
+        words(piece.compact.raw) !== words(selector.quote)
       ) {
         return { status: "orphaned", reason: "quote_not_found" };
       }

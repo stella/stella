@@ -34,7 +34,7 @@ export const readerAnchorPiecesOf = (block: Block): ReaderTextPiece[] => {
     case "paragraph":
       return [
         {
-          kind: block.role === "unknown" ? "unknown" : "body",
+          kind: "body",
           anchorId: block.anchorId,
           text: plainTextOf(block.inlines),
         },
