@@ -657,12 +657,14 @@ describe("the judge a decision is signed by", () => {
       ["Námitku podjatosti soudkyně JUDr. Jany Novákové, předsedkyně senátu."],
     ],
   ])("is not read from %s", async (_layout, paragraphs) => {
-    expect((await metadataOf(await printOf(paragraphs))).judge).toBeUndefined();
+    expect(
+      (await metadataOf(await printOf(paragraphs)))["judge"],
+    ).toBeUndefined();
   });
 
   test.each([
     ["30. 4. 2024", ""],
-    ["30. dubna 2024", " Za správnost vyhotovení: Jana Nováková"],
+    ["30. dubna 2024", " Za správnost vyhotovení: soudní kancelář"],
   ])(
     "is read from a text without line breaks closed on %s",
     async (date, after) => {
