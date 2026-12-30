@@ -1135,6 +1135,7 @@
       "checkAccess": "Patikrinti prieigą prie mikrofono",
       "hearing": "Jus girdime.",
       "hint": "„Bluetooth“ ausinėms reikia akimirkos persijungti į mikrofoną, be to, jos įrašo prastesne kokybe. Įtaisytasis mikrofonas paprastai girdisi aiškiau.",
+      "interrupted": "Testas nutrūko anksčiau laiko. Bandykite dar kartą.",
       "level": "Įvesties lygis",
       "noSound": "Iš {device} negaunama garso.",
       "notConnected": "{name} (neprijungta)",

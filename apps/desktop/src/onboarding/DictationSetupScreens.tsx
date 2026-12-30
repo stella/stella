@@ -158,7 +158,7 @@ const MicrophoneScreen = ({
         failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by
           // the failure, so a new one reads its action afresh.
-          <DictationInputFix key={failure} />
+          <DictationInputFix failure={failure} key={failure} />
         ) : null}
       </ScreenContent>
     </>
@@ -198,7 +198,7 @@ const MicrophoneRow = ({
               {outcome === "hearing" ? message : null}
             </div>
           )}
-          {outcome === "noSound" || outcome === "lidClosed" ? message : null}
+          {outcome !== null && outcome !== "hearing" ? message : null}
         </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
