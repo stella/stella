@@ -16,6 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
     env:
       TARGET: x86_64-pc-windows-msvc
@@ -40,7 +41,25 @@ jobs:
             scripts/retry.sh
           sparse-checkout-cone-mode: false
 
+      - name: Find an installer built from the same sources
+        id: installer
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sources="$(git rev-parse HEAD:apps/desktop HEAD:packages HEAD:bun.lock | git hash-object --stdin)"
+          name="proof-installer-$sources"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+            --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')"
+          if [ -n "$run" ]; then
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" \
+              --dir "apps/desktop/src-tauri/target/$TARGET/release/bundle/nsis"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Bun with install cache
+        if: ${{ steps.installer.outputs.found != 'true' }}
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
@@ -48,6 +67,7 @@ jobs:
           install-cache: none
 
       - name: Install dependencies
+        if: ${{ steps.installer.outputs.found != 'true' }}
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: restore
@@ -58,6 +78,7 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Setup Rust
+        if: ${{ steps.installer.outputs.found != 'true' }}
         timeout-minutes: 8
         uses: ./.github/actions/setup-rust
         with:
@@ -65,6 +86,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Restore Rust dependencies and build artifacts
+        if: ${{ steps.installer.outputs.found != 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -77,16 +99,19 @@ jobs:
             ${{ runner.os }}-desktop-rust-desktop-windows-dry-run-${{ env.TARGET }}-
 
       - name: Fetch Rust dependencies
+        if: ${{ steps.installer.outputs.found != 'true' }}
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target "$TARGET"
 
       - name: Install the Vulkan SDK
+        if: ${{ steps.installer.outputs.found != 'true' }}
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
         with:
           cache: use
 
       - name: Build Windows installer with proof feature
+        if: ${{ steps.installer.outputs.found != 'true' }}
         timeout-minutes: 40
         working-directory: apps/desktop
         env:
@@ -97,6 +122,15 @@ jobs:
           bun --bun tauri build --target "$TARGET" --bundles nsis \
             --features proof-windows-dictation \
             --config "$RUNNER_TEMP/no-updates.json"
+
+      - name: Keep the installer for the next run
+        if: ${{ steps.installer.outputs.found != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.installer.outputs.name }}
+          path: apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          retention-days: 3
+          if-no-files-found: error
 
       - name: Run Windows dictation proof
         timeout-minutes: 10
