@@ -6,11 +6,11 @@ import { memberReachesMattersSql } from "@/api/lib/workspaces/authorized-workspa
 const runs = desktopRunnerRuns;
 
 /**
- * The matters a run holds: those its token reaches, and those its `run.start`
- * draws on, which are its chat's own matter and the matters whose content the
- * chat's history embeds. A chat pinned to some matters may live in another,
- * so neither list contains the other. A completion holds none: it belongs to
- * no chat, reaches no matter, and is open for a minute and a half at most.
+ * The matters a run holds: those its token or completion payload reaches, and
+ * those its `run.start` draws on, which are its chat's own matter and the
+ * matters whose content the chat's history embeds. A chat pinned to some
+ * matters may live in another, so neither list contains the other. Background
+ * completions with no matter context leave `workspaceIds` empty.
  */
 const heldMatterIdsSql = sql`(${runs.workspaceIds} || coalesce((
     SELECT pg_catalog.array_remove(

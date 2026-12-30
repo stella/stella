@@ -155,6 +155,8 @@ export type LocalConsultDeps = {
   owner: RunOwner;
   /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
   attachments?: readonly MessageFileAttachment[] | undefined;
+  /** Matters whose content or attachments the local consult draws on. */
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -202,12 +204,14 @@ export const createDefaultLocalConsultDeps = ({
   metering,
   owner,
   attachments,
+  workspaceIds,
   toolRun,
   recordAudit,
 }: {
   metering: AIUsageMetering;
   owner: RunOwner;
   attachments?: readonly MessageFileAttachment[] | undefined;
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
@@ -218,6 +222,7 @@ export const createDefaultLocalConsultDeps = ({
     metering,
     owner,
     ...(attachments === undefined ? {} : { attachments }),
+    ...(workspaceIds === undefined ? {} : { workspaceIds }),
     ...(toolRun === undefined ? {} : { toolRun }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
@@ -769,6 +774,9 @@ const executeLocalConsultCompletionOnce = async ({
     messages: toCompletionMessages(evidence),
     ...(hasAttachments && deps.attachments !== undefined
       ? { attachments: deps.attachments }
+      : {}),
+    ...(deps.workspaceIds !== undefined && deps.workspaceIds.length > 0
+      ? { workspaceIds: deps.workspaceIds }
       : {}),
     maxOpenCompletions: MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   });

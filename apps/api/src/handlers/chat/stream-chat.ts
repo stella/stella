@@ -2651,6 +2651,12 @@ const runConsultChatAttempt = async function* ({
   const usesLocal =
     consultPlan.workers.some((worker) => worker.kind === "local") ||
     consultPlan.synthesizer.kind === "local";
+  const localConsultWorkspaceIds = [
+    ...new Set([
+      ...(workspaceId === null ? [] : [workspaceId]),
+      ...surfaces.tenantWorkspaceIds,
+    ]),
+  ];
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         metering: {
@@ -2665,6 +2671,9 @@ const runConsultChatAttempt = async function* ({
         ...(participants.attachments === undefined
           ? {}
           : { attachments: participants.attachments }),
+        ...(localConsultWorkspaceIds.length === 0
+          ? {}
+          : { workspaceIds: localConsultWorkspaceIds }),
         ...(participants.toolRun === undefined
           ? {}
           : { toolRun: participants.toolRun }),
