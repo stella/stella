@@ -128,6 +128,21 @@ const courtOf = ({ country, court, courtId }: RulingIdentity) => {
 
 const equalSets = (a: Set<string>, b: Set<string>) =>
   a.size === b.size && a.isSubsetOf(b);
+const shareValue = (a: Evidence, b: Evidence) =>
+  a !== null && b !== null && !a.isDisjointFrom(b);
+
+/**
+ * Whether both sides state a set, one of them several values, and the sets
+ * differ: that leaves open which ruling of a joined one a record is. A court
+ * is corrected only for the same whole ruling.
+ */
+const leavesOpen = (a: Evidence, b: Evidence) =>
+  a !== null &&
+  b !== null &&
+  a.size > 0 &&
+  b.size > 0 &&
+  (a.size > 1 || b.size > 1) &&
+  !equalSets(a, b);
 const sharedYear =
   /^(?<first>\d{1,3}\s*\p{L}{1,7}\s+\d{1,6})(?:[,;]\s*\d{1,6})+(?<year>\/(?:\d{4}|\d{2}))(?=\D|$)/u;
 
@@ -231,14 +246,7 @@ export const keepsRulingIdentity = (
   const own = mode === "own-court";
   const compare = (kind: Kind, a: Evidence, b: Evidence) => {
     const incomplete =
-      own &&
-      kind === "docket" &&
-      a &&
-      b &&
-      a.size > 0 &&
-      b.size > 0 &&
-      (a.size > 1 || b.size > 1) &&
-      !equalSets(a, b);
+      own && (kind === "docket" || kind === "part") && leavesOpen(a, b);
     if (!a || !b || incomplete) {
       logger.warn("case_law.ingestion.unread_ruling_evidence", {
         sourceId,
@@ -315,7 +323,7 @@ export const keepsRulingIdentity = (
     }
     const printed = read(value);
     const printedKeys = keys(printed);
-    if (priorKeys && printedKeys && !priorKeys.isDisjointFrom(printedKeys)) {
+    if (own || shareValue(priorKeys, printedKeys)) {
       parts = consistent(parts, printed.parts, "part");
     }
     priorKeys = storedDockets(priorKeys, printedKeys);

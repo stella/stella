@@ -236,6 +236,7 @@ describe("stored replacement admission", () => {
           );
         },
       ),
+      { numRuns: 100 },
     );
     (
       await processStoredDecision(
