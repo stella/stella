@@ -118,7 +118,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.CZ_ISIR]: 14,
 
-  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 4,
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 5,
 
   [ADAPTER_KEYS.CZ_NS]: 41,
 
@@ -278,7 +278,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.CZ_ISIR]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_ISIR], scope: {"type":"all","reason":"Darkline 1.8 lists text a page draws twice in one place once, and page text comes from the drawn glyphs alone. Stored decisions do not index which pages this affects."} },
 
-  [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Read the collection page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."} },
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA], scope: {"type":"all","reason":"Identify the deciding court from citations matching the entry’s docket and date. Stored metadata does not distinguish entries with conflicting or missing evidence."} },
 
   [ADAPTER_KEYS.CZ_NS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS], scope: {"type":"all","reason":"End a docket number where a caption title is set directly behind it, and keep the space between inline elements."} },
 

@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { directoryCourtsNamed } from "@stll/api-contract/court-citation-aliases";
+import {
+  courtCitationGrammarOf,
+  type DirectoryCourt,
+} from "@stll/api-contract/court-citation-directory";
 import {
   czNsCollectionIdentifierValues,
   formatCzNsCollectionCitation,
@@ -143,7 +148,7 @@ import {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 
-import { czDecisionCourt } from "@/api/lib/case-law/cz-ecli-courts";
+import { czCourtFromEcli } from "@/api/lib/case-law/cz-ecli-courts";
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
@@ -282,35 +287,114 @@ const decisionTypeOfTitle = (head: string | undefined): string | undefined =>
     ? undefined
     : TITLE_DECISION_TYPES.find((type) => head.startsWith(`${type} `));
 
-/**
- * The court a heading names, in the nominative: "Usnesení Krajského soudu v
- * Hradci Králové" names "Krajský soud v Hradci Králové". A court's name opens
- * with an adjective in the genitive (`-ého`, `-ího`) before `soudu`, and the
- * rest of the name (the seat, `ČSSR`) does not decline. Read only for an
- * entry whose page states no `Soud` row.
- */
-const CAPITALISED = /^\p{Lu}/u;
-const GENITIVE_ENDINGS = { ého: "ý", ího: "í" } as const;
+// A citation must identify this entry, even when it follows other decisions.
+// The heading and Soud row remain verbatim in the collection metadata.
+const CITATION =
+  /^\((?<head>[^()]+?) (?:ze dne|z) (?<date>\d{1,2}\. ?\d{1,2}\. ?\d{4}), ?(?<docket>[^()]+)\)\.?$/u;
 
-const courtOfTitle = (head: string | undefined): string | undefined => {
-  const words = head === undefined ? [] : head.split(" ");
+const namedCourt = (head: string) => {
+  const words = head.split(" ");
   const noun = words.lastIndexOf("soudu");
-  const adjective = noun > 0 ? words[noun - 1] : undefined;
-  if (adjective === undefined || !CAPITALISED.test(adjective)) {
+  if (noun < 1 || words.indexOf("soudu") !== noun) {
     return undefined;
   }
-  const ending = Object.entries(GENITIVE_ENDINGS).find(([genitive]) =>
-    adjective.endsWith(genitive),
+  const [court, ...others] = directoryCourtsNamed(
+    "CZE",
+    words
+      .slice(words[noun - 1] === "správního" ? noun - 2 : noun - 1)
+      .join(" "),
   );
-  if (ending === undefined) {
+  return others.length === 0 ? court : undefined;
+};
+
+// Branches without their own code publish under the parent court's ECLI.
+const acceptsEcli = (court: DirectoryCourt, ecli: string) => {
+  const issuer = czCourtFromEcli(ecli);
+  if (issuer.type !== "named") {
+    return false;
+  }
+  if (court.ecliCodes.length > 0 || court.branch === undefined) {
+    return court.ecliCodes.includes(issuer.code);
+  }
+  return courtCitationGrammarOf("CZE")?.courts.some(
+    (parent) =>
+      parent.branch === undefined &&
+      parent.head === court.head &&
+      parent.seat?.nominative === court.seat?.nominative &&
+      parent.ecliCodes.includes(issuer.code),
+  );
+};
+
+type CitationIdentity = {
+  caseNumber: string;
+  decisionDate: string | undefined;
+  title: TitleParts;
+};
+
+const ownCitationHead = (
+  text: string,
+  { caseNumber, decisionDate }: CitationIdentity,
+) => {
+  const groups = CITATION.exec(text)?.groups;
+  const head = groups?.["head"];
+  const date = groups?.["date"];
+  const docket = groups?.["docket"];
+  if (
+    !head ||
+    !date ||
+    !docket ||
+    !decisionDate ||
+    !decisionTypeOfTitle(head)
+  ) {
     return undefined;
   }
-  const [genitive, nominative] = ending;
-  return [
-    `${adjective.slice(0, -genitive.length)}${nominative}`,
-    "soud",
-    ...words.slice(noun + 1),
-  ].join(" ");
+  return parseCeDate(date) === decisionDate &&
+    czNsSbirkaDockets(docket.replace(TITLE_DOCKET_MARK, "")).caseNumber ===
+      caseNumber
+    ? head
+    : undefined;
+};
+
+// Admit known Supreme Court registers only. An unfamiliar register waits for review.
+const SUPREME_DOCKET =
+  /^\d* *(?:Cdo|Cdon|ICdo|NSČR|NSCR|Odo|Cz|Cpj|Cpjn|Cpn|Tdo|Tz|Tpj|Tpjn|Ts|Tcu|Tvo|Td|Ncu|Nd|S) \d+\/\d{2}(?:\d{2})?$/iu;
+
+// An empty printed name triggers court_unrecognized before host matching.
+const citedCourt = (
+  html: string | undefined,
+  identity: CitationIdentity,
+): string => {
+  if (!html) {
+    return "";
+  }
+  const $ = load(html);
+  let court: DirectoryCourt | undefined;
+  for (const paragraph of $("p").toArray()) {
+    const text = visibleHtmlText($(paragraph)).replace(/\s+/gu, " ").trim();
+    const head = ownCitationHead(text, identity);
+    if (head === undefined) {
+      continue;
+    }
+    const candidate = namedCourt(head);
+    if (!candidate || (court && court.id !== candidate.id)) {
+      return "";
+    }
+    court = candidate;
+  }
+  if (!court) {
+    return "";
+  }
+  const { title, caseNumber } = identity;
+  if (title.ecli && !acceptsEcli(court, title.ecli)) {
+    return "";
+  }
+  if (
+    (court.id === "NS" || namedCourt(title.head ?? "")?.id === "NS") &&
+    !SUPREME_DOCKET.test(caseNumber)
+  ) {
+    return "";
+  }
+  return court.name;
 };
 
 /** "Rok 1971" and "Sešit č. 1/1971" in the breadcrumb. */
@@ -573,12 +657,10 @@ export const buildCzNsSbirkaDecision = ({
     decisionDateText === undefined ? undefined : parseCeDate(decisionDateText);
   const decisionType = decisionTypeOf(page, title);
   const statedCourt = rowText(page, "Soud");
-  const court = czDecisionCourt({
-    adapterKey: KEY,
-    ecli,
-    publisherCourt: MANIFEST.publisher,
-    sourceDocumentId: postId,
-    statedCourt: statedCourt ?? courtOfTitle(title.head),
+  const court = citedCourt(page.textHtml, {
+    caseNumber: dockets.caseNumber,
+    decisionDate,
+    title,
   });
   const kind = rowText(page, "Druh") ?? null;
   const yearText =
@@ -1519,11 +1601,7 @@ const CZ_NS_SBIRKA_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "textField", key: "abstract" },
   },
-  /**
-   * Stored as the row's court through `czDecisionCourt`, where the entry's
-   * ECLI names the court; the page's own spelling stays in the entry.
-   */
-  Soud: { disposition: "stored", target: { type: "result", key: "court" } },
+  Soud: entryField("statedCourt"),
   "Datum rozhodnutí": {
     disposition: "stored",
     target: { type: "result", key: "decisionDate" },
