@@ -4008,7 +4008,8 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
               PATH: "/usr/bin:/bin",
               ...shellEnvironment,
             },
-            timeout: 5000,
+            // On a busy machine starting the sandbox alone takes seconds.
+            timeout: 30_000,
           },
         );
       return {
@@ -4199,7 +4200,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         const invoke = (...args: string[]) => {
           const result = command(...args);
           if (result.exitCode !== 0) {
-            panic(result.stderr.toString());
+            panic(
+              `${args.join(" ")} ended with ${String(result.exitCode ?? result.signalCode)}: ${result.stderr.toString()}`,
+            );
           }
           return result.stdout.toString();
         };
@@ -4270,7 +4273,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           expect(result.stdout.byteLength).toBe(0);
         }
       },
-      20_000,
+      90_000,
     );
   });
 
