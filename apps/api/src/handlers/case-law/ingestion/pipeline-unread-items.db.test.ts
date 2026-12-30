@@ -923,8 +923,19 @@ describe("a listed item whose read stays unavailable", () => {
               fault.type === "missing" ? suffix.stammNr : blocked.stammNr,
               fault.body,
             );
-      const recoveredBody = await zipBody(blocked.stammNr, document);
-      const suffixBody = await zipBody(suffix.stammNr, document);
+      const documentFor = (id: number) =>
+        document.replaceAll(
+          `<stammnr>${prefix.stammNr}</stammnr>`,
+          () => `<stammnr>${id}</stammnr>`,
+        );
+      const recoveredBody = await zipBody(
+        blocked.stammNr,
+        documentFor(blocked.stammNr),
+      );
+      const suffixBody = await zipBody(
+        suffix.stammNr,
+        documentFor(suffix.stammNr),
+      );
       const manifest = Bun.gzipSync(
         JSON.stringify({ generierungsdatum: "18.09.2026 06:17", data: rows }),
       );
@@ -1122,6 +1133,191 @@ describe("a listed item whose read stays unavailable", () => {
       }
     },
   );
+
+  test("held Austrian full text and headnote survive a later identity mismatch, missing-identity, and refused headnote", async () => {
+    const base = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
+    if (base?.type !== "document") {
+      panic("Expected the fixture manifest document");
+    }
+    const archive = await Bun.file(
+      new URL("parsers/__fixtures__/at-findok-152649.zip", import.meta.url),
+    ).bytes();
+    const recorded = await loadDocxArchive(archive);
+    const validXml = await recorded.readEntryString(
+      `Gesamt/${base.stammNr}.Entscheidungstext.xml`,
+    );
+    const validHeadnoteXml = await recorded.readEntryString(
+      `Gesamt/${base.stammNr}.Rechtssaetze.xml`,
+    );
+    if (validXml === null || validHeadnoteXml === null) {
+      panic("Expected the recorded Findok decision and headnote XML");
+    }
+    const zipFor = async (xml: string, headnote?: string) => {
+      const zip = new ZipArchive();
+      zip.set(`Gesamt/${base.stammNr}.Entscheidungstext.xml`, xml);
+      if (headnote !== undefined) {
+        zip.set(`Gesamt/${base.stammNr}.Rechtssaetze.xml`, headnote);
+      }
+      return await zip.generate({ compression: "store" });
+    };
+    const mismatchXml = validXml
+      .replaceAll(
+        `<stammnr>${base.stammNr}</stammnr>`,
+        () => "<stammnr>999999</stammnr>",
+      )
+      .replace("<gz>RV/2100968/2026</gz>", () => "<gz>RV/9999999/2020</gz>");
+    const missingIdentityXml = validXml
+      .replace(/<stammnr>[^<]*<\/stammnr>/gu, "")
+      .replace(/<gz>[^<]*<\/gz>/gu, "");
+    const foreignHeadnoteXml = validHeadnoteXml
+      .replaceAll(
+        `<stammnr>${base.stammNr}</stammnr>`,
+        () => "<stammnr>999999</stammnr>",
+      )
+      .replace("<gz>RV/2100968/2026</gz>", () => "<gz>RV/9999999/2020</gz>");
+
+    const manifest = Bun.gzipSync(
+      JSON.stringify({
+        generierungsdatum: "18.09.2026 06:17",
+        data: [base.raw],
+      }),
+    );
+    let currentArchive: Uint8Array = archive;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-09-18T08:00:00Z"),
+      request: async (target) => {
+        const url = new URL(target);
+        if (url.pathname.endsWith("/bestandsliste-bfg.gz")) {
+          return readOfResponse(new Response(manifest));
+        }
+        if (url.pathname.endsWith(`/${base.pathZip}`)) {
+          return readOfResponse(new Response(currentArchive));
+        }
+        return panic(`Unexpected Findok request ${url.pathname}`);
+      },
+      sleep: async () => {},
+    });
+    const observed: {
+      detailStatus: unknown;
+      headnoteDetailStatus: unknown;
+      observationDetail: unknown;
+      legalSentence: unknown;
+    }[] = [];
+    const pageSpy = spyOn(atFindokAdapter, "fetchPage").mockImplementation(
+      async (cursor, options) => {
+        const result = await adapter.fetchPage(cursor, options);
+        if (result.isOk()) {
+          for (const decision of result.value.decisions) {
+            observed.push({
+              detailStatus: decision.metadata["detailStatus"],
+              headnoteDetailStatus: decision.metadata["headnoteDetailStatus"],
+              observationDetail: decision.observationDetail,
+              legalSentence: decision.textFields.legalSentence,
+            });
+          }
+        }
+        return result;
+      },
+    );
+    try {
+      const sourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+      const run = async () =>
+        await runSourceCycle(sourceId, {
+          caseLawCorpus: { ...corpus, mode: "off" },
+        });
+      // 1. Initial valid crawl stores full text and headnote facts.
+      expect((await run()).outcome).toBe("completed");
+      const held = await decisionRow(sourceId, base.dokumentId);
+      expect(held?.fulltext).toBeTruthy();
+      expect(held?.metadata).toMatchObject({
+        headnoteNumbers: ["1"],
+      });
+      const heldFulltext = held?.fulltext;
+      const heldHeadnoteStatutes: unknown = isRecord(held?.metadata)
+        ? held.metadata["headnoteStatutes"]
+        : undefined;
+      expect(heldHeadnoteStatutes).not.toEqual([]);
+
+      // 2. Later re-read returns a mismatched decision XML: held full text and headnote survive.
+      currentArchive = await zipFor(mismatchXml);
+      await db
+        .update(caseLawSources)
+        .set({ syncCursor: null })
+        .where(eq(caseLawSources.id, sourceId));
+      expect((await run()).outcome).toBe("completed");
+      expect(observed.at(-1)?.detailStatus).toBe("detail-identity-mismatch");
+      const afterMismatch = await decisionRow(sourceId, base.dokumentId);
+      expect(afterMismatch?.fulltext).toBe(heldFulltext);
+      expect(afterMismatch?.metadata).toMatchObject({
+        headnoteNumbers: ["1"],
+        headnoteStatutes: heldHeadnoteStatutes,
+      });
+
+      // 3. Later re-read returns a missing-identity decision XML: held full text and headnote survive.
+      currentArchive = await zipFor(missingIdentityXml);
+      await db
+        .update(caseLawSources)
+        .set({ syncCursor: null })
+        .where(eq(caseLawSources.id, sourceId));
+      expect((await run()).outcome).toBe("completed");
+      expect(observed.at(-1)?.detailStatus).toBe("detail-identity-missing");
+      const afterMissing = await decisionRow(sourceId, base.dokumentId);
+      expect(afterMissing?.fulltext).toBe(heldFulltext);
+      expect(afterMissing?.metadata).toMatchObject({
+        headnoteNumbers: ["1"],
+        headnoteStatutes: heldHeadnoteStatutes,
+      });
+
+      // 4. Later re-read returns valid decision XML + foreign headnote XML:
+      //    refused headnote is marked secondary-refused/parse_failed and does NOT erase held headnote.
+      currentArchive = await zipFor(validXml, foreignHeadnoteXml);
+      await db
+        .update(caseLawSources)
+        .set({ syncCursor: null })
+        .where(eq(caseLawSources.id, sourceId));
+      expect((await run()).outcome).toBe("completed");
+      expect(observed.at(-1)).toMatchObject({
+        headnoteDetailStatus: "detail-identity-mismatch",
+        observationDetail: "secondary-refused",
+        legalSentence: { type: "absent", reason: "parse_failed" },
+      });
+      const afterForeignHeadnote = await decisionRow(sourceId, base.dokumentId);
+      expect(afterForeignHeadnote?.fulltext).toBe(heldFulltext);
+      expect(afterForeignHeadnote?.metadata).toMatchObject({
+        headnoteNumbers: ["1"],
+        headnoteStatutes: heldHeadnoteStatutes,
+      });
+
+      // 5. Starting from a listing-only row (no held text or headnote), a valid
+      //    decision XML with a refused headnote still fills the decision text.
+      const listingSourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+      const runListing = async () =>
+        await runSourceCycle(listingSourceId, {
+          caseLawCorpus: { ...corpus, mode: "off" },
+        });
+      currentArchive = await zipFor(mismatchXml);
+      expect((await runListing()).outcome).toBe("completed");
+      expect(
+        (await decisionRow(listingSourceId, base.dokumentId))?.fulltext,
+      ).toBeNull();
+
+      currentArchive = await zipFor(validXml, foreignHeadnoteXml);
+      await db
+        .update(caseLawSources)
+        .set({ syncCursor: null })
+        .where(eq(caseLawSources.id, listingSourceId));
+      expect((await runListing()).outcome).toBe("completed");
+      expect(observed.at(-1)).toMatchObject({
+        headnoteDetailStatus: "detail-identity-mismatch",
+        observationDetail: "secondary-refused",
+        legalSentence: { type: "absent", reason: "parse_failed" },
+      });
+      const upgraded = await decisionRow(listingSourceId, base.dokumentId);
+      expect(upgraded?.fulltext).toBe(heldFulltext);
+    } finally {
+      pageSpy.mockRestore();
+    }
+  });
 
   test.each([
     "refusal",

@@ -2063,5 +2063,77 @@
     "parserVersion": 6,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "at-courts",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-vfgh",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-vwgh",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-bvwg",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-lvwg",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-asylgh",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-ubas",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-uvs",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-verg",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-umse",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-bks",
+    "parserVersion": 17,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
+  },
+  {
+    "source": "at-findok",
+    "parserVersion": 19,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-detail-identity"
   }
 ]
