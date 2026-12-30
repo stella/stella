@@ -356,11 +356,13 @@ test("the opening is spoken once, then lives inside the steps on completion and 
   const view = render(<Thread locale="cs" isGenerating parts={run} />);
   const trigger = stepTrigger(view.container);
   expect(trigger.textContent).toBe(PLAN.content);
+  expect(view.queryByRole("button", { name: "Kopírovat" })).toBeNull();
   expect(view.container.textContent.split(PLAN.content)).toHaveLength(2);
   trigger.focus();
   const finished = <Thread locale="cs" parts={[...run, ANSWER]} />;
   view.rerender(finished);
   expect(stepTrigger(view.container)).toBe(trigger);
+  expect(view.getByRole("button", { name: "Kopírovat" })).toBeTruthy();
   expect(document.activeElement).toBe(trigger);
   for (const result of [view, render(finished)]) {
     const button = stepTrigger(result.container);

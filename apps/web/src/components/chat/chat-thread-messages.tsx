@@ -2415,7 +2415,13 @@ const AssistantMessageActions = ({
   threadRef?: ChatThreadRef | undefined;
 }) => {
   const t = useTranslations();
-  const text = useMemo(() => getMessageText(message), [message]);
+  const text = useMemo(
+    () =>
+      turnRunning && !hasAssistantAnswerContent(message.parts)
+        ? ""
+        : getMessageText(message),
+    [message, turnRunning],
+  );
   const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
@@ -4534,7 +4540,7 @@ const AssistantProcessGroup = ({
               <p
                 data-chat-narrated-intent
                 dir="auto"
-                className="text-sm wrap-anywhere"
+                className="px-3 text-sm wrap-anywhere"
               >
                 {intent}
               </p>
