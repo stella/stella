@@ -1093,6 +1093,12 @@
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
     },
     "holdToSpeak": "Segure <key>{shortcut}</key> e fale.",
+    "insertText": {
+      "description": "O conteúdo anterior da área de transferência volta depois de colar.",
+      "paste": "Colar",
+      "title": "Inserir texto",
+      "type": "Digitar"
+    },
     "instructionPhrases": {
       "description": "No fim de um ditado, diga uma destas frases e depois como escrever o texto, por exemplo “mais formal”. A revisão a segue só nesse ditado. Ela nunca é digitada e, com a revisão desativada, é deixada de fora.",
       "phrases": "Frases que iniciam uma instrução",

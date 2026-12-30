@@ -1093,6 +1093,12 @@
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
     "holdToSpeak": "Hold <key>{shortcut}</key> and speak.",
+    "insertText": {
+      "description": "Your previous clipboard comes back after a paste.",
+      "paste": "Paste it",
+      "title": "Insert text",
+      "type": "Type it"
+    },
     "instructionPhrases": {
       "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
       "phrases": "Phrases that start an instruction",

@@ -1093,6 +1093,12 @@
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
     "holdToSpeak": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen.",
+    "insertText": {
+      "description": "Beillesztés után a vágólap korábbi tartalma visszakerül.",
+      "paste": "Beillesztés",
+      "title": "Szöveg bevitele",
+      "type": "Gépelés"
+    },
     "instructionPhrases": {
       "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
       "phrases": "Utasítást kezdő kifejezések",

@@ -8,6 +8,7 @@ use std::{
 };
 
 use crate::{
+  dictation::InsertText,
   dictation_continuation::typed_text,
   dictation_format::{AppClass, Key, Stroke},
   dictation_trace::TypingReason,
@@ -179,15 +180,27 @@ fn retry_restore(
   attempt()
 }
 
+fn plan_delivery(
+  preference: InsertText,
+  class: AppClass,
+) -> Result<(), TypingReason> {
+  if preference == InsertText::Type {
+    return Err(TypingReason::Preference);
+  }
+  if class == AppClass::Remote {
+    return Err(TypingReason::Remote);
+  }
+  Ok(())
+}
+
 fn prepare<S: Clone>(
+  preference: InsertText,
   class: AppClass,
   pending: Option<&Pending<S>>,
   count: impl Fn() -> Option<isize>,
   snapshot: impl FnOnce(isize, usize) -> Option<S>,
 ) -> Result<(isize, S), TypingReason> {
-  if class == AppClass::Remote {
-    return Err(TypingReason::Remote);
-  }
+  plan_delivery(preference, class)?;
   let current = count().ok_or(TypingReason::SnapshotUnavailable)?;
   if let Some(previous) = pending.filter(|p| p.count == current) {
     return Ok((current, previous.original.clone()));
@@ -500,6 +513,7 @@ pub mod delivery {
         }
         let backup = pending().clone();
         let result = prepare(
+          InsertText::Paste,
           class,
           backup.as_ref(),
           pasteboard::change_count,
@@ -554,6 +568,7 @@ pub mod delivery {
     app: &AppHandle,
     focus: Option<&FocusTarget>,
     class: AppClass,
+    preference: InsertText,
     strokes: &[Stroke],
     method: &mut Method,
   ) -> Result<(), Failure> {
@@ -565,6 +580,9 @@ pub mod delivery {
       dictation_input::send(remaining, Pacing::of(class))
         .map_err(|_post| Failure::Accessibility)
     };
+    if let Err(reason) = plan_delivery(preference, class) {
+      return type_instead(reason, method, strokes);
+    }
     #[cfg(target_os = "windows")]
     let shortcut = match windows_shortcut(
       class,
@@ -573,11 +591,7 @@ pub mod delivery {
       Ok(shortcut) => shortcut,
       Err(reason) => return type_instead(reason, method, strokes),
     };
-    let prepared = if class == AppClass::Remote {
-      Err(TypingReason::Remote)
-    } else {
-      capture(class)
-    };
+    let prepared = capture(class);
     guard(app, focus)?;
     let (mut expected, mut backup) = match prepared {
       Ok(pair) => pair,
@@ -1006,6 +1020,7 @@ mod tests {
     };
     for (count, expected) in [(6, "original"), (7, "new copy")] {
       let backup = prepare(
+        InsertText::Paste,
         AppClass::Rich,
         Some(&pending),
         || Some(count),
@@ -1019,9 +1034,59 @@ mod tests {
   }
 
   #[test]
+  fn decision_follows_preference_and_app_class() {
+    for class in [
+      AppClass::Chat,
+      AppClass::Rich,
+      AppClass::Terminal,
+      AppClass::Other,
+    ] {
+      assert_eq!(plan_delivery(InsertText::Paste, class), Ok(()));
+      assert_eq!(
+        plan_delivery(InsertText::Type, class),
+        Err(TypingReason::Preference)
+      );
+    }
+    assert_eq!(
+      plan_delivery(InsertText::Paste, AppClass::Remote),
+      Err(TypingReason::Remote)
+    );
+    assert_eq!(
+      plan_delivery(InsertText::Type, AppClass::Remote),
+      Err(TypingReason::Preference)
+    );
+  }
+
+  #[test]
+  fn type_preference_never_opens_the_clipboard() {
+    let pending = Pending {
+      count: 6,
+      original: "original",
+      signal: Arc::default(),
+    };
+    for class in [
+      AppClass::Chat,
+      AppClass::Rich,
+      AppClass::Terminal,
+      AppClass::Other,
+      AppClass::Remote,
+    ] {
+      let backup = prepare(
+        InsertText::Type,
+        class,
+        Some(&pending),
+        || panic!("type preference must never read clipboard count"),
+        |_, _| panic!("type preference must never snapshot clipboard"),
+      );
+      assert_eq!(backup, Err(TypingReason::Preference));
+    }
+  }
+
+  #[test]
   fn remote_never_captures_and_an_incomplete_snapshot_types() {
     assert_eq!(
       prepare::<()>(
+        InsertText::Paste,
         AppClass::Remote,
         None,
         || panic!("remote count"),
@@ -1032,6 +1097,7 @@ mod tests {
     for (bytes, after) in [(MAX_BYTES + 1, 1), (12, 2)] {
       let board = std::cell::Cell::new(1);
       let backup = prepare(
+        InsertText::Paste,
         AppClass::Chat,
         None,
         || Some(board.get()),

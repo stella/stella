@@ -1093,6 +1093,12 @@
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
     "holdToSpeak": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie.",
+    "insertText": {
+      "description": "Nach dem Einfügen wird der vorherige Inhalt der Zwischenablage wiederhergestellt.",
+      "paste": "Einfügen",
+      "title": "Text einfügen",
+      "type": "Tippen"
+    },
     "instructionPhrases": {
       "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
       "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",

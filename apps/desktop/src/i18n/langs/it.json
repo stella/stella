@@ -1093,6 +1093,12 @@
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."
     },
     "holdToSpeak": "Tieni premuto <key>{shortcut}</key> e parla.",
+    "insertText": {
+      "description": "Dopo aver incollato, gli appunti precedenti tornano al loro posto.",
+      "paste": "Incollalo",
+      "title": "Inserimento del testo",
+      "type": "Digitalo"
+    },
     "instructionPhrases": {
       "description": "Verso la fine di una dettatura, pronuncia una di queste frasi e poi come scrivere il testo, per esempio «rendilo più formale». La pulizia segue l’istruzione solo per quella dettatura. L’istruzione non viene mai digitata e, con la pulizia disattivata, viene tralasciata.",
       "phrases": "Frasi che avviano un’istruzione",

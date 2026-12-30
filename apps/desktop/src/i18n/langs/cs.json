@@ -1093,6 +1093,12 @@
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
     "holdToSpeak": "Podržte <key>{shortcut}</key> a mluvte.",
+    "insertText": {
+      "description": "Po vložení se do schránky vrátí její předchozí obsah.",
+      "paste": "Vložit",
+      "title": "Vkládání textu",
+      "type": "Napsat"
+    },
     "instructionPhrases": {
       "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
       "phrases": "Fráze, kterými začíná pokyn",

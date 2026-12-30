@@ -1093,6 +1093,12 @@
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
     "holdToSpeak": "Mantén pulsado <key>{shortcut}</key> y habla.",
+    "insertText": {
+      "description": "El contenido anterior del portapapeles vuelve tras pegar.",
+      "paste": "Pegarlo",
+      "title": "Insertar texto",
+      "type": "Escribirlo"
+    },
     "instructionPhrases": {
       "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
       "phrases": "Frases que inician una instrucción",

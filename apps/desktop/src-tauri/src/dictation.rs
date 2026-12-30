@@ -113,6 +113,7 @@ const SHARE_TEXT_BEFORE_CURSOR_PREFERENCE_FILE_NAME: &str =
 /// and stops listening.
 const SOUNDS_PREFERENCE_FILE_NAME: &str = "dictation-sounds";
 const BAR_PLACEMENT_FILE_NAME: &str = "dictation-bar-placement";
+const INSERT_TEXT_FILE_NAME: &str = "dictation-insert-text";
 /// On unless the user turned it off: a shortcut types the last dictation
 /// again.
 const RETYPE_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-retype-shortcut";
@@ -320,6 +321,7 @@ pub struct DictationSnapshot {
   /// Whether a short sound marks the start and the end of listening.
   sounds: bool,
   bar_placement: BarPlacement,
+  insert_text: InsertText,
   /// What happens to other sound while recording, what this computer
   /// offers, and whether only while it plays through speakers.
   while_dictating: WhileDictating,
@@ -436,6 +438,7 @@ struct Inner {
   recent_apps: Vec<RecentApp>,
   sounds: bool,
   bar_placement: BarPlacement,
+  insert_text: InsertText,
   while_dictating: WhileDictating,
   speakers_only: bool,
   share_window_title: bool,
@@ -626,6 +629,9 @@ impl DictationState {
       bar_placement: BarPlacement::load(&DevicePreference::in_app_data(
         BAR_PLACEMENT_FILE_NAME,
       )),
+      insert_text: InsertText::load(&DevicePreference::in_app_data(
+        INSERT_TEXT_FILE_NAME,
+      )),
       while_dictating,
       speakers_only,
       share_window_title,
@@ -696,6 +702,7 @@ impl DictationState {
       citation_form: inner.citation_form,
       sounds: inner.sounds,
       bar_placement: inner.bar_placement,
+      insert_text: inner.insert_text,
       while_dictating: inner.while_dictating,
       while_dictating_offered: WhileDictating::OFFERED,
       speakers_only: inner.speakers_only,
@@ -1274,6 +1281,36 @@ pub(crate) fn floating(app: &AppHandle) -> bool {
   app
     .state::<DictationState>()
     .update(|inner| inner.bar_placement == BarPlacement::Floating)
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InsertText {
+  #[default]
+  Paste,
+  Type,
+}
+
+impl InsertText {
+  fn load(preference: &DevicePreference) -> Self {
+    match preference.read_stored().and_then(|value| {
+      value
+        .map(|raw| serde_json::from_str(&raw).map_err(|error| error.to_string()))
+        .transpose()
+    }) {
+      Ok(mode) => mode.unwrap_or(Self::Paste),
+      Err(error) => {
+        tracing::warn!(%error, "could not read dictation insert text preference");
+        Self::Paste
+      }
+    }
+  }
+}
+
+pub(crate) fn insert_text(app: &AppHandle) -> InsertText {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.insert_text)
 }
 
 /// Whether a short sound marks the start and the end of listening.
@@ -2193,6 +2230,24 @@ pub fn dictation_set_bar_placement(
   Ok(read_snapshot(&app, &state))
 }
 
+#[tauri::command]
+pub fn dictation_set_insert_text(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  mode: InsertText,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  change_preference(
+    &app,
+    INSERT_TEXT_FILE_NAME,
+    &serde_json::to_string(&mode).map_err(|error| error.to_string())?,
+    |inner| inner.insert_text = mode,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
 /// Whether a short sound marks the start and the end of listening.
 #[tauri::command]
 pub fn dictation_set_sounds(
@@ -3038,6 +3093,7 @@ mod tests {
       recent_apps: Vec::new(),
       sounds: true,
       bar_placement: BarPlacement::Floating,
+      insert_text: InsertText::Paste,
       while_dictating: WhileDictating::Nothing,
       speakers_only: true,
       share_window_title: false,
@@ -3343,6 +3399,20 @@ mod tests {
         .write(&serde_json::to_string(&placement).unwrap())
         .unwrap();
       assert_eq!(BarPlacement::load(&preference), placement);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn dictation_inserts_by_pasting_until_typing_is_saved() {
+    let (_, dir) = temp_preference();
+    let preference = DevicePreference::at(dir.join(INSERT_TEXT_FILE_NAME));
+    assert_eq!(InsertText::load(&preference), InsertText::Paste);
+    for mode in [InsertText::Type, InsertText::Paste] {
+      preference
+        .write(&serde_json::to_string(&mode).unwrap())
+        .unwrap();
+      assert_eq!(InsertText::load(&preference), mode);
     }
     std::fs::remove_dir_all(dir).unwrap();
   }

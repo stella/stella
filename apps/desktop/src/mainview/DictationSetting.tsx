@@ -144,6 +144,7 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
    *  otherwise unavailable, it is not shown. */
   access: DictationAccess;
   barPlacement: "floating" | "underIcon";
+  insertText: "paste" | "type";
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed. */
   cleanup: boolean;
@@ -935,6 +936,31 @@ const DictationShortcutSection = ({
                 ? t("barPlacement.statusIconMac")
                 : t("barPlacement.statusIconPc")}
             </SelectItem>
+          </SelectPopup>
+        </Select>
+      </SettingsRow>
+      <SettingsRow
+        description={t("insertText.description")}
+        id="dictation-insert-text"
+        title={t("insertText.title")}
+      >
+        <Select
+          onValueChange={(mode) => {
+            if (mode !== null && mode !== snapshot.insertText) {
+              change("dictation_set_insert_text", { mode });
+            }
+          }}
+          value={snapshot.insertText}
+        >
+          <SelectTrigger
+            aria-labelledby={settingsRowIds("dictation-insert-text").label}
+            className="w-56"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="paste">{t("insertText.paste")}</SelectItem>
+            <SelectItem value="type">{t("insertText.type")}</SelectItem>
           </SelectPopup>
         </Select>
       </SettingsRow>

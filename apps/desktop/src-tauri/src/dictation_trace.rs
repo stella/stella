@@ -98,6 +98,7 @@ pub enum Outcome {
 /// Only the delivery mechanism and timings belong in the local log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypingReason {
+  Preference,
   Remote,
   SnapshotUnavailable,
   Preparation,

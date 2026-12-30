@@ -1406,12 +1406,14 @@ fn type_checked(
     joining,
     current.as_ref(),
   );
+  let insert_text = dictation::insert_text(app);
   // The field changes now: a watch of the dictation before ends unlearned.
   crate::dictation_edits::stop();
   crate::dictation_paste::delivery::send(
     app,
     current.as_ref(),
     class,
+    insert_text,
     &strokes,
     &mut insertion_trace.method,
   )?;

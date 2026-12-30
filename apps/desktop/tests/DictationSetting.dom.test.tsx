@@ -54,6 +54,7 @@ const ENABLED_SNAPSHOT = {
   shareWindowTitle: false,
   shareTextBeforeCursor: false,
   barPlacement: "floating",
+  insertText: "paste",
   sounds: true,
   speakersOnly: true,
   textBeforeCursorAvailable: true,
@@ -744,6 +745,36 @@ test("the dictation bar can move from floating to the status icon and back", asy
     { placement: "underIcon" },
     { placement: "floating" },
   ]);
+});
+
+test("dictation text insertion can switch from pasting to typing and back", async () => {
+  const calls: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_insert_text") {
+      return undefined;
+    }
+    calls.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      insertText: calls.length === 1 ? "type" : "paste",
+    };
+  });
+  const { insertText } = defaultMessages.dictation;
+  expect(view.getByText(insertText.description)).toBeTruthy();
+  const trigger = view.getByRole("combobox", { name: insertText.title });
+  expect(trigger.textContent).toContain(insertText.paste);
+  for (const name of [insertText.type, insertText.paste]) {
+    const listbox = await openSelect(view, insertText.title);
+    const option = within(listbox).getByRole("option", { name });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    await waitFor(() => {
+      expect(trigger.textContent).toContain(name);
+    });
+  }
+  expect(calls).toEqual([{ mode: "type" }, { mode: "paste" }]);
 });
 
 test("turning the sounds off asks the native side and shows its answer", async () => {
