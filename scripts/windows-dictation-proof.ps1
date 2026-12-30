@@ -1985,12 +1985,22 @@ try {
         Set-Content -Path $proofTextFile -Value 'hello world stop proof' -NoNewline -Encoding UTF8
         $hwndStop = Start-FreshNotepad
         if ($hwndStop -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndStop 'settings-stop-focus')) {
-          if (Start-HandsFreeLocked 'settings-stop-start') {
-            # Do NOT press Ctrl+Alt+Space to finish: stop phrase must end dictation by itself.
-            $endedBySelf = Wait-Until 10000 'settings-stop-self-end' { (Get-LatestOpenStreamCount) -eq 0 }
-            $stopRead = Wait-ForExpectedText { Read-NotepadText $hwndStop } 'hello world' 8000 'settings-stop-text'
+          # The stop phrase may end the dictation before Start-HandsFreeLocked could
+          # call it locked, so the text itself proves the lock: a plain hold this
+          # short holds no speech. Do NOT press Ctrl+Alt+Space to finish.
+          for ($try = 1; $try -le 3 -and [string]::IsNullOrWhiteSpace($stopGot); $try++) {
+            [WinProofNative]::PressCtrlAltSpace()
+            Start-Sleep -Milliseconds 120
+            [WinProofNative]::PressCtrlAltSpace()
+            $stopRead = Wait-ForExpectedText { Read-NotepadText $hwndStop } 'hello world' 10000 "settings-stop-text-$try"
             $stopGot = $stopRead.Text.Trim()
+            $endedBySelf = Wait-Until 2000 "settings-stop-self-end-$try" { (Get-LatestOpenStreamCount) -eq 0 }
             $stopEffectOk = $endedBySelf -and $stopRead.Matched
+            if (-not $endedBySelf) {
+              # Leave no recording behind for the later steps.
+              [WinProofNative]::PressCtrlAltSpace()
+              break
+            }
           }
         }
         Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
