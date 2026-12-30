@@ -175,4 +175,46 @@ test("fails when a size class or the variable it reads has no rule or value", as
     }),
   );
   expect(missingToken.message).toContain("--text-missing");
+
+  const bareNumber = await rejectionOf(
+    outcomePageCss({
+      markups: ['<span class="text-sm 5">stella</span>'],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(bareNumber.message).toContain("5");
+
+  const lucideTypo = await rejectionOf(
+    outcomePageCss({
+      markups: ['<span class="lucidetypos">stella</span>'],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(lucideTypo.message).toContain("lucidetypos");
+
+  const hoverDeclared = await rejectionOf(
+    outcomePageCss({
+      markups: [
+        '<span class="hover:[--text-lost:12px] text-[length:var(--text-lost)]">stella</span>',
+      ],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(hoverDeclared.message).toContain("--text-lost");
+
+  const singleQuoted = await rejectionOf(
+    outcomePageCss({
+      markups: ["<span class='text-sm'>stella</span>"],
+      uiCss,
+      textScaleCss,
+      tailwindThemePath,
+    }),
+  );
+  expect(singleQuoted.message).toContain("single-quoted");
 });

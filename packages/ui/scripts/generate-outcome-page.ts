@@ -141,13 +141,22 @@ const themeUtilityBlocks = (uiCss: string): string[] => {
   return blocks;
 };
 
-const classesOf = (markup: string): string[] => [
-  ...new Set(
-    [...markup.matchAll(/\sclass="([^"]*)"/gu)].flatMap(([, value]) =>
-      (value ?? "").split(/\s+/u).filter(Boolean),
+const LUCIDE_MARKER = /^lucide(?:-[\w-]+)?$/u;
+
+const classesOf = (markup: string): string[] => {
+  if (/\sclass='/u.test(markup)) {
+    return panic(
+      "The outcome page markup uses a single-quoted class attribute",
+    );
+  }
+  return [
+    ...new Set(
+      [...markup.matchAll(/\sclass="([^"]*)"/gu)].flatMap(([, value]) =>
+        (value ?? "").split(/\s+/u).filter(Boolean),
+      ),
     ),
-  ),
-];
+  ];
+};
 
 /** Every custom property `css` reads but does not declare. */
 const unresolvedVariables = (css: string): string[] => {
@@ -165,16 +174,6 @@ const unresolvedVariables = (css: string): string[] => {
     .toSorted();
 };
 
-const unescapeClass = (selector: string): string =>
-  selector.replaceAll("\\", "");
-
-const compiledClassNames = (css: string): Set<string> =>
-  new Set(
-    [...css.matchAll(/\.((?:\\.|[\w-])+)/gu)].map(([, name]) =>
-      unescapeClass(name ?? ""),
-    ),
-  );
-
 type OutcomePageCssParams = {
   readonly markups: readonly string[];
   readonly uiCss: string;
@@ -190,9 +189,10 @@ export const outcomePageCss = async ({
   tailwindThemePath,
 }: OutcomePageCssParams): Promise<string> => {
   const tailwindTheme = await readFile(tailwindThemePath, "utf-8");
+  const textSizes = extraTextSizesOf(textScaleCss);
   const textSizesBlock = [
     "@theme {",
-    ...extraTextSizesOf(textScaleCss).map((size) => `  ${size}`),
+    ...textSizes.map((size) => `  ${size}`),
     "}",
   ].join("\n");
   const compiler = await compile(
@@ -218,17 +218,29 @@ export const outcomePageCss = async ({
     },
   );
   const usedClasses = [...new Set(markups.flatMap(classesOf))];
-  const utilities = compiler.build(usedClasses);
-  const styled = compiledClassNames(utilities);
-  // lucide's own marker classes carry no utility rule.
-  const unstyled = usedClasses
-    .filter((name) => !name.startsWith("lucide") && !styled.has(name))
-    .toSorted();
+  // Ask Tailwind itself whether each non-lucide class compiles to a rule.
+  const accepted: string[] = [];
+  const unstyled: string[] = [];
+  let prev = compiler.build([]);
+  for (const name of usedClasses) {
+    if (LUCIDE_MARKER.test(name)) {
+      continue;
+    }
+    accepted.push(name);
+    const next = compiler.build(accepted);
+    if (next === prev) {
+      accepted.pop();
+      unstyled.push(name);
+    } else {
+      prev = next;
+    }
+  }
   if (unstyled.length > 0) {
     return panic(
-      `The outcome page uses classes with no compiled rule: ${unstyled.join(", ")}`,
+      `The outcome page uses classes with no compiled rule: ${unstyled.toSorted().join(", ")}`,
     );
   }
+  const utilities = compiler.build(usedClasses);
   // Tailwind declares its palette once, in its `@theme default` block.
   const palette = new Map(
     [
@@ -237,6 +249,26 @@ export const outcomePageCss = async ({
       name === undefined || value === undefined ? [] : [[name, value.trim()]],
     ),
   );
+  // Every `--text-*` variable read by a utility must be declared
+  // unconditionally in the theme (not inside `:hover` or on another element).
+  const declaredTextTokens = new Set([
+    ...palette.keys(),
+    ...textSizes.map((entry) => entry.slice(0, entry.indexOf(":"))),
+  ]);
+  const missingTextTokens = [
+    ...new Set(
+      [...utilities.matchAll(/var\((--text-[\w-]+)/gu)].map(
+        ([, name]) => name ?? "",
+      ),
+    ),
+  ]
+    .filter((name) => !declaredTextTokens.has(name))
+    .toSorted();
+  if (missingTextTokens.length > 0) {
+    return panic(
+      `The outcome page reads undeclared text size tokens: ${missingTextTokens.join(", ")}`,
+    );
+  }
   const light = declarationsOf(uiCss, ":root");
   const dark = new Map([...light, ...declarationsOf(uiCss, ".dark")]);
   const tokens = unresolvedVariables(BASE_CSS + utilities).filter(
