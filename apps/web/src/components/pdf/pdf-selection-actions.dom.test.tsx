@@ -2,6 +2,7 @@ import { createRef, use, useImperativeHandle } from "react";
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -15,6 +16,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { DocumentAnnotation } from "@/components/pdf/annotations/document-annotations-query";
+import type { PDFViewerCode } from "@/lib/pdf/pdf-errors";
 import { toSafeId } from "@/lib/safe-id";
 import type { HiddenTextCheck } from "@/lib/workspaces/queries/hidden-text";
 
@@ -44,7 +46,18 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const engine = await import("@/lib/pdf/darkline-viewer");
 const { PDFProvider, usePDFStoreApi } = await import("@/lib/pdf/pdf-context");
-const { loadPDF } = await import("@/lib/pdf/pdf-loader");
+const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
+  await import("@tanstack/react-router");
+const { aiAvailableResponse } = await import("@/__fixtures__/ai-availability");
+const { EMPTY_CHAT_CONTEXT } = await import("@/__fixtures__/chat-context");
+const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
+const loader = await import("@/lib/pdf/pdf-loader");
+const { loadPDF } = loader;
+const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
+const { PDFViewerError } = await import("@/lib/pdf/pdf-errors");
+const { pdfFileRecovery } =
+  await import("@/components/viewer/document-unavailable");
+const { entitiesKeys } = await import("@/lib/workspaces/queries/entities");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -170,6 +183,8 @@ type OpenViewerOptions = {
   hiddenText: HiddenTextCheck | { refusedWith: number };
   /** The file whose pages the viewer holds. */
   loadedFieldId?: string;
+  notice?: PDFViewerCode;
+  readyField?: string;
 };
 
 /** The viewer of one file, with what the server answered about it. */
@@ -177,12 +192,62 @@ const openViewer = async ({
   comments,
   hiddenText,
   loadedFieldId = DOCUMENT.fieldId,
+  notice,
+  readyField,
 }: OpenViewerOptions) => {
-  // The chat beside the file and the organization's settings never answer.
+  // Only the notice cases open a live chat beside the file.
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const url = input instanceof Request ? input.url : String(input);
+        if (notice) {
+          const { pathname } = new URL(url);
+          if (pathname.endsWith("/organization-settings/ai-availability")) {
+            return Response.json(aiAvailableResponse());
+          }
+          if (pathname.endsWith("/file-thread")) {
+            return Response.json({
+              threadId: "0199a3c4-5b6d-7e8f-9a0b-000000001009",
+              activeTurnId: null,
+              activeTurnApprovals: null,
+              attachedFiles: { fileCount: 0, files: [] },
+              messages: [
+                {
+                  id: "0199a3c4-5b6d-7e8f-9a0b-000000001010",
+                  role: "user",
+                  revision: 0,
+                  edited: false,
+                  createdAt: "2026-01-01T10:00:00Z",
+                  parts: [
+                    { type: "text", content: "When does the lease end?" },
+                  ],
+                },
+              ],
+              olderCursor: null,
+              contextMatterIds: [],
+              lastActivityAt: null,
+              usedAnonymization: false,
+              webSearchAvailable: false,
+              webSearchEnabled: false,
+              model: null,
+              reasoningEffort: null,
+              runTarget: { kind: "cloud", approvals: "ask" },
+              runTargetSource: "available",
+              context: EMPTY_CHAT_CONTEXT,
+            });
+          }
+          if (pathname.endsWith("/queue")) {
+            return Response.json({ hold: null, items: [] });
+          }
+          if (pathname.endsWith("/workspaces/navigation")) {
+            return Response.json({
+              items: [],
+              nextCursor: null,
+              workspaces: [],
+              features: { timeBilling: false },
+            });
+          }
+        }
         return "refusedWith" in hiddenText && url.includes("/hidden-text")
           ? new Response("{}", {
               headers: { "content-type": "application/json" },
@@ -212,38 +277,70 @@ const openViewer = async ({
   if (!("refusedWith" in hiddenText)) {
     client.setQueryData(hiddenTextOptions(DOCUMENT).queryKey, hiddenText);
   }
+  if (notice) {
+    spyOn(loader, "loadPDF").mockImplementation(async ({ password }) =>
+      password === "correct"
+        ? Result.ok(pdf)
+        : Result.err(new PDFViewerError({ code: notice, message: "PDF" })),
+    );
+    client.setQueryData(detailKey, detail(readyField));
+  }
   const store = createRef<Store>();
-  const view = render(
+  const contents = (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={READER}>
-            <PDFProvider
-              fieldId={DOCUMENT.fieldId}
-              fitToWidth={null}
-              startPage={1}
-              surface="document-pdf"
-            >
-              <ExposeStore ref={store} />
-              <PdfSelectionActions
-                entityId={DOCUMENT.entityId}
-                file={{ buffer: new ArrayBuffer(8), fileId: "file" }}
-                fileFieldId={DOCUMENT.fieldId}
-                fileName="Contract.pdf"
-                underOverlayBar={false}
-                workspaceId={DOCUMENT.workspaceId}
+            <AIAvailabilityProvider>
+              <PDFProvider
+                recovery={notice ? recovery : undefined}
+                fieldId={DOCUMENT.fieldId}
+                fitToWidth={null}
+                startPage={1}
+                surface="document-pdf"
               >
-                <div {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: COMMENT.id }} />
-                <PagesWithHiddenText />
-              </PdfSelectionActions>
-            </PDFProvider>
+                <ExposeStore ref={store} />
+                <PdfSelectionActions
+                  entityId={DOCUMENT.entityId}
+                  file={{ buffer: new ArrayBuffer(8), fileId: "file" }}
+                  fileFieldId={DOCUMENT.fieldId}
+                  fileName="Contract.pdf"
+                  underOverlayBar={false}
+                  workspaceId={DOCUMENT.workspaceId}
+                >
+                  <div {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: COMMENT.id }} />
+                  {notice ? (
+                    <PDFViewport
+                      fileId={DOCUMENT.fieldId}
+                      buffer={new ArrayBuffer(8)}
+                      pageSource="document"
+                      renderPage={() => null}
+                    />
+                  ) : (
+                    <PagesWithHiddenText />
+                  )}
+                </PdfSelectionActions>
+              </PDFProvider>
+            </AIAvailabilityProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = notice
+    ? render(
+        <RouterProvider
+          router={createRouter({
+            routeTree: createRootRoute({ component: () => contents }),
+            history: createMemoryHistory({ initialEntries: ["/"] }),
+          })}
+        />,
+      )
+    : render(contents);
   await act(async () => {
-    store.current?.getState().setDocument(pdf);
+    if (!notice) {
+      store.current?.getState().setDocument(pdf);
+    }
   });
   return { client, store, view };
 };
@@ -388,4 +485,124 @@ test("a file without a finding has no line above it", async () => {
     client.clear();
     await act(async () => cleanup());
   }
+});
+
+const recovery = pdfFileRecovery({ ...DOCUMENT, fileName: "Contract.pdf" });
+const detailKey = entitiesKeys.detail(DOCUMENT.workspaceId, DOCUMENT.entityId);
+const detail = (fieldId?: string) => ({
+  fields: [],
+  fileText: fieldId ? { fieldId, status: "ready" } : null,
+});
+const withNotice = async (
+  notice: PDFViewerCode,
+  readyField = DOCUMENT.fieldId,
+) =>
+  await openViewer({
+    comments: [],
+    hiddenText: { status: "none_found" },
+    notice,
+    readyField,
+  });
+const chatRoot = (root: HTMLElement) =>
+  root.querySelector('[data-file-viewer-ai="true"]');
+
+test("browser without PDF display, readable text, the file chat is there", async () => {
+  const { view } = await withNotice("BROWSER_UNSUPPORTED");
+  await view.findByText(messages.browserUpdate.pdfTitle);
+  expect(
+    view.getByRole("button", { name: messages.common.download }),
+  ).toBeTruthy();
+  await waitFor(() => expect(chatRoot(view.container)).toBeTruthy());
+  expect(await view.findByRole("textbox")).toBeTruthy();
+  expect(
+    await view.findByText(messages.chat.sourcePlaceholderAction),
+  ).toBeTruthy();
+  expect(
+    view.queryByText(messages.chat.editableFilePlaceholderAction),
+  ).toBeNull();
+});
+test("browser without PDF display ignores text from a different version", async () => {
+  const { view } = await withNotice("BROWSER_UNSUPPORTED", "older");
+  await view.findByText(messages.browserUpdate.pdfTitle);
+  expect(chatRoot(view.container)).toBeNull();
+  expect(
+    view.getByRole("button", { name: messages.common.download }),
+  ).toBeTruthy();
+});
+
+test("PASSWORD_REQUIRED keeps the partly typed password when file chat appears and retains the same chat after unlock", async () => {
+  const { view, client, store } = await withNotice(
+    "PASSWORD_REQUIRED",
+    "older",
+  );
+  const label = messages.workspaces.pdf.passwordLabel;
+  const input = await view.findByLabelText(label);
+  fireEvent.change(input, { target: { value: "corr" } });
+  expect(chatRoot(view.container)).toBeNull();
+  await act(async () => {
+    client.setQueryData(detailKey, detail(DOCUMENT.fieldId));
+  });
+  await waitFor(() => expect(chatRoot(view.container)).toBeTruthy());
+  const chat = await view.findByRole("textbox");
+  const previous = await waitFor(() => {
+    const open = view.queryByRole("button", { name: messages.chat.aiThread });
+    if (open) {
+      fireEvent.click(open);
+    }
+    return view.getByText("When does the lease end?");
+  });
+  expect(view.getByDisplayValue("corr")).toBe(input);
+  fireEvent.change(input, { target: { value: "correct" } });
+  fireEvent.click(
+    view.getByRole("button", { name: messages.workspaces.pdf.unlock }),
+  );
+  await waitFor(() => expect(store.current?.getState().document).toBeTruthy());
+  expect(view.queryByLabelText(label)).toBeNull();
+  expect(view.getByRole("textbox")).toBe(chat);
+  expect(view.getByText("When does the lease end?")).toBe(previous);
+});
+test("INCORRECT_PASSWORD keeps the prompt, original download and chat about readable text", async () => {
+  const { view } = await withNotice("INCORRECT_PASSWORD");
+  await view.findByText(messages.workspaces.pdf.incorrectPassword);
+  expect(await view.findByRole("textbox")).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: messages.common.download }),
+  ).toBeTruthy();
+  await waitFor(() => expect(chatRoot(view.container)).toBeTruthy());
+});
+
+const retryPanel = async (code: "LOAD_FAILED" | "NO_RENDERABLE_PAGES") => {
+  const error = new PDFViewerError({ code, message: "Unavailable" });
+  const client = new QueryClient();
+  client.setQueryData(detailKey, detail());
+  const view = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages}>
+        {recovery.renderFailure(error, () => undefined)}
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  expect(
+    view.getByRole("button", { name: messages.common.download }),
+  ).toBeTruthy();
+  expect(
+    await view.findByRole("button", { name: messages.common.tryAgain }),
+  ).toBeTruthy();
+  expect(chatRoot(view.container)).toBeNull();
+};
+test("LOAD_FAILED offers download and retry at the file boundary", async () =>
+  await retryPanel("LOAD_FAILED"));
+test("NO_RENDERABLE_PAGES offers download and retry at the file boundary", async () =>
+  await retryPanel("NO_RENDERABLE_PAGES"));
+test("CANCELLED does not offer a file or a chat for a cancelled load", () => {
+  const view = render(
+    <div>
+      {recovery.renderFailure(
+        new PDFViewerError({ code: "CANCELLED", message: "Cancelled" }),
+        () => undefined,
+      )}
+    </div>,
+  );
+  expect(view.queryByRole("button")).toBeNull();
+  expect(chatRoot(view.container)).toBeNull();
 });

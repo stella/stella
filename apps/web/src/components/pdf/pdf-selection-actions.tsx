@@ -12,6 +12,7 @@ import { AddCommentIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { PdfSignPlacementBar } from "@/components/inspector/pdf-sign-placement-viewer";
 import { isPageEscape } from "@/components/page-escape";
 import { SELECTION_REFUSAL } from "@/components/pdf/annotations/document-mark-anchor.logic";
@@ -210,6 +211,9 @@ export const PdfSelectionActions = ({
     showMatterNumber && workspaceView.type === "items"
       ? workspaceView.items.reference
       : null;
+  const noticeChat = usePDFStore(
+    (state) => state.noticeChatFieldId === fileFieldId,
+  );
   const pdfDocument = usePDFStore((state) => state.document);
   const setScrollTo = usePDFStore((state) => state.setScrollTo);
   const pageSource = pdfDocument?.pageSource;
@@ -396,6 +400,11 @@ export const PdfSelectionActions = ({
     >
       <div className="flex h-full w-full min-w-0">
         <FileViewerWithAI
+          overlayActivation={
+            pdfDocument || noticeChat
+              ? FILE_CHAT_OVERLAY_ACTIVATION.active
+              : FILE_CHAT_OVERLAY_ACTIVATION.deferred
+          }
           activeFile={
             entityId ? { entityId, fileFieldId, fileName } : undefined
           }

@@ -6,7 +6,10 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
-import type { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import {
+  PDF_ERROR_PRESENTATION,
+  type PDFViewerError,
+} from "@/lib/pdf/pdf-errors";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
@@ -51,10 +54,10 @@ const bufferIdentity = (buffer: ArrayBuffer): number => {
  * Answers the viewer shows in place (a password prompt, the browser update
  * state) instead of failing; they are cached as data, not thrown.
  */
-const isAnsweredInPlace = ({ code }: PDFViewerError): boolean =>
-  code === "PASSWORD_REQUIRED" ||
-  code === "INCORRECT_PASSWORD" ||
-  code === "BROWSER_UNSUPPORTED";
+const isAnsweredInPlace = ({ code }: PDFViewerError): boolean => {
+  const mode = PDF_ERROR_PRESENTATION[code];
+  return mode === "browser" || mode === "password";
+};
 
 const isPDFDocumentQueryKey = (
   queryKey: unknown,

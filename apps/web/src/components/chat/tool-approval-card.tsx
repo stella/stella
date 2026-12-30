@@ -919,6 +919,15 @@ const awaitedAtOpen = (
   approvalIdsAwaitedAtOpen: ReadonlySet<string>,
 ) => approvalId !== null && approvalIdsAwaitedAtOpen.has(approvalId);
 
+const hasStoredAnswer = (
+  asked: Parameters<typeof takesStoredAnswer>[0],
+  tool: boolean,
+  browser: ReturnType<typeof useBrowserCardApproval>,
+) =>
+  (tool && takesStoredAnswer(asked, "tool")) ||
+  (browser.answersByLevel && takesStoredAnswer(asked, "gate")) ||
+  (browser.siteGrantOrigin !== null && takesStoredAnswer(asked, "site"));
+
 export const ToolApprovalCard = ({
   action,
   activeFileName,
@@ -936,6 +945,7 @@ export const ToolApprovalCard = ({
     conversationApprovedTools,
     confirmStoredApprovalGrant,
     blockedApprovalTools,
+    waitsForDocument,
     handleApprove: onApprove,
     handleDeny: onDeny,
     questionAnswers,
@@ -1028,14 +1038,12 @@ export const ToolApprovalCard = ({
       ? async () => await confirmStoredApprovalGrant(name)
       : async () => await browserApproval.confirmSiteGrant();
   const shouldAutoApprove =
+    !waitsForDocument?.(name) &&
     !isBlocked &&
     automaticStep !== "answered" &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
-    ((isGrantAutoApproval && takesStoredAnswer(asked, "tool")) ||
-      (browserApproval.answersByLevel && takesStoredAnswer(asked, "gate")) ||
-      (browserApproval.siteGrantOrigin !== null &&
-        takesStoredAnswer(asked, "site")));
+    hasStoredAnswer(asked, isGrantAutoApproval, browserApproval);
   const automaticResponse =
     approvalId === null
       ? null
@@ -1229,11 +1237,15 @@ const ApprovalAnswers = ({
     handleApprove,
     handleApproveForRun,
     handleDeny,
+    waitsForDocument,
   } = useChatApproval();
+  const waiting = waitsForDocument?.(name) === true;
   return (
     <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
         <Button
+          disabled={waiting}
+          disabledReason={t("docxReview.blockedOpening")}
           autoFocus
           onClick={() => {
             handleApprove(approvalId, name);
@@ -1254,6 +1266,8 @@ const ApprovalAnswers = ({
       )}
       {offered.conversation !== null && (
         <Button
+          disabled={waiting}
+          disabledReason={t("docxReview.blockedOpening")}
           onClick={() => {
             if (offered.conversation === "run") {
               handleApproveForRun(approvalId);
@@ -1269,6 +1283,8 @@ const ApprovalAnswers = ({
       )}
       {offered.always && (
         <Button
+          disabled={waiting}
+          disabledReason={t("docxReview.blockedOpening")}
           onClick={() => {
             handleAlwaysAllow(approvalId, name);
           }}
