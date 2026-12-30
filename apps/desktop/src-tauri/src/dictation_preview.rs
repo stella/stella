@@ -1423,7 +1423,11 @@ mod tests {
     preview.dragging_until = Some(DRAG_HOLD);
     assert!(preview.drag(id, 10., 0., false, at).is_some());
     assert_eq!(preview.dragging_until, Some(at + DRAG_HOLD));
-    assert!(preview.drag(id, 0., 0., true, at + Duration::from_secs(1)).is_some());
+    assert!(
+      preview
+        .drag(id, 0., 0., true, at + Duration::from_secs(1))
+        .is_some()
+    );
     assert_eq!(preview.dragging_until, None);
     assert!(!preview.pointer_target(Some((-10., 0.)), at));
   }
