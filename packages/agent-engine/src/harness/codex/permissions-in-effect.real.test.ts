@@ -58,6 +58,7 @@ const SYSTEM_VARIABLES = ["SystemRoot", "SystemDrive", "TEMP", "TMP"] as const;
 
 const OpenedSchema = v.object({ cwd: v.unknown(), sandbox: v.unknown() });
 const RootsSchema = v.object({ writableRoots: v.array(v.string()) });
+const ReadOnlySchema = v.object({ type: v.literal("readOnly") });
 const UpdatedSchema = v.object({
   threadSettings: v.object({ cwd: v.unknown(), sandboxPolicy: v.unknown() }),
 });
@@ -74,6 +75,13 @@ const codexVersion = (codex: string): string =>
   /^codex-cli (\S+)$/mu.exec(
     Bun.spawnSync([codex, "--version"]).stdout.toString().trim(),
   )?.[1] ?? panic("Codex did not say its version");
+
+/**
+ * Without a profile, Codex on Windows opens a thread that asked to write to
+ * its folders read-only: no folder is open, so there is none to compare.
+ */
+const opensNoFolder = ({ sandbox }: Reported, profile: boolean): boolean =>
+  process.platform === "win32" && !profile && v.is(ReadOnlySchema, sandbox);
 
 /** One spelling of a folder, whatever its case, slashes or Windows form. */
 const plainName = (folder: string) =>
@@ -307,10 +315,12 @@ describe.skipIf(executable === null)(
             return opened;
           };
           const keeps = (asked: CodexPermissionsAsked) =>
-            reported.map((report) => ({
-              report,
-              kept: keepsFolders(report, asked),
-            }));
+            reported
+              .filter((report) => !opensNoFolder(report, profile))
+              .map((report) => ({
+                report,
+                kept: keepsFolders(report, asked),
+              }));
 
           const { threadId, asked } = await open({ type: "fresh" });
           // Another effort than the thread's: Codex sends the notice.
