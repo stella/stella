@@ -421,32 +421,42 @@ const DestructiveConfirm = ({
           </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={pending !== null}
-            render={<Button variant="ghost" />}
-          >
-            {cancelLabel}
-          </AlertDialogClose>
-          {alternative === undefined ? null : (
-            <Button
-              disabled={pending === "confirm"}
-              disabledReason={confirmLabel}
-              loading={pending === "alternative"}
-              onClick={() => start("alternative", alternative.onConfirm)}
-              variant="outline"
-            >
-              {alternative.label}
-            </Button>
-          )}
-          <Button
-            disabled={pending === "alternative"}
-            disabledReason={alternative?.label}
-            loading={pending === "confirm"}
-            onClick={() => start("confirm", onConfirm)}
-            variant="destructive"
-          >
-            {confirmLabel}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
+                disabled={pending !== null}
+                render={<Button variant="outline" />}
+              >
+                {cancelLabel}
+              </AlertDialogClose>
+            }
+            others={[
+              alternative === undefined ? null : (
+                <Button
+                  key="alternative"
+                  disabled={pending === "confirm"}
+                  disabledReason={confirmLabel}
+                  loading={pending === "alternative"}
+                  onClick={() => start("alternative", alternative.onConfirm)}
+                  variant="outline"
+                >
+                  {alternative.label}
+                </Button>
+              ),
+            ]}
+            main={
+              <Button
+                disabled={pending === "alternative"}
+                disabledReason={alternative?.label}
+                loading={pending === "confirm"}
+                onClick={() => start("confirm", onConfirm)}
+                variant="destructive"
+              >
+                {confirmLabel}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
