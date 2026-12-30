@@ -1711,7 +1711,25 @@ try {
   }
 
   # Batched settings proof (9 dictation settings + Activity browser question):
-  # All UI changes first -> ONE restart -> read all back -> check observable local effects -> restore defaults.
+  # Counter-check Press twice locks first, then all UI changes -> ONE restart -> read all back -> observable effects -> restore defaults.
+  $proofTextFile = Join-Path $script:proofLogDir 'proof-override-text.txt'
+  Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
+  $env:STELLA_DICTATION_PROOF_TEXT_FILE = $proofTextFile
+
+  # Counter-check for settings-key-mode: prove double-press DOES lock under default "Press twice".
+  $keyModeCounterCheckOk = $false
+  $hwndPreKm = Start-FreshNotepad
+  if ($hwndPreKm -ne [IntPtr]::Zero) {
+    [WinProofNative]::PressCtrlAltSpace()
+    Start-Sleep -Milliseconds 120
+    [WinProofNative]::PressCtrlAltSpace()
+    $keyModeCounterCheckOk = Wait-Until 6000 'settings-key-mode-countercheck-lock' { (Get-LatestOpenStreamCount) -eq 1 }
+    if ($keyModeCounterCheckOk) {
+      [WinProofNative]::PressCtrlAltSpace()
+      Wait-Until 6000 'settings-key-mode-countercheck-close' { (Get-LatestOpenStreamCount) -eq 0 } | Out-Null
+    }
+  }
+
   $setWin = Open-StellaDictationSettings $script:appProc.Id
   if ($null -eq $setWin) {
     foreach ($s in @('settings-key-mode', 'settings-stop-phrases', 'settings-citation-form', 'settings-instruction-phrases', 'settings-cleanup-instructions')) {
@@ -1837,13 +1855,13 @@ try {
       if ($null -ne $basicsTab2) { Click-AutomationControl $basicsTab2 'settings-tab-basics-restore'; Start-Sleep -Milliseconds 250 }
       $lockCtrl = Find-SettingsControlByName $setWin2 'Press twice'
       if ($null -ne $lockCtrl) { Click-AutomationControl $lockCtrl 'settings-key-mode-restore-lock'; Start-Sleep -Milliseconds 300 }
-      if ($persistedOff -and $keyModeEffectOk) {
-        Record-Step 'settings-key-mode' 'PASS' 'Off saved across restart; double-press did not lock; restored Press twice'
+      if ($persistedOff -and $keyModeCounterCheckOk -and $keyModeEffectOk) {
+        Record-Step 'settings-key-mode' 'PASS' 'Counter-check locked with Press twice; Off saved across restart; double-press did not lock; restored Press twice'
       } else {
-        Record-Step 'settings-key-mode' 'FAIL' "persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk"
+        Record-Step 'settings-key-mode' 'FAIL' "countercheck_locked=$keyModeCounterCheckOk persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk"
       }
 
-      # Read back stop phrases
+      # Read back stop phrases + effect (hands-free ends by itself and strips stop phrase)
       $stopAfter = $setWin2.FindFirst(
         [System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.PropertyCondition]::new(
@@ -1853,28 +1871,87 @@ try {
         try { $stopVal = $stopAfter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
       }
       $persistedStop = $changedStopPhrase -and ($stopVal -match 'stop proof')
+      $stopEffectOk = $false
+      $stopGot = ''
       if ($persistedStop) {
-        Record-Step 'settings-stop-phrases' 'PASS' 'Custom stop phrase saved across restart'
+        Set-Content -Path $proofTextFile -Value 'hello world stop proof' -NoNewline -Encoding UTF8
+        $hwndStop = Start-FreshNotepad
+        if ($hwndStop -ne [IntPtr]::Zero) {
+          [WinProofNative]::PressCtrlAltSpace()
+          Start-Sleep -Milliseconds 120
+          [WinProofNative]::PressCtrlAltSpace()
+          $startedStop = Wait-Until 6000 'settings-stop-start' { (Get-LatestOpenStreamCount) -eq 1 }
+          if ($startedStop) {
+            # Do NOT press Ctrl+Alt+Space to finish: stop phrase must end dictation by itself.
+            $endedBySelf = Wait-Until 10000 'settings-stop-self-end' { (Get-LatestOpenStreamCount) -eq 0 }
+            $arrivedStop = Wait-Until 6000 'settings-stop-text' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwndStop)) }
+            if ($endedBySelf -and $arrivedStop) {
+              $stopGot = (Read-NotepadText $hwndStop).Trim()
+              $stopEffectOk = ($stopGot -ceq 'hello world')
+            }
+          }
+        }
+        Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
+      }
+      if ($persistedStop -and $stopEffectOk) {
+        Record-Step 'settings-stop-phrases' 'PASS' "Custom stop phrase saved across restart; dictation ended by itself and typed '$stopGot' without phrase"
       } else {
-        Record-Step 'settings-stop-phrases' 'FAIL' "changed=$changedStopPhrase readback='$stopVal'"
+        Record-Step 'settings-stop-phrases' 'FAIL' "changed=$changedStopPhrase persisted=$persistedStop effect=$stopEffectOk got='$stopGot'"
       }
 
-      # Read back Transcription tab (citation form)
+      # Read back Transcription tab (citation form) + effect (compare OFF vs ON for "section two subsection one")
+      $setWin2 = Open-StellaDictationSettings $script:appProc.Id
       $transTab2 = Find-SettingsControlByName $setWin2 'Transcription'
       if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-readback'; Start-Sleep -Milliseconds 300 }
       $citAfter = Find-SettingsControlByName $setWin2 'Format legal citations'
       $persistedCitOff = $changedCitation -and (-not (Test-AutomationControlSelected $citAfter))
-      if ($null -ne $citAfter -and $persistedCitOff) {
+      $citOffText = ''
+      $citOnText = ''
+      $citEffectOk = $false
+      if ($persistedCitOff) {
+        Set-Content -Path $proofTextFile -Value 'section two subsection one' -NoNewline -Encoding UTF8
+        $hwndCitOff = Start-FreshNotepad
+        if ($hwndCitOff -ne [IntPtr]::Zero) {
+          [WinProofNative]::PressCtrlAltSpace(); Start-Sleep -Milliseconds 120; [WinProofNative]::PressCtrlAltSpace()
+          if (Wait-Until 6000 'settings-cit-off-rec' { (Get-LatestOpenStreamCount) -eq 1 }) {
+            Start-Sleep -Milliseconds 700
+            [WinProofNative]::PressCtrlAltSpace()
+            if (Wait-Until 8000 'settings-cit-off-text' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwndCitOff)) }) {
+              $citOffText = (Read-NotepadText $hwndCitOff).Trim()
+            }
+          }
+        }
+        # Restore Format legal citations ON and dictate the same phrase
+        $setWin2 = Open-StellaDictationSettings $script:appProc.Id
+        $transTab2 = Find-SettingsControlByName $setWin2 'Transcription'
+        if ($null -ne $transTab2) { Click-AutomationControl $transTab2 'settings-tab-trans-restore'; Start-Sleep -Milliseconds 300 }
+        $citRestore = Find-SettingsControlByName $setWin2 'Format legal citations'
+        if ($null -ne $citRestore) { Click-AutomationControl $citRestore 'settings-citation-restore'; Start-Sleep -Milliseconds 400 }
+        $hwndCitOn = Start-FreshNotepad
+        if ($hwndCitOn -ne [IntPtr]::Zero) {
+          [WinProofNative]::PressCtrlAltSpace(); Start-Sleep -Milliseconds 120; [WinProofNative]::PressCtrlAltSpace()
+          if (Wait-Until 6000 'settings-cit-on-rec' { (Get-LatestOpenStreamCount) -eq 1 }) {
+            Start-Sleep -Milliseconds 700
+            [WinProofNative]::PressCtrlAltSpace()
+            if (Wait-Until 8000 'settings-cit-on-text' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwndCitOn)) }) {
+              $citOnText = (Read-NotepadText $hwndCitOn).Trim()
+            }
+          }
+        }
+        Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
+        $citEffectOk = ($citOffText -ceq 'section two subsection one') -and ($citOnText -ceq 'section 2(1)')
+      } elseif ($null -ne $citAfter) {
         Click-AutomationControl $citAfter 'settings-citation-restore'
         Start-Sleep -Milliseconds 300
       }
-      if ($persistedCitOff) {
-        Record-Step 'settings-citation-form' 'PASS' 'Format legal citations toggle saved across restart and restored'
+      if ($persistedCitOff -and $citEffectOk) {
+        Record-Step 'settings-citation-form' 'PASS' "Saved across restart; off='$citOffText' vs on='$citOnText'"
       } else {
-        Record-Step 'settings-citation-form' 'FAIL' "changed=$changedCitation persisted_off=$persistedCitOff"
+        Record-Step 'settings-citation-form' 'FAIL' "changed=$changedCitation persisted_off=$persistedCitOff off='$citOffText' on='$citOnText'"
       }
 
       # Read back Cleanup tab
+      $setWin2 = Open-StellaDictationSettings $script:appProc.Id
       $cleanTab2 = Find-SettingsControlByName $setWin2 'Cleanup'
       if ($null -ne $cleanTab2) { Click-AutomationControl $cleanTab2 'settings-tab-clean-readback'; Start-Sleep -Milliseconds 300 }
 
@@ -1918,16 +1995,55 @@ try {
       if ($null -ne $voiceAfter) {
         try { $voiceVal = $voiceAfter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
       }
-      if ($changedInstrPhrase -and ($voiceVal -match 'proof note')) {
-        Record-Step 'settings-instruction-phrases' 'PASS' 'Instruction phrase saved across restart'
+      $persistedInstrPhrase = $changedInstrPhrase -and ($voiceVal -match 'proof note')
+      $instrPhraseEffectOk = $false
+      $instrPhraseGot = ''
+      if ($persistedInstrPhrase) {
+        # Ensure Clean up with AI is OFF so the instruction phrase + instruction is stripped locally
+        $cleanupSwitch = Find-SettingsControlByName $setWin2 'Clean up with AI'
+        $toggledCleanupOff = $false
+        if ($null -ne $cleanupSwitch -and (Test-AutomationControlSelected $cleanupSwitch)) {
+          Click-AutomationControl $cleanupSwitch 'settings-cleanup-off-for-instr-phrase'
+          Start-Sleep -Milliseconds 300
+          $toggledCleanupOff = $true
+        }
+        Set-Content -Path $proofTextFile -Value 'hello world proof note make it formal' -NoNewline -Encoding UTF8
+        $hwndIp = Start-FreshNotepad
+        if ($hwndIp -ne [IntPtr]::Zero) {
+          [WinProofNative]::PressCtrlAltSpace(); Start-Sleep -Milliseconds 120; [WinProofNative]::PressCtrlAltSpace()
+          if (Wait-Until 6000 'settings-ip-rec' { (Get-LatestOpenStreamCount) -eq 1 }) {
+            Start-Sleep -Milliseconds 700
+            [WinProofNative]::PressCtrlAltSpace()
+            if (Wait-Until 8000 'settings-ip-text' { -not [string]::IsNullOrEmpty((Read-NotepadText $hwndIp)) }) {
+              $instrPhraseGot = (Read-NotepadText $hwndIp).Trim()
+              $instrPhraseEffectOk = ($instrPhraseGot -ceq 'hello world')
+            }
+          }
+        }
+        Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
+        if ($toggledCleanupOff) {
+          $setWinRestoreCl = Open-StellaDictationSettings $script:appProc.Id
+          $cleanTabR = Find-SettingsControlByName $setWinRestoreCl 'Cleanup'
+          if ($null -ne $cleanTabR) { Click-AutomationControl $cleanTabR 'settings-tab-clean-restore'; Start-Sleep -Milliseconds 250 }
+          $cleanupSwitchR = Find-SettingsControlByName $setWinRestoreCl 'Clean up with AI'
+          if ($null -ne $cleanupSwitchR -and (-not (Test-AutomationControlSelected $cleanupSwitchR))) {
+            Click-AutomationControl $cleanupSwitchR 'settings-cleanup-restore-on'
+            Start-Sleep -Milliseconds 250
+          }
+        }
+      }
+      if ($persistedInstrPhrase -and $instrPhraseEffectOk) {
+        Record-Step 'settings-instruction-phrases' 'PASS' "Instruction phrase saved across restart; with cleanup off typed '$instrPhraseGot' (instruction stripped)"
       } else {
-        Record-Step 'settings-instruction-phrases' 'FAIL' "changed=$changedInstrPhrase readback='$voiceVal'"
+        Record-Step 'settings-instruction-phrases' 'FAIL' "changed=$changedInstrPhrase persisted=$persistedInstrPhrase effect=$instrPhraseEffectOk got='$instrPhraseGot'"
       }
 
       Record-Step 'settings-cleanup-models' 'NOT RUN' 'Needs sign-in and network to fetch organization cleanup models'
       Record-Step 'settings-cleanup-model' 'NOT RUN' 'Needs sign-in and network for cleanup model list'
     }
   }
+  Remove-Item $proofTextFile -Force -ErrorAction SilentlyContinue
+  Remove-Item Env:STELLA_DICTATION_PROOF_TEXT_FILE -ErrorAction SilentlyContinue
 
   # Activity window browser question (activity_set_app_detail_capture)
   Record-Step 'settings-activity-browser-question' 'NOT RUN' 'Activity recording and its browser question require a signed-in account with Activity enabled'

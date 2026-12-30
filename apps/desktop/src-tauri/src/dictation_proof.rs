@@ -66,6 +66,18 @@ pub fn transcribe(samples: &[f32], prewarm: bool) -> (Option<String>, Option<Str
   if prewarm || samples.is_empty() {
     return (Some(String::new()), Some("proof".to_owned()));
   }
+  if let Some(path) = std::env::var_os("STELLA_DICTATION_PROOF_TEXT_FILE")
+    && let Ok(raw) = std::fs::read_to_string(path)
+  {
+    let text = raw.trim().to_owned();
+    if !text.is_empty() {
+      log_line(&format!(
+        "worker_transcribe samples={} text={text}",
+        samples.len()
+      ));
+      return (Some(text), Some("proof".to_owned()));
+    }
+  }
   let base = std::env::var("STELLA_DICTATION_PROOF_TEXT")
     .ok()
     .filter(|value| !value.trim().is_empty())
