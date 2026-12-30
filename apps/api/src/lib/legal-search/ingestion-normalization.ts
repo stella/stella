@@ -11,6 +11,7 @@ import {
   isPersistableSourceDocumentId,
   type RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   courtListenerClusterReference,
@@ -208,6 +209,31 @@ const deepSanitize = (value: unknown): unknown => {
 const isPreparedDocumentAst = (
   ast: PreparedCorpusAst["ast"],
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
+
+type PersistedMetadataValueOptions = {
+  key: string;
+  value: unknown;
+  metadataUrlSchema: unknown;
+};
+
+/**
+ * A value an adapter states under a metadata key, as its row keeps it, so a
+ * listing can be compared with a stored row. It takes the write's steps in the
+ * write's order: the adapter's plain-text assembly, then the cleaning and the
+ * assembly with the source's address rules in {@link sanitizeResult}. A value
+ * an assembly refuses stays as stated.
+ */
+export const persistedMetadataValueOf = ({
+  key,
+  value,
+  metadataUrlSchema,
+}: PersistedMetadataValueOptions): unknown => {
+  const persisted = toPlainTextMetadataObject({ [key]: value }).andThen(
+    (assembled) =>
+      toPlainTextMetadataObject(sanitizeMetadata(assembled), metadataUrlSchema),
+  );
+  return persisted.isOk() ? (persisted.value[key] ?? null) : value;
+};
 
 /**
  * Metadata keys only the pipeline writes, from the typed result: whatever an

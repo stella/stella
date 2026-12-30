@@ -53,6 +53,7 @@ import type {
   ListingExclusion,
   ListingIdentity,
   PendingReconciliationPart,
+  ReconciliationBuildOutcome,
   ReconciliationListingItem,
   SourceAdapter,
   SourceReconciliation,
@@ -111,6 +112,7 @@ import {
   SLICE_NEVER_READ_AT,
 } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
+import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   isHeldPublisherPartDeferral,
@@ -230,6 +232,7 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
@@ -247,6 +250,7 @@ import {
   writeCaseLawSourceLeaseRenewal,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { isIsirProceedingStruckOff } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import { persistedMetadataValueOf } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
@@ -2369,6 +2373,21 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       }
       case "built": {
         summary.built += 1;
+        const { adapterKey } = lease.source;
+        const listed = { adapterKey, item, sourceId, reconciliation };
+        const revised =
+          failureDisposition === "park" &&
+          (built.textAfterUnreadFile === true ||
+            builtWithoutListedDocument(built.decision))
+            ? await selectRevisedRow(scopedDb, listed)
+            : undefined;
+        if (
+          revised !== undefined &&
+          keepsStoredRow({ built, reconciliation, revised })
+        ) {
+          await park("listing-revision-unread");
+          return;
+        }
         const write = async (input: IngestionResult) =>
           await writeListedDecision({
             input,
@@ -2397,17 +2416,18 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
           await park(decisionPark);
           return;
         }
+        // The write left the listed revision unapplied, or the row took the
+        // text beside a file still unread: the item keeps its retry history.
         if (
-          built.decision.isListingOnly === true &&
           failureDisposition === "park" &&
-          reconciliation.storedListingRevisionKey !== undefined &&
-          (await listingRevisionStillOwed(scopedDb, {
-            item,
-            sourceId,
-            reconciliation,
-          }))
+          (built.decision.isListingOnly === true || revised !== undefined) &&
+          (await selectRevisedRow(scopedDb, listed)) !== undefined
         ) {
-          await park("listing-revision-not-applied");
+          await park(
+            revised === undefined
+              ? "listing-revision-not-applied"
+              : "listing-revision-unread",
+          );
           return;
         }
         summary.written += 1;
@@ -3408,6 +3428,7 @@ const walkSlice = async (
         )
       : (
           await selectHeldListingItems(scopedDb, {
+            adapterKey: lease.source.adapterKey,
             items,
             sourceId,
             reconciliation,
@@ -3500,6 +3521,7 @@ const PUBLISHER_REFUSAL_SINK = failureSink({
 });
 
 type HeldListingItemsOptions = {
+  adapterKey: string;
   items: readonly KeyedListingItem[];
   sourceId: SafeId<"caseLawSource">;
   reconciliation: SourceReconciliation;
@@ -3509,7 +3531,7 @@ const heldListingIdentityOptions = ({
   items,
   sourceId,
   reconciliation,
-}: HeldListingItemsOptions): HeldIdentityKeysOptions => ({
+}: Omit<HeldListingItemsOptions, "adapterKey">): HeldIdentityKeysOptions => ({
   sourceId,
   identities: items.map(({ identity }) => identity),
   requireDetail: reconciliation.heldRequiresDetail,
@@ -3520,19 +3542,33 @@ const heldListingIdentityOptions = ({
   },
 });
 
+type RevisedRow = { holdsDocument: boolean };
+
 const selectHeldListingItems = async (
   scopedDb: ScopedDb,
-  { items, sourceId, reconciliation }: HeldListingItemsOptions,
+  { adapterKey, items, sourceId, reconciliation }: HeldListingItemsOptions,
 ) => {
   const held = await selectHeldIdentityKeys(
     scopedDb,
     heldListingIdentityOptions({ items, sourceId, reconciliation }),
   );
-  const revised = new Set<string>();
+  const revised = new Map<string, RevisedRow>();
   const revisionKey = reconciliation.storedListingRevisionKey;
   if (revisionKey === undefined) {
     return { held, revised };
   }
+  const storedRevisionOf =
+    reconciliation.storedListingRevisionOf ?? reconciliation.revisionOf;
+  // Both sides as a write keeps them: a row stored under older rules states
+  // the same documents, and reading it again would not rewrite it.
+  const persistedFingerprint = (value: unknown) =>
+    fingerprintReconciliationPayload(
+      persistedMetadataValueOf({
+        key: revisionKey,
+        value,
+        metadataUrlSchema: metadataUrlSchemaForAdapter(adapterKey),
+      }),
+    );
   const byDocumentId = new Map(
     items.flatMap((item) =>
       item.identity.type === "document" && held.has(item.identityKey)
@@ -3547,6 +3583,9 @@ const selectHeldListingItems = async (
           .select({
             sourceDocumentId: caseLawDecisions.sourceDocumentId,
             revision: sql<unknown>`jsonb_extract_path(${caseLawDecisions.metadata}, ${revisionKey})`,
+            holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
+            withdrawn: sql<boolean>`${caseLawDecisions.textWithdrawnAt} is not null`,
+            documentUnread: sql<boolean>`jsonb_extract_path(${caseLawDecisions.metadata}, ${READ_OUTCOME_METADATA_KEY}) is not null`,
           })
           .from(caseLawDecisions)
           .where(
@@ -3559,7 +3598,7 @@ const selectHeldListingItems = async (
           )
           .limit(ids.length),
     );
-    for (const { sourceDocumentId, revision } of stored) {
+    for (const { sourceDocumentId, revision, ...row } of stored) {
       const item =
         sourceDocumentId === null
           ? undefined
@@ -3567,36 +3606,89 @@ const selectHeldListingItems = async (
       if (item === undefined) {
         panic("Held listing revision does not match its document batch");
       }
+      const statesPart = reconciliation.storedListingRevisionOf !== undefined;
+      // A row stored while a listed document was refused or missing states
+      // the whole list, and is owed until that document is read.
+      const unread = statesPart && row.documentUnread && !row.withdrawn;
+      // Reading an unchanged source rewrites no row, so a row without the
+      // field would be owed again on every walk. One that holds its document,
+      // or was withdrawn, can wait; any other stays owed, or a later document
+      // is missed.
       if (
-        fingerprintReconciliationPayload(revision) !==
-        fingerprintReconciliationPayload(
-          reconciliation.revisionOf(item.payload),
-        )
+        statesPart &&
+        !unread &&
+        revision === null &&
+        (row.holdsDocument || row.withdrawn)
+      ) {
+        continue;
+      }
+      if (
+        unread ||
+        persistedFingerprint(revision) !==
+          persistedFingerprint(storedRevisionOf(item.payload))
       ) {
         held.delete(item.identityKey);
-        revised.add(item.identityKey);
+        revised.set(item.identityKey, { holdsDocument: row.holdsDocument });
       }
     }
   });
   return { held, revised };
 };
 
-const listingRevisionStillOwed = async (
+type ListedRowOptions = Omit<HeldListingItemsOptions, "items"> & {
+  item: KeyedListingItem;
+};
+
+/** The held row whose stored revision the listing no longer states. */
+const selectRevisedRow = async (
   scopedDb: ScopedDb,
-  {
-    item,
-    sourceId,
-    reconciliation,
-  }: Omit<HeldListingItemsOptions, "items"> & { item: KeyedListingItem },
-) =>
-  reconciliation.storedListingRevisionKey !== undefined &&
-  (
-    await selectHeldListingItems(scopedDb, {
-      items: [item],
-      sourceId,
-      reconciliation,
-    })
-  ).revised.has(item.identityKey);
+  { adapterKey, item, sourceId, reconciliation }: ListedRowOptions,
+): Promise<RevisedRow | undefined> =>
+  reconciliation.storedListingRevisionKey === undefined
+    ? undefined
+    : (
+        await selectHeldListingItems(scopedDb, {
+          adapterKey,
+          items: [item],
+          sourceId,
+          reconciliation,
+        })
+      ).revised.get(item.identityKey);
+
+/**
+ * An observation missing a listed document the publisher refused or did not
+ * serve, whatever its other documents gave. A listing-only one leaves the
+ * stored revision as it is.
+ */
+const builtWithoutListedDocument = ({
+  isListingOnly,
+  metadata,
+}: IngestionResult): boolean =>
+  isListingOnly !== true && metadata[READ_OUTCOME_METADATA_KEY] !== undefined;
+
+type KeepsStoredRowOptions = {
+  built: Extract<ReconciliationBuildOutcome, { type: "built" }>;
+  reconciliation: SourceReconciliation;
+  revised: RevisedRow;
+};
+
+/**
+ * Whether a held row stays as it is: it would take the listing's revision and
+ * never be asked for the document again. Where a source states its documents,
+ * a row that holds one gives it up only for a text no unread file precedes,
+ * and a row that holds none takes any text.
+ */
+const keepsStoredRow = ({
+  built: { decision, textAfterUnreadFile },
+  reconciliation: { storedListingRevisionOf },
+  revised,
+}: KeepsStoredRowOptions): boolean => {
+  const statesDocuments = storedListingRevisionOf !== undefined;
+  return statesDocuments && revised.holdsDocument
+    ? textAfterUnreadFile === true
+    : builtWithoutListedDocument(decision) &&
+        !(statesDocuments && decision.fulltext !== undefined);
+};
 
 type RecheckTextlessHeldOptions = Pick<
   ReconciliationWorkUnitOptions,
@@ -3990,6 +4082,7 @@ const settleVerifiedParkedItem = async ({
   let currentHeld = false;
   if (currentItem !== undefined) {
     const { held } = await selectHeldListingItems(scopedDb, {
+      adapterKey: lease.source.adapterKey,
       items: [currentItem],
       sourceId,
       reconciliation,
