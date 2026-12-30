@@ -1,10 +1,13 @@
 import { Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
+  mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { inArray } from "drizzle-orm";
@@ -27,6 +30,7 @@ import { leftOutFileText } from "@/api/handlers/chat/upload-files";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { logger } from "@/api/lib/observability/logger";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -257,6 +261,10 @@ const causeChainMessages = (thrown: unknown): string[] => {
 };
 
 describe("a PDF that cannot be checked", () => {
+  afterEach(() => {
+    mock.restore();
+  });
+
   const hydrateThread = async (
     sent: "the file" | "a later message" | "none",
   ) => {
@@ -292,7 +300,19 @@ describe("a PDF that cannot be checked", () => {
 
   for (const sent of ["a later message", "none"] as const) {
     test(`is named but left out when the request sends ${sent}`, async () => {
+      const logged = spyOn(logger, "info");
       const messages = (await hydrateThread(sent)).unwrap();
+      // The record gives the reason, never the member's file name.
+      expect(
+        logged.mock.calls.filter(
+          ([message]) => message === "chat.earlier_pdf_left_out",
+        ),
+      ).toEqual([
+        [
+          "chat.earlier_pdf_left_out",
+          { "error.code": CHAT_INPUT_REFUSAL_CODE.pdfNotChecked },
+        ],
+      ]);
       expect(messages.at(0)?.parts).toEqual([
         { type: "text", content: leftOutFileText("damaged.pdf") },
       ]);

@@ -382,7 +382,8 @@ import type { ChatTerminalError } from "@/api/lib/errors/tagged-errors";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
+import { failureLabel, failureSink } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -7049,6 +7050,9 @@ export const hydrateMessages = async ({
           message.id !== sentMessageId &&
           isRefusedChatPdf(hydrated.error)
         ) {
+          logger.info("chat.earlier_pdf_left_out", {
+            "error.code": failureLabel(readEvidence(hydrated.error)).code,
+          });
           parts.push(createChatTextPart(leftOutFileText(userFile.fileName)));
           continue;
         }
