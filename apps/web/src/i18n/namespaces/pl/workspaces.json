@@ -93,13 +93,19 @@
     "uploadedFile": "Przesłany plik wiadomości e-mail"
   },
   "eInvoice": {
+    "adjustment": "Korekta",
+    "allowance": "Rabat",
+    "allowanceTotal": "Rabaty łącznie",
     "alreadyClaimedGross": "Już rozliczono z VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Załączone pliki",
     "bankCode": "Kod banku",
     "batchPosition": "Dokument {position, number} z {count, number}",
     "bic": "Kod BIC",
+    "charge": "Dopłata",
+    "chargeTotal": "Dopłaty łącznie",
     "customer": "Nabywca",
+    "documentAdjustments": "Korekty na poziomie dokumentu",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Faktura korygująca {number}} debitNote {Nota obciążeniowa {number}} advance {Faktura zaliczkowa {number}} other {Dokument {number}}}",
     "documentTypes": {
       "advance": "Faktura zaliczkowa",
@@ -114,6 +120,7 @@
     "issueDate": "Data wystawienia",
     "lineId": "Lp.",
     "lineItems": "Pozycje",
+    "lineNetTotal": "Suma pozycji bez VAT",
     "linesShown": "Wyświetlono {shown, number} z {count, plural, one {# pozycji} few {# pozycji} many {# pozycji} other {# pozycji}}",
     "netAmount": "Wartość netto",
     "netTotal": "Razem netto",

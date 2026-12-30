@@ -644,6 +644,98 @@ describe("structured invoice reading", () => {
     },
   );
 
+  test("UBL credit note adjustments keep their direction, order and document scope", async () => {
+    const xml = ublXml("CreditNote")
+      .replace(
+        "<cac:TaxTotal>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>1</cbc:ChargeIndicator>
+          <cbc:AllowanceChargeReason>Postage</cbc:AllowanceChargeReason>
+          <cbc:AllowanceChargeReason>Handling</cbc:AllowanceChargeReason>
+          <cbc:Amount currencyID="EUR">5.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>0</cbc:ChargeIndicator>
+          <cbc:Amount currencyID="EUR">5.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:TaxTotal>`,
+      )
+      .replace(
+        "<cbc:PayableAmount",
+        `
+        <cbc:AllowanceTotalAmount currencyID="EUR">5.00</cbc:AllowanceTotalAmount>
+        <cbc:ChargeTotalAmount currencyID="EUR">5.00</cbc:ChargeTotalAmount>
+        <cbc:PayableAmount`,
+      )
+      .replace(
+        "<cac:Item>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:Amount currencyID="EUR">3.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:Item>`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.documentAdjustments).toEqual([
+      { kind: "charge", amount: "5.00", reasons: ["Postage", "Handling"] },
+      { kind: "allowance", amount: "5.00", reasons: [] },
+    ]);
+    expect(invoice?.totals).toMatchObject({
+      lineNetTotal: "100.00",
+      allowanceTotal: "5.00",
+      chargeTotal: "5.00",
+      netAmount: "100.00",
+      prepaidAmount: null,
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Charge: 5.00 EUR; Postage; Handling");
+    expect(text).toContain("Allowance: 5.00 EUR");
+    expect(text).toContain(
+      "lines 100.00 EUR; allowances 5.00 EUR; charges 5.00 EUR; net 100.00 EUR",
+    );
+  });
+
+  test("UBL adjustments keep stated reasons without guessing ambiguous fields", async () => {
+    const xml = ublXml()
+      .replace(
+        "<cac:TaxTotal>",
+        `
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
+          <cbc:AllowanceChargeReason>Delivery</cbc:AllowanceChargeReason>
+          <cbc:Amount currencyID="USD">7.00</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:AllowanceCharge>
+          <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+          <cbc:Amount>8</cbc:Amount>
+          <cbc:Amount>9</cbc:Amount>
+        </cac:AllowanceCharge>
+        <cac:TaxTotal>`,
+      )
+      .replace(
+        "<cbc:PayableAmount",
+        `
+        <cbc:AllowanceTotalAmount currencyID="USD">7.00</cbc:AllowanceTotalAmount>
+        <cbc:ChargeTotalAmount>8</cbc:ChargeTotalAmount>
+        <cbc:ChargeTotalAmount>9</cbc:ChargeTotalAmount>
+        <cbc:PayableAmount`,
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.documentAdjustments).toEqual([
+      { kind: "unspecified", amount: null, reasons: ["Delivery"] },
+      { kind: "charge", amount: null, reasons: [] },
+    ]);
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      allowanceTotal: null,
+      chargeTotal: null,
+    });
+    expect(eInvoiceDocumentText(preview)).toContain("Adjustment: Delivery");
+  });
+
   test("reads a UBL invoice and a UBL credit note", async () => {
     const invoice = await read(xmlBytes(ublXml()));
     expect(invoice.preview).toMatchObject({

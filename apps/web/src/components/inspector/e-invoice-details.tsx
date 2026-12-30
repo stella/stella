@@ -394,7 +394,49 @@ const VatBreakdown = ({ invoice }: { invoice: EInvoice }) => {
   );
 };
 
+const ADJUSTMENT_LABELS = {
+  allowance: "eInvoice.allowance",
+  charge: "eInvoice.charge",
+  unspecified: "eInvoice.adjustment",
+} as const satisfies Record<
+  NonNullable<EInvoice["documentAdjustments"]>[number]["kind"],
+  TranslationKey
+>;
+
+const DocumentAdjustments = ({ invoice }: { invoice: EInvoice }) => {
+  const t = useTranslations();
+  const adjustments = invoice.documentAdjustments;
+  if (adjustments === undefined || adjustments.length === 0) {
+    return null;
+  }
+  return (
+    <Section title={t("eInvoice.documentAdjustments")}>
+      <DetailsGrid variant="list">
+        {keyed(adjustments).map(({ item, key }) => (
+          <DetailsItem key={key} label={t(ADJUSTMENT_LABELS[item.kind])}>
+            {item.amount !== null && (
+              <Amount amount={item.amount} currency={invoice.currency} />
+            )}
+            {keyed(item.reasons).map(({ item: reason, key: reasonKey }) => (
+              <BidiText
+                as="p"
+                className="wrap-break-word whitespace-pre-wrap"
+                key={reasonKey}
+              >
+                {reason}
+              </BidiText>
+            ))}
+          </DetailsItem>
+        ))}
+      </DetailsGrid>
+    </Section>
+  );
+};
+
 const TOTAL_LABELS = {
+  lineNetTotal: "eInvoice.lineNetTotal",
+  allowanceTotal: "eInvoice.allowanceTotal",
+  chargeTotal: "eInvoice.chargeTotal",
   netAmount: "eInvoice.netTotal",
   taxAmount: "eInvoice.taxTotal",
   grossAmount: "eInvoice.grossTotal",
@@ -405,6 +447,9 @@ const TOTAL_LABELS = {
 } as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
 
 const TOTAL_ORDER = [
+  "lineNetTotal",
+  "allowanceTotal",
+  "chargeTotal",
   "netAmount",
   "taxAmount",
   "grossAmount",
@@ -566,6 +611,7 @@ const InvoiceDetails = ({
         <PartyDetails party={invoice.buyer} title={t("eInvoice.customer")} />
       </div>
       <LineItems invoice={invoice} />
+      <DocumentAdjustments invoice={invoice} />
       <VatBreakdown invoice={invoice} />
       <Totals invoice={invoice} />
       <Payments invoice={invoice} />

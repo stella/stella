@@ -93,13 +93,19 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "adjustment": "Korekcija",
+    "allowance": "Atlaide",
+    "allowanceTotal": "Atlaides kopā",
     "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
     "batchPosition": "Dokuments {position, number} no {count, number}",
     "bic": "BIC kods",
+    "charge": "Piemaksa",
+    "chargeTotal": "Piemaksas kopā",
     "customer": "Pircējs",
+    "documentAdjustments": "Dokumenta korekcijas",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
     "documentTypes": {
       "advance": "Avansa rēķins",
@@ -114,6 +120,7 @@
     "issueDate": "Izrakstīšanas datums",
     "lineId": "Nr.",
     "lineItems": "Pozīcijas",
+    "lineNetTotal": "Rindu summa bez PVN",
     "linesShown": "Rāda {shown, number} no {count, plural, zero {# pozīcijām} one {# pozīcijas} other {# pozīcijām}}",
     "netAmount": "Summa bez PVN",
     "netTotal": "Kopā bez PVN",

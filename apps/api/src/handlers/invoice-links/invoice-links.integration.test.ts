@@ -15,6 +15,7 @@ import {
   buildIsdocFiles,
   buildMoneyS3Xml,
   buildUblFiles,
+  calculateDocumentTotals,
   INVOICE_PDF_LABELS,
   variableSymbolOf,
 } from "@stll/invoicing";
@@ -4049,6 +4050,52 @@ describe("invoice exports state a payment only for money received", () => {
         ],
       },
     ]);
+  });
+
+  test("a UBL final invoice shows its advance allowance separately from payments", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const { authenticated } = await exportRecords(invoiceId);
+    const record = authenticated.at(0) ?? panic("Expected an issued invoice");
+    const advanceDeductions = [
+      {
+        advanceNumber: "ADV-007",
+        advanceIssueDate: "2026-09-01",
+        vatRateBps: 0,
+        vatTreatment: "not_vat_payer" as const,
+        netAmountMinor: cents(40_000),
+        vatAmountMinor: cents(0),
+        grossAmountMinor: cents(40_000),
+      },
+    ];
+    const { totals } = calculateDocumentTotals({
+      documentType: record.documentType,
+      lines: record.lines,
+      advanceDeductions,
+    }).unwrap();
+    const [file] = buildUblFiles([
+      { ...record, advanceDeductions, totals },
+    ]).unwrap();
+    const document = (
+      await readEInvoiceFile(new TextEncoder().encode(file?.content))
+    ).unwrap();
+    expect(document?.preview.invoices.at(0)).toMatchObject({
+      currency: "CZK",
+      documentAdjustments: [
+        {
+          kind: "allowance",
+          amount: "400.00",
+          reasons: ["Paid advance invoice ADV-007"],
+        },
+      ],
+      totals: {
+        lineNetTotal: "1000.00",
+        allowanceTotal: "400.00",
+        chargeTotal: null,
+        netAmount: "600.00",
+        prepaidAmount: null,
+        payableAmount: "600.00",
+      },
+    });
   });
 
   test("a fully credited invoice is exported without a payment", async () => {
