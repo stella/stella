@@ -43,5 +43,7 @@ export const TaskName = ({
   }
   return <BidiText className={classes || undefined}>{content}</BidiText>;
 };
+/** Read by the box that cuts it (./truncated-value.ts). */
+TaskName.rendersLoneBdi = true;
 
 export { useTaskDisplayName } from "./task-name.shared";

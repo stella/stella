@@ -81,6 +81,7 @@ test("a cut value keeps its start in a page that reads the other way", async ({
         surroundings.dir = direction;
         const line = document.createElement("p");
         line.className = "truncate";
+        line.dataset["loneValue"] = "";
         line.style.width = "120px";
         const name = document.createElement("bdi");
         name.dir = "auto";
@@ -124,4 +125,27 @@ test("a cut value keeps its start in a page that reads the other way", async ({
       keepsDirection: true,
     })),
   );
+});
+
+test("a clipped name inside a sentence stays isolated", async ({ page }) => {
+  await page.goto("/dev?visual=sortable-head", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator('[data-playground-section="truncated-text"]');
+  await expect(section).toBeVisible();
+  await waitForStableGeometry(page, section);
+  const name = await page.evaluate(() => {
+    const line = document.createElement("p");
+    line.dir = "ltr";
+    line.className = "truncate";
+    const value = document.createElement("bdi");
+    value.dir = "auto";
+    value.append("مراجعة شروط شراء حصص الانبعاثات");
+    line.append("Close ", value);
+    document.body.append(line);
+    const { direction, unicodeBidi } = getComputedStyle(value);
+    line.remove();
+    return { direction, unicodeBidi };
+  });
+  expect(name).toEqual({ direction: "rtl", unicodeBidi: "isolate" });
 });

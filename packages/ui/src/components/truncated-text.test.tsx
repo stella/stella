@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { TaskName } from "./task-name";
 import { isTextOverflowing, TruncatedText } from "./truncated-text";
 
 const box = (scroll: [number, number], client: [number, number]) => ({
@@ -70,6 +71,34 @@ describe("TruncatedText", () => {
     expect(markup).toContain("max-w-full");
     expect(markup).not.toContain("line-clamp");
     expect(markup).not.toContain(" truncate");
+  });
+
+  test("marks a lone value, not a value inside a sentence", () => {
+    const marker = "data-lone-value";
+    const value = <bdi>Matter title</bdi>;
+
+    expect(
+      renderToStaticMarkup(<TruncatedText>{value}</TruncatedText>),
+    ).toContain(marker);
+    expect(
+      renderToStaticMarkup(<TruncatedText>Close {value}</TruncatedText>),
+    ).not.toContain(marker);
+    expect(
+      renderToStaticMarkup(
+        <TruncatedText>
+          <>Close {value}</>
+        </TruncatedText>,
+      ),
+    ).not.toContain(marker);
+    expect("rendersLoneBdi" in TaskName).toBe(true);
+    const Sentence = () => <>Close {value}</>;
+    expect(
+      renderToStaticMarkup(
+        <TruncatedText>
+          <Sentence />
+        </TruncatedText>,
+      ),
+    ).not.toContain(marker);
   });
 
   test("renders through another element", () => {
