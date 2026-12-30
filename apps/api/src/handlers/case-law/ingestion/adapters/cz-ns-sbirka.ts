@@ -284,7 +284,7 @@ const TITLE_DECISION_TYPES = [
 const decisionTypeOfTitle = (head: string | undefined): string | undefined =>
   head === undefined
     ? undefined
-    : TITLE_DECISION_TYPES.find((type) => head.startsWith(`${type} `));
+    : TITLE_DECISION_TYPES.find((type) => `${head} `.startsWith(`${type} `));
 
 /**
  * The court a heading names, in the nominative: "Usnesení Krajského soudu v
@@ -510,7 +510,10 @@ const ownCitation = (
     return undefined;
   }
   const line = titleParts(
-    text.slice(1, text.lastIndexOf(")")).replace(" z ", () => TITLE_DATE_MARK),
+    text
+      .slice(1, text.lastIndexOf(")"))
+      .replace(/\.$/u, "")
+      .replace(" z ", () => TITLE_DATE_MARK),
   );
   const type = decisionTypeOfTitle(line.head);
   if (

@@ -386,6 +386,10 @@ describe("the collection citation identifies the deciding court", () => {
     expectWaiting(post([], title));
     const unnamed = heading.replace(`${high} `, "");
     expect(observed(post([citation(supreme)], unnamed).court)).toBe(ns);
+    const stopped = citation(supreme).replace(/\)$/u, ".)");
+    expect(observed(post([stopped], unnamed).court)).toBe(ns);
+    const order = citation(supreme).replace("Rozsudek", "Usnesení");
+    expectWaiting(post([order], unnamed));
     expectWaiting(post([citation(supreme).replace("2019", "2018")], unnamed));
   });
 
