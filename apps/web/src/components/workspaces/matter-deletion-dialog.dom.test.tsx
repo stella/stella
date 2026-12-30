@@ -214,7 +214,7 @@ test("lists at most three people and counts the rest", async () => {
         documents: 3,
         lost: {
           own: true,
-          names: ["Eva Malá", "Jan Novák", "Petr Dlouhý"],
+          names: ["Eva Malá", "Vojtěch Hanák", "Petr Dlouhý"],
           others: 3,
         },
       },
@@ -225,7 +225,7 @@ test("lists at most three people and counts the rest", async () => {
 
   expect(
     screen.getAllByRole("listitem").map(({ textContent }) => textContent),
-  ).toEqual([messages.common.you, "Eva Malá", "Jan Novák", "4 others"]);
+  ).toEqual([messages.common.you, "Eva Malá", "Vojtěch Hanák", "4 others"]);
   expect(shown()).toContain("3 documents");
 });
 
