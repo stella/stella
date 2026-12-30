@@ -955,6 +955,19 @@
   html[dir="rtl"] :where(.truncate:not(:has(> bdi:only-child))) {
     unicode-bidi: plaintext;
   }
+  /* An isolated bdi leaves the clipping line without a direction, so a value
+   * that reads against the page would lose its start. Alone in the box, its
+   * text sets the line's direction; the box keeps its own direction for
+   * margins and padding, and the text the side its parent aligns to. */
+  :where(.truncate:has(> bdi:only-child)) {
+    unicode-bidi: plaintext;
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+  :where(.truncate > bdi:only-child) {
+    unicode-bidi: normal;
+    direction: inherit;
+  }
 
   /* The skeleton shimmer sweeps a fixed physical direction; mirror it
    * under RTL so the highlight travels with the reading direction. */
