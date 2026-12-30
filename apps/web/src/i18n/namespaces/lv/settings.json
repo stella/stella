@@ -728,6 +728,16 @@
       "mcpSetupHint": "Pievienojiet URL kā pielāgotu savienotāju rīkā Claude, Cursor vai citā MCP klientā, pēc tam piesakieties un apstipriniet piekļuvi.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
+      "permissions": {
+        "description": "Ko AI drīkst darīt jūsu datorā, neprasot atļauju.",
+        "empty": "Nav saglabātu atļauju.",
+        "limited": "Šīs atļaujas pašlaik nav spēkā.",
+        "loadFailed": "Neizdevās ielādēt atļaujas.",
+        "open": "Meklēt tīmeklī un atvērt atrastās lapas",
+        "remove": "Atsaukt programmas {program} atļauju",
+        "removeFailed": "Neizdevās atsaukt atļauju. Mēģiniet vēlreiz.",
+        "search": "Meklēt tīmeklī"
+      },
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "restricted": "Jūsu birojs ļauj savienot lietotnes tikai izvēlētiem dalībniekiem. Sazinieties ar administratoru.",
       "searchPlaceholder": "Meklēt savienojumus",

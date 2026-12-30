@@ -728,6 +728,16 @@
       "mcpSetupHint": "Lisa URL kohandatud konnektorina Claude'is, Cursoris või muus MCP-kliendis, seejärel logi sisse ja kinnita juurdepääs.",
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
+      "permissions": {
+        "description": "Mida AI võib Teie arvutis luba küsimata teha.",
+        "empty": "Salvestatud lubasid pole.",
+        "limited": "Need load praegu ei kehti.",
+        "loadFailed": "Lubasid ei saanud laadida.",
+        "open": "Otsida veebist ja avada leitud lehti",
+        "remove": "Eemalda programmi {program} luba",
+        "removeFailed": "Luba ei saanud eemaldada. Proovi uuesti.",
+        "search": "Otsida veebist"
+      },
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",
       "searchPlaceholder": "Otsi ühendusi",

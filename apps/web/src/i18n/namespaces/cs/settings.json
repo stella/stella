@@ -728,6 +728,16 @@
       "mcpSetupHint": "Přidejte adresu jako vlastní konektor v Claude, Cursoru nebo jiném MCP klientovi, pak se přihlaste a schvalte přístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL serveru",
+      "permissions": {
+        "description": "Co smí AI na vašem počítači dělat bez ptaní.",
+        "empty": "Nemáte žádná uložená povolení.",
+        "limited": "Tato povolení teď neplatí.",
+        "loadFailed": "Povolení se nepodařilo načíst.",
+        "open": "Hledat na webu a otevírat nalezené stránky",
+        "remove": "Odebrat povolení pro {program}",
+        "removeFailed": "Povolení se nepodařilo odebrat. Zkuste to znovu.",
+        "search": "Hledat na webu"
+      },
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "restricted": "Vaše kancelář umožňuje připojit aplikace jen vybraným členům. Požádejte správce.",
       "searchPlaceholder": "Hledat připojení",

@@ -53,6 +53,8 @@ export type AppOnlyWriteId =
   | "case-law.citations.check"
   | "case-law.citing-decisions.read"
   | "case-law.search.facets.read"
+  | "chat.agent-permissions.create"
+  | "chat.agent-permissions.delete"
   | "chat.background-tasks.stop"
   | "chat.browser-site-grants.create"
   | "chat.browser-site-grants.delete"

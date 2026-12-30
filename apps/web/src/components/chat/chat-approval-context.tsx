@@ -90,7 +90,7 @@ type ChatApprovalContextValue = {
   ) => unknown;
   handleDeny: (id: string) => void | PromiseLike<void>;
   /** Approves a step on the member's computer for the rest of its run. */
-  handleApproveForRun: (id: string) => void | PromiseLike<void>;
+  handleApproveForRun: (id: string) => unknown;
   handleRequestSecret: (
     toolCallId: string,
     decision: RequestSecretDecision,

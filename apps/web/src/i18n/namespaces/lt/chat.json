@@ -200,8 +200,12 @@
         "replaces": "Pakeičia",
         "savedIn": "Išsaugoma skiltyje"
       },
+      "permissionFailed": "Nepavyko išsaugoti leidimo. Šią paiešką galite leisti vieną kartą.",
+      "permissionSaved": "Leidimas išsaugotas. Dar kartą patvirtinkite šią užklausą.",
       "searchAllPastChatsDescription": "Bus ieškoma ir jūsų pokalbiuose apie kitas bylas.",
       "searchAllPastChatsQuestion": "Ieškoti visuose jūsų pokalbiuose?",
+      "searchAndOpen": "Visada leisti: „{program}“ ieškos internete ir atvers rastus puslapius iš anksto neparodžiusi paieškos žodžių.",
+      "searchWithoutAsking": "Visada leisti: „{program}“ ieškos internete iš anksto neparodžiusi paieškos žodžių.",
       "uploadedDocumentPlaceholder": "(įkeltas dokumentas)"
     },
     "askUser": {

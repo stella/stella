@@ -1,0 +1,473 @@
+import type { ReactNode } from "react";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import type { ChatStandingPermission } from "@stll/api-contract/chat-agent-permission-subject";
+import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
+import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+const { act, render, fireEvent, cleanup, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { ChatApprovalContext } = await import("./chat-approval-context");
+const { ToolApprovalCard } = await import("./tool-approval-card");
+const {
+  RouterContextProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} = await import("@tanstack/react-router");
+const { PermissionList } =
+  await import("@/routes/_protected.settings/-components/account/connections/always-allowed");
+const original = globalThis.fetch;
+afterEach(async () => {
+  await act(async () => cleanup());
+  globalThis.fetch = original;
+});
+afterAll(async () => await unregisterDomEnvironment());
+const USER = {
+  id: "member-one",
+  activeOrganizationId: "org-one",
+  name: "Maria",
+  image: null,
+  email: "maria@example.com",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+const labels = messages.chat.approval;
+const words = messages.settings.connections.permissions;
+const grant = {
+  harness: "antigravity",
+  subject: { type: "web_search" },
+} as const;
+const stored = { ...grant, id: "0199a3c4-5b6d-7e8f-9a0b-000000002001" };
+const path = "/v1/chat/agent-permissions";
+const fixture = (
+  respond: (request: Request) => Promise<Response> | Response,
+) => {
+  const calls: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      calls.push(`${request.method} ${new URL(request.url).pathname}`);
+      return await respond(request);
+    },
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(roleOptions.queryKey, "member");
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ["/chat"] }),
+    isServer: false,
+  });
+  const wrap = (children: ReactNode, user = USER) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          <AuthenticatedUserProvider user={user}>
+            <RouterContextProvider router={router}>
+              {children}
+            </RouterContextProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  return { calls, wrap, client };
+};
+const searchScope = (...names: string[]): ChatLocalRunApprovalScope => ({
+  type: "known",
+  paths: [],
+  command: null,
+  fields: [],
+  lasting: null,
+  grants: names.map((name) => ({
+    type: "tool",
+    by: "approve_for_session",
+    name,
+  })),
+});
+const show = (
+  permission: ChatStandingPermission | null | undefined,
+  session: boolean | "only",
+  respond: (request: Request) => Promise<Response> | Response,
+  delivery: "sent" | "not_sent" = "sent",
+  reason: string | null = null,
+  scope: ChatLocalRunApprovalScope = searchScope(),
+  toolNamedBy: "harness" | "agent" = "harness",
+) => {
+  const { wrap, calls } = fixture(respond);
+  const input = { query: "court fees" };
+  const answers: string[] = [];
+  const decisions: ("approve" | "approve_for_session" | "deny")[] = ["deny"];
+  if (session !== "only") {
+    decisions.push("approve");
+  }
+  if (session) {
+    decisions.push("approve_for_session");
+  }
+  const answer = (value: string) => async (id: string) => {
+    answers.push(`${value} ${id}`);
+    return await Promise.resolve(delivery);
+  };
+  const id = engineApprovalId("search");
+  const view = render(
+    wrap(
+      <ChatApprovalContext
+        value={{
+          ...testChatApprovalContextValue,
+          activeOrganizationId: USER.activeOrganizationId,
+          handleApprove: answer("approve"),
+          handleApproveForRun: answer("approve_for_session"),
+        }}
+      >
+        <ToolApprovalCard
+          isAwaitingUser
+          isTurnActive
+          asked={{
+            kind: "approval",
+            toolName: "harness_web_search",
+            message: "Search",
+            toolNamedBy,
+            input,
+            approvalKind: "tool",
+            reason,
+            scope,
+            decisions,
+            ...(permission === undefined
+              ? {}
+              : { standingPermission: permission }),
+          }}
+          part={{
+            approval: { id, needsApproval: true },
+            arguments: JSON.stringify(input),
+            id: "search",
+            input,
+            name: "harness_web_search",
+            state: "approval-requested",
+            type: "tool-call",
+          }}
+        />
+      </ChatApprovalContext>,
+    ),
+  );
+  return { view, answers, calls, id };
+};
+test("the permission list opens in a separate tab and leaves the request unanswered", () => {
+  const { view, calls, answers } = show(grant, true, () => Response.json({}));
+  const item = view.getByRole("link", {
+    name: messages.settings.connections.browserSiteAllowed,
+  });
+  expect(item.getAttribute("href")).toBe(
+    "/settings/account/connections#settings.connections.browserSiteAllowed",
+  );
+  expect(item.getAttribute("target")).toBe("_blank");
+  expect(view.getByRole("button", { name: labels.allowOnce })).toBeDefined();
+  expect(answers).toEqual([]);
+  expect(calls).toEqual([]);
+});
+test.each([null, undefined])(
+  "no standing choice without an offer (%s)",
+  (permission) => {
+    const { view, calls } = show(permission, false, () => Response.json({}));
+    expect(view.queryByRole("button", { name: labels.alwaysAllow })).toBeNull();
+    expect(view.getByRole("button", { name: labels.allowOnce })).toBeDefined();
+    expect(calls).toEqual([]);
+  },
+);
+test.each([true, false])(
+  "stores exactly the offered permission once before answering (session %s)",
+  async (session) => {
+    const posted: unknown[] = [];
+    const pending = Promise.withResolvers<Response>();
+    const { view, calls, id, answers } = show(
+      grant,
+      session,
+      async (request) => {
+        posted.push(await request.json());
+        return await pending.promise;
+      },
+    );
+    const button = view.getByRole("button", { name: labels.alwaysAllow });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(posted).toEqual([grant]));
+    expect(answers).toEqual([]);
+    pending.resolve(Response.json(stored));
+    await waitFor(() =>
+      expect(answers).toEqual([
+        (session ? "approve_for_session " : "approve ") + id,
+      ]),
+    );
+    expect(calls).toEqual([`POST ${path}`]);
+  },
+);
+test("a refusal saves nothing and leaves Allow once available", async () => {
+  const { view, answers, calls, id } = show(grant, true, () =>
+    Response.json({}, { status: 409 }),
+  );
+  fireEvent.click(view.getByRole("button", { name: labels.alwaysAllow }));
+  await view.findByText(labels.permissionFailed);
+  expect(answers).toEqual([]);
+  fireEvent.click(view.getByRole("button", { name: labels.allowOnce }));
+  expect(answers).toEqual([`approve ${id}`]);
+  expect(calls).toEqual([`POST ${path}`]);
+});
+test("a failed answer after storage reports the saved permission and never resends itself", async () => {
+  const { view, answers, calls, id } = show(
+    grant,
+    true,
+    () => Response.json(stored),
+    "not_sent",
+  );
+  fireEvent.click(view.getByRole("button", { name: labels.alwaysAllow }));
+  await view.findByText(labels.permissionSaved);
+  expect(view.queryByRole("button", { name: labels.alwaysAllow })).toBeNull();
+  expect(view.container.textContent).not.toContain("Antigravity");
+  fireEvent.click(view.getByRole("button", { name: labels.allowOnce }));
+  expect(answers).toEqual([`approve_for_session ${id}`, `approve ${id}`]);
+  expect(calls).toEqual([`POST ${path}`]);
+});
+test("the list reads again on remount and never shows the previous member's rows", async () => {
+  let reads = 0;
+  const other = Promise.withResolvers<Response>();
+  const { wrap, calls } = fixture(() =>
+    ++reads === 3
+      ? other.promise
+      : Response.json({
+          permissions: reads === 1 ? [] : [stored],
+          organizationLimit: "none",
+        }),
+  );
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.empty);
+  view.rerender(wrap(null));
+  view.rerender(wrap(<PermissionList />));
+  await view.findByText(/Antigravity/u);
+  expect(calls).toEqual([`GET ${path}`, `GET ${path}`]);
+  view.rerender(wrap(<PermissionList />, { ...USER, id: "member-two" }));
+  expect(view.queryByText(words.empty)).toBeNull();
+  expect(view.queryByText(/Antigravity/u)).toBeNull();
+  other.resolve(
+    Response.json({
+      permissions: [{ ...stored, harness: "codex" }],
+      organizationLimit: "none",
+    }),
+  );
+  await view.findByText(words.open);
+});
+test.each(["network", "approvals"])(
+  "an inactive permission can still be removed under %s",
+  async (organizationLimit) => {
+    let removed = false;
+    const { wrap, calls } = fixture((request) => {
+      if (request.method === "DELETE") {
+        removed = true;
+        return Response.json({ deleted: true });
+      }
+      return Response.json({
+        permissions: removed ? [] : [stored],
+        organizationLimit,
+      });
+    });
+    const view = render(wrap(<PermissionList />));
+    await view.findByText(/Antigravity/u);
+    expect(view.container.textContent).toContain(words.limited);
+    fireEvent.click(view.getByRole("button", { name: /Remove.*Antigravity/u }));
+    await view.findByText(words.empty);
+    expect(calls).toEqual([
+      `GET ${path}`,
+      `DELETE ${path}/${stored.id}`,
+      `GET ${path}`,
+    ]);
+  },
+);
+test("a read error offers retry and a failed removal leaves the permission visible", async () => {
+  let unavailable = true;
+  const removal = Promise.withResolvers<Response>();
+  const { wrap, calls } = fixture((request) => {
+    if (request.method === "DELETE") {
+      return removal.promise;
+    }
+    if (unavailable) {
+      return Response.json({}, { status: 503 });
+    }
+    return Response.json({ permissions: [stored], organizationLimit: "none" });
+  });
+  const view = render(wrap(<PermissionList />));
+  await view.findByText(words.loadFailed);
+  expect(view.queryByText(words.empty)).toBeNull();
+  unavailable = false;
+  fireEvent.click(view.getByRole("button", { name: messages.common.tryAgain }));
+  const remove = await view.findByRole("button", {
+    name: /Remove.*Antigravity/u,
+  });
+  fireEvent.click(remove);
+  await waitFor(() => expect(remove.getAttribute("aria-busy")).toBe("true"));
+  fireEvent.click(remove);
+  removal.resolve(Response.json({}, { status: 503 }));
+  await view.findByText(words.removeFailed);
+  expect(remove.hasAttribute("aria-busy")).toBe(false);
+  expect(calls.filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
+  expect(view.getByText(/Antigravity/u)).toBeDefined();
+});
+
+test.each([
+  { name: "organization limit", permission: null, session: true },
+  {
+    name: "older ask offering only session approval",
+    permission: undefined,
+    session: "only",
+  },
+] as const)(
+  "$name keeps the run decision without storing anything",
+  ({ permission, session }) => {
+    const { view, answers, calls, id } = show(permission, session, () =>
+      Response.json({}),
+    );
+    expect(view.queryByRole("button", { name: labels.alwaysAllow })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: labels.allowOnce }) !== null,
+    ).toBe(session !== "only");
+    fireEvent.click(
+      view.getByRole("button", { name: labels.allowInConversation }),
+    );
+    expect(answers).toEqual([`approve_for_session ${id}`]);
+    expect(calls).toEqual([]);
+  },
+);
+test.each([grant, null])(
+  "the search keeps the program's reason with or without a standing offer (%j)",
+  (permission) => {
+    const reason = "Check the published schedule.";
+    const { view } = show(
+      permission,
+      true,
+      () => Response.json({}),
+      "sent",
+      reason,
+    );
+    expect(view.getByText(reason)).toBeDefined();
+  },
+);
+
+const also = messages.chat.localRun.approvalAlsoAllowsInConversation;
+test("a standing offer already describes the same harness search", () => {
+  const { view } = show(
+    grant,
+    true,
+    () => Response.json({}),
+    "sent",
+    null,
+    searchScope("search_web"),
+  );
+  expect(view.queryByRole("list")).toBeNull();
+  expect(view.getByRole("button", { name: labels.alwaysAllow })).toBeDefined();
+});
+test("other grants are named beside the standing offer", () => {
+  const { view } = show(
+    grant,
+    true,
+    () => Response.json({}),
+    "sent",
+    null,
+    searchScope("search_web", "search_web_other"),
+  );
+  expect(view.getByRole("list", { name: also }).textContent).toContain(
+    "search_web_other",
+  );
+  expect(view.queryByText("search_web")).toBeNull();
+});
+test("a name from the model cannot hide a scope entry", () => {
+  const { view } = show(
+    grant,
+    true,
+    () => Response.json({}),
+    "sent",
+    null,
+    searchScope("search_web"),
+    "agent",
+  );
+  expect(view.getByText("search_web")).toBeDefined();
+});
+test("without a standing offer even the matching grant stays", () => {
+  const { view } = show(
+    null,
+    true,
+    () => Response.json({}),
+    "sent",
+    null,
+    searchScope("search_web"),
+  );
+  expect(
+    view.getByRole("list", {
+      name: messages.chat.localRun.approvalAlsoAllowsInConversation,
+    }).textContent,
+  ).toContain("search_web");
+});
+test("an unknown search scope stays visible", () => {
+  const { view } = show(grant, true, () => Response.json({}), "sent", null, {
+    type: "unknown",
+  });
+  expect(
+    view.getByText(messages.chat.localRun.approvalScopeUnknown),
+  ).toBeDefined();
+});
+
+test("a narrower rule never disappears with the search grant", () => {
+  const scope: ChatLocalRunApprovalScope = {
+    type: "known",
+    paths: [],
+    command: null,
+    fields: [],
+    lasting: null,
+    grants: [{ type: "rule", name: "search_web", by: "approve_for_session" }],
+  };
+  const { view } = show(
+    grant,
+    true,
+    () => Response.json({}),
+    "sent",
+    null,
+    scope,
+  );
+  expect(view.getByRole("list", { name: also }).textContent).toContain(
+    "search_web",
+  );
+});
+
+test.each([
+  { harness: "claude-code", name: "WebSearch", hidden: true },
+  { harness: "claude-code", name: "websearch", hidden: false },
+  { harness: "codex", name: "WebSearch", hidden: false },
+  { harness: "antigravity", name: "search_Web", hidden: false },
+] as const)(
+  "$harness matches only its exact tool name ($name)",
+  ({ harness, name, hidden }) => {
+    const { view } = show(
+      { ...grant, harness },
+      true,
+      () => Response.json({}),
+      "sent",
+      null,
+      searchScope(name),
+    );
+    expect(view.queryByText(name) === null).toBe(hidden);
+  },
+);

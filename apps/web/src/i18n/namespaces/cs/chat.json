@@ -200,8 +200,12 @@
         "replaces": "Nahrazuje",
         "savedIn": "Uloží se do"
       },
+      "permissionFailed": "Povolení se nepodařilo uložit. Hledání můžete povolit jednorázově.",
+      "permissionSaved": "Povolení je uložené. Tuto žádost ještě potvrďte.",
       "searchAllPastChatsDescription": "Prohledají se i vaše chaty k jiným spisům.",
       "searchAllPastChatsQuestion": "Prohledat všechny vaše chaty?",
+      "searchAndOpen": "Vždy povolit: {program} bude hledat na webu a otevírat nalezené stránky, aniž vám předem ukáže hledaná slova.",
+      "searchWithoutAsking": "Vždy povolit: {program} bude hledat na webu, aniž vám předem ukáže hledaná slova.",
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
     },
     "askUser": {
