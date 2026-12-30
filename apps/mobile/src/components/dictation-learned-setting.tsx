@@ -11,7 +11,6 @@ import type {
   LearnedFixChange,
 } from "@stll/transcript/learned-fixes";
 import { Button } from "@stll/ui/button";
-import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
@@ -126,44 +125,34 @@ const LearnedFixes = ({
     ({ status }) => status === "on" || status === "off",
   );
 
-  if (kept.status === "read" && learned.length === 0) {
-    return null;
-  }
   return (
     <>
-      <View className="pt-3">
-        <DottedDetail
-          title={t("dictationLearnedTitle")}
-          detail={t("dictationLearnedHint")}
-          trailing={
-            <Button
-              disabled={saving}
-              accessibilityLabel={t("dictationDeleteAll")}
-              accessibilityHint={t("dictationLearnedDelete")}
-              onPress={() => {
-                Alert.alert(
-                  t("dictationLearnedDelete"),
-                  t("dictationLearnedDeleteMessage"),
-                  [
-                    { style: "cancel", text: tMatter("cancel") },
-                    {
-                      onPress: onDelete,
-                      style: "destructive",
-                      text: t("dictationLearnedDelete"),
-                    },
-                  ],
-                );
-              }}
-              variant="plain"
-              className="min-h-11 min-w-11 items-end justify-center"
-            >
-              <Text variant="caption">{t("dictationDeleteAll")}</Text>
-            </Button>
-          }
+      <Text variant="caption">{t("dictationLearnedHint")}</Text>
+      {kept.status === "unreadable" || learned.length > 0 ? (
+        <Button
+          disabled={saving}
+          accessibilityLabel={t("dictationDeleteAll")}
+          accessibilityHint={t("dictationLearnedDelete")}
+          onPress={() => {
+            Alert.alert(
+              t("dictationLearnedDelete"),
+              t("dictationLearnedDeleteMessage"),
+              [
+                { style: "cancel", text: tMatter("cancel") },
+                {
+                  onPress: onDelete,
+                  style: "destructive",
+                  text: t("dictationLearnedDelete"),
+                },
+              ],
+            );
+          }}
+          variant="plain"
+          className="min-h-11 min-w-11 items-end justify-center"
         >
-          {t("dictationLearnedTitle")}
-        </DottedDetail>
-      </View>
+          <Text variant="caption">{t("dictationDeleteAll")}</Text>
+        </Button>
+      ) : null}
       {kept.status === "unreadable" ? (
         <View className="flex-row items-center gap-2 px-1">
           <Text className="flex-1" variant="error">
