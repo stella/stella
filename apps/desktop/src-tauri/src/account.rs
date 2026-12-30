@@ -1454,6 +1454,8 @@ fn account_changed(app: &tauri::AppHandle) {
     crate::activity::unload_account(app, previous_namespace);
     // Transcripts shown or held for the previous account leave with it.
     crate::transcribe_window::close(app);
+    #[cfg(dictation)]
+    crate::dictation::drop_temporary_last(app);
   });
   // Linking, switching and ending the link all read the picture again.
   crate::account_avatar::refresh(app);
@@ -4265,10 +4267,17 @@ mod tests {
       )
       .unwrap();
     let binding = gates.account_binding(feature).unwrap();
+    let mut unloaded = false;
     notice.deliver(|| {
+      unloaded = true;
       gates.invalidate();
     });
+    assert!(!unloaded);
     assert_eq!(gates.account_binding(feature), Some(binding));
+    AccountNotice::AccountChanged.deliver(|| {
+      unloaded = true;
+    });
+    assert!(unloaded);
     assert_eq!(
       crate::document_sessions::AccountOwner::for_account(&original),
       crate::document_sessions::AccountOwner::for_account(&rotated)

@@ -472,6 +472,9 @@ fn deliver_runs(strokes: &[Stroke], ops: &mut impl DeliveryOps) -> Result<(), Fa
     match ops.wait_run(has_later_text) {
       RunOutcome::Continued => {}
       RunOutcome::Replaced { read } => {
+        if read && !has_later_text {
+          continue;
+        }
         let to_type = if read { after_run } else { run_and_rest };
         if to_type.iter().any(pastable) {
           type_or_recover(
@@ -2253,17 +2256,31 @@ mod tests {
     assert_eq!(middle.clipboard, "external copy");
     assert_eq!(middle.formatting_keys, 2);
 
+    // Last run read and then replaced within the settle wait: everything is
+    // inserted, so return Ok (no notice, no temporary copy, new copy stays).
     let mut last = FakeBoard::new([
       RunScript::Continue,
       RunScript::Continue,
       RunScript::ReplacedAfterShortcutRead,
     ]);
-    assert_eq!(
-      deliver_runs(&strokes, &mut last),
-      Err(Failure::PasteReplaced)
-    );
+    assert_eq!(deliver_runs(&strokes, &mut last), Ok(()));
     assert_eq!(last.inserted_text, "alpha beta gamma ");
     assert_eq!(last.clipboard, "external copy");
+    assert!(!last.paste_replaced_refused);
+    assert!(!last.left_unread);
+
+    // Last run NOT read before replacement: types last run and returns PasteReplaced.
+    let mut last_unread = FakeBoard::new([
+      RunScript::Continue,
+      RunScript::Continue,
+      RunScript::ReplacedAfterShortcutUnread,
+    ]);
+    assert_eq!(
+      deliver_runs(&strokes, &mut last_unread),
+      Err(Failure::PasteReplaced)
+    );
+    assert_eq!(last_unread.inserted_text, "alpha beta gamma ");
+    assert_eq!(last_unread.clipboard, "external copy");
   }
 
   #[test]
