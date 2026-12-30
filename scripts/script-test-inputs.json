@@ -507,6 +507,11 @@
       "scripts/prune-superseded-release-drafts.sh"
     ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
+    "scripts/publish-cli-release.test.ts": [
+      "scripts/publish-cli-release.sh",
+      "scripts/release-create-once.sh",
+      "scripts/upload-release-assets.sh"
+    ],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
     "scripts/publish-npm-dist-tag.test.ts": ["**"],

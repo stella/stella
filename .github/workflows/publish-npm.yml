@@ -1,4 +1,10 @@
 name: Publish npm packages
+# The release-tag gate finds a release's own run by the tag in this name.
+run-name: >-
+  ${{ github.event_name == 'workflow_run'
+  && format('Publish npm packages {0}', github.event.workflow_run.display_title)
+  || inputs.release_ref != '' && format('Publish npm packages {0}', inputs.release_ref)
+  || 'Publish npm packages' }}
 
 # release-chain-alert
 defaults:
@@ -273,7 +279,8 @@ jobs:
       package_files: ${{ steps.pack.outputs.package_files }}
       packages: ${{ steps.pack.outputs.packages }}
       source_sha: ${{ steps.pack.outputs.source_sha }}
-      cli_release_ref: ${{ steps.release-source.outputs.release_ref }}
+      cli_release_tag: ${{ steps.release-source.outputs.cli_release_tag }}
+      cli_release_state: ${{ steps.release-source.outputs.cli_release_state }}
     steps:
       - name: Checkout network retry helper
         timeout-minutes: 2
@@ -357,6 +364,10 @@ jobs:
             scripts/install-packed-cli.sh
             scripts/prepare-packed-cli-consumer.ts
             scripts/retry.sh
+            scripts/gh-retry.sh
+            scripts/publish-cli-release.sh
+            scripts/release-create-once.sh
+            scripts/upload-release-assets.sh
             scripts/check-release-source-on-main.sh
             scripts/release-branch.sh
           sparse-checkout-cone-mode: false
@@ -466,6 +477,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           MANUAL_RELEASE_REF: ${{ inputs.release_ref || '' }}
           UPSTREAM_RELEASE_REF: ${{ needs.release-trigger.outputs.release_ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           release_ref="$MANUAL_RELEASE_REF"
@@ -499,7 +511,14 @@ jobs:
             exit 1
           fi
           echo "expected_production_commit=${release_sha}" >> "$GITHUB_OUTPUT"
-          echo "release_ref=${release_ref}" >> "$GITHUB_OUTPUT"
+          cli_release_tag="cli-v$(jq -er .version packages/cli/package.json)"
+          # A stella release can carry a CLI version that is already public, or
+          # one that npm serves without files: neither is built again.
+          cli_release_state=$(bash .pack-tooling/scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$cli_release_tag" "$source_sha")
+          {
+            echo "cli_release_tag=${cli_release_tag}"
+            echo "cli_release_state=${cli_release_state}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up Node for the CLI smoke test
         if: contains(fromJSON(steps.pack.outputs.packages), 'cli')
@@ -779,7 +798,7 @@ jobs:
   cli-native-build:
     name: Build standalone CLI (${{ matrix.platform }})
     needs: pack
-    if: needs.pack.outputs.cli_release_ref != ''
+    if: needs.pack.outputs.cli_release_state == 'pending'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     permissions:
@@ -1048,21 +1067,31 @@ jobs:
           "$cli" matter save --schema > schema.json
           jq -e 'type == "object"' schema.json
 
+  # Runs before the npm publish: a CLI version is on npm only once all its
+  # executables are public, so one platform that fails holds the version back.
   cli-native-upload:
-    name: Publish standalone CLI assets
-    needs: [pack, release-cli, cli-native-smoke]
+    name: Publish standalone CLI release
+    needs: [pack, cli-native-smoke]
     if: >-
       !cancelled()
+      && github.ref == 'refs/heads/main'
       && needs.pack.result == 'success'
-      && needs.release-cli.result == 'success'
-      && needs.cli-native-smoke.result == 'success'
+      && (
+        needs.cli-native-smoke.result == 'success'
+        || needs.pack.outputs.cli_release_state == 'published'
+        || needs.pack.outputs.cli_release_state == 'none'
+      )
     runs-on: ubuntu-24.04
-    timeout-minutes: 13
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: write
       id-token: write
       attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLI_RELEASE_TAG: ${{ needs.pack.outputs.cli_release_tag }}
+      SOURCE_SHA: ${{ needs.pack.outputs.source_sha }}
     steps:
       - name: Checkout release asset tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1071,18 +1100,29 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/gh-retry.sh
+            scripts/publish-cli-release.sh
+            scripts/release-create-once.sh
             scripts/upload-release-assets.sh
             scripts/download-run-artifact.sh
             .github/actions/provenance
           sparse-checkout-cone-mode: false
 
+      # A rerun of the whole workflow signs different bytes. A public version
+      # keeps the files it has, so nothing of this run is hashed or attested.
+      - name: Read the CLI release
+        id: release
+        timeout-minutes: 3
+        run: |
+          state=$(bash scripts/publish-cli-release.sh state "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA")
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
       - name: Download standalone CLI binaries
+        if: steps.release.outputs.state == 'pending'
         timeout-minutes: 9
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --pattern 'cli-native-release-*' --merge --path native-cli
 
       - name: Hash final release binaries
+        if: steps.release.outputs.state == 'pending'
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -1093,19 +1133,16 @@ jobs:
           )
 
       - name: Attest release binaries and checksums
+        if: steps.release.outputs.state == 'pending'
         timeout-minutes: 5
         uses: ./.github/actions/provenance
         with:
           subject-path: native-cli/*
 
-      - name: Attach verified binaries to the existing release
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CLI_RELEASE_REF: ${{ needs.pack.outputs.cli_release_ref }}
-          GH_RETRY_SCRIPT: ${{ github.workspace }}/scripts/gh-retry.sh
-        run: |
-          bash scripts/upload-release-assets.sh "$GITHUB_REPOSITORY" "$CLI_RELEASE_REF" native-cli/*
+      - name: Publish the CLI release with every binary
+        if: steps.release.outputs.state == 'pending'
+        timeout-minutes: 10
+        run: bash scripts/publish-cli-release.sh publish "$GITHUB_REPOSITORY" "$CLI_RELEASE_TAG" "$SOURCE_SHA" native-cli
 
   # npm-release-jobs:start
 
@@ -1906,6 +1943,8 @@ jobs:
       - pack
       - release-stable-stringify
       - release-agent-input
+      - release-fetch
+      - cli-native-upload
     if: >-
       always() && !cancelled()
       && needs.pack.result == 'success'
@@ -1919,6 +1958,8 @@ jobs:
       && contains(fromJSON(needs.pack.outputs.packages), 'cli')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'stable-stringify') || needs.release-stable-stringify.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'agent-input') || needs.release-agent-input.result == 'success')
+      && (!contains(fromJSON(needs.pack.outputs.packages), 'fetch') || needs.release-fetch.result == 'success')
+      && needs.cli-native-upload.result == 'success'
     permissions:
       actions: read
       contents: write
@@ -1967,6 +2008,7 @@ jobs:
       - release-mcp-kit
       - release-scan-engine
       - release-cli
+      - cli-native-upload
     if: >-
       always()
       && needs.release-trigger.outputs.eligible == 'true'

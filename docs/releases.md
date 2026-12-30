@@ -249,6 +249,17 @@ by the RC run.
    those from this release's tarballs, and they publish before the CLI, in
    dependency order. Dependencies npm already serves come from the registry,
    so a rerun after a partial publish resumes with what is left.
+   The CLI's standalone executables come first: all five platforms are built,
+   signed and started on a clean runner, then published together with their
+   checksums as the GitHub release `cli-v<version>`, and only then does the CLI
+   go to npm. One platform that fails holds that CLI version back on npm, and
+   the next cut's npm-publish-lag gate names the failed job. Rerun the failed
+   jobs when the cause was the runner or a service. A cause in the source needs
+   a new CLI version, because the publication builds the release commit: list
+   the version that stays unpublished, with the reason, in
+   `scripts/withheld-npm-versions.json`, which takes a maintainer's explicit
+   approval, and fix the source under the next version. The files of a public
+   `cli-v` release are never replaced.
    Stable CLI publication accepts the release commit only once the release
    pull request has merged into `main` from its release branch, with a head
    that is that commit or descends from it. While that pull request is

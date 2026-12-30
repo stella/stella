@@ -1488,6 +1488,7 @@ const WINDOWS_CLI_INPUTS = [
   "packages/cli/scripts/*",
   "packages/cli/package.json",
   "packages/agent-input/src/*",
+  "packages/fetch/src/*",
   "packages/stable-stringify/src/*",
   "packages/mcp-apps/scripts/*",
   "packages/portable-path/src/*",
