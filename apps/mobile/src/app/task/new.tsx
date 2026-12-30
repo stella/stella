@@ -6,7 +6,6 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
-import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
@@ -21,9 +20,9 @@ import {
   useLinkedScreen,
 } from "@/components/linked-screen-header";
 import { MatterChoice } from "@/components/matter-picker";
+import { NameField } from "@/components/name-field";
 import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
-import { useTextStart } from "@/components/use-text-start";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
@@ -66,7 +65,6 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const [intent] = useState(() => createPutIntent(randomUUID));
   const [name, setName] = useState("");
   const field = useDictationField(name, setName);
-  const textAlign = useTextStart();
   const [when, setWhen] = useState(false);
   const [where, setWhere] = useState(false);
   const [due, setDue] = useState<DueChoice>("none");
@@ -175,16 +173,11 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
       >
         <View className="flex-row flex-wrap items-center gap-2">
           <View className="grow basis-48">
-            <Input
-              unstyled
-              className="min-h-12 text-2xl"
-              accessibilityLabel={t("name")}
-              style={{ textAlign }}
+            <NameField
               autoFocus
+              label={t("name")}
               {...field.inputProps}
               onSubmitEditing={add}
-              placeholder={t("name")}
-              returnKeyType="done"
               value={name}
             />
           </View>

@@ -12,12 +12,17 @@ import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useLatestCallback } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { FileName } from "@/components/file-name";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
 import { PickerCard, PickerRow } from "@/components/picker-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -121,7 +126,6 @@ const ShareSheet = ({
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("share");
-  const tabs = useTranslations("tabs");
   const scan = useTranslations("scan");
   const chat = useTranslations("chat");
   const matterT = useTranslations("matter");
@@ -162,7 +166,7 @@ const ShareSheet = ({
     repeat();
   });
 
-  const startChat = () => {
+  const startChat = useLatestCallback(() => {
     outcome.current = "chat";
     router.replace({
       pathname: "/thread/[threadId]",
@@ -173,9 +177,9 @@ const ShareSheet = ({
         title: chat("newChat"),
       },
     });
-  };
+  });
 
-  const save = (target: string) => {
+  const save = useLatestCallback((target: string) => {
     startUploading(async () => {
       setFailure(null);
       const from = uploaded?.matterId === target ? uploaded.count : 0;
@@ -226,8 +230,13 @@ const ShareSheet = ({
         params: { workspaceId: target },
       });
     });
-  };
+  });
 
+  const screen = useLinkedScreen({
+    busy: uploading,
+    fallback: "/",
+    presentation: "modal",
+  });
   const done =
     matterId !== null && uploaded?.matterId === matterId ? uploaded.count : 0;
   const choices = {
@@ -242,24 +251,10 @@ const ShareSheet = ({
           // An upload in progress keeps the sheet up until it is done.
           gestureEnabled: !uploading,
           title: t("title"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: uploading,
-              label: tabs("close"),
-              onPress: () => {
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
+          ...screen.options,
+          ...linkedFormAction(
             destination === "chat"
-              ? {
-                  label: t("start"),
-                  onPress: startChat,
-                  type: "button",
-                  variant: "done",
-                }
+              ? { disabled: false, label: t("start"), onPress: startChat }
               : {
                   disabled: matterId === null || uploading,
                   label: scan("upload"),
@@ -268,10 +263,8 @@ const ShareSheet = ({
                       save(matterId);
                     }
                   },
-                  type: "button",
-                  variant: "done",
                 },
-          ],
+          ),
         }}
       />
       <ScrollView

@@ -2468,6 +2468,7 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-header-items-owner.ts",
     "./.oxlint-plugins/mobile-empty-section.ts",
     "./.oxlint-plugins/mobile-file-name-owner.ts",
     "./.oxlint-plugins/mobile-bar-insets-owner.ts",
@@ -3711,6 +3712,16 @@ const config = {
       files: [".oxlint-plugins/__fixtures__/mobile-empty-section.fixture.tsx"],
       rules: {
         "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Exercise mobile-header-items-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-items-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
       },
     },
     {
@@ -6539,6 +6550,14 @@ const config = {
       excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
       rules: {
         "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Only linked-screen-header sets the buttons that iOS alone draws.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
       },
     },
     {

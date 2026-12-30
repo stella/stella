@@ -108,12 +108,17 @@ const Screens = () => {
     headerTintColor: colors.text,
     headerTitleStyle: { color: colors.text },
   } as const;
-  const sheetScreen = {
-    ...pushedScreen,
-    presentation: "formSheet" as const,
-    sheetAllowedDetents: [0.75, 1],
-    sheetGrabberVisible: true,
-  };
+  // Android draws no header on a form sheet, so a sheet there would have no
+  // title, Close or action; as a modal screen it has all three.
+  const sheetScreen =
+    Platform.OS === "android"
+      ? ({ ...pushedScreen, presentation: "modal" } as const)
+      : {
+          ...pushedScreen,
+          presentation: "formSheet" as const,
+          sheetAllowedDetents: [0.75, 1],
+          sheetGrabberVisible: true,
+        };
 
   const shortcuts = useShortcuts(tab, tabAction);
 
@@ -328,13 +333,11 @@ const Screens = () => {
             <Stack.Screen
               name="matter/[workspaceId]/[entityId]"
               options={{
-                ...pushedScreen,
+                ...sheetScreen,
                 contentStyle: { backgroundColor: colors.card },
                 headerStyle: { backgroundColor: colors.card },
-                presentation: "formSheet",
-                // Keep the iOS viewport fixed while the detail content scrolls.
-                sheetAllowedDetents: Platform.OS === "ios" ? [1] : [0.5, 1],
-                sheetGrabberVisible: true,
+                // Keep the viewport fixed while the detail content scrolls.
+                sheetAllowedDetents: [1],
               }}
             />
           </Stack.Protected>

@@ -5,12 +5,17 @@ import { Stack, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
+import { useLatestCallback } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -53,7 +58,6 @@ const SaveToMatterForm = ({
   const t = useTranslations("fileParts");
   const common = useTranslations("common");
   const scan = useTranslations("scan");
-  const tabs = useTranslations("tabs");
   const format = useFormatter();
   const router = useRouter();
   const navigation = useNavigation();
@@ -78,8 +82,13 @@ const SaveToMatterForm = ({
     return result;
   });
   const ready = matterId !== null && !saving;
+  const screen = useLinkedScreen({
+    busy: saving,
+    fallback: "/matters",
+    presentation: "modal",
+  });
 
-  const save = () => {
+  const save = useLatestCallback(() => {
     if (matterId === null) {
       return;
     }
@@ -103,7 +112,7 @@ const SaveToMatterForm = ({
       }
       setFailure(writeFailure(stored.error));
     });
-  };
+  });
 
   return (
     <>
@@ -112,25 +121,12 @@ const SaveToMatterForm = ({
           // A save in progress keeps the sheet up until it is done.
           gestureEnabled: !saving,
           title: scan("saveTitle"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: saving,
-              label: tabs("close"),
-              onPress: () => {
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: !ready,
-              label: common("save"),
-              onPress: save,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            disabled: !ready,
+            label: common("save"),
+            onPress: save,
+          }),
         }}
       />
       <ScrollView

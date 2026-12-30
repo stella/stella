@@ -8,7 +8,6 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { getPossibleDuplicateMatters } from "@stll/api-contract/matter-duplicates";
 import { Button } from "@stll/ui/button";
-import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
@@ -16,7 +15,12 @@ import { Text } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { ContactPicker } from "@/components/contact-picker";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MemberChooser } from "@/components/member-chooser";
+import { NameField } from "@/components/name-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -53,7 +57,6 @@ const NewMatterScreen = () => {
 
 const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("matters");
-  const tabs = useTranslations("tabs");
   const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
@@ -74,6 +77,12 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [creating, startCreating] = useTransition();
   const ready = name.trim() !== "" && !creating && !addingClient;
+  const screen = useLinkedScreen({
+    beforeClose: () => intent.reset(),
+    busy: creating || addingClient,
+    fallback: "/matters",
+    presentation: "modal",
+  });
 
   const pickClient = (contact: ContactChoice | null) => {
     setClient(contact);
@@ -123,26 +132,12 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
       <Stack.Screen
         options={{
           title: t("newMatter"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: creating || addingClient,
-              label: tabs("close"),
-              onPress: () => {
-                intent.reset();
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: !ready,
-              label: t("create"),
-              onPress: create,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            disabled: !ready,
+            label: t("create"),
+            onPress: create,
+          }),
         }}
       />
       <ScrollView
@@ -152,14 +147,12 @@ const NewMatterForm = ({ source }: { source: AccessTokenSource }) => {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <Input
-          accessibilityLabel={t("name")}
+        <NameField
           autoFocus
           disabled={creating}
+          label={t("name")}
           onChangeText={setName}
           onSubmitEditing={create}
-          placeholder={t("name")}
-          returnKeyType="done"
           value={name}
         />
         <WriteFailureNotice failure={failure} message={t("createFailed")} />
