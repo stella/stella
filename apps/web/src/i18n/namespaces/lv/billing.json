@@ -266,7 +266,8 @@
         "exceedsOriginalLastLine": "Pēdējās kreditētās rindas summa bez nodokļiem var būt ne vairāk kā {amount}. Ar lielāku summu kredītrēķini pārsniegtu sākotnējo rēķinu.",
         "exceedsOriginalNothingLeft": "Kredītrēķini jau aptver visu sākotnējā rēķina summu, tāpēc neko vairāk kreditēt nevar.",
         "full": "Pilnā apmērā",
-        "none": "Nekreditēt"
+        "none": "Nekreditēt",
+        "unreservedNet": "Pozīcijas atlikums bez PVN pēc kredītrēķiniem, ieskaitot melnrakstus: {amount}"
       },
       "creditExcess": "Pārmaksa {amount}",
       "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",

@@ -53,11 +53,13 @@ export const AuthFrameShell = ({
   children,
   note,
   pickers,
+  notice,
   wordmark: Wordmark = StellaWordmark,
 }: {
   children: ReactNode;
   note?: ReactNode;
   pickers?: ReactNode;
+  notice?: ReactNode;
   wordmark?: ComponentType<SVGProps<SVGSVGElement>>;
 }) => {
   const screenHeight = useScreenHeight();
@@ -75,6 +77,7 @@ export const AuthFrameShell = ({
           {pickers ?? <AuthPickersPending />}
         </div>
       </header>
+      {notice}
       <main style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}>
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
           <p

@@ -1095,21 +1095,22 @@
     "ended": "Jūsu sesija ir beigusies",
     "endedDescription": "Pēc pierakstīšanās jūs atgriezīsieties šajā lapā.",
     "expired": "Jūsu sesija ir beigusies",
-    "expiredDescription": "Pierakstieties jaunā cilnē. Ievadītais paliek šajā lapā.",
+    "expiredDescription": "Jūs izrakstījāties. Teksts paliek šeit.",
     "noOrganization": {
       "description": "Jūsu teksts joprojām ir šeit. Ja tas jums ir vajadzīgs, nokopējiet to, pirms turpināt.",
       "title": "Šajā lapā jūs vairs nevarat neko saglabāt"
     },
     "otherOrganization": {
-      "continueIn": "Turpināt organizācijā {organization}",
+      "continueIn": "Turpināt šeit: {organization}",
+      "notSent": "Nav nosūtīts. Jūsu teksts ir šeit.",
       "signInToSave": "Jūsu teksts pieder organizācijai {organization}. Pierakstieties, atveriet organizāciju {organization}, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
       "signInToSaveUnnamed": "Jūsu teksts pieder citai organizācijai. Pierakstieties, atveriet to, atgriezieties šajā cilnē un saglabājiet vēlreiz.",
-      "stillShown": "Šī lapa joprojām pieder organizācijai {organization}. Ievadītais paliek šeit. Lai turpinātu tajā strādāt, pārslēdzieties atpakaļ.",
+      "stillShown": "Lai nosūtītu vai saglabātu, pārslēdzieties atpakaļ uz {organization}.",
       "switchBack": "Pārslēgties atpakaļ",
       "switchBackFailed": "Neizdevās pārslēgties atpakaļ",
       "title": "Šajā pārlūkā tagad ir atvērta cita organizācija",
       "unsaved": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā.",
-      "unsavedUntilSwitchBack": "Jūsu izmaiņas netika saglabātas. Ievadītais paliek šajā lapā. Lai to saglabātu, pārslēdzieties atpakaļ uz organizāciju {organization} un saglabājiet vēlreiz."
+      "unsavedUntilSwitchBack": "Nav saglabāts. Atgriezieties pie {organization} un mēģiniet vēlreiz."
     },
     "rateLimitExceeded": "Pārāk daudz mēģinājumu. Lūdzu, mēģiniet vēlāk.",
     "reauthenticationRequired": "Lai turpinātu šo darbību, pierakstieties vēlreiz.",
@@ -1124,6 +1125,7 @@
       "onlyOpen": "Jūs pieteicāties ar organizācijas “{organization}” starpniecību, tāpēc varat atvērt tikai šo organizāciju.",
       "openAnother": "Lai atvērtu citu organizāciju, piesakieties {method} vai ar šīs organizācijas starpniecību.",
       "openCreated": "Lai atvērtu {organization}, pierakstieties {method}.",
+      "pageNotice": "Jūsu birojs lūdz pierakstīties ar darba kontu.",
       "passwordMethod": "ar paroli",
       "providerMethod": "ar {provider} kontu",
       "signInRequiredDescription": "Pierakstieties ar šīs organizācijas starpniecību, atgriezieties šajā cilnē un mēģiniet vēlreiz.",
@@ -1131,9 +1133,11 @@
       "throughAnother": "Lai atvērtu citu organizāciju, piesakieties ar tās starpniecību."
     },
     "twoFactor": {
+      "pageNotice": "Jūsu birojs pieprasa otru soli, kad pierakstāties.",
       "setUp": "Iestatīt divu faktoru autentifikāciju",
       "setupRequiredDescription": "Šī organizācija pieprasa divu faktoru autentifikāciju. Lai turpinātu, iestatiet autentifikācijas lietotni. Jūsu citas organizācijas tas neietekmē.",
-      "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija"
+      "setupRequiredTitle": "Nepieciešama divu faktoru autentifikācija",
+      "startSetup": "Iestatīt"
     },
     "unfinishedWork": "Saglabāšana vai augšupielāde šajā lapā nav pabeigta. Ja iziesiet tagad, varat zaudēt nesaglabātu darbu."
   },

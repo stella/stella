@@ -185,7 +185,88 @@ const typeWhileAnotherTabSwitches = async ({
     shown: second.name,
     open: first.name,
   });
+  await expect(others.stillShown).toBeVisible(ready);
+  const composer = other.getByRole("textbox", { name: /type your question/iu });
+  await composer.fill(TYPED);
+  const send = other.getByRole("button", {
+    name: messages.chat.sendPrompt,
+    exact: true,
+  });
+  for (const width of [1280, 390, 1440]) {
+    await other.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+    const toolbar = other.locator(
+      '[data-slot="workspace-shell-top-bar"] > header',
+    );
+    const banner = other.locator(
+      '[data-slot="workspace-shell-top-bar"] [role="alert"]',
+    );
+    await expect
+      .poll(async () => {
+        const bar = await toolbar.boundingBox();
+        const row = await banner.boundingBox();
+        if (!bar || !row || row.y !== bar.y + bar.height) {
+          return false;
+        }
+        const [secondary, primary] = await Promise.all([
+          others.goOn.boundingBox(),
+          others.switchBack.boundingBox(),
+        ]);
+        if (!secondary || !primary) {
+          return false;
+        }
+        // This journey is in English. A wrapped row puts its primary action above.
+        if (
+          primary.y === secondary.y
+            ? primary.x < secondary.x + secondary.width
+            : primary.y + primary.height > secondary.y
+        ) {
+          return false;
+        }
+        if (width === 390) {
+          const message = await others.stillShown.boundingBox();
+          return (
+            !!message &&
+            [secondary, primary].every(
+              (box) =>
+                box.y >= message.y + message.height &&
+                box.x >= 0 &&
+                box.x + box.width <= width,
+            )
+          );
+        }
+        const logo = await other
+          .locator('[data-slot="sidebar-header"]:visible')
+          .first()
+          .boundingBox();
+        const rail = await other
+          .locator('[data-slot="inspector-rail-cell"]:visible')
+          .first()
+          .boundingBox();
+        return (
+          row.height === bar.height &&
+          !!logo &&
+          !!rail &&
+          logo.y + logo.height === row.y &&
+          rail.y + rail.height === row.y
+        );
+      })
+      .toBe(true);
+    // Exercise pointer hit testing without submitting in another organization.
+    await send.click({ ...ready, trial: true });
+    await expect(others.stillShown).toBeVisible();
+  }
+  // Continuing would leave the draft behind. It must take a second decision.
   await others.goOn.click(ready);
+  const question = other.getByRole("alertdialog", {
+    name: messages.common.confirmAction,
+  });
+  await expect(question).toContainText(
+    messages.common.unsavedLeaveConfirm,
+    ready,
+  );
+  await question
+    .getByRole("button", { name: messages.common.confirm, exact: true })
+    .click(ready);
   await expectOrganizationHome(other);
   await expect(others.title).toBeHidden(ready);
   await other.close();
@@ -268,7 +349,7 @@ test(
       expect(await answer.json()).toMatchObject({
         code: PAGE_MEMBER_CHANGED_CODE,
       });
-      await expect(notice.unsaved).toBeVisible(ready);
+      await expect(notice.notSent).toBeVisible(ready);
       await expect(composer).toHaveText(question, ready);
       await expect(notice.title).toBeVisible(ready);
       await notice.switchBack.click(ready);

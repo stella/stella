@@ -53,6 +53,7 @@ import {
   approvalToolArguments,
   createApprovalHarness,
   HARNESS_CHAT_MODEL_ID,
+  HARNESS_SECOND_MODEL_ID,
   PLAIN_TOOL_ARGUMENTS,
   PLAIN_TOOL_NAME,
 } from "@/api/tests/helpers/chat-approval-harness";
@@ -332,6 +333,8 @@ type Ledger = {
   turn: number;
   /** The model the latest turn started on. */
   turnModel: string;
+  /** Whether the second model answers the next request, after the first. */
+  secondModel: "answers" | "not-asked";
   /** What each turn still waited on when the conversation last settled. */
   waiting: Map<number, CallKind[]>;
 };
@@ -349,6 +352,7 @@ const newLedger = (): Ledger => ({
   settings: { picked: undefined, stored: undefined },
   turn: 0,
   turnModel: HARNESS_CHAT_MODEL_ID,
+  secondModel: "not-asked",
   waiting: new Map(),
 });
 
@@ -414,9 +418,9 @@ type RequestOrigin = "continuation" | "message";
  * ledger: the settings the request stores, and a step with only plain
  * calls runs them and calls the model again, a step with interactions ends the
  * run waiting on them, a step without calls answers in text, and a failing
- * run ends the turn failed. An empty answer to a message is retried on the
- * fallback model, which the scripted provider answers in text as a side call;
- * a continuation has no fallback, so there it fails the turn.
+ * run ends the turn failed. After an empty answer to a message the second
+ * model answers in the same run, unless the member picked the model; a
+ * continuation has no second model either, so there it fails the turn.
  */
 const planRun = (
   ledger: Ledger,
@@ -437,10 +441,18 @@ const planRun = (
       ledger.pending.some((id) => kindOf(ledger, id) === "approval"));
   const waitsOnUser = (kind: CallKind): boolean =>
     isInteraction(kind) && (kind !== "approval" || approvalAsks);
-  if (shape === "empty" && origin === "message") {
+  if (
+    shape === "empty" &&
+    origin === "message" &&
+    (ledger.settings.stored?.model ?? null) === null
+  ) {
     ledger.pending = [];
     ledger.latest = "text";
-    return [scriptedFailure(shape)];
+    ledger.secondModel = "answers";
+    return [
+      scriptedFailure(shape),
+      { type: "step", text: `Answer ${nextId()}`, toolCalls: [] },
+    ];
   }
   if (isFailure(shape)) {
     ledger.failures += 1;
@@ -669,6 +681,12 @@ const findLedgerViolations = async (real: Real): Promise<OracleViolation[]> => {
   const callsMatch =
     JSON.stringify(live) === JSON.stringify(expectedCalls) &&
     JSON.stringify(reloaded) === JSON.stringify(expectedCalls);
+  const askedModels = harness.takeModels(threadId);
+  const expectedModels =
+    ledger.secondModel === "answers"
+      ? [ledger.turnModel, HARNESS_SECOND_MODEL_ID]
+      : askedModels.map(() => ledger.turnModel);
+  ledger.secondModel = "not-asked";
   return [
     ...violationsOf(
       CHAT_ORACLE.ledgerPending,
@@ -686,10 +704,9 @@ const findLedgerViolations = async (real: Real): Promise<OracleViolation[]> => {
     ),
     ...violationsOf(
       CHAT_ORACLE.providerModelChosen,
-      harness
-        .takeModels(threadId)
-        .filter((asked) => asked !== ledger.turnModel)
-        .map((asked) => ({ asked, expected: ledger.turnModel })),
+      askedModels.join(",") === expectedModels.join(",")
+        ? []
+        : [{ asked: askedModels, expected: expectedModels }],
     ),
     ...violationsOf(
       CHAT_ORACLE.ledgerEffectsAuthorized,
@@ -1325,7 +1342,7 @@ class RaceApprovals implements fc.AsyncCommand<Model, Real> {
 }
 
 /** A model the harness's organization offers beside its default. */
-const OTHER_MODEL = "openai::gpt-5.4";
+const OTHER_MODEL = `openai::${HARNESS_SECOND_MODEL_ID}`;
 
 /** The user picks the matters the chat draws from: the thread stores them
  *  with the next request the server accepts, and not before. */
