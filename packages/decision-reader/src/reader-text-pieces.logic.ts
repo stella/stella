@@ -472,12 +472,17 @@ export const decisionBodyWithFulltext = (
     ? fulltextBlocksBelow(projection.visibleBlocks, fulltext)
     : [];
   const baselineContent = (() => {
+    const editionBlocks = new Set(
+      projection.ast?.furtherEditions?.flatMap(({ blocks }) => blocks),
+    );
     // Keep pictures in the drawing order even when the judgment needs plaintext.
+    // Further editions never supply a field, so each of their blocks is body.
     if (
       projection.bodyBlocks.some(
         (block) =>
           !isCaseNumberLine(block) &&
           (block.type !== "paragraph" ||
+            editionBlocks.has(block) ||
             publisherSection(block) === null ||
             hasReadableWords(block)),
       )

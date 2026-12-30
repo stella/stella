@@ -565,6 +565,17 @@ for (const inline of [
       expect(
         decisionDrawnBlocks(court).map(({ plainText }) => plainText),
       ).toEqual([inline.text]);
+      const edition = decisionBodyContent({
+        ...options,
+        ast: {
+          ...summaryAst([]),
+          furtherEditions: [{ sourceRowId: "2", blocks: [block] }],
+        },
+      });
+      expect(edition.content.type).toBe("ast");
+      expect(
+        decisionDrawnBlocks(edition).map(({ plainText }) => plainText),
+      ).toEqual([inline.text]);
     }
   });
 }
