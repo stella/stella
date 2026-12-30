@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import {
   chmodSync,
@@ -304,4 +305,65 @@ test("a failed upload leaves the version unpublished", () => {
   const result = run("publish", { failOn: "stella-windows-x64.exe" });
   expect(result.exitCode).not.toBe(0);
   expect(result.releases[0]?.draft).toBe(true);
+});
+
+test("npm's 404 is an answer, and a dropped connection is asked again", async () => {
+  const real = Bun.which("curl") ?? panic("curl is missing");
+  for (const { drops, requests } of [
+    { drops: 0, requests: 1 },
+    { drops: 1, requests: 2 },
+  ]) {
+    let seen = 0;
+    const npm = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data(socket) {
+          seen += 1;
+          if (seen > drops) {
+            socket.write(
+              "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+          }
+          socket.end();
+        },
+      },
+    });
+    const root = mkdtempSync(path.join(tmpdir(), "cli-release-npm-"));
+    const executable = (name: string, line: string) => {
+      const file = path.join(root, name);
+      writeFileSync(file, `#!/usr/bin/env bash\n${line}\n`);
+      chmodSync(file, 0o755);
+      return file;
+    };
+    const address = `http://127.0.0.1:${npm.port}`;
+    executable(
+      "curl",
+      `exec "${real}" --noproxy '*' "\${@/https:\\/\\/registry.npmjs.org/${address}}"`,
+    );
+    const gh = executable(
+      "gh-retry.sh",
+      `[[ "$*" == *matching-refs* ]] || echo '[[]]'`,
+    );
+    const child = Bun.spawn(
+      ["bash", SCRIPT, "state", "stella/stella", TAG, SHA],
+      {
+        env: {
+          ...process.env,
+          PATH: `${root}:${process.env["PATH"] ?? ""}`,
+          GH_RETRY_SCRIPT: gh,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const stdout = await new Response(child.stdout).text();
+    const exitCode = await child.exited;
+    npm.stop(true);
+    expect({ exitCode, stdout: stdout.trim(), seen }).toEqual({
+      exitCode: 0,
+      stdout: "pending",
+      seen: requests,
+    });
+  }
 });

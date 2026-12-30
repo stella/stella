@@ -366,6 +366,8 @@ jobs:
             scripts/retry.sh
             scripts/gh-retry.sh
             scripts/publish-cli-release.sh
+            scripts/release-create-once.sh
+            scripts/upload-release-assets.sh
             scripts/check-release-source-on-main.sh
             scripts/release-branch.sh
           sparse-checkout-cone-mode: false

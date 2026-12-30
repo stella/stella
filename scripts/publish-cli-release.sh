@@ -46,7 +46,7 @@ fail() {
 
 if [[ "$command" == check ]]; then
   [[ $# -eq 2 ]] || usage
-  curl --fail --silent --show-error --retry 4 --max-time 30 --output "$scratch/latest.json" \
+  curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 30 --output "$scratch/latest.json" \
     https://registry.npmjs.org/@stll/cli/latest || fail "npm could not be read."
   tag=cli-v$(jq -er .version "$scratch/latest.json") || fail "npm names no latest CLI version."
 else
@@ -108,7 +108,7 @@ fi
 
 # 200 and 404 are answers; anything else leaves the version unknown.
 npm_status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-  --retry 4 --max-time 30 "https://registry.npmjs.org/@stll/cli/$version") || fail "npm could not be read."
+  --retry 4 --retry-all-errors --max-time 30 "https://registry.npmjs.org/@stll/cli/$version") || fail "npm could not be read."
 case "$npm_status:$draft" in
   200:false | 404:false) state=published ;;
   200:*) state=none ;;
