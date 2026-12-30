@@ -1,3 +1,5 @@
+import { CHAT_MEMORY_CITATION_HREF_PREFIX } from "@stll/api-contract/chat-memory-citation";
+
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import {
   type CreateDocumentDraft,
@@ -9,7 +11,10 @@ const hasCitationLink = (content: string): boolean =>
   content.includes("https://") ||
   content.includes("](#folio") ||
   content.includes("](#office:") ||
-  content.includes("](#stella-");
+  // An export writes a cited memory as plain words, so it has no style.
+  content
+    .replaceAll(`](${CHAT_MEMORY_CITATION_HREF_PREFIX}`, "")
+    .includes("](#stella-");
 
 export const hasMessageExportCitations = (
   message: PersistedChatMessage,

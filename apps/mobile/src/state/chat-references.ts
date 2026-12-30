@@ -49,7 +49,7 @@ export type ChatTextReference =
       /** The docket or ECLI the link names it by otherwise, found by a search. */
       readonly docket: string | null;
     }
-  /** A person, a skill, a memory or a source the turn was scoped to: a label alone. */
+  /** A person, a skill or a source the turn was scoped to: a label alone. */
   | { readonly kind: "label"; readonly label: string };
 
 /**
@@ -85,9 +85,12 @@ export const chatTextReference = (
   if (parsed === null) {
     return undefined;
   }
-  return parsed.type === "unresolved"
-    ? "unresolved"
-    : toTextReference(parsed.reference);
+  // The phone does not read the memory, so it cannot tell a citation of one
+  // the viewer may see from an invented one: both are plain words.
+  if (parsed.type === "unresolved" || parsed.reference.type === "memory") {
+    return "unresolved";
+  }
+  return toTextReference(parsed.reference);
 };
 
 const sourceCitationMimeType = (
@@ -105,7 +108,9 @@ const sourceCitationMimeType = (
   }
 };
 
-const toTextReference = (reference: ChatReference): ChatTextReference => {
+const toTextReference = (
+  reference: Exclude<ChatReference, { type: "memory" }>,
+): ChatTextReference => {
   switch (reference.type) {
     case "entity":
       return {
@@ -138,7 +143,6 @@ const toTextReference = (reference: ChatReference): ChatTextReference => {
     case "corpus":
     case "registry":
     case "connector":
-    case "memory":
       return { kind: "label", label: reference.label };
     default:
       reference satisfies never;

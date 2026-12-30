@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { createPipelineContext } from "@stll/anonymize";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/node";
 import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -15,6 +16,7 @@ import {
   NAME_FORM_LANGUAGES,
   namePlacesIn,
 } from "@/api/handlers/chat/known-value-forms";
+import { renderMemoryBlock } from "@/api/handlers/chat/memory-context";
 import {
   readingsOf,
   spelledRangesIn,
@@ -999,4 +1001,32 @@ describe("the spellings of the values in a publisher's text", () => {
       expect(measured.ordinary).toBeGreaterThan(ordinary);
     });
   }
+});
+
+test("the ids an answer cites memories by reach the model whole", async () => {
+  const ids = Array.from({ length: 200 }, (_unused, index) => {
+    const hex = sha256Hex(`memory-${index}`);
+    return toSafeId<"aiMemory">(
+      `01a0df7d-${hex.slice(0, 4)}-7${hex.slice(4, 7)}-8${hex.slice(7, 10)}-${hex.slice(10, 22)}`,
+    );
+  });
+  const damaged: string[] = [];
+  for (let start = 0; start < ids.length; start += 40) {
+    const batch = ids.slice(start, start + 40);
+    const { block } = renderMemoryBlock({
+      contextMatterIds: [],
+      hydrateRefs: (text) => text,
+      rows: batch.map((id) => ({
+        id,
+        content: "Short memos",
+        kind: "preference" as const,
+        pinned: false,
+        scope: "user" as const,
+        workspaceId: null,
+      })),
+    });
+    const sent = await send(createBoundary(), block);
+    damaged.push(...batch.filter((id) => !sent.includes(`(id: ${id})`)));
+  }
+  expect(damaged).toEqual([]);
 });

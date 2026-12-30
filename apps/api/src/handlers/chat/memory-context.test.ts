@@ -246,6 +246,24 @@ describe("memory prompt rendering", () => {
     ).toBe("");
   });
 
+  test("the ids stay bounded with every row the reads can return", () => {
+    const { block, renderedRowIds } = renderMemoryBlock({
+      hydrateRefs: keepText,
+      contextMatterIds: [],
+      rows: Array.from({ length: 40 }, () => ({
+        id: toSafeId<"aiMemory">(Bun.randomUUIDv7()),
+        content: "c".repeat(30),
+        kind: "fact" as const,
+        pinned: false,
+        scope: "user" as const,
+        workspaceId: null,
+      })),
+    });
+
+    expect(renderedRowIds).toHaveLength(40);
+    expect(block.length).toBeLessThanOrEqual(4300);
+  });
+
   test("citing gives way before the memories do", () => {
     const blocks = renderMemoryBlock({
       hydrateRefs: keepText,

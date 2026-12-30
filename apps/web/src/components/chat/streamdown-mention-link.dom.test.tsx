@@ -385,12 +385,11 @@ describe("a memory citation", () => {
     globalThis.fetch = Object.assign(async () => answer(), {
       preconnect: () => undefined,
     });
-    return render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <AuthenticatedUserProvider user={USER}>
             <StreamdownMentionLink href={href} interactive>
@@ -400,36 +399,54 @@ describe("a memory citation", () => {
         </IntlProvider>
       </QueryClientProvider>,
     );
+    const read = () => client.getQueryCache().getAll().at(0)?.state.status;
+    return { read, view };
   };
   const chip = (view: ReturnType<typeof render>) =>
     view.container.querySelector('[data-chip-kind="reference"]');
 
   test("a memory the viewer can read is a chip that opens it", async () => {
-    const view = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+    const { view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
       Response.json(memory),
     );
     await waitFor(() => expect(chip(view)).not.toBeNull());
-    fireEvent.click(view.getByRole("button", { name: CHIP_LABEL }));
+    const trigger = view.getByRole("button", { name: CHIP_LABEL });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(trigger);
     expect(await view.findByText(memory.content)).toBeDefined();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+    );
+  });
+
+  test("an archived memory is its plain words", async () => {
+    const { read, view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json({ ...memory, status: "archived" }),
+    );
+    await waitFor(() => expect(read()).toBe("success"));
+    expect(chip(view)).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
   });
 
   test("an invented, forgotten or walled memory is its plain words", async () => {
-    let reads = 0;
-    const view = renderCitation(`#stella-memory=${MEMORY_ID}`, () => {
-      reads += 1;
-      return Response.json({ message: "Memory not found" }, { status: 404 });
-    });
-    await waitFor(() => expect(reads).toBe(1));
+    const { read, view } = renderCitation(`#stella-memory=${MEMORY_ID}`, () =>
+      Response.json({ message: "Memory not found" }, { status: 404 }),
+    );
+    await waitFor(() => expect(read()).toBe("error"));
     expect(chip(view)).toBeNull();
     expect(view.container.textContent).toBe(CHIP_LABEL);
     expect(view.container.querySelector("a")).toBeNull();
   });
 
   test("a link that names no memory is its plain words", () => {
-    const view = renderCitation("#stella-memory=mem_1", () =>
+    const { read, view } = renderCitation("#stella-memory=mem_1", () =>
       Response.json(memory),
     );
+    expect(read()).toBeUndefined();
     expect(chip(view)).toBeNull();
+    expect(view.container.querySelector("a")).toBeNull();
     expect(view.container.textContent).toBe(CHIP_LABEL);
   });
 });

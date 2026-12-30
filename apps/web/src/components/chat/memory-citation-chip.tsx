@@ -1,11 +1,12 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
 import type { SafeId } from "@stll/api-contract/safe-id";
+import { Button } from "@stll/ui/button";
 import { BrainIcon } from "@stll/ui/icons";
-import { Popover, PopoverPopup } from "@stll/ui/popover";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { cn } from "@stll/ui/utils";
 
 import {
   MemoryAttributionItem,
@@ -51,36 +52,46 @@ const ReadableMemoryChip = ({
   memoryId,
   userId,
 }: MemoryCitationChipProps & { userId: string }) => {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const { isSuccess } = useQuery(memoryAttributionOptions(userId, memoryId));
+  const memory = useQuery({
+    ...memoryAttributionOptions(userId, memoryId),
+    // One read per memory, shared by its chips; an edit elsewhere marks it stale.
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
-  if (!isSuccess) {
+  // An archived memory is out of use: nothing here could edit it.
+  if (!memory.isSuccess || memory.data.status === "archived") {
     return <span>{children}</span>;
   }
 
+  // The label is the answer's own words: it wraps with them, never cut.
+  const pill = (
+    <InlinePill
+      className={cn(interactive && "hover:bg-accent/80")}
+      leadingIcon={<BrainIcon className={CHIP_ICON_CLASS.text} />}
+    >
+      {children}
+    </InlinePill>
+  );
+  if (!interactive) {
+    return pill;
+  }
+
   return (
-    <>
-      <InlinePill
-        leadingIcon={<BrainIcon className={CHIP_ICON_CLASS.text} />}
-        onActivate={
-          interactive ? (event) => setAnchor(event.currentTarget) : undefined
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            className="inline-flex max-w-full min-w-0 align-baseline"
+            layout="wrap"
+            variant="plain"
+          />
         }
-        truncate
       >
-        {children}
-      </InlinePill>
-      <Popover
-        onOpenChange={(open) => {
-          if (!open) {
-            setAnchor(null);
-          }
-        }}
-        open={anchor !== null}
-      >
-        <PopoverPopup align="start" anchor={anchor} className="w-80">
-          <MemoryAttributionItem reference={{ memoryId, role: "referenced" }} />
-        </PopoverPopup>
-      </Popover>
-    </>
+        {pill}
+      </PopoverTrigger>
+      <PopoverPopup align="start" className="w-80">
+        <MemoryAttributionItem reference={{ memoryId, role: "referenced" }} />
+      </PopoverPopup>
+    </Popover>
   );
 };

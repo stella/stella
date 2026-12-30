@@ -43,16 +43,10 @@ describe("where a reference in chat text opens", () => {
     });
   });
 
-  test("a cited memory is its words, never its href", () => {
-    expect(
-      chatTextReference(`#stella-memory=${ENTITY}`, "sold in Q4", MATTER),
-    ).toEqual({
-      kind: "label",
-      label: "sold in Q4",
-    });
-    expect(
-      chatTextReference("#stella-memory=mem_1", "sold in Q4", MATTER),
-    ).toBe("unresolved");
+  test("a cited memory is its plain words", () => {
+    for (const href of [`#stella-memory=${ENTITY}`, "#stella-memory=mem_1"]) {
+      expect(chatTextReference(href, "sold in Q4", MATTER)).toBe("unresolved");
+    }
   });
 
   test("an item with no matter, in a thread with none, opens nothing", () => {
