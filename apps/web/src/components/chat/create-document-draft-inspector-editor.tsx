@@ -31,6 +31,7 @@ import {
   DocxEditor,
   type DocxEditorRef,
 } from "@/components/docx/app-docx-editor";
+import { useDocxShapeSafety } from "@/components/docx/use-docx-shape-safety";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   bindCreateDocumentDraftInspectorChatThread,
@@ -151,7 +152,9 @@ export const CreateDocumentDraftInspectorEditor = ({
     enabled: payload.status === "persisted",
   });
   const { model, restoredBuffer, restoredDraft } = useDraftPreview(payload);
+  const restoredEditable = useDocxShapeSafety(restoredBuffer);
   const draftEditable =
+    (restoredBuffer === null || restoredEditable === true) &&
     model.status !== "preparing" &&
     getCreateDocumentDraftEditorAccess(payload) === "editable";
 

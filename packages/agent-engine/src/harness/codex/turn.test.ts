@@ -425,6 +425,73 @@ describe("errors Codex says it will retry", () => {
     expect(JSON.stringify(events)).not.toContain("stream disconnected");
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+
+  test("a newer non-blank unphased answer after a retry is not overridden by an earlier final_answer, while commentary or blank trailing items keep the final_answer", async () => {
+    const earlierFinal = {
+      type: "agentMessage",
+      id: "m-earlier",
+      text: "Draft before retry.",
+      phase: "final_answer",
+    };
+    const retriedUnphased = {
+      type: "agentMessage",
+      id: "m-retried",
+      text: "Recovered answer after retry.",
+    };
+
+    const afterRetry = await eventsOf((notify) => {
+      notify("error", retrying("Reconnecting... 1/5"));
+      notify("turn/completed", {
+        threadId: MAIN_THREAD,
+        turn: {
+          id: MAIN_TURN,
+          status: "completed",
+          items: [earlierFinal, retriedUnphased],
+        },
+      });
+    });
+    expect(
+      afterRetry.flatMap((event) =>
+        event.type === "text.completed"
+          ? [{ messageId: event.messageId, text: event.text }]
+          : [],
+      ),
+    ).toEqual([
+      { messageId: "m-retried", text: "Recovered answer after retry." },
+    ]);
+
+    const withTrailingNoise = await eventsOf((notify) => {
+      notify("error", retrying("Reconnecting... 1/5"));
+      notify("turn/completed", {
+        threadId: MAIN_THREAD,
+        turn: {
+          id: MAIN_TURN,
+          status: "completed",
+          items: [
+            earlierFinal,
+            {
+              type: "agentMessage",
+              id: "m-commentary",
+              text: "Wrapping up.",
+              phase: "commentary",
+            },
+            {
+              type: "agentMessage",
+              id: "m-blank",
+              text: "   ",
+            },
+          ],
+        },
+      });
+    });
+    expect(
+      withTrailingNoise.flatMap((event) =>
+        event.type === "text.completed"
+          ? [{ messageId: event.messageId, text: event.text }]
+          : [],
+      ),
+    ).toEqual([{ messageId: "m-earlier", text: "Draft before retry." }]);
+  });
 });
 
 describe("what Codex says about the turn's setup", () => {

@@ -18,7 +18,7 @@ import {
 } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { e2eEnv } from "../helpers/env";
-import { openMatterInfo } from "../helpers/matter-page";
+import { deleteMatterFromInfo, openMatterInfo } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
@@ -152,18 +152,9 @@ test(
           waitUntil: "commit",
         });
         await openMatterInfo(page, ready);
-        await page
-          .getByRole("button", { name: "Delete matter", exact: true })
-          .click(ready);
-        const dialog = page.getByRole("alertdialog", { name: "Delete matter" });
-        await dialog
-          .getByRole("textbox", { name: "Type the name to confirm" })
-          .fill(matter.name);
         const [answer] = await Promise.all([
           deletionAnswer(page, `/v1/workspaces/${matter.id}`),
-          dialog
-            .getByRole("button", { name: "Delete", exact: true })
-            .click(ready),
+          deleteMatterFromInfo(page, matter.name, ready),
         ]);
         return answer;
       };

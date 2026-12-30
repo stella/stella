@@ -209,6 +209,7 @@ import type {
 } from "@/components/chat/chat-ui-tools-types";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import { ToolCallCard } from "@/components/chat/tool-call-card";
+import { CopyControl } from "@/components/copy-control";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
@@ -1659,16 +1660,27 @@ function DestructiveConfirmDialogPlayground() {
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={MATTER_CONFIRMATION}
-        confirmLabel={t("common.delete")}
-        description={t("workspaces.deleteWorkspaceConfirmDescription")}
+        confirmLabel={t("workspaces.deleteWorkspace")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("common.typeNameToConfirm")}
+        inputLabel={t("workspaces.deleteMatter.typeName")}
+        nameCopyInTitle={(copy) => (
+          <CopyControl
+            {...copy}
+            iconOnly
+            label={t("workspaces.deleteMatter.copyName")}
+            size="icon-xs"
+            variant="ghost"
+          />
+        )}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
         open={matterOpen}
-        title={t("workspaces.deleteWorkspace")}
+        title={t("workspaces.deleteMatter.title", {
+          name: MATTER_CONFIRMATION,
+        })}
       />
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}

@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, zero {# tērzēšanu gaida jūs} one {# tērzēšana gaida jūs} other {# tērzēšanas gaida jūs}}"
   },
   "common": {
+    "cannotBeUndone": "Šo darbību nevar atsaukt.",
     "formerMember": "Bijušais dalībnieks",
     "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams.",
     "save": "Saglabāt"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Augšupielādēt dokumentu",
     "uploadFailed": "Dokumentu neizdevās augšupielādēt. Mēģiniet vēlreiz."
   },
+  "matterDelete": {
+    "backToActions": "Atpakaļ uz darbībām",
+    "changed": "Saraksts tikko mainījās. Pārbaudiet to un apstipriniet vēlreiz.",
+    "changedToNobody": "Kaut kas tikko mainījās. Apstipriniet vēlreiz.",
+    "checkFailed": "Neizdevās pārbaudīt, vai ir nepublicētas izmaiņas.",
+    "checking": "Pārbauda, vai ir nepublicētas izmaiņas…",
+    "copyName": "Kopēt nosaukumu",
+    "nextName": "{names}, {name}",
+    "own": "Tiks dzēstas arī jūsu nepublicētās izmaiņas.",
+    "people": "Tiks dzēstas arī nepublicētās izmaiņas: {names}",
+    "peopleAndMore": "Tiks dzēstas arī nepublicētās izmaiņas: {names} <more>un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}</more>",
+    "title": "Vai dzēst lietu “{name}”?",
+    "typeName": "Lai apstiprinātu, ierakstiet lietas nosaukumu",
+    "unnamed": "{count, plural, zero {Tiks dzēstas arī # citu cilvēku nepublicētās izmaiņas.} one {Tiks dzēstas arī # cita cilvēka nepublicētās izmaiņas.} other {Tiks dzēstas arī # citu cilvēku nepublicētās izmaiņas.}}",
+    "yours": "jūsu"
+  },
   "matterInfo": {
     "actions": "Lieta",
     "addMember": "Pievienot dalībnieku",
@@ -1060,7 +1077,6 @@
     "changeClient": "Mainīt klientu",
     "client": "Klients",
     "delete": "Dzēst lietu",
-    "deleteMessage": "Tiks dzēsta lieta un viss tajā, un to nevar atsaukt. Lai apstiprinātu, ierakstiet lietas nosaukumu.",
     "done": "Gatavs",
     "duplicate": "Dublēt",
     "duplicateMessage": "Kopija saņem lietas nosaukumu, klientu, dalībniekus, puses un skatus, kā arī nākamo lietas numuru.",
@@ -1109,7 +1125,6 @@
     "setClient": "Iestatīt klientu",
     "someone": "Kāds",
     "title": "Lietas informācija",
-    "typeName": "Lietas nosaukums",
     "unarchive": "Atjaunot no arhīva",
     "you": "Jūs"
   },
@@ -1506,7 +1521,6 @@
     "chooseMatter": "Izvēlēties lietu",
     "comments": {
       "add": "Pievienot komentāru…",
-      "cannotBeUndone": "Šo darbību nevar atsaukt.",
       "comment": "Komentārs",
       "delete": "Dzēst komentāru",
       "deleteFailed": "Komentārs netika izdzēsts. Mēģiniet vēlreiz.",

@@ -355,6 +355,12 @@ export const useInspectorFind = ({
         enabled &&
         findOpen &&
         event.key === "Escape" &&
+        !event.repeat &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
         event.target instanceof Node &&
         panelRef.current?.contains(event.target)
       ) {
@@ -531,7 +537,15 @@ export const InspectorFindBar = ({ find }: { find: InspectorFind }) => {
           setFindQuery(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          if (
+            event.key === "Escape" &&
+            !event.repeat &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.nativeEvent.isComposing &&
+            !event.defaultPrevented
+          ) {
             event.preventDefault();
             dismiss();
             return;

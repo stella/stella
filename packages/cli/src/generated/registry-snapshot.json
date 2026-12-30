@@ -1254,6 +1254,24 @@
         "asOf": {
           "type": "string"
         },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "stored": {
+              "type": "object",
+              "properties": {
+                "decisions": {
+                  "type": "number"
+                },
+                "asOf": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["decisions", "asOf"]
+            }
+          },
+          "required": ["stored"]
+        },
         "freshness": {
           "type": "object",
           "properties": {
@@ -1317,6 +1335,10 @@
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
               },
+              "stored": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "decisions": {
                 "type": "number"
               },
@@ -1348,6 +1370,7 @@
               "latestSourceSyncAt",
               "sourcesBehind",
               "censusVerdict",
+              "stored",
               "decisions",
               "decisionYearFrom",
               "decisionYearTo",
@@ -10330,7 +10353,7 @@
       "scope": "matters_write"
     },
     "name": "delete_matter",
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id"],
@@ -10344,6 +10367,11 @@
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     },

@@ -385,6 +385,7 @@ const deleteMatter = async (workspaceId: SafeId<"workspace">) =>
       actorUserId: userId,
       organizationId,
       recordAuditEvent: async () => {},
+      unpublishedText: { type: "ask", confirmed: undefined },
       workspaceId,
     },
     {

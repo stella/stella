@@ -650,6 +650,7 @@
     "waitingForYou": "{count, plural, one {# czat czeka na Ciebie} few {# czaty czekają na Ciebie} many {# czatów czeka na Ciebie} other {# czatu czeka na Ciebie}}"
   },
   "common": {
+    "cannotBeUndone": "Tej operacji nie można cofnąć.",
     "formerMember": "Były członek",
     "previewTruncated": "Pełny tekst nie jest dostępny w tym podglądzie.",
     "save": "Zapisz"
@@ -1048,6 +1049,22 @@
     "uploadDocument": "Prześlij dokument",
     "uploadFailed": "Nie udało się przesłać dokumentu. Spróbuj ponownie."
   },
+  "matterDelete": {
+    "backToActions": "Wróć do działań",
+    "changed": "Lista właśnie się zmieniła. Sprawdź ją i potwierdź ponownie.",
+    "changedToNobody": "Coś się właśnie zmieniło. Potwierdź ponownie.",
+    "checkFailed": "Nie udało się sprawdzić nieopublikowanych zmian.",
+    "checking": "Sprawdzanie nieopublikowanych zmian…",
+    "copyName": "Kopiuj nazwę",
+    "nextName": "{names}, {name}",
+    "own": "Zostaną usunięte także Twoje nieopublikowane zmiany.",
+    "people": "Zostaną usunięte także nieopublikowane zmiany: {names}",
+    "peopleAndMore": "Zostaną usunięte także nieopublikowane zmiany: {names} <more>i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}</more>",
+    "title": "Usunąć sprawę „{name}”?",
+    "typeName": "Wpisz nazwę sprawy, aby potwierdzić",
+    "unnamed": "{count, plural, one {Zostaną usunięte także nieopublikowane zmiany # innej osoby.} few {Zostaną usunięte także nieopublikowane zmiany # innych osób.} many {Zostaną usunięte także nieopublikowane zmiany # innych osób.} other {Zostaną usunięte także nieopublikowane zmiany # innej osoby.}}",
+    "yours": "Twoje"
+  },
   "matterInfo": {
     "actions": "Sprawa",
     "addMember": "Dodaj członka",
@@ -1060,7 +1077,6 @@
     "changeClient": "Zmień klienta",
     "client": "Klient",
     "delete": "Usuń sprawę",
-    "deleteMessage": "Spowoduje to usunięcie sprawy i całej jej zawartości, czego nie można cofnąć. Wpisz nazwę sprawy, aby potwierdzić.",
     "done": "Gotowe",
     "duplicate": "Duplikuj",
     "duplicateMessage": "Kopia otrzyma nazwę, klienta, członków, strony i widoki sprawy oraz kolejną sygnaturę.",
@@ -1109,7 +1125,6 @@
     "setClient": "Ustaw klienta",
     "someone": "Ktoś",
     "title": "Szczegóły sprawy",
-    "typeName": "Nazwa sprawy",
     "unarchive": "Przywróć z archiwum",
     "you": "Ty"
   },
@@ -1506,7 +1521,6 @@
     "chooseMatter": "Wybierz sprawę",
     "comments": {
       "add": "Dodaj komentarz…",
-      "cannotBeUndone": "Tej operacji nie można cofnąć.",
       "comment": "Komentarz",
       "delete": "Usuń komentarz",
       "deleteFailed": "Komentarz nie został usunięty. Spróbuj ponownie.",

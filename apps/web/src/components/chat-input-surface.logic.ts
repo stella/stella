@@ -21,6 +21,7 @@ const isEditableOrDialogTarget = (target: EventTarget | null): boolean => {
 
 type EscapeStopCheck = {
   readonly key: string;
+  readonly repeat: boolean;
   readonly defaultPrevented: boolean;
   readonly isComposing: boolean;
   readonly editorComposing: boolean;
@@ -34,10 +35,11 @@ type EscapeStopCheck = {
 
 /**
  * Whether an Escape press inside the chat composer should stop the active turn:
- * only after popups/IME did not consume it and without modifier keys.
+ * only a fresh press after popups/IME did not consume it and without modifier keys.
  */
 export const shouldStopTurnOnComposerEscape = ({
   key,
+  repeat,
   defaultPrevented,
   isComposing,
   editorComposing,
@@ -49,6 +51,7 @@ export const shouldStopTurnOnComposerEscape = ({
   hasOnStop,
 }: EscapeStopCheck): boolean =>
   key === "Escape" &&
+  !repeat &&
   !defaultPrevented &&
   !isComposing &&
   !editorComposing &&

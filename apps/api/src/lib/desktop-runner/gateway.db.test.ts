@@ -3044,6 +3044,55 @@ describe("runs whose access ended", () => {
       await first.gateway.sweep();
       expect((await runState(runId, account))?.state).toBe("assigned");
     });
+
+    test("a matter-scoped completion gets no MCP token on reconnect and ends when its matter is lost", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello([], undefined, ["completion"]);
+      const started = (
+        await control.startCompletionRun({
+          owner: account,
+          desktopId,
+          harness: "codex",
+          harnessVersion: HARNESS_VERSION,
+          model: MODEL,
+          reasoningEffort: null,
+          instructions: "Summarize the matter.",
+          messages: [{ role: "user", content: LEASE_TEXT }],
+          workspaceIds: [matter],
+        })
+      ).unwrap();
+      const runId =
+        started.type === "assigned"
+          ? started.runId
+          : panic(`the completion was not assigned: ${started.type}`);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      await waitFor(
+        async () => (await runState(runId, account))?.state === "running",
+        { description: "completion run reaches running" },
+      );
+
+      await desktop.close();
+      const { desktop: reconnected } = await connect(credential, desktopId);
+      await reconnected.hello([{ runId, lastSeq: 0 }], undefined, [
+        "completion",
+      ]);
+      expect(mintedKinds.get(runId)).toBeUndefined();
+      expect(
+        reconnected.received.some(
+          (message) => message.type === "run.token" && message.runId === runId,
+        ),
+      ).toBe(false);
+
+      await leaveMatter(account, matter);
+      await first.gateway.sweep();
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "access_removed",
+      });
+    });
   });
 });
 

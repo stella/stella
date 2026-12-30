@@ -618,6 +618,7 @@ describe("workspace deletion", () => {
       {
         actorUserId: fixture.actorUserId,
         organizationId: fixture.organizationId,
+        unpublishedText: { type: "ask", confirmed: undefined },
         recordAuditEvent: async (_tx, event) => {
           auditEvents.push(...(Array.isArray(event) ? event : [event]));
         },
@@ -708,6 +709,7 @@ describe("workspace deletion", () => {
       {
         actorUserId: fixture.actorUserId,
         organizationId: fixture.organizationId,
+        unpublishedText: { type: "ask", confirmed: undefined },
         recordAuditEvent: async (_tx, event) => {
           auditEvents.push(...(Array.isArray(event) ? event : [event]));
         },
@@ -787,6 +789,7 @@ describe("workspace deletion", () => {
       {
         actorUserId: fixture.actorUserId,
         organizationId: fixture.organizationId,
+        unpublishedText: { type: "ask", confirmed: undefined },
         recordAuditEvent,
         workspaceId: fixture.targetWorkspaceId,
       },
@@ -1006,6 +1009,7 @@ describe("workspace deletion", () => {
       {
         actorUserId: fixture.actorUserId,
         organizationId: fixture.organizationId,
+        unpublishedText: { type: "ask", confirmed: undefined },
         recordAuditEvent,
         workspaceId,
       },
@@ -1072,6 +1076,7 @@ describe("workspace deletion", () => {
       {
         actorUserId: fixture.actorUserId,
         organizationId: fixture.organizationId,
+        unpublishedText: { type: "ask", confirmed: undefined },
         recordAuditEvent: async () => {},
         workspaceId,
       },
@@ -1216,6 +1221,7 @@ describe("workspace deletion", () => {
         {
           actorUserId: fixture.actorUserId,
           organizationId: fixture.organizationId,
+          unpublishedText: { type: "ask", confirmed: undefined },
           recordAuditEvent: async (_tx, event) => {
             auditEvents.push(...(Array.isArray(event) ? event : [event]));
           },
@@ -1359,6 +1365,7 @@ describe("workspace deletion", () => {
           actorUserId,
           organizationId,
           recordAuditEvent: async () => {},
+          unpublishedText: { type: "ask", confirmed: undefined },
           workspaceId,
         },
         {

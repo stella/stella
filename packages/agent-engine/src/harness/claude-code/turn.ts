@@ -1277,6 +1277,11 @@ export class ClaudeCodeTurnSession {
       this.assistantError = parsed.error;
       return;
     }
+    if (parsed.message.model === "<synthetic>") {
+      // Non-error synthetic placeholder frames carry no model answer and must
+      // not emit text or overwrite the turn's last real assistant entry.
+      return;
+    }
     this.lastAssistantEntry =
       parsed.uuid === undefined ? null : harnessBoundary(parsed.uuid);
     const { usage } = parsed.message;

@@ -702,7 +702,7 @@ describe("deleted entity query ownership", () => {
     const source = await Bun.file(
       path.resolve(
         import.meta.dir,
-        "../../components/workspaces/matter-context-menu.tsx",
+        "../../components/workspaces/matter-deletion-dialog.tsx",
       ),
     ).text();
     expect(deleteSuccessWithoutHelper(source)).toEqual([]);

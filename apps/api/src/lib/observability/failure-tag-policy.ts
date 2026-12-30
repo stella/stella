@@ -558,6 +558,7 @@ export const TAGGED_FAILURE_REASON = {
   RawSourceObjectUnhomeableError: "tagged_failure",
   RawSourceWriteWindowClosedError: "tagged_failure",
   ReadCommittedUnitError: "tagged_failure",
+  ReadOnlyDocxError: "tagged_failure",
   ReaderAnswerCorpusError: "tagged_failure",
   ReaderProvisionSpanMismatchError: "tagged_failure",
   ReconciliationPayloadSerializationError: "tagged_failure",
