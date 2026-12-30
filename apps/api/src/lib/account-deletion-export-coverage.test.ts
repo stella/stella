@@ -21,7 +21,10 @@ const HANDLED_OUTSIDE_MANUAL_STEPS: Readonly<Record<string, string>> = {
 };
 
 const exportedTableNames = Object.entries(ACCOUNT_EXPORT_REGISTRY)
-  .filter(([, disposition]) => disposition.type === "exported")
+  .filter(
+    ([, disposition]) =>
+      disposition.type === "exported" || disposition.type === "kept",
+  )
   .map(([tableName]) => tableName);
 
 const manualTableNames = new Set(

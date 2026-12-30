@@ -8,7 +8,6 @@ import type {
   aiMemories,
   billingDraftUserSettings,
   chatBrowserSiteNotes,
-  chatKeptQueuedMessages,
   chatMessageRevisions,
   chatMessages,
   chatQueuedMessages,
@@ -60,9 +59,6 @@ type AccountExportProjectionSignatures = {
   ) => unknown;
   chat_queued_messages: (
     row: typeof chatQueuedMessages.$inferSelect,
-  ) => unknown;
-  chat_kept_queued_messages: (
-    row: typeof chatKeptQueuedMessages.$inferSelect,
   ) => unknown;
   ai_memories: (row: typeof aiMemories.$inferSelect) => unknown;
   chat_browser_site_notes: (

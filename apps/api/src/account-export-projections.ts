@@ -2,7 +2,6 @@ import {
   toPersonalChatMessageResponse,
   toPersonalChatMessageRevisionResponse,
   toPersonalChatThreadResponse,
-  toPersonalKeptQueuedChatMessageResponse,
   toPersonalQueuedChatMessageResponse,
 } from "@/api/handlers/chat/personal-data-response";
 import { toBillingDraftSettingsAccountExport } from "@/api/handlers/desktop-time-entries/billing-draft-settings-export";
@@ -56,7 +55,6 @@ export const ACCOUNT_EXPORT_PROJECTIONS = {
   chat_messages: toPersonalChatMessageResponse,
   chat_message_revisions: toPersonalChatMessageRevisionResponse,
   chat_queued_messages: toPersonalQueuedChatMessageResponse,
-  chat_kept_queued_messages: toPersonalKeptQueuedChatMessageResponse,
   ai_memories: toMemoryResponse,
   chat_browser_site_notes: toBrowserSiteNoteAccountExport,
   agent_skills: toAgentSkillExport,

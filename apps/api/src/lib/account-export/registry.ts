@@ -14,6 +14,9 @@ type AccountExportDisposition =
   | { type: "exported" }
   // Rows that travel inside another exported table's records.
   | { type: "nested"; within: UserOwnedTableName }
+  // What a legal hold keeps of an exported table, exported as that table's own
+  // rows (`kept-rows.ts`): the archive does not name this one.
+  | { type: "kept"; of: UserOwnedTableName }
   | {
       type: "exempt";
       reason: (typeof ACCOUNT_EXPORT_EXEMPT_REASON)[keyof typeof ACCOUNT_EXPORT_EXEMPT_REASON];
@@ -143,7 +146,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   // A message the member wrote and queued: their content before it is sent.
   chat_queued_messages: { type: "exported" },
   // One that left the queue unsent and that a legal hold retains.
-  chat_kept_queued_messages: { type: "exported" },
+  chat_kept_queued_messages: { type: "kept", of: "chat_queued_messages" },
   // The member's own notes about how websites work.
   chat_browser_site_notes: { type: "exported" },
   // The member's own read marker and pin of threads shared with them: ids
