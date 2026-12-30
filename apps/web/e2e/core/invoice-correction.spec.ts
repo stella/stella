@@ -209,14 +209,17 @@ test(
       lines: [{ netAmount: -NET }],
     });
 
-    // The original is corrected once.
+    // The original is corrected once, and the draft leaves no net for another
+    // credit note: with nothing to offer, the menu is gone.
     await backToOriginal.click(ready);
     await expect(numberHeading(originalNumber)).toBeVisible(ready);
-    await actions.click(ready);
-    await expect(page.getByRole("menu")).toBeVisible(ready);
-    await expect(correct).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Draft", exact: true }).click(ready);
+    const draftNote = page.getByRole("link", { name: "Draft", exact: true });
+    await expect(draftNote).toBeVisible(ready);
+    await expect(
+      page.getByRole("button", { name: "Record payment", exact: true }),
+    ).toBeVisible(ready);
+    await expect(actions).toHaveCount(0);
+    await draftNote.click(ready);
     await expect(backToOriginal).toBeVisible(ready);
     await finalize.click(ready);
     await expect(
