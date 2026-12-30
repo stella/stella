@@ -71,15 +71,13 @@ const MessageDetails = ({ children }: { children: ReactNode }) => {
   return (
     <Collapsible className="mx-auto mt-6 w-full max-w-xs">
       <CollapsibleTrigger
-        render={<Button className="w-full" variant="plain" />}
+        render={<Button className="w-full" size="xs" variant="ghost" />}
       >
-        <span className="text-muted-foreground hover:text-foreground flex items-start justify-center gap-1 py-1.5 text-xs">
-          {t("common.details")}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className="pointer-events-none size-4 shrink-0 translate-y-0.5 opacity-80 transition-transform duration-200 ease-in-out in-data-panel-open:rotate-180"
-          />
-        </span>
+        {t("common.details")}
+        <ChevronDownIcon
+          aria-hidden
+          className="transition-transform in-data-panel-open:rotate-180"
+        />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="text-muted-foreground flex flex-col items-center gap-3 pb-3 text-sm">
