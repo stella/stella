@@ -37,6 +37,7 @@ import { Button } from "@stll/ui/button";
 import { COMPOSER_CONTROL_BUTTON_SIZE } from "@stll/ui/composer";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { DOC_FLOAT_SURFACE_CLASS } from "@stll/ui/composer-tokens";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
@@ -1142,27 +1143,33 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
       )}
 
       {showAcceptUI && isResolvable && (
-        <div className="mt-2 flex items-center gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            className="rounded-md"
-            onClick={() => onAccept(suggestion.id)}
-            disabled={suggestion.status === "stale"}
-            disabledReason={t("docxReview.suggestionOutOfDate")}
-          >
-            <CheckIcon aria-hidden="true" />
-            {t("common.accept")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="rounded-md"
-            onClick={() => onReject(suggestion.id)}
-          >
-            {t("docxReview.reject")}
-          </Button>
+        <div className="mt-2">
+          <DecisionBar
+            cancel={
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="rounded-md"
+                onClick={() => onReject(suggestion.id)}
+              >
+                {t("docxReview.reject")}
+              </Button>
+            }
+            main={
+              <Button
+                type="button"
+                size="xs"
+                className="rounded-md"
+                onClick={() => onAccept(suggestion.id)}
+                disabled={suggestion.status === "stale"}
+                disabledReason={t("docxReview.suggestionOutOfDate")}
+              >
+                <CheckIcon aria-hidden="true" />
+                {t("common.accept")}
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

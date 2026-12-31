@@ -921,7 +921,10 @@ test("a run's card offers the answers the run takes, and always a denial", async
         .getAllByRole("button")
         .map(({ textContent }) => textContent)
         .filter((name) => Object.values(ANSWER_NAMES).includes(name)),
-    ).toEqual(offered.map((answer) => ANSWER_NAMES[answer]));
+    ).toEqual(
+      // The denial stands first and the main answer last, as in every bar.
+      offered.toReversed().map((answer) => ANSWER_NAMES[answer]),
+    );
     await act(async () => {
       view.getByRole("button", { name: ANSWER_NAMES[offered[0]] }).click();
       await Promise.resolve();

@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { libraryContributorDisplayName } from "@stll/api-contract/library-contributors";
 import type { LibraryContributor } from "@stll/api-contract/library-contributors";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { AiActionIcon } from "@stll/ui/icons";
 
 import { CONTRIBUTOR_ROLE_NAMES } from "@/features/library/components/contributors-field";
@@ -66,14 +67,18 @@ export const TitlePageDetailsCard = ({
           </li>
         )}
       </ul>
-      <div className="flex gap-1">
-        <Button onClick={onUse} size="xs" variant="outline">
-          {t("internalLibrary.contributors.useProposal")}
-        </Button>
-        <Button onClick={onDismiss} size="xs" variant="ghost">
-          {t("common.notNow")}
-        </Button>
-      </div>
+      <DecisionBar
+        cancel={
+          <Button onClick={onDismiss} size="xs" variant="ghost">
+            {t("common.notNow")}
+          </Button>
+        }
+        main={
+          <Button onClick={onUse} size="xs" variant="outline">
+            {t("internalLibrary.contributors.useProposal")}
+          </Button>
+        }
+      />
     </div>
   );
 };

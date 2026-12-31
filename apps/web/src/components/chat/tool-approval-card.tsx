@@ -64,6 +64,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
@@ -1285,70 +1286,84 @@ const ApprovalAnswers = ({
       ? null
       : t(NOT_SHOWN_REASON[waitingInput.type]);
   const blockReason = useApprovalBlockReason(name) ?? notShownReason;
+  const conversation = offered.conversation !== null && (
+    <Button
+      key="conversation"
+      disabled={blockReason !== null}
+      disabledReason={blockReason}
+      onClick={() => {
+        if (offered.conversation === "run") {
+          handleApproveForRun(approvalId);
+        } else {
+          handleAllowInConversation(approvalId, name);
+        }
+      }}
+      size="xs"
+      variant="outline"
+    >
+      {t("chat.approval.allowInConversation")}
+    </Button>
+  );
   return (
-    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-t px-3 py-2">
-      {offered.once && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          ref={focusUnlessWriting}
-          onClick={containedEventHandler(() => {
-            handleApprove(approvalId, name);
-          })}
-          size="xs"
-        >
-          {t("chat.approval.allowOnce")}
-        </Button>
-      )}
-      {offered.site !== null && (
-        <AlwaysAllowSiteButton
-          allow={allowSite}
-          approve={() => {
-            approveSite(approvalId, name);
-          }}
-          site={offered.site}
-        />
-      )}
-      {offered.conversation !== null && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          onClick={() => {
-            if (offered.conversation === "run") {
-              handleApproveForRun(approvalId);
-            } else {
-              handleAllowInConversation(approvalId, name);
-            }
-          }}
-          size="xs"
-          variant="outline"
-        >
-          {t("chat.approval.allowInConversation")}
-        </Button>
-      )}
-      {offered.always && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          onClick={() => {
-            handleAlwaysAllow(approvalId, name);
-          }}
-          size="xs"
-          variant="outline"
-        >
-          {t("chat.approval.alwaysAllow")}
-        </Button>
-      )}
-      <Button
-        className="ms-auto"
-        onClick={() => {
-          handleDeny(approvalId);
-        }}
-        size="xs"
-        variant="ghost"
-      >
-        {t("chat.approval.deny")}
-      </Button>
+    <div className="border-border-subtle border-t px-3 py-2">
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            onClick={() => {
+              handleDeny(approvalId);
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            {t("chat.approval.deny")}
+          </Button>
+        }
+        main={
+          offered.once ? (
+            <Button
+              disabled={blockReason !== null}
+              disabledReason={blockReason}
+              ref={focusUnlessWriting}
+              onClick={containedEventHandler(() => {
+                handleApprove(approvalId, name);
+              })}
+              size="xs"
+            >
+              {t("chat.approval.allowOnce")}
+            </Button>
+          ) : (
+            conversation
+          )
+        }
+        others={[
+          offered.site !== null && (
+            <AlwaysAllowSiteButton
+              key="site"
+              allow={allowSite}
+              approve={() => {
+                approveSite(approvalId, name);
+              }}
+              site={offered.site}
+            />
+          ),
+          offered.once && conversation,
+          offered.always && (
+            <Button
+              key="always"
+              disabled={blockReason !== null}
+              disabledReason={blockReason}
+              onClick={() => {
+                handleAlwaysAllow(approvalId, name);
+              }}
+              size="xs"
+              variant="outline"
+            >
+              {t("chat.approval.alwaysAllow")}
+            </Button>
+          ),
+        ]}
+      />
     </div>
   );
 };

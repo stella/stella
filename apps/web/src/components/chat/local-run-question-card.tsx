@@ -19,6 +19,7 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { CheckIcon, HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
@@ -335,19 +336,24 @@ export const LocalRunQuestionCard = ({
 
           {!isDone && (
             <div className="border-border-subtle border-t px-3 py-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  disabled={!canSubmit}
-                  disabledReason={t("chat.askUser.answerRequired")}
-                  size="xs"
-                  type="submit"
-                >
-                  {t("chat.askUser.submit")}
-                </Button>
-                <Button onClick={() => send(null)} size="xs" variant="muted">
-                  {t("chat.localRunQuestion.dismiss")}
-                </Button>
-              </div>
+              <DecisionBar
+                footer
+                cancel={
+                  <Button onClick={() => send(null)} size="xs" variant="muted">
+                    {t("chat.localRunQuestion.dismiss")}
+                  </Button>
+                }
+                main={
+                  <Button
+                    disabled={!canSubmit}
+                    disabledReason={t("chat.askUser.answerRequired")}
+                    size="xs"
+                    type="submit"
+                  >
+                    {t("chat.askUser.submit")}
+                  </Button>
+                }
+              />
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { CheckIcon, LockIcon } from "@stll/ui/icons";
 import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 
@@ -41,24 +42,35 @@ export const BrowserSignInCard = () => {
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          onClick={() => {
-            focusBrowserExtensionTab();
-          }}
-          size="xs"
-        >
-          <LeavesAppMark className="size-3" />
-          {t("chat.browserSignIn.openTab")}
-        </Button>
-        <Button onClick={pending.resume} size="xs" variant="outline">
-          <CheckIcon className="size-3" />
-          {t("chat.browserSignIn.continue")}
-        </Button>
-        <Button onClick={pending.cancel} size="xs" variant="ghost">
-          {t("common.cancel")}
-        </Button>
-      </div>
+      <DecisionBar
+        cancel={
+          <Button onClick={pending.cancel} size="xs" variant="ghost">
+            {t("common.cancel")}
+          </Button>
+        }
+        main={
+          <Button
+            onClick={() => {
+              focusBrowserExtensionTab();
+            }}
+            size="xs"
+          >
+            <LeavesAppMark className="size-3" />
+            {t("chat.browserSignIn.openTab")}
+          </Button>
+        }
+        others={[
+          <Button
+            key="continue"
+            onClick={pending.resume}
+            size="xs"
+            variant="outline"
+          >
+            <CheckIcon className="size-3" />
+            {t("chat.browserSignIn.continue")}
+          </Button>,
+        ]}
+      />
     </div>
   );
 };

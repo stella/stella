@@ -38,6 +38,9 @@ const excluded =
   /(?:Menu|Toolbar|EditorTools|SettingsRow|ListItem|ListRow|Navigation|DecisionBar)/u;
 const rows = new Set(["div", "footer", "section", "View"]);
 
+const ANSWER_CARD = /(?:Approval\w*|Answers|Card|CardActions|Prompt|Strip)$/u;
+const ANSWER_CARD_SURFACE = "answer card";
+
 type Condition = {
   key: string;
   positive: boolean;
@@ -124,6 +127,37 @@ const outsideDecision = (element: AstNode) => {
   );
 };
 
+/** Whether a button is drawn as the main one, at least in one state. */
+const isMainButton = (element: AstNode): boolean => {
+  const opening = element.openingElement;
+  if (!isAstNode(opening) || !Array.isArray(opening.attributes)) {
+    return false;
+  }
+  const variant: unknown = opening.attributes.find(
+    (attr: unknown) =>
+      isAstNode(attr) && isAstNode(attr.name) && attr.name.name === "variant",
+  );
+  if (!isAstNode(variant) || !isAstNode(variant.value)) {
+    return true;
+  }
+  const value = unwrapExpression(
+    variant.value.type === "JSXExpressionContainer"
+      ? variant.value.expression
+      : variant.value,
+  );
+  const states =
+    value?.type === "ConditionalExpression"
+      ? [value.consequent, value.alternate]
+      : [value];
+  return states.some((state) => staticStringValue(state) === "default");
+};
+
+// A card also holds header tools and page turns. It asks for an answer where
+// a main button stands beside a quieter one.
+const hasMainChoice = (choices: Choice[]) =>
+  choices.some(({ element }) => isMainButton(element)) &&
+  !choices.every(({ element }) => isMainButton(element));
+
 // A popover can contain a field stepper or a column of menu commands.
 // Keep ordinary action groups and nested confirmation footers in scope.
 const popoverControls = (row: AstNode, choices: Choice[]) => {
@@ -189,6 +223,7 @@ export default {
           context.sourceCode.text.slice(node.range[0], node.range[1]);
         const surfaceOf = (element: AstNode) => {
           let current: unknown = element;
+          let inCallback = false;
           while (isAstNode(current)) {
             if (current.type === "JSXElement") {
               const tag = name(current);
@@ -198,7 +233,7 @@ export default {
               if (outsideDecision(current)) {
                 return false;
               }
-              if (surfaces.has(tag)) {
+              if (surfaces.has(tag) && !inCallback) {
                 return tag;
               }
             }
@@ -211,12 +246,19 @@ export default {
                 current.type === "ArrowFunctionExpression"
                   ? current.parent
                   : current;
-              return (
-                isAstNode(owner) &&
-                isAstNode(owner.id) &&
-                /(?:Notice|ReviewPanel|ReviewActions|ReviewPanelFooter)$/u.test(
-                  text(owner.id),
-                )
+              if (!isAstNode(owner) || !isAstNode(owner.id)) {
+                // A callback, such as a list's, belongs to its component. The
+                // rows it draws in a popup pick an entry; they answer nothing.
+                inCallback = true;
+                current = current.parent;
+                continue;
+              }
+              const component = text(owner.id);
+              if (ANSWER_CARD.test(component)) {
+                return ANSWER_CARD_SURFACE;
+              }
+              return /(?:Notice|ReviewPanel|ReviewActions|ReviewPanelFooter)$/u.test(
+                component,
               );
             }
             current = current.parent;
@@ -322,6 +364,9 @@ export default {
               (surface === "PopoverPopup" || surface === "PopoverContent") &&
               popoverControls(node, choices)
             ) {
+              return;
+            }
+            if (surface === ANSWER_CARD_SURFACE && !hasMainChoice(choices)) {
               return;
             }
             const file = filenameForContext(context);

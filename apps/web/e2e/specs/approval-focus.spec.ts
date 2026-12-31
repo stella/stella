@@ -90,7 +90,7 @@ const dockedChat = async (page: Page, url: string) => {
 /**
  * `open` returns the chat under test: another one can be mounted beside it.
  * `maxPresses` is how many times Shift+Tab may be pressed from the message
- * field to "Allow once" on the chat's second question.
+ * field to the last of the answers on the chat's second question.
  */
 const CHATS = {
   "full page": {
@@ -148,16 +148,19 @@ const SENDS = [
 
 const { allowOnce, allowInConversation, alwaysAllow, deny } =
   messages.chat.approval;
-/** Every answer the question offers, in the order they stand. */
+/** Every answer the question offers. The width of the chat decides their order. */
 const ANSWERS = [allowOnce, allowInConversation, alwaysAllow, deny];
 
 const focusedText = async (page: Page) =>
   await page.evaluate(() => document.activeElement?.textContent ?? "");
 
-/** What Shift+Tab stops at from the message field to "Allow once". */
-const stopsToAllow = async (page: Page, maxPresses: number) => {
+/** What Shift+Tab stops at from the message field until it met every answer. */
+const stopsToEveryAnswer = async (page: Page, maxPresses: number) => {
   const stops: string[] = [];
-  while (stops.length < maxPresses && stops.at(-1) !== allowOnce) {
+  while (
+    stops.length < maxPresses &&
+    !ANSWERS.every((answer) => stops.includes(answer))
+  ) {
     await page.keyboard.press("Shift+Tab");
     stops.push(await focusedText(page));
   }
@@ -189,13 +192,21 @@ for (const [name, { maxPresses, open, ownChatId }] of Object.entries(CHATS)) {
       await page.keyboard.press("Enter");
       await expect(composer).toBeFocused();
 
-      const stops = await stopsToAllow(page, maxPresses);
-      await expect(allow).toBeFocused();
+      const shown = (
+        await chat
+          .locator('[data-slot="decision-bar"]')
+          .filter({ has: allow })
+          .getByRole("button")
+          .allTextContents()
+      ).map((answer) => answer.trim());
+      expect(shown.toSorted()).toEqual(ANSWERS.toSorted());
+
+      const stops = await stopsToEveryAnswer(page, maxPresses);
       // From the first answer on, every answer is on the way and nothing else.
       const answers = stops.slice(
         stops.findIndex((stop) => ANSWERS.includes(stop)),
       );
-      expect(answers).toEqual(ANSWERS.toReversed());
+      expect(answers).toEqual(shown.toReversed());
 
       // Regenerate shows on the latest answer only, once its turn is over.
       const finished = chat.getByRole("button", {
