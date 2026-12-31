@@ -1,5 +1,8 @@
-import { createContext } from "react";
+import { createContext, useState } from "react";
 
+import { useExternalSyncEffect } from "@stll/ui/effects";
+
+import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 import type { DictationSession } from "./dictation-session";
@@ -47,6 +50,10 @@ export class DictationHandoff {
       : undefined;
   }
 
+  isCarrying() {
+    return this.pending.size > 0;
+  }
+
   clear(threadId: string, audio: Blob) {
     if (this.pending.get(threadId)?.take.audio === audio) {
       this.pending.delete(threadId);
@@ -57,3 +64,14 @@ export class DictationHandoff {
 export const ChatDictationHandoff = createContext<DictationHandoff | null>(
   null,
 );
+
+/** The chat layout's handoff. A take on its way to its thread has no session
+ *  that tells of it. */
+export const useDictationHandoff = (): DictationHandoff => {
+  const [handoff] = useState(() => new DictationHandoff());
+  useExternalSyncEffect(
+    () => registerUnsavedWork(() => handoff.isCarrying()),
+    [handoff],
+  );
+  return handoff;
+};

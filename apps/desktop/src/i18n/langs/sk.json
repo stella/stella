@@ -482,6 +482,10 @@
     },
     "continueAs": "Pokračovať ako {email}",
     "enterCallbackAddress": "Vložte celú adresu z karty prehliadača, v ktorej ste sa prihlásili.",
+    "expiredNotice": {
+      "body": "stella ho potom bude môcť znova používať.",
+      "title": "Prihláste sa znova do {tool}"
+    },
     "failure": {
       "browserUnavailable": "Prehliadač sa nepodarilo otvoriť. Skúste to znova.",
       "callbackUnavailable": "Prihlásenie sa v tomto počítači nepodarilo pripraviť. Skúste to znova.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Zoznam sa do toho súboru nepodarilo uložiť. Vyberte iné miesto a skúste to znova."
       }
     },
-    "description": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč sa prevádza na tomto počítači a neukladá sa.",
-    "descriptionCloud": "Podržte {shortcut} a hovorte. Text sa zobrazí v aplikácii, ktorú práve používate. Reč prevádza stella AI a stella ju neukladá.",
     "destination": {
       "audioLeaves": "Zvuk opúšťa tento počítač.",
       "chooseModel": "Zvoľte model",
@@ -1025,10 +1027,10 @@
       "model": "Model prevodu",
       "modelWithdrawn": "Zvolený model už nie je k dispozícii. Vyberte iný; dovtedy sa diktát prepisuje v tomto počítači.",
       "outsideRegion": "Mimo vášho regiónu",
-      "retainsData": "Uchováva váš zvuk",
+      "retainsData": "Uchováva zvuk aj prepis",
       "retainsDataTitle": "{provider} si ponecháva, čo diktujete",
       "retainsDataWarning": "Tento model beží na účte bez nulového uchovávania údajov. {provider} ukladá zvuk aj prepis všetkého, čo nadiktujete, podľa vlastných podmienok a mimo kontroly stella. Skontrolujte obchodné podmienky {provider}.",
-      "retentionSummary": "{provider} ukladá zvuk. Skontrolujte jeho obchodné podmienky.",
+      "retentionSummary": "{provider} ukladá zvuk aj prepis. Skontrolujte jeho obchodné podmienky.",
       "title": "Prevádzať pomocou",
       "unavailable": "Prevod pomocou stella AI teraz nie je k dispozícii. Skúste to neskôr.",
       "unavailableProvider": "Poskytovateľ AI vašej organizácie prevod reči neponúka.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Skontrolujte prístup k mikrofónu v Nastaveniach Windows a skúste to znova.",
       "chooseMicrophone": "Vybrať mikrofón…",
       "chooseModel": "Vybrať model…",
+      "cloudPartialBody": "stella AI neodpovedala. Čo už bolo prepísané, je vložené.",
+      "cloudPartialTitle": "Koniec diktátu chýba",
       "dismiss": "Zavrieť",
       "inputDevice": "Vstup: {device}",
       "instructionBody": "Text sa napísal bez neho: úprava pomocou AI bola vypnutá, nedostupná alebo pokyn neprijala.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Nepodarilo sa načítať mikrofóny",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
-      "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte.",
+      "lockedHint": "Dokončiť: {key} · Zrušiť: Esc",
       "noSound": "Zo zariadenia <device></device> nejde žiadny zvuk",
       "pause": "Pozastaviť diktovanie",
       "paused": "Diktovanie pozastavené",

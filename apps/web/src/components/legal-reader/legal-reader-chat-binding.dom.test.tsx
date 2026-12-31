@@ -5,10 +5,11 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/statutes" });
 
-const { cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { useReaderChatBinding } =
   await import("@/components/legal-reader/legal-reader-ai-chat");
-const { useLegalDocumentChatThreads } =
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { adoptRestoredLegalDocumentChatThreads, useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
 const { decisionChatKey } =
   await import("@/features/chat/legal-document-chat-key");
@@ -34,7 +35,7 @@ const bindReader = () =>
 const boundThreadId = (binding: ReturnType<typeof useReaderChatBinding>) =>
   "chatThreadId" in binding ? binding.chatThreadId : null;
 
-// A member's reader first renders signed out, so the seed lands in a render of
+// A member's reader first renders signed out, so the thread is registered for
 // a component already subscribed to the thread owner. That is the sequence a
 // store write during render breaks on.
 test("binding a mounted reader names its thread without writing during render", () => {
@@ -73,4 +74,17 @@ test("a second reader on the document joins the first one's conversation", () =>
   expect(boundThreadId(second.result.current)).toBe(
     boundThreadId(first.result.current),
   );
+});
+
+test("a mounted reader follows the conversation restored from a chat tab after reload", () => {
+  const reader = bindReader();
+  reader.rerender({ bound: true });
+  const restored = toChatThreadId("thread-restored");
+  expect(boundThreadId(reader.result.current)).not.toBe(restored);
+  act(() => {
+    adoptRestoredLegalDocumentChatThreads([
+      { documentKey: DOCUMENT_KEY, threadId: restored },
+    ]);
+  });
+  expect(boundThreadId(reader.result.current)).toBe(restored);
 });

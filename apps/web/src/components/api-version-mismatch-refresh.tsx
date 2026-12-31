@@ -1,4 +1,4 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useRef, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 import { queryOptions } from "@tanstack/react-query";
@@ -10,9 +10,9 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
-import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { browserApiRootUrl } from "@/lib/api-url";
+import { shouldHoldReload } from "@/lib/preload-error-recovery";
 import { queryView } from "@/lib/query-view.logic";
 import { compareSemver } from "@/lib/semver-compare";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -112,21 +112,23 @@ type VersionRefreshObserverProps = {
 };
 
 const VersionRefreshObserver = ({ pathname }: VersionRefreshObserverProps) => {
-  const [detectedPathname] = useState(pathname);
+  const previousPathname = useRef(pathname);
 
   // A completed SPA navigation is a safe update boundary: route blockers have
   // already saved, discarded, or refused route-owned work before this changes.
   useExternalSyncEffect(() => {
+    const from = previousPathname.current;
+    previousPathname.current = pathname;
     if (
       shouldRefreshAfterNavigation({
         currentPathname: pathname,
-        detectedPathname,
-        hasUnsavedWork: hasUnsavedWork(),
+        previousPathname: from,
+        isReloadHeld: shouldHoldReload(),
       })
     ) {
       window.location.reload();
     }
-  }, [detectedPathname, pathname]);
+  }, [pathname]);
 
   // A hidden tab is the other: the user cannot see the reload happen.
   useMountEffect(() => {
@@ -134,7 +136,7 @@ const VersionRefreshObserver = ({ pathname }: VersionRefreshObserverProps) => {
       if (
         shouldRefreshWhenHidden({
           visibilityState: document.visibilityState,
-          hasUnsavedWork: hasUnsavedWork(),
+          isReloadHeld: shouldHoldReload(),
         })
       ) {
         window.location.reload();

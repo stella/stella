@@ -97,7 +97,7 @@ const DraftList = ({
   useQueryViewError(view, "RecoveryDrafts:list");
   if (entityId === null && view.type === "empty") {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="text-muted-foreground p-8 text-center text-sm">
         {t("fileDetail.recoveryDraftsEmpty")}
       </p>
     );
@@ -261,7 +261,15 @@ const MatterDraftRow = (props: DraftRowProps) => {
                 )}
               </>
             }
-            title={<BidiText>{draft.fileName}</BidiText>}
+            title={
+              <span className="flex items-center gap-1">
+                <DocumentIcon
+                  className="size-4 shrink-0"
+                  fileName={draft.fileName}
+                />
+                <BidiText>{draft.fileName}</BidiText>
+              </span>
+            }
           >
             <TruncatedText className="block" hint={false} render={<BidiText />}>
               {draft.fileName}
@@ -315,6 +323,9 @@ const DocumentDraftRow = (props: DraftRowProps) => {
   const { download, pending } = useDraftDownload(props);
   return (
     <ListItem>
+      <ListItemMedia>
+        <DocumentIcon className="size-4" fileName={draft.fileName} />
+      </ListItemMedia>
       <ListItemContent>
         <ListItemTitle id={nameId}>
           <BidiText>{draft.fileName}</BidiText>

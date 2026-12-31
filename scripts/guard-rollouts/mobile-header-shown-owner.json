@@ -1,8 +1,7 @@
 {
   "id": "mobile-header-shown-owner",
   "rules": ["mobile-header-shown-owner/mobile-header-shown-owner"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

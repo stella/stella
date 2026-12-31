@@ -14,6 +14,11 @@ import {
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 
 const config = {
   effect: "write",
@@ -41,6 +46,7 @@ const config = {
     versionId: resourceIdSchema("entityVersion"),
   }),
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 /**
@@ -64,6 +70,7 @@ export const createVersionSummarize = (
     config,
     async function* ({
       modelAdmission,
+      request,
       safeDb,
       workspaceId,
       params,
@@ -71,6 +78,10 @@ export const createVersionSummarize = (
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -82,6 +93,7 @@ export const createVersionSummarize = (
         organizationId,
         entityId: params.entityId,
         versionId: params.versionId,
+        budget,
       });
 
       const summarized = yield* Result.await(
@@ -98,6 +110,7 @@ export const createVersionSummarize = (
           safeDb,
           userId: user.id,
           workspaceId,
+          budget,
         }),
       );
 

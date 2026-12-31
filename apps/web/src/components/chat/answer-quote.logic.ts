@@ -9,6 +9,7 @@ import {
 } from "@stll/legal-ast/answer-quote";
 import type { LocatedQuote } from "@stll/legal-ast/answer-quote";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 import type { ChatMessageMetadata } from "@/components/chat/chat-ui-tools-types";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
@@ -83,14 +84,31 @@ export type AnswerQuoteState =
   | { type: "unverified" }
   | { type: "plain" };
 
+const blocksByDecision = new WeakMap<
+  PublicCaseLawDecision,
+  readonly Block[] | null
+>();
+
+/** A decision's blocks, read once for every quotation and render. */
+const decisionBlocks = (
+  decision: PublicCaseLawDecision,
+): readonly Block[] | null => {
+  const known = blocksByDecision.get(decision);
+  if (known !== undefined) {
+    return known;
+  }
+  const blocks = parseDocumentAst(decision.documentAst)?.blocks ?? null;
+  blocksByDecision.set(decision, blocks);
+  return blocks;
+};
+
 const locateInDecisions = (
   quote: string,
   decisions: readonly PublicCaseLawDecision[],
 ): AnswerQuoteState | null => {
   for (const decision of decisions) {
-    const blocks = parseDocumentAst(decision.documentAst)?.blocks;
-    const located =
-      blocks === undefined ? null : locateQuoteInBlocks(quote, blocks);
+    const blocks = decisionBlocks(decision);
+    const located = blocks === null ? null : locateQuoteInBlocks(quote, blocks);
     if (located !== null) {
       return { type: "verified", decision, located };
     }
@@ -124,10 +142,7 @@ export const answerQuoteState = ({
     const decision = decisions.find(({ id }) => id === check.decisionId);
     // Without the decision's text the stored place stands; with it, a reimport
     // may have changed the decision, so the quotation is matched again below.
-    if (
-      decision !== undefined &&
-      parseDocumentAst(decision.documentAst) === null
-    ) {
+    if (decision !== undefined && decisionBlocks(decision) === null) {
       return {
         type: "verified",
         decision,

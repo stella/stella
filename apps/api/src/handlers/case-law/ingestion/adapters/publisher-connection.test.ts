@@ -608,6 +608,21 @@ describe("an exclusive publisher's connection", () => {
     await expectFree(world);
   });
 
+  test("a short pause stops an exclusive connection until the stored deadline", async () => {
+    const world = createWorld(NIGHT);
+    const open = async () =>
+      await openPublisherConnection("ris-bka", undefined, world.dependencies);
+    const connection = await open();
+    await connection.pause(INTERVAL_MS);
+    await connection.release();
+    expect(await rejectionOf(open())).toMatchObject({
+      reason: "refusal-pause",
+      opensAtEpochMs: NIGHT + INTERVAL_MS,
+    });
+    await world.clock.advance(INTERVAL_MS);
+    await expectFree(world);
+  });
+
   test("a shorter pause never shortens a longer one", async () => {
     const world = createWorld(NIGHT);
     const connection = await openPublisherConnection(

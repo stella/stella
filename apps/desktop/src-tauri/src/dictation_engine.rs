@@ -31,7 +31,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
-  dictation_audio::{ChannelMixer, level_dbfs},
+  dictation_audio::{ChannelMixer, level_dbfs, level_dbfs_from},
   dictation_citations,
   dictation_cleanup::{self, CleanedUp},
   dictation_cloud::{self, CloudSession, Destination},
@@ -57,7 +57,10 @@ use crate::{
   dictation_stream_format::{
     self, Candidate, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
-  dictation_trace::{self, Cleanup, InsertionTrace, Line, Method, Outcome, Trace},
+  dictation_trace::{
+    self, BluetoothOutcome, BluetoothStart, Cleanup, InsertionTrace, Line, Method,
+    Outcome, Trace,
+  },
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, LocalProcess, LocalWorkers, Response, Seat},
   dictation_worker_slot::{KeepsWorker, WorkerSlot},
@@ -157,29 +160,51 @@ impl Active {
   /// one time the opening gets there.
   fn open(&mut self, app: &AppHandle, event: OpeningEvent) {
     let before = self.capture.opening;
-    let audio = if self.capture.recorder.delivered() {
-      FirstAudio::Arrived
-    } else {
-      FirstAudio::Pending
-    };
-    let after = next_opening(before, event, audio, CUE_TIMING);
+    let rec = &self.capture.recorder;
+    let tape = lock(&rec.tape);
+    let ended = capture_end(&tape, rec.limit).is_some();
+    let elapsed = tape
+      .stream_started
+      .map_or(Duration::ZERO, |at| at.elapsed());
+    let (after, bt_start) = opening_from_tape(
+      before,
+      event,
+      &tape,
+      rec.limit,
+      self.capture.keying,
+      elapsed,
+      CUE_TIMING,
+    );
+    drop(tape);
     self.capture.opening = after;
-    if before != Opening::Begun && after == Opening::Begun {
-      self.sound_start(app);
+    if self.capture.bluetooth_start.is_none() {
+      self.capture.bluetooth_start = bt_start;
+    }
+    match start_action(
+      before,
+      after,
+      self.capture.keying,
+      ended,
+      self.capture.media_started,
+    ) {
+      StartAction::SoundAndMedia => self.sound_start(app, true),
+      StartAction::MediaOnly => self.sound_start(app, false),
+      StartAction::None => {}
     }
   }
 
-  /// Once the dictation began: the start sound when the speaker wants
-  /// sounds, then whatever the speaker chose for other sound, after the
-  /// start sound so it is heard in full.
-  fn sound_start(&mut self, app: &AppHandle) {
-    let delay = if dictation::sounds_enabled(app) {
+  /// Once the dictation began: the start sound when wanted (unless retired),
+  /// then whatever the speaker chose for other sound, after the start sound so
+  /// it is heard in full.
+  fn sound_start(&mut self, app: &AppHandle, with_cue: bool) {
+    let delay = if with_cue && dictation::sounds_enabled(app) {
       self.capture.sounded = true;
       dictation_sounds::play(Cue::Start);
       dictation_sounds::CUE_LENGTH
     } else {
       Duration::ZERO
     };
+    self.capture.media_started = true;
     let (choice, speakers_only) = dictation::while_dictating(app);
     self.capture.media = dictation_media::begin(choice, speakers_only, delay);
   }
@@ -206,6 +231,10 @@ const CUE_TIMING: CueTiming = if cfg!(target_os = "macos") {
 /// How often a dictation that waits for the microphone's first audio
 /// looks for it, so the start sound follows close behind.
 const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+/// Bluetooth chunks below this still count as profile-switch silence (~-86 dBFS).
+const BLUETOOTH_FIRST_AUDIO_DBFS: f32 = -70.0;
+/// Maximum wait for Bluetooth sound before playing the start cue anyway.
+const BLUETOOTH_FIRST_AUDIO_CAP: Duration = Duration::from_millis(2_500);
 
 /// How far a press came towards a dictation that began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,6 +246,9 @@ enum Opening {
   /// The dictation began: the start sound played when wanted, and other
   /// sound was dealt with.
   Begun,
+  /// Retired before it could sound (paused, ended, or no-sound warning shown):
+  /// never plays a late or second start sound after resume.
+  Retired,
 }
 
 /// What moves an opening on.
@@ -246,6 +278,7 @@ const fn next_opening(
 ) -> Opening {
   match (opening, event) {
     (Opening::Begun, _) => Opening::Begun,
+    (Opening::Retired, _) => Opening::Retired,
     (Opening::Pressed, OpeningEvent::Listened) => Opening::Pressed,
     (Opening::Pressed, OpeningEvent::HoldReached) | (Opening::AwaitingAudio, _) => {
       match (timing, audio) {
@@ -258,11 +291,100 @@ const fn next_opening(
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartAction {
+  None,
+  SoundAndMedia,
+  MediaOnly,
+}
+
+const fn start_action(
+  before: Opening,
+  after: Opening,
+  keying: Keying,
+  ended: bool,
+  media_started: bool,
+) -> StartAction {
+  match (before, after) {
+    (Opening::Pressed | Opening::AwaitingAudio, Opening::Begun) => {
+      StartAction::SoundAndMedia
+    }
+    (_, Opening::Retired)
+      if !media_started
+        && !ended
+        && matches!(keying, Keying::Held | Keying::Locked) =>
+    {
+      StartAction::MediaOnly
+    }
+    _ => StartAction::None,
+  }
+}
+
+fn opening_from_tape(
+  opening: Opening,
+  event: OpeningEvent,
+  tape: &Tape,
+  limit: usize,
+  keying: Keying,
+  elapsed: Duration,
+  timing: CueTiming,
+) -> (Opening, Option<BluetoothStart>) {
+  let bt = tape.input.as_ref().is_some_and(|i| i.bluetooth);
+  let delivered = tape.taken + tape.samples.len() > 0;
+  if timing != CueTiming::AfterFirstAudio || !bt {
+    let audio = if delivered {
+      FirstAudio::Arrived
+    } else {
+      FirstAudio::Pending
+    };
+    return (next_opening(opening, event, audio, timing), None);
+  }
+  if matches!(opening, Opening::Begun | Opening::Retired) {
+    return (opening, None);
+  }
+  if opening == Opening::Pressed && event == OpeningEvent::Listened {
+    return (Opening::Pressed, None);
+  }
+  let record = |outcome| {
+    Some(BluetoothStart {
+      waited_ms: elapsed.as_millis(),
+      outcome,
+      silence_dbfs: tape.silence_dbfs.map(|db| db.round() as i32),
+    })
+  };
+  if !matches!(keying, Keying::Held | Keying::Locked)
+    || capture_end(tape, limit).is_some()
+    || tape.no_sound_warned
+  {
+    return (Opening::Retired, record(BluetoothOutcome::Retired));
+  }
+  let capped = tape.stream_signal && elapsed >= BLUETOOTH_FIRST_AUDIO_CAP;
+  let audio = if delivered && (tape.audible || capped) {
+    FirstAudio::Arrived
+  } else {
+    FirstAudio::Pending
+  };
+  let after = next_opening(opening, event, audio, timing);
+  let start = (after == Opening::Begun).then(|| {
+    let outcome = if !tape.audible && capped {
+      BluetoothOutcome::Cap
+    } else {
+      BluetoothOutcome::Sound
+    };
+    BluetoothStart {
+      waited_ms: elapsed.as_millis(),
+      outcome,
+      silence_dbfs: tape.silence_dbfs.map(|db| db.round() as i32),
+    }
+  });
+  (after, start)
+}
+
 /// How long the dictation thread waits for a command before it ticks.
 const fn listen_every(opening: Opening) -> Duration {
   match opening {
     Opening::AwaitingAudio => FIRST_AUDIO_POLL,
-    Opening::Pressed | Opening::Begun => LISTEN,
+    Opening::Pressed | Opening::Begun | Opening::Retired => LISTEN,
   }
 }
 
@@ -289,6 +411,8 @@ enum Ending {
   Capture(CaptureEnd),
   /// A hands-free dictation's last words were a stop phrase.
   StopPhrase,
+  /// stella AI failed permanently during recording with no local model.
+  CloudFailed,
 }
 
 /// Whether the speaker holds the key or locked the dictation hands-free.
@@ -344,6 +468,63 @@ fn apply_pause_action(
     }
     _ => None,
   }
+}
+
+/// Retires a pending Bluetooth start-cue wait when a pause starts, whether
+/// directly in `act()` or from a queued `pending_pause` in `tick()`.
+fn retire_opening_on_pause(
+  signal: &CaptureSignal,
+  opening: &mut Opening,
+  bluetooth_start: &mut Option<BluetoothStart>,
+  tape: &Shared,
+  timing: CueTiming,
+) {
+  if matches!(signal, CaptureSignal::Pause)
+    && timing == CueTiming::AfterFirstAudio
+    && *opening == Opening::AwaitingAudio
+  {
+    let tape = lock(tape);
+    if tape.input.as_ref().is_some_and(|i| i.bluetooth) {
+      *opening = Opening::Retired;
+      bluetooth_start
+        .get_or_insert_with(|| tape.bluetooth_summary(BluetoothOutcome::Retired));
+    }
+  }
+}
+
+/// Summary of a Bluetooth recording that ended while still awaiting audio.
+fn bluetooth_ended_from_tape(
+  opening: Opening,
+  tape: &Tape,
+  timing: CueTiming,
+) -> Option<BluetoothStart> {
+  if timing != CueTiming::AfterFirstAudio || opening != Opening::AwaitingAudio {
+    return None;
+  }
+  tape
+    .input
+    .as_ref()
+    .is_some_and(|i| i.bluetooth)
+    .then(|| tape.bluetooth_summary(BluetoothOutcome::Ended))
+}
+
+/// Advances `keying` on a recording tick once the capture thread finishes a
+/// pause or resume, firing any queued request so the last click wins, and
+/// retires any pending Bluetooth start-cue wait when a queued pause begins.
+fn advance_pause_and_opening(
+  keying: &mut Keying,
+  pending: &mut Option<PauseRequest>,
+  tape_paused: bool,
+  opening: &mut Opening,
+  bluetooth_start: &mut Option<BluetoothStart>,
+  tape: &Shared,
+  timing: CueTiming,
+) -> (Option<CaptureSignal>, Option<bool>) {
+  let (signal, preview_paused) = advance_pause_state(keying, pending, tape_paused);
+  if let Some(signal) = signal.as_ref() {
+    retire_opening_on_pause(signal, opening, bluetooth_start, tape, timing);
+  }
+  (signal, preview_paused)
 }
 
 /// Advances `keying` on a recording tick once the capture thread finishes a
@@ -432,7 +613,6 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   segmenter: &mut Segmenter,
   live: &mut Live<T>,
   listening: bool,
-  recorded: Duration,
 ) {
   if !listening {
     return;
@@ -440,7 +620,7 @@ fn resume_stop_phrases<T: crate::dictation_live::Transcribe + Send + 'static>(
   if let Some(rest) = segmenter.cut_for_resume() {
     live.send_rest(rest);
   }
-  live.resume(recorded);
+  live.resume();
 }
 
 /// Evaluates stop-phrase progress on a recording tick, draining any stale
@@ -491,27 +671,34 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
     let wait = active
       .as_ref()
       .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
-    match commands.recv_timeout(wait) {
-      Ok(Command::Key(id, action, account)) => {
-        active = match active.take() {
-          Some(current) if current.id == id => act(app, current, action, &mut worker),
-          None if action == Action::UnrecordedTap => {
-            dictation_preview::show_hint(app, id);
-            None
-          }
-          None if action == Action::Start => press(app, id, account, &mut worker),
-          Some(current) if action == Action::Start => {
-            // The key's gesture is the one source of what the key did: a
-            // dictation it no longer knows goes.
-            tracing::warn!("dictation started while another was recording");
-            cancel(app, current, &mut worker);
-            press(app, id, account, &mut worker)
-          }
-          // An action for a dictation that already ended.
-          other => other,
-        };
-      }
-      Ok(Command::SwitchMicrophone(id, device)) => {
+    if !step_engine_event(
+      commands.recv_timeout(wait),
+      &mut active,
+      &mut worker,
+      |active| active.id,
+      |worker, active, end| match end {
+        RecordingEnd::Complete(ending) => complete(app, active, worker, ending),
+        RecordingEnd::Cancel => cancel(app, active, worker),
+      },
+      |_worker, id| dictation::ended_without_key(app, id),
+      |worker, active, id, action, account| match active.take() {
+        Some(current) if current.id == id => act(app, current, action, worker),
+        None if action == Action::UnrecordedTap => {
+          dictation_preview::show_hint(app, id);
+          None
+        }
+        None if action == Action::Start => press(app, id, account, worker),
+        Some(current) if action == Action::Start => {
+          // The key's gesture is the one source of what the key did: a
+          // dictation it no longer knows goes.
+          tracing::warn!("dictation started while another was recording");
+          end_recording(app, &mut Some(current), worker, RecordingEnd::Cancel);
+          press(app, id, account, worker)
+        }
+        // An action for a dictation that already ended.
+        other => other,
+      },
+      |_worker, active, id, device| {
         if let Some(recording) = active.as_ref().filter(|recording| {
           recording.id == id
             && matches!(recording.capture.keying, Keying::Held | Keying::Locked)
@@ -524,38 +711,104 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
             Err(dictation_preview::SwitchFailure::Microphone),
           );
         }
-      }
-      Ok(Command::Retype { focus, generation }) => {
+      },
+      |_worker, active, focus, generation| {
         // A dictation recording now has the keyboard to itself.
         if active.is_none() {
           retype(app, focus.as_ref(), generation);
         }
-      }
-      Ok(Command::Discard) => {
-        // The key's listener was replaced: nothing is transcribed.
-        if let Some(active) = active.take() {
-          cancel(app, active, &mut worker);
+      },
+      |worker, active| match active.take() {
+        Some(current) => tick(app, current, worker),
+        None => {
+          worker.slot.unload();
+          None
         }
-      }
-      Err(RecvTimeoutError::Timeout) => {
-        active = match active.take() {
-          Some(current) => tick(app, current, &mut worker),
-          None => {
-            worker.slot.unload();
-            None
-          }
-        };
-      }
-      Err(RecvTimeoutError::Disconnected) => break,
+      },
+    ) {
+      break;
     }
-  }
-  // Dictation was turned off with the key still down: nothing is kept.
-  if let Some(active) = active {
-    cancel(app, active, &mut worker);
   }
   // A load still running for a cancelled dictation ends too: dictation
   // turned on again waits for it.
   worker.workers.kill();
+}
+
+/// Processes one command or timeout event for the engine loop, routing
+/// `Command::Discard` and `RecvTimeoutError::Disconnected` through
+/// `end_recording_with`. Returns `false` when the command channel closed.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "engine event dispatch shares one testable loop step without a one-off trait"
+)]
+fn step_engine_event<A, C>(
+  event: Result<Command, RecvTimeoutError>,
+  active: &mut Option<A>,
+  ctx: &mut C,
+  id_of: impl Fn(&A) -> DictationId,
+  run_end: impl FnOnce(&mut C, A, RecordingEnd),
+  ended_without_key: impl FnOnce(&mut C, DictationId),
+  on_key: impl FnOnce(
+    &mut C,
+    &mut Option<A>,
+    DictationId,
+    Action,
+    Option<crate::dictation_ai::Binding>,
+  ) -> Option<A>,
+  on_switch: impl FnOnce(&mut C, &mut Option<A>, DictationId, Option<String>),
+  on_retype: impl FnOnce(&mut C, &mut Option<A>, Option<FocusTarget>, Option<u64>),
+  on_timeout: impl FnOnce(&mut C, &mut Option<A>) -> Option<A>,
+) -> bool {
+  match event {
+    Ok(Command::Key(id, action, account)) => {
+      *active = on_key(ctx, active, id, action, account);
+      true
+    }
+    Ok(Command::SwitchMicrophone(id, device)) => {
+      on_switch(ctx, active, id, device);
+      true
+    }
+    Ok(Command::Retype { focus, generation }) => {
+      on_retype(ctx, active, focus, generation);
+      true
+    }
+    Ok(Command::Discard) => {
+      if let Some(active_val) = active.take() {
+        let id = id_of(&active_val);
+        run_end(ctx, active_val, RecordingEnd::Cancel);
+        ended_without_key(ctx, id);
+      }
+      true
+    }
+    Err(RecvTimeoutError::Timeout) => {
+      *active = on_timeout(ctx, active);
+      true
+    }
+    Err(RecvTimeoutError::Disconnected) => {
+      if let Some(active_val) = active.take() {
+        let id = id_of(&active_val);
+        run_end(ctx, active_val, RecordingEnd::Cancel);
+        ended_without_key(ctx, id);
+      }
+      false
+    }
+  }
+}
+
+/// Maps key actions that end an active recording to their [`RecordingEnd`].
+const fn action_recording_end(action: Action) -> Option<RecordingEnd> {
+  match action {
+    Action::Finish => Some(RecordingEnd::Complete(Ending::Key)),
+    Action::Cancel | Action::Discard | Action::SingleTap => Some(RecordingEnd::Cancel),
+    Action::Start
+    | Action::UnrecordedTap
+    | Action::Confirm
+    | Action::Lock
+    | Action::Pause
+    | Action::Resume
+    | Action::AskCancel
+    | Action::KeepRecording => None,
+  }
 }
 
 /// Starts dictation `id`; `None` when it cannot record, and then the key's
@@ -655,6 +908,14 @@ fn act(
       if capture.keying == Keying::Resuming {
         capture.on_resume();
         dictation_preview::paused(app, false);
+      } else {
+        retire_opening_on_pause(
+          &signal,
+          &mut capture.opening,
+          &mut capture.bluetooth_start,
+          &capture.recorder.tape,
+          CUE_TIMING,
+        );
       }
       if capture.recorder.stop.0.send(signal).is_err() {
         capture.keying = previous;
@@ -670,18 +931,16 @@ fn act(
       dictation_preview::keep_recording(app);
       Some(active)
     }
-    Action::Finish => {
-      complete(app, active, worker, Ending::Key);
-      None
-    }
-    // Escape, a tap or a shortcut on the key: nothing is transcribed.
-    Action::Cancel | Action::Discard | Action::SingleTap => {
+    Action::Finish | Action::Cancel | Action::Discard | Action::SingleTap => {
       let id = active.id;
-      cancel(app, active, worker);
-      if action == Action::SingleTap {
+      let mut slot = Some(active);
+      let ended = finish_key_action(&mut slot, action, |slot, end| {
+        end_recording(app, slot, worker, end);
+      });
+      if ended && action == Action::SingleTap {
         dictation_preview::show_hint(app, id);
       }
-      None
+      slot
     }
   }
 }
@@ -708,16 +967,26 @@ fn tick(
   {
     active.warm_up(app);
   }
-  if let Some(ended) = active.capture.recorder.ended() {
-    // The key's gesture forgets it first, so the next press starts anew.
-    dictation::ended_without_key(app, active.id);
-    complete(app, active, worker, Ending::Capture(ended));
-    return None;
+  if let Some(ending) =
+    tick_ending(active.capture.recorder.ended(), &active.capture.live)
+  {
+    let mut slot = Some(active);
+    finish_tick_ending(&mut slot, Some(ending), |slot, end| {
+      end_recording(app, slot, worker, end);
+    });
+    return slot;
   }
   // Only announce a pause once the owner has dropped the microphone.
   let capture = &mut active.capture;
-  let (signal, preview_paused) =
-    advance_pause_state(&mut capture.keying, &mut capture.pending_pause, tape_paused);
+  let (signal, preview_paused) = advance_pause_and_opening(
+    &mut capture.keying,
+    &mut capture.pending_pause,
+    tape_paused,
+    &mut capture.opening,
+    &mut capture.bluetooth_start,
+    &capture.recorder.tape,
+    CUE_TIMING,
+  );
   if let Some(paused) = preview_paused {
     dictation_preview::paused(app, paused);
   }
@@ -730,9 +999,11 @@ fn tick(
     }
   }
   if active.capture.stop_phrase_heard() {
-    dictation::ended_without_key(app, active.id);
-    complete(app, active, worker, Ending::StopPhrase);
-    return None;
+    let mut slot = Some(active);
+    finish_tick_ending(&mut slot, Some(Ending::StopPhrase), |slot, end| {
+      end_recording(app, slot, worker, end);
+    });
+    return slot;
   }
   // Between transcription results too: a password field that takes focus
   // while the panel shows hides it at once.
@@ -744,38 +1015,133 @@ fn tick(
   Some(active)
 }
 
+struct StopRecordingHooks<
+  SetPhase,
+  ReleaseTrace,
+  ReleasePreview,
+  RunTail,
+  CloseRecorder,
+  RestoreMedia,
+  PlayStop,
+> {
+  set_phase: SetPhase,
+  release_trace: ReleaseTrace,
+  release_preview: ReleasePreview,
+  run_tail: RunTail,
+  close_recorder: CloseRecorder,
+  restore_media: RestoreMedia,
+  play_stop: PlayStop,
+}
+
+/// Shared stop-recording transition between `complete()` and `finish()`:
+/// leaves recording immediately, skips the key-release tail for non-key endings
+/// (including `Ending::CloudFailed`), closes the microphone, restores media,
+/// and plays `Cue::Stop` when `sounded` is true.
+fn stop_recording_for_finish<S, R>(
+  state: S,
+  ending: Ending,
+  keying: Keying,
+  sounded: bool,
+  hooks: StopRecordingHooks<
+    impl FnOnce(Phase),
+    impl FnOnce(&mut S),
+    impl FnOnce(),
+    impl FnOnce(&mut S),
+    impl FnOnce(S) -> R,
+    impl FnOnce(&mut R),
+    impl FnOnce(Cue),
+  >,
+) -> R {
+  let mut state = state;
+  (hooks.set_phase)(Phase::Transcribing);
+  (hooks.release_trace)(&mut state);
+  (hooks.release_preview)();
+  // Only a key lets go while the speaker may still say the last word.
+  if ending == Ending::Key && matches!(keying, Keying::Locked | Keying::Held) {
+    (hooks.run_tail)(&mut state);
+  }
+  let mut stopped = (hooks.close_recorder)(state);
+  // Recording stopped: other sound comes back, before the stop sound.
+  (hooks.restore_media)(&mut stopped);
+  // Only once the microphone is closed, so the transcript cannot hear it.
+  if sounded {
+    (hooks.play_stop)(Cue::Stop);
+  }
+  stopped
+}
+
 /// Stops recording, transcribes and types the dictation.
 fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: Ending) {
   let Active {
-    mut capture,
+    capture,
     focus,
     continues,
     context,
-    mut trace,
+    trace,
     temporary_epoch,
     ..
   } = active;
-  dictation::set_phase(app, Phase::Transcribing);
-  trace.release();
-  dictation_preview::release(app);
-  // Only a key lets go while the speaker may still say the last word.
-  if ending == Ending::Key && matches!(capture.keying, Keying::Locked | Keying::Held) {
-    let released = Instant::now();
-    record_tail(
-      trace.held(),
-      || {
-        capture.listen();
-        capture.segmenter.quiet_tail()
+  let keying = capture.keying;
+  let sounded = capture.sounded;
+  let (device, stopped_capture, trace, _media) = stop_recording_for_finish(
+    (capture, trace),
+    ending,
+    keying,
+    sounded,
+    StopRecordingHooks {
+      set_phase: |phase| dictation::set_phase(app, phase),
+      release_trace: |(_, trace): &mut (Capture, Trace)| {
+        let _ = trace.release();
       },
-      || released.elapsed(),
-      thread::sleep,
-    );
-  }
-  let device = capture.recorder.device_now();
+      release_preview: || dictation_preview::release(app),
+      run_tail: |(capture, trace): &mut (Capture, Trace)| {
+        let released = Instant::now();
+        record_tail(
+          trace.held(),
+          || {
+            capture.listen();
+            capture.segmenter.quiet_tail()
+          },
+          || released.elapsed(),
+          thread::sleep,
+        );
+      },
+      close_recorder: |(capture, trace): (Capture, Trace)| {
+        let device = capture.recorder.device_now();
+        let channels = capture.recorder.channels;
+        let rate = capture.recorder.rate;
+        let bluetooth_start = capture
+          .bluetooth_start
+          .or_else(|| capture.recorder.bluetooth_ended(capture.opening));
+        let finished = capture.recorder.finish();
+        let stopped = StoppedCapture {
+          finished,
+          channels,
+          rate,
+          recorded: capture.recorded,
+          bluetooth_start,
+          mixer: capture.mixer,
+          segmenter: capture.segmenter,
+          live: capture.live,
+          cancelled: capture.cancelled,
+          language: capture.language,
+          cleanup: capture.cleanup,
+          stop_phrases: capture.stop_phrases,
+          account: capture.account,
+          custom_words: capture.custom_words,
+        };
+        (device, stopped, trace, capture.media)
+      },
+      restore_media: |(_, _, _, media): &mut (_, _, _, Option<MediaGuard>)| {
+        drop(media.take());
+      },
+      play_stop: dictation_sounds::play,
+    },
+  );
   let mut moved = None;
-  let outcome = match finish(
+  let finish_result = finish(
     app,
-    capture,
+    stopped_capture,
     Delivery {
       focus: focus.as_ref(),
       continues: continues.as_ref(),
@@ -786,10 +1152,43 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     },
     worker,
     &mut moved,
-  ) {
+  );
+  let outcome = apply_complete_outcome(
+    ending,
+    finish_result,
+    |failed| dictation::report_input_failure(app, failed, device.clone()),
+    |failed, retype_generation| {
+      dictation::report_input_failure_with_retype(
+        app,
+        failed,
+        device.clone(),
+        retype_generation,
+      )
+    },
+    || crate::dictation_notice::on_cloud_partial(app),
+    || crate::dictation_notice::on_length_limit(app),
+  );
+  dictation::set_phase(app, Phase::Idle);
+  end(app, &trace, outcome, moved);
+}
+
+fn apply_complete_outcome(
+  ending: Ending,
+  finish_result: Result<Delivered, DeliveryFailure>,
+  on_cut_short: impl FnOnce(Failed),
+  on_failure: impl FnOnce(Failed, Option<u64>),
+  on_cloud_partial: impl FnOnce(),
+  on_length_limit: impl FnOnce(),
+) -> Outcome {
+  let mut cloud_partial = false;
+  let outcome = match finish_result {
     Ok(Delivered::Inserted { method, cut_short }) => {
       if let Some(failed) = cut_short {
-        dictation::report_input_failure(app, failed, device);
+        on_cut_short(failed);
+        if failed.failure == Failure::CloudTranscription {
+          cloud_partial = true;
+          on_cloud_partial();
+        }
       }
       match method {
         Method::Typed(_) => Outcome::Typed,
@@ -803,33 +1202,16 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
       failed,
       retype_generation,
     }) => {
-      dictation::report_input_failure_with_retype(
-        app,
-        failed,
-        device,
-        retype_generation,
-      );
+      on_failure(failed, retype_generation);
       Outcome::Failed(failed)
     }
   };
   // Told after the text, which matters more; a lost microphone is told by
   // its own failure.
-  let full = ending == Ending::Capture(CaptureEnd::Full);
-  let full = full
-    && !matches!(
-      outcome,
-      Outcome::Failed(Failed {
-        failure: Failure::PasteUnread
-          | Failure::PasteUnreadInsert
-          | Failure::PasteReplaced,
-        ..
-      })
-    );
-  if full {
-    crate::dictation_notice::on_length_limit(app);
+  if show_length_limit_notice(ending, outcome, cloud_partial) {
+    on_length_limit();
   }
-  dictation::set_phase(app, Phase::Idle);
-  end(app, &trace, outcome, moved);
+  outcome
 }
 
 /// Logs the hold: how long, how much audio, how many stretches were cut
@@ -841,6 +1223,7 @@ fn log_hold(
   frames: usize,
   rate: u32,
   stretches: usize,
+  bluetooth_start: Option<BluetoothStart>,
 ) {
   let globe_key = (dictation::hold_key(app) == HoldChoice::Fn).then(GlobeKey::read);
   Line::Hold {
@@ -848,6 +1231,7 @@ fn log_hold(
     audio: Duration::from_secs_f64(frames as f64 / f64::from(rate.max(1))),
     stretches,
     globe_key,
+    bluetooth_start,
   }
   .log();
 }
@@ -862,17 +1246,144 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   } = active;
   let held = trace.release();
   let frames = capture.recorded + capture.recorder.waiting_frames();
+  let bluetooth_start = capture
+    .bluetooth_start
+    .or_else(|| capture.recorder.bluetooth_ended(capture.opening));
   log_hold(
     app,
     held,
     frames,
     capture.recorder.rate,
     capture.live.sent(),
+    bluetooth_start,
   );
-  capture.cancel(worker);
+  capture.cancel(app, worker);
   dictation::set_phase(app, Phase::Idle);
   dictation_preview::discard(app, id);
   log_end(&trace, Outcome::Cancelled, None);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecordingEnd {
+  Complete(Ending),
+  Cancel,
+}
+
+fn end_recording(
+  app: &AppHandle,
+  active: &mut Option<Active>,
+  worker: &mut LocalSpeech,
+  end: RecordingEnd,
+) {
+  end_recording_with(
+    active,
+    end,
+    |a| a.id,
+    |a, end| match end {
+      RecordingEnd::Complete(ending) => complete(app, a, worker, ending),
+      RecordingEnd::Cancel => cancel(app, a, worker),
+    },
+    |id| dictation::ended_without_key(app, id),
+  );
+}
+
+fn finish_key_action<A>(
+  active: &mut Option<A>,
+  action: Action,
+  end: impl FnOnce(&mut Option<A>, RecordingEnd),
+) -> bool {
+  let Some(recording_end) = action_recording_end(action) else {
+    return false;
+  };
+  end(active, recording_end);
+  true
+}
+
+fn finish_tick_ending<A>(
+  active: &mut Option<A>,
+  ending: Option<Ending>,
+  end: impl FnOnce(&mut Option<A>, RecordingEnd),
+) {
+  if let Some(ending) = ending {
+    end(active, RecordingEnd::Complete(ending));
+  }
+}
+
+fn end_recording_with<A>(
+  active: &mut Option<A>,
+  end: RecordingEnd,
+  id_of: impl Fn(&A) -> DictationId,
+  run: impl FnOnce(A, RecordingEnd),
+  ended_without_key: impl FnOnce(DictationId),
+) {
+  let Some(active) = active.take() else {
+    return;
+  };
+  let id = id_of(&active);
+  match end {
+    RecordingEnd::Complete(_) => {
+      // Tell the gesture first, before transcription blocks.
+      ended_without_key(id);
+      run(active, end);
+    }
+    RecordingEnd::Cancel => {
+      run(active, end);
+      ended_without_key(id);
+    }
+  }
+}
+
+fn tick_ending<T: Transcribe + Send + 'static>(
+  capture_ended: Option<CaptureEnd>,
+  live: &Live<T>,
+) -> Option<Ending> {
+  if let Some(ended) = capture_ended {
+    return Some(Ending::Capture(ended));
+  }
+  live.cloud_failed().then_some(Ending::CloudFailed)
+}
+
+fn show_length_limit_notice(
+  ending: Ending,
+  outcome: Outcome,
+  cloud_partial: bool,
+) -> bool {
+  ending == Ending::Capture(CaptureEnd::Full)
+    && !cloud_partial
+    && !matches!(
+      outcome,
+      Outcome::Cancelled
+        | Outcome::Failed(Failed {
+          failure: Failure::PasteUnread
+            | Failure::PasteUnreadInsert
+            | Failure::PasteReplaced,
+          ..
+        })
+    )
+}
+
+/// Keeps `active_cancelled` registered through transcription, AI cleanup,
+/// and `wait_for_released_modifiers()` until right before keeping history or
+/// sending the first key or paste (or any early return).
+struct ClearActiveCancelOnDrop<'a> {
+  state: &'a dictation::DictationState,
+  cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for ClearActiveCancelOnDrop<'_> {
+  fn drop(&mut self) {
+    self.state.clear_active_cancelled(&self.cancelled);
+  }
+}
+
+impl ClearActiveCancelOnDrop<'_> {
+  /// Clears the registration right before keeping history or sending the first
+  /// key or paste and reports whether cancellation was requested up to that moment.
+  fn into_cancelled(self) -> bool {
+    let cancelled = Arc::clone(&self.cancelled);
+    drop(self);
+    cancelled.load(Ordering::SeqCst)
+  }
 }
 
 /// Logs how the dictation ended; whatever the end, the preview goes.
@@ -902,6 +1413,7 @@ struct Capture {
   mixer: ChannelMixer,
   segmenter: Segmenter,
   live: Live<Engines>,
+  cancelled: Arc<AtomicBool>,
   language: SpeakerLanguage,
   /// Whether the text goes through AI cleanup, and what cleanup may read
   /// besides the kind of app.
@@ -913,6 +1425,8 @@ struct Capture {
   /// the start sound played then, so the stop sound plays too.
   opening: Opening,
   sounded: bool,
+  media_started: bool,
+  bluetooth_start: Option<BluetoothStart>,
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
   keying: Keying,
@@ -941,22 +1455,20 @@ impl Capture {
     }
   }
 
-  fn recorded_duration(&self) -> Duration {
-    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
-  }
-
   /// Drains any pre-pause samples on the closed microphone's tape, flushes
   /// held pre-pause speech as an earlier stretch, and advances the stop-phrase
   /// boundary so only post-resume text can finish the dictation.
   fn on_resume(&mut self) {
     self.listen();
-    let recorded = self.recorded_duration();
     resume_stop_phrases(
       &mut self.segmenter,
       &mut self.live,
       !self.stop_phrases.is_empty(),
-      recorded,
     );
+  }
+
+  fn recorded_duration(&self) -> Duration {
+    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
   }
 
   /// Whether a hands-free dictation's last words were a stop phrase and
@@ -975,7 +1487,8 @@ impl Capture {
 
   /// Discards the dictation, texts in progress included, without waiting
   /// for its thread; the worker stays warm.
-  fn cancel(self, worker: &mut LocalSpeech) {
+  fn cancel(self, app: &AppHandle, worker: &mut LocalSpeech) {
+    dictation::clear_active_cancelled(app, &self.cancelled);
     drop(self.recorder);
     discard(self.live, worker);
   }
@@ -1034,7 +1547,8 @@ fn begin(
     cloud_model,
     language.hint,
     words,
-  );
+  )
+  .with_cancelled(Arc::clone(&cancelled));
   if initial == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
@@ -1054,6 +1568,7 @@ fn begin(
     },
   };
   let mut transcription = Transcription::new(engines, destination, local_installed)
+    .with_budget(crate::dictation_live::CloudBudget::shared())
     .listening_for(stop_phrases.clone());
   if initial != destination {
     transcription.use_local_fallback();
@@ -1064,17 +1579,21 @@ fn begin(
       tracing::warn!(%error, "dictation transcription failed to start");
       dictation_cloud::failure(destination, local_installed)
     })?;
+  dictation::register_active_cancelled(app, Arc::clone(&cancelled));
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
     mixer: ChannelMixer::new(recorder.channels, recorder.rate),
     recorder,
     live,
+    cancelled,
     language,
     cleanup,
     sharing,
     recorded: 0,
     opening: Opening::Pressed,
     sounded: false,
+    media_started: false,
+    bluetooth_start: None,
     media: None,
     keying: Keying::Held,
     pending_pause: None,
@@ -1118,9 +1637,26 @@ impl From<Failure> for DeliveryFailure {
   }
 }
 
+struct StoppedCapture {
+  finished: Finished,
+  channels: usize,
+  rate: u32,
+  recorded: usize,
+  bluetooth_start: Option<BluetoothStart>,
+  mixer: ChannelMixer,
+  segmenter: Segmenter,
+  live: Live<Engines>,
+  cancelled: Arc<AtomicBool>,
+  language: SpeakerLanguage,
+  cleanup: bool,
+  stop_phrases: Vec<String>,
+  account: Option<crate::dictation_ai::Binding>,
+  custom_words: Vec<crate::dictation_words::CustomWord>,
+}
+
 fn finish(
   app: &AppHandle,
-  capture: Capture,
+  capture: StoppedCapture,
   delivery: Delivery<'_>,
   worker: &mut LocalSpeech,
   moved: &mut Option<dictation_focus::Moved>,
@@ -1133,31 +1669,25 @@ fn finish(
     ending,
     temporary_epoch,
   } = delivery;
-  let Capture {
-    recorder,
+  let StoppedCapture {
+    finished: Finished { last, lost, signal },
+    channels,
+    rate,
+    recorded,
+    bluetooth_start,
     mut mixer,
     mut segmenter,
     mut live,
+    cancelled,
     language,
     cleanup: cleanup_enabled,
-    recorded,
-    sounded,
-    media,
     stop_phrases,
     account,
     custom_words,
-    ..
   } = capture;
   let words = words_of(&custom_words);
-  let channels = recorder.channels;
-  let rate = recorder.rate;
   let stretches = live.sent();
   let held = trace.held();
-  // A microphone that stopped midway leaves what it already delivered: the
-  // stretches sent while the key was down still count.
-  let Finished { last, lost, signal } = recorder.finish();
-  // Recording stopped: other sound comes back, before the stop sound.
-  drop(media);
   // Counted once the stream stopped, so the last frames it delivered count.
   log_hold(
     app,
@@ -1165,14 +1695,18 @@ fn finish(
     recorded + last.len() / channels.max(1),
     rate,
     stretches,
+    bluetooth_start,
   );
-  // Only once the microphone is closed, so the transcript cannot hear it.
-  if sounded {
-    dictation_sounds::play(Cue::Stop);
-  }
   for stretch in segmenter.push(&mixer.mix(&last)) {
     live.send(stretch);
   }
+  // Keep `active_cancelled` registered through transcription, AI cleanup, and
+  // `wait_for_released_modifiers()` until right before the first key or paste.
+  let dictation_state = app.state::<dictation::DictationState>();
+  let clear_cancel = ClearActiveCancelOnDrop {
+    state: dictation_state.inner(),
+    cancelled: Arc::clone(&cancelled),
+  };
   let rest = segmenter.finish();
   // A denied input and a silent driver can deliver identical samples.
   if !rest.signal {
@@ -1185,7 +1719,36 @@ fn finish(
   }
   // A soft last word the pause gate heard is transcribed, not judged again.
   live.send_rest(rest);
-  let (ended, engines, tally) = live.finish_tallied().ok_or(Failure::Transcription)?;
+  // Claim Escape while waiting for the final transcription so pressing Esc
+  // interrupts a blocked final upload wait immediately; drop it before AI
+  // cleanup so Esc during cleanup keeps its meaning (skip cleanup).
+  let escape_claim = dictation::claim_escape_for_cleanup(
+    app,
+    crate::dictation_cleanup_skip::SkipKeyReport::new(|_key| {}),
+  )
+  .map(|(claim, skipped)| {
+    let cancel_on_esc = Arc::clone(&cancelled);
+    tauri::async_runtime::spawn(async move {
+      if skipped.await.is_ok() {
+        cancel_on_esc.store(true, Ordering::SeqCst);
+      }
+    });
+    claim
+  });
+  let finish_result = live.finish_interruptible();
+  drop(escape_claim);
+  let (ended, engines, tally) = match finish_result {
+    crate::dictation_live::FinishRun::Done(ended, engines, tally) => {
+      (ended, engines, tally)
+    }
+    crate::dictation_live::FinishRun::Cancelled(returning) => {
+      worker.slot = WorkerSlot::Returning(returning);
+      return Ok(Delivered::Cancelled);
+    }
+    crate::dictation_live::FinishRun::Panicked => {
+      return Err(Failure::Transcription.into());
+    }
+  };
   // Some stretches went to the speech model on this computer, which takes
   // no custom words.
   let transcribed_here = engines.destination == Destination::Local || tally.fell_back;
@@ -1202,22 +1765,19 @@ fn finish(
   }
   .log();
   worker.slot = engines.worker;
-  let text = match ended {
-    Ended::Text(text) => text,
+  let (text, partial_failure) = match ended {
+    Ended::Text(text) => (text, None),
+    Ended::Partial { text, failure } => (text, Some(failure)),
     Ended::Failed(failure) => return Err(failure.into()),
     Ended::Cancelled => return Ok(Delivered::Cancelled),
   };
-  // The stop phrase goes first, so no later pass reads it as text.
-  let stopped;
-  let text = match ending {
-    Ending::StopPhrase => {
-      stopped = dictation_voice_commands::strip_trailing(&text, &stop_phrases);
-      stopped.as_deref().unwrap_or(text.as_str())
-    }
-    Ending::Key | Ending::Capture(_) => text.as_str(),
-  }
-  .trim();
-  if text.is_empty() {
+  let Some((prepared, spoken)) = prepare_transcript(
+    &text,
+    ending,
+    partial_failure.is_some(),
+    &stop_phrases,
+    &dictation::instruction_phrases(app, &language.speaker),
+  ) else {
     if lost {
       return Err(Failure::Microphone.into());
     }
@@ -1229,19 +1789,9 @@ fn finish(
     return heard_nothing(held)
       .map(|()| Delivered::Empty)
       .map_err(DeliveryFailure::from);
-  }
-  // A spoken instruction is split off next, before any pass reads it as
-  // text: what follows its phrase is for cleanup, never typed.
-  let instructed = dictation_voice_commands::split_instruction(
-    text,
-    &dictation::instruction_phrases(app, &language.speaker),
-  );
-  let (text, spoken) = match &instructed {
-    Some(Instructed { text, instruction }) => {
-      (text.as_str(), Some(instruction.as_str()))
-    }
-    None => (text, None),
   };
+  let text = prepared.as_str();
+  let spoken = spoken.as_deref();
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
   let learned = account.as_ref().map_or_else(
@@ -1307,6 +1857,12 @@ fn finish(
     sides,
   }
   .log();
+  // Check cancellation before touching clipboard history or delivering text;
+  // keep `clear_cancel` registered through `wait_for_released_modifiers()`
+  // until right before the first key or paste.
+  if cancelled.load(Ordering::SeqCst) {
+    return Ok(Delivered::Cancelled);
+  }
   let joining = dictation_continuation::Joining {
     previous: continues,
     names: &words,
@@ -1323,6 +1879,8 @@ fn finish(
       },
       moved,
       temporary_epoch,
+      &cancelled,
+      clear_cancel,
     )
   });
   let (result, insertion_trace, kept_in_history, retype_generation) = delivered;
@@ -1332,6 +1890,11 @@ fn finish(
     kept_in_history,
   }
   .log();
+  let result = match result {
+    Ok(true) => Ok(()),
+    Ok(false) => return Ok(Delivered::Cancelled),
+    Err(failed) => Err(failed),
+  };
   // Told after the text, which matters more.
   if result.is_ok()
     && spoken.is_some()
@@ -1339,12 +1902,46 @@ fn finish(
   {
     crate::dictation_notice::on_instruction_not_applied(app);
   }
+  let cut_short = partial_failure.or_else(|| lost.then_some(Failure::Microphone));
   result
-    .map(|()| inserted(insertion_trace.method, lost, kept_in_history))
+    .map(|()| inserted(insertion_trace.method, cut_short, kept_in_history))
     .map_err(|failed| DeliveryFailure {
       failed,
       retype_generation,
     })
+}
+
+/// Prepares the raw transcript for delivery: strips the trailing stop phrase
+/// when the dictation ended by stop phrase, trims, and splits off a spoken
+/// cleanup instruction only when the transcript is complete. Returns `None`
+/// when nothing remains after stripping and trimming.
+fn prepare_transcript(
+  text: &str,
+  ending: Ending,
+  partial: bool,
+  stop_phrases: &[String],
+  instruction_phrases: &[String],
+) -> Option<(String, Option<String>)> {
+  // The stop phrase goes first, so no later pass reads it as text (also on
+  // partial text, so a trailing stop phrase is never typed into the document).
+  let stripped = match ending {
+    Ending::StopPhrase => dictation_voice_commands::strip_trailing(text, stop_phrases),
+    Ending::Key | Ending::Capture(_) | Ending::CloudFailed => None,
+  };
+  let text = stripped.as_deref().unwrap_or(text).trim();
+  if text.is_empty() {
+    return None;
+  }
+  // A spoken instruction is split off next, before any pass reads it as
+  // text: what follows its phrase is for cleanup, never typed. Skip this
+  // on a partial cloud transcript so a cut-off instruction is never applied.
+  if partial {
+    return Some((text.to_string(), None));
+  }
+  match dictation_voice_commands::split_instruction(text, instruction_phrases) {
+    Some(Instructed { text, instruction }) => Some((text, Some(instruction))),
+    None => Some((text.to_string(), None)),
+  }
 }
 
 /// Whether a spoken instruction reached the typed text: sent with the
@@ -1353,18 +1950,26 @@ const fn instruction_applied(sent: bool, cleanup: Cleanup) -> bool {
   sent && matches!(cleanup, Cleanup::Applied)
 }
 
-fn inserted(method: Method, lost: bool, kept_in_history: bool) -> Delivered {
+fn inserted(
+  method: Method,
+  cut_short: Option<Failure>,
+  kept_in_history: bool,
+) -> Delivered {
   Delivered::Inserted {
     method,
-    cut_short: lost.then_some(Failed {
-      failure: Failure::Microphone,
+    cut_short: cut_short.map(|failure| Failed {
+      failure,
       kept_in_history,
     }),
   }
 }
 
-/// Keeps the text and types it: what came of it, how long the focus read
-/// before typing took, and whether the text is in clipboard history.
+/// Keeps the text and types it: `Ok(true)` when inserted, `Ok(false)` when
+/// cancelled right before the first key or paste, or `Err(failed)`.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "keeps delivery and pre-send cancel guard together without adding a one-off wrapper"
+)]
 fn deliver(
   app: &AppHandle,
   text: &str,
@@ -1372,43 +1977,41 @@ fn deliver(
   target: Target<'_>,
   moved: &mut Option<dictation_focus::Moved>,
   temporary_epoch: u64,
-) -> (Result<(), Failed>, InsertionTrace, bool, Option<u64>) {
+  cancelled: &AtomicBool,
+  clear_cancel: ClearActiveCancelOnDrop<'_>,
+) -> (Result<bool, Failed>, InsertionTrace, bool, Option<u64>) {
   let Target { focus, joining } = target;
-  // Focus may have moved to a password field meanwhile: such text is
-  // neither kept nor typed.
-  if dictation_focus::in_password_field(dictation_focus::current(app).as_ref()) {
-    return (
-      Err(Failure::PasswordField.into()),
-      InsertionTrace::default(),
-      false,
-      None,
-    );
-  }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
   let plain = dictation_cleanup::typed_text(text, cleaned);
-  // Kept before typing, so a dictation that cannot be typed is not lost.
-  let kept = clipboard::keep_dictation(app, &plain, identifier);
-  let kept_in_history = kept.is_some();
-  if let Some(history_id) = kept {
-    dictation::remember_last(
-      app,
-      LastDictation {
-        source: LastSource::History(history_id),
-        transcript: text.to_string(),
-        cleaned: cleaned.map(<[Segment]>::to_vec),
-      },
-    );
-  }
   let mut insertion_trace = InsertionTrace::default();
-  let typed = type_into_focus(
-    app,
-    text,
-    cleaned,
-    Target { focus, joining },
-    &mut insertion_trace,
-    moved,
+  let (typed, kept_in_history) = deliver_with(
+    || dictation_focus::in_password_field(dictation_focus::current(app).as_ref()),
+    |on_ready_to_send| {
+      type_into_focus(
+        app,
+        text,
+        cleaned,
+        Target { focus, joining },
+        &mut insertion_trace,
+        moved,
+        Some(clear_cancel),
+        on_ready_to_send,
+      )
+    },
+    || clipboard::keep_dictation(app, &plain, identifier),
+    |history_id| {
+      dictation::remember_last(
+        app,
+        LastDictation {
+          source: LastSource::History(history_id),
+          transcript: text.to_string(),
+          cleaned: cleaned.map(<[Segment]>::to_vec),
+        },
+      );
+    },
   );
   let retype_generation = if !kept_in_history
+    && !cancelled.load(Ordering::SeqCst)
     && typed.is_err()
     && !matches!(typed, Err(Failure::PasswordField))
     && insertion_trace.paste_replaced_refused
@@ -1422,14 +2025,16 @@ fn deliver(
   } else {
     None
   };
-  if let (Ok(typed), Some(target)) = (&typed, focus) {
+  if let (Ok(Some(typed)), Some(target)) = (&typed, focus) {
     // What went into the field, joined to the dictation before.
     crate::dictation_edits::after_typing(app, typed, target.process_id());
   }
-  let result = typed.map(drop).map_err(|failure| Failed {
-    failure,
-    kept_in_history,
-  });
+  let result = typed
+    .map(|typed| typed.is_some())
+    .map_err(|failure| Failed {
+      failure,
+      kept_in_history,
+    });
   (result, insertion_trace, kept_in_history, retype_generation)
 }
 
@@ -1468,6 +2073,8 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>, generation: Option<u6
     },
     &mut insertion_trace,
     &mut moved,
+    None,
+    || false,
   ) {
     Ok(_typed) => {
       tracing::info!(method = ?insertion_trace.method, "dictation retype: inserted")
@@ -1547,8 +2154,72 @@ struct Target<'a> {
   joining: &'a dictation_continuation::Joining<'a>,
 }
 
+/// Keeps history and remembers the last dictation exactly once on every
+/// non-cancelled, non-password-field exit from delivery: before sending when
+/// text is sent, or when sending cannot start (`ShortcutHeld`, `FocusChanged`,
+/// `FocusUnconfirmed`). A cancelled dictation or password field before writing
+/// never writes; if focus moves or enters a password field while history is
+/// being written, nothing is sent and the single history entry stays.
+fn deliver_with<T>(
+  in_password_field: impl FnOnce() -> bool,
+  run_type: impl FnOnce(&mut dyn FnMut() -> bool) -> Result<Option<T>, Failure>,
+  keep_history: impl FnOnce() -> Option<String>,
+  remember_last: impl FnOnce(String),
+) -> (Result<Option<T>, Failure>, bool) {
+  if in_password_field() {
+    return (Err(Failure::PasswordField), false);
+  }
+  let mut kept_in_history = false;
+  let mut keep = Some((keep_history, remember_last));
+  let mut save = || {
+    if let Some((keep_history, remember_last)) = keep.take()
+      && let Some(history_id) = keep_history()
+    {
+      kept_in_history = true;
+      remember_last(history_id);
+      return true;
+    }
+    false
+  };
+  let typed = run_type(&mut save);
+  if !matches!(typed, Ok(None) | Err(Failure::PasswordField)) {
+    save();
+  }
+  (typed, kept_in_history)
+}
+
+/// Checks whether the focused field still allows insertion for `pressed`:
+/// refuses password fields, moved focus, and unconfirmed focus.
+fn check_focus_with(
+  pressed: Option<&FocusTarget>,
+  read_focus: impl FnOnce() -> (Option<FocusTarget>, Duration),
+  in_password_field: impl FnOnce(Option<&FocusTarget>) -> bool,
+  focus_read: &mut Option<Duration>,
+  moved: &mut Option<dictation_focus::Moved>,
+) -> Result<Option<FocusTarget>, Failure> {
+  let (current, read) = read_focus();
+  *focus_read = Some(focus_read.map_or(read, |prev| prev + read));
+  if in_password_field(current.as_ref()) {
+    return Err(Failure::PasswordField);
+  }
+  if let (Some(pressed), Some(now)) = (pressed, current.as_ref()) {
+    *moved = dictation_focus::moved(pressed, now);
+  }
+  // Transcription and cleanup take a moment; text goes only to the app the
+  // speaker pressed the shortcut in.
+  match dictation_focus::insertion(pressed, current.as_ref()) {
+    Insertion::Allowed => Ok(current),
+    Insertion::FocusMoved => Err(Failure::FocusChanged),
+    Insertion::FocusUnconfirmed => Err(Failure::FocusUnconfirmed),
+  }
+}
+
 /// Types the dictation into the app pressed in, and returns the text that
-/// went in.
+/// went in, or `Ok(None)` if cancelled right before the first key or paste.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "threads the post-cancel-check hook directly without a wrapper struct"
+)]
 fn type_into_focus(
   app: &AppHandle,
   text: &str,
@@ -1556,16 +2227,67 @@ fn type_into_focus(
   target: Target<'_>,
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
-) -> Result<String, Failure> {
+  clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce() -> bool,
+) -> Result<Option<String>, Failure> {
   let Target { focus, joining } = target;
-  let typed = type_checked(app, text, cleaned, target, insertion_trace, moved);
+  let typed = type_checked(
+    app,
+    text,
+    cleaned,
+    target,
+    insertion_trace,
+    moved,
+    clear_cancel,
+    on_ready_to_send,
+  );
   match &typed {
-    Ok(strokes) => dictation_continuation::typed(focus, strokes, joining.previous),
-    Err(_) => dictation_continuation::forget(),
+    Ok(Some(strokes)) => {
+      dictation_continuation::typed(focus, strokes, joining.previous)
+    }
+    Ok(None) | Err(_) => dictation_continuation::forget(),
   }
-  typed.map(|strokes| dictation_continuation::typed_text(&strokes))
+  typed
+    .map(|strokes| strokes.map(|strokes| dictation_continuation::typed_text(&strokes)))
 }
 
+fn type_checked_with<F, P, R>(
+  wait_for_modifiers: impl FnOnce() -> bool,
+  mut check_focus: impl FnMut() -> Result<F, Failure>,
+  prepare: impl FnOnce(F) -> P,
+  clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce() -> bool,
+  send: impl FnOnce(P) -> Result<R, Failure>,
+) -> Result<Option<R>, Failure> {
+  // A modifier still held down would turn typed text into shortcuts.
+  let prepared = if wait_for_modifiers() {
+    check_focus().map(prepare)
+  } else {
+    Err(Failure::ShortcutHeld)
+  };
+  // Last cancellation check right before keeping history or sending the first
+  // key or paste; once cleared, typing is never interrupted in the middle.
+  if let Some(cancel) = clear_cancel
+    && cancel.into_cancelled()
+  {
+    return Ok(None);
+  }
+  match prepared {
+    Ok(prepared) => {
+      // Writing the history can take a moment in which the focus may move.
+      if on_ready_to_send() {
+        check_focus()?;
+      }
+      send(prepared).map(Some)
+    }
+    Err(failure) => Err(failure),
+  }
+}
+
+#[expect(
+  clippy::too_many_arguments,
+  reason = "threads the post-cancel-check hook directly without a wrapper struct"
+)]
 fn type_checked(
   app: &AppHandle,
   text: &str,
@@ -1573,60 +2295,68 @@ fn type_checked(
   target: Target<'_>,
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
-) -> Result<Vec<Stroke>, Failure> {
+  clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce() -> bool,
+) -> Result<Option<Vec<Stroke>>, Failure> {
   let Target { focus, joining } = target;
-  // A modifier still held down would turn typed text into shortcuts.
-  if !dictation_input::wait_for_released_modifiers() {
-    return Err(Failure::ShortcutHeld);
-  }
-  // The wait above can let a password field take focus in the same window,
-  // so the field is checked again just before anything is typed.
-  let (current, read) = dictation_trace::timed(|| dictation_focus::current(app));
-  insertion_trace.focus_read = Some(read);
-  if dictation_focus::in_password_field(current.as_ref()) {
-    return Err(Failure::PasswordField);
-  }
-  if let (Some(pressed), Some(now)) = (focus, current.as_ref()) {
-    *moved = dictation_focus::moved(pressed, now);
-  }
-  // Transcription and cleanup take a moment; text goes only to the app the
-  // speaker pressed the shortcut in.
-  match dictation_focus::insertion(focus, current.as_ref()) {
-    Insertion::Allowed => {}
-    Insertion::FocusMoved => return Err(Failure::FocusChanged),
-    Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
-  }
-  // An unidentified press never enables formatting. A client identified
-  // only at delivery can still require remote pacing or terminal shortcuts.
-  let class = match focus {
-    Some(target) => AppClass::of(target.identifier.as_deref()),
-    None => match AppClass::of(
-      current
-        .as_ref()
-        .and_then(|target| target.identifier.as_deref()),
-    ) {
-      class @ (AppClass::Remote | AppClass::Terminal) => class,
-      _ => AppClass::Other,
+  let InsertionTrace {
+    focus_read,
+    method,
+    paste_replaced_refused,
+  } = insertion_trace;
+  type_checked_with(
+    dictation_input::wait_for_released_modifiers,
+    // The modifier wait and the history write can each let a password field or
+    // another app take focus, so the field is checked through one path before
+    // preparing and again right before sending when history was written.
+    || {
+      check_focus_with(
+        focus,
+        || dictation_trace::timed(|| dictation_focus::current(app)),
+        dictation_focus::in_password_field,
+        focus_read,
+        moved,
+      )
     },
-  };
-  let strokes = dictation_continuation::join(
-    dictation_cleanup::strokes(text, cleaned, class),
-    joining,
-    current.as_ref(),
-  );
-  let insert_text = dictation::insert_text(app);
-  // The field changes now: a watch of the dictation before ends unlearned.
-  crate::dictation_edits::stop();
-  crate::dictation_paste::delivery::send(
-    app,
-    current.as_ref(),
-    class,
-    insert_text,
-    &strokes,
-    &mut insertion_trace.method,
-    &mut insertion_trace.paste_replaced_refused,
-  )?;
-  Ok(strokes)
+    |current| {
+      // An unidentified press never enables formatting. A client identified
+      // only at delivery can still require remote pacing or terminal shortcuts.
+      let class = match focus {
+        Some(target) => AppClass::of(target.identifier.as_deref()),
+        None => match AppClass::of(
+          current
+            .as_ref()
+            .and_then(|target| target.identifier.as_deref()),
+        ) {
+          class @ (AppClass::Remote | AppClass::Terminal) => class,
+          _ => AppClass::Other,
+        },
+      };
+      let strokes = dictation_continuation::join(
+        dictation_cleanup::strokes(text, cleaned, class),
+        joining,
+        current.as_ref(),
+      );
+      (current, class, strokes)
+    },
+    clear_cancel,
+    on_ready_to_send,
+    |(current, class, strokes)| {
+      let insert_text = dictation::insert_text(app);
+      // The field changes now: a watch of the dictation before ends unlearned.
+      crate::dictation_edits::stop();
+      crate::dictation_paste::delivery::send(
+        app,
+        current.as_ref(),
+        class,
+        insert_text,
+        &strokes,
+        method,
+        paste_replaced_refused,
+      )?;
+      Ok(strokes)
+    },
+  )
 }
 
 /// How one stretch becomes text: stella AI for this dictation, or the
@@ -1664,14 +2394,32 @@ impl KeepsWorker for Engines {
 }
 
 impl Transcribe for Engines {
-  fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-    self
-      .cloud
-      .transcribe(samples)
-      .inspect_err(|error| {
+  fn cloud(&mut self, samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+    self.cloud_within(samples, None)
+  }
+
+  fn cloud_ready(&self) -> bool {
+    self.cloud.is_ready()
+  }
+
+  fn cloud_within(
+    &mut self,
+    samples: &[f32],
+    limit: Option<Duration>,
+  ) -> crate::dictation_live::CloudOutcome {
+    match self.cloud.transcribe(samples, limit) {
+      Ok(text) => crate::dictation_live::CloudOutcome::Text(text),
+      Err(dictation_cloud::CloudError::Busy) => {
+        crate::dictation_live::CloudOutcome::Busy
+      }
+      Err(dictation_cloud::CloudError::Away) => {
+        crate::dictation_live::CloudOutcome::Away
+      }
+      Err(dictation_cloud::CloudError::No(error)) => {
         tracing::info!(%error, "stella AI transcription failed");
-      })
-      .ok()
+        crate::dictation_live::CloudOutcome::No
+      }
+    }
   }
 
   fn local(&mut self, samples: &[f32]) -> Option<String> {
@@ -1708,6 +2456,10 @@ impl Transcribe for Engines {
     } else {
       dictation_preview::text(app, text, &self.cancelled);
     }
+  }
+
+  fn cloud_waiting(&mut self, waiting: bool) {
+    dictation_preview::cloud_waiting(&self.preview.app, waiting, &self.cancelled);
   }
 }
 
@@ -1918,6 +2670,10 @@ struct Tape {
   /// Tape position and source format at the last stream change.
   source: Option<(usize, Format)>,
   stream_signal: bool,
+  stream_started: Option<Instant>,
+  audible: bool,
+  silence_dbfs: Option<f32>,
+  no_sound_warned: bool,
   /// Peak dBFS across audio callbacks since the last preview meter read.
   latest_dbfs: Option<f32>,
   /// The device went away or the stream stopped for good: nothing more
@@ -1943,6 +2699,20 @@ impl Tape {
   fn begin_format(&mut self, format: Format) {
     self.source = Some((self.taken + self.samples.len(), format));
     self.stream_signal = false;
+    self.stream_started = Some(Instant::now());
+    self.audible = false;
+    self.silence_dbfs = None;
+  }
+
+  fn bluetooth_summary(&self, outcome: BluetoothOutcome) -> BluetoothStart {
+    BluetoothStart {
+      waited_ms: self
+        .stream_started
+        .map_or(Duration::ZERO, |at| at.elapsed())
+        .as_millis(),
+      outcome,
+      silence_dbfs: self.silence_dbfs.map(|db| db.round() as i32),
+    }
   }
 
   fn observe<T: SizedSample>(&mut self, data: &[T], heard: &AtomicBool)
@@ -1959,6 +2729,17 @@ impl Tape {
       self.signal = true;
       self.stream_signal = true;
       heard.store(true, Ordering::Relaxed);
+    }
+    if CUE_TIMING == CueTiming::AfterFirstAudio
+      && !self.audible
+      && self.input.as_ref().is_some_and(|input| input.bluetooth)
+    {
+      let dbfs = level_dbfs_from(data, |s| s.to_sample::<f32>());
+      if dbfs >= BLUETOOTH_FIRST_AUDIO_DBFS {
+        self.audible = true;
+      } else {
+        self.silence_dbfs = Some(self.silence_dbfs.map_or(dbfs, |prev| prev.max(dbfs)));
+      }
     }
   }
 
@@ -2294,10 +3075,13 @@ impl Recorder {
     })
   }
 
-  /// Whether the stream delivered any audio yet, taken or not.
-  fn delivered(&self) -> bool {
+  /// The summary of a recording that ended while it still waited for sound.
+  fn bluetooth_ended(&self, opening: Opening) -> Option<BluetoothStart> {
+    if CUE_TIMING != CueTiming::AfterFirstAudio || opening != Opening::AwaitingAudio {
+      return None;
+    }
     let tape = lock(&self.tape);
-    tape.taken + tape.samples.len() > 0
+    bluetooth_ended_from_tape(opening, &tape, CUE_TIMING)
   }
 
   /// The name of the input device recorded now, as the OS shows it.
@@ -2595,6 +3379,7 @@ impl Startup {
           elapsed_ms = now.saturating_sub(*started).as_millis(),
           "dictation microphone sound returned after recovery"
         );
+        lock(&opened.tape).no_sound_warned = false;
         warn(false);
       }
       *phase = StartPhase::Heard(*generation);
@@ -2636,6 +3421,7 @@ impl Startup {
         elapsed_ms = now.saturating_sub(*started).as_millis(),
         "dictation microphone still silent after reopen"
       );
+      lock(&opened.tape).no_sound_warned = true;
       warn(true);
     }
     if let Some(id) = id
@@ -2683,6 +3469,7 @@ impl Startup {
     if !stream.is_open() || tried.is_empty() {
       warn(true);
     }
+    lock(&opened.tape).no_sound_warned = true;
     *phase = StartPhase::Warned { started: *started };
   }
 }
@@ -3713,6 +4500,7 @@ fn replace_input<S>(
     tape.input = Some(Arc::new(input));
     tape.latest_dbfs = None;
     tape.awaiting_input = false;
+    tape.no_sound_warned = false;
   }
   probe.committed.store(true, Ordering::Release);
   true
@@ -4097,6 +4885,391 @@ mod tests {
     );
   }
 
+  #[test]
+  fn bluetooth_start_cue_waits_for_audio_keeps_samples_and_respects_state() {
+    let chunk = |dbfs: f32| -> Vec<f32> {
+      let a = 10.0_f32.powf(dbfs / 20.0);
+      (0..1_600)
+        .map(|i| if i % 2 == 0 { a } else { -a })
+        .collect()
+    };
+    let mk = |bluetooth, data: &[f32]| {
+      let mut t = Tape {
+        input: Some(Arc::new(InputDevice {
+          name: "Mic".into(),
+          id: "mic".into(),
+          bluetooth,
+          built_in: false,
+        })),
+        ..Tape::default()
+      };
+      t.begin_format(Format {
+        channels: 1,
+        rate: 16_000,
+        sample: Sample::F32,
+      });
+      t.observe(data, &AtomicBool::new(false));
+      t.samples.extend_from_slice(data);
+      t
+    };
+    let go = |o, e, t: &Tape, k, at| {
+      opening_from_tape(o, e, t, 16_000 * 60, k, at, CueTiming::AfterFirstAudio)
+    };
+    let (cap, inj, room) = (BLUETOOTH_FIRST_AUDIO_CAP, chunk(-86.0), chunk(-55.0));
+    let (p, a, b, r) = (
+      Opening::Pressed,
+      Opening::AwaitingAudio,
+      Opening::Begun,
+      Opening::Retired,
+    );
+    let (h, l) = (Keying::Held, Keying::Locked);
+
+    assert_eq!(
+      level_dbfs_from(&[f32::NAN, f32::INFINITY], |&s| s),
+      crate::dictation_audio::SILENT_DBFS
+    );
+    assert!(level_dbfs_from(&[f32::NAN, 0.1, -0.1], |&s| s) > -30.0);
+
+    // Wired silent first chunk arrives at once with no level work or log.
+    let wired = mk(false, &[0.0_f32; 1_600]);
+    assert!(!wired.audible && wired.silence_dbfs.is_none());
+    assert_eq!(go(p, HOLD, &wired, h, Duration::ZERO), (b, None));
+
+    // Sound in the very first Bluetooth chunk -> outcome=sound, no silence_dbfs.
+    let imm = mk(true, &room);
+    assert_eq!(
+      go(p, HOLD, &imm, h, millis(50)),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 50,
+          outcome: BluetoothOutcome::Sound,
+          silence_dbfs: None,
+        })
+      )
+    );
+
+    // Injected silence waits until room noise at 1 s; all pre-cue samples stay on tape.
+    let mut bt = mk(true, &inj);
+    assert_eq!(go(p, TICK, &bt, Keying::Pausing, cap), (p, None));
+    assert_eq!(go(p, HOLD, &bt, h, millis(100)), (a, None));
+    assert_eq!(go(a, TICK, &bt, h, millis(900)), (a, None));
+    bt.observe(&room, &AtomicBool::new(false));
+    bt.samples.extend_from_slice(&room);
+    assert_eq!(
+      go(a, TICK, &bt, h, millis(1_000)),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 1_000,
+          outcome: BluetoothOutcome::Sound,
+          silence_dbfs: Some(-86),
+        })
+      )
+    );
+    assert_eq!(bt.samples, [inj.clone(), room.clone()].concat());
+
+    // Exact zeros never hit cap; switch from A to B while waiting resets wait and plays once.
+    let mut sw = mk(true, &[0.0_f32; 1_600]);
+    assert_eq!(go(a, TICK, &sw, h, cap), (a, None));
+    sw.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    sw.no_sound_warned = false;
+    sw.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(a, TICK, &sw, h, millis(50)).0, b);
+    assert_eq!(
+      start_action(a, b, h, false, false),
+      StartAction::SoundAndMedia
+    );
+
+    // Near-silence hits cap at 2.5 s.
+    let silent = mk(true, &inj);
+    assert_eq!(go(a, TICK, &silent, h, cap - millis(1)), (a, None));
+    assert_eq!(
+      go(a, TICK, &silent, h, cap),
+      (
+        b,
+        Some(BluetoothStart {
+          waited_ms: 2_500,
+          outcome: BluetoothOutcome::Cap,
+          silence_dbfs: Some(-86),
+        })
+      )
+    );
+
+    // "No sound" set without reopen retires opening; sound 10 s later clears banner, no late cue.
+    let mut warned = mk(true, &[0.0_f32; 1_600]);
+    warned.no_sound_warned = true;
+    assert_eq!(go(a, TICK, &warned, h, millis(2_000)).0, r);
+    warned.no_sound_warned = false;
+    warned.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(r, TICK, &warned, h, millis(12_000)), (r, None));
+
+    // Pause before cap retires opening; resume starts media only (no late/second cue).
+    let mut paused = mk(true, &inj);
+    assert_eq!(go(a, TICK, &paused, Keying::Pausing, cap).0, r);
+    assert_eq!(
+      start_action(a, r, Keying::Pausing, false, false),
+      StartAction::None
+    );
+    paused.observe(&room, &AtomicBool::new(false));
+    assert_eq!(go(r, TICK, &paused, l, cap), (r, None));
+    assert_eq!(start_action(r, r, l, false, false), StartAction::MediaOnly);
+    assert_eq!(start_action(r, r, l, false, true), StartAction::None);
+
+    let mut lost = mk(true, &inj);
+    lost.lost = true;
+    assert_eq!(go(a, TICK, &lost, h, cap).0, r);
+    assert_eq!(start_action(a, r, h, true, false), StartAction::None);
+  }
+
+  #[test]
+  fn queued_pause_in_tick_retires_bluetooth_start_cue_and_resume_does_not_play_late() {
+    let chunk = |dbfs: f32| -> Vec<f32> {
+      let a = 10.0_f32.powf(dbfs / 20.0);
+      (0..1_600)
+        .map(|i| if i % 2 == 0 { a } else { -a })
+        .collect()
+    };
+    let inj = chunk(-86.0);
+    let room = chunk(-55.0);
+    let mut t = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "BT Mic".into(),
+        id: "bt-mic".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    t.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    t.observe(&inj, &AtomicBool::new(false));
+    t.samples.extend_from_slice(&inj);
+    let tape: Shared = Arc::new(Mutex::new(t));
+
+    // A pause queued while resuming is carried out on tick() when !tape_paused.
+    let mut keying = Keying::Resuming;
+    let mut pending = Some(PauseRequest::Pause);
+    let mut opening = Opening::AwaitingAudio;
+    let mut bluetooth_start = None;
+
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      false,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(matches!(signal, Some(CaptureSignal::Pause)));
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Pausing);
+    assert_eq!(pending, None);
+    assert_eq!(opening, Opening::Retired);
+    let recorded = bluetooth_start.expect("queued pause must record Retired summary");
+    assert_eq!(recorded.outcome, BluetoothOutcome::Retired);
+    assert_eq!(recorded.silence_dbfs, Some(-86));
+
+    // Settling in Paused, resuming to Locked, and receiving audio never plays a
+    // late start sound and never overwrites the logged Bluetooth summary.
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      true,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(signal.is_none());
+    assert_eq!(preview, Some(true));
+    assert_eq!(keying, Keying::Paused);
+
+    assert!(matches!(
+      apply_pause_action(&mut keying, &mut pending, Action::Resume),
+      Some(CaptureSignal::Resume)
+    ));
+    let (signal, preview) = advance_pause_and_opening(
+      &mut keying,
+      &mut pending,
+      false,
+      &mut opening,
+      &mut bluetooth_start,
+      &tape,
+      CueTiming::AfterFirstAudio,
+    );
+    assert!(signal.is_none());
+    assert_eq!(preview, None);
+    assert_eq!(keying, Keying::Locked);
+
+    let (after, bt_after) = {
+      let mut guard = lock(&tape);
+      guard.observe(&room, &AtomicBool::new(false));
+      guard.samples.extend_from_slice(&room);
+      let result = opening_from_tape(
+        opening,
+        TICK,
+        &guard,
+        16_000 * 60,
+        keying,
+        BLUETOOTH_FIRST_AUDIO_CAP,
+        CueTiming::AfterFirstAudio,
+      );
+      drop(guard);
+      result
+    };
+    assert_eq!(after, Opening::Retired);
+    assert_eq!(bt_after, None);
+    assert_eq!(
+      start_action(opening, after, keying, false, false),
+      StartAction::MediaOnly
+    );
+    assert_eq!(
+      start_action(opening, after, keying, false, true),
+      StartAction::None
+    );
+    assert_eq!(bluetooth_start, Some(recorded));
+  }
+
+  #[test]
+  fn cloud_failed_while_bluetooth_start_waits_skips_stop_sound_and_logs_once() {
+    let a = 10.0_f32.powf(-86.0 / 20.0);
+    let inj: Vec<f32> = (0..1_600)
+      .map(|i| if i % 2 == 0 { a } else { -a })
+      .collect();
+    let mut tape = Tape {
+      input: Some(Arc::new(InputDevice {
+        name: "BT Mic".into(),
+        id: "bt-mic".into(),
+        bluetooth: true,
+        built_in: false,
+      })),
+      ..Tape::default()
+    };
+    tape.begin_format(Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    });
+    tape.observe(&inj, &AtomicBool::new(false));
+    tape.samples.extend_from_slice(&inj);
+
+    // Still awaiting Bluetooth audio: start sound never played (`sounded == false`).
+    let opening = Opening::AwaitingAudio;
+    let sounded = false;
+    let mut bluetooth_start: Option<BluetoothStart> = None;
+    let cue_seen = std::cell::Cell::new(None);
+    let logged = std::cell::RefCell::new(Vec::<Line>::new());
+
+    let taken = stop_recording_for_finish(
+      (opening, &tape),
+      Ending::CloudFailed,
+      Keying::Locked,
+      sounded,
+      StopRecordingHooks {
+        set_phase: |_| {},
+        release_trace: |_: &mut (Opening, &Tape)| {},
+        release_preview: || {},
+        run_tail: |_: &mut (Opening, &Tape)| {
+          panic!("CloudFailed must not run the key-release tail");
+        },
+        close_recorder: |(opening, tape)| {
+          bluetooth_start.take().or_else(|| {
+            bluetooth_ended_from_tape(opening, tape, CueTiming::AfterFirstAudio)
+          })
+        },
+        restore_media: |_: &mut Option<BluetoothStart>| {},
+        play_stop: |cue| cue_seen.set(Some(cue)),
+      },
+    );
+
+    assert_eq!(
+      cue_seen.get(),
+      None,
+      "no stop sound when start sound never played"
+    );
+    let bt = taken.expect("Bluetooth waiting summary must be recorded on CloudFailed");
+    assert_eq!(bt.outcome, BluetoothOutcome::Ended);
+    assert_eq!(bt.silence_dbfs, Some(-86));
+
+    // finish() logs Line::Hold once with the captured Bluetooth summary.
+    logged.borrow_mut().push(Line::Hold {
+      duration: millis(800),
+      audio: millis(800),
+      stretches: 0,
+      globe_key: None,
+      bluetooth_start: taken,
+    });
+    assert_eq!(logged.borrow().len(), 1);
+    let formatted = logged.borrow()[0].to_string();
+    assert!(formatted.contains("connection=Bluetooth"));
+    assert!(formatted.contains("outcome=ended"));
+    assert!(formatted.contains("silence_dbfs=-86"));
+  }
+
+  #[test]
+  fn non_bluetooth_and_at_hold_match_next_opening_for_every_state() {
+    for opening in [Opening::Pressed, Opening::AwaitingAudio, Opening::Begun] {
+      for event in [HOLD, TICK] {
+        for keying in [
+          Keying::Held,
+          Keying::Locked,
+          Keying::Pausing,
+          Keying::Paused,
+          Keying::Resuming,
+        ] {
+          for (bluetooth, timing) in [
+            (false, CueTiming::AtHold),
+            (false, CueTiming::AfterFirstAudio),
+            (true, CueTiming::AtHold),
+          ] {
+            for delivered in [false, true] {
+              for lost in [false, true] {
+                for no_sound_warned in [false, true] {
+                  let mut tape = Tape {
+                    input: Some(Arc::new(InputDevice {
+                      name: "Mic".into(),
+                      id: "mic".into(),
+                      bluetooth,
+                      built_in: !bluetooth,
+                    })),
+                    lost,
+                    no_sound_warned,
+                    ..Tape::default()
+                  };
+                  if delivered {
+                    tape.samples.push(0.0);
+                  }
+                  let audio = if delivered { AUDIO } else { SILENT };
+                  assert_eq!(
+                    opening_from_tape(
+                      opening,
+                      event,
+                      &tape,
+                      16_000,
+                      keying,
+                      Duration::ZERO,
+                      timing,
+                    ),
+                    (next_opening(opening, event, audio, timing), None)
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   /// Every sequence of up to `length` steps.
   fn every_sequence(length: usize) -> Vec<Vec<(OpeningEvent, FirstAudio)>> {
     let steps = [(HOLD, SILENT), (HOLD, AUDIO), (TICK, SILENT), (TICK, AUDIO)];
@@ -4207,8 +5380,8 @@ mod tests {
   }
 
   impl crate::dictation_live::Transcribe for ScriptedTranscriber {
-    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
-      self.local(samples)
+    fn cloud(&mut self, samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+      self.local(samples).into()
     }
 
     fn local(&mut self, _samples: &[f32]) -> Option<String> {
@@ -4319,13 +5492,7 @@ mod tests {
     }
 
     fn resume_cut(&mut self) {
-      let recorded = self.recorded_duration();
-      resume_stop_phrases(
-        &mut self.segmenter,
-        &mut self.live,
-        self.listening,
-        recorded,
-      );
+      resume_stop_phrases(&mut self.segmenter, &mut self.live, self.listening);
     }
 
     fn pause_and_resume(&mut self) {
@@ -4750,14 +5917,14 @@ mod tests {
   fn a_microphone_that_stopped_is_told_even_when_its_words_were_typed() {
     let method = Method::Typed(dictation_trace::TypingReason::Remote);
     assert!(matches!(
-      inserted(method, false, true),
+      inserted(method, None, true),
       Delivered::Inserted {
         cut_short: None,
         ..
       }
     ));
     assert!(matches!(
-      inserted(method, true, true),
+      inserted(method, Some(Failure::Microphone), true),
       Delivered::Inserted {
         cut_short: Some(Failed {
           failure: Failure::Microphone,
@@ -4766,6 +5933,83 @@ mod tests {
         ..
       }
     ));
+    assert!(matches!(
+      inserted(method, Some(Failure::CloudTranscription), true),
+      Delivered::Inserted {
+        cut_short: Some(Failed {
+          failure: Failure::CloudTranscription,
+          kept_in_history: true,
+        }),
+        ..
+      }
+    ));
+  }
+
+  #[test]
+  fn prepare_transcript_strips_stop_phrase_on_partial_and_skips_spoken_instruction() {
+    let stop = vec!["end dictation".to_string()];
+    let instructions = vec!["make it".to_string()];
+
+    // Partial + trailing stop phrase: stop phrase is stripped.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world".to_string(), None))
+    );
+
+    // Partial without trailing stop phrase: text is kept untouched.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions
+      ),
+      Some(("Hello world".to_string(), None))
+    );
+
+    // Partial with only the stop phrase: nothing remains to insert.
+    assert_eq!(
+      prepare_transcript(
+        "end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      None
+    );
+
+    // Partial with a spoken instruction (and trailing stop phrase): stop
+    // phrase is stripped, spoken instruction is NOT split off.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world make it formal end dictation",
+        Ending::StopPhrase,
+        true,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world make it formal".to_string(), None))
+    );
+
+    // Complete transcript with spoken instruction: instruction is split off.
+    assert_eq!(
+      prepare_transcript(
+        "Hello world make it formal",
+        Ending::Key,
+        false,
+        &stop,
+        &instructions,
+      ),
+      Some(("Hello world".to_string(), Some("formal".to_string())))
+    );
   }
 
   #[test]
@@ -6588,5 +7832,850 @@ mod tests {
     assert_eq!(loading.join().unwrap(), (None, true));
     assert!(exit.was_killed(), "the process ended by itself");
     assert!(Worker::start(&workers).is_err());
+  }
+
+  #[test]
+  fn every_recording_end_frees_escape_and_allows_next_press() {
+    use crate::dictation_hold_key::{Claim, Gesture, Input, KeyMode, MINIMUM_HOLD};
+
+    #[derive(Clone, Copy)]
+    enum Case {
+      KeyCancel,
+      DictationOff,
+      SignOut,
+      Quit,
+      LengthLimit,
+      FinalCloudFailure,
+      MicrophoneGone,
+      StopPhrase,
+      NormalKey,
+    }
+
+    let cases = [
+      ("esc", Case::KeyCancel),
+      ("dictation_off", Case::DictationOff),
+      ("sign_out", Case::SignOut),
+      ("quit", Case::Quit),
+      ("length_limit", Case::LengthLimit),
+      ("final_cloud_failure", Case::FinalCloudFailure),
+      ("microphone_gone", Case::MicrophoneGone),
+      ("stop_phrase", Case::StopPhrase),
+      ("normal_key", Case::NormalKey),
+    ];
+
+    for (name, case) in cases {
+      let state = dictation::tests::state(true);
+      let (tx, rx) = mpsc::channel();
+      state.set_commands_for_test(tx);
+      let flag = Arc::new(AtomicBool::new(false));
+      state.register_active_cancelled(Arc::clone(&flag));
+
+      let mut gesture =
+        Some(Gesture::new(KeyMode::HoldOrLock, HoldChoice::RightOption));
+      let first_id = DictationId::for_tests(10);
+      let mut current = Some(first_id);
+      let g = gesture.as_mut().unwrap();
+      // Double-tap enters hands-free Locked mode (key released, Escape claimed).
+      assert!(
+        g.handle(Input::Down { others_held: false }, Duration::ZERO)
+          .is_empty()
+      );
+      assert!(g.handle(Input::Up, Duration::from_millis(50)).is_empty());
+      let locked = g.handle(
+        Input::Down { others_held: false },
+        Duration::from_millis(100),
+      );
+      assert_eq!(
+        locked,
+        vec![Action::Start, Action::Lock],
+        "{name}: failed to lock"
+      );
+      assert!(g.handle(Input::Up, Duration::from_millis(150)).is_empty());
+      assert_eq!(g.claim(), Claim::Locked, "{name}: Escape should be claimed");
+
+      let mut active = Some(first_id);
+      let end_time = Duration::from_millis(200) + MINIMUM_HOLD;
+      let event = match case {
+        Case::KeyCancel => {
+          let actions = gesture.as_mut().unwrap().handle(Input::Escape, end_time);
+          assert!(actions.contains(&Action::Cancel), "{name}");
+          current = None;
+          Ok(Command::Key(first_id, Action::Cancel, None))
+        }
+        Case::NormalKey => {
+          let g = gesture.as_mut().unwrap();
+          let actions = g.handle(Input::Down { others_held: false }, end_time);
+          assert!(actions.contains(&Action::Finish), "{name}");
+          assert!(
+            g.handle(Input::Up, end_time + Duration::from_millis(20))
+              .is_empty(),
+            "{name}"
+          );
+          current = None;
+          Ok(Command::Key(first_id, Action::Finish, None))
+        }
+        Case::DictationOff => {
+          // Turning dictation off tears down the key listener first, then closes the channel.
+          gesture = None;
+          current = None;
+          Err(RecvTimeoutError::Disconnected)
+        }
+        Case::SignOut | Case::Quit => {
+          state.cancel_active();
+          assert!(flag.load(Ordering::SeqCst), "{name}");
+          Ok(
+            rx.try_recv()
+              .expect("cancel_active must queue Command::Discard"),
+          )
+        }
+        Case::LengthLimit
+        | Case::FinalCloudFailure
+        | Case::MicrophoneGone
+        | Case::StopPhrase => Err(RecvTimeoutError::Timeout),
+      };
+
+      let mut ctx = (&mut gesture, &mut current);
+      let _keep_running = step_engine_event(
+        event,
+        &mut active,
+        &mut ctx,
+        |id| *id,
+        |_ctx, _id, _end| {},
+        |(gesture, current), id| {
+          if **current == Some(id)
+            && let Some(g) = gesture.as_mut()
+          {
+            **current = None;
+            let _ = g.handle(Input::Ended, end_time);
+          }
+        },
+        |(gesture, current), active, id, action, _account| {
+          if active.is_some_and(|cur| cur == id) {
+            finish_key_action(active, action, |slot, end| {
+              end_recording_with(
+                slot,
+                end,
+                |id| *id,
+                |_, _| {},
+                |id| {
+                  if **current == Some(id)
+                    && let Some(g) = gesture.as_mut()
+                  {
+                    **current = None;
+                    let _ = g.handle(Input::Ended, end_time);
+                  }
+                },
+              );
+            });
+          }
+          active.take()
+        },
+        |_, _, _, _| {},
+        |_, _, _, _| {},
+        |(gesture, current), active| {
+          let ending = match case {
+            Case::LengthLimit => Some(Ending::Capture(CaptureEnd::Full)),
+            Case::FinalCloudFailure => Some(Ending::CloudFailed),
+            Case::MicrophoneGone => Some(Ending::Capture(CaptureEnd::Lost)),
+            Case::StopPhrase => Some(Ending::StopPhrase),
+            _ => None,
+          };
+          finish_tick_ending(active, ending, |slot, end| {
+            end_recording_with(
+              slot,
+              end,
+              |id| *id,
+              |_, _| {},
+              |id| {
+                if **current == Some(id)
+                  && let Some(g) = gesture.as_mut()
+                {
+                  **current = None;
+                  let _ = g.handle(Input::Ended, end_time);
+                }
+              },
+            );
+          });
+          active.take()
+        },
+      );
+      assert!(active.is_none(), "{name}: active must be cleared");
+
+      // After dictation off, a restarted listener has a fresh gesture; for all
+      // other ends the same gesture stays running.
+      let g = gesture.get_or_insert_with(|| {
+        Gesture::new(KeyMode::HoldOrLock, HoldChoice::RightOption)
+      });
+      assert_eq!(
+        g.claim(),
+        Claim::Nothing,
+        "{name}: Escape must be free after recording ends"
+      );
+      let press_at = end_time + Duration::from_millis(50);
+      assert!(
+        g.handle(Input::Down { others_held: false }, press_at)
+          .is_empty()
+      );
+      let next_start = g
+        .deadline()
+        .expect("next press must schedule start deadline");
+      assert_eq!(
+        g.elapse(next_start),
+        Some(Action::Start),
+        "{name}: next key press must start a new dictation"
+      );
+    }
+  }
+
+  #[test]
+  fn cancel_during_modifier_wait_leaves_history_and_last_dictation_empty() {
+    let state = dictation::tests::state(true);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    state.register_active_cancelled(Arc::clone(&cancelled));
+
+    let mut history: Vec<String> = Vec::new();
+    let mut sent = false;
+    let clear_cancel = ClearActiveCancelOnDrop {
+      state: &state,
+      cancelled: Arc::clone(&cancelled),
+    };
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || {
+            // Sign-out arrives while waiting for modifiers to be released.
+            state.cancel_active();
+            true
+          },
+          || Ok(()),
+          |()| "secret dictation".to_string(),
+          Some(clear_cancel),
+          on_ready_to_send,
+          |text| {
+            sent = true;
+            Ok(text)
+          },
+        )
+      },
+      || {
+        history.push("secret dictation".to_string());
+        Some("hist-1".to_string())
+      },
+      |history_id| {
+        let _ = state.remember_last_state(LastDictation {
+          source: LastSource::History(history_id),
+          transcript: "secret dictation".to_string(),
+          cleaned: None,
+        });
+      },
+    );
+    assert_eq!(typed, Ok(None));
+    assert!(!kept_in_history);
+    assert!(
+      !sent,
+      "sign-out during modifier wait must not type or paste"
+    );
+    assert!(
+      history.is_empty(),
+      "cancelled dictation must not be written to clipboard history"
+    );
+    assert!(
+      state.last_for_test().is_none(),
+      "cancelled dictation must not be written to last_dictation"
+    );
+
+    // When not cancelled, history and last_dictation are written right before
+    // send, so a send failure still keeps the text, and a mid-send cancel
+    // cannot interrupt sending because ClearActiveCancelOnDrop already cleared.
+    let cancelled2 = Arc::new(AtomicBool::new(false));
+    state.register_active_cancelled(Arc::clone(&cancelled2));
+    let clear_cancel2 = ClearActiveCancelOnDrop {
+      state: &state,
+      cancelled: Arc::clone(&cancelled2),
+    };
+    let (typed2, kept_in_history2) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || Ok(()),
+          |()| "kept text".to_string(),
+          Some(clear_cancel2),
+          on_ready_to_send,
+          |_text: String| {
+            state.cancel_active();
+            Err::<String, _>(Failure::PasteUnread)
+          },
+        )
+      },
+      || {
+        history.push("kept text".to_string());
+        Some("hist-2".to_string())
+      },
+      |history_id| {
+        let _ = state.remember_last_state(LastDictation {
+          source: LastSource::History(history_id),
+          transcript: "kept text".to_string(),
+          cleaned: None,
+        });
+      },
+    );
+    assert_eq!(typed2, Err(Failure::PasteUnread));
+    assert!(kept_in_history2);
+    assert_eq!(history, vec!["kept text".to_string()]);
+    assert_eq!(
+      state.last_for_test().map(|last| last.transcript),
+      Some("kept text".to_string())
+    );
+    assert!(
+      !cancelled2.load(Ordering::SeqCst),
+      "ClearActiveCancelOnDrop must clear before sending starts"
+    );
+  }
+
+  #[test]
+  fn length_limit_notice_skipped_on_cloud_partial_or_cancelled() {
+    let run = |ending, finish_result| {
+      let mut cloud_partial_notified = false;
+      let mut length_limit_notified = false;
+      let outcome = apply_complete_outcome(
+        ending,
+        finish_result,
+        |_| {},
+        |_, _| {},
+        || cloud_partial_notified = true,
+        || length_limit_notified = true,
+      );
+      (outcome, cloud_partial_notified, length_limit_notified)
+    };
+
+    // Normal length-limit completion shows length-limit notice.
+    let (outcome, partial, limit) = run(
+      Ending::Capture(CaptureEnd::Full),
+      Ok(Delivered::Inserted {
+        method: Method::Typed(crate::dictation_trace::TypingReason::Preference),
+        cut_short: None,
+      }),
+    );
+    assert_eq!(outcome, Outcome::Typed);
+    assert!(!partial);
+    assert!(limit);
+
+    // Length limit together with cloud partial shows only cloud-partial notice.
+    let (outcome, partial, limit) = run(
+      Ending::Capture(CaptureEnd::Full),
+      Ok(Delivered::Inserted {
+        method: Method::Typed(crate::dictation_trace::TypingReason::Preference),
+        cut_short: Some(Failure::CloudTranscription.into()),
+      }),
+    );
+    assert_eq!(outcome, Outcome::Typed);
+    assert!(partial);
+    assert!(!limit);
+
+    // Cancelled dictation shows no length-limit notice.
+    let (outcome, partial, limit) =
+      run(Ending::Capture(CaptureEnd::Full), Ok(Delivered::Cancelled));
+    assert_eq!(outcome, Outcome::Cancelled);
+    assert!(!partial);
+    assert!(!limit);
+
+    // PasteUnread failure shows no length-limit notice.
+    let (outcome, partial, limit) = run(
+      Ending::Capture(CaptureEnd::Full),
+      Err(DeliveryFailure {
+        failed: Failure::PasteUnread.into(),
+        retype_generation: None,
+      }),
+    );
+    assert_eq!(outcome, Outcome::Failed(Failure::PasteUnread.into()));
+    assert!(!partial);
+    assert!(!limit);
+  }
+
+  #[test]
+  fn tick_ends_recording_on_permanent_cloud_failure_without_local_model() {
+    use std::collections::VecDeque;
+
+    struct ScriptedCloud {
+      replies: VecDeque<crate::dictation_live::CloudOutcome>,
+    }
+
+    impl Transcribe for ScriptedCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> crate::dictation_live::CloudOutcome {
+        self
+          .replies
+          .pop_front()
+          .unwrap_or(crate::dictation_live::CloudOutcome::No)
+      }
+
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("local fallback".to_string())
+      }
+    }
+
+    let rate = crate::dictation_audio::MODEL_SAMPLE_RATE;
+    let speech = |secs: usize| -> Vec<f32> {
+      (0..(rate as usize * secs))
+        .map(|i| if i % 2 == 0 { 0.3_f32 } else { -0.3_f32 })
+        .collect()
+    };
+    let five_secs = speech(5);
+
+    // 1. Partial text already transcribed, then permanent cloud failure:
+    // tick ends recording immediately and finish yields Ended::Partial.
+    let transcription = Transcription::new(
+      ScriptedCloud {
+        replies: VecDeque::from([
+          crate::dictation_live::CloudOutcome::Text("first stretch".to_string()),
+          crate::dictation_live::CloudOutcome::No,
+        ]),
+      },
+      Destination::Cloud,
+      false,
+    );
+    let mut live = Live::start(transcription, rate, Arc::default()).unwrap();
+    live.send(five_secs.clone());
+    live.sync();
+    live.sync();
+    assert_eq!(tick_ending(None, &live), None);
+    // Second upload triggers permanent failure (UPLOAD_MILLIS = 5 s).
+    live.send(speech(5));
+    live.sync();
+    live.sync();
+    assert_eq!(tick_ending(None, &live), Some(Ending::CloudFailed));
+    assert_eq!(
+      live.finish().unwrap().0,
+      Ended::Partial {
+        text: "first stretch".to_string(),
+        failure: Failure::CloudTranscription,
+      }
+    );
+
+    // 2. Nothing transcribed yet + permanent cloud failure:
+    // tick ends recording immediately and finish yields Ended::Failed.
+    let transcription = Transcription::new(
+      ScriptedCloud {
+        replies: VecDeque::from([crate::dictation_live::CloudOutcome::No]),
+      },
+      Destination::Cloud,
+      false,
+    );
+    let mut live = Live::start(transcription, rate, Arc::default()).unwrap();
+    live.send(five_secs.clone());
+    live.sync();
+    live.sync();
+    assert_eq!(tick_ending(None, &live), Some(Ending::CloudFailed));
+    assert_eq!(
+      live.finish().unwrap().0,
+      Ended::Failed(Failure::CloudTranscription)
+    );
+
+    // 3. Transient Busy/Away is NOT a permanent failure: recording continues.
+    let transcription = Transcription::new(
+      ScriptedCloud {
+        replies: VecDeque::from([
+          crate::dictation_live::CloudOutcome::Busy,
+          crate::dictation_live::CloudOutcome::Away,
+        ]),
+      },
+      Destination::Cloud,
+      false,
+    );
+    let mut live = Live::start(transcription, rate, Arc::default()).unwrap();
+    live.send(five_secs.clone());
+    live.sync();
+    live.sync();
+    assert_eq!(tick_ending(None, &live), None);
+    let _ = live.cancel();
+
+    // 4. With a local model installed, cloud failure falls back to local:
+    // recording continues.
+    let transcription = Transcription::new(
+      ScriptedCloud {
+        replies: VecDeque::from([crate::dictation_live::CloudOutcome::No]),
+      },
+      Destination::Cloud,
+      true,
+    );
+    let mut live = Live::start(transcription, rate, Arc::default()).unwrap();
+    live.send(five_secs);
+    live.sync();
+    live.sync();
+    assert_eq!(tick_ending(None, &live), None);
+    let _ = live.cancel();
+  }
+
+  #[test]
+  fn delivery_history_table_covers_every_exit_and_cancel_state() {
+    #[derive(Clone, Copy)]
+    enum Exit {
+      Inserted,
+      SendFailed,
+      ShortcutHeld,
+      FocusChanged,
+      FocusUnconfirmed,
+      PasswordAtStart,
+      PasswordAfterModifiers,
+    }
+    let cases = [
+      ("inserted", Exit::Inserted, true),
+      ("send_failed", Exit::SendFailed, true),
+      ("shortcut_held", Exit::ShortcutHeld, true),
+      ("focus_changed", Exit::FocusChanged, true),
+      ("focus_unconfirmed", Exit::FocusUnconfirmed, true),
+      ("password_at_start", Exit::PasswordAtStart, false),
+      (
+        "password_after_modifiers",
+        Exit::PasswordAfterModifiers,
+        false,
+      ),
+    ];
+
+    for (name, exit, should_save_when_not_cancelled) in cases {
+      for cancelled in [false, true] {
+        let state = dictation::tests::state(true);
+        let flag = Arc::new(AtomicBool::new(cancelled));
+        state.register_active_cancelled(Arc::clone(&flag));
+        let history_writes = std::cell::Cell::new(0usize);
+        let last_writes = std::cell::Cell::new(0usize);
+        let saved_before_send = std::cell::Cell::new(None);
+
+        let (typed, kept_in_history) = deliver_with(
+          || matches!(exit, Exit::PasswordAtStart),
+          |on_ready_to_send| {
+            type_checked_with(
+              || !matches!(exit, Exit::ShortcutHeld),
+              || match exit {
+                Exit::FocusChanged => Err(Failure::FocusChanged),
+                Exit::FocusUnconfirmed => Err(Failure::FocusUnconfirmed),
+                Exit::PasswordAfterModifiers => Err(Failure::PasswordField),
+                _ => Ok(()),
+              },
+              |()| (),
+              Some(ClearActiveCancelOnDrop {
+                state: &state,
+                cancelled: Arc::clone(&flag),
+              }),
+              on_ready_to_send,
+              |()| {
+                saved_before_send
+                  .set(Some(history_writes.get() == 1 && last_writes.get() == 1));
+                match exit {
+                  Exit::Inserted => Ok("typed"),
+                  Exit::SendFailed => Err(Failure::PasteReplaced),
+                  _ => unreachable!(),
+                }
+              },
+            )
+          },
+          || {
+            history_writes.set(history_writes.get() + 1);
+            Some("hist-1".to_string())
+          },
+          |_id| {
+            last_writes.set(last_writes.get() + 1);
+          },
+        );
+
+        let expect_saved = !cancelled && should_save_when_not_cancelled;
+        assert_eq!(
+          history_writes.get(),
+          usize::from(expect_saved),
+          "{name} cancelled={cancelled}: clipboard history write count"
+        );
+        assert_eq!(
+          last_writes.get(),
+          usize::from(expect_saved),
+          "{name} cancelled={cancelled}: last_dictation write count"
+        );
+        assert_eq!(
+          kept_in_history, expect_saved,
+          "{name} cancelled={cancelled}: kept_in_history flag"
+        );
+        if !cancelled && matches!(exit, Exit::Inserted | Exit::SendFailed) {
+          assert_eq!(
+            saved_before_send.get(),
+            Some(true),
+            "{name}: history and last_dictation must be written before send"
+          );
+        }
+        if cancelled && !matches!(exit, Exit::PasswordAtStart) {
+          assert_eq!(
+            typed,
+            Ok(None),
+            "{name}: cancelled delivery must return Ok(None)"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn self_ended_cloud_failure_leaves_recording_and_plays_stop_sound() {
+    // Runs through the shared stop_recording_for_finish transition used by
+    // complete() and finish().
+    for (ending, expect_tail, sounded) in [
+      (Ending::CloudFailed, false, true),
+      (Ending::CloudFailed, false, false),
+      (Ending::Key, true, true),
+    ] {
+      let mut preview = crate::dictation_preview::Preview::default();
+      preview.start();
+      assert!(preview.lock("Right Option".to_string()));
+      assert_eq!(
+        preview.snapshot().stage,
+        crate::dictation_preview::Stage::Locked
+      );
+
+      let events = std::cell::RefCell::new(Vec::<&'static str>::new());
+      let phase_seen = std::cell::Cell::new(None);
+      let cue_seen = std::cell::Cell::new(None);
+
+      stop_recording_for_finish(
+        (),
+        ending,
+        Keying::Locked,
+        sounded,
+        StopRecordingHooks {
+          set_phase: |phase| {
+            phase_seen.set(Some(phase));
+            events.borrow_mut().push("phase");
+          },
+          release_trace: |_: &mut ()| events.borrow_mut().push("trace"),
+          release_preview: || {
+            assert!(preview.release());
+            events.borrow_mut().push("preview");
+          },
+          run_tail: |_: &mut ()| events.borrow_mut().push("tail"),
+          close_recorder: |()| events.borrow_mut().push("close"),
+          restore_media: |_: &mut ()| events.borrow_mut().push("media"),
+          play_stop: |cue| {
+            cue_seen.set(Some(cue));
+            events.borrow_mut().push("cue");
+          },
+        },
+      );
+
+      assert_eq!(phase_seen.get(), Some(Phase::Transcribing));
+      assert_eq!(
+        preview.snapshot().stage,
+        crate::dictation_preview::Stage::Finishing,
+        "bar must leave recording stage at once"
+      );
+      let mut expected = vec!["phase", "trace", "preview"];
+      if expect_tail {
+        expected.push("tail");
+      }
+      expected.extend(["close", "media"]);
+      if sounded {
+        expected.push("cue");
+      }
+      assert_eq!(*events.borrow(), expected);
+      assert_eq!(cue_seen.get(), sounded.then_some(Cue::Stop));
+    }
+  }
+
+  #[test]
+  fn password_field_after_history_write_blocks_send_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let in_password = std::cell::Cell::new(false);
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| in_password.get(),
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        // A password field takes focus while history is being written.
+        in_password.set(true);
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Err(Failure::PasswordField));
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 0, "nothing may be sent into a password field");
+    assert_eq!(history_writes.get(), 1, "history entry must stay once");
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn focus_moved_after_history_write_blocks_send_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let other_app = FocusTarget::for_tests("com.apple.Safari", 20, Some(2));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let current_focus = std::cell::RefCell::new(Some(pressed.clone()));
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (current_focus.borrow().clone(), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        // Focus moves to another app while history is being written.
+        *current_focus.borrow_mut() = Some(other_app.clone());
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Err(Failure::FocusChanged));
+    assert_eq!(moved, Some(dictation_focus::Moved::App));
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 0, "nothing may be sent after focus moved");
+    assert_eq!(history_writes.get(), 1, "history entry must stay once");
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn ordinary_delivery_rechecks_focus_sends_once_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Ok(Some("typed")));
+    assert_eq!(moved, None);
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 1);
+    assert_eq!(history_writes.get(), 1);
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn history_off_checks_focus_only_once() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || None,
+      |_id| panic!("remember_last must not run when history is off"),
+    );
+
+    assert_eq!(typed, Ok(Some("typed")));
+    assert!(!kept_in_history);
+    assert_eq!(sends.get(), 1);
+    assert_eq!(
+      looks.get(),
+      1,
+      "second look must not run when nothing was written"
+    );
   }
 }

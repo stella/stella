@@ -229,6 +229,14 @@ describe("entity query field selection", () => {
     ]);
   });
 
+  test("keeps restricted windows separate regardless of requested ID order", () => {
+    const key = { workspaceId: "matter", filters: [], sorts: [] };
+    const subset = entitiesKeys.window({ ...key, entityIds: ["b", "a"] });
+    expect(subset).toEqual(
+      entitiesKeys.window({ ...key, entityIds: ["a", "b"] }),
+    );
+    expect(subset).not.toEqual(entitiesKeys.window(key));
+  });
   test("keeps includeAssignees in the window cache identity", () => {
     const withAssignees = entitiesKeys.window({
       workspaceId: "workspace-1",

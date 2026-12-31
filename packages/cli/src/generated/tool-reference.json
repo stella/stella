@@ -86,7 +86,7 @@
   {
     "access": "read",
     "command": ["case-law", "verify-quote"],
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "name": "verify_quote",
     "title": "Verify a decision quotation"
   },
@@ -646,7 +646,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "firm-update"],
-    "description": "Change one firm-wide billing code's code string, label, sort order, or active flag. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded.",
+    "description": "Change one firm-wide billing code's label, sort order or active flag, or a task code's code string. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded. A firm-wide activity code keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.firm.update",
     "title": "billing-codes.firm.update"
   },
@@ -660,7 +660,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "update"],
-    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it.",
+    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it. An activity code that rates use keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.update",
     "title": "billing-codes.update"
   },
@@ -1154,7 +1154,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "create"],
-    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused once the organization holds the maximum number of document types.",
+    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has the name, and once the organization holds the maximum number of document types.",
     "name": "capability:document-types.create",
     "title": "document-types.create"
   },
@@ -1182,7 +1182,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "update"],
-    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder.",
+    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder. Refused when another document type has the name.",
     "name": "capability:document-types.update",
     "title": "document-types.update"
   },
@@ -1245,7 +1245,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "copy"],
-    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. A move also removes the links between its items and tasks: it is refused with their number until you repeat it with that number as confirmedTaskLinks. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
+    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Columns are matched by name and type. A copy leaves out the values and files of columns the target matter does not have and lists them as droppedColumns and droppedFiles. A move that would lose such values, or the links between its items and tasks, is refused with the list until you repeat it with confirmedDroppedColumns and confirmedTaskLinks from that answer; a file without a file column there is always refused. Read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
     "name": "capability:entities.copy",
     "title": "entities.copy"
   },
@@ -1658,7 +1658,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "payment-instructions-create"],
-    "description": "Save a single-matter domestic CZK draft requesting cash or card. Review the method and acknowledge that XML export is unavailable. Neither a payment nor bank details are recorded. Review invoices.get before issuing with finalize_with_payment_instruction.",
+    "description": "Save a single-matter domestic CZK draft requesting cash or card. Review the method. Set xml to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. Neither a payment nor bank details are recorded. Review invoices.get before issuing with finalize_with_payment_instruction.",
     "name": "capability:invoices.payment-instructions.create",
     "title": "invoices.payment-instructions.create"
   },
@@ -1721,7 +1721,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "transition"],
-    "description": "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable. Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled), or, while an invoice replaces the original, once that one is deleted or voided; such a credit note can be neither voided nor reverted (credit_note_released_work), nor can an invoice that a live one replaces (invoice_replacement_live). After invoices.corrections.create, finalize the credit note first: the replacement is refused with correction_credit_note_first until issued credit notes credit its original in full or the original is voided; until then one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed), and at no time lines with VAT the original does not state. Once the replacement was issued the credit note can be neither voided nor reverted (credit_note_replacement_issued) until the replacement is voided. Voiding releases attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
+    "description": "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled), or, while an invoice replaces the original, once that one is deleted or voided; such a credit note can be neither voided nor reverted (credit_note_released_work), nor can an invoice that a live one replaces (invoice_replacement_live). After invoices.corrections.create, finalize the credit note first: the replacement is refused with correction_credit_note_first until issued credit notes credit its original in full or the original is voided; until then one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed), and at no time lines with VAT the original does not state. Once the replacement was issued the credit note can be neither voided nor reverted (credit_note_replacement_issued) until the replacement is voided. Voiding releases attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
     "name": "capability:invoices.transition",
     "title": "invoices.transition"
   },
@@ -2591,7 +2591,7 @@
   {
     "access": "write",
     "command": ["capability", "matters", "workflow-start"],
-    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds, set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
+    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds: a named playbook column whose document type name the matter would no longer give its documents is refused, and without propertyIds such columns are left as they are while the rest run. Set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
     "name": "capability:matters.workflow.start",
     "title": "matters.workflow.start"
   },
@@ -3028,7 +3028,7 @@
   {
     "access": "write",
     "command": ["capability", "playbooks", "applicable-run"],
-    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that hits a limit is skipped while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
+    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that cannot run is refused while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
     "name": "capability:playbooks.applicable.run",
     "title": "playbooks.applicable.run"
   },
@@ -4096,7 +4096,7 @@
   {
     "access": "read",
     "command": ["capability", "tasks", "entity-links-list"],
-    "description": "List the links one task has, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
+    "description": "List task links for a task or linked item, in both directions, each with the entity at the other end and its kind. Change them with tasks.entity-links.create and tasks.entity-links.delete. Pass nextCursor back as cursor for the next page.",
     "name": "capability:tasks.entity-links.list",
     "title": "tasks.entity-links.list"
   },

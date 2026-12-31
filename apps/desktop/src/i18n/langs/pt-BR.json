@@ -482,6 +482,10 @@
     },
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Cole o endereço completo da aba de login do navegador.",
+    "expiredNotice": {
+      "body": "stella poderá usá-lo novamente depois que você entrar.",
+      "title": "Entre novamente no {tool}"
+    },
     "failure": {
       "browserUnavailable": "Não foi possível abrir o navegador. Tente de novo.",
       "callbackUnavailable": "Não foi possível preparar o login neste computador. Tente de novo.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Não foi possível salvar a lista nesse arquivo. Escolha outro local e tente novamente."
       }
     },
-    "description": "Segure {shortcut} e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita neste computador e não é armazenada.",
-    "descriptionCloud": "Mantenha {shortcut} pressionado e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita pela stella IA e não é armazenada pela stella.",
     "destination": {
       "audioLeaves": "O áudio sai deste computador.",
       "chooseModel": "Escolha um modelo",
@@ -1025,10 +1027,10 @@
       "model": "Modelo de transcrição",
       "modelWithdrawn": "O modelo escolhido não é mais oferecido. Escolha outro; até lá, o ditado é transcrito neste computador.",
       "outsideRegion": "Fora da sua região",
-      "retainsData": "Guarda seu áudio",
+      "retainsData": "Guarda o áudio e a transcrição",
       "retainsDataTitle": "{provider} guarda o que você dita",
       "retainsDataWarning": "Este modelo usa uma conta sem retenção zero de dados. {provider} armazena o áudio e a transcrição de tudo o que você dita conforme os próprios termos, fora do controle da stella. Verifique os termos de serviço de {provider}.",
-      "retentionSummary": "{provider} guarda o áudio. Verifique os termos de serviço.",
+      "retentionSummary": "{provider} guarda o áudio e a transcrição. Verifique os termos de serviço.",
       "title": "Transcrever com",
       "unavailable": "A transcrição pela stella IA não está disponível no momento. Tente novamente mais tarde.",
       "unavailableProvider": "O provedor de IA da sua organização não oferece transcrição.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Verifique o acesso ao microfone nas Configurações do Windows e tente de novo.",
       "chooseMicrophone": "Escolher microfone…",
       "chooseModel": "Escolher modelo…",
+      "cloudPartialBody": "A stella IA não respondeu. O que já havia sido transcrito foi inserido.",
+      "cloudPartialTitle": "Falta o final do seu ditado",
       "dismiss": "Fechar",
       "inputDevice": "Entrada: {device}",
       "instructionBody": "O texto foi digitado sem ela: a revisão com IA estava desativada, indisponível ou não a aceitou.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Não foi possível carregar os microfones",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
-      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
       "noSound": "Nenhum som de <device></device>",
       "pause": "Pausar ditado",
       "paused": "Ditado pausado",

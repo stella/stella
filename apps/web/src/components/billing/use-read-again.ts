@@ -6,6 +6,25 @@ import type { TimeEntryStatus } from "@stll/api-contract/billing";
 
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { readUnlessOffline } from "@/lib/react-query";
+
+/**
+ * Reads for somebody who pressed for it: without a connection the cache holds
+ * the read back, and that is said at once. A read the server refused is shown
+ * by its own query.
+ */
+export const useReadForPerson = () => {
+  const t = useTranslations();
+  return async (read: () => Promise<unknown>) => {
+    const answer = await Result.tryPromise({
+      try: async () => await readUnlessOffline(read),
+      catch: (error: unknown): unknown => error,
+    });
+    if (Result.isError(answer)) {
+      notifyUserError(answer.error, t("common.loadFailed"));
+    }
+  };
+};
 
 /** Why a record can no longer be saved; what was typed stays, to copy. */
 export type EndedEdit = "gone" | "not-draft";
@@ -39,7 +58,7 @@ export const useReadAgain = () => {
     missing,
   }: ReadAgainOptions<Stored>) => {
     const answer = await Result.tryPromise({
-      try: read,
+      try: async () => await readUnlessOffline(read),
       catch: (error: unknown): unknown => error,
     });
     if (Result.isError(answer)) {

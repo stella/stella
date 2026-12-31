@@ -965,20 +965,24 @@ describe("pl-courts crawl detail reads", () => {
     }
   });
 
-  test("leaves an item whose detail the publisher refuses to the reconciliation", async () => {
+  test("a detail 429 stops both the dump and the active reconciliation read", async () => {
     serveDetails({
       common: () => new Response("Too Many Requests", { status: 429 }),
     });
     const logs = installRecordingLogger();
     try {
-      const page = (await plCourtsAdapter.fetchPage(null, {})).unwrap();
-
-      // No row is stored under the refused identity on this pass; the
-      // reconciliation walk of its judgment date builds it once SAOS answers.
-      expect(page.decisions).toEqual([]);
-      expect(await reconciliation.buildDecision(COMMON_DUMP_ROW)).toEqual({
-        type: "detail-unavailable",
-      });
+      const page = await plCourtsAdapter.fetchPage(null, {});
+      // SAOS rate-limits the source. Treating the answer as an unavailable
+      // detail would let reconciliation send the next judgment immediately.
+      const refusal = {
+        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+        httpStatus: 429,
+      };
+      expect(page.isErr() && page.error).toMatchObject(refusal);
+      const [attempt] = await Promise.allSettled([
+        reconciliation.buildDecision(COMMON_DUMP_ROW),
+      ]);
+      expect(attempt).toMatchObject({ status: "rejected", reason: refusal });
       expect(
         detailReadFailures(logs).map((attributes) => [
           attributes?.["documentId"],
@@ -994,7 +998,7 @@ describe("pl-courts crawl detail reads", () => {
     }
   });
 
-  test("leaves an item to the reconciliation on a refusal whose body cannot be read", async () => {
+  test("a detail 429 stops the crawl even when its body cannot be read", async () => {
     const failingBody = new ReadableStream<Uint8Array>({
       pull: (controller) => {
         controller.error(new TypeError("terminated"));
@@ -1004,10 +1008,13 @@ describe("pl-courts crawl detail reads", () => {
       common: () => new Response(failingBody, { status: 429 }),
     });
 
-    const page = (await plCourtsAdapter.fetchPage(null, {})).unwrap();
+    const page = await plCourtsAdapter.fetchPage(null, {});
 
     // The status answers the request; the body is not needed to read it.
-    expect(page.decisions).toEqual([]);
+    expect(page.isErr() && page.error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      httpStatus: 429,
+    });
   });
 
   test("keeps a row whose detail the publisher answered without a record", async () => {

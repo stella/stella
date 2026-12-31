@@ -11,6 +11,8 @@ import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 export type DocxDocumentStatus =
   | "loading"
   | "saving"
+  /** The edit is ending, and whoever leaves the document waits for it. */
+  | "finishing"
   | "saved"
   | "synced"
   | "saveFailed"
@@ -22,6 +24,7 @@ export type DocxDocumentStatus =
 /** The person has something to do, or to wait for, before closing. */
 const NEEDS_ATTENTION = {
   copyKept: true,
+  finishing: true,
   loading: false,
   reconnecting: true,
   saved: false,
@@ -59,6 +62,7 @@ const STATUS_BY_ROOM = {
 type ResolveDocxDocumentStatusOptions = {
   autosaveStatus: AutosaveStatus;
   collaborationState: FolioCollaborationRoomState;
+  isFinishing: boolean;
   isLoadingDraft: boolean;
   isUnlocked: boolean;
 };
@@ -67,11 +71,15 @@ type ResolveDocxDocumentStatusOptions = {
 export const resolveDocxDocumentStatus = ({
   autosaveStatus,
   collaborationState,
+  isFinishing,
   isLoadingDraft,
   isUnlocked,
 }: ResolveDocxDocumentStatusOptions): DocxDocumentStatus | null => {
   if (collaborationState.room !== null) {
     return STATUS_BY_ROOM[collaborationState.status];
+  }
+  if (isFinishing) {
+    return "finishing";
   }
   if (isLoadingDraft) {
     return "loading";
@@ -97,7 +105,8 @@ export const HEADER_BY_SURFACE = {
  * The status one header shows. It stands in the header above the document
  * only, so it is never said twice. A phone has no room for a word that asks
  * for nothing, and its side panel covers the page: there the panel's header
- * repeats what needs attention.
+ * repeats what needs attention. A finish the person waits for is said by the
+ * host there, above whatever covers the header.
  */
 export const shownDocxDocumentStatus = ({
   header,
@@ -108,9 +117,10 @@ export const shownDocxDocumentStatus = ({
   if (status === null) {
     return null;
   }
-  const needsAttention = docxStatusNeedsAttention(status);
   if (isPhone) {
-    return needsAttention ? status : null;
+    return docxStatusNeedsAttention(status) && status !== "finishing"
+      ? status
+      : null;
   }
   return HEADER_BY_SURFACE[surface] === header ? status : null;
 };

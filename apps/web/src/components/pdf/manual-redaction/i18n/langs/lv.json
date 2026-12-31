@@ -5,7 +5,6 @@
     "pageArea": "Apgabals {page}. lapā",
     "removeArea": "Noņemt atzīmēto apgabalu {page}. lapā",
     "startMarking": "Atzīmēt apgabalus",
-    "stopMarking": "Beigt atzīmēšanu",
-    "title": "Atzīmētie apgabali"
+    "stopMarking": "Beigt atzīmēšanu"
   }
 }

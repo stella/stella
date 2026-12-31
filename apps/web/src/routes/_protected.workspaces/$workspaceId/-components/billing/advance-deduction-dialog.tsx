@@ -247,7 +247,9 @@ const AdvanceDeductionForm = ({
           }),
       );
       if (submitted.isErr()) {
-        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"), {
+          unconfirmedWriteMessage: t("common.networkError"),
+        });
       }
     }
   };

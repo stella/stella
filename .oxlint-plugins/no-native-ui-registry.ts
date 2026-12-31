@@ -516,6 +516,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "text-scale-theme.css": notComponent(
     "Tailwind theme registrations for the shared text-size tokens",
   ),
+  motion: notComponent("shared easing curve constants for JS animation APIs"),
+  "motion-theme.css": notComponent(
+    "Tailwind theme registrations for the shared easing curves",
+  ),
   "soft-surface.css": notComponent("the classes of see-through surfaces"),
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",

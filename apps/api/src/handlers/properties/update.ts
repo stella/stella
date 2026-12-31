@@ -51,6 +51,10 @@ import {
   PROPERTY_DEPENDENCY_LIMITS,
   propertyDependencyReadLimit,
 } from "@/api/lib/properties/dependency-limits";
+import {
+  findOptionsInUse,
+  optionInUseRefusal,
+} from "@/api/lib/properties/options-in-use";
 import { propertyKindsForUpdate } from "@/api/lib/properties/property-kinds";
 import { UPDATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
@@ -409,6 +413,17 @@ const updateProperty = createSafeHandler(
           };
         }
 
+        const optionsInUse = await findOptionsInUse({
+          tx,
+          workspaceId,
+          changes: [
+            { propertyId, previous: oldProperty.content, next: content },
+          ],
+        });
+        if (optionsInUse) {
+          return optionInUseRefusal(optionsInUse);
+        }
+
         const oldDependencies = await tx.query.propertyDependencies.findMany({
           where: {
             propertyId: { eq: propertyId },
@@ -660,6 +675,9 @@ const updateProperty = createSafeHandler(
                 retryable: transactionValue.retryable,
                 hint: transactionValue.hint,
               }
+            : {}),
+          ...("optionsInUse" in transactionValue
+            ? { optionsInUse: transactionValue.optionsInUse }
             : {}),
         }),
       );

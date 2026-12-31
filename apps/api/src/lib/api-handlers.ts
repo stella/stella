@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { Money } from "@stll/api-contract/billing-money";
+import { SERVICE_BUSY_CODE } from "@stll/api-contract/error";
 import {
   type SafeErrorBody,
   safeHandlerErrorResponseSchema,
@@ -2154,6 +2155,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   message: error.message,
   ...(error.hint ? { hint: error.hint } : {}),
   ...(error.clause ? { clause: error.clause } : {}),
+  ...(error.playbookType ? { playbookType: error.playbookType } : {}),
   ...(error.contactUrl ? { contactUrl: error.contactUrl } : {}),
   ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
   ...(error.retryAfterMs === undefined
@@ -2179,11 +2181,14 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.attachments ? { attachments: error.attachments } : {}),
   ...(error.unsavedText ? { unsavedText: error.unsavedText } : {}),
   ...(error.taskLinks ? { taskLinks: error.taskLinks } : {}),
+  ...(error.droppedColumns ? { droppedColumns: error.droppedColumns } : {}),
+  ...(error.optionsInUse ? { optionsInUse: error.optionsInUse } : {}),
   ...(error.endingText ? { endingText: error.endingText } : {}),
   ...(error.providerRefusals
     ? { providerRefusals: error.providerRefusals }
     : {}),
   ...(error.creditLimit ? { creditLimit: error.creditLimit } : {}),
+  ...(error.existingInvoice ? { existingInvoice: error.existingInvoice } : {}),
   ...(error.blockedInvoiceDocuments
     ? { blockedInvoiceDocuments: error.blockedInvoiceDocuments }
     : {}),
@@ -2664,7 +2669,9 @@ const safeErrorTelemetryDisposition = (
   statusCode: number,
   code?: string,
 ): SafeErrorTelemetry =>
-  statusCode >= 500 && code !== ACTION_ADMISSION_CODES.featureDisabled
+  statusCode >= 500 &&
+  code !== ACTION_ADMISSION_CODES.featureDisabled &&
+  code !== SERVICE_BUSY_CODE
     ? "capture"
     : "log-only";
 

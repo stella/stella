@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 
 import { BILLING_STATUS } from "@stll/api-contract";
+import { INVOICED_WORK } from "@stll/api-contract/billing";
 import {
   workspaceAcceptsWrites,
   type WorkspaceStatus,
@@ -96,7 +97,7 @@ export const guardTimeEntryMove = async (
   if (entry.invoiceId !== null || invoiced) {
     return new HandlerError({
       status: 409,
-      code: "time_entry_invoiced",
+      code: INVOICED_WORK.timeEntry,
       message: "A time entry on an invoice cannot move to another matter",
       hint: "Remove the entry from its invoice, then move it.",
     });

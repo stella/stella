@@ -1,3 +1,9 @@
+import type {
+  DroppedFiles,
+  HandlerErrorDroppedColumns,
+  SafeErrorBody,
+} from "@stll/api-contract/handler-refusal";
+
 import type { TranslationKey } from "@/i18n/types";
 import type { EntityKind } from "@/lib/types";
 
@@ -61,8 +67,43 @@ export type CopyToMatterEntity = {
 
 export type MoveMode = "copy" | "move";
 
-/** An item with the number of task links the person agrees to lose. */
-export type LinkedItem = CopyToMatterEntity & { confirmedTaskLinks: number };
+/** What a move removes for good, as the server's refusals named it. */
+type TransferLosses = {
+  taskLinks: number;
+  droppedColumns: Extract<
+    HandlerErrorDroppedColumns,
+    { type: "values" }
+  > | null;
+};
+
+/** An item with what the person agrees to lose with it. */
+export type TransferItem = CopyToMatterEntity & { losses: TransferLosses };
+
+/** An item that cannot move at all, with the files that have no place there. */
+export type RefusedFiles = { item: TransferItem; files: DroppedFiles };
+
+export const NO_LOSSES: TransferLosses = { taskLinks: 0, droppedColumns: null };
+
+/**
+ * The item with everything a refusal asks about, or null when it asks nothing.
+ * A refusal names only what is not agreed yet, so earlier answers stay.
+ */
+export const itemWithLosses = (
+  item: TransferItem,
+  { taskLinks, droppedColumns }: SafeErrorBody,
+): TransferItem | null => {
+  const values = droppedColumns?.type === "values" ? droppedColumns : undefined;
+  if (taskLinks === undefined && values === undefined) {
+    return null;
+  }
+  return {
+    ...item,
+    losses: {
+      taskLinks: taskLinks?.count ?? item.losses.taskLinks,
+      droppedColumns: values ?? item.losses.droppedColumns,
+    },
+  };
+};
 
 // Walk the immediate-parent links up to the root. The lookup must span every
 // entity so the chain is unbroken even when an intermediate folder is not part

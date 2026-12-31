@@ -1,7 +1,10 @@
 import {
-  INVOICE_XML_FORMAT,
+  type INVOICE_XML_FORMAT,
   INVOICE_XML_REVIEW_ACCEPT,
   type InvoiceDownloadFormat,
+  invoiceXmlMethodRestriction,
+  type InvoiceXmlRefusalReason,
+  isInvoiceXmlFormat,
 } from "@stll/api-contract/invoice-report";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -59,10 +62,22 @@ true satisfies Exclude<
   : never;
 
 export const invoiceExportAccept = (format: keyof typeof INVOICE_XML_FORMAT) =>
-  INVOICE_XML_FORMAT[format] ? INVOICE_XML_REVIEW_ACCEPT : "application/json";
+  isInvoiceXmlFormat(format) ? INVOICE_XML_REVIEW_ACCEPT : "application/json";
 
-export const XML_LABELS = FORMAT_GROUPS.flatMap(({ formats }) =>
-  formats
-    .filter(([name]) => INVOICE_XML_FORMAT[name])
-    .map(([, label]) => label),
+export const INVOICE_XML_REASON_KEYS = {
+  company_method: "billing.invoiceComposer.xmlCompanyMethod",
+  slovak_invoice: "billing.invoiceComposer.xmlSlovakInvoice",
+  number: "billing.invoiceComposer.xmlNumber",
+  reference: "billing.invoiceComposer.xmlReference",
+  vat_mix: "billing.invoiceComposer.xmlVatMix",
+  seller_registration: "billing.invoiceComposer.xmlSellerRegistration",
+} as const satisfies Record<InvoiceXmlRefusalReason, TranslationKey>;
+
+export const PAYMENT_XML_RESTRICTIONS = FORMAT_GROUPS.flatMap(({ formats }) =>
+  formats.flatMap(([format]) => {
+    const reason = invoiceXmlMethodRestriction(format);
+    return reason === null
+      ? []
+      : [{ format, message: INVOICE_XML_REASON_KEYS[reason] }];
+  }),
 );

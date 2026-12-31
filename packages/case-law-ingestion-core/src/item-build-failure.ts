@@ -1,3 +1,5 @@
+// parser-output-unchanged: One more identity reason is named; only the source that returns it uses it, and parsed documents stay unchanged.
+// parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
 // parser-output-unchanged: Identity run planning partitions existing decisions after parsing and adds only crawl bookkeeping.
 // parser-output-unchanged: names why a listed item was not built; parsed decisions are unchanged.
 import { panic, TaggedError } from "better-result";
@@ -136,6 +138,7 @@ export const itemBuildFailureOf = (
 export const DETAIL_IDENTITY = {
   MISSING: "detail-identity-missing",
   MISMATCH: "detail-identity-mismatch",
+  UNREADABLE_DOCKET: "detail-unreadable-docket",
 } as const;
 
 export type IdentityFailure = {
@@ -143,22 +146,40 @@ export type IdentityFailure = {
   slice: string;
 };
 
-/** Keep the listing in publisher order, including the slice that can recover it. */
-export const crawlDecision = (
-  decision: IngestionResult,
-  slice: string,
-): IngestionResult => {
-  const reason: unknown = decision.metadata["detailStatus"];
-  if (
-    reason !== DETAIL_IDENTITY.MISSING &&
-    reason !== DETAIL_IDENTITY.MISMATCH
-  ) {
-    return decision;
-  }
-  if (!decision.isListingOnly || !decision.sourceDocumentId) {
+// A symbol survives assembly spreads but stays out of serialized parser output.
+const unverifiedIdentity = Symbol("unverifiedIdentity");
+
+export const unverifiedListing = (
+  sourceDocumentId: string,
+  reason: IdentityFailure["reason"],
+) => {
+  if (!sourceDocumentId) {
     return panic("An identity refusal requires a keyed listing");
   }
-  return { ...decision, identityFailure: { reason, slice } };
+  return {
+    fields: {
+      sourceDocumentId,
+      isListingOnly: true,
+      [unverifiedIdentity]: reason,
+    },
+    metadata: { detailStatus: reason },
+  } as const;
+};
+
+type AdapterDecision =
+  | IngestionResult
+  | (IngestionResult & ReturnType<typeof unverifiedListing>["fields"]);
+
+/** Keep the listing in publisher order, including the slice that can recover it. */
+export const crawlDecision = (
+  decision: AdapterDecision,
+  slice: string,
+): IngestionResult => {
+  if (!(unverifiedIdentity in decision)) {
+    return decision;
+  }
+  const { [unverifiedIdentity]: reason, ...listing } = decision;
+  return { ...listing, identityFailure: { reason, slice } };
 };
 
 const IDENTITY_RUN_LIMIT = 10;

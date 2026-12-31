@@ -12,12 +12,12 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   createType,
-  "a new document type is offered last, once even when it is sent twice, with a key of its own beside a type of the same name, and a blank one is refused",
+  "a new document type is offered last, once even when it is sent twice, with a key of its own beside a type that had its name before, and a blank name or one in use is refused",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request } = actors;
     const { add, read } = typeLists(actors);
-    const lease = await add("owner", "Lease", 0);
+    const lease = await add("owner", "Tenancy", 0, "lease");
     const elsewhere = [await add("stranger", "Lease", 0)];
     const input = (by: keyof typeof people, label = " Lease ") =>
       request(createType, {
@@ -28,6 +28,18 @@ testRlsWriteWorkflow(
       });
     await expectRefusals(createType, read, [
       { input: input("lawyer"), refusal: FORBIDDEN },
+      {
+        input: input("owner", "tenancy "),
+        refusal: {
+          code: 409,
+          response: {
+            code: "document_type_name_taken",
+            message: "Another document type already has this name",
+            hint: "Choose a name no other document type of the organization has.",
+            retryable: false,
+          },
+        },
+      },
     ]);
     const added = { key: "lease-2", label: "Lease", sortOrder: 1 };
     await verify({

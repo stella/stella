@@ -16,6 +16,10 @@ describe("normalizeApiError", () => {
         value: {
           code,
           message,
+          existingInvoice: {
+            invoiceId: "019ccc01-1111-7ee1-8555-123456789011",
+            workspaceId: "019ccc01-1111-7ee1-8555-123456789021",
+          },
           blockedInvoiceNumbers: ["001"],
           blockedInvoiceDocuments: [
             {

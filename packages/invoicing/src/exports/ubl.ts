@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 import { invalidInput, type InvoicingResult } from "../errors";
 import { normalizeIban } from "../iban";
 import { invoiceTransferScheme } from "../transfer-scheme";
-import type { InvoiceParty, VatTreatment } from "../types";
+import type { InvoiceParty } from "../types";
 import {
   amountText,
   checkXmlInvoices,
@@ -14,10 +14,12 @@ import {
   invoiceDescriptionOf,
   type InvoiceExportLine,
   type InvoiceExportRecord,
+  PAYMENT_REQUEST_CODE,
   quantityText,
   variableSymbolOf,
   vatPercentText,
 } from "./record";
+import { outsideVat, vatCategoryOf } from "./ubl-vat";
 import { el, text, XML_DECLARATION } from "./xml";
 
 // UBL 2.1 following the European e-invoicing standard EN 16931 (CEN core
@@ -41,34 +43,9 @@ export type UblSerializationOptions = {
   buyerReferenceFallback?: boolean;
   requireIban?: boolean;
   paymentMeansCode?: "30" | "58";
-  omitVatIds?: boolean;
   exemptionReasonCodes?: boolean;
   /** Peppol BIS carries the due date at document level only (BT-9). */
   omitPaymentDueDate?: boolean;
-};
-
-/** UNCL 5305 VAT category of a line. */
-const vatCategoryOf = (
-  vatTreatment: VatTreatment,
-  vatRateBps: number,
-): "S" | "Z" | "E" | "AE" | "O" => {
-  switch (vatTreatment) {
-    case "domestic_vat":
-      return vatRateBps > 0 ? "S" : "Z";
-    case "exempt":
-      return "E";
-    case "reverse_charge":
-      return "AE";
-    // A service whose place of supply is outside the EU.
-    case "outside_scope":
-      return "O";
-    case "not_vat_payer":
-      return "O";
-    default: {
-      vatTreatment satisfies never;
-      return panic("Unknown VAT treatment");
-    }
-  }
 };
 
 const EXEMPTION_REASON: Partial<Record<string, string>> = {
@@ -124,7 +101,10 @@ const taxCategory = ({
 
 const party = (
   subject: InvoiceParty,
-  options: UblSerializationOptions,
+  options: {
+    endpointScheme: UblSerializationOptions["endpointScheme"];
+    omitVatIds: boolean;
+  },
 ): string => {
   const country = countryCodeOf(subject.country);
   return el("cac:Party", [
@@ -234,6 +214,30 @@ const paymentIdOf = (
   return variableSymbolOf(record);
 };
 
+const transferPayment = (
+  record: InvoiceExportRecord,
+  options: UblSerializationOptions,
+) =>
+  record.documentType === "credit_note" ||
+  (!record.seller.iban && (options.requireIban || !record.seller.accountNumber))
+    ? ""
+    : el("cac:PaymentMeans", [
+        text("cbc:PaymentMeansCode", options.paymentMeansCode ?? "30"),
+        options.omitPaymentDueDate
+          ? ""
+          : text("cbc:PaymentDueDate", record.dueDate),
+        text("cbc:PaymentID", paymentIdOf(record, options)),
+        el("cac:PayeeFinancialAccount", [
+          text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
+          record.seller.bic
+            ? el(
+                "cac:FinancialInstitutionBranch",
+                text("cbc:ID", record.seller.bic),
+              )
+            : "",
+        ]),
+      ]);
+
 const document = (
   record: InvoiceExportRecord,
   options: UblSerializationOptions,
@@ -241,6 +245,11 @@ const document = (
   const mode: Mode =
     record.documentType === "credit_note" ? "creditNote" : "invoice";
   const { currency } = record;
+  // BR-O-02 excludes both parties' VAT IDs in every UBL profile.
+  const partyOptions = {
+    endpointScheme: options.endpointScheme,
+    omitVatIds: record.lines.some(outsideVat),
+  };
   const sign = mode === "creditNote" ? -1 : 1;
   const money = (name: string, value: number) =>
     text(name, amountText(sign * value, currency), { currencyID: currency });
@@ -313,27 +322,13 @@ const document = (
     (sum, item) => sum + item.netAmountMinor,
     0,
   );
-  const payment =
-    mode === "creditNote" ||
-    (!record.seller.iban &&
-      (options.requireIban || !record.seller.accountNumber))
-      ? ""
-      : el("cac:PaymentMeans", [
-          text("cbc:PaymentMeansCode", options.paymentMeansCode ?? "30"),
-          options.omitPaymentDueDate
-            ? ""
-            : text("cbc:PaymentDueDate", record.dueDate),
-          text("cbc:PaymentID", paymentIdOf(record, options)),
-          el("cac:PayeeFinancialAccount", [
-            text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
-            record.seller.bic
-              ? el(
-                  "cac:FinancialInstitutionBranch",
-                  text("cbc:ID", record.seller.bic),
-                )
-              : "",
-          ]),
-        ]);
+  const request = record.paymentInstruction;
+  const payment = request
+    ? el(
+        "cac:PaymentMeans",
+        text("cbc:PaymentMeansCode", PAYMENT_REQUEST_CODE[request]),
+      )
+    : transferPayment(record, options);
   const body = [
     text("cbc:CustomizationID", options.customizationId),
     text("cbc:ProfileID", options.profileId),
@@ -347,7 +342,10 @@ const document = (
             "cbc:InvoiceTypeCode",
             record.documentType === "advance" ? "386" : "380",
           ),
-          text("cbc:Note", invoiceDescriptionOf(record)),
+          text(
+            "cbc:Note",
+            request ? record.notes : invoiceDescriptionOf(record),
+          ),
           record.documentType === "advance"
             ? ""
             : text("cbc:TaxPointDate", record.taxableSupplyDate),
@@ -360,11 +358,13 @@ const document = (
     text("cbc:DocumentCurrencyCode", currency),
     text(
       "cbc:BuyerReference",
-      record.reference ??
-        (exportMattersOf(record)
-          .flatMap((matter) => matter.reference ?? [])
-          .join(", ") ||
-          (options.buyerReferenceFallback ? record.number : null)),
+      request
+        ? record.reference
+        : (record.reference ??
+            (exportMattersOf(record)
+              .flatMap((matter) => matter.reference ?? [])
+              .join(", ") ||
+              (options.buyerReferenceFallback ? record.number : null))),
     ),
     record.originalNumber
       ? el(
@@ -385,8 +385,8 @@ const document = (
         ]),
       ),
     ),
-    el("cac:AccountingSupplierParty", party(record.seller, options)),
-    el("cac:AccountingCustomerParty", party(record.buyer, options)),
+    el("cac:AccountingSupplierParty", party(record.seller, partyOptions)),
+    el("cac:AccountingCustomerParty", party(record.buyer, partyOptions)),
     payment,
     ...allowances,
     el("cac:TaxTotal", [
@@ -431,7 +431,7 @@ const document = (
 export const buildUblFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("ubl", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }
@@ -448,16 +448,12 @@ export const buildUblFiles = (
       }
     }
   }
-  const fileName = exportFileNamer("xml");
   return Result.ok(
-    records.map((record) => ({
-      fileName: fileName(record.number),
-      content: document(record, { customizationId: CUSTOMIZATION_ID }),
-    })),
+    serializeUblFiles(records, { customizationId: CUSTOMIZATION_ID }),
   );
 };
 
-/** Serialize already-validated records with a stricter UBL business profile. */
+/** Serialize validated records for the selected UBL profile. */
 export const serializeUblFiles = (
   records: readonly InvoiceExportRecord[],
   options: UblSerializationOptions,
@@ -465,13 +461,6 @@ export const serializeUblFiles = (
   const fileName = exportFileNamer("xml");
   return records.map((record) => ({
     fileName: fileName(record.number),
-    content: document(record, {
-      ...options,
-      omitVatIds:
-        options.omitVatIds ||
-        record.lines.some(
-          (itemLine) => itemLine.vatTreatment === "outside_scope",
-        ),
-    }),
+    content: document(record, options),
   }));
 };

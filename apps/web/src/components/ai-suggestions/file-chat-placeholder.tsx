@@ -18,16 +18,21 @@ import { cn } from "@stll/ui/utils";
 import { activeLegalDocumentRef } from "@/components/ai-suggestions/active-legal-document";
 import type { FileViewerWithAIProps } from "@/components/ai-suggestions/file-viewer-with-ai.impl";
 import { PromptBarPlaceholderContent } from "@/components/chat/docked-composer";
+import { useOlderVersionNumber } from "@/components/inspector/shown-version";
 
 export type FileChatPlaceholderSource = Pick<
   FileViewerWithAIProps,
   "activeDraft" | "activeExternal" | "activeFile" | "activeLegal"
-> & { docxEditSafety?: FileViewerWithAIProps["docxEditSafety"] };
+> & {
+  docxEditSafety?: FileViewerWithAIProps["docxEditSafety"];
+  workspaceId?: FileViewerWithAIProps["workspaceId"] | undefined;
+};
 
 type FileChatPlaceholder = {
   /** The editor's own placeholder text, which names the document. */
   placeholder: string | undefined;
-  /** The verb half of the empty row, drawn beside the document's name. */
+  /** The verb half of the empty row, drawn beside the document's name; the
+   *  whole row where there is no name beside it. */
   placeholderAction: string | undefined;
   sourceLabel: string | undefined;
 };
@@ -38,8 +43,18 @@ export const useFileChatPlaceholder = ({
   activeFile,
   activeLegal,
   docxEditSafety,
+  workspaceId,
 }: FileChatPlaceholderSource): FileChatPlaceholder => {
   const t = useTranslations();
+  const olderVersion = useOlderVersionNumber(
+    activeFile?.fileFieldId !== undefined && workspaceId !== undefined
+      ? {
+          workspaceId,
+          entityId: activeFile.entityId,
+          fieldId: activeFile.fileFieldId,
+        }
+      : null,
+  );
   if (activeDraft !== undefined) {
     return {
       placeholder: t("chat.editableFilePlaceholder", {
@@ -47,6 +62,17 @@ export const useFileChatPlaceholder = ({
       }),
       placeholderAction: t("chat.editableFilePlaceholderAction"),
       sourceLabel: activeDraft.fileName,
+    };
+  }
+  // The chat reads the version on screen, so the field names that version.
+  if (activeFile !== undefined && olderVersion !== null) {
+    const placeholder = t("chat.sourcePlaceholder", {
+      title: t("chat.sourceVersion", { version: olderVersion }),
+    });
+    return {
+      placeholder,
+      placeholderAction: placeholder,
+      sourceLabel: undefined,
     };
   }
   if (activeFile !== undefined) {
@@ -120,12 +146,14 @@ export const FileChatEmptyPlaceholder = ({
       )}
     >
       <span className="shrink-0">{placeholderAction}</span>
-      <TruncatedText
-        className="text-foreground-label max-w-64"
-        render={<BidiText as="span" />}
-      >
-        {sourceLabel}
-      </TruncatedText>
+      {sourceLabel !== undefined && (
+        <TruncatedText
+          className="text-foreground-label max-w-64"
+          render={<BidiText as="span" />}
+        >
+          {sourceLabel}
+        </TruncatedText>
+      )}
     </span>
   );
 };

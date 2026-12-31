@@ -1,11 +1,13 @@
 import { panic } from "better-result";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 
 import {
   agentSkillCitations,
   agentSkillLawCallDays,
   agentSkillLawJobs,
   agentSkillProposals,
+  organizationSettings,
+  signals,
 } from "@/api/db/schema";
 import { runSkillLawDraft } from "@/api/lib/agent-skills/law-proposals";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -29,6 +31,43 @@ type Client = Parameters<
   Parameters<typeof withGatedTestClients>[1]
 >[0]["openClient"];
 
+/** Spread worker inputs over earlier UTC days. The switch predates every
+ * signal, while the workers themselves still compete on a single day. */
+export const seedWorkerSignals = async (
+  db: GatedTestDb,
+  fixture: Fixture,
+  changes: number,
+) => {
+  const signalsPerDay = 3;
+  const earlierDays = Math.floor((changes - 1) / signalsPerDay);
+  if (earlierDays > 0) {
+    await db
+      .update(organizationSettings)
+      .set({
+        lawSuggestionsEnabledAt: sql`${organizationSettings.lawSuggestionsEnabledAt} - ${earlierDays} * interval '24 hours'`,
+      })
+      .where(eq(organizationSettings.organizationId, fixture.organizationId));
+  }
+  for (let change = 1; change <= changes; change += 1) {
+    if (change > 1 && (change - 1) % signalsPerDay === 0) {
+      // db-await-in-loop: move earlier signals back one UTC day before the next watch
+      await db
+        .update(signals)
+        .set({ createdAt: sql`${signals.createdAt} - interval '24 hours'` })
+        .where(eq(signals.organizationId, fixture.organizationId));
+    }
+    // db-await-in-loop: every stored wording is a change of its own
+    await fixture.history.publish({
+      text: `(1) Odvolání se podává do dnů: ${"I".repeat(change)}.`,
+    });
+    // db-await-in-loop: the watch reads the wording current at the time
+    const result = await fixture.watch();
+    if (result.inserted !== 1) {
+      panic("Expected one law signal per wording");
+    }
+  }
+};
+
 /** An organization with suggestions on and `changes` signals waiting. */
 export const seedWaiting = async (
   db: GatedTestDb,
@@ -40,14 +79,7 @@ export const seedWaiting = async (
 ) => {
   const fixture = await seedCitingSkill(db);
   await start(fixture);
-  for (let days = 1; days <= changes; days += 1) {
-    // db-await-in-loop: every stored wording is a change of its own
-    await fixture.history.publish({
-      text: `(1) Odvolání se podává do dnů: ${"I".repeat(days)}.`,
-    });
-    // db-await-in-loop: the watch reads the wording current at the time
-    await fixture.watch();
-  }
+  await seedWorkerSignals(db, fixture, changes);
   return fixture;
 };
 

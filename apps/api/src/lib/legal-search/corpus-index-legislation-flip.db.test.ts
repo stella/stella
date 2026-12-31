@@ -39,15 +39,24 @@ const V3 = "legislation_v3";
 const V4 = "legislation_v4";
 const V4_AUT = `${V4}_aut`;
 const V4_CZE = `${V4}_cze`;
+const V4_EU = `${V4}_eu`;
 const V4_HUN = `${V4}_hun`;
 const V4_ITA = `${V4}_ita`;
 const V4_POL = `${V4}_pol`;
 const V4_SVK = `${V4}_svk`;
 const V4_USA = `${V4}_usa`;
-const V4_EMPTY_ROUTES = [V4_AUT, V4_HUN, V4_ITA, V4_POL, V4_USA] as const;
+const V4_EMPTY_ROUTES = [
+  V4_AUT,
+  V4_EU,
+  V4_HUN,
+  V4_ITA,
+  V4_POL,
+  V4_USA,
+] as const;
 const V4_ROUTES = [
   V4_AUT,
   V4_CZE,
+  V4_EU,
   V4_HUN,
   V4_ITA,
   V4_POL,
@@ -300,6 +309,7 @@ test("v4 goes from registered to serving once every recorded country's index is 
     details: [
       `${V4_AUT}: never proven`,
       `${V4_CZE}: current`,
+      `${V4_EU}: never proven`,
       `${V4_HUN}: never proven`,
       `${V4_ITA}: never proven`,
       `${V4_POL}: never proven`,
@@ -316,6 +326,7 @@ test("v4 goes from registered to serving once every recorded country's index is 
   expect(evidence.documents).toEqual([
     { indexId: V4_AUT, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_CZE, appliedRevisions: 2, expected: 6, engine: 6 },
+    { indexId: V4_EU, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_HUN, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_ITA, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_POL, appliedRevisions: 0, expected: 0, engine: 0 },

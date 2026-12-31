@@ -1048,3 +1048,148 @@ for (const [status, title] of [
     }
   });
 }
+
+const RENAMED_TYPE_REFUSAL = {
+  status: 409,
+  code: "playbook_document_type_renamed",
+  message: "Server wording",
+  playbookType: { current: "Tenancy", columns: "Lease" },
+};
+const RENAMED_TYPE_REASON =
+  "This playbook’s columns in this matter are for the document type “Lease”, but the playbook is now for “Tenancy”. Nothing was changed. If the type was renamed, you can change the name back in Settings. Or delete the playbook’s columns in this matter, with their answers, and run it again.";
+
+/** Picks `item` in the Run playbook menu and answers the run it starts. */
+const runFromMenu = async (item: string, answer: () => Response) => {
+  const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
+  answerWith((url) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/auto-run") || pathname.endsWith("/run")) {
+      return answer();
+    }
+    return pathname === "/v1/playbooks"
+      ? Response.json({
+          items: [{ id: "playbook-1", name: "Lease review" }],
+          nextCursor: null,
+        })
+      : Response.json(null);
+  });
+  await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={tableView}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: messages.workspaces.playbooks.run,
+    }),
+  );
+  testing.fireEvent.click(await testing.screen.findByText(item));
+  await testing.waitFor(() => expect(toasts).toHaveBeenCalled());
+  return toasts.mock.calls.map(([{ type, title, description }]) => ({
+    type,
+    title,
+    description,
+  }));
+};
+
+test("a playbook whose type has another name says so once, with both names and what to do", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(RENAMED_TYPE_REFUSAL, { status: 409 }),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description: RENAMED_TYPE_REASON,
+    },
+  ]);
+});
+
+test("a playbook that would drop an option in use names the option and the column", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(
+      {
+        code: "property_option_in_use",
+        message: "Server wording",
+        optionsInUse: [{ option: "Lease", columns: ["Rent"] }],
+      },
+      { status: 409 },
+    ),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description:
+        "The option “Lease” can't be renamed or removed. The condition of the column “Rent” uses it.",
+    },
+  ]);
+});
+
+test("a playbook whose type no longer exists does not repeat its title", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(
+      { code: "playbook_scope_unresolved", message: "Server wording" },
+      { status: 400 },
+    ),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description: undefined,
+    },
+  ]);
+});
+
+test("an auto-run names each playbook that did not run beside those that did", async () => {
+  const notices = await runFromMenu(messages.workspaces.playbooks.autoRun, () =>
+    Response.json({
+      playbooksRun: 1,
+      runPropertyCount: 2,
+      documentRunCount: 1,
+      refusals: [
+        {
+          ...RENAMED_TYPE_REFUSAL,
+          playbookId: "playbook-1",
+          playbookName: "Lease review",
+        },
+        {
+          status: 400,
+          code: "properties_limit_reached",
+          message: "Server wording",
+          playbookId: "playbook-2",
+          playbookName: "NDA review",
+        },
+      ],
+    }),
+  );
+  expect(notices).toEqual([
+    { type: "success", title: "Running 1 playbook", description: undefined },
+    {
+      type: "error",
+      title: "2 playbooks did not run",
+      description: `Lease review: ${RENAMED_TYPE_REASON}\nNDA review: ${messages.workspaces.playbooks.runFailed}`,
+    },
+  ]);
+});
+
+test("an auto-run that finds no playbook does not report a success", async () => {
+  const notices = await runFromMenu(messages.workspaces.playbooks.autoRun, () =>
+    Response.json({
+      playbooksRun: 0,
+      runPropertyCount: 0,
+      documentRunCount: 0,
+      refusals: [],
+    }),
+  );
+  expect(notices).toEqual([
+    {
+      type: "info",
+      title: messages.workspaces.playbooks.autoRunNoMatch,
+      description: undefined,
+    },
+  ]);
+});

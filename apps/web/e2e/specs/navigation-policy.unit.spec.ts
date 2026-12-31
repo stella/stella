@@ -6,6 +6,7 @@ import { repoRelativePath } from "@stll/portable-path";
 import {
   type CallExpression,
   type IdentifierReference,
+  isFunctionLike,
   parseSource,
   type StaticMemberExpression,
   walk,
@@ -29,6 +30,14 @@ const NAVIGATION_OPTIONS_INDEX = new Map([
 test("route navigation waits for an explicit lifecycle before UI readiness", async () => {
   const violations = (
     await Promise.all((await specFiles(E2E_ROOT)).map(navigationViolations))
+  ).flat();
+
+  expect(violations).toEqual([]);
+});
+
+test("a page that is open is left before its session ends", async () => {
+  const violations = (
+    await Promise.all((await specFiles(E2E_ROOT)).map(sessionEndViolations))
   ).flat();
 
   expect(violations).toEqual([]);
@@ -76,6 +85,45 @@ const navigationViolations = async (filePath: string): Promise<string[]> => {
   });
   return violations;
 };
+
+/**
+ * All cookies cleared after a visit in the same function: the page may still
+ * be loading, and each of its requests is then refused. Clearing them before
+ * the first visit, or one cookie by name, ends no session of an open page.
+ */
+const sessionEndViolations = async (filePath: string): Promise<string[]> => {
+  const source = parseSource(filePath, await readFile(filePath, "utf-8"));
+  const violations: string[] = [];
+  const visited = new Set<unknown>();
+
+  walk(source.program, (node, ancestors) => {
+    if (node.type !== "CallExpression") {
+      return;
+    }
+    const method = calledMethod(node);
+    const enclosing = ancestors.findLast(isFunctionLike);
+    if (method !== null && NAVIGATION_OPTIONS_INDEX.has(method)) {
+      visited.add(enclosing);
+    }
+    if (
+      method === "clearCookies" &&
+      node.arguments.length === 0 &&
+      visited.has(enclosing)
+    ) {
+      violations.push(
+        `${repoRelativePath(E2E_ROOT, filePath)}:${source.locate(node.start).line} clears the cookies of an open page; end its session with endSession from helpers/end-session`,
+      );
+    }
+  });
+  return violations;
+};
+
+const calledMethod = ({ callee }: CallExpression): string | null =>
+  callee.type === "MemberExpression" &&
+  !callee.computed &&
+  callee.property.type === "Identifier"
+    ? callee.property.name
+    : null;
 
 type PageNavigationCall = CallExpression & {
   callee: StaticMemberExpression & { object: IdentifierReference };

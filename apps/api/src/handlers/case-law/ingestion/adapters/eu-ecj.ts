@@ -1,3 +1,5 @@
+// parser-output-unchanged: [eu-ecj] Injected notice and Formex reads classify the same publisher evidence as live reads.
+// parser-output-unchanged: [eu-ecj] The checked manifestation reader preserves accepted document text.
 // parser-output-unchanged: [eu-ecj] Recorded HTML fallback text is unchanged. Formex and notices still use their XML readers.
 // parser-output-unchanged: [eu-ecj] callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
@@ -49,6 +51,7 @@ import {
   type PublisherReadInit,
   publisherReadStatusError,
   readBodyText,
+  readCheckedDocumentText,
   readGatedResponse,
   readPageResponseText,
   readPublisher,
@@ -76,7 +79,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -129,11 +131,15 @@ import {
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  checkPublisherResponse,
+  readPublisherHold,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import type {
   EcjLoadedDocument,
@@ -261,7 +267,14 @@ const readCustomResponse = async (
   init: PublisherReadInit,
 ): Promise<ReadOutcome<Response>> =>
   await readGatedResponse({
-    request: async () => await fetchRequest(url, init),
+    request: async () =>
+      await checkPublisherResponse(
+        ADAPTER_KEYS.EU_ECJ,
+        await fetchRequest(url, init),
+        {
+          timeoutMs: init.timeout ? init.timeout.ms : init.timeoutMs,
+        },
+      ),
     signal: init.signal ?? undefined,
     refusalScope: init.refusalScope ?? "document",
   });
@@ -1216,9 +1229,16 @@ const readDocumentResponse = async ({
   }
 
   const response = outcome.value;
+  const body = await readCheckedDocumentText(outcome, {
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    signal,
+    inspect: Result.ok,
+  });
+  if (body.type !== "present") {
+    return { type: "fetch-failed", outcome: body };
+  }
   const mediaType = mediaTypeOf(response.headers.get("content-type") ?? "");
   if (!DOCUMENT_MEDIA_TYPES.some((type) => type === mediaType)) {
-    await response.body?.cancel();
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.manifestation_not_a_document",
       {
@@ -1232,10 +1252,6 @@ const readDocumentResponse = async ({
     return { type: "address-exhausted", status: response.status };
   }
 
-  const body = await readBodyText(outcome, signal);
-  if (body.type !== "present") {
-    return { type: "fetch-failed", outcome: body };
-  }
   return body.value.length > MIN_DOCUMENT_LENGTH
     ? { type: "document", html: body.value, url }
     : { type: "address-exhausted", status: response.status };

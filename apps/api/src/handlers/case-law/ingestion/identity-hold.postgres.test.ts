@@ -14,6 +14,8 @@ import {
 import {
   crawlDecision,
   DETAIL_IDENTITY,
+  type IdentityFailure,
+  unverifiedListing,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
@@ -40,6 +42,8 @@ import {
   listingOf,
   postgresOnly,
 } from "@/api/tests/helpers/ingestion-cycle-fixture";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
@@ -52,6 +56,20 @@ import { SLICE_LISTING_UNFINISHED } from "./coverage-ledger";
 import { runIngestionPipeline } from "./pipeline";
 import { runReconciliationWorkUnit } from "./reconciliation-engine";
 
+const refusedListing = (
+  id: string,
+  reason: IdentityFailure["reason"],
+  court?: string,
+) => {
+  const { fields, metadata } = unverifiedListing(id, reason);
+  return plainTextIngestionResult({
+    ...listingOf(id),
+    ...fields,
+    ...(court === undefined ? {} : { court }),
+    metadata,
+  });
+};
+
 const clock = createTestClock();
 const url = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -63,6 +81,10 @@ if (!url || !enabled) {
   });
 } else {
   registerSharedPublisherGate();
+  // Every page is built here; the fixture admits the exclusive Austrian gate.
+  createTestFetch().set(
+    asFetchMock(async () => panic("These pages send no request")),
+  );
   for (const [odd, good, status] of [
     [10, 1, "down"],
     [2, 1, "healthy"],
@@ -71,10 +93,7 @@ if (!url || !enabled) {
     test(`health with ${odd} refused and ${good} verified`, async () => {
       const decisions = Array.from({ length: odd }, (_, i) =>
         crawlDecision(
-          plainTextIngestionResult({
-            ...listingOf(String(i)),
-            metadata: { detailStatus: DETAIL_IDENTITY.MISSING },
-          }),
+          refusedListing(String(i), DETAIL_IDENTITY.MISSING),
           "2024-01",
         ),
       );
@@ -142,13 +161,7 @@ if (!url || !enabled) {
                     mark === "?"
                       ? DETAIL_IDENTITY.MISSING
                       : DETAIL_IDENTITY.MISMATCH;
-                  return crawlDecision(
-                    plainTextIngestionResult({
-                      ...listingOf(id),
-                      metadata: { detailStatus: reason },
-                    }),
-                    slice,
-                  );
+                  return crawlDecision(refusedListing(id, reason), slice);
                 });
           const fetch = spyOn(adapter, "fetchPage").mockImplementation(
             async () => {
@@ -254,11 +267,7 @@ if (!url || !enabled) {
         await using f = await fixture();
         const refused = [
           crawlDecision(
-            plainTextIngestionResult({
-              ...listingOf("1"),
-              court: "c".repeat(513),
-              metadata: { detailStatus: DETAIL_IDENTITY.MISMATCH },
-            }),
+            refusedListing("1", DETAIL_IDENTITY.MISMATCH, "c".repeat(513)),
             slice,
           ),
         ];

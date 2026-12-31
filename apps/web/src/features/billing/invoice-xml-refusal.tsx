@@ -17,6 +17,7 @@ import {
 } from "@stll/ui/dialog";
 
 import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
+import { INVOICE_XML_REASON_KEYS } from "@/features/billing/invoice-export-formats";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
 
@@ -89,6 +90,11 @@ export const useInvoiceXmlRefusal = ({
                         {t(INVOICE_DOCUMENT_TYPE_LABELS[item.documentType])}{" "}
                         <bdi>{item.number}</bdi>
                       </Link>
+                      {item.reason && (
+                        <p className="text-muted-foreground text-sm">
+                          {t(INVOICE_XML_REASON_KEYS[item.reason])}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>

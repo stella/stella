@@ -2,6 +2,7 @@
 @import "@stll/ui/soft-surface.css";
 @import "@stll/ui/shadows-theme.css";
 @import "@stll/ui/text-scale-theme.css";
+@import "@stll/ui/motion-theme.css";
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
@@ -206,11 +207,6 @@ astro-dev-toolbar {
   display: none !important;
 }
 
-/* Shared easing for entrance and hover motion across the landing. */
-:root {
-  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 /* Scroll-reveal primitive. Elements with [data-reveal] fade up once
    they intersect the viewport (or immediately if above the fold).
    Stagger via inline `style="--reveal-delay: 120ms"`.
@@ -223,8 +219,8 @@ astro-dev-toolbar {
   opacity: 0;
   transform: translate3d(0, 8px, 0);
   transition:
-    opacity 600ms var(--ease-out-quint),
-    transform 600ms var(--ease-out-quint);
+    opacity 600ms var(--ease-out),
+    transform 600ms var(--ease-out);
   transition-delay: var(--reveal-delay, 0ms);
   will-change: opacity, transform;
 }

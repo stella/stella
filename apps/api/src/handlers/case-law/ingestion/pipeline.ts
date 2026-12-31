@@ -28,6 +28,10 @@ import {
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import {
+  createPublisherReadSequence,
+  readListingHold,
+} from "@stll/case-law-ingestion-core/publisher-page";
+import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
@@ -108,6 +112,7 @@ import {
 import {
   createPublisherServedReporter,
   extendPublisherRefusalHold,
+  remainingRefusalsOf,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
@@ -532,6 +537,8 @@ const runScopedIngestionPipeline = async ({
     lease: sourceLease,
     scopedDb,
   });
+  const { readPage, heldDocuments, replayedDocuments, onlyReplayed } =
+    createPublisherReadSequence(adapter.key, source.config);
 
   const partRetries = crawlPartRetryOwner({
     scopedDb,
@@ -633,26 +640,40 @@ const runScopedIngestionPipeline = async ({
     await Result.tryPromise({
       try: async () =>
         await sourceLease.beforeRemoteEffect(async () => {
+          const hold = await readListingHold(adapter.key, fetchCursor);
+          const blocked = hold.isErr() ? hold.error : hold.value;
+          if (blocked !== null) {
+            return {
+              type: "fetch-error",
+              error: blocked,
+              stopKind: blocked.stopKind,
+            } as const;
+          }
           // The lease renewal this callback runs behind spends budget of its
           // own, so the page admitted a moment ago may no longer fit. This is
           // the last point before the request where that can still be read.
           if (deadline && !canStartCyclePage(deadline, pageTimeout)) {
             return { type: "budget-exhausted" } as const;
           }
+          const observation: { refused?: true } = {};
           const fetch = async () =>
-            await adapter.fetchPage(
-              fetchCursor,
-              publicationConfig,
-              pageSignal,
-              {
-                onDocumentObservation,
-                checkPublisherProceedings,
-                refreshPartRetries: async (items) =>
-                  await partRetries.refresh(
-                    items,
-                    orderedHold?.origin === "reconciliation",
-                  ),
-              },
+            await readPage(
+              async () =>
+                await adapter.fetchPage(
+                  fetchCursor,
+                  publicationConfig,
+                  pageSignal,
+                  {
+                    onDocumentObservation,
+                    checkPublisherProceedings,
+                    refreshPartRetries: async (items) =>
+                      await partRetries.refresh(
+                        items,
+                        orderedHold?.origin === "reconciliation",
+                      ),
+                  },
+                ),
+              { observation, cursor: fetchCursor },
             );
           const crawlHold =
             orderedHold?.origin === "crawl" ? orderedHold : undefined;
@@ -706,6 +727,8 @@ const runScopedIngestionPipeline = async ({
               scopedDb,
               sourceId: source.id,
             }),
+            refused: observation.refused,
+            ordered: pageResult.value.orderedDocumentHold !== undefined,
             page: settleablePrefix(pageResult.value),
             type: "fetched",
           } as const;
@@ -771,8 +794,12 @@ const runScopedIngestionPipeline = async ({
         `Page fetch failed: ${error.message}`,
         cooldownOf(error),
       );
-      if (pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
+      if (
+        pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+        !onlyReplayed()
+      ) {
         await extendPublisherRefusalHold({
+          documents: heldDocuments(),
           error,
           lease: sourceLease,
           minimumHoldMs: adapter.reconciliation.publisherRefusalHoldMs,
@@ -803,8 +830,9 @@ const runScopedIngestionPipeline = async ({
       } as const;
     }
     if (
+      !observedPageResult.value.refused &&
       observedPageResult.value.page.publisherRequest ===
-      PUBLISHER_REQUEST.ANSWERED
+        PUBLISHER_REQUEST.ANSWERED
     ) {
       await publisherServed();
     }
@@ -1856,6 +1884,7 @@ const runScopedIngestionPipeline = async ({
 
   haltReason = await probeReconciliationOriginHold();
   let terminalHoldPage: ObservedPage | undefined;
+  let ordered = false;
   while (haltReason === null && pagesProcessed < maxPages) {
     // db-await-in-loop: the source lease orders each publisher response and its observation before the next page
     const observedPage = await fetchNextObservedPage();
@@ -1868,6 +1897,7 @@ const runScopedIngestionPipeline = async ({
       break;
     }
     const { page } = observedPage;
+    ordered = observedPage.ordered;
     if (page.orderedDocumentHold !== undefined) {
       terminalHoldPage = observedPage;
       break;
@@ -1905,6 +1935,17 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
+      ...remainingRefusalsOf({
+        config: sourceConfig,
+        held: heldDocuments(),
+        replayed: replayedDocuments(),
+        stoppedByReplay:
+          termination.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
+          onlyReplayed(),
+        stored: pagesProcessed > 0,
+        walkStands:
+          cursor === source.syncCursor && (cursor !== null || ordered),
+      }),
       publisherCheck: publisherCheckOf(
         publisherAnsweredPages,
         progress.completeListingObserved &&

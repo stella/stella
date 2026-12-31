@@ -17,7 +17,17 @@ import { assertProperty } from "@stll/property-testing";
 /** The text each shared reader takes from one paragraph. */
 const readTexts = (html: string): string[] => {
   const $ = load(`<p>${html}</p>`);
-  return [inlinesToPlainText(walkInlines($, $("p"))), visibleHtmlText($("p"))];
+  return [
+    inlinesToPlainText(
+      walkInlines($, $("p"), {
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
+      }),
+    ),
+    visibleHtmlText($("p")),
+  ];
 };
 
 type Fraction = { numerator: number; slash: string; denominator: number };
@@ -121,7 +131,11 @@ describe("mixed fractions (properties)", () => {
 
   test("a numerator kept as a superscript needs no space", () => {
     const $ = load("<p>8<sup>1</sup>/<sub>2</sub></p>");
-    expect(walkInlines($, $("p"), { superscripts: true })).toEqual([
+    expect(
+      walkInlines($, $("p"), {
+        scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+      }),
+    ).toEqual([
       { type: "text", text: "8" },
       { type: "superscript", children: [{ type: "text", text: "1" }] },
       { type: "text", text: "/" },
@@ -142,7 +156,12 @@ describe("mixed fractions (properties)", () => {
     // More inlines than a call takes arguments.
     const breaks = 1_000_000;
     const $ = load(`<p><span>${"<br>".repeat(breaks)}</span></p>`);
-    const inlines = walkInlines($, $("p"));
+    const inlines = walkInlines($, $("p"), {
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
+    });
     expect(inlines).toHaveLength(breaks);
     expect(inlines.every(({ type }) => type === "line-break")).toBe(true);
   });
@@ -156,7 +175,15 @@ describe("mixed fractions (properties)", () => {
     try {
       for (const read of [
         () => visibleHtmlText($("div")),
-        () => inlinesToPlainText(walkInlines($, $("div"))),
+        () =>
+          inlinesToPlainText(
+            walkInlines($, $("div"), {
+              scripts: {
+                sup: "unwrap-output-unchanged",
+                sub: "unwrap-output-unchanged",
+              },
+            }),
+          ),
       ]) {
         matched.mockClear();
         const text = read();

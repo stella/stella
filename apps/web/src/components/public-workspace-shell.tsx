@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -26,7 +26,14 @@ import {
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
 import { useSidebarFeedback } from "@/components/feedback-sidebar-item";
+import {
+  controlledDialog,
+  frameDialog,
+  FrameNoticeTarget,
+} from "@/components/frame-dialog";
+import { framePart } from "@/components/frame-part";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
+import { pendingDeletion, pendingMatter } from "@/components/pending-dialogs";
 import {
   PUBLIC_RAIL_STATUS,
   PublicInspectorRail,
@@ -68,39 +75,43 @@ import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
-const SignInDialog = lazy(async () => {
+const SignInDialog = frameDialog(async () => {
   const module = await import("@/components/auth/sign-in-dialog");
   return { default: module.SignInDialog };
-});
+}, controlledDialog("settings.menu.signIn"));
 
-const AppSidebar = lazy(async () => {
-  const module = await import("@/components/app-sidebar");
-  return { default: module.AppSidebar };
-});
+const AppSidebar = framePart(
+  async () => {
+    const module = await import("@/components/app-sidebar");
+    return { default: module.AppSidebar };
+  },
+  { wrap: (notice) => <MemberSidebarLoading notice={notice} /> },
+  () => <MemberSidebarLoading />,
+);
 
-const CreateMatterDialog = lazy(async () => {
+const CreateMatterDialog = frameDialog(async () => {
   const module = await import("@/components/workspaces/create-matter-dialog");
   return { default: module.CreateMatterDialog };
-});
+}, pendingMatter);
 
-const EntityDeletionDialog = lazy(async () => {
+const EntityDeletionDialog = frameDialog(async () => {
   const module = await import("@/components/workspaces/entity-deletion-dialog");
   return { default: module.EntityDeletionDialog };
-});
+}, pendingDeletion);
 
-const SearchDialog = lazy(async () => {
+const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-});
+}, controlledDialog("workspaces.partSearch"));
 
 // Loaded lazily so its authed deps (the browser auth client via
 // use-sign-out, and the organization query module) never enter the
 // SSR-reachable graph of this public shell. It only renders client-side
 // once auth resolves to authenticated.
-const SidebarUserMenu = lazy(async () => {
+const SidebarUserMenu = framePart(async () => {
   const module = await import("@/components/sidebar-user-menu");
   return { default: module.SidebarUserMenu };
-});
+}, "quiet");
 
 type PublicWorkspaceShellProps = {
   /**
@@ -136,8 +147,9 @@ export const PublicWorkspaceShell = ({
     (state) => state.dialog.status !== "closed",
   );
   const deletionAsked = useEntityDeletionStore(
-    (state) => state.requests.length > 0,
+    (state) => state.requests.at(0)?.id,
   );
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [authRedirectTo, setAuthRedirectTo] = useState<string | null>(null);
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
@@ -151,35 +163,40 @@ export const PublicWorkspaceShell = ({
       <AppHotkeysProvider>
         <div className="contents" style={matterChromeStyle(null)}>
           <PublicSignInRequestContext value={requestAuth}>
-            <SidebarProvider>
-              <SidebarToggleHotkey />
-              <WorkspaceShell
-                endDock={
-                  inspector ?? (
-                    <DefaultInspector
-                      audience={audience}
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  )
-                }
-                navigation={{
-                  content: (
-                    <PublicShellSidebar
-                      audience={audience}
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  ),
-                  mode: "responsive",
-                }}
-                skipToContentLabel={t("common.skipToContent")}
-                topBar={() => topBar}
-              >
-                {content ?? <Outlet />}
-              </WorkspaceShell>
-              {authRedirectTo !== null && (
-                <Suspense fallback={null}>
+            <FrameNoticeTarget value={target}>
+              <SidebarProvider>
+                <SidebarToggleHotkey />
+                <WorkspaceShell
+                  endDock={
+                    inspector ?? (
+                      <DefaultInspector
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    )
+                  }
+                  navigation={{
+                    content: (
+                      <PublicShellSidebar
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    ),
+                    mode: "responsive",
+                  }}
+                  skipToContentLabel={t("common.skipToContent")}
+                  topBar={() => (
+                    <>
+                      {topBar}
+                      <div ref={setTarget} />
+                    </>
+                  )}
+                >
+                  {content ?? <Outlet />}
+                </WorkspaceShell>
+                {authRedirectTo !== null && (
                   <SignInDialog
                     onOpenChange={(open) => {
                       if (!open) {
@@ -189,19 +206,15 @@ export const PublicWorkspaceShell = ({
                     open
                     redirectTo={authRedirectTo}
                   />
-                </Suspense>
-              )}
-              {audience.type === "member" && deletionAsked && (
-                <Suspense fallback={null}>
+                )}
+                {audience.type === "member" && deletionAsked !== undefined && (
                   <EntityDeletionDialog />
-                </Suspense>
-              )}
-              {authStatus.isAuthenticated && createMatterDialogMounted && (
-                <Suspense fallback={null}>
+                )}
+                {authStatus.isAuthenticated && createMatterDialogMounted && (
                   <CreateMatterDialog />
-                </Suspense>
-              )}
-            </SidebarProvider>
+                )}
+              </SidebarProvider>
+            </FrameNoticeTarget>
           </PublicSignInRequestContext>
         </div>
       </AppHotkeysProvider>
@@ -250,11 +263,7 @@ const PublicShellSidebar = ({
     case "member-loading":
       return <MemberSidebarLoading />;
     case "member":
-      return (
-        <Suspense fallback={<MemberSidebarLoading />}>
-          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-        </Suspense>
-      );
+      return <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />;
     default:
       audience satisfies never;
       return panic("Unhandled public audience");
@@ -450,9 +459,7 @@ const PublicSidebar = ({
             </SidebarMenuItem>
           )}
           {authStatus.isAuthenticated && (
-            <Suspense fallback={null}>
-              <SidebarUserMenu user={authStatus.user} />
-            </Suspense>
+            <SidebarUserMenu user={authStatus.user} />
           )}
         </SidebarMenu>
       </SidebarFooter>
@@ -463,15 +470,13 @@ const PublicSidebar = ({
       {navigation}
       {feedback.dialog}
       {authStatus.isAuthenticated && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            finalFocus={searchFinalFocus}
-            popupRef={searchPopup}
-            initialQuery=""
-            onOpenChange={setSearchOpen}
-            open={searchOpen}
-          />
-        </Suspense>
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery=""
+          onOpenChange={setSearchOpen}
+          open={searchOpen}
+        />
       )}
     </>
   );

@@ -1,3 +1,5 @@
+// parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [at-findok] Crawl failures carry the manifest slice. The decision and its replay are unchanged.
 // parser-output-unchanged: [at-findok] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -44,7 +46,6 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -72,6 +73,7 @@ import {
   crawlDecision,
   DETAIL_IDENTITY,
   ITEM_BUILD_FAILURE_KIND,
+  unverifiedListing,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
@@ -83,6 +85,7 @@ import {
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   listFindokDocumentFields,
   parseFindokFiscalEntry,
@@ -861,6 +864,7 @@ const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
   IDENTITY_MISMATCH: DETAIL_IDENTITY.MISMATCH,
   IDENTITY_MISSING: DETAIL_IDENTITY.MISSING,
+  UNREADABLE_DOCKET: DETAIL_IDENTITY.UNREADABLE_DOCKET,
   PARTIAL: "detail-partial",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
@@ -872,15 +876,31 @@ const DETAIL_STATUS = {
 const FINDOK_DETAIL_IDENTITY_MISMATCH =
   "case_law.ingestion.findok_detail_identity_mismatch";
 
-type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket";
+/** A Findok docket line carried a well-formed prefix outside the known list. */
+const FINDOK_UNKNOWN_DOCKET_PREFIX =
+  "case_law.ingestion.findok_unknown_docket_prefix";
+
+/** Known Findok docket prefixes accepted as positive identity proof. */
+const KNOWN_FINDOK_DOCKET_PREFIXES = new Set(["rv", "fsrv", "zrv", "vh", "rs"]);
+
+const isKnownFindokDocketPrefix = (prefix: string): boolean =>
+  KNOWN_FINDOK_DOCKET_PREFIXES.has(prefix.toLocaleLowerCase("de-AT"));
+
+type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket" | "ecli";
 
 type FindokIdentityComparison = "agrees" | "missing" | "conflicts";
 
-type FindokDocketComparison = FindokIdentityComparison | "partial";
+type FindokDocketComparison = FindokIdentityComparison | "unreadable";
+
+type FindokIdentityMismatchOutcome = "mismatch" | "unreadable-docket";
 
 type FindokFiscalIdentityCheck =
   | { type: "matched" }
-  | { type: "mismatch"; fields: readonly FindokIdentityField[] }
+  | {
+      type: "mismatch";
+      fields: readonly FindokIdentityField[];
+      outcome: FindokIdentityMismatchOutcome;
+    }
   | { type: "missing-identity"; fields: readonly FindokIdentityField[] }
   | { type: "not-a-decision" };
 
@@ -892,7 +912,11 @@ type FindokIdentityCheck =
         { type: "full" }
       >["value"];
     }
-  | { type: "mismatch"; fields: readonly FindokIdentityField[] }
+  | {
+      type: "mismatch";
+      fields: readonly FindokIdentityField[];
+      outcome: FindokIdentityMismatchOutcome;
+    }
   | { type: "missing-identity"; fields: readonly FindokIdentityField[] }
   | {
       type: "not-a-decision";
@@ -913,23 +937,125 @@ const decodedOccurrenceText = (occurrence: StoredFindokOccurrence): string =>
     .join("")
     .trim();
 
-type FindokSegmentScope = {
+const normalizedFieldText = (text: string): string =>
+  text
+    .replace(/\u00a0/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const buildChildIndex = (
+  occurrences: readonly StoredFindokOccurrence[],
+): Map<number, number[]> => {
+  const children = new Map<number, number[]>();
+  for (const [index, node] of occurrences.entries()) {
+    if (node.parent !== null) {
+      const list = children.get(node.parent);
+      if (list !== undefined) {
+        list.push(index);
+      } else {
+        children.set(node.parent, [index]);
+      }
+    }
+  }
+  return children;
+};
+
+const assembleSubtreeText = (
+  occurrences: readonly StoredFindokOccurrence[],
+  childrenByParent: ReadonlyMap<number, readonly number[]>,
+  nodeIndex: number,
+): string => {
+  const node = occurrences.at(nodeIndex);
+  if (node === undefined) {
+    return panic("Invalid Findok occurrence index");
+  }
+  const children = childrenByParent.get(nodeIndex);
+  const childCount = children === undefined ? 0 : children.length;
+  const parts: string[] = [];
+  let childCursor = 0;
+  for (const run of node.text.runs) {
+    const limit = Math.min(run.beforeChild, childCount);
+    if (children !== undefined) {
+      for (const childIdx of children.slice(childCursor, limit)) {
+        parts.push(
+          assembleSubtreeText(occurrences, childrenByParent, childIdx),
+        );
+      }
+    }
+    childCursor = limit;
+    parts.push(decodeURIComponent(run.value));
+  }
+  if (children !== undefined) {
+    for (const childIdx of children.slice(childCursor)) {
+      parts.push(assembleSubtreeText(occurrences, childrenByParent, childIdx));
+    }
+  }
+  return parts.join("");
+};
+
+type FindokGrundkScope = {
   contributing: boolean;
-  grundkStammnrs: string[];
-  segkStammnrs: string[];
+  stammnrs: string[];
   authorities: string[];
   days: string[];
   dockets: string[];
+  eclis: string[];
+};
+
+const emptyGrundkScope = (): FindokGrundkScope => ({
+  contributing: false,
+  stammnrs: [],
+  authorities: [],
+  days: [],
+  dockets: [],
+  eclis: [],
+});
+
+type FindokSegkScope = {
+  contributing: boolean;
+  stammnrs: string[];
+};
+
+type FindokSegmentScope = {
+  contributing: boolean;
+  grundks: Map<number, FindokGrundkScope>;
+  segks: Map<number, FindokSegkScope>;
 };
 
 const emptySegmentScope = (): FindokSegmentScope => ({
   contributing: false,
-  grundkStammnrs: [],
-  segkStammnrs: [],
-  authorities: [],
-  days: [],
-  dockets: [],
+  grundks: new Map(),
+  segks: new Map(),
 });
+
+type FindokIdentityFieldName =
+  "stammnr" | "behoerde" | "appdat" | "gz" | "ecli";
+
+const isIdentityFieldName = (value: string): value is FindokIdentityFieldName =>
+  value === "stammnr" ||
+  value === "behoerde" ||
+  value === "appdat" ||
+  value === "gz" ||
+  value === "ecli";
+
+const hasAncestorIdentityField = (
+  occurrences: readonly StoredFindokOccurrence[],
+  start: number,
+  stopAt: number,
+): boolean => {
+  let cursor = occurrences.at(start)?.parent ?? null;
+  while (cursor !== null && cursor !== stopAt) {
+    const node = occurrences.at(cursor);
+    if (node === undefined) {
+      return false;
+    }
+    if (isIdentityFieldName(node.localName)) {
+      return true;
+    }
+    cursor = node.parent;
+  }
+  return false;
+};
 
 const ancestorContainer = (
   occurrences: readonly StoredFindokOccurrence[],
@@ -953,6 +1079,7 @@ const ancestorContainer = (
 const collectFindokSegmentScopes = (
   occurrences: readonly StoredFindokOccurrence[],
 ): FindokSegmentScope[] => {
+  const childrenByParent = buildChildIndex(occurrences);
   const scopes = new Map<number, FindokSegmentScope>();
   const getScope = (key: number): FindokSegmentScope => {
     const existing = scopes.get(key);
@@ -977,69 +1104,537 @@ const collectFindokSegmentScopes = (
       "Segment",
     );
     const scope = getScope(segmentIndex ?? -1);
-    const text = decodedOccurrenceText(node);
-    if (text === "") {
-      continue;
-    }
-    scope.contributing = true;
-    if (segk !== null) {
-      if (node.localName === "stammnr") {
-        scope.segkStammnrs.push(text);
-      }
-      continue;
-    }
-    switch (node.localName) {
-      case "stammnr":
-        scope.grundkStammnrs.push(text);
-        break;
-      case "behoerde":
-        scope.authorities.push(text);
-        break;
-      case "appdat": {
-        const parsed = parseDate(text);
-        if (parsed !== undefined) {
-          scope.days.push(parsed);
+    if (!hasAncestorIdentityField(occurrences, index, containerIndex)) {
+      const fieldName: FindokIdentityFieldName | null = isIdentityFieldName(
+        node.localName,
+      )
+        ? node.localName
+        : null;
+      const text =
+        fieldName !== null
+          ? normalizedFieldText(
+              assembleSubtreeText(occurrences, childrenByParent, index),
+            )
+          : decodedOccurrenceText(node);
+      if (text !== "") {
+        scope.contributing = true;
+        if (segk !== null) {
+          let segkScope = scope.segks.get(segk);
+          if (segkScope === undefined) {
+            segkScope = { contributing: false, stammnrs: [] };
+            scope.segks.set(segk, segkScope);
+          }
+          segkScope.contributing = true;
+          if (fieldName === "stammnr") {
+            segkScope.stammnrs.push(text);
+          }
+        } else if (grundk !== null) {
+          let grundkScope = scope.grundks.get(grundk);
+          if (grundkScope === undefined) {
+            grundkScope = emptyGrundkScope();
+            scope.grundks.set(grundk, grundkScope);
+          }
+          grundkScope.contributing = true;
+          if (fieldName !== null) {
+            switch (fieldName) {
+              case "stammnr":
+                grundkScope.stammnrs.push(text);
+                break;
+              case "behoerde":
+                grundkScope.authorities.push(text);
+                break;
+              case "appdat": {
+                const parsed = parseDate(text);
+                if (parsed !== undefined) {
+                  grundkScope.days.push(parsed);
+                }
+                break;
+              }
+              case "gz":
+                grundkScope.dockets.push(text);
+                break;
+              case "ecli":
+                grundkScope.eclis.push(text);
+                break;
+              default:
+                fieldName satisfies never;
+                panic("Unhandled Findok identity field");
+            }
+          }
         }
-        break;
       }
-      case "gz":
-        scope.dockets.push(text);
-        break;
-      default:
-        break;
     }
   }
   return [...scopes.values()];
 };
 
-const looksLikeFindokDocketToken = (token: string): boolean => {
-  if (token.includes("/")) {
-    return /\d/u.test(token);
-  }
-  const dash = token.indexOf("-");
-  if (dash <= 0 || dash >= token.length - 1) {
-    return false;
-  }
-  return (
-    /\d/u.test(token.slice(0, dash)) &&
-    /\d/u.test(token.slice(dash + 1)) &&
-    token.replace(/\D/gu, "").length >= 4
-  );
+type FindokDocketRange = {
+  prefix: string;
+  first: string;
+  last: string;
+  year: string;
 };
 
-const normalizeFindokDocketTokens = (
-  values: readonly string[],
-): Set<string> => {
-  const tokens = new Set<string>();
-  for (const value of values) {
-    for (const part of value.split(/[;,\r\n()]+/u)) {
-      const token = part.replace(/\s+/gu, "").toLocaleLowerCase("de-AT");
-      if (token !== "" && looksLikeFindokDocketToken(token)) {
-        tokens.add(token);
-      }
+export type ParsedFindokDocketLine =
+  | { type: "list"; dockets: readonly string[] }
+  | ({ type: "range" } & FindokDocketRange)
+  | { type: "unreadable"; raw: string };
+
+const stripLeadingZeros = (digits: string): string =>
+  digits.replace(/^0+(?=\d)/u, "");
+
+const compareDigitStrings = (left: string, right: string): number => {
+  const a = stripLeadingZeros(left);
+  const b = stripLeadingZeros(right);
+  if (a.length !== b.length) {
+    return a.length - b.length;
+  }
+  if (a < b) {
+    return -1;
+  }
+  return a > b ? 1 : 0;
+};
+
+// Whole Findok docket forms (after normalizing spaces around "/" and dashes):
+//   BFG: RV/7500368/2025, RV/7500368/2026-RS1, RV/7500368/2026 - RS1
+//   UFS: RV/0123-W/02, RV/0123 - W/02, FSRV/0012-L/05
+//   UFS customs senates: ZRV/0200-Z3K/04, ZRV/0226-Z2L/07, ZRV/0525-Z1W/11
+const WHOLE_FINDOK_DOCKET =
+  /^(?<prefix>[A-Za-z]{1,4})\/(?<num>\d+)(?:-(?<office>[A-Za-z]{1,2}|[A-Za-z]\d[A-Za-z]))?\/(?<year>\d{2}|\d{4})(?:-(?<suffix>[A-Za-z0-9]+))?$/u;
+
+const SHARED_YEAR_RANGE =
+  /^(?<prefix>[A-Za-z]{1,4})\/(?<first>\d+)(?:-| bis )(?:(?<prefix2>[A-Za-z]{1,4})\/)?(?<last>\d+)\/(?<year>\d{2}|\d{4})$/iu;
+
+const COMPACT_TWO_DOCKET_RANGE =
+  /^(?<left>[A-Za-z]{1,4}\/\d+\/(?:\d{2}|\d{4}))-(?<right>[A-Za-z]{1,4}\/\d+\/(?:\d{2}|\d{4}))$/u;
+
+const COMPACT_SEPARATORS = /[;,\r\n+]+/gu;
+
+const normalizeSingleDocketDelimiters = (value: string): string =>
+  value
+    .replaceAll("–", "-")
+    .replaceAll("—", "-")
+    .replaceAll(" / ", "/")
+    .replaceAll("/ ", "/")
+    .replaceAll(" /", "/")
+    .replaceAll(" - ", "-")
+    .replaceAll("- ", "-")
+    .replaceAll(" -", "-")
+    .trim();
+
+const normalizeDocketLineForExactEquality = (value: string): string =>
+  normalizeSingleDocketDelimiters(normalizedFieldText(value)).toLocaleLowerCase(
+    "de-AT",
+  );
+
+const stripLeadingGz = (value: string): string => {
+  const lower = value.toLocaleLowerCase("de-AT");
+  if (lower.startsWith("gz. ")) {
+    return value.slice(4).trim();
+  }
+  if (lower.startsWith("gz ")) {
+    return value.slice(3).trim();
+  }
+  return value;
+};
+
+const stripTrailingNote = (value: string): string => {
+  if (!value.endsWith(")")) {
+    return value;
+  }
+  const open = value.lastIndexOf("(");
+  if (open <= 0) {
+    return value;
+  }
+  const inside = value.slice(open + 1, -1);
+  return /\d/u.test(inside) ? value : value.slice(0, open).trim();
+};
+
+const stripTrailingUaMarker = (value: string): string => {
+  let current = value.trim();
+  while (current !== "") {
+    const lower = current.toLocaleLowerCase("de-AT");
+    let cut = 0;
+    if (lower.endsWith(" u. a.")) {
+      cut = 6;
+    } else if (lower.endsWith(" u.a.")) {
+      cut = 5;
+    } else if (lower.endsWith(" ua")) {
+      cut = 3;
+    }
+    if (cut === 0) {
+      break;
+    }
+    current = current.slice(0, -cut).trim();
+    while (current.endsWith(";") || current.endsWith(",")) {
+      current = current.slice(0, -1).trim();
     }
   }
-  return tokens;
+  return current;
+};
+
+const stripTrailingDots = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === ".") {
+    end -= 1;
+  }
+  return value.slice(0, end).trim();
+};
+
+type WholeFindokDocketParts = {
+  prefix: string;
+  num: string;
+  office: string | undefined;
+  year: string;
+  suffix: string | undefined;
+  canonical: string;
+};
+
+const parseWholeFindokDocket = (
+  value: string,
+): WholeFindokDocketParts | null => {
+  const match = WHOLE_FINDOK_DOCKET.exec(
+    normalizeSingleDocketDelimiters(value),
+  );
+  const prefix = match?.groups?.["prefix"]?.toLocaleLowerCase("de-AT");
+  const num = match?.groups?.["num"];
+  const year = match?.groups?.["year"];
+  if (
+    prefix === undefined ||
+    num === undefined ||
+    year === undefined ||
+    !isKnownFindokDocketPrefix(prefix)
+  ) {
+    return null;
+  }
+  const office = match?.groups?.["office"]?.toLocaleLowerCase("de-AT");
+  const suffix = match?.groups?.["suffix"]?.toLocaleLowerCase("de-AT");
+  const canonical = `${prefix}/${num}${office === undefined ? "" : `-${office}`}/${year}${suffix === undefined ? "" : `-${suffix}`}`;
+  return { prefix, num, office, year, suffix, canonical };
+};
+
+const parseSharedYearRange = (
+  stripped: string,
+): ParsedFindokDocketLine | null => {
+  const match = SHARED_YEAR_RANGE.exec(
+    normalizeSingleDocketDelimiters(stripped),
+  );
+  if (match === null) {
+    return null;
+  }
+  const prefix = match.groups?.["prefix"]?.toLocaleLowerCase("de-AT");
+  const prefix2 = match.groups?.["prefix2"]?.toLocaleLowerCase("de-AT");
+  const first = match.groups?.["first"];
+  const last = match.groups?.["last"];
+  const year = match.groups?.["year"];
+  if (
+    prefix !== undefined &&
+    first !== undefined &&
+    last !== undefined &&
+    year !== undefined &&
+    isKnownFindokDocketPrefix(prefix) &&
+    (prefix2 === undefined || prefix2 === prefix) &&
+    compareDigitStrings(last, first) >= 0
+  ) {
+    return { type: "range", prefix, first, last, year };
+  }
+  return { type: "unreadable", raw: stripped };
+};
+
+const toSameYearRange = (
+  leftRaw: string,
+  rightRaw: string,
+  raw: string,
+): ParsedFindokDocketLine | null => {
+  const left = parseWholeFindokDocket(leftRaw);
+  const right = parseWholeFindokDocket(rightRaw);
+  if (
+    left === null ||
+    right === null ||
+    left.office !== undefined ||
+    right.office !== undefined ||
+    left.suffix !== undefined ||
+    right.suffix !== undefined
+  ) {
+    return null;
+  }
+  if (
+    left.prefix === right.prefix &&
+    left.year === right.year &&
+    compareDigitStrings(right.num, left.num) >= 0
+  ) {
+    return {
+      type: "range",
+      prefix: left.prefix,
+      first: left.num,
+      last: right.num,
+      year: left.year,
+    };
+  }
+  // Two whole dockets joined by a range sign/word with mismatched years,
+  // prefixes, or reversed bounds is an inconsistent range: unreadable, never a list.
+  return { type: "unreadable", raw };
+};
+
+const parseTwoDocketRange = (
+  stripped: string,
+): ParsedFindokDocketLine | null => {
+  const lower = stripped.toLocaleLowerCase("de-AT");
+  const bisIdx = lower.indexOf(" bis ");
+  if (bisIdx !== -1) {
+    if (bisIdx === 0 || lower.includes(" bis ", bisIdx + 5)) {
+      return { type: "unreadable", raw: stripped };
+    }
+    return (
+      toSameYearRange(
+        stripped.slice(0, bisIdx),
+        stripped.slice(bisIdx + 5),
+        stripped,
+      ) ?? { type: "unreadable", raw: stripped }
+    );
+  }
+  const compact = COMPACT_TWO_DOCKET_RANGE.exec(
+    normalizeSingleDocketDelimiters(stripped),
+  );
+  if (compact !== null) {
+    return toSameYearRange(
+      compact.groups?.["left"] ?? "",
+      compact.groups?.["right"] ?? "",
+      stripped,
+    );
+  }
+  for (const sep of [" - ", " – ", " — "] as const) {
+    const idx = lower.indexOf(sep);
+    if (idx <= 0 || lower.includes(sep, idx + sep.length)) {
+      continue;
+    }
+    const range = toSameYearRange(
+      stripped.slice(0, idx),
+      stripped.slice(idx + sep.length),
+      stripped,
+    );
+    if (range !== null) {
+      return range;
+    }
+  }
+  return null;
+};
+
+const parseSharedYearList = (
+  stripped: string,
+): ParsedFindokDocketLine | null => {
+  const slashNormalized = stripped
+    .replaceAll(" / ", "/")
+    .replaceAll("/ ", "/")
+    .replaceAll(" /", "/");
+  const firstSlash = slashNormalized.indexOf("/");
+  const lastSlash = slashNormalized.lastIndexOf("/");
+  if (firstSlash <= 0 || lastSlash <= firstSlash + 1) {
+    return null;
+  }
+  const rawPrefix = slashNormalized.slice(0, firstSlash);
+  const body = slashNormalized.slice(firstSlash + 1, lastSlash);
+  const year = slashNormalized.slice(lastSlash + 1);
+  if (
+    !/^[A-Za-z]{1,4}$/u.test(rawPrefix) ||
+    !isKnownFindokDocketPrefix(rawPrefix) ||
+    !/^(?:\d{2}|\d{4})$/u.test(year)
+  ) {
+    return null;
+  }
+  const prefix = rawPrefix.toLocaleLowerCase("de-AT");
+  const parts = body
+    .replace(/\bund\b/giu, ";")
+    .split(COMPACT_SEPARATORS)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  if (parts.length < 2 || !parts.every((part) => /^\d+$/u.test(part))) {
+    return null;
+  }
+  return {
+    type: "list",
+    dockets: parts.map((num) => `${prefix}/${num}/${year}`),
+  };
+};
+
+const stripOuterParens = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "(") {
+    start += 1;
+  }
+  while (end > start && value[end - 1] === ")") {
+    end -= 1;
+  }
+  return value.slice(start, end);
+};
+
+const stripLeadingMiterledigt = (value: string): string => {
+  const trimmed = value.trim();
+  const lower = trimmed.toLocaleLowerCase("de-AT");
+  if (lower.startsWith("miterledigt:")) {
+    return trimmed.slice(12).trim();
+  }
+  if (lower.startsWith("miterledigt ")) {
+    return trimmed.slice(12).trim();
+  }
+  return trimmed;
+};
+
+const splitWholeDocketParts = (stripped: string): string[] => {
+  const withDelims = stripped
+    .replaceAll("–", "-")
+    .replaceAll("—", "-")
+    .replace(/\bund\b/giu, ";")
+    .replace(/\bmiterledigt\b:?/giu, ";")
+    .replaceAll("u. a.", ";")
+    .replaceAll("u.a.", ";")
+    .replaceAll("U. a.", ";")
+    .replaceAll("U.a.", ";");
+  const chunks = withDelims
+    .split(COMPACT_SEPARATORS)
+    .map((chunk) => stripLeadingMiterledigt(chunk))
+    .filter((chunk) => chunk !== "");
+  const parts: string[] = [];
+  for (const chunk of chunks) {
+    // Split space-separated whole dockets only after a complete docket has
+    // already been accumulated, so office tokens like "W/02" in
+    // "RV/0123 - W/02, RV/0124 - W/02" are never split off. Ranges combined
+    // with commas or other separators stay unsplit and become unreadable.
+    const tokens = chunk.split(" ");
+    let current = "";
+    for (const token of tokens) {
+      const currentIsComplete =
+        current !== "" && parseWholeFindokDocket(current) !== null;
+      if (currentIsComplete && /^[A-Za-z]{1,4}\/\d/u.test(token)) {
+        parts.push(current);
+        current = token;
+        continue;
+      }
+      current = current === "" ? token : `${current} ${token}`;
+    }
+    if (current !== "") {
+      parts.push(current);
+    }
+  }
+  return parts
+    .map((part) => stripTrailingUaMarker(stripOuterParens(part)))
+    .filter((part) => part !== "");
+};
+
+/**
+ * Longest docket line that is read. One docket takes about 16 characters, so
+ * this holds a list of more than a hundred; the splitter reparses its growing
+ * token, which costs the square of the length.
+ */
+const MAX_DOCKET_LINE_LENGTH = 2000;
+
+/**
+ * Single reader for a Findok docket line (`gz`). Produces either a list of
+ * canonical whole dockets, one `(prefix, first, last, year)` range, or
+ * `unreadable`. Fragments without a year never parse as dockets, and a line
+ * over `MAX_DOCKET_LINE_LENGTH` is never parsed.
+ */
+export const parseFindokDocketLine = (raw: string): ParsedFindokDocketLine => {
+  if (raw.length > MAX_DOCKET_LINE_LENGTH) {
+    return { type: "unreadable", raw };
+  }
+  const collapsed = normalizedFieldText(raw);
+  const stripped = stripTrailingDots(
+    stripTrailingUaMarker(stripTrailingNote(stripLeadingGz(collapsed))),
+  );
+  if (stripped === "") {
+    return { type: "unreadable", raw };
+  }
+
+  // 1. Single whole docket (including UFS "RV/0123 - W/02" and suffix "RV/7500368/2026 - RS1").
+  const single = parseWholeFindokDocket(stripped);
+  if (single !== null) {
+    return { type: "list", dockets: [single.canonical] };
+  }
+
+  // 2a. Shared-year range ("RV/7500368 - 7500372/2025", "bis", "–", "—").
+  const sharedRange = parseSharedYearRange(stripped);
+  if (sharedRange !== null) {
+    return sharedRange.type === "unreadable"
+      ? { type: "unreadable", raw }
+      : sharedRange;
+  }
+
+  // 2b. Two whole dockets of the same prefix and year joined by "bis" or dash -> one range.
+  const twoRange = parseTwoDocketRange(stripped);
+  if (twoRange !== null) {
+    return twoRange.type === "unreadable"
+      ? { type: "unreadable", raw }
+      : twoRange;
+  }
+
+  // 3. Shared-year list ("RV/7500368+7500369/2026", "RV/7500368, 7500369/2026", "RV/7500368 und 7500369/2026").
+  const sharedList = parseSharedYearList(stripped);
+  if (sharedList !== null) {
+    return sharedList;
+  }
+
+  // 4. List of whole dockets: every part must parse as a whole docket.
+  const rawParts = splitWholeDocketParts(stripped);
+  if (rawParts.length === 0) {
+    return { type: "unreadable", raw };
+  }
+  const dockets: string[] = [];
+  for (const part of rawParts) {
+    const parsed = parseWholeFindokDocket(part);
+    if (parsed === null) {
+      return { type: "unreadable", raw };
+    }
+    dockets.push(parsed.canonical);
+  }
+  return { type: "list", dockets };
+};
+
+type ParsedFindokDocketSide =
+  | { type: "missing" }
+  | { type: "unreadable" }
+  | {
+      type: "parsed";
+      dockets: Set<string>;
+      ranges: readonly FindokDocketRange[];
+    };
+
+const parseFindokDocketSide = (
+  values: readonly string[],
+): ParsedFindokDocketSide => {
+  const nonEmpty = values
+    .map(normalizedFieldText)
+    .filter((value) => value !== "");
+  if (nonEmpty.length === 0) {
+    return { type: "missing" };
+  }
+  const dockets = new Set<string>();
+  const ranges: FindokDocketRange[] = [];
+  for (const value of nonEmpty) {
+    const parsed = parseFindokDocketLine(value);
+    switch (parsed.type) {
+      case "list":
+        for (const docket of parsed.dockets) {
+          dockets.add(docket);
+        }
+        break;
+      case "range":
+        ranges.push({
+          prefix: parsed.prefix,
+          first: parsed.first,
+          last: parsed.last,
+          year: parsed.year,
+        });
+        break;
+      case "unreadable":
+        return { type: "unreadable" };
+      default:
+        parsed satisfies never;
+        return panic("Unhandled parsed Findok docket line");
+    }
+  }
+  return { type: "parsed", dockets, ranges };
 };
 
 const isSubsetOf = (subset: Set<string>, superset: Set<string>): boolean => {
@@ -1051,46 +1646,298 @@ const isSubsetOf = (subset: Set<string>, superset: Set<string>): boolean => {
   return true;
 };
 
-const compareFindokDocketSets = (
-  listedTokens: Set<string>,
-  xmlTokens: Set<string>,
+const rangeKey = ({ prefix, first, last, year }: FindokDocketRange): string =>
+  `${prefix}/${first}-${last}/${year}`;
+
+const rangeEndpoints = ({
+  prefix,
+  first,
+  last,
+  year,
+}: FindokDocketRange): readonly [string, string] => [
+  `${prefix}/${first}/${year}`,
+  `${prefix}/${last}/${year}`,
+];
+
+const compareDocketSets = (
+  left: Set<string>,
+  right: Set<string>,
 ): FindokDocketComparison => {
-  if (listedTokens.size === 0 || xmlTokens.size === 0) {
+  if (left.size === 0 || right.size === 0) {
     return "missing";
   }
-  if (
-    isSubsetOf(listedTokens, xmlTokens) ||
-    isSubsetOf(xmlTokens, listedTokens)
-  ) {
-    return "agrees";
+  if (left.size === 1 || right.size === 1) {
+    return isSubsetOf(left, right) || isSubsetOf(right, left)
+      ? "agrees"
+      : "conflicts";
   }
-  for (const token of listedTokens) {
-    if (xmlTokens.has(token)) {
-      return "partial";
-    }
-  }
-  return "conflicts";
+  return left.size === right.size && isSubsetOf(left, right)
+    ? "agrees"
+    : "conflicts";
 };
 
-type EvaluateFindokSegmentOptions = {
-  scope: FindokSegmentScope;
+const compareFindokDocketSides = (
+  listed: ParsedFindokDocketSide,
+  xml: ParsedFindokDocketSide,
+): FindokDocketComparison => {
+  if (listed.type === "unreadable" || xml.type === "unreadable") {
+    return "unreadable";
+  }
+  if (listed.type === "missing" || xml.type === "missing") {
+    return "missing";
+  }
+  // Range vs range: equal only when prefix, first, last, and year all match.
+  if (
+    listed.dockets.size === 0 &&
+    xml.dockets.size === 0 &&
+    listed.ranges.length > 0 &&
+    xml.ranges.length > 0
+  ) {
+    const listedRanges = new Set(listed.ranges.map(rangeKey));
+    const xmlRanges = new Set(xml.ranges.map(rangeKey));
+    return listedRanges.size === xmlRanges.size &&
+      isSubsetOf(listedRanges, xmlRanges)
+      ? "agrees"
+      : "conflicts";
+  }
+  // List vs list: compare whole canonical dockets only.
+  if (listed.ranges.length === 0 && xml.ranges.length === 0) {
+    return compareDocketSets(listed.dockets, xml.dockets);
+  }
+  // Mixed list vs range: only the two whole endpoints of a range count (middle
+  // numbers are never matched against a single-docket list).
+  const expandSide = (
+    side: Extract<ParsedFindokDocketSide, { type: "parsed" }>,
+  ) => {
+    const tokens = new Set(side.dockets);
+    for (const range of side.ranges) {
+      const [firstDocket, lastDocket] = rangeEndpoints(range);
+      tokens.add(firstDocket);
+      tokens.add(lastDocket);
+    }
+    return tokens;
+  };
+  return compareDocketSets(expandSide(listed), expandSide(xml));
+};
+
+type FindokDocketMatches = {
+  exact: Set<string>;
+  ranges: FindokDocketRange[];
+};
+
+const BFG_FOUR_DIGIT_BASE = /^([a-z]{1,3})\/(\d+)\/(\d{4})(?:-[a-z0-9]+)?$/u;
+
+const extractFindokDocketMatches = (
+  values: readonly string[],
+): FindokDocketMatches => {
+  const exact = new Set<string>();
+  const ranges: FindokDocketRange[] = [];
+  for (const raw of values) {
+    const parsed = parseFindokDocketLine(raw);
+    switch (parsed.type) {
+      case "list":
+        for (const docket of parsed.dockets) {
+          const base = BFG_FOUR_DIGIT_BASE.exec(docket);
+          if (base !== null) {
+            const [, prefix = "", num = "", year = ""] = base;
+            exact.add(`${prefix}/${num}/${year}`);
+          }
+        }
+        break;
+      case "range":
+        if (
+          /^[a-z]{1,3}$/u.test(parsed.prefix) &&
+          /^\d{4}$/u.test(parsed.year)
+        ) {
+          ranges.push({
+            prefix: parsed.prefix,
+            first: parsed.first,
+            last: parsed.last,
+            year: parsed.year,
+          });
+        }
+        break;
+      case "unreadable":
+        break;
+      default:
+        parsed satisfies never;
+        panic("Unhandled parsed Findok docket line");
+    }
+  }
+  return { exact, ranges };
+};
+
+const docketMatchesSet = (
+  matches: FindokDocketMatches,
+  prefix: string,
+  serial: string,
+  year: string,
+): boolean => {
+  const normalizedPrefix = prefix.toLocaleLowerCase("de-AT");
+  if (matches.exact.has(`${normalizedPrefix}/${serial}/${year}`)) {
+    return true;
+  }
+  return matches.ranges.some(
+    (range) =>
+      range.prefix === normalizedPrefix &&
+      range.year === year &&
+      compareDigitStrings(serial, range.first) >= 0 &&
+      compareDigitStrings(serial, range.last) <= 0,
+  );
+};
+
+const VALID_AT_ECLI = /^ECLI:AT:([^:\s]+):(\d{4}):([^:\s]+)$/iu;
+const FOREIGN_COUNTRY_ECLI = /^ECLI:(?!AT:)[A-Z]{2}:[^:\s]+:\d{4}:[^:\s]+$/iu;
+const ANCHORED_ECLI_DOCKET =
+  /^([A-Z]{1,3})\.(\d+)\.(\d{4})(?:\.[A-Z0-9-]+)?$/iu;
+
+type FindokEcliVerdict = "agrees" | "conflicts" | "uncomparable";
+
+type FindokEcliContext = {
+  listedAuthority: string;
+  decisionDate: string | undefined;
+  rawDockets: readonly string[];
+};
+
+const classifyFindokEcli = (
+  rawEcli: string,
+  { listedAuthority, decisionDate, rawDockets }: FindokEcliContext,
+): FindokEcliVerdict => {
+  const trimmed = normalizedFieldText(rawEcli);
+  if (FOREIGN_COUNTRY_ECLI.test(trimmed)) {
+    return "conflicts";
+  }
+  const match = VALID_AT_ECLI.exec(trimmed);
+  if (match === null) {
+    return "uncomparable";
+  }
+  const [, courtPart, yearPart, docketPart] = match;
+  if (
+    courtPart === undefined ||
+    yearPart === undefined ||
+    docketPart === undefined
+  ) {
+    return "uncomparable";
+  }
+  const expectedAuthority = listedAuthority.trim().toLocaleLowerCase("de-AT");
+  if (expectedAuthority === "") {
+    return "uncomparable";
+  }
+  if (courtPart.toLocaleLowerCase("de-AT") !== expectedAuthority) {
+    return "conflicts";
+  }
+  const expectedYear =
+    decisionDate === undefined ? "" : decisionDate.slice(0, 4);
+  if (!/^\d{4}$/u.test(expectedYear)) {
+    return "uncomparable";
+  }
+  if (yearPart !== expectedYear) {
+    return "conflicts";
+  }
+  const docketMatch = ANCHORED_ECLI_DOCKET.exec(docketPart);
+  if (docketMatch === null) {
+    return "uncomparable";
+  }
+  const matches = extractFindokDocketMatches(rawDockets);
+  if (matches.exact.size === 0 && matches.ranges.length === 0) {
+    return "uncomparable";
+  }
+  const [, prefix = "", serial = "", year = ""] = docketMatch;
+  return docketMatchesSet(matches, prefix, serial, year)
+    ? "agrees"
+    : "conflicts";
+};
+
+const xmlDocketsOf = (
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+): string[] => {
+  if (decision?.fiscalFields.type !== "present") {
+    return [];
+  }
+  const dockets: string[] = [];
+  for (const scope of collectFindokSegmentScopes(
+    decision.fiscalFields.occurrences,
+  )) {
+    for (const grundk of scope.grundks.values()) {
+      for (const docket of grundk.dockets) {
+        dockets.push(docket);
+      }
+    }
+  }
+  return dockets;
+};
+
+const buildFindokEcliContext = (
+  item: FindokDocumentItem,
+  decisionDate: string | undefined,
+  decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
+): FindokEcliContext => ({
+  listedAuthority: item.behoerde,
+  decisionDate,
+  rawDockets: [item.gz, ...xmlDocketsOf(decision)],
+});
+
+const sanitizeStoredFindokEcli = (
+  rawEcli: string | undefined,
+  context: FindokEcliContext | undefined,
+): { ecli: string | undefined; malformedEcli?: string } => {
+  if (rawEcli === undefined) {
+    return { ecli: undefined };
+  }
+  const trimmed = normalizedFieldText(rawEcli);
+  if (trimmed === "") {
+    return { ecli: undefined };
+  }
+  if (
+    context !== undefined &&
+    classifyFindokEcli(trimmed, context) === "agrees"
+  ) {
+    return { ecli: trimmed };
+  }
+  return { ecli: undefined, malformedEcli: trimmed };
+};
+
+type EvaluateFindokGrundkOptions = {
+  grundk: FindokGrundkScope;
+  extraStammnrs: readonly string[];
   stammnrText: string;
   listedAuthority: string;
   decisionDate: string;
-  listedTokens: Set<string>;
+  listedDockets: ParsedFindokDocketSide;
+  listedRawDockets: readonly string[];
 };
 
-const evaluateFindokSegmentScope = ({
-  scope,
+const exactDocketLinesEqual = (
+  listedRawDockets: readonly string[],
+  xmlRawDockets: readonly string[],
+): boolean => {
+  const listed = listedRawDockets
+    .map(normalizeDocketLineForExactEquality)
+    .filter((value) => value !== "");
+  const xml = xmlRawDockets
+    .map(normalizeDocketLineForExactEquality)
+    .filter((value) => value !== "");
+  if (listed.length === 0 || xml.length === 0) {
+    return false;
+  }
+  const listedSet = new Set(listed);
+  return xml.every((value) => listedSet.has(value));
+};
+
+const evaluateFindokGrundk = ({
+  grundk,
+  extraStammnrs,
   stammnrText,
   listedAuthority,
   decisionDate,
-  listedTokens,
-}: EvaluateFindokSegmentOptions): {
+  listedDockets,
+  listedRawDockets,
+}: EvaluateFindokGrundkOptions): {
   conflicts: FindokIdentityField[];
+  unreadableDocket: boolean;
   matched: boolean;
 } => {
-  const allStammnrs = [...scope.grundkStammnrs, ...scope.segkStammnrs];
+  const allStammnrs = [...grundk.stammnrs, ...extraStammnrs];
   let stammnr: FindokIdentityComparison = "missing";
   if (allStammnrs.length > 0) {
     stammnr = allStammnrs.every((value) => value === stammnrText)
@@ -1098,42 +1945,63 @@ const evaluateFindokSegmentScope = ({
       : "conflicts";
   }
   let behoerde: FindokIdentityComparison = "missing";
-  if (listedAuthority !== "" && scope.authorities.length > 0) {
-    behoerde = scope.authorities.every(
+  if (listedAuthority !== "" && grundk.authorities.length > 0) {
+    behoerde = grundk.authorities.every(
       (value) => value.toLocaleLowerCase("de-AT") === listedAuthority,
     )
       ? "agrees"
       : "conflicts";
   }
   let day: FindokIdentityComparison = "missing";
-  if (scope.days.length > 0) {
-    day = scope.days.every((value) => value === decisionDate)
+  if (grundk.days.length > 0) {
+    day = grundk.days.every((value) => value === decisionDate)
       ? "agrees"
       : "conflicts";
   }
-  const rawDocket = compareFindokDocketSets(
-    listedTokens,
-    normalizeFindokDocketTokens(scope.dockets),
+  // A docket line proves identity only when both sides were read by the strict
+  // parser and agree. Identical unread lines carry no docket proof and count as
+  // missing (so stammnr, ECLI, authority, and day decide); differing unread
+  // lines stay unreadable.
+  const parsedDocket = compareFindokDocketSides(
+    listedDockets,
+    parseFindokDocketSide(grundk.dockets),
   );
-  let docket: FindokIdentityComparison;
-  if (rawDocket === "partial") {
-    docket =
-      day === "agrees" && (stammnr === "agrees" || behoerde === "agrees")
-        ? "agrees"
-        : "conflicts";
-  } else {
-    docket = rawDocket;
-  }
+  const rawDocket: FindokDocketComparison =
+    parsedDocket === "unreadable" &&
+    exactDocketLinesEqual(listedRawDockets, grundk.dockets)
+      ? "missing"
+      : parsedDocket;
+  const unreadableDocket = rawDocket === "unreadable";
+  const docket: FindokIdentityComparison =
+    rawDocket === "unreadable" ? "conflicts" : rawDocket;
+  const ecliDockets = [...listedRawDockets, ...grundk.dockets];
+  const ecli: FindokIdentityComparison = grundk.eclis.some(
+    (value) =>
+      classifyFindokEcli(value, {
+        listedAuthority,
+        decisionDate,
+        rawDockets: ecliDockets,
+      }) === "conflicts",
+  )
+    ? "conflicts"
+    : "missing";
 
   const results = {
     stammnr,
     behoerde,
     day,
     docket,
+    ecli,
   } as const satisfies Record<FindokIdentityField, FindokIdentityComparison>;
 
   const conflicts: FindokIdentityField[] = [];
-  for (const field of ["stammnr", "behoerde", "day", "docket"] as const) {
+  for (const field of [
+    "stammnr",
+    "behoerde",
+    "day",
+    "docket",
+    "ecli",
+  ] as const) {
     if (results[field] === "conflicts") {
       conflicts.push(field);
     }
@@ -1143,7 +2011,149 @@ const evaluateFindokSegmentScope = ({
     (results.stammnr === "agrees" ||
       (results.docket === "agrees" &&
         (results.behoerde === "agrees" || results.day === "agrees")));
-  return { conflicts, matched };
+  return { conflicts, unreadableDocket, matched };
+};
+
+type EvaluateFindokSegmentOptions = {
+  scope: FindokSegmentScope;
+  stammnrText: string;
+  listedAuthority: string;
+  decisionDate: string;
+  listedDockets: ParsedFindokDocketSide;
+  listedRawDockets: readonly string[];
+};
+
+const evaluateFindokSegmentScope = ({
+  scope,
+  stammnrText,
+  listedAuthority,
+  decisionDate,
+  listedDockets,
+  listedRawDockets,
+}: EvaluateFindokSegmentOptions): {
+  conflicts: FindokIdentityField[];
+  unreadableDocket: boolean;
+  matched: boolean;
+} => {
+  const contributingGrundks = [...scope.grundks.values()].filter(
+    (entry) => entry.contributing,
+  );
+  const contributingSegks = [...scope.segks.values()].filter(
+    (entry) => entry.contributing,
+  );
+  const allSegkStammnrs = contributingSegks.flatMap((entry) => entry.stammnrs);
+  const hasUnnumberedSegk =
+    (contributingGrundks.length === 0 || contributingSegks.length > 1) &&
+    contributingSegks.some((entry) => entry.stammnrs.length === 0);
+  if (contributingGrundks.length === 0) {
+    // Check the row's own docket line before taking the Segk-only stammnr path,
+    // so an unreadable listing cannot silently pass without an unreadable warning.
+    if (listedDockets.type === "unreadable") {
+      const conflicts: FindokIdentityField[] = allSegkStammnrs.some(
+        (value) => value !== stammnrText,
+      )
+        ? ["stammnr", "docket"]
+        : ["docket"];
+      return {
+        conflicts,
+        unreadableDocket: true,
+        matched: false,
+      };
+    }
+    if (allSegkStammnrs.length === 0 || hasUnnumberedSegk) {
+      return {
+        conflicts: allSegkStammnrs.some((value) => value !== stammnrText)
+          ? ["stammnr"]
+          : [],
+        unreadableDocket: false,
+        matched: false,
+      };
+    }
+    return allSegkStammnrs.every((value) => value === stammnrText)
+      ? { conflicts: [], unreadableDocket: false, matched: true }
+      : { conflicts: ["stammnr"], unreadableDocket: false, matched: false };
+  }
+  const allConflicts = new Set<FindokIdentityField>();
+  if (allSegkStammnrs.some((value) => value !== stammnrText)) {
+    allConflicts.add("stammnr");
+  }
+  // A single Grundk in a Segment may share its Segment's Segk stammnr
+  // (continuation); multiple Grundk in one Segment must each carry own evidence.
+  const sharedSegkStammnrs =
+    contributingGrundks.length === 1 ? allSegkStammnrs : [];
+  let allMatched = !hasUnnumberedSegk;
+  let anyUnreadableDocket = false;
+  for (const grundk of contributingGrundks) {
+    const { conflicts, unreadableDocket, matched } = evaluateFindokGrundk({
+      grundk,
+      extraStammnrs: sharedSegkStammnrs,
+      stammnrText,
+      listedAuthority,
+      decisionDate,
+      listedDockets,
+      listedRawDockets,
+    });
+    for (const field of conflicts) {
+      allConflicts.add(field);
+    }
+    if (unreadableDocket) {
+      anyUnreadableDocket = true;
+    }
+    if (!matched) {
+      allMatched = false;
+    }
+  }
+  return {
+    conflicts: [...allConflicts],
+    unreadableDocket: anyUnreadableDocket,
+    matched: allConflicts.size === 0 && allMatched,
+  };
+};
+
+const collectUnknownFindokDocketPrefixes = (
+  values: readonly string[],
+): string[] => {
+  const unknown = new Set<string>();
+  const recordIfUnknown = (rawPrefix: string | undefined) => {
+    if (rawPrefix === undefined) {
+      return;
+    }
+    const prefix = rawPrefix.toLocaleLowerCase("de-AT");
+    if (!isKnownFindokDocketPrefix(prefix)) {
+      unknown.add(prefix);
+    }
+  };
+  for (const raw of values) {
+    const stripped = stripTrailingDots(
+      stripTrailingUaMarker(
+        stripTrailingNote(stripLeadingGz(normalizedFieldText(raw))),
+      ),
+    );
+    if (stripped === "") {
+      continue;
+    }
+    const normalized = normalizeSingleDocketDelimiters(stripped);
+    const whole = WHOLE_FINDOK_DOCKET.exec(normalized);
+    if (whole !== null) {
+      recordIfUnknown(whole.groups?.["prefix"]);
+      continue;
+    }
+    const sharedRange = SHARED_YEAR_RANGE.exec(normalized);
+    if (sharedRange !== null) {
+      recordIfUnknown(sharedRange.groups?.["prefix"]);
+      recordIfUnknown(sharedRange.groups?.["prefix2"]);
+      continue;
+    }
+    for (const part of splitWholeDocketParts(stripped)) {
+      const partMatch = WHOLE_FINDOK_DOCKET.exec(
+        normalizeSingleDocketDelimiters(part),
+      );
+      if (partMatch !== null) {
+        recordIfUnknown(partMatch.groups?.["prefix"]);
+      }
+    }
+  }
+  return [...unknown].toSorted();
 };
 
 const checkFindokFiscalIdentity = (
@@ -1163,20 +2173,46 @@ const checkFindokFiscalIdentity = (
 
   const stammnrText = String(item.stammNr);
   const listedAuthority = item.behoerde.trim().toLocaleLowerCase("de-AT");
-  const listedTokens = normalizeFindokDocketTokens([item.gz]);
+  const listedRawDockets = [item.gz];
+  const listedDockets = parseFindokDocketSide(listedRawDockets);
+  const allRawDockets = [...listedRawDockets];
+  for (const scope of contributing) {
+    for (const grundk of scope.grundks.values()) {
+      if (grundk.contributing) {
+        for (const docket of grundk.dockets) {
+          allRawDockets.push(docket);
+        }
+      }
+    }
+  }
+  const unknownPrefixes = collectUnknownFindokDocketPrefixes(allRawDockets);
+  if (unknownPrefixes.length > 0) {
+    getIngestionDiagnosticsSink().warn(FINDOK_UNKNOWN_DOCKET_PREFIX, {
+      adapterKey: ADAPTER_KEYS.AT_FINDOK,
+      sourceDocumentId: item.dokumentId,
+      prefixes: unknownPrefixes.join(","),
+    });
+  }
   const allConflicts = new Set<FindokIdentityField>();
+  let anyUnreadableDocket = false;
   let anyUnidentified = false;
 
   for (const scope of contributing) {
-    const { conflicts, matched } = evaluateFindokSegmentScope({
-      scope,
-      stammnrText,
-      listedAuthority,
-      decisionDate,
-      listedTokens,
-    });
+    const { conflicts, unreadableDocket, matched } = evaluateFindokSegmentScope(
+      {
+        scope,
+        stammnrText,
+        listedAuthority,
+        decisionDate,
+        listedDockets,
+        listedRawDockets,
+      },
+    );
     for (const field of conflicts) {
       allConflicts.add(field);
+    }
+    if (unreadableDocket) {
+      anyUnreadableDocket = true;
     }
     if (conflicts.length === 0 && !matched) {
       anyUnidentified = true;
@@ -1184,7 +2220,16 @@ const checkFindokFiscalIdentity = (
   }
 
   if (allConflicts.size > 0) {
-    return { type: "mismatch", fields: [...allConflicts] };
+    return {
+      type: "mismatch",
+      fields: [...allConflicts],
+      outcome:
+        anyUnreadableDocket &&
+        allConflicts.size === 1 &&
+        allConflicts.has("docket")
+          ? "unreadable-docket"
+          : "mismatch",
+    };
   }
   if (anyUnidentified) {
     return { type: "missing-identity", fields: ["stammnr", "docket"] };
@@ -1231,6 +2276,7 @@ type VerifiedFindokHeadnotes = {
   status:
     | typeof DETAIL_STATUS.IDENTITY_MISMATCH
     | typeof DETAIL_STATUS.IDENTITY_MISSING
+    | typeof DETAIL_STATUS.UNREADABLE_DOCKET
     | undefined;
 };
 
@@ -1258,12 +2304,15 @@ const verifyFindokHeadnotes = (
         sourceDocumentId: item.dokumentId,
         member: "headnote-xml",
         mismatchedFields: check.fields.join(","),
-        outcome: "mismatch",
+        outcome: check.outcome,
       });
       return {
         headnotes: undefined,
         refused: true,
-        status: DETAIL_STATUS.IDENTITY_MISMATCH,
+        status:
+          check.outcome === "unreadable-docket"
+            ? DETAIL_STATUS.UNREADABLE_DOCKET
+            : DETAIL_STATUS.IDENTITY_MISMATCH,
       };
     case "missing-identity":
       getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
@@ -1294,9 +2343,11 @@ const memberAbsence = (member: FiscalMember) => {
 const fiscalMetadata = (
   decision: ReturnType<typeof parseFindokFiscalEntry> | undefined,
   headnotes: ReturnType<typeof parseFindokHeadnoteXml> | undefined,
-  entries: AtFindokDecisionPayloads = {},
+  entries: AtFindokDecisionPayloads & {
+    ecliContext?: FindokEcliContext | undefined;
+  } = {},
 ) => ({
-  ecli: decision?.ecli,
+  ...sanitizeStoredFindokEcli(decision?.ecli, entries.ecliContext),
   validUntil: decision?.envelope?.validUntil,
   officiallyPublished: decision?.envelope?.officiallyPublished,
   originalCaseNumber: decision?.envelope?.originalCaseNumber,
@@ -1327,10 +2378,12 @@ type ListingOnlyEntries = AtFindokDecisionPayloads & {
 const resolveListingOnlyFiscal = (
   reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
   entries: ListingOnlyEntries | undefined,
+  item: FindokListingPayload["item"],
 ) => {
   const refusedDetail =
     reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
-    reason === DETAIL_STATUS.IDENTITY_MISSING;
+    reason === DETAIL_STATUS.IDENTITY_MISSING ||
+    reason === DETAIL_STATUS.UNREADABLE_DOCKET;
   if (refusedDetail) {
     return {
       headnotes: undefined,
@@ -1354,16 +2407,46 @@ const resolveListingOnlyFiscal = (
       ? (entries.projection ??
         parseFindokFiscalEntry(entries.documentXml, "decision"))
       : undefined;
+  const ecliContext =
+    item.type === "quarantine"
+      ? undefined
+      : buildFindokEcliContext(item, parseDate(item.appdat), parsed);
   return {
     headnotes,
     parsed,
     fiscal: fiscalMetadata(parsed, headnotes, {
       documentXml: entries?.documentXml,
       headnoteXml: trustedHeadnoteMember,
+      ecliContext,
     }),
     trustedHeadnoteMember,
     headnoteStatus: verified?.status,
   };
+};
+
+const listingIdentity = (
+  sourceDocumentId: string,
+  reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
+) => {
+  switch (reason) {
+    case DETAIL_STATUS.IDENTITY_MISMATCH:
+    case DETAIL_STATUS.IDENTITY_MISSING:
+    case DETAIL_STATUS.UNREADABLE_DOCKET:
+      return unverifiedListing(sourceDocumentId, reason);
+    case DETAIL_STATUS.ITEM_BUILD_FAILED:
+    case DETAIL_STATUS.PARTIAL:
+    case DETAIL_STATUS.NOT_FETCHED:
+    case DETAIL_STATUS.NOT_FOUND:
+    case DETAIL_STATUS.GONE:
+    case DETAIL_STATUS.NO_PUBLISHER_ID:
+      return {
+        fields: { sourceDocumentId, isListingOnly: true },
+        metadata: { detailStatus: reason },
+      } as const;
+    default:
+      reason satisfies never;
+      return panic(`Unhandled Findok detail status: ${String(reason)}`);
+  }
 };
 
 const buildListingOnly = (
@@ -1373,7 +2456,7 @@ const buildListingOnly = (
 ): IngestionResult => {
   const { item, collection } = payload;
   const { headnotes, parsed, fiscal, trustedHeadnoteMember, headnoteStatus } =
-    resolveListingOnlyFiscal(reason, entries);
+    resolveListingOnlyFiscal(reason, entries, item);
   if (item.type === "quarantine") {
     const raw = storedRaw({ item, ...entries });
     const caseNumber = isRecord(item.raw)
@@ -1411,11 +2494,11 @@ const buildListingOnly = (
   const partial = reason === DETAIL_STATUS.PARTIAL;
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
+  const { fields, metadata } = listingIdentity(item.dokumentId, reason);
   return attributedDecision({
-    sourceDocumentId: item.dokumentId,
+    ...fields,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
     caseNumber: item.gz,
-    isListingOnly: true,
     court: item.behoerde,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_FINDOK].country,
     language: LANGUAGE,
@@ -1437,7 +2520,7 @@ const buildListingOnly = (
       archivePath: item.pathZip,
       validFrom: item.gueltigAb,
       inFindokSince: item.inFindokSeitDate,
-      detailStatus: reason,
+      ...metadata,
       ...(headnoteStatus !== undefined
         ? { headnoteDetailStatus: headnoteStatus }
         : {}),
@@ -1484,9 +2567,13 @@ const decisionFields = ({
     // valid decision text.
     observationDetail = OBSERVATION_DETAIL.SECONDARY_REFUSED;
   }
+  const { ecli } = sanitizeStoredFindokEcli(
+    decision?.ecli,
+    buildFindokEcliContext(item, parseDate(item.appdat), decision),
+  );
   return {
     ...(observationDetail !== undefined ? { observationDetail } : {}),
-    ecli: decision?.ecli,
+    ecli,
     textFields: {
       ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
       summary: findokTitleField(decision?.betreff ?? item.titel),
@@ -1782,12 +2869,18 @@ export const assembleAtFindokDecision = (
         sourceDocumentId: item.dokumentId,
         member: "document-xml",
         mismatchedFields: identityCheck.fields.join(","),
-        outcome: "mismatch",
+        outcome: identityCheck.outcome,
       });
-      return buildListingOnly(payload, DETAIL_STATUS.IDENTITY_MISMATCH, {
-        documentXml,
-        headnoteXml,
-      });
+      return buildListingOnly(
+        payload,
+        identityCheck.outcome === "unreadable-docket"
+          ? DETAIL_STATUS.UNREADABLE_DOCKET
+          : DETAIL_STATUS.IDENTITY_MISMATCH,
+        {
+          documentXml,
+          headnoteXml,
+        },
+      );
     case "missing-identity":
       getIngestionDiagnosticsSink().warn(FINDOK_DETAIL_IDENTITY_MISMATCH, {
         adapterKey: ADAPTER_KEYS.AT_FINDOK,
@@ -1826,6 +2919,22 @@ export const assembleAtFindokDecision = (
   const trustedHeadnoteMember = verifiedHeadnotes.refused
     ? undefined
     : headnoteXml;
+  const ecliContext = buildFindokEcliContext(item, decisionDate, parsed);
+  const { ecli: storedEcli } = sanitizeStoredFindokEcli(
+    parsed.ecli,
+    ecliContext,
+  );
+  const astMeta = parsed.documentAst.metadata;
+  const documentAst =
+    "ecli" in astMeta && (storedEcli ?? null) !== astMeta.ecli
+      ? {
+          ...parsed.documentAst,
+          metadata: {
+            ...astMeta,
+            ecli: storedEcli ?? null,
+          },
+        }
+      : parsed.documentAst;
   return attributedDecision({
     sourceDocumentId: item.dokumentId,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
@@ -1860,13 +2969,14 @@ export const assembleAtFindokDecision = (
       ...fiscalMetadata(parsed, headnotes, {
         documentXml,
         headnoteXml: trustedHeadnoteMember,
+        ecliContext,
       }),
       ...(parsed.textFidelity === undefined
         ? {}
         : { textFidelity: parsed.textFidelity }),
     }),
     rawHash: hashContent(raw.sourceRaw),
-    documentAst: parsed.documentAst,
+    documentAst,
     sections: sectionsFromAst(parsed.documentAst.blocks),
     parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK],
     ...raw,
@@ -2666,6 +3776,7 @@ export const createAtFindokAdapter = (
     },
     language: LANGUAGE,
     minRequestIntervalMs: FINDOK_REQUEST_INTERVAL_MS,
+    // 1 list request (15s) + 10 items x (1.5s gate + 10s request limit) = 130s waiting per page against 600s pageTimeoutMs and 900s maxCycleMs.
     pageTimeoutMs: 10 * 60_000,
     maxCycleMs: 15 * 60_000,
     maxSyncPages: 1,

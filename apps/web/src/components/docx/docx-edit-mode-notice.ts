@@ -29,6 +29,10 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
     title: "docxReview.notApplied",
     description: "docxReview.blockedReadOnly",
   },
+  olderVersion: {
+    title: "docxReview.notApplied",
+    description: "docxReview.blockedOlderVersion",
+  },
   opening: {
     title: "docxReview.notApplied",
     description: "docxReview.blockedOpening",
@@ -58,6 +62,7 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
       | Extract<
           TranslationKey,
           | "docxReview.blockedCollaboration"
+          | "docxReview.blockedOlderVersion"
           | "docxReview.blockedOpening"
           | "docxReview.blockedReadOnly"
           | "folio.checkingDocxEditDescription"

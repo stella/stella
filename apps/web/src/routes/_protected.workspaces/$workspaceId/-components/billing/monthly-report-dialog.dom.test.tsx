@@ -70,6 +70,7 @@ const affected = [
     workspaceId: "019ccc01-1111-7ee1-8555-123456789021",
     documentType: "invoice",
     sellerName: "Alfa s.r.o.",
+    reason: "reference",
     number: "001",
   },
   {
@@ -77,6 +78,7 @@ const affected = [
     workspaceId: "019ccc01-1111-7ee1-8555-123456789022",
     documentType: "invoice",
     sellerName: "Beta s.r.o.",
+    reason: "reference",
     number: "001",
   },
 ] as const satisfies readonly BlockedInvoiceDocument[];
@@ -399,6 +401,11 @@ async function checkReport(
         for (const [index, document] of affectedInvoices.entries()) {
           const link = links.at(index);
           ok(link);
+          expect(link.closest("li")?.textContent).toContain(
+            document.reason === "number"
+              ? messages.billing.invoiceComposer.xmlNumber
+              : messages.billing.invoiceComposer.xmlReference,
+          );
           expect(link.textContent).toContain(
             document.documentType === "credit_note"
               ? messages.billing.numberSeries.creditNote
@@ -485,6 +492,8 @@ test("identical seller names and missing sellers retain exact invoice links", as
     {
       ...affected[1],
       sellerName: null,
+      reason: "number",
+      number: "INV-2026-001-0045",
       invoiceId: "019ccc01-1111-7ee1-8555-123456789013",
     },
   ]);

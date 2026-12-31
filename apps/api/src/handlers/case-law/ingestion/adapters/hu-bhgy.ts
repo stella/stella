@@ -1,3 +1,4 @@
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [hu-bhgy] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
@@ -46,7 +47,6 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -82,6 +82,7 @@ import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-buil
 import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   huBhgyHeaderLabelsOf,
   parseHuBhgyDecision,

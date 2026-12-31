@@ -1,6 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import "@/features/inbox/signal-inspector-registration";
 import { isInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { pageTitle } from "@/lib/page-title";
 import { routePresentation } from "@/routes/-route-presentation";

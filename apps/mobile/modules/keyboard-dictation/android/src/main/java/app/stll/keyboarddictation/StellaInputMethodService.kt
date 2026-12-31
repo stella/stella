@@ -10,9 +10,6 @@ import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.net.Uri
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -43,8 +40,6 @@ import kotlin.math.abs
 class StellaInputMethodService :
   InputMethodService(),
   KeyboardDeliveryListener {
-  private enum class HapticKind { KEY, ACTION, SUCCESS, ERROR }
-
   private var dictateButton: Button? = null
   private var timerButton: Button? = null
   private var timerControl = KeyboardTimer.Control.QUICK
@@ -100,6 +95,8 @@ class StellaInputMethodService :
   private var activeJobInputSessionId: Long? = null
   private var lastText: String? = null
   private var lastTextAtMs: Long = 0L
+
+  private var lastTextJobId: String? = null
 
   /** Whether a piece of `lastText` is missing, which its paste says too. */
   private var lastTextPartial = false
@@ -237,8 +234,8 @@ class StellaInputMethodService :
         fg = textColor,
       ) {
         val text = validLastText()
-        if (text != null) {
-          currentInputConnection?.commitText(text, 1)
+        if (text != null && currentInputConnection?.commitText(text, 1) == true) {
+          lastTextJobId?.let { KeyboardDictationSession.inserted(it) }
           lastInsertedText = text
           lastInsertedSessionId = inputSessionId
           if (lastTextPartial) showTranscriptionFailure() else performHaptic(HapticKind.ACTION)
@@ -662,7 +659,10 @@ class StellaInputMethodService :
     when (outcome) {
       "text", "partial" -> {
         val partial = outcome == "partial"
-        val inserted = takeDictation(text?.trim().orEmpty(), partial, canAutoInsert)
+        val words = text?.trim().orEmpty()
+        if (words.isNotEmpty()) lastTextJobId = jobId
+        val inserted = takeDictation(words, partial, canAutoInsert)
+        if (inserted) KeyboardDictationSession.inserted(jobId)
         if (partial) {
           showTranscriptionFailure()
         } else if (inserted) {
@@ -707,6 +707,7 @@ class StellaInputMethodService :
     currentPhase = "ready"
     activeJobInputSessionId = null
     lastText = null
+    lastTextJobId = null
     lastTextAtMs = 0L
     lastInsertedText = null
     lastInsertedSessionId = null
@@ -969,66 +970,6 @@ class StellaInputMethodService :
       }
     }
     return button
-  }
-
-  // A table of duration and amplitude by strength and kind. Early returns mean no vibration.
-  @Suppress("CyclomaticComplexMethod", "MagicNumber", "ReturnCount")
-  private fun performHaptic(kind: HapticKind) {
-    // True non-haptic mode: never touch Vibrator when haptics are off.
-    val strength = KeyboardDictationSession.getHaptics(this)
-    if (strength == "off") return
-    val (durationMs, amplitude) =
-      when (strength) {
-        "light" -> {
-          when (kind) {
-            HapticKind.KEY -> 6L to 36
-            HapticKind.ACTION -> 10L to 60
-            HapticKind.SUCCESS -> 14L to 72
-            HapticKind.ERROR -> 22L to 96
-          }
-        }
-
-        "medium" -> {
-          when (kind) {
-            HapticKind.KEY -> 10L to 80
-            HapticKind.ACTION -> 14L to 120
-            HapticKind.SUCCESS -> 18L to 140
-            HapticKind.ERROR -> 28L to 170
-          }
-        }
-
-        "strong" -> {
-          when (kind) {
-            HapticKind.KEY -> 14L to 140
-            HapticKind.ACTION -> 20L to 200
-            HapticKind.SUCCESS -> 24L to 220
-            HapticKind.ERROR -> 36L to 255
-          }
-        }
-
-        else -> {
-          return
-        }
-      }
-    try {
-      val vibrator =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          val manager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-          manager?.defaultVibrator
-        } else {
-          @Suppress("DEPRECATION")
-          getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
-      if (!vibrator.hasVibrator()) return
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
-      } else {
-        @Suppress("DEPRECATION")
-        vibrator.vibrate(durationMs)
-      }
-    } catch (_: Exception) {
-      // Ignore if device lacks vibrate permission or hardware support.
-    }
   }
 
   private fun validLastText(): String? {

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
+import { typedConfirmation } from "./typed-confirmation";
 
 type ClickOptions = { timeout?: number };
 
@@ -22,17 +23,18 @@ export const deleteMatterFromInfo = async (
   matterName: string,
   options?: ClickOptions,
 ) => {
-  const { deleteMatter, deleteWorkspace } = messages.workspaces;
+  const { deleteWorkspace } = messages.workspaces;
   await page
     .getByRole("button", { name: deleteWorkspace, exact: true })
     .click(options);
-  const dialog = page.getByRole("alertdialog", { name: matterName });
-  await dialog
-    .getByRole("textbox", { name: deleteMatter.typeName, exact: true })
-    .fill(matterName);
-  await dialog
-    .getByRole("button", { name: deleteWorkspace, exact: true })
-    .click(options);
+  const { confirm, field } = typedConfirmation({
+    action: deleteWorkspace,
+    field: "matter",
+    page,
+    text: matterName,
+  });
+  await field.fill(matterName);
+  await confirm.click(options);
 };
 
 /** The overview's list of what is due; its heading also counts the tasks. */

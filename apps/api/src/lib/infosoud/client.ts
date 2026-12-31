@@ -43,16 +43,20 @@ export const getInfoSoudClient = (): InfoSoudClient => {
   return sharedClient;
 };
 
-export const infoSoudFileNumberSchema = v.pipe(
-  v.string(),
-  v.maxLength(64),
-  v.regex(
-    SPIS_ZN_WITHOUT_COURT_PATTERN,
-    "Enter a spisová značka such as 21 C 123/2024. Put the court in its own field.",
+export const infoSoudFileNumberSchema = v.config(
+  v.pipe(
+    v.string(),
+    v.maxLength(64),
+    v.regex(
+      SPIS_ZN_WITHOUT_COURT_PATTERN,
+      "Enter a spisová značka such as 21 C 123/2024. Put the court in its own field.",
+    ),
+    v.description(
+      "Spisová značka, such as '21 C 123/2024', without a court suffix.",
+    ),
   ),
-  v.description(
-    "Spisová značka, such as '21 C 123/2024', without a court suffix.",
-  ),
+  // A text over the length is refused before its form is read.
+  { abortPipeEarly: true },
 );
 
 /** The longest court input read: a full court name with its branch. */

@@ -22,6 +22,10 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  guardModelSystemPrompt,
+  TENANT_ID_REDACTION_PLACEHOLDER,
+} from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
@@ -84,6 +88,7 @@ const orgAIConfig = {
 const RUN = Bun.randomUUIDv7().slice(-12);
 const PICKED_SLUG = `picked-review-${RUN}`;
 const PICKED_BODY = `Apply the picked review methodology ${RUN}.`;
+const LINKED_SLUG = `linked-review-${RUN}`;
 const MISSING_SLUG = `never-installed-${RUN}`;
 // Requires the browser tool, which a chat registers only while the browser
 // extension is connected; these sends connect none.
@@ -96,6 +101,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 let pickedSkillId: SafeId<"agentSkill">;
 let needsToolSkillId: SafeId<"agentSkill">;
+let linkedSkillId: SafeId<"agentSkill">;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
 beforeAll(async () => {
@@ -137,6 +143,21 @@ beforeAll(async () => {
     body: NEEDS_TOOL_BODY,
     enabled: true,
   });
+  linkedSkillId = toSafeId<"agentSkill">(Bun.randomUUIDv7());
+  await testDb.insert(agentSkills).values({
+    id: linkedSkillId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    scope: "private",
+    origin: "authored",
+    slug: LINKED_SLUG,
+    name: "Linked review",
+    description: "Skill whose text links a matter.",
+    metadata: {},
+    contentHash: "0".repeat(64),
+    body: `Follow the checklist in /workspaces/${ids.wsA1}/overview.`,
+    enabled: true,
+  });
 });
 
 afterAll(async () => {
@@ -147,7 +168,9 @@ afterAll(async () => {
   }
   await testDb
     .delete(agentSkills)
-    .where(inArray(agentSkills.id, [pickedSkillId, needsToolSkillId]));
+    .where(
+      inArray(agentSkills.id, [pickedSkillId, needsToolSkillId, linkedSkillId]),
+    );
   await releaseRlsFixture();
 });
 
@@ -268,6 +291,42 @@ describe("explicit skill references in a user message", () => {
         },
       }),
     ]);
+  });
+
+  test("a matter id in a skill's text is redacted before the prompt is guarded", async () => {
+    const threadId = await seedThread();
+    streamChatMock.mockClear();
+
+    const result = await sendMessage.handler(
+      createContext({
+        auditEvents: [],
+        message: {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          parts: [
+            {
+              content: `Use [Linked review](#stella-skill-ref=${LINKED_SLUG}) on this.`,
+              type: "text",
+            },
+          ],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+
+    expect(result).toBeInstanceOf(Response);
+    const system =
+      asTestRaw<{ systemUntrusted?: string }[][]>(streamChatMock.mock.calls)
+        .at(0)
+        ?.at(0)?.systemUntrusted ?? "";
+    expect(system).toContain(
+      `Follow the checklist in /workspaces/${TENANT_ID_REDACTION_PLACEHOLDER}/overview.`,
+    );
+    const guarded: string = guardModelSystemPrompt({
+      system,
+      workspaceIds: [ids.wsA1, ids.wsA2],
+    });
+    expect(guarded).toBe(system);
   });
 
   test("a skill whose tools this chat lacks is neither offered nor loaded", async () => {

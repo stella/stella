@@ -280,7 +280,7 @@ const CellFlagProvenanceRow = ({
         <span className="text-muted-foreground flex min-w-0 items-center gap-1">
           <span className="shrink-0">·</span>
           <UserIdentityAvatar
-            className="size-4 shrink-0 text-[7px]"
+            className="size-4 shrink-0 text-(length:--avatar-initials-2xs)"
             image={provenance.addedByImage}
             name={provenance.addedByName}
           />

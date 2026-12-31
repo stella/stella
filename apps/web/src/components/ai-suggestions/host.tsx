@@ -18,6 +18,7 @@ import { useRef, useState } from "react";
 import type {
   FocusEvent as ReactFocusEvent,
   KeyboardEvent as ReactKeyboardEvent,
+  MouseEventHandler,
   ReactNode,
   RefObject,
 } from "react";
@@ -37,7 +38,7 @@ import { COMPOSER_CONTROL_BUTTON_SIZE } from "@stll/ui/composer";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { DOC_FLOAT_SURFACE_CLASS } from "@stll/ui/composer-tokens";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AiActionIcon,
   CheckIcon,
@@ -67,11 +68,7 @@ import { ChatSendGateNotice } from "@/components/chat/chat-send-gate";
 import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ComposerPlusMenu } from "@/components/chat/composer-plus-menu";
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
-import {
-  DOCKED_CHAT_COLUMN_SLOT,
-  DockedChatSurface,
-  isPressOutsideDockedChat,
-} from "@/components/chat/docked-chat-stack";
+import { DockedChatSurface } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
 import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
@@ -211,10 +208,7 @@ type PromptBarProps = {
   onRetry?: (() => void) | undefined;
 
   // ---- floating-only -----------------------------------------------------
-  // Drives the pending-suggestion badge, which only exists in floating
-  // mode. Thread-card visibility is owned by the surface: the card
-  // carries its own collapse affordance (`ThreadCardCollapseButton`),
-  // so the pill renders no thread-visibility control.
+  // Drives the pending-suggestion badge in floating mode.
   pendingCount: number;
 
   /**
@@ -305,58 +299,12 @@ type PromptBarProps = {
   minimizedThreadAction?: { label: string; onOpen: () => void } | undefined;
 };
 
-/**
- * Collapse affordance rendered by `ChatThreadCard` in its top end
- * corner, so the composer bar never carries a thread-visibility
- * control. The card reopens automatically on the next send.
- *
- * `cue` lights the control up when a press lands outside the open card,
- * so a reader who clicks back into the document sees where the card
- * closes. The flash is a tint fading in and out twice; with reduced
- * motion it holds still for the same time instead.
- */
-const ThreadCardCollapseButton = ({
-  cue,
-  onCollapse,
-}: {
-  cue: { seq: number; shown: boolean };
-  onCollapse: () => void;
-}) => {
-  const t = useTranslations();
-  return (
-    <span className="relative inline-flex rounded-full">
-      <Button
-        aria-label={t("chat.hideThread")}
-        className="text-muted-foreground hover:text-foreground rounded-full"
-        onClick={onCollapse}
-        size="icon-xs"
-        tooltip={t("chat.hideThread")}
-        type="button"
-        variant="ghost"
-      >
-        <ChevronDownIcon aria-hidden="true" className="size-3.5" />
-      </Button>
-      {cue.shown && (
-        // Keyed on the press, so a second press restarts the flash.
-        <span
-          aria-hidden
-          className="bg-primary/20 animate-attention-flash-twice pointer-events-none absolute inset-0 rounded-full opacity-0 motion-reduce:animate-none motion-reduce:opacity-100"
-          data-collapse-cue=""
-          key={cue.seq}
-        />
-      )}
-    </span>
-  );
-};
-
-// `animate-attention-flash-twice`: two 700ms flashes.
-const COLLAPSE_CUE_MS = 1400;
-
 type ChatThreadCardProps = {
   /** Scroll container ref for the transcript inside the card. */
   scrollRef: RefObject<HTMLDivElement | null>;
   onCollapse: () => void;
-  /** A local thread id can exist before there is a conversation to open. */
+  onMoveToMain?: MouseEventHandler<HTMLAnchorElement> | undefined;
+  /** Only offer a destination for saved chats outside the main view. */
   persistedThread: ChatThreadRef | null;
   /** Only the file overlay offers a rename affordance. */
   titleSlot?: ReactNode | undefined;
@@ -375,43 +323,12 @@ type ChatThreadCardProps = {
 export const ChatThreadCard = ({
   scrollRef,
   onCollapse,
+  onMoveToMain,
   persistedThread,
   titleSlot,
   children,
 }: ChatThreadCardProps) => {
   const t = useTranslations();
-  // A press on the page behind the open card (the document being read)
-  // does not close it, which would lose the conversation mid-read; it
-  // points at the control that does.
-  const [collapseCueSeq, setCollapseCueSeq] = useState(0);
-  const { isPulsing: collapseCueShown, pulse: pulseCollapseCue } =
-    usePulse(COLLAPSE_CUE_MS);
-  const cueCollapse = useLatestCallback(() => {
-    setCollapseCueSeq((seq) => seq + 1);
-    pulseCollapseCue();
-  });
-  const watchOutsidePresses = (card: HTMLDivElement | null) => {
-    if (card === null) {
-      return undefined;
-    }
-    const column =
-      card.closest(`[data-slot="${DOCKED_CHAT_COLUMN_SLOT}"]`) ?? card;
-    const onPointerDown = (event: PointerEvent) => {
-      if (
-        event.button === 0 &&
-        isPressOutsideDockedChat({ column, target: event.target })
-      ) {
-        cueCollapse();
-      }
-    };
-    // Capture phase: the reader handles its own presses (selection,
-    // links) and may stop them before they bubble to the document.
-    const owner = card.ownerDocument;
-    owner.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      owner.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  };
   return (
     <DockedChatSurface slot="thread">
       <div
@@ -422,7 +339,6 @@ export const ChatThreadCard = ({
           "soft-solid",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
-        ref={watchOutsidePresses}
         role="dialog"
       >
         {/* The header is its own opaque row with a hairline under it, so the
@@ -436,19 +352,31 @@ export const ChatThreadCard = ({
           )}
           {persistedThread && (
             <Button
-              aria-label={t("inspector.openChat")}
-              render={<Link {...chatThreadRoute(persistedThread)} />}
+              aria-label={t("inspector.moveToMain")}
+              render={
+                <Link
+                  {...chatThreadRoute(persistedThread)}
+                  onClick={onMoveToMain}
+                />
+              }
               size="icon-xs"
-              tooltip={t("inspector.openChat")}
+              tooltip={t("inspector.moveToMain")}
               variant="ghost"
             >
               <Maximize2Icon aria-hidden="true" className="size-3.5" />
             </Button>
           )}
-          <ThreadCardCollapseButton
-            cue={{ seq: collapseCueSeq, shown: collapseCueShown }}
-            onCollapse={onCollapse}
-          />
+          <Button
+            aria-label={t("chat.hideThread")}
+            className="text-muted-foreground hover:text-foreground rounded-full"
+            onClick={onCollapse}
+            size="icon-xs"
+            tooltip={t("chat.hideThread")}
+            type="button"
+            variant="ghost"
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+          </Button>
         </div>
         {/* Plain scroll container — bypasses the legacy Conversation's
           `size-full` chain, which only resolves when the parent has an

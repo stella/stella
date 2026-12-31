@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
@@ -224,7 +225,9 @@ const paragraphDraft = (
   $: cheerio.CheerioAPI,
   element: cheerio.Cheerio<AnyNode>,
 ): BlockDraft => {
-  const inlines = walkInlines($, element, { superscripts: true });
+  const inlines = walkInlines($, element, {
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+  });
   if (
     CENTRED_STYLE.test(element.attr("style") ?? "") &&
     wholly(element, "strong, b")
@@ -268,7 +271,9 @@ const textDrafts = (
             drafts.push({
               type: "paragraph",
               role: undefined,
-              inlines: walkInlines($, $(cell), { superscripts: true }),
+              inlines: walkInlines($, $(cell), {
+                scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+              }),
             });
           }
         }
@@ -286,7 +291,9 @@ const textDrafts = (
         drafts.push({
           type: "paragraph",
           role: undefined,
-          inlines: walkInlines($, element, { superscripts: true }),
+          inlines: walkInlines($, element, {
+            scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+          }),
         });
     }
   };
@@ -439,7 +446,12 @@ export const parseCzNsSbirkaText = (
   // The cell opens with the page's own heading over the text, kept as the
   // publisher's heading; a cell holding nothing else holds no text.
   const heading = body.children(TEXT_HEADING_SELECTOR).first();
-  const headingInlines = walkInlines($, heading);
+  const headingInlines = walkInlines($, heading, {
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
+  });
   heading.remove();
   const drafts = textDrafts($, body);
   if (

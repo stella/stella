@@ -1325,6 +1325,8 @@ if (!databaseUrl || !runPostgresTests) {
         ) => Promise<void>,
       ) => {
         let asked = 0;
+        const processDocument =
+          DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]();
         // What a turn stores is there for the next one.
         const { storage: rawStorage } = memorySkDocumentRawStorage();
         const { redis } = publisherGateRedisFixture(
@@ -1342,7 +1344,7 @@ if (!databaseUrl || !runPostgresTests) {
                 await withPublisherGateFixture(
                   { redis: () => redis, sleep: async () => undefined },
                   async () =>
-                    await DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]({
+                    await processDocument({
                       publisherGate: getPublisherRequestGate(),
                       rawStorage,
                       decisionId,
@@ -1363,8 +1365,7 @@ if (!databaseUrl || !runPostgresTests) {
         await insertDecision({
           caseNumber: `hold-${label}-${Bun.randomUUIDv7()}`,
           fulltext: null,
-          documentUrl:
-            "https://obcan.justice.sk/content/public/item/0b7e8a8e-2f55-4b5a-9d5e-2f3f6d1c0a11",
+          documentUrl: `https://obcan.justice.sk/content/public/item/${Bun.randomUUIDv7()}`,
           sourceId: source,
         });
 
@@ -1385,6 +1386,52 @@ if (!databaseUrl || !runPostgresTests) {
           .update(caseLawDecisions)
           .set({ documentFetchAttemptedAt: null })
           .where(eq(caseLawDecisions.id, id));
+
+      test("the drain holds after two refused documents across a stored judgment and an absence", async () => {
+        const source = await heldSource();
+        const first = await pendingIn(source, "first");
+        const goodText = "Súd návrh zamieta.";
+        const stored = await insertDecision({
+          sourceId: source,
+          caseNumber: "6 C 194/2025",
+          fulltext: goodText,
+          documentUrl:
+            "https://obcan.justice.sk/content/public/item/0b7e8a8e-2f55-4b5a-9d5e-2f3f6d1c0a11",
+        });
+        const missing = await pendingIn(source, "missing");
+        const second = await pendingIn(source, "second");
+        const next = await pendingIn(source, "next");
+        const statuses = [403, 404, 451];
+        await drainWith(
+          () => new Response(null, { status: statuses.shift() ?? 500 }),
+          async (drain, asked) => {
+            expect(outcomeOf(await drain(first)).status).toBe(
+              "publisher-refused",
+            );
+            expect(await storedHold(source)).toBeUndefined();
+            expect(outcomeOf(await drain(stored)).status).toBe("claimed");
+            expect(asked()).toBe(1);
+            expect(outcomeOf(await drain(missing)).status).toBe("unavailable");
+            expect(outcomeOf(await drain(second)).status).toBe(
+              "publisher-held",
+            );
+            const untilMs =
+              (await storedHold(source)) ?? panic("The refusal stored no hold");
+            expect(outcomeOf(await drain(next))).toEqual({
+              status: "publisher-held",
+              untilMs,
+            });
+            expect(asked()).toBe(3);
+            expect((await readFetchState(next))?.documentFetchAttempts).toBe(0);
+            expect(
+              await db.query.caseLawDecisions.findFirst({
+                where: { id: { eq: stored } },
+                columns: { fulltext: true },
+              }),
+            ).toEqual({ fulltext: goodText });
+          },
+        );
+      });
 
       test.each([401, 403, 451])(
         "an HTTP %d for one document parks it after two and never holds the source",
@@ -1426,6 +1473,11 @@ if (!databaseUrl || !runPostgresTests) {
       );
 
       test.each([
+        {
+          refusal: "a 429 without Retry-After",
+          answer: () => new Response(null, { status: 429 }),
+          holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        },
         {
           refusal: "a 429 with Retry-After",
           answer: () =>

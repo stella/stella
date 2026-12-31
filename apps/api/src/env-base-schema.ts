@@ -135,6 +135,7 @@ export const envBaseServerSchema = {
   STELLA_VERSION: v.optional(v.string()),
   STELLA_COMMIT_SHA: v.optional(v.string()),
   STELLA_WORKER_DIR: v.optional(v.string()),
+  STELLA_DOCX_PARSER_IN_PROCESS: v.optional(v.string()),
   STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV: v.optional(v.string()),
   SKIP_MIGRATION_CHECK: v.optional(v.pipe(v.string(), v.parseBoolean())),
   INGESTION_USER_AGENT: v.optional(v.string()),
@@ -163,9 +164,11 @@ export const envBaseServerSchema = {
     positiveIntegerValueSchema,
     "30",
   ),
+  // One step of a reader costs up to three: a filter is checked, its results
+  // are read, and so is the page after them. An office shares one address.
   PUBLIC_CORPUS_SEARCH_ADDRESS_MAX: v.optional(
     positiveIntegerValueSchema,
-    "30",
+    "60",
   ),
   PUBLIC_CORPUS_SEARCH_GLOBAL_MAX: v.optional(
     v.pipe(positiveIntegerValueSchema, v.minValue(2)),

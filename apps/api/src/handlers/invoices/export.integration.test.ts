@@ -20,13 +20,20 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type exportInvoices from "@/api/handlers/invoices/export";
 import { createInvoicesExport } from "@/api/handlers/invoices/export";
+import { createInvoicePdfExport } from "@/api/handlers/invoices/pdf/export";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { ownedDeliveryFileFromUrl } from "@/api/lib/file-delivery/grant";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import {
+  expectUndeliveredExports,
+  invoiceExportGrants,
+  setInvoiceExportReaders,
+} from "@/api/tests/helpers/invoice-export-fixture";
 import {
   removeIssuingSeller,
   seedSellerProfile,
@@ -46,10 +53,12 @@ const sellerIdentity = {
 const issuedId = createSafeId<"invoice">();
 const draftId = createSafeId<"invoice">();
 const clientInvoiceId = createSafeId<"invoice">();
+const clientCreditId = createSafeId<"invoice">();
 const clientMatterId = createSafeId<"workspace">();
 
 beforeAll(async () => {
   fixture = await getRlsFixture();
+  await setInvoiceExportReaders(fixture, true);
   const { testDb, ids } = fixture;
   await testDb
     .update(authUser)
@@ -130,8 +139,14 @@ afterAll(async () => {
   await testDb
     .delete(invoiceLines)
     .where(
-      inArray(invoiceLines.invoiceId, [issuedId, draftId, clientInvoiceId]),
+      inArray(invoiceLines.invoiceId, [
+        issuedId,
+        draftId,
+        clientInvoiceId,
+        clientCreditId,
+      ]),
     );
+  await testDb.delete(invoices).where(eq(invoices.id, clientCreditId));
   await testDb
     .delete(invoices)
     .where(inArray(invoices.id, [issuedId, draftId, clientInvoiceId]));
@@ -140,16 +155,14 @@ afterAll(async () => {
     .where(eq(workspaceMembers.workspaceId, clientMatterId));
   await testDb.delete(workspaces).where(eq(workspaces.id, clientMatterId));
   await testDb.delete(sellerProfiles).where(eq(sellerProfiles.id, sellerId));
+  await setInvoiceExportReaders(fixture, false);
   await releaseRlsFixture();
 });
 
 type ExportBody = Parameters<typeof exportInvoices.handler>[0]["body"];
 
-const context = (
-  scope: "own" | "neighbour" | "other" | "client",
-  body: ExportBody,
-  auditEvents: AuditEvent[],
-) => {
+type ExportScope = "own" | "neighbour" | "other" | "client";
+const exportContext = (scope: ExportScope, auditEvents: AuditEvent[]) => {
   const { testDb, ids } = fixture;
   const scopes = {
     client: {
@@ -182,23 +195,16 @@ const context = (
   ) => {
     auditEvents.push(...(Array.isArray(events) ? events : [events]));
   };
-  return asTestRaw<Parameters<typeof exportInvoices.handler>[0]>({
+  return {
     getActiveWorkspaceIds: async () => accessibleWorkspaceIds,
     getAccessibleWorkspaces: async () =>
       accessibleWorkspaceIds.map((id) => ({ id, status: "active" })),
     getWorkspaceAccess: async () => ({ id: workspaceId, status: "active" }),
-    params: { workspaceId },
     query: {},
-    body,
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
-    memberRole: sessionMemberRole("owner"),
+    memberRole: sessionMemberRole("member", true),
     getOrgAISettings: createTestOrgAISettingsGetter(),
-    request: new Request("https://example.test/invoices/export", {
-      method: "POST",
-      headers: { "Accept-Language": "cs", Accept: INVOICE_XML_REVIEW_ACCEPT },
-    }),
-    route: "/v1/invoices/:workspaceId/export" satisfies ApiRoutePath,
     safeDb: createSafeDb(
       testDb,
       accessibleWorkspaceIds,
@@ -214,6 +220,24 @@ const context = (
     session: { activeOrganizationId: organizationId },
     user: { id: userId },
     workspaceId,
+  };
+};
+
+const context = (
+  scope: ExportScope,
+  body: ExportBody,
+  auditEvents: AuditEvent[],
+) => {
+  const request = exportContext(scope, auditEvents);
+  return asTestRaw<Parameters<typeof exportInvoices.handler>[0]>({
+    ...request,
+    params: { workspaceId: request.workspaceId },
+    body,
+    request: new Request("https://example.test/invoices/export", {
+      method: "POST",
+      headers: { "Accept-Language": "cs", Accept: INVOICE_XML_REVIEW_ACCEPT },
+    }),
+    route: "/v1/invoices/:workspaceId/export" satisfies ApiRoutePath,
   });
 };
 
@@ -255,6 +279,7 @@ describe("invoice export", () => {
     const cashId = createSafeId<"invoice">();
     const cardId = createSafeId<"invoice">();
     const twinId = createSafeId<"invoice">();
+    const marked = [cashId, cardId, twinId];
     const secondName = "Beta s.r.o.";
     const secondSeller = await seedSellerProfile(testDb, fixture.ids.orgA, {
       legalName: secondName,
@@ -288,16 +313,22 @@ describe("invoice export", () => {
       ]);
       // A client invoice can share a matter invoice's number. Its billed
       // line supplies the matter link for the review.
-      await testDb.insert(invoiceLines).values({
-        ...line,
-        id: createSafeId<"invoiceLine">(),
-        invoiceId: twinId,
-      });
+      await testDb.insert(invoiceLines).values(
+        marked.map((invoiceId) => ({
+          ...line,
+          id: createSafeId<"invoiceLine">(),
+          invoiceId,
+        })),
+      );
       const events: AuditEvent[] = [];
       const { handler, writes } = capturingExport();
       const invoiceIds = [cardId, issuedId, cashId];
+      await testDb
+        .update(member)
+        .set({ billingAccess: false })
+        .where(eq(member.id, fixture.ids.memberA1org));
       const deniedBeforeGrant = await handler.handler(
-        context("own", { format: "isdoc", invoiceIds }, events),
+        context("own", { format: "flexibee", invoiceIds }, events),
       );
       expect(deniedBeforeGrant).toMatchObject({ code: 404 });
       expect(JSON.stringify(deniedBeforeGrant)).not.toMatch(
@@ -307,7 +338,7 @@ describe("invoice export", () => {
         .update(member)
         .set({ billingAccess: true })
         .where(eq(member.id, fixture.ids.memberA1org));
-      const legacy = context("own", { format: "isdoc", invoiceIds }, events);
+      const legacy = context("own", { format: "flexibee", invoiceIds }, events);
       legacy.request.headers.delete("Accept");
       const numbers = await handler.handler(legacy);
       expect(numbers).toMatchObject({
@@ -316,7 +347,7 @@ describe("invoice export", () => {
       });
       expect(numbers).not.toHaveProperty("response.blockedInvoiceDocuments");
       const refusal = await handler.handler(
-        context("own", { format: "isdoc", invoiceIds }, events),
+        context("own", { format: "flexibee", invoiceIds }, events),
       );
       expect(refusal).toMatchObject({
         code: 409,
@@ -326,6 +357,7 @@ describe("invoice export", () => {
             {
               invoiceId: cashId,
               workspaceId: fixture.ids.wsA1,
+              reason: "company_method",
               documentType: "invoice",
               number: "20260015",
               sellerName: sellerIdentity.legalName,
@@ -333,6 +365,7 @@ describe("invoice export", () => {
             {
               invoiceId: cardId,
               workspaceId: fixture.ids.wsA1,
+              reason: "company_method",
               documentType: "invoice",
               number: "20260018",
               sellerName: sellerIdentity.legalName,
@@ -342,7 +375,7 @@ describe("invoice export", () => {
         },
       });
       const subset = await handler.handler(
-        context("own", { format: "ksef_fa3", invoiceIds: [cardId] }, events),
+        context("own", { format: "peppol_sk", invoiceIds: [cardId] }, events),
       );
       expect(subset).toMatchObject({
         code: 409,
@@ -351,6 +384,7 @@ describe("invoice export", () => {
             {
               invoiceId: cardId,
               workspaceId: fixture.ids.wsA1,
+              reason: "slovak_invoice",
               documentType: "invoice",
               number: "20260018",
               sellerName: sellerIdentity.legalName,
@@ -361,7 +395,11 @@ describe("invoice export", () => {
       });
       expect(JSON.stringify(subset)).not.toContain("20260015");
       const repeated = await handler.handler(
-        context("own", { format: "ubl", invoiceIds: [twinId, cashId] }, events),
+        context(
+          "own",
+          { format: "flexibee", invoiceIds: [twinId, cashId] },
+          events,
+        ),
       );
       expect(repeated).toMatchObject({
         code: 409,
@@ -398,19 +436,77 @@ describe("invoice export", () => {
           /blockedInvoiceDocuments|blockedInvoiceNumbers|20260015|20260018/u,
         );
       }
+      const mixed = capturingExport();
+      const mixedEvents: AuditEvent[] = [];
+      const exported = await mixed.handler.handler(
+        context("own", { format: "pohoda", invoiceIds }, mixedEvents),
+      );
+      expect(exported).toHaveProperty("fileName");
+      expect(mixed.writes).toHaveLength(1);
+      const xml = writtenText(mixed.writes.at(0)?.data);
+      expect(xml).toContain("<typ:paymentType>cash</typ:paymentType>");
+      expect(xml).toContain("<typ:paymentType>creditcard</typ:paymentType>");
+      expect(xml.match(/<inv:account>/gu)).toHaveLength(1);
+      expect(xml.match(/<inv:symVar>/gu)).toEqual(["<inv:symVar>"]);
+      expect(xml).toContain("<inv:symVar>20260016</inv:symVar>");
+      expect(mixedEvents).toHaveLength(1);
+
+      await testDb
+        .update(invoices)
+        .set({ reference: "000123" })
+        .where(eq(invoices.id, cardId));
+      const withReference = await handler.handler(
+        context("own", { format: "isdoc", invoiceIds }, events),
+      );
+      expect(withReference).toMatchObject({
+        code: 409,
+        response: {
+          blockedInvoiceNumbers: ["20260018"],
+          blockedInvoiceDocuments: [{ invoiceId: cardId, reason: "reference" }],
+        },
+      });
+      expect(JSON.stringify(withReference)).not.toContain("000123");
+      const outsideLine = createSafeId<"invoiceLine">();
+      await testDb.insert(invoiceLines).values({
+        ...line,
+        id: outsideLine,
+        invoiceId: cardId,
+        position: 1,
+        description: "Court fee",
+        quantity: "1",
+        unitPrice: cents(30_000),
+        vatRateBps: 0,
+        vatTreatment: "outside_scope",
+        netAmount: cents(30_000),
+        vatAmount: cents(0),
+        grossAmount: cents(30_000),
+      });
+      await testDb
+        .update(invoices)
+        .set({ netAmount: cents(530_000), totalAmount: cents(635_000) })
+        .where(eq(invoices.id, cardId));
+      const mixedVat = await handler.handler(
+        context("own", { format: "ubl", invoiceIds }, events),
+      );
+      expect(mixedVat).toMatchObject({
+        code: 409,
+        response: {
+          blockedInvoiceNumbers: ["20260018"],
+          blockedInvoiceDocuments: [{ invoiceId: cardId, reason: "vat_mix" }],
+        },
+      });
+      expect(JSON.stringify(mixedVat)).not.toContain("000123");
       expect(writes).toHaveLength(0);
       expect(events).toHaveLength(0);
     } finally {
       await testDb
         .update(member)
-        .set({ billingAccess: false })
+        .set({ billingAccess: true })
         .where(eq(member.id, fixture.ids.memberA1org));
       await testDb
         .delete(invoiceLines)
-        .where(eq(invoiceLines.invoiceId, twinId));
-      await testDb
-        .delete(invoices)
-        .where(inArray(invoices.id, [cashId, cardId, twinId]));
+        .where(inArray(invoiceLines.invoiceId, marked));
+      await testDb.delete(invoices).where(inArray(invoices.id, marked));
       await removeIssuingSeller(testDb, secondSeller);
     }
   });
@@ -636,37 +732,51 @@ describe("invoice export", () => {
     expect(events).toHaveLength(0);
   });
 
-  test("refuses delivery when matter access is removed after rendering", async () => {
+  test("an ordinary spreadsheet needs current billing access before storage", async () => {
     const events: AuditEvent[] = [];
-    const writes: string[] = [];
-    const { testDb, ids } = fixture;
-    const handler = createInvoicesExport(async ({ key }) => {
-      writes.push(key);
-      await testDb
-        .delete(workspaceMembers)
-        .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-      return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
-    });
-
+    const { handler, writes } = capturingExport();
+    const request = context("own", { format: "xlsx" }, events);
+    await setInvoiceExportReaders(fixture, false);
     try {
-      const response = await handler.handler(
-        context("own", { format: "xlsx" }, events),
+      const response = await expectUndeliveredExports(
+        0,
+        async () => await handler.handler(request),
       );
       expect(response).toMatchObject({ code: 404 });
       expect(response).not.toHaveProperty("downloadUrl");
-      expect(writes).toHaveLength(1);
+      expect(writes).toHaveLength(0);
       expect(events).toHaveLength(0);
     } finally {
-      await testDb
-        .insert(workspaceMembers)
-        .values({
-          id: ids.memberA1wsA1,
-          workspaceId: ids.wsA1,
-          userId: ids.userA1,
-        })
-        .onConflictDoNothing();
+      await setInvoiceExportReaders(fixture, true);
     }
   });
+
+  test.each(invoiceExportGrants)(
+    "refuses delivery when %s access ends after rendering",
+    async (_grant, setAccess) => {
+      const events: AuditEvent[] = [];
+      let writes = 0;
+      const handler = createInvoicesExport(async () => {
+        writes += 1;
+        await setAccess(fixture, false);
+        return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
+      });
+
+      try {
+        const response = await expectUndeliveredExports(
+          1,
+          async () =>
+            await handler.handler(context("own", { format: "xlsx" }, events)),
+        );
+        expect(response).toMatchObject({ code: 404 });
+        expect(response).not.toHaveProperty("downloadUrl");
+        expect(writes).toBe(1);
+        expect(events).toHaveLength(0);
+      } finally {
+        await setAccess(fixture, true);
+      }
+    },
+  );
 
   test.each(["neighbour", "other"] as const)(
     "exports nothing from the %s scope",
@@ -682,8 +792,10 @@ describe("invoice export", () => {
       expect(events).toHaveLength(0);
     },
   );
+});
 
-  test("exports a complete client invoice with each line's matter attribution", async () => {
+describe("invoices across two client matters", () => {
+  beforeAll(async () => {
     const { testDb, ids } = fixture;
     await testDb.insert(workspaces).values({
       id: clientMatterId,
@@ -698,38 +810,68 @@ describe("invoice export", () => {
       workspaceId: clientMatterId,
       userId: ids.userA1,
     });
-    await testDb.insert(invoices).values({
-      id: clientInvoiceId,
+    const clientDocument = {
       organizationId: ids.orgA,
       clientId: ids.contactA,
       workspaceId: null,
-      invoiceNumber: "20260017",
-      invoiceDate: "2026-10-01",
       currency: "CZK",
       sellerProfileId: sellerId,
       buyerName: "Invoice buyer",
       status: INVOICE_STATUS.FINALIZED,
-      netAmount: cents(200),
       vatAmount: cents(0),
+    };
+    await testDb.insert(invoices).values({
+      ...clientDocument,
+      id: clientInvoiceId,
+      invoiceNumber: "20260017",
+      invoiceDate: "2026-10-01",
+      netAmount: cents(200),
       totalAmount: cents(200),
     });
+    const line = {
+      organizationId: ids.orgA,
+      quantity: "1",
+      vatRateBps: 0,
+      vatTreatment: "not_vat_payer",
+      vatAmount: cents(0),
+      source: INVOICE_LINE_SOURCE.MANUAL,
+    } as const;
     await testDb.insert(invoiceLines).values(
       [ids.wsA1, clientMatterId].map((workspaceId, position) => ({
-        organizationId: ids.orgA,
+        ...line,
         workspaceId,
         invoiceId: clientInvoiceId,
         position,
         description: `Work ${position}`,
-        quantity: "1",
         unitPrice: cents(100),
-        vatRateBps: 0,
-        vatTreatment: "not_vat_payer" as const,
         netAmount: cents(100),
-        vatAmount: cents(0),
         grossAmount: cents(100),
-        source: INVOICE_LINE_SOURCE.MANUAL,
       })),
     );
+    // Only the original includes the second matter.
+    await testDb.insert(invoices).values({
+      ...clientDocument,
+      id: clientCreditId,
+      invoiceNumber: "20260018",
+      invoiceDate: "2026-10-02",
+      documentType: "credit_note",
+      originalInvoiceId: clientInvoiceId,
+      netAmount: cents(-100),
+      totalAmount: cents(-100),
+    });
+    await testDb.insert(invoiceLines).values({
+      ...line,
+      workspaceId: ids.wsA1,
+      invoiceId: clientCreditId,
+      position: 0,
+      description: "Credit for work 0",
+      unitPrice: cents(100),
+      netAmount: cents(-100),
+      grossAmount: cents(-100),
+    });
+  });
+
+  test("exports a complete client invoice with each line's matter attribution", async () => {
     const { handler, writes } = capturingExport();
     const response = await handler.handler(
       context(
@@ -751,5 +893,105 @@ describe("invoice export", () => {
     const all = capturingExport();
     await all.handler.handler(context("client", { format: "ledes_1998b" }, []));
     expect(writtenText(all.writes.at(0)?.data)).toContain("|20260017|");
+  });
+
+  describe.each([
+    { kind: "invoice", invoiceId: clientInvoiceId },
+    { kind: "credit", invoiceId: clientCreditId },
+  ])("client $kind", ({ invoiceId }) => {
+    test.each(["xlsx", "isdoc", "pdf"] as const)(
+      "%s delivery requires both original matters",
+      async (format) => {
+        const { testDb, ids } = fixture;
+        const events: AuditEvent[] = [];
+        let writes = 0;
+        const download = async (
+          access: "both" | "endsWhileWriting" | "firstOnly",
+        ) => {
+          const scope = access === "firstOnly" ? "own" : "client";
+          const write = async () => {
+            writes += 1;
+            if (access === "endsWhileWriting") {
+              await testDb
+                .delete(workspaceMembers)
+                .where(eq(workspaceMembers.workspaceId, clientMatterId));
+            }
+            return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
+          };
+          if (format !== "pdf") {
+            return await createInvoicesExport(write).handler(
+              context(scope, { format, invoiceIds: [invoiceId] }, events),
+            );
+          }
+          const pdf = createInvoicePdfExport(write);
+          return await pdf.handler(
+            asTestRaw<Parameters<typeof pdf.handler>[0]>({
+              ...exportContext(scope, events),
+              body: {},
+              params: { workspaceId: ids.wsA1, invoiceId },
+              route:
+                "/v1/invoices/:workspaceId/:invoiceId/pdf" satisfies ApiRoutePath,
+              request: new Request("https://example.test/invoice/pdf", {
+                method: "POST",
+              }),
+            }),
+          );
+        };
+        try {
+          const delivered = await expectUndeliveredExports(
+            0,
+            async () => await download("both"),
+          );
+          if (!("downloadUrl" in delivered)) {
+            throw new TypeError("expected a client invoice file");
+          }
+          expect(events).toHaveLength(1);
+          expect(events.at(0)).toMatchObject({
+            action: "download",
+            resourceId: invoiceId,
+          });
+          expect(writes).toBe(1);
+
+          const refused = await expectUndeliveredExports(
+            1,
+            async () => await download("endsWhileWriting"),
+          );
+          expect(refused).toMatchObject({ code: 404 });
+          expect(refused).not.toHaveProperty("downloadUrl");
+          expect(events).toHaveLength(1);
+          expect(writes).toBe(2);
+
+          const unavailable = await expectUndeliveredExports(
+            0,
+            async () => await download("firstOnly"),
+          );
+          expect(unavailable).toMatchObject({
+            code: format === "pdf" ? 404 : 409,
+          });
+          expect(unavailable).not.toHaveProperty("downloadUrl");
+          expect(events).toHaveLength(1);
+          expect(writes).toBe(2);
+
+          const file = await ownedDeliveryFileFromUrl(delivered.downloadUrl, {
+            organizationId: ids.orgA,
+            userId: ids.userA1,
+          });
+          expect(file.unwrap()?.source).toMatchObject({
+            type: "stored",
+            workspaceId: ids.wsA1,
+            requiredWorkspaceIds: [ids.wsA1, clientMatterId],
+          });
+        } finally {
+          await testDb
+            .insert(workspaceMembers)
+            .values({
+              id: createSafeId<"workspaceMember">(),
+              workspaceId: clientMatterId,
+              userId: ids.userA1,
+            })
+            .onConflictDoNothing();
+        }
+      },
+    );
   });
 });

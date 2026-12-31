@@ -1,4 +1,4 @@
-import { lazy, useState } from "react";
+import { useState } from "react";
 
 import { SIDEWAYS_SCROLLER_ATTRIBUTE } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
@@ -20,26 +20,22 @@ import { SkillFileComposerLoading } from "./skill-file-composer-loading";
 // The actual implementation pulls in `host.tsx`, `file-chat-overlay.tsx`,
 // and ultimately `@stll/folio-react`'s AI-suggestion helpers
 // (resolveSuggestionAnchor, citation/decoration meta setters). Keeping
-// it behind `lazy()` is what stops the Folio editor + Yjs + utif2 graph
+// it in a separate chunk is what stops the Folio editor + Yjs + utif2 graph
 // (~490 KB gz) from being preloaded on the homepage. The wrapper just
 // keeps the file viewer mounted while the AI overlay chunk is in flight,
 // so the visible viewer never pauses or remounts for AI bytes.
-const createLazyFileChatOverlayHost = () =>
-  lazy(async () => {
-    const m = await import("./file-viewer-with-ai.impl");
-    return { default: m.FileChatOverlayHost };
-  });
+const loadFileChatOverlayHost = async () => {
+  const m = await import("./file-viewer-with-ai.impl");
+  return { default: m.FileChatOverlayHost };
+};
 
 // The gated bar carries the docked geometry, the placeholder copy and the
 // integration stylesheet, and nothing else, so it stays out of the public
 // reader's own chunk without pulling the overlay graph above in behind it.
-// A factory for the same reason the host above is one: the type has to be
-// rebuilt to retry a failed import.
-const createLazyGatedChatComposer = () =>
-  lazy(async () => {
-    const m = await import("./gated-chat-composer");
-    return { default: m.GatedChatComposer };
-  });
+const loadGatedChatComposer = async () => {
+  const m = await import("./gated-chat-composer");
+  return { default: m.GatedChatComposer };
+};
 
 /**
  * Which activations float a composer over the document, and therefore need the
@@ -87,12 +83,6 @@ export const FileViewerWithAI = ({
     activeExternal?.url ?? "",
     activeLegal === undefined ? "" : activeLegalDocumentRef(activeLegal).key,
   ].join(":");
-  const [LazyFileChatOverlayHost, setLazyFileChatOverlayHost] = useState(
-    createLazyFileChatOverlayHost,
-  );
-  const [LazyGatedChatComposer, setLazyGatedChatComposer] = useState(
-    createLazyGatedChatComposer,
-  );
   const [overlayThread, setOverlayThread] = useState<{
     overlayKey: string;
     threadId: ChatThreadId | undefined;
@@ -122,68 +112,55 @@ export const FileViewerWithAI = ({
           // anonymous visitor.
           <FileChatOverlayBoundary
             area="gated-chat-composer"
-            onRetry={() => {
-              // React.lazy caches a rejected thenable. Recreate the lazy type
-              // before the boundary resets so a transient chunk failure gets a
-              // genuinely fresh import attempt.
-              setLazyGatedChatComposer(() => createLazyGatedChatComposer());
-            }}
+            load={loadGatedChatComposer}
             overlayKey={overlayKey}
             pending={<DockedComposerPending surface="sign-in" />}
-          >
-            <LazyGatedChatComposer
-              activeDraft={activeDraft}
-              activeExternal={activeExternal}
-              activeFile={activeFile}
-              activeLegal={activeLegal}
-              docxEditSafety={docxEditSafety}
-            />
-          </FileChatOverlayBoundary>
+            props={{
+              activeDraft,
+              activeExternal,
+              activeFile,
+              activeLegal,
+              docxEditSafety,
+            }}
+          />
         )}
         {overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.pending && (
           <DockedComposerPending surface="chat" />
         )}
         {overlayIsActive && (
-          <FileChatOverlayBoundary
-            area="file-chat-overlay"
-            onRetry={() => {
-              // React.lazy caches a rejected thenable. Recreate the lazy type
-              // before the boundary resets so a transient chunk failure gets a
-              // genuinely fresh import attempt.
-              setLazyFileChatOverlayHost(() => createLazyFileChatOverlayHost());
-            }}
-            overlayKey={overlayKey}
-            pending={
-              activeSkillFile === undefined ? (
-                <DockedComposerPending surface="chat" />
-              ) : (
-                <SkillFileComposerLoading path={activeSkillFile.path} />
-              )
-            }
-          >
-            <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
-              <LazyFileChatOverlayHost
-                activeSkillFile={activeSkillFile}
-                activeExternal={activeExternal}
-                activeDraft={activeDraft}
-                activeFile={activeFile}
-                activeLegal={activeLegal}
-                chatThreadId={activeChatThreadId}
-                docxEditable={docxEditable}
-                docxEditSafety={docxEditSafety}
-                docxEditorRef={docxEditorRef}
-                key={overlayKey}
-                onChatThreadIdChange={(threadId) => {
+          <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
+            <FileChatOverlayBoundary
+              area="file-chat-overlay"
+              load={loadFileChatOverlayHost}
+              overlayKey={overlayKey}
+              pending={
+                activeSkillFile === undefined ? (
+                  <DockedComposerPending surface="chat" />
+                ) : (
+                  <SkillFileComposerLoading path={activeSkillFile.path} />
+                )
+              }
+              props={{
+                activeSkillFile,
+                activeExternal,
+                activeDraft,
+                activeFile,
+                activeLegal,
+                chatThreadId: activeChatThreadId,
+                docxEditable,
+                docxEditSafety,
+                docxEditorRef,
+                onChatThreadIdChange: (threadId) => {
                   setOverlayThread({ overlayKey, threadId });
                   onChatThreadIdChange?.(threadId);
-                }}
-                onActiveDraftChatBound={onActiveDraftChatBound}
-                presets={presets}
-                requestDocxEditMode={requestDocxEditMode}
-                workspaceId={workspaceId}
-              />
-            </FileReviewBarEntity>
-          </FileChatOverlayBoundary>
+                },
+                onActiveDraftChatBound,
+                presets,
+                requestDocxEditMode,
+                workspaceId,
+              }}
+            />
+          </FileReviewBarEntity>
         )}
         {docxEditorRef !== undefined && <DocxHorizontalScrollbar />}
       </div>

@@ -3,6 +3,13 @@ export const BILLING_CODE_MAX_LENGTH = 20;
 
 export const INVOICE_NOTES_MAX_LENGTH = 10_000;
 
+export const INVOICED_WORK = {
+  timeEntry: "time_entry_invoiced",
+  expense: "expense_invoiced",
+} as const;
+export type InvoicedWorkCode =
+  (typeof INVOICED_WORK)[keyof typeof INVOICED_WORK];
+
 /** A timer's description becomes the work narrative when the timer is confirmed. */
 export const TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
 

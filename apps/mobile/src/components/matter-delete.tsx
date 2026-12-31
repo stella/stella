@@ -151,16 +151,31 @@ export const MatterDelete = ({
       </View>
       <View className="gap-2">
         <Text variant="label">{t("typeName")}</Text>
-        <Input
-          accessibilityLabel={t("typeName")}
-          autoCapitalize="none"
-          autoCorrect={false}
-          className={fontScale > 1 ? ENLARGED_FIELD : ""}
-          disabled={saving}
-          onChangeText={setTyped}
-          ref={field}
-          value={typed}
-        />
+        <View>
+          <Input
+            accessibilityLabel={t("typeName")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            className={fontScale > 1 ? ENLARGED_FIELD : ""}
+            disabled={saving}
+            onChangeText={setTyped}
+            ref={field}
+            value={typed}
+          />
+          {typed === "" ? (
+            // Not the field's own placeholder: a screen reader has just read
+            // the name in the title.
+            <View
+              aria-hidden
+              className="absolute inset-0 justify-center px-3"
+              pointerEvents="none"
+            >
+              <Text className="text-foreground-placeholder" numberOfLines={1}>
+                {isolatedText(nameToType)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </View>
       {question.askedAgain ? (
         <Suspense>

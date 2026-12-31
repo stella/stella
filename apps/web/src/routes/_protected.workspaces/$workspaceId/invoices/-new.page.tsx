@@ -114,9 +114,12 @@ const NewInvoiceComposer = ({ grant, workspaceId }: NewInvoiceProps) => {
   const [earlierAnswers] = useState(() => (query.isStale ? answers : null));
   const { fetchStatus } = query;
   const opening = answers === earlierAnswers;
-  const { work, onSaveProgress } = useWorkBeingSaved({ query });
+  const { work, onSaveProgress, refusal, readFailed } = useWorkBeingSaved({
+    query,
+    queryKey: options.queryKey,
+  });
   const readProblem =
-    query.isError || (opening && fetchStatus !== "fetching") ? (
+    readFailed || (opening && fetchStatus !== "fetching") ? (
       <PrefillReadProblem query={query} />
     ) : null;
   const pendingApprovalCount = usePendingApprovalCount(workspaceId);
@@ -129,6 +132,7 @@ const NewInvoiceComposer = ({ grant, workspaceId }: NewInvoiceProps) => {
           activityGrant={grant}
           grant={grant}
           onSaveProgress={onSaveProgress}
+          refusal={refusal}
           prefill={work}
           pendingApprovalCount={pendingApprovalCount}
           workspaceId={workspaceId}

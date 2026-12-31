@@ -1,3 +1,4 @@
+// The automatic level is adapted from Hex (MIT, see NOTICE).
 export const SILENT_DBFS = -120;
 
 export type AutoLevel = {
@@ -102,3 +103,136 @@ export const resolveDotScopePalette = (
 
 /** Seconds and dBFS used by every microphone display. */
 export const SPEECH_LEVEL = { autoRelease: 2.4, noiseFloor: -58 } as const;
+
+export const SPEECH_FRAME_MS = 40;
+const HISTORY_MS = 2400;
+const QUIET_MS = 5000;
+
+/** Keep levels only. Gaps in capture have no sound to draw. */
+export const recentSpeech = () => {
+  const auto = createAutoLevel();
+  const history: { time: number; level: number }[] = [];
+  let lastVoice = 0;
+  return (time: number, db: number) => {
+    const level = stepAutoLevel(auto, {
+      loudness: db,
+      dt: SPEECH_FRAME_MS / 1000,
+      release: SPEECH_LEVEL.autoRelease,
+      noiseFloor: SPEECH_LEVEL.noiseFloor,
+    });
+    if (level >= 0.035) {
+      lastVoice = time;
+    }
+    history.push({ time, level });
+    while (
+      history.length > HISTORY_MS / SPEECH_FRAME_MS ||
+      (history[0]?.time ?? time) < time - HISTORY_MS
+    ) {
+      history.shift();
+    }
+    const quiet = time - lastVoice >= QUIET_MS;
+    const start = history[0]?.time ?? time;
+    return {
+      quiet,
+      dim: level < 0.035,
+      at(position: number, still: boolean) {
+        if (quiet) {
+          return 0;
+        }
+        if (still) {
+          return level;
+        }
+        const target = start + (time - start) * position;
+        const next = history.findIndex((point) => point.time >= target);
+        const b = history[next];
+        const a = history[next - 1];
+        if (!a || !b) {
+          return b?.level ?? 0;
+        }
+        const span = b.time - a.time;
+        if (span > SPEECH_FRAME_MS * 3 && target < b.time) {
+          return 0;
+        }
+        return span === 0
+          ? b.level
+          : a.level + ((b.level - a.level) * (target - a.time)) / span;
+      },
+    };
+  };
+};
+
+type Reading = ReturnType<ReturnType<typeof recentSpeech>>;
+
+type PaintSpeechOptions = {
+  readonly theme?: "dark" | "light";
+  readonly scale?: number;
+};
+
+export const paintSpeech = (
+  canvas: HTMLCanvasElement,
+  reading: Reading,
+  still: boolean,
+  options?: PaintSpeechOptions,
+) => {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const scale = options?.scale ?? 1;
+  if (!Number.isFinite(scale) || scale <= 0) {
+    return;
+  }
+  const cols = Math.floor(width / (5 * scale));
+  if (cols < 2 || !height) {
+    return;
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = Math.round(width * dpr);
+  const h = Math.round(height * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const isDark =
+    options?.theme !== undefined
+      ? options.theme === "dark"
+      : document.documentElement.classList.contains("dark");
+  const { core } = resolveDotScopePalette(isDark, 0);
+  ctx.fillStyle = `rgb(${core.join(",")})`;
+  const pitch = 4.9 * scale;
+  const radius = Math.max(
+    0,
+    Math.min(4, Math.floor((height - 3.8 * scale) / (2 * pitch))),
+  );
+  const rtl = getComputedStyle(canvas).direction === "rtl";
+  for (let x = 0; x < cols; x++) {
+    const level = reading.at(x / (cols - 1), still);
+    const cx = ((rtl ? cols - x - 0.5 : x + 0.5) * width) / cols;
+    for (let y = -radius; y <= radius; y++) {
+      if (reading.quiet && y !== 0) {
+        continue;
+      }
+      const power =
+        level === 0
+          ? 0
+          : Math.min(
+              1,
+              Math.max(0, level * (radius + 0.6) - Math.abs(y) + 0.55),
+            );
+      const side = (still ? 3.6 : 2.1 + power * 1.7) * scale;
+      ctx.globalAlpha = reading.quiet
+        ? 0.32
+        : 0.085 + 0.915 * power * (reading.dim ? 0.28 : 1);
+      ctx.fillRect(
+        cx - side / 2,
+        height / 2 + y * pitch - side / 2,
+        side,
+        side,
+      );
+    }
+  }
+};

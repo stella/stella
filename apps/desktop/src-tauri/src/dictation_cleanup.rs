@@ -18,7 +18,6 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
-  future::Future,
   sync::OnceLock,
   time::Duration,
 };
@@ -1308,19 +1307,6 @@ fn accepted_here(
     .filter(|segments| plausible(transcript, segments, form))
 }
 
-/// Runs `future` on the shared runtime from a plain thread, for at most
-/// `limit`. The timer is built inside the runtime: created on the calling
-/// thread, which has no runtime of its own, it would panic.
-pub(crate) fn bounded<T>(
-  limit: Duration,
-  future: impl Future<Output = T>,
-) -> Option<T> {
-  tauri::async_runtime::block_on(
-    async move { tokio::time::timeout(limit, future).await },
-  )
-  .ok()
-}
-
 /// What one cleanup came to.
 pub struct CleanedUp {
   /// `None` whenever the raw transcript should be typed instead.
@@ -1680,22 +1666,6 @@ mod tests {
       .await
       .expect_err("nothing listens");
     assert!(matches!(request_failure(refused), Failure::Failed(_)));
-  }
-
-  #[test]
-  fn the_bounded_wait_runs_from_a_thread_without_a_runtime() {
-    let outcome = std::thread::spawn(|| {
-      // A future that never finishes can only end by the limit firing.
-      let pending = bounded(
-        Duration::from_millis(50),
-        std::future::pending::<Result<Vec<Segment>, String>>(),
-      );
-      let ready = bounded(Duration::from_secs(1), async { 7 });
-      (pending, ready)
-    })
-    .join()
-    .expect("a plain dictation thread must not panic");
-    assert_eq!(outcome, (None, Some(7)));
   }
 
   #[test]

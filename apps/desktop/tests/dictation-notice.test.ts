@@ -123,6 +123,26 @@ describe("dictation notice", () => {
     }
   });
 
+  test("a cloud-partial dictation offers nothing to fix", () => {
+    expect(
+      isDictationNoticeSnapshot({
+        fix: null,
+        inputDevice: null,
+        kind: "cloudPartial",
+        missing: null,
+      }),
+    ).toBe(true);
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy({ fix: null, kind: "cloudPartial" }, platform),
+      ).toEqual({
+        action: null,
+        body: "cloudPartialBody",
+        title: "cloudPartialTitle",
+      });
+    }
+  });
+
   test("a spoken instruction left out offers nothing to fix", () => {
     for (const platform of ["mac", "windows", "other"] as const) {
       expect(

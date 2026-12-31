@@ -122,7 +122,7 @@ const validate = (record: InvoiceExportRecord): string | null =>
 export const buildPeppolSkFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("peppol_sk", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }

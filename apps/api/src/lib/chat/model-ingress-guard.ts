@@ -25,8 +25,9 @@ import { logger } from "@/api/lib/observability/logger";
  * computer is told the ids of the matters its turn is about.
  *
  * Enforcement is graduated by who authored the surface:
- * - the system prompt is entirely server-built, so a hit is a Stella bug and
- *   panics (fail closed);
+ * - the system prompt's own text is server-built, so a hit is a Stella bug and
+ *   panics (fail closed); the sections that carry authored text are redacted
+ *   before they join it (`redactAuthoredSections`);
  * - tool schemas may include org-configured external MCP tools, so a hit is
  *   captured to telemetry rather than taking the org's chat down;
  * - messages carry user-authored and historical text, where a workspace id
@@ -329,6 +330,38 @@ export const guardModelMessages = <TMessages extends readonly object[]>({
   );
 
 /**
+ * Replace tenant ids in prompt text that carries what people or connectors
+ * wrote. `path` names where the text goes, for the log.
+ */
+export const redactPromptText = ({
+  path,
+  text,
+  workspaceIds,
+}: {
+  path: string;
+  text: string;
+  workspaceIds: readonly SafeId<"workspace">[];
+}): string => {
+  const state: RedactionState = { paths: [] };
+  const redacted = redactString(
+    text,
+    tenantIdMatcher(workspaceIds),
+    path,
+    state,
+  );
+  if (state.paths.length > 0) {
+    // The id arrived through interpolated text, so the hit is routine and the
+    // redaction is the enforcement: same treatment as the messages surface.
+    logger.warn("chat.model_ingress_redacted", {
+      pathCount: String(state.paths.length),
+      paths: state.paths.slice(0, 20).join(", "),
+      surface: "system-prompt-mixed",
+    });
+  }
+  return redacted;
+};
+
+/**
  * Brand a system prompt that is not fully server-built — it interpolates model
  * output, tool names from org-configured connectors, or user text — so a hit
  * is redacted and reported instead of taking the turn down. Prompts Stella
@@ -341,26 +374,11 @@ export const redactModelSystemPrompt = ({
 }: {
   system: string;
   workspaceIds: readonly SafeId<"workspace">[];
-}): GuardedSystemPrompt => {
-  const state: RedactionState = { paths: [] };
-  const redacted = redactString(
-    system,
-    tenantIdMatcher(workspaceIds),
-    "$",
-    state,
+}): GuardedSystemPrompt =>
+  v.parse(
+    guardedSystemPromptSchema,
+    redactPromptText({ path: "$", text: system, workspaceIds }),
   );
-  if (state.paths.length > 0) {
-    // Mixed-provenance prompt: the id arrived through interpolated model
-    // output or user text, so the hit is routine and the redaction is the
-    // enforcement — same treatment as the messages surface.
-    logger.warn("chat.model_ingress_redacted", {
-      pathCount: String(state.paths.length),
-      paths: state.paths.slice(0, 20).join(", "),
-      surface: "system-prompt-mixed",
-    });
-  }
-  return v.parse(guardedSystemPromptSchema, redacted);
-};
 
 /**
  * An MCP tool source whose fetched schemas have passed the guard. Org

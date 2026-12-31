@@ -195,14 +195,15 @@ const nextPaint = async (page: Page) => {
 const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
 
 /**
- * The lists every test's work shows up in: the sidebar's matters and the audit
- * log. The tests run side by side as one person, so what another one creates
- * meanwhile would join the list and push its rows down: each list stays as
- * this test first read it.
+ * The lists every test's work shows up in: the sidebar's matters, the audit
+ * log, the contacts and the playbooks. The tests run side by side as one
+ * person, so what another one creates meanwhile would join the list and push
+ * its rows down: each list stays as this test first read it.
  * Only what they say is fixed. They are held back and let in like every other
  * reply, so a page that moves when one of them comes late still fails.
  */
-const SHARED_LISTS = /\/v1\/(?:workspaces\/navigation|audit-logs)\?/u;
+const SHARED_LISTS =
+  /\/v1\/(?:workspaces\/navigation|audit-logs|contacts|playbooks(?:\/recent)?)(?:\?|$)/u;
 
 /**
  * Which held reply is let in next. No part of a page may count on another

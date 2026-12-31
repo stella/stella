@@ -57,7 +57,7 @@
     animation: opening-appear 200ms linear 2150ms both;
   }
   [data-opening-sentence] {
-    animation: opening-line 900ms cubic-bezier(0.22, 1, 0.36, 1) 2600ms both;
+    animation: opening-line 900ms var(--ease-out) 2600ms both;
   }
 }
 

@@ -29,7 +29,7 @@ export const recoverRouteError = async ({
   reloadPage,
   retryRoute,
 }: RecoverRouteErrorOptions): Promise<void> => {
-  const classification = await recoverFromStaleDeploymentLoad(error);
+  const classification = await recoverFromStaleDeploymentLoad(error, "person");
   if (classification !== null) {
     switch (classification.type) {
       case "build-skew":

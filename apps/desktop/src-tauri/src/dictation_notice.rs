@@ -82,6 +82,9 @@ pub enum NoticeKind {
   /// The dictation reached its length limit: what was said up to there
   /// was transcribed, and recording stopped.
   LengthLimit,
+  /// stella AI did not answer for the end of a cloud-only dictation, and
+  /// what it had already transcribed was inserted.
+  CloudPartial,
   /// A spoken instruction for AI cleanup was left out: cleanup was off,
   /// failed or did not take it, and the text was typed without it.
   InstructionNotApplied,
@@ -140,6 +143,7 @@ impl NoticeKind {
       Self::InstructionNotApplied => Some(5),
       Self::MicrophoneSilent => Some(6),
       Self::LidClosed => Some(7),
+      Self::CloudPartial => Some(8),
       // Each paste has different text to recover.
       Self::PasteUnread | Self::PasteUnreadInsert | Self::PasteReplaced => None,
     }
@@ -150,7 +154,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 8],
+  last_shown: [Option<Duration>; 9],
 }
 
 impl NoticeGate {
@@ -301,6 +305,7 @@ pub const fn fix_for(
     (NoticeKind::ModelWithdrawn, _) => Some(NoticeFix::ChooseModel),
     (
       NoticeKind::LengthLimit
+      | NoticeKind::CloudPartial
       | NoticeKind::InstructionNotApplied
       | NoticeKind::PasteUnread
       | NoticeKind::PasteUnreadInsert
@@ -370,6 +375,10 @@ pub const fn notice_text(
     (NoticeKind::LengthLimit, _) => {
       ("dictation.notice.limitTitle", "dictation.notice.limitBody")
     }
+    (NoticeKind::CloudPartial, _) => (
+      "dictation.notice.cloudPartialTitle",
+      "dictation.notice.cloudPartialBody",
+    ),
     (NoticeKind::InstructionNotApplied, _) => (
       "dictation.notice.instructionTitle",
       "dictation.notice.instructionBody",
@@ -424,6 +433,7 @@ pub fn listen_for_clicks(app: &AppHandle) {
         Some(
           NoticeKind::ModelWithdrawn
           | NoticeKind::LengthLimit
+          | NoticeKind::CloudPartial
           | NoticeKind::InstructionNotApplied,
         ) => {
           choose_model(&handle);
@@ -565,6 +575,20 @@ pub fn on_length_limit(app: &AppHandle) {
     app,
     Shown {
       kind: NoticeKind::LengthLimit,
+      input_device: None,
+      missing: None,
+      retype_generation: None,
+    },
+  );
+}
+
+/// Called when stella AI did not answer for the end of a cloud-only
+/// dictation and what it had already transcribed was inserted.
+pub fn on_cloud_partial(app: &AppHandle) {
+  tell(
+    app,
+    Shown {
+      kind: NoticeKind::CloudPartial,
       input_device: None,
       missing: None,
       retype_generation: None,
@@ -835,6 +859,7 @@ pub async fn dictation_notice_respond(
     }
     // Offers nothing to fix.
     NoticeKind::LengthLimit
+    | NoticeKind::CloudPartial
     | NoticeKind::InstructionNotApplied
     | NoticeKind::PasteUnread
     | NoticeKind::PasteUnreadInsert => Ok(()),
@@ -1099,6 +1124,47 @@ mod tests {
   }
 
   #[test]
+  fn a_cloud_partial_dictation_is_told_once_and_offers_no_fix() {
+    let mut gate = NoticeGate::default();
+    assert_eq!(NoticeKind::of(Failure::CloudTranscription), None);
+    assert_eq!(
+      gate.admit_kind(NoticeKind::CloudPartial, at(100)),
+      Some(NoticeKind::CloudPartial)
+    );
+    assert_eq!(gate.admit_kind(NoticeKind::CloudPartial, at(110)), None);
+    assert_eq!(
+      gate.admit_kind(NoticeKind::LengthLimit, at(110)),
+      Some(NoticeKind::LengthLimit)
+    );
+    for status in [PermissionStatus::Granted, PermissionStatus::Denied] {
+      assert_eq!(fix_for(NoticeKind::CloudPartial, status, true), None);
+    }
+    assert_eq!(
+      notice_text(NoticeKind::CloudPartial, PermissionStatus::Granted, true),
+      (
+        "dictation.notice.cloudPartialTitle",
+        "dictation.notice.cloudPartialBody"
+      )
+    );
+    assert_eq!(
+      serde_json::to_value(NoticeSnapshot {
+        kind: NoticeKind::CloudPartial,
+        fix: None,
+        input_device: None,
+        missing: None,
+        retype_generation: None,
+      })
+      .unwrap(),
+      serde_json::json!({
+        "kind": "cloudPartial",
+        "fix": null,
+        "inputDevice": null,
+        "missing": null,
+      })
+    );
+  }
+
+  #[test]
   fn a_closed_lid_is_told_once_and_leads_to_the_microphone_choice() {
     let mut gate = NoticeGate::default();
     assert_eq!(
@@ -1166,6 +1232,8 @@ mod tests {
       "dictation.notice.chooseMicrophone",
       "dictation.notice.limitTitle",
       "dictation.notice.limitBody",
+      "dictation.notice.cloudPartialTitle",
+      "dictation.notice.cloudPartialBody",
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),

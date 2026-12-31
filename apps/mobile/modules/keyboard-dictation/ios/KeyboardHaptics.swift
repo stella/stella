@@ -2,8 +2,9 @@ import UIKit
 
 /// Centralized haptic feedback for the stella keyboard.
 ///
-/// When `choice` is `.off` (or Full Access is off), every method is a strict
+/// When `choice` is `.off` (or the caller disallows feedback), every method is a strict
 /// no-op and no `UIFeedbackGenerator` is instantiated or triggered.
+@MainActor
 final class KeyboardHaptics {
   private var choice: KeyboardHapticsChoice = .off
   private var keyGenerator: UIImpactFeedbackGenerator?
@@ -59,13 +60,13 @@ final class KeyboardHaptics {
   private func intensity(for choice: KeyboardHapticsChoice) -> CGFloat {
     switch choice {
     case .off:
-      return 0
+      0
     case .light:
-      return 0.55
+      0.55
     case .medium:
-      return 0.78
+      0.78
     case .strong:
-      return 0.98
+      0.98
     }
   }
 }

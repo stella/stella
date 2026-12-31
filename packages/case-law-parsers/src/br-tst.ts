@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: decision section and metadata types moved to @stll/legal-ast without behavior changes.
@@ -253,12 +254,25 @@ const htmlDrafts = (
       const className = element.attr("class");
       push(
         className === undefined ? undefined : PARAGRAPH_STYLES.get(className),
-        walkInlines($, element),
+        walkInlines($, element, {
+          scripts: {
+            sup: "unwrap-output-unchanged",
+            sub: "unwrap-output-unchanged",
+          },
+        }),
       );
       return;
     }
     if (!holdsBlock(node)) {
-      push(undefined, walkInlines($, element));
+      push(
+        undefined,
+        walkInlines($, element, {
+          scripts: {
+            sup: "unwrap-output-unchanged",
+            sub: "unwrap-output-unchanged",
+          },
+        }),
+      );
       return;
     }
     for (const child of node.children) {
@@ -392,7 +406,14 @@ export const parseBrTstPrecedent = (
   ): void => {
     for (const raw of (value ?? "").split(/\r?\n/u)) {
       const $ = load(raw);
-      const line = lineOf(walkInlines($, $("body")));
+      const line = lineOf(
+        walkInlines($, $("body"), {
+          scripts: {
+            sup: "unwrap-output-unchanged",
+            sub: "unwrap-output-unchanged",
+          },
+        }),
+      );
       if (line !== undefined) {
         drafts.push({ style, line });
       }

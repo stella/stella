@@ -38,6 +38,7 @@ import type { EditSession } from "./use-edit-session";
 import {
   activeDraft,
   checkpointLeaveAction,
+  finishNoticeId,
   isStorageFull,
 } from "./use-edit-session.logic";
 
@@ -192,7 +193,9 @@ export const useDocxSessionFinish = ({
       catch: (error) => error,
     });
     if (Result.isError(result)) {
-      notifyUserError(result.error, t("common.networkError"));
+      notifyUserError(result.error, t("common.networkError"), {
+        id: finishNoticeId(fieldId),
+      });
       return false;
     }
     return result.value;
@@ -201,6 +204,7 @@ export const useDocxSessionFinish = ({
   const { leaveUnwritten, reportStorageFull } = useUnwrittenLeave({
     commit,
     explainBlockedSave: editSession.explainBlockedSave,
+    fieldId,
     hasSessionChangesRef,
     setAutosaveStatus,
   });
@@ -281,6 +285,7 @@ export const useDocxSessionFinish = ({
           return false;
         }
         notifyUserError(leave.error, t("folio.saveCheckpointFailedTitle"), {
+          id: finishNoticeId(fieldId),
           description: t("folio.saveCheckpointFailedDescription"),
         });
         return false;
@@ -348,7 +353,7 @@ type UnwrittenSnapshot = Extract<SnapshotResult, { type: "unwritten" }>;
 
 type UseUnwrittenLeaveOptions = Pick<
   UseDocxSessionFinishOptions,
-  "hasSessionChangesRef" | "setAutosaveStatus"
+  "fieldId" | "hasSessionChangesRef" | "setAutosaveStatus"
 > &
   Pick<UseDocxSessionFinishOptions["editSession"], "explainBlockedSave"> & {
     commit: () => Promise<boolean>;
@@ -358,6 +363,7 @@ type UseUnwrittenLeaveOptions = Pick<
 const useUnwrittenLeave = ({
   commit,
   explainBlockedSave,
+  fieldId,
   hasSessionChangesRef,
   setAutosaveStatus,
 }: UseUnwrittenLeaveOptions) => {
@@ -366,6 +372,7 @@ const useUnwrittenLeave = ({
   const reportStorageFull = (error: APIError) => {
     setAutosaveStatus("storageFull");
     notifyUserError(error, t("folio.notSavedStorageFull"), {
+      id: finishNoticeId(fieldId),
       description: t("folio.storageFullDescription"),
     });
   };
@@ -412,6 +419,7 @@ const useUnwrittenLeave = ({
           return false;
         }
         notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
+          id: finishNoticeId(fieldId),
           description: t("folio.unsavedCopyNotKeptDescription"),
         });
         return false;

@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "Prehľadať všetky vaše chaty?",
       "searchAndOpen": "Vždy povoliť: {program} bude hľadať na webe a otvárať nájdené stránky bez toho, aby vám vopred ukázal hľadané slová.",
       "searchWithoutAsking": "Vždy povoliť: {program} bude hľadať na webe bez toho, aby vám vopred ukázal hľadané slová.",
+      "steps": {
+        "addComment": "Pridávať komentáre do dokumentov",
+        "calendarEvents": "Čítať udalosti vo vašom kalendári Outlook",
+        "calendarFree": "Zisťovať, kedy máte voľno vy aj iní ľudia",
+        "counterparty": "Preverovať protistrany",
+        "courtProceeding": "Vyhľadávať súdne a insolvenčné konania",
+        "createDocument": "Vytvárať nové dokumenty vo vašich spisoch",
+        "documentReview": "Spúšťať kontroly dokumentov podľa playbooku",
+        "filingRead": "Čítať listiny zo zbierky listín",
+        "filingsList": "Zobrazovať zoznam listín v zbierke listín",
+        "fillTemplate": "Vypĺňať vzory",
+        "houseStyle": "Vytvárať kópie dokumentov v jednotnej úprave",
+        "italianRead": "Čítať talianske predpisy",
+        "italianSearch": "Hľadať v talianskych predpisoch",
+        "italianTypes": "Zobrazovať druhy talianskych predpisov",
+        "readPage": "Čítať webové stránky",
+        "registrySearch": "Hľadať v obchodných registroch",
+        "replyComment": "Odpovedať na komentáre v dokumentoch",
+        "resolveComment": "Označovať komentáre ako vyriešené",
+        "saveSkill": "Vytvárať a meniť zručnosti, aj mazať ich súbory",
+        "searchChats": "Prehľadávať všetky vaše chaty",
+        "skillAddFile": "Pridávať súbory do zručnosti, z ktorej bol chat otvorený",
+        "skillFiles": "Prepisovať súbory zručnosti, z ktorej bol chat otvorený",
+        "skillInstructions": "Prepisovať pokyny zručnosti, z ktorej bol chat otvorený",
+        "spanishAmendments": "Hľadať novely španielskych predpisov",
+        "spanishArticle": "Čítať jednotlivé články španielskych predpisov",
+        "spanishContents": "Čítať obsah španielskych predpisov",
+        "spanishGazette": "Čítať španielsky obchodný vestník",
+        "spanishRead": "Čítať španielske predpisy",
+        "spanishSearch": "Hľadať v španielskych predpisoch",
+        "updateDetails": "Meniť údaje pri dokumentoch a úlohách, aj prepisovať doterajšie"
+      },
       "uploadedDocumentPlaceholder": "(nahraný dokument)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "Chrome plugin je nainštalovaný, ale ešte nie je pripojený.",
       "notInstalled": "Chrome plugin ešte nie je nainštalovaný.",
       "page": "§ 2000 Každá strana môže odstúpiť pred plnením. <passage>§ 2001 Odstúpenie vyžaduje písomné oznámenie druhej strane.</passage>",
-      "prompt": "Čo hovorí môj portál o odstúpení?",
+      "prompt": "Čo sa na tomto webe píše o odstúpení?",
       "reload": "Chrome plugin sa aktualizoval: načítajte túto kartu znova.",
       "steps": {
         "ask": "Opýtate sa",
         "cited": "stella odpovie",
-        "read": "stella číta váš portál"
+        "read": "stella si web prečíta"
       },
       "updating": "Čaká sa na aktualizáciu Chrome pluginu."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chatovať o {title}",
     "sourcePlaceholderAction": "Chatovať o",
+    "sourceVersion": "verzii {version, number}",
     "sources": "Zdroje:",
     "steerPrompt": "Poslať AI počas práce",
     "steerRefused": {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -31,6 +31,7 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { EmptyScreenShell } from "@/components/empty-screen";
 import { MailPreview } from "@/components/empty-screen-scenes";
+import { framePart } from "@/components/frame-part";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { Timestamp } from "@/components/timestamp";
 import { DATA_BOX_DIRECTION_LABEL_KEYS } from "@/features/correspondence/data-box-direction";
@@ -64,11 +65,11 @@ import {
 } from "@/routes/_protected.workspaces/$workspaceId/-mutations/correspondence";
 
 // Only a certified email record needs its chip; its strings load with it.
-const CertifiedEmailKindChip = lazy(async () => {
+const CertifiedEmailKindChip = framePart(async () => {
   const m =
     await import("@/features/correspondence/certified-email/certified-email-envelope");
   return { default: m.CertifiedEmailKindChip };
-});
+}, "quiet");
 
 /**
  * Body of a matter's correspondence view: whether anything waits, the
@@ -408,9 +409,7 @@ const CorrespondenceList = ({
                   <Badge>{t("correspondence.dataBox.channel")}</Badge>
                 )}
                 {item.channel === "pec" && (
-                  <Suspense fallback={null}>
-                    <CertifiedEmailKindChip kind={item.certifiedEmail.kind} />
-                  </Suspense>
+                  <CertifiedEmailKindChip kind={item.certifiedEmail.kind} />
                 )}
                 {item.handlingState === "new" && (
                   <ListItemStatus tone="warning">

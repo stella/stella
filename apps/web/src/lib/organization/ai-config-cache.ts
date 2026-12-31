@@ -10,6 +10,7 @@ import {
   aiConfigOptions,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import { readUnlessOffline } from "@/lib/react-query";
 
 /** Whether a save was refused because the stored configuration changed. */
 export const isAIConfigConflict = (error: unknown): boolean =>
@@ -22,10 +23,13 @@ export const readAIConfigAgain = async (
 ): Promise<Result<OrganizationAIConfig, unknown>> =>
   await Result.tryPromise({
     try: async () =>
-      await queryClient.query({
-        ...aiConfigOptions({ organizationId }),
-        staleTime: 0,
-      }),
+      await readUnlessOffline(
+        async () =>
+          await queryClient.query({
+            ...aiConfigOptions({ organizationId }),
+            staleTime: 0,
+          }),
+      ),
     catch: (error: unknown) => error,
   });
 

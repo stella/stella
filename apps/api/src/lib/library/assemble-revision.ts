@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
 
+import type { LibraryParseErrorCode } from "@stll/api-contract/library";
 import { pushEach } from "@stll/collections";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -19,11 +20,17 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
+import {
+  DOCUMENT_PARSER_LIMIT_CODE,
+  DOCUMENT_PARSER_LIMIT_MESSAGE,
+  isDocumentParserLimitError,
+} from "@/api/lib/file-scan/docx-parser-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
-import type {
-  IngestedLibraryBook,
-  IngestedLibrarySection,
+import {
+  IngestDocxError,
+  type IngestedLibraryBook,
+  type IngestedLibrarySection,
 } from "@/api/lib/library/ingest-docx";
 import {
   extractAndPersistCitations,
@@ -36,9 +43,25 @@ import {
   startLibraryRevisionParse,
   startLibraryRevisionPart,
 } from "@/api/lib/library/process-revision";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 
 import { bindBookSections } from "./bind-book-sections";
 import type { LawReaders } from "./stated-law-before-saving";
+
+export const libraryParseErrorCodeOf = (
+  error: unknown,
+): LibraryParseErrorCode | null => {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (WorkRefusal.is(cause)) {
+    return "service_busy";
+  }
+  if (isDocumentParserLimitError(cause)) {
+    return cause.reason === "timeout"
+      ? "document_parser_timeout"
+      : DOCUMENT_PARSER_LIMIT_CODE;
+  }
+  return null;
+};
 
 /** Another revision became the edition's text while this one was read. */
 export class LibraryRevisionSupersededError extends TaggedError(
@@ -428,7 +451,22 @@ export const assembleMultiPartLibraryRevision = async ({
   if (Result.isError(assembled)) {
     const failure = assembled.error;
     if (failure.type === "unreadable") {
-      const { errorCode, errorMessage } = failure;
+      const cause = failure.error.cause;
+      const isBusy = WorkRefusal.is(cause);
+      const isLimit = isDocumentParserLimitError(cause);
+      let errorCode = failure.errorCode;
+      let errorMessage = failure.errorMessage;
+      if (isBusy) {
+        errorCode = "service_busy";
+        errorMessage =
+          "Documents are taking longer than usual. Try again in a moment.";
+      } else if (isDocumentParserLimitError(cause)) {
+        errorCode =
+          cause.reason === "timeout"
+            ? "document_parser_timeout"
+            : DOCUMENT_PARSER_LIMIT_CODE;
+        errorMessage = DOCUMENT_PARSER_LIMIT_MESSAGE;
+      }
       await markRevisionParseFailed({
         safeDb,
         organizationId,
@@ -436,6 +474,14 @@ export const assembleMultiPartLibraryRevision = async ({
         errorCode,
         errorMessage,
       });
+      if (isBusy || isLimit) {
+        return Result.err(
+          new IngestDocxError({
+            message: errorMessage,
+            cause,
+          }),
+        );
+      }
     }
     return Result.err(failure.error);
   }

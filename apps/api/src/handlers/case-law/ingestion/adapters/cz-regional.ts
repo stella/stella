@@ -1,3 +1,5 @@
+// parser-output-unchanged: [cz-regional] A missing linked text retains its document scope. Accepted documents are unchanged.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-regional] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [cz-regional] A row naming no court is decided by its document's court code; no stored row names none, so stored rows parse unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
@@ -34,7 +36,7 @@ import {
   PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
-  validatePublisherPage,
+  validateLivePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   publisherReadStatusError,
@@ -67,7 +69,6 @@ import {
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -116,6 +117,7 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
@@ -557,7 +559,7 @@ const readCzRegionalPage = async (
       return panic(`Unhandled regional page read: ${String(read)}`);
   }
   const response = read.value;
-  const validatedPage = validatePublisherPage({
+  const validatedPage = await validateLivePublisherPage({
     body: await response.text(),
     headers: response.headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
@@ -906,11 +908,12 @@ const fetchFinaldoc = async (
     });
   }
   const raw = new TextDecoder().decode(bytes.value);
-  const validatedPage = validatePublisherPage({
+  const validatedPage = await validateLivePublisherPage({
     body: raw,
     headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
     cursor: null,
+    refusalScope: "document",
     isEmpty: (value) => isCzRegionalFinaldoc(value) && !hasFinaldocText(value),
     expectation: {
       kind: "json",

@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: child nodes are stacked one at a time instead of spread into push; same nodes, same order.
 /**
  * Polish tax interpretations and rulings (EUREKA) document reader.
@@ -320,6 +321,10 @@ const parseContent = (
   content: string,
 ): ParsePlKisDocumentOutput => {
   const parsed = parsePlDecisionContent({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     caseNumber: input.caseNumber,
     // Poland issues no ECLI, and a tax authority's document carries none.
     ecli: undefined,

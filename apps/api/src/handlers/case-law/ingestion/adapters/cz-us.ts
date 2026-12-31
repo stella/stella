@@ -1,9 +1,12 @@
+// parser-output-unchanged: Check the session and search responses before using cookies or following redirects.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-us] Recorded pages read identically. Brackets without an element name stay in the text.
 import { panic, Result, TaggedError } from "better-result";
 
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
-  readGatedResponseText,
+  readCheckedDocumentText,
+  readGatedResponse,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-adapters/publisher-response-limit";
@@ -21,7 +24,6 @@ import {
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -61,9 +63,10 @@ import {
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
-  checkPublisherPageRefusalHeader,
-  readPublisherTextPage,
+  PublisherPageError,
+  readLivePublisherPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 // parser-output-unchanged: [cz-us] Only the unstored hint for matching an older identity is restricted. Stored fields, including the ECLI, are unchanged.
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.
@@ -2034,6 +2037,7 @@ const nalusOkResponse = async ({
 }: NalusReadOptions): Promise<Response> => {
   const response = await nalusResponse(url, init);
   if (!response.ok) {
+    await response.body?.cancel();
     throw new NalusResponseError({
       message: `NALUS ${subject} returned ${httpFailureReason(response, url)}`,
     });
@@ -2050,11 +2054,12 @@ type FetchSearchPageOptions = {
 const readNalusResponseText = async (
   response: Response,
   subject: string,
+  signal: AbortSignal | undefined,
 ): Promise<string> => {
-  if (response.body === null) {
-    return "";
-  }
-  const bytes = await readCappedBytes(response.body, PUBLISHER_BODY_MAX_BYTES);
+  const bytes =
+    response.body === null
+      ? new Uint8Array()
+      : await readCappedBytes(response.body, PUBLISHER_BODY_MAX_BYTES);
   if (bytes === null) {
     return await Promise.reject(
       new NalusResponseError({
@@ -2062,7 +2067,21 @@ const readNalusResponseText = async (
       }),
     );
   }
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const checked = await readLivePublisherPage<string>({
+    adapterKey: ADAPTER_KEYS.CZ_US,
+    cursor: null,
+    signal,
+    headers: response.headers,
+    httpStatus: response.status,
+    body: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    emptyBody: "inspect",
+    inspect: Result.ok,
+    isEmpty: (body) => body.length === 0,
+  });
+  if (checked.isErr()) {
+    return await Promise.reject(checked.error);
+  }
+  return checked.value;
 };
 
 const fetchSearchPage = async ({
@@ -2076,7 +2095,7 @@ const fetchSearchPage = async ({
     url: SEARCH_URL,
     signal,
   });
-  const formHtml = await readNalusResponseText(first, "search form");
+  const formHtml = await readNalusResponseText(first, "search form", signal);
   const viewState = hiddenField(formHtml, "__VIEWSTATE");
   const validation = hiddenField(formHtml, "__EVENTVALIDATION");
   if (!viewState || !validation) {
@@ -2118,7 +2137,9 @@ const fetchSearchPage = async ({
   });
   if (submit.status !== 302 || !redirectsToResults(submit)) {
     if (submit.ok) {
-      const $ = load(await readNalusResponseText(submit, "search submit"));
+      const $ = load(
+        await readNalusResponseText(submit, "search submit", signal),
+      );
       const noResults = visibleHtmlText($("#ctl00_MainContent_lbError")).trim();
       const resultsDisabled =
         $("#ctl00_bResults").attr("disabled") === "disabled";
@@ -2146,7 +2167,7 @@ const fetchSearchPage = async ({
   });
   return {
     ...parseResultPage({
-      html: await readNalusResponseText(results, "results"),
+      html: await readNalusResponseText(results, "results", signal),
       expectedPage: state.page,
       pageSize,
     }),
@@ -2186,17 +2207,13 @@ export type NalusSession = { readonly cookie: string };
 export const openNalusSession = async (
   signal?: AbortSignal,
 ): Promise<NalusSession> => {
-  const response = await nalusResponse(SEARCH_URL, {
+  const response = await nalusOkResponse({
+    subject: "session",
+    url: SEARCH_URL,
     fetchStage: "listing",
     signal,
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new NalusResponseError({
-      message: `NALUS session returned ${httpFailureReason(response, SEARCH_URL)}`,
-    });
-  }
-  await response.body?.cancel();
+  await readNalusResponseText(response, "session", signal);
   return { cookie: cookieHeader([response]) };
 };
 
@@ -2233,15 +2250,25 @@ const readNalusText = async (
     ...init
   }: NalusRequestInit & { refusalScope: ReadRefusalScope },
 ): Promise<ReadOutcome<string>> => {
-  const read = await readGatedResponseText({
-    request: async () => await nalusResponse(url, { ...init, refusalScope }),
-    signal: init.signal,
-    refusalScope,
-  });
+  const read = await readCheckedDocumentText(
+    await readGatedResponse({
+      request: async () => await nalusResponse(url, { ...init, refusalScope }),
+      signal: init.signal,
+      refusalScope,
+    }),
+    {
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      signal: init.signal,
+      refusalScope,
+      inspect: Result.ok,
+    },
+  );
   if (
     read.type === "unavailable" &&
     read.cause.kind === "thrown" &&
-    read.cause.error instanceof NalusRateLimitedError
+    (read.cause.error instanceof NalusRateLimitedError ||
+      (read.cause.error instanceof PublisherPageError &&
+        read.cause.error.classification === "refusal"))
   ) {
     throw read.cause.error;
   }
@@ -3305,24 +3332,12 @@ export const czUsAdapter = defineSourceAdapter({
           null,
         );
       }
-      const cookies = first.headers
-        .getSetCookie()
-        .map((cookie) => cookie.split(";")[0])
-        .join("; ");
-      const checkTotalChallenge = (response: Response, body: string) =>
-        readPublisherTextPage<never>({
-          adapterKey: ADAPTER_KEYS.CZ_US,
-          cursor: null,
-          body,
-          headers: response.headers,
-          refusalScope: "source",
-          inspect: () => Result.err({ type: "expected-content-missing" }),
-          isEmpty: () => false,
-        });
       const html = await readNalusResponseText(
         first,
         "source total search form",
+        signal,
       );
+      const cookies = cookieHeader([first]);
       const hidden = (name: string): string | null => {
         const match = new RegExp(`id="${name}" value="([^"]*)"`, "u").exec(
           html,
@@ -3333,10 +3348,9 @@ export const czUsAdapter = defineSourceAdapter({
       const generator = hidden("__VIEWSTATEGENERATOR");
       const validation = hidden("__EVENTVALIDATION");
       if (viewState === null || validation === null) {
-        const checked = checkTotalChallenge(first, html);
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-          checked.isErr() ? checked.error : null,
+          null,
         );
       }
       const form = new URLSearchParams({
@@ -3366,18 +3380,18 @@ export const czUsAdapter = defineSourceAdapter({
           null,
         );
       }
-      if (submit.status !== 302) {
-        const submitHeader = checkPublisherPageRefusalHeader({
-          adapterKey: ADAPTER_KEYS.CZ_US,
-          cursor: null,
-          headers: submit.headers,
-        });
-        if (submitHeader.isErr()) {
-          return sourceTotalProbeFailed(
-            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-            submitHeader.error,
+      if (submit.status !== 302 || !redirectsToResults(submit)) {
+        if (submit.ok) {
+          await readNalusResponseText(
+            submit,
+            "source total search submit",
+            signal,
           );
         }
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
+        );
       }
       const results = await nalusResponse(RESULTS_URL, {
         fetchStage: "listing",
@@ -3393,13 +3407,13 @@ export const czUsAdapter = defineSourceAdapter({
       const resultsHtml = await readNalusResponseText(
         results,
         "source total results",
+        signal,
       );
       const total = /z celkem (?<n>\d+)/u.exec(resultsHtml)?.groups?.["n"];
       if (total === undefined) {
-        const checked = checkTotalChallenge(results, resultsHtml);
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-          checked.isErr() ? checked.error : null,
+          null,
         );
       }
       return sourceTotalRead(Number.parseInt(total, 10));

@@ -1,8 +1,7 @@
 {
   "id": "mobile-load-failure-needs-retry",
   "rules": ["mobile-load-failure-needs-retry/mobile-load-failure-needs-retry"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-05T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

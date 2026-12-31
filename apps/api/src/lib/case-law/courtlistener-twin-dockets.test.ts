@@ -2235,6 +2235,9 @@ describe("twinDocketOf", () => {
       expect(docketsForbidMerge(one, other)).toBe(
         docketsForbidMerge(other, one),
       );
+      // A case leaves hundreds of megabytes of tokens behind, which the next
+      // case, and the files after this one, would otherwise pile theirs on.
+      Bun.gc(true);
     });
   }
 });

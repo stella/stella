@@ -6,10 +6,12 @@ import { cellMetadata } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { isWorkflowRunning, startWorkflow } from "@/api/lib/workflow-queue";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
+import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 
 const config = {
   effect: "write",
@@ -92,7 +94,15 @@ const cellRetry = createSafeHandler(
           return { status: "locked" as const };
         }
 
-        return { status: "ready" as const };
+        const refusal = await columnRunRefusal({
+          tx,
+          workspaceId,
+          organizationId: session.activeOrganizationId,
+          propertyIds: [propertyId],
+        });
+        return refusal === null
+          ? { status: "ready" as const }
+          : { status: "column-refused" as const, refusal };
       }),
     );
 
@@ -131,6 +141,11 @@ const cellRetry = createSafeHandler(
     if (preflight.status === "locked") {
       return Result.err(
         new HandlerError({ status: 409, message: "Cell is locked" }),
+      );
+    }
+    if (preflight.status === "column-refused") {
+      return Result.err(
+        new HandlerError(playbookRunFailureDetails(preflight.refusal)),
       );
     }
 

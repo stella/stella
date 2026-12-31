@@ -482,6 +482,10 @@
     },
     "continueAs": "Kontynuuj jako {email}",
     "enterCallbackAddress": "Wklej pełny adres z karty logowania w przeglądarce.",
+    "expiredNotice": {
+      "body": "stella będzie mogła z niego ponownie korzystać po zalogowaniu.",
+      "title": "Zaloguj się ponownie do {tool}"
+    },
     "failure": {
       "browserUnavailable": "Nie udało się otworzyć przeglądarki. Spróbuj ponownie.",
       "callbackUnavailable": "Nie udało się przygotować logowania na tym komputerze. Spróbuj ponownie.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Nie udało się zapisać listy w tym pliku. Wybierz inne miejsce i spróbuj ponownie."
       }
     },
-    "description": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowa jest przetwarzana na tym komputerze i nie jest zapisywana.",
-    "descriptionCloud": "Przytrzymaj {shortcut} i mów. Tekst pojawi się w aplikacji, której używasz. Mowę przetwarza stella AI, a stella jej nie przechowuje.",
     "destination": {
       "audioLeaves": "Dźwięk jest wysyłany poza ten komputer.",
       "chooseModel": "Wybierz model",
@@ -1025,10 +1027,10 @@
       "model": "Model przetwarzania",
       "modelWithdrawn": "Wybrany model nie jest już dostępny. Wybierz inny; do tego czasu dyktowanie jest przepisywane na tym komputerze.",
       "outsideRegion": "Poza Twoim regionem",
-      "retainsData": "Przechowuje Twój dźwięk",
+      "retainsData": "Przechowuje dźwięk i transkrypcję",
       "retainsDataTitle": "{provider} przechowuje to, co dyktujesz",
       "retainsDataWarning": "Ten model działa na koncie bez zerowej retencji danych. {provider} przechowuje dźwięk i transkrypcję wszystkiego, co dyktujesz, na własnych warunkach, poza kontrolą stella. Sprawdź warunki korzystania {provider}.",
-      "retentionSummary": "{provider} zapisuje dźwięk. Sprawdź jego warunki korzystania.",
+      "retentionSummary": "{provider} przechowuje dźwięk i transkrypcję. Sprawdź jego warunki korzystania.",
       "title": "Przetwarzaj za pomocą",
       "unavailable": "Przetwarzanie przez stella AI jest teraz niedostępne. Spróbuj ponownie później.",
       "unavailableProvider": "Dostawca AI Twojej organizacji nie oferuje przetwarzania mowy.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Sprawdź dostęp do mikrofonu w Ustawieniach systemu Windows i spróbuj ponownie.",
       "chooseMicrophone": "Wybierz mikrofon…",
       "chooseModel": "Wybierz model…",
+      "cloudPartialBody": "stella AI nie odpowiedziała. To, co zdążyła przepisać, zostało wstawione.",
+      "cloudPartialTitle": "Brakuje końca dyktowania",
       "dismiss": "Zamknij",
       "inputDevice": "Wejście: {device}",
       "instructionBody": "Tekst wpisano bez niej: poprawki AI były wyłączone, niedostępne albo jej nie przyjęły.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Nie udało się wczytać mikrofonów",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "lockedHint": "Zakończ: {key} · Anuluj: Esc",
       "noSound": "Brak dźwięku z <device></device>",
       "pause": "Wstrzymaj dyktowanie",
       "paused": "Dyktowanie wstrzymane",

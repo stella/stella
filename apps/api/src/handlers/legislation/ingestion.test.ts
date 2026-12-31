@@ -606,6 +606,12 @@ const runnerAdapter = (
 });
 
 test("a document URL off the adapter's declared origins is nulled, not dropped", async () => {
+  const id = createSafeId<"legislationSource">();
+  await db.insert(legislationSources).values({
+    id,
+    adapterKey: "runner-url-policy",
+    name: "Legislation URL policy",
+  });
   const result = await runLegislationIngestion({
     adapter: runnerAdapter({
       documents: [
@@ -613,10 +619,10 @@ test("a document URL off the adapter's declared origins is nulled, not dropped",
         // The shape the URL boundary exists for: a publisher payload that
         // points the ingestion worker at the instance metadata service.
         runnerDocument("SVK/act/2", "http://169.254.169.254/latest/meta-data/"),
-      ],
+      ].map((document) => ({ ...document, sourceId: id })),
       nextCursor: null,
     }),
-    source: { id: runnerSourceId, syncCursor: null },
+    source: { id, syncCursor: null },
     scopedDb,
     signal: new AbortController().signal,
   });
@@ -631,7 +637,7 @@ test("a document URL off the adapter's declared origins is nulled, not dropped",
       documentUrl: legislationDocuments.documentUrl,
     })
     .from(legislationDocuments)
-    .where(eq(legislationDocuments.sourceId, runnerSourceId))
+    .where(eq(legislationDocuments.sourceId, id))
     .orderBy(legislationDocuments.eli);
   expect(rows).toEqual([
     { eli: "SVK/act/1", documentUrl: `${PUBLISHER_ORIGIN}/act/1` },

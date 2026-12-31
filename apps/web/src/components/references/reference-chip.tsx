@@ -398,6 +398,7 @@ const ReferenceChipView = ({
           />
         )
       }
+      labelKind={referenceType === "skill" ? "skill" : "reference"}
       onActivate={onActivate}
       size={size}
       // Static chips belong to an editor or containing control. Their

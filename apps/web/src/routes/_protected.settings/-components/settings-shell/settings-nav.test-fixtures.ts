@@ -15,6 +15,7 @@ export const ALL_OPEN = {
   addService: true,
   browserExtension: true,
   browserSites: true,
+  alwaysAllowed: true,
   deleteOrganization: true,
   localRuns: true,
   memberColumns: true,

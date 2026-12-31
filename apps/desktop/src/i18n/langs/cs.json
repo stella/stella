@@ -482,6 +482,10 @@
     },
     "continueAs": "Pokračovat jako {email}",
     "enterCallbackAddress": "Vložte celou adresu z karty prohlížeče, ve které jste se přihlásili.",
+    "expiredNotice": {
+      "body": "stella ho pak bude moct znovu používat.",
+      "title": "Přihlaste se znovu do {tool}"
+    },
     "failure": {
       "browserUnavailable": "Prohlížeč se nepodařilo otevřít. Zkuste to znovu.",
       "callbackUnavailable": "Přihlášení se v tomto počítači nepodařilo připravit. Zkuste to znovu.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Seznam se do toho souboru nepodařilo uložit. Zvolte jiné místo a zkuste to znovu."
       }
     },
-    "description": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč se převádí na tomto počítači a neukládá se.",
-    "descriptionCloud": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč převádí stella AI a stella ji neukládá.",
     "destination": {
       "audioLeaves": "Zvuk opouští tento počítač.",
       "chooseModel": "Zvolte model",
@@ -1025,10 +1027,10 @@
       "model": "Model převodu",
       "modelWithdrawn": "Zvolený model už není k dispozici. Vyberte jiný; do té doby se diktát přepisuje v tomto počítači.",
       "outsideRegion": "Mimo váš region",
-      "retainsData": "Uchovává váš zvuk",
+      "retainsData": "Uchovává zvuk i přepis",
       "retainsDataTitle": "{provider} si ponechává, co diktujete",
       "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Zkontrolujte obchodní podmínky {provider}.",
-      "retentionSummary": "{provider} ukládá zvuk. Zkontrolujte jeho obchodní podmínky.",
+      "retentionSummary": "{provider} ukládá zvuk i přepis. Zkontrolujte jeho obchodní podmínky.",
       "title": "Převádět pomocí",
       "unavailable": "Převod pomocí stella AI teď není k dispozici. Zkuste to později.",
       "unavailableProvider": "Poskytovatel AI vaší organizace převod řeči nenabízí.",
@@ -1116,7 +1118,7 @@
         "holdOrLock": "Dvojím stisknutím"
       },
       "description": "Stiskněte dvakrát {shortcut} a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
-      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo ji podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
+      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo klávesu podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
       "title": "Bez držení"
     },
     "language": {
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Zkontrolujte přístup k mikrofonu v Nastavení Windows a zkuste to znovu.",
       "chooseMicrophone": "Vybrat mikrofon…",
       "chooseModel": "Vybrat model…",
+      "cloudPartialBody": "stella AI neodpověděla. Co už bylo přepsané, je vložené.",
+      "cloudPartialTitle": "Konec diktátu chybí",
       "dismiss": "Zavřít",
       "inputDevice": "Vstup: {device}",
       "instructionBody": "Text se napsal bez něj: úprava pomocí AI byla vypnutá, nedostupná nebo pokyn nepřijala.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "lockedHint": "Dokončit: {key} · Zrušit: Esc",
       "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
       "pause": "Pozastavit diktování",
       "paused": "Diktování pozastaveno",

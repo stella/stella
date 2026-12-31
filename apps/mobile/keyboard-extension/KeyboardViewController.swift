@@ -113,6 +113,7 @@ final class KeyboardViewController: UIInputViewController {
     syncPreferencesFromStore()
     if let store {
       store.write(KeyboardDictationBridge.now(), KeyboardDictationBridge.keyboardSeenKey)
+      KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
       startObserving(group: store.group)
     }
     if !hasFullAccess || timerTarget?.generation != TimerActionsStore.load()?.generation {

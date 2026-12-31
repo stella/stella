@@ -112,7 +112,10 @@ import {
   getExecutionPlanData,
   getPropertyExecutionPlan,
 } from "@/api/lib/workflow/get-execution-plan";
-import { resolveDocTypeClassifier } from "@/api/lib/workflow/materialize-playbook-run";
+import {
+  readHeldColumns,
+  resolveDocTypeClassifier,
+} from "@/api/lib/workflow/materialize-playbook-run";
 import {
   errorPendingCell,
   selectPendingCellPage,
@@ -504,17 +507,16 @@ const enqueueInBatches = async ({
   }
 };
 
-const filterPlanByPropertyIds = (
+const filterPlan = (
   plan: ExecutionLevel[],
-  propertyIds: readonly SafeId<"property">[],
+  isIncluded: (propertyId: string) => boolean,
 ): ExecutionLevel[] => {
-  const allowed = new Set<string>(propertyIds);
   const filteredPlan: ExecutionLevel[] = [];
   for (const level of plan) {
     const filteredLevel: ExecutionLevel = [];
     for (const batch of level) {
       const filteredProperties = batch.properties.filter((p) =>
-        allowed.has(p.id),
+        isIncluded(p.id),
       );
       if (filteredProperties.length > 0) {
         filteredLevel.push({ ...batch, properties: filteredProperties });
@@ -525,6 +527,46 @@ const filterPlanByPropertyIds = (
     }
   }
   return filteredPlan;
+};
+
+/**
+ * What of the plan a start may run: the columns it names (all when it names
+ * none, an empty list included) without those held back for their document type
+ * name, which stay stale and keep their answers. A start that waited is held
+ * to the names the matter offers now.
+ */
+const runnablePlan = async ({
+  dependencies,
+  organizationId,
+  plan,
+  propertyIds,
+  scopedDb,
+  workspaceId,
+}: {
+  dependencies: readonly { condition: unknown }[];
+  organizationId: SafeId<"organization">;
+  plan: ExecutionLevel[];
+  propertyIds: readonly SafeId<"property">[] | undefined;
+  scopedDb: ScopedDb;
+  workspaceId: SafeId<"workspace">;
+}): Promise<ExecutionLevel[]> => {
+  const named =
+    propertyIds !== undefined && propertyIds.length > 0
+      ? new Set<string>(propertyIds)
+      : null;
+  const asked = filterPlan(plan, (id) => named?.has(id) ?? true);
+  if (
+    asked.length === 0 ||
+    dependencies.every(({ condition }) => condition === null)
+  ) {
+    return asked;
+  }
+  const held = await scopedDb(
+    async (tx) =>
+      await readHeldColumns({ tx, workspaceId, organizationId, propertyIds }),
+  );
+  const heldIds = new Set<string>(held.map(({ propertyId }) => propertyId));
+  return filterPlan(asked, (id) => !heldIds.has(id));
 };
 
 type PlanAndEnqueueWorkflowOptions = Omit<
@@ -828,18 +870,16 @@ const planAndEnqueueWorkflow = async (
     if (Result.isError(planned)) {
       return await releaseClaimAndFail(planned.error);
     }
-    const fullExecutionPlan = planned.value;
-
-    const executionPlan =
-      inputPropertyIds && inputPropertyIds.length > 0
-        ? filterPlanByPropertyIds(fullExecutionPlan, inputPropertyIds)
-        : fullExecutionPlan;
-
-    const hasWork = executionPlan.some((level) =>
-      level.some((batch) => batch.properties.length > 0),
-    );
-
-    if (!hasWork) {
+    const executionPlan = await runnablePlan({
+      dependencies: executionPlanData.dependencies,
+      organizationId,
+      plan: planned.value,
+      propertyIds: inputPropertyIds,
+      scopedDb,
+      workspaceId,
+    });
+    signal?.throwIfAborted();
+    if (executionPlan.length === 0) {
       return await skipRun();
     }
     const runLockTtlSec = computeWorkflowRunLockTtlSec(

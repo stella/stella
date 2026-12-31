@@ -263,7 +263,10 @@ for (const platform of ["mac", "windows"] as const) {
       });
       const tabs = page.getByRole("tablist").getByRole("tab");
       await expect(tabs).toHaveCount(5);
-      const warning = language === "en" ? "Keeps your audio" : "يحتفظ بصوتك";
+      const warning =
+        language === "en"
+          ? "Keeps audio and transcript"
+          : "يحتفظ بالصوت والنص المكتوب";
       const transcription = tabs.nth(1);
       const visibleLabel = async (index: number) => {
         const tab = tabs.nth(index);

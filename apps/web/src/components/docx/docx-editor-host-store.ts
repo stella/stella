@@ -48,7 +48,7 @@ type DocxEditorHostState = {
   /** Where each slot's empty target div is, once it has mounted. */
   slotElements: Readonly<Record<string, HTMLElement>>;
   /** Which slot each instance's DOM node currently sits in. A slot draws its
-   *  loading shell until the editor has actually landed in it. */
+   *  loading shell until its editor or load notice has landed in it. */
   attachedSlots: Readonly<Record<string, DocxEditorSlotName>>;
 };
 
@@ -67,7 +67,7 @@ type DocxEditorHostActions = {
     released?: HTMLElement | null;
     slot: DocxEditorSlotName;
   }) => void;
-  setAttachedSlot: (hostKey: string, slot: DocxEditorSlotName) => void;
+  setAttachedSlot: (hostKey: string, slot: DocxEditorSlotName | null) => void;
 };
 
 export const useDocxEditorHostStore = create<
@@ -117,11 +117,15 @@ export const useDocxEditorHostStore = create<
   },
 
   setAttachedSlot: (hostKey, slot) => {
-    set((state) =>
-      state.attachedSlots[hostKey] === slot
+    set((state) => {
+      if (slot === null) {
+        const { [hostKey]: _released, ...attachedSlots } = state.attachedSlots;
+        return { attachedSlots };
+      }
+      return state.attachedSlots[hostKey] === slot
         ? state
-        : { attachedSlots: { ...state.attachedSlots, [hostKey]: slot } },
-    );
+        : { attachedSlots: { ...state.attachedSlots, [hostKey]: slot } };
+    });
   },
 }));
 

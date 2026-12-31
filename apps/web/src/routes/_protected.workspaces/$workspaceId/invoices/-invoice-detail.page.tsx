@@ -45,6 +45,7 @@ import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-docum
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { PageBackBar } from "@/components/page-back";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { InvoiceDraftPayment } from "@/features/billing/invoice-draft-payment";
 import {
   CorrectedInvoiceLink,
   CorrectionNextStep,
@@ -286,10 +287,6 @@ const useDirtyLineTracker = () => {
     handleLineDirtyChange,
     hasUnsavedLineEdits: dirtyLineIds.size > 0,
   };
-};
-
-const showErrorToast = (error: unknown, title: string) => {
-  notifyUserError(error, title);
 };
 
 /** The page's sections, whose actions all wait while the status is unknown. */
@@ -613,6 +610,9 @@ const InvoiceLead = ({
       >
         <LeadingAmountText lead={lead} money={money} />
       </BillingLead>
+      {invoice.status === "draft" && (
+        <InvoiceDraftPayment method={invoice.paymentInstruction} />
+      )}
       {invoice.draftNumber === "taken" && (
         <p className="text-destructive max-w-prose text-sm" role="status">
           {t("errors.apiCodes.invoiceNumberTaken")}
@@ -1261,9 +1261,10 @@ const EditInvoiceForm = ({
             })
             .patch(changes, request);
           if (response.error) {
-            showErrorToast(
+            notifyUserError(
               toAPIError(response.error),
               t("billing.failedToSave"),
+              { unconfirmedWriteMessage: t("common.networkError") },
             );
             return;
           }

@@ -287,6 +287,12 @@ export const chatKeys = {
     userId: string,
     threadId: string,
   ) => [...chatKeys.all, activeOrganizationId, userId, "tool-grants", threadId],
+  standingToolGrants: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "standing-tool-grants",
+  ],
   limitReminder: (
     activeOrganizationId: string,
     userId: string,
@@ -627,6 +633,7 @@ export const CHAT_KEY_SCOPE = {
   commentLists: "collection",
   browserSiteGrants: "collection",
   agentPermissions: "collection",
+  standingToolGrants: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
   localRunners: "collection",

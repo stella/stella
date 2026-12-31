@@ -134,7 +134,8 @@ type DocxBrowserEditorBaseProps = {
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   canUnlock: boolean;
-  onBlockedUnlock?: (() => void) | undefined;
+  /** Read, not edited: `canUnlock` is false then, and this is why. */
+  isOlderVersion: boolean;
   onUnlockedChange?: ((isUnlocked: boolean) => void) | undefined;
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
@@ -354,7 +355,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     isEditing = true,
     onClose,
-    onBlockedUnlock,
+    isOlderVersion,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
     scaleOffset = 0,
@@ -435,7 +436,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     editSession,
     fieldId,
     isEditing,
-    onBlockedUnlock,
+    isOlderVersion,
     onClose,
     pendingEditRequestRef,
     previewFile,
@@ -535,6 +536,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     isBlocked: blockingError !== null,
+    isFinishing: state.status === "saving",
     unreadable: reviewUnavailable,
     leave: handleFinalize,
     opening,
@@ -778,7 +780,7 @@ type ReportEditorDocumentOptions = Pick<
 > &
   Pick<
     Parameters<typeof resolveDocxDocumentStatus>[0],
-    "autosaveStatus" | "collaborationState"
+    "autosaveStatus" | "collaborationState" | "isFinishing"
   > & {
     /** The error that stands in the document's place says it all. */
     isBlocked: boolean;
@@ -792,6 +794,7 @@ const useReportEditorDocument = ({
   autosaveStatus,
   collaborationState,
   isBlocked,
+  isFinishing,
   opening: { isLoadingDraft, isUnlocked },
   ...report
 }: ReportEditorDocumentOptions) =>
@@ -803,6 +806,7 @@ const useReportEditorDocument = ({
       : resolveDocxDocumentStatus({
           autosaveStatus,
           collaborationState,
+          isFinishing,
           isLoadingDraft,
           isUnlocked,
         }),
@@ -1031,12 +1035,16 @@ const DocxBrowserEditorErrorFallback = ({
 };
 
 const DraftConflictDialog = ({
+  diverged,
   file,
   resolve,
 }: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
   const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
+  const draftDescription = diverged
+    ? t("folio.unsentNewerVersion")
+    : t("folio.unsavedCopyOnlyInWindow");
   const downloadAction = (
     <Button
       key="download"
@@ -1064,7 +1072,7 @@ const DraftConflictDialog = ({
           <AlertDialogDescription>
             {textOnly
               ? t("folio.unsavedCopyNotKeptDescription")
-              : t("workspaces.files.desktopEdit.draftConflict")}
+              : draftDescription}
             {downloadRequested && textOnly && (
               <span className="block">
                 {t("folio.unsavedCopyDownloadText")}
@@ -1085,14 +1093,7 @@ const DraftConflictDialog = ({
               textOnly ? (
                 downloadAction
               ) : (
-                <Button
-                  variant="destructive"
-                  disabled={!downloadRequested}
-                  disabledReason={t(
-                    "workspaces.files.desktopEdit.draftConflict",
-                  )}
-                  onClick={() => resolve(true)}
-                >
+                <Button variant="destructive" onClick={() => resolve(true)}>
                   {t("folio.discardChanges")}
                 </Button>
               )

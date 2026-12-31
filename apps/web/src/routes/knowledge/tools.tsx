@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { toolsSearchSchema } from "@/features/knowledge/views/tools/tools-search.logic";
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
 import { pageTitle } from "@/lib/page-title";
 import { routePresentation } from "@/routes/-route-presentation";
-import "@/routes/knowledge/-components/catalogue/tool-detail-inspector-registration";
-import { toolsSearchSchema } from "@/features/knowledge/views/tools/tools-search.logic";
 import { turnAwaySignedOutVisitor } from "@/routes/knowledge/-knowledge-member-route";
 import { ToolsPage } from "@/routes/knowledge/-member/tools.page";
 import { ToolsPending } from "@/routes/knowledge/-member/tools.pending";

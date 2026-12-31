@@ -30,6 +30,18 @@ test("invoice XML review accepts every listed number once per document", () => {
     }).success;
   expect(v.safeParse(invoiceXmlRefusalSchema, legacy).success).toBe(true);
   expect(accepts([first, second])).toBe(true);
+  expect(
+    accepts([
+      { ...first, reason: "reference" },
+      { ...second, reason: "number" },
+    ]),
+  ).toBe(true);
+  expect(
+    v.safeParse(invoiceXmlRefusalSchema, {
+      ...legacy,
+      blockedInvoiceDocuments: [{ ...first, reason: "invalid" }, second],
+    }).success,
+  ).toBe(false);
   expect(accepts([first])).toBe(false);
   expect(accepts([first, first])).toBe(false);
   expect(accepts([first, { ...second, number: "002" }])).toBe(false);

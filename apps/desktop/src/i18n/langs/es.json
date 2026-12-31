@@ -482,6 +482,10 @@
     },
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Pegue la dirección completa de la pestaña del navegador donde inició sesión.",
+    "expiredNotice": {
+      "body": "stella podrá volver a usarlo cuando inicies sesión.",
+      "title": "Vuelve a iniciar sesión en {tool}"
+    },
     "failure": {
       "browserUnavailable": "No se pudo abrir el navegador. Inténtalo de nuevo.",
       "callbackUnavailable": "No se pudo preparar el inicio de sesión en este ordenador. Inténtalo de nuevo.",
@@ -1012,8 +1016,6 @@
         "unwritable": "No se pudo guardar la lista en ese archivo. Elige otra ubicación e inténtalo de nuevo."
       }
     },
-    "description": "Mantén pulsado {shortcut} y habla. El texto aparece en la aplicación que estás usando. La voz se transcribe en este ordenador y no se guarda.",
-    "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
       "audioLeaves": "El audio sale de este ordenador.",
       "chooseModel": "Elige un modelo",
@@ -1025,10 +1027,10 @@
       "model": "Modelo de transcripción",
       "modelWithdrawn": "El modelo elegido ya no se ofrece. Elija otro; mientras tanto, el dictado se transcribe en este ordenador.",
       "outsideRegion": "Fuera de tu región",
-      "retainsData": "Conserva tu audio",
+      "retainsData": "Conserva el audio y la transcripción",
       "retainsDataTitle": "{provider} conserva lo que dictas",
       "retainsDataWarning": "Este modelo funciona con una cuenta sin retención cero de datos. {provider} guarda el audio y la transcripción de todo lo que dictas según sus propias condiciones, fuera del control de stella. Revisa las condiciones de servicio de {provider}.",
-      "retentionSummary": "{provider} guarda audio. Revisa sus condiciones de servicio.",
+      "retentionSummary": "{provider} guarda el audio y la transcripción. Revisa sus condiciones de servicio.",
       "title": "Transcribir con",
       "unavailable": "La transcripción con stella IA no está disponible en este momento. Inténtalo más tarde.",
       "unavailableProvider": "El proveedor de IA de su organización no ofrece transcripción.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Comprueba el acceso al micrófono en la Configuración de Windows y vuelve a intentarlo.",
       "chooseMicrophone": "Elegir micrófono…",
       "chooseModel": "Elegir modelo…",
+      "cloudPartialBody": "stella IA no respondió. Se insertó lo que ya había transcrito.",
+      "cloudPartialTitle": "Falta el final de su dictado",
       "dismiss": "Cerrar",
       "inputDevice": "Entrada: {device}",
       "instructionBody": "El texto se escribió sin ella: la corrección con IA estaba desactivada, no estaba disponible o no la aceptó.",
@@ -1235,7 +1239,7 @@
       "listFailed": "No se pudieron cargar los micrófonos",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
-      "lockedHint": "Pulse {key} para terminar o Esc para cancelar.",
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
       "noSound": "No llega sonido de <device></device>",
       "pause": "Pausar el dictado",
       "paused": "Dictado en pausa",

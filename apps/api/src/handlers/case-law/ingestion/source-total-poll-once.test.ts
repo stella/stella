@@ -9,12 +9,12 @@ import { describe, expect, test } from "bun:test";
 import { UNDECLARED_TOTAL_BASIS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
-  defineSourceAdapter,
   type SourceAdapter,
   sourceTotalListed,
   sourceTotalProbeFailed,
   sourceTotalRead,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import {
