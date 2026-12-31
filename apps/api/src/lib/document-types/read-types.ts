@@ -14,7 +14,9 @@ type ReadClassifiedTypeNamesOptions = {
 };
 
 /** The type names the matter's documents were given, as they are stored. Which
- *  of them mean one type is for `type-names.ts` to say, not for a query. */
+ *  of them mean one type is for `type-names.ts` to say, not for a query. Names
+ *  only an earlier version of a document has are among them: they can offer a
+ *  playbook, but a run takes a document by its current version alone. */
 export const readClassifiedTypeNames = async ({
   tx,
   workspaceId,

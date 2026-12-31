@@ -160,6 +160,35 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test.each([
+      ["ai-model", "Tenancy"],
+      ["playbook-verdict", "Lease"],
+    ] as const)(
+      "a position added when the %s column has another name takes the first column's, %s",
+      async (column, firstName) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await answeredLeases(matter);
+          await matter.rename("lease", "Tenancy");
+          await matter.waitFor("lease", column, "Tenancy");
+          const before = gatesOf(await matter.stored());
+          await matter.addPosition("lease");
+          await matter.run("lease");
+
+          const known = new Set(before.map(({ propertyId }) => propertyId));
+          expect(
+            gatesOf(await matter.stored())
+              .filter(({ propertyId }) => !known.has(propertyId))
+              .map(({ condition }) =>
+                condition.type === "compare" &&
+                condition.right.type === "literal"
+                  ? condition.right.value
+                  : null,
+              ),
+          ).toEqual([firstName, firstName]);
+        });
+      },
+    );
+
     test("a run reviews the documents of the type under every name they have", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");

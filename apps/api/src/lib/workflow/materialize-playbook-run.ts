@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
@@ -25,6 +25,7 @@ import {
   lockPlaybookColumns,
   lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-playbook-versions";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { resolvePlaybookPin } from "@/api/lib/document-review/resolve-playbook-pin";
@@ -214,7 +215,8 @@ const gatedTypeName = (
     ? condition.right.value
     : null;
 
-/** The type names the matching playbook columns of a matter are gated to. */
+/** The type names the matching playbook columns of a matter are gated to, the
+ *  oldest column first. */
 export const readGatedTypeNames = async ({
   tx,
   workspaceId,
@@ -226,22 +228,33 @@ export const readGatedTypeNames = async ({
   classifierId: SafeId<"property">;
   columns: SQL | undefined;
 }) => {
-  const rows = await tx
-    .select({
-      propertyId: properties.id,
-      playbookId: properties.playbookDefinitionId,
-      condition: propertyDependencies.condition,
-    })
-    .from(propertyDependencies)
-    .innerJoin(properties, eq(properties.id, propertyDependencies.propertyId))
-    .where(
-      and(
-        eq(propertyDependencies.workspaceId, workspaceId),
-        eq(propertyDependencies.dependsOnPropertyId, classifierId),
-        columns,
-      ),
-    );
-  return rows.flatMap(({ propertyId, playbookId, condition }) => {
+  const read = await readBounded(
+    tx
+      .select({
+        propertyId: properties.id,
+        playbookId: properties.playbookDefinitionId,
+        condition: propertyDependencies.condition,
+      })
+      .from(propertyDependencies)
+      .innerJoin(properties, eq(properties.id, propertyDependencies.propertyId))
+      .where(
+        and(
+          eq(propertyDependencies.workspaceId, workspaceId),
+          eq(propertyDependencies.dependsOnPropertyId, classifierId),
+          columns,
+        ),
+      )
+      .orderBy(asc(properties.createdAt), asc(properties.id)),
+    LIMITS.propertiesCount,
+  );
+  if (read.type === "overflow") {
+    // A column waits for the classifier once, and a matter's columns are
+    // capped. Leaving one out here would hide the name it waits for.
+    return panic("Gated columns exceed the matter's column limit", {
+      cap: read.cap,
+    });
+  }
+  return read.rows.flatMap(({ propertyId, playbookId, condition }) => {
     const typeName = gatedTypeName(condition, classifierId);
     return typeName === null ? [] : [{ propertyId, playbookId, typeName }];
   });
@@ -317,8 +330,8 @@ const resolveDocTypeGate = async ({
     gate: {
       propertyId: classifier.id,
       // A new position joins the columns there are, so that its columns take
-      // the same documents. A playbook without columns starts with today's
-      // name.
+      // the same documents: the name of the oldest one where they differ. A
+      // playbook without columns starts with today's name.
       label: gated.at(0)?.typeName ?? label,
       columnLabels: new Map(
         gated.map(({ propertyId, typeName }) => [propertyId, typeName]),
