@@ -158,6 +158,12 @@ export const isStorageFull = (
 ): outcome is Extract<CheckpointOutcome, { type: "refused" }> =>
   outcome?.type === "refused" && outcome.error.code === STORAGE_FULL_CODE;
 
+/**
+ * The one notice about a document that could not be finished: a further
+ * failure takes its place, and the finish that succeeds closes it.
+ */
+export const finishNoticeId = (fieldId: string) => `docx-finish:${fieldId}`;
+
 /** What leaving the editor does once its final checkpoint has settled. */
 export type CheckpointLeaveAction =
   | { type: "finalize" }

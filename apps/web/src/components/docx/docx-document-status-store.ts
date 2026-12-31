@@ -75,6 +75,13 @@ export const useUnreadableDocx = (
         ?.unreadable === true,
   );
 
+/** A finish on its way holds the page the document is on, not a side panel. */
+export const useIsDocxFinishingOnPage = (hostKey: string) =>
+  useDocxDocumentStatusStore((state) => {
+    const report = state.reports[hostKey];
+    return report?.surface === "fullView" && report.status === "finishing";
+  });
+
 type UseReportDocxDocumentOptions = {
   unreadable?: boolean;
   openCopy?: boolean;

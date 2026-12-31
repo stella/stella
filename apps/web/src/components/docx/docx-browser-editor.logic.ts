@@ -223,9 +223,10 @@ export const getDocxLeaveAction = (
     case "opening":
       return "allow";
     case "editing":
-      return "finalize";
     case "saving":
-      return "block";
+      // Finishing twice is one finish: a leave asked for while it runs gets
+      // that finish's answer, never a "no" before there is one.
+      return "finalize";
     case "released":
       // The lock is gone, so there is nothing left to save or wait for.
       return "allow";

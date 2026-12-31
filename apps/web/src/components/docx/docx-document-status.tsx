@@ -22,6 +22,7 @@ import type {
 
 const LABELS = {
   copyKept: "folio.unsavedCopyStatus",
+  finishing: "folio.savingDocument",
   loading: "folio.loadingDocument",
   reconnecting: "common.reconnecting",
   saved: "common.saved",
