@@ -17,7 +17,7 @@ const NOTHING_LEFT_OUT: TransferLeftOut = {
   droppedColumns: [],
   droppedFiles: { count: 0, files: [] },
 };
-let leftOut = NOTHING_LEFT_OUT;
+let leftOut: Partial<TransferLeftOut> = NOTHING_LEFT_OUT;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -248,9 +248,28 @@ test("a copy says which values it could not take along", async () => {
       add.mock.lastCall?.[0] ?? panic("No notification was shown");
     const { container } = render(<div>{description}</div>);
     expect(container.textContent).toContain("Judge");
-    expect(container.textContent).toContain(
-      messages.workspaces.copyToMatter.originalKeepsEverything,
+  } finally {
+    add.mockRestore();
+    leftOut = NOTHING_LEFT_OUT;
+  }
+});
+
+test("a copy goes through when an older API does not say what it left out", async () => {
+  openSource("field-1");
+  leftOut = {};
+  const sent = transfers.length;
+  const add = spyOn(stellaToast, "add").mockReturnValue("copied");
+  try {
+    render(surface("fifth"));
+    await click(screen.getByText(messages.common.next));
+    await click(copyButton());
+    await waitFor(() => expect(transfers).toHaveLength(sent + 1));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(messages.inspector.groups.copyIntoMatter) === null,
+      ).toBeTrue(),
     );
+    expect(add).not.toHaveBeenCalled();
   } finally {
     add.mockRestore();
     leftOut = NOTHING_LEFT_OUT;

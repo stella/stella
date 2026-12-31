@@ -46,29 +46,39 @@ const useNameList = () => {
   };
 };
 
+/**
+ * What a transfer's answer says it left out. Optional while API and web
+ * revisions overlap during a rolling deploy: an older API says nothing. Remove
+ * once both lists are part of the minimum supported API contract.
+ */
+export type LeftOutAnswer = Partial<TransferLeftOut>;
+
 /** Says what the copies lack; undefined when they lack nothing. */
 export const useLeftOutNotice = () => {
   const t = useTranslations();
   const nameList = useNameList();
-  return (copies: readonly TransferLeftOut[]): ReactNode => {
+  return (copies: readonly LeftOutAnswer[]): ReactNode => {
     // Several copies often lack the same column; it is named once.
-    const columns = [
-      ...new Set(
-        copies.flatMap(({ droppedColumns }) =>
-          droppedColumns.map(({ columnName }) => columnName),
-        ),
-      ),
-    ];
-    const files = copies.flatMap(({ droppedFiles }) =>
-      droppedFiles.files.map(({ fileName }) => fileName),
-    );
+    const names = new Set<string>();
+    const files: string[] = [];
+    let fileCount = 0;
+    for (const { droppedColumns, droppedFiles } of copies) {
+      if (droppedColumns !== undefined) {
+        for (const { columnName } of droppedColumns) {
+          names.add(columnName);
+        }
+      }
+      if (droppedFiles !== undefined) {
+        for (const { fileName } of droppedFiles.files) {
+          files.push(fileName);
+        }
+        fileCount += droppedFiles.count;
+      }
+    }
+    const columns = [...names];
     if (columns.length === 0 && files.length === 0) {
       return undefined;
     }
-    const fileCount = copies.reduce(
-      (sum, { droppedFiles }) => sum + droppedFiles.count,
-      0,
-    );
     return (
       <>
         {columns.length > 0 && (
@@ -87,9 +97,6 @@ export const useLeftOutNotice = () => {
             })}
           </span>
         )}
-        <span className="block">
-          {t("workspaces.copyToMatter.originalKeepsEverything")}
-        </span>
       </>
     );
   };

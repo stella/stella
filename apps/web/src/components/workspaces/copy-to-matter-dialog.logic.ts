@@ -1,4 +1,5 @@
 import type {
+  DroppedFiles,
   HandlerErrorDroppedColumns,
   SafeErrorBody,
 } from "@stll/api-contract/handler-refusal";
@@ -77,6 +78,9 @@ type TransferLosses = {
 
 /** An item with what the person agrees to lose with it. */
 export type TransferItem = CopyToMatterEntity & { losses: TransferLosses };
+
+/** An item that cannot move at all, with the files that have no place there. */
+export type RefusedFiles = { item: TransferItem; files: DroppedFiles };
 
 export const NO_LOSSES: TransferLosses = { taskLinks: 0, droppedColumns: null };
 

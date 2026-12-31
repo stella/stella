@@ -17,6 +17,19 @@ let transferResponse = async (): Promise<Response> =>
   Response.json({ message: "No transfer configured" }, { status: 503 });
 let createFolder = async (): Promise<Response> =>
   Response.json({ message: "No folder configured" }, { status: 503 });
+const listTargetMatter = async (): Promise<Response> =>
+  Response.json({
+    workspaces: [
+      {
+        id: "target-matter",
+        name: "Novák v. Dvořák",
+        client: null,
+        color: null,
+        icon: null,
+      },
+    ],
+  });
+let listMatters = listTargetMatter;
 const transfers: unknown[] = [];
 /** The answer to a transfer that left nothing out. */
 const TRANSFERRED = {
@@ -24,6 +37,8 @@ const TRANSFERRED = {
   droppedColumns: [],
   droppedFiles: { count: 0, files: [] },
 };
+/** The target's name as a sentence quotes it. */
+const IN_TARGET = "“\u2068Novák v. Dvořák\u2069”";
 const urlOf = (input: string | URL | Request) => {
   if (typeof input === "string") {
     return input;
@@ -47,7 +62,7 @@ globalThis.fetch = Object.assign(
       return Response.json({ items: [], nextCursor: null });
     }
     if (url.pathname.endsWith("/workspaces")) {
-      return Response.json({ workspaces: [] });
+      return await listMatters();
     }
     return Response.json({ message: "No session" }, { status: 401 });
   },
@@ -67,11 +82,13 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { workspacesOptions } = await import("@/lib/workspaces/queries");
 const { CopyToMatterDialog } = await import("./copy-to-matter-dialog");
 
 afterEach(() => {
   cleanup();
   transfers.length = 0;
+  listMatters = listTargetMatter;
 });
 afterAll(async () => {
   cleanup();
@@ -168,6 +185,7 @@ test("the mounted move dialog localizes deferred refusals for complete and parti
           mutations: { retry: false },
         },
       });
+      await queryClient.query(workspacesOptions("test-org"));
       const closed: boolean[] = [];
       const rootRoute = router.createRootRoute({
         component: () => (
@@ -703,41 +721,58 @@ const linkedTo = (counts: Record<string, number>) => async () => {
   return count > confirmed ? linksRefusal(count) : Response.json(TRANSFERRED);
 };
 
+type Transfer = Awaited<ReturnType<typeof renderTransfer>>;
+
+/** The dialog once it asks: its first step is gone. */
+const secondStep = async ({ view }: Transfer) =>
+  await waitFor(() => {
+    expect(
+      view.queryByText(messages.workspaces.copyToMatter.operation) === null,
+    ).toBe(true);
+    return view.getByRole("dialog");
+  });
+
+const answerStep = async (transfer: Transfer, name: string) => {
+  const dialog = await secondStep(transfer);
+  fireEvent.click(within(dialog).getByRole("button", { name }));
+};
+
+const closed = async ({ view }: Transfer) => {
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+};
+
+/** Chooses Move for the preset matter and submits. */
+const startMove = async ({ click, submit }: Transfer) => {
+  await waitFor(() =>
+    expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+  );
+  click(messages.workspaces.copyToMatter.moveOption);
+  click(messages.workspaces.copyToMatter.moveButton);
+};
+
 test("a move asks before it drops task links, and leaves the item when the answer is no", async () => {
-  const { view, queryClient, click, submit } = await renderTransfer([
-    "first-item",
-  ]);
+  const transfer = await renderTransfer(["first-item"]);
+  const { view, queryClient, click } = transfer;
   const labels = messages.workspaces.copyToMatter;
   transferResponse = linkedTo({ "first-item": 2 });
   const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
   try {
-    await waitFor(() =>
-      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
-    );
-    click(labels.moveOption);
-    click(labels.moveButton);
-    const asked = await waitFor(() => view.getByRole("alertdialog"));
+    await startMove(transfer);
+    const asked = await secondStep(transfer);
     expect(asked.textContent).toContain("2 task links");
     expect(transfers).toHaveLength(1);
     expect(transfers.at(0)).not.toHaveProperty("confirmedTaskLinks");
 
-    const answer = async (name: string) => {
-      const dialog = await waitFor(() => view.getByRole("alertdialog"));
-      fireEvent.click(within(dialog).getByRole("button", { name }));
-      await waitFor(() =>
-        expect(view.queryByRole("alertdialog") === null).toBe(true),
-      );
-    };
-    await answer(messages.common.cancel);
+    await answerStep(transfer, messages.common.back);
+    await waitFor(() =>
+      expect(view.queryByText(labels.title) === null).toBe(false),
+    );
     expect(transfers).toHaveLength(1);
     expect(add).not.toHaveBeenCalled();
-    expect(view.queryByText(labels.title) === null).toBe(false);
 
     click(labels.moveButton);
-    await answer(labels.moveButton);
-    await waitFor(() =>
-      expect(view.queryByText(labels.title) === null).toBe(true),
-    );
+    await answerStep(transfer, labels.moveButton);
+    await closed(transfer);
     expect(transfers).toHaveLength(3);
     expect(transfers.at(-1)).toMatchObject({
       entityId: "first-item",
@@ -757,35 +792,31 @@ test("a move asks before it drops task links, and leaves the item when the answe
 });
 
 test("several items ask once with the number of each, and only the linked ones are sent again", async () => {
-  const { view, queryClient, click, submit } = await renderTransfer([
+  const transfer = await renderTransfer([
     "first-item",
     "second-item",
     "third-item",
   ]);
+  const { view, queryClient } = transfer;
   const labels = messages.workspaces.copyToMatter;
   transferResponse = linkedTo({ "first-item": 1, "third-item": 2 });
   const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
   try {
-    await waitFor(() =>
-      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
-    );
-    click(labels.moveOption);
-    click(labels.moveButton);
-    const asked = await waitFor(() => view.getByRole("alertdialog"));
+    await startMove(transfer);
+    const asked = await secondStep(transfer);
     expect(transfers).toHaveLength(3);
     // Two items may share a link, so no total is claimed.
     expect(asked.textContent).toContain(labels.taskLinksDescriptionSeveral);
     expect(asked.textContent).not.toContain("3 task links");
-    expect(asked.textContent).toContain("first-item: 1 task link");
-    expect(asked.textContent).toContain("third-item: 2 task links");
-    expect(asked.textContent).not.toContain("second-item");
+    expect(asked.textContent).toContain("first-item1 task link");
+    expect(asked.textContent).toContain("third-item2 task links");
+    expect(asked.textContent.split("second-item")).toHaveLength(2);
+    expect(asked.textContent).toContain(
+      "Already moved: \u2068second-item\u2069",
+    );
 
-    fireEvent.click(
-      within(asked).getByRole("button", { name: labels.moveButton }),
-    );
-    await waitFor(() =>
-      expect(view.queryByText(labels.title) === null).toBe(true),
-    );
+    await answerStep(transfer, labels.moveButton);
+    await closed(transfer);
     expect(transfers).toHaveLength(5);
     expect(transfers.at(3)).toMatchObject({
       entityId: "first-item",
@@ -825,9 +856,8 @@ const JUDGE: DroppedValues = {
 };
 
 test("a move asks before it deletes values, and again when the list has changed", async () => {
-  const { view, queryClient, click, submit } = await renderTransfer([
-    "first-item",
-  ]);
+  const transfer = await renderTransfer(["first-item"]);
+  const { view, queryClient, click } = transfer;
   const labels = messages.workspaces.copyToMatter;
   const changed: DroppedValues = {
     type: "values",
@@ -847,37 +877,30 @@ test("a move asks before it deletes values, and again when the list has changed"
   transferResponse = async () =>
     answers.shift() ?? panic("One transfer too many");
   const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
-  const asked = async () => await waitFor(() => view.getByRole("alertdialog"));
-  const answer = async (name: string) => {
-    fireEvent.click(within(await asked()).getByRole("button", { name }));
-  };
   try {
-    await waitFor(() =>
-      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
-    );
-    click(labels.moveOption);
-    click(labels.moveButton);
-    const { textContent } = await asked();
+    await startMove(transfer);
+    const { textContent } = await secondStep(transfer);
+    expect(textContent).toContain(labels.lossTitle);
     expect(textContent).toContain("Judge");
     expect(textContent).toContain("2 task links");
-    expect(textContent).toContain(labels.valuesWayOut);
-    await answer(messages.common.cancel);
+    expect(textContent).toContain("first-item");
+    expect(textContent).toContain(`The matter ${IN_TARGET} has no columns`);
+    expect(textContent).toContain(labels.valuesStay);
+    await answerStep(transfer, messages.common.back);
     await waitFor(() =>
-      expect(view.queryByRole("alertdialog") === null).toBe(true),
+      expect(view.queryByText(labels.title) === null).toBe(false),
     );
     expect(transfers).toHaveLength(1);
     expect(add).not.toHaveBeenCalled();
 
     click(labels.moveButton);
-    await answer(labels.moveAndDeleteValues);
+    await answerStep(transfer, labels.moveAndDelete);
     await waitFor(() => expect(transfers).toHaveLength(3));
     await waitFor(() =>
-      expect(view.queryByRole("alertdialog")?.textContent).toContain("Court"),
+      expect(view.getByRole("dialog").textContent).toContain("Court"),
     );
-    await answer(labels.moveAndDeleteValues);
-    await waitFor(() =>
-      expect(view.queryByText(labels.title) === null).toBe(true),
-    );
+    await answerStep(transfer, labels.moveAndDelete);
+    await closed(transfer);
     expect(transfers.at(0)).not.toHaveProperty("confirmedDroppedColumns");
     expect(transfers.at(2)).toMatchObject({
       confirmedDroppedColumns: "judge",
@@ -899,11 +922,12 @@ test("a move asks before it deletes values, and again when the list has changed"
 });
 
 test("several items ask once and name what each of them loses", async () => {
-  const { view, queryClient, click, submit } = await renderTransfer([
+  const transfer = await renderTransfer([
     "first-item",
     "second-item",
     "third-item",
   ]);
+  const { view, queryClient } = transfer;
   const labels = messages.workspaces.copyToMatter;
   const answers = [
     valuesRefusal(JUDGE, 1),
@@ -916,20 +940,27 @@ test("several items ask once and name what each of them loses", async () => {
     answers.shift() ?? panic("One transfer too many");
   const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
   try {
-    await waitFor(() =>
-      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    await startMove(transfer);
+    const asked = await secondStep(transfer);
+    expect(asked.textContent).toMatch(/first-item.?Judge.? and 1 task link/u);
+    expect(asked.textContent).toContain("second-item2 task links");
+    // One has already moved: the step says so, and no other message does.
+    expect(asked.textContent.split("third-item")).toHaveLength(2);
+    expect(asked.textContent).toContain(
+      "Already moved: \u2068third-item\u2069",
     );
-    click(labels.moveOption);
-    click(labels.moveButton);
-    const asked = await waitFor(() => view.getByRole("alertdialog"));
-    expect(asked.textContent).toMatch(/first-item: 1 task link and .?Judge/u);
-    expect(asked.textContent).toContain("second-item: 2 task links");
-    expect(asked.textContent).not.toContain("third-item");
-    fireEvent.click(
-      within(asked).getByRole("button", { name: labels.moveAndDeleteValues }),
-    );
-    await waitFor(() =>
-      expect(view.queryByText(labels.title) === null).toBe(true),
+    expect(add).not.toHaveBeenCalled();
+    expect(
+      within(asked).queryByRole("button", { name: messages.common.back }) ===
+        null,
+    ).toBe(true);
+    await answerStep(transfer, labels.moveAndDelete);
+    await closed(transfer);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: `2 items moved to the matter ${IN_TARGET}`,
+      }),
     );
     expect(transfers.at(3)).toMatchObject({
       entityId: "first-item",
@@ -962,36 +993,55 @@ const ANNEX = {
   fileName: "annex.pdf",
 };
 
+/** What a transfer sent, with the fields these tests compare. */
+const sentTransfers = () =>
+  transfers.map((body) =>
+    typeof body === "object" && body !== null
+      ? body
+      : expect.unreachable("A transfer has a body"),
+  );
+
 test.each([
-  { count: 1, says: '"annex.pdf" cannot be moved' },
-  { count: 3, says: "annex.pdf (Attachment) and 2 more" },
+  { count: 1, says: "“annex.pdf” would be lost" },
+  { count: 3, says: "annex.pdf (in the column “Attachment”) and 2 more" },
 ])(
-  "a move refuses $count files without a column, names them and asks nothing",
+  "a move that would lose $count files names them and offers only the copy",
   async ({ count, says }) => {
-    const { view, queryClient, click, submit } = await renderTransfer([
-      "first-item",
-    ]);
-    const labels = messages.workspaces.copyToMatter;
+    const transfer = await renderTransfer(["first-item"]);
+    const { view, queryClient } = transfer;
     transferResponse = async () =>
-      valuesRefusal({ type: "files", count, files: [ANNEX] });
+      transfers.length === 1
+        ? valuesRefusal({ type: "files", count, files: [ANNEX] })
+        : Response.json({
+            ...TRANSFERRED,
+            droppedFiles: { count, files: [ANNEX] },
+          });
     const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
     try {
-      await waitFor(() =>
-        expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
-      );
-      click(labels.moveOption);
-      click(labels.moveButton);
-      await waitFor(() =>
-        expect(add).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: "1 item was not moved",
-            type: "error",
-          }),
-        ),
-      );
-      expect(lastDescription(add)).toContain(says);
-      expect(view.queryByRole("alertdialog") === null).toBe(true);
-      expect(transfers).toHaveLength(1);
+      await startMove(transfer);
+      const step = await secondStep(transfer);
+      const text = step.textContent.replaceAll(/[\u2068\u2069]/gu, "");
+      expect(text).toContain("This document cannot be moved");
+      expect(text).toContain(says);
+      expect(
+        within(step)
+          .getAllByRole("button")
+          .map(({ textContent }) => textContent)
+          .filter((name) => name.includes("Move")),
+      ).toEqual([]);
+      expect(add).not.toHaveBeenCalled();
+
+      await answerStep(transfer, messages.common.copy);
+      await closed(transfer);
+      expect(sentTransfers()).toMatchObject([
+        { entityId: "first-item", deleteSource: true },
+        {
+          entityId: "first-item",
+          deleteSource: false,
+          targetWorkspaceId: "target-matter",
+        },
+      ]);
+      expect(lastDescription(add)).toContain("annex.pdf");
     } finally {
       add.mockRestore();
       view.unmount();
@@ -999,6 +1049,235 @@ test.each([
     }
   },
 );
+
+test("copying instead makes one copy of each item that stayed, also after a lost answer", async () => {
+  const transfer = await renderTransfer([
+    "first-item",
+    "second-item",
+    "third-item",
+  ]);
+  const { view, queryClient } = transfer;
+  const lost = Promise.withResolvers<Response>();
+  const answers: (() => Promise<Response>)[] = [
+    async () => Response.json(TRANSFERRED),
+    async () => valuesRefusal(JUDGE),
+    async () => valuesRefusal({ type: "files", count: 1, files: [ANNEX] }),
+    // The copies: the first answer never arrives, and both are sent again.
+    async () => await lost.promise,
+    async () => Response.json(TRANSFERRED),
+    async () =>
+      Response.json({ ...TRANSFERRED, droppedColumns: JUDGE.columns }),
+    async () => Response.json(TRANSFERRED),
+  ];
+  transferResponse = async () =>
+    await (answers.shift() ?? panic("One transfer too many"))();
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await startMove(transfer);
+    await answerStep(transfer, messages.common.copy);
+    // A second press while the first one runs sends nothing.
+    await answerStep(transfer, messages.common.copy);
+    await waitFor(() => expect(transfers).toHaveLength(4));
+    await act(async () => {
+      lost.reject(new TypeError("Failed to fetch"));
+    });
+    await waitFor(() => expect(transfers).toHaveLength(5));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    const step = await secondStep(transfer);
+    await waitFor(() =>
+      expect(
+        isDisabledControl(
+          within(step).getByRole("button", { name: messages.common.copy }),
+        ),
+      ).toBe(false),
+    );
+    await answerStep(transfer, messages.common.copy);
+    await closed(transfer);
+
+    const copies = sentTransfers().slice(3);
+    expect(copies).toMatchObject(
+      ["second-item", "third-item", "second-item", "third-item"].map(
+        (entityId) => ({
+          entityId,
+          deleteSource: false,
+          targetWorkspaceId: "target-matter",
+        }),
+      ),
+    );
+    for (const copy of copies) {
+      expect(copy).not.toHaveProperty("confirmedDroppedColumns");
+    }
+    // The same id again: the API answers with the copy it already made.
+    const ids = copies.map((copy) =>
+      "targetEntityId" in copy ? copy.targetEntityId : undefined,
+    );
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain(undefined);
+    expect(ids.slice(2)).toEqual(ids.slice(0, 2));
+    expect(add.mock.lastCall?.[0]).toMatchObject({
+      title: `2 items copied to the matter ${IN_TARGET}`,
+      type: "success",
+    });
+    expect(lastDescription(add)).toContain("Judge");
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("what cannot move stays in question after the rest has moved", async () => {
+  const transfer = await renderTransfer(["first-item", "second-item"]);
+  const { view, queryClient } = transfer;
+  const labels = messages.workspaces.copyToMatter;
+  const answers = [
+    valuesRefusal(JUDGE),
+    valuesRefusal({ type: "files", count: 1, files: [ANNEX] }),
+    Response.json(TRANSFERRED),
+  ];
+  transferResponse = async () =>
+    answers.shift() ?? panic("One transfer too many");
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await startMove(transfer);
+    const asked = await secondStep(transfer);
+    expect(asked.textContent).toContain(labels.mixedTitle);
+    expect(asked.textContent).toContain("Judge");
+    expect(asked.textContent).toContain("annex.pdf");
+    await answerStep(transfer, "Move 1 item and delete information");
+    await waitFor(() =>
+      expect(view.getByRole("dialog").textContent).toContain(
+        "Already moved: \u2068first-item\u2069",
+      ),
+    );
+    const left = view.getByRole("dialog");
+    expect(left.textContent).toContain("Some items cannot be moved");
+    expect(left.textContent).toContain("second-item");
+    expect(left.textContent.split("first-item")).toHaveLength(2);
+    expect(transfers.at(-1)).toMatchObject({
+      entityId: "first-item",
+      deleteSource: true,
+      confirmedDroppedColumns: "judge",
+    });
+    expect(transfers).toHaveLength(3);
+    expect(add.mock.calls).toMatchObject([
+      [
+        {
+          title: `1 item moved to the matter ${IN_TARGET}`,
+          type: "success",
+        },
+      ],
+    ]);
+
+    // Closing keeps what stayed, and says nothing that is not so.
+    fireEvent.click(
+      within(left).getByRole("button", { name: messages.common.close }),
+    );
+    await closed(transfer);
+    expect(transfers).toHaveLength(3);
+    expect(add).toHaveBeenCalledTimes(1);
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+const CLOSED_QUESTIONS: { asks: string; loss: HandlerErrorDroppedColumns }[] = [
+  { asks: "values", loss: JUDGE },
+  { asks: "a file", loss: { type: "files", count: 1, files: [ANNEX] } },
+];
+
+test.each(CLOSED_QUESTIONS)(
+  "closing the question about $asks moves, copies and deletes nothing",
+  async ({ loss }) => {
+    const transfer = await renderTransfer(["first-item"]);
+    const { view, queryClient } = transfer;
+    transferResponse = async () => valuesRefusal(loss);
+    const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+    try {
+      await startMove(transfer);
+      await answerStep(transfer, messages.common.close);
+      await closed(transfer);
+      // The refused question is all that was ever sent: it confirms nothing.
+      expect(transfers).toHaveLength(1);
+      expect(transfers.at(0)).not.toHaveProperty("confirmedDroppedColumns");
+      expect(add).not.toHaveBeenCalled();
+    } finally {
+      add.mockRestore();
+      view.unmount();
+      queryClient.clear();
+    }
+  },
+);
+
+test.each([
+  {
+    list: "cannot be read",
+    answer: async () => Response.json({ message: "Down" }, { status: 503 }),
+    loss: JUDGE,
+    says: messages.workspaces.copyToMatter.lossReasonUnnamed,
+  },
+  {
+    list: "does not hold the target",
+    answer: async () => Response.json({ workspaces: [] }),
+    loss: CLOSED_QUESTIONS[1]?.loss ?? JUDGE,
+    says: "the other matter has no column “Attachment”",
+  },
+])(
+  "a transfer goes on without the matter's name when the list $list",
+  async ({ answer, loss, says }) => {
+    listMatters = answer;
+    const transfer = await renderTransfer(["first-item"]);
+    const { view, queryClient } = transfer;
+    transferResponse = async () =>
+      transfers.length === 1 ? valuesRefusal(loss) : Response.json(TRANSFERRED);
+    const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+    try {
+      await startMove(transfer);
+      expect((await secondStep(transfer)).textContent).toContain(says);
+      await answerStep(transfer, messages.common.copy);
+      await closed(transfer);
+      expect(transfers).toHaveLength(2);
+      expect(add.mock.lastCall?.[0]).toMatchObject({
+        title: messages.workspaces.copyToMatter.copied,
+        type: "success",
+      });
+    } finally {
+      add.mockRestore();
+      view.unmount();
+      queryClient.clear();
+    }
+  },
+);
+
+test("a copy goes through when an older API does not say what it left out", async () => {
+  const transfer = await renderTransfer(["first-item"]);
+  const { view, queryClient, click, submit } = transfer;
+  transferResponse = async () => Response.json({ entityId: "copied-item" });
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await waitFor(() =>
+      expect(isDisabledControl(submit(messages.common.copy))).toBe(false),
+    );
+    click(messages.common.copy);
+    await closed(transfer);
+    expect(transfers).toHaveLength(1);
+    expect(add.mock.calls).toMatchObject([
+      [
+        {
+          title: `Copied to the matter ${IN_TARGET}`,
+          description: undefined,
+          type: "success",
+        },
+      ],
+    ]);
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
 
 test("a copy says which values and files it left out", async () => {
   const { view, queryClient, click, submit } = await renderTransfer([
@@ -1026,7 +1305,7 @@ test("a copy says which values and files it left out", async () => {
     // Both copies lack the same column; it is named once.
     const description = lastDescription(add);
     expect(description.split("Judge")).toHaveLength(2);
-    expect(description).toContain("does not contain annex.pdf");
+    expect(description).toContain("Without the files annex.pdf");
   } finally {
     add.mockRestore();
     view.unmount();

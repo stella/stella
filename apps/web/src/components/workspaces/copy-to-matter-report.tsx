@@ -1,7 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
+import { isolatedText } from "@stll/api-contract/display-name";
+import { truncateEntityName } from "@stll/api-contract/entity-options";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useShowMoreLabel } from "@/components/capped-items";
@@ -10,6 +11,7 @@ import type {
   MoveMode,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import {
+  type LeftOutAnswer,
   TransferFailures,
   useLeftOutNotice,
 } from "@/components/workspaces/copy-to-matter-failures";
@@ -17,17 +19,52 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
-type TransferReport = {
+export type TransferReport = {
   action: MoveMode;
   targetWorkspaceId: string;
+  /** Null when the list of matters did not tell it. */
+  matterName: string | null;
   /** How many items were transferred or refused. */
   settledCount: number;
   failures: readonly CopyToMatterFailure[];
   /** What each transferred item left out. */
-  leftOut: readonly TransferLeftOut[];
+  leftOut: readonly LeftOutAnswer[];
   firstError: unknown;
   /** The dialog already names a single item. */
   named: boolean;
+};
+
+const MATTER_NAME_LENGTH = 60;
+
+/** A message has little room; the dialog itself shows the whole name. */
+const shortMatterName = (name: string) => {
+  const short = truncateEntityName(name, MATTER_NAME_LENGTH);
+  return isolatedText(short === name ? name : `${short.trimEnd()}…`);
+};
+
+type TransferredTitleOptions = Pick<TransferReport, "action" | "matterName"> & {
+  /** How many items; absent when the dialog names a single one. */
+  count: number | undefined;
+};
+
+const useTransferredTitle = () => {
+  const t = useTranslations();
+  return ({ action, matterName, count }: TransferredTitleOptions) => {
+    if (matterName === null) {
+      return action === "copy"
+        ? t("workspaces.copyToMatter.copied")
+        : t("workspaces.copyToMatter.moved");
+    }
+    const matter = shortMatterName(matterName);
+    if (count === undefined) {
+      return action === "copy"
+        ? t("workspaces.copyToMatter.copiedTo", { matter })
+        : t("workspaces.copyToMatter.movedTo", { matter });
+    }
+    return action === "copy"
+      ? t("workspaces.copyToMatter.copiedCount", { count, matter })
+      : t("workspaces.copyToMatter.movedCount", { count, matter });
+  };
 };
 
 /** Tells the person how a transfer ended, and says so to the dialog. */
@@ -36,9 +73,11 @@ export const useReportTransfer = () => {
   const navigate = useNavigate();
   const showMoreLabel = useShowMoreLabel();
   const leftOutNotice = useLeftOutNotice();
+  const transferredTitle = useTransferredTitle();
   return ({
     action,
     targetWorkspaceId,
+    matterName,
     settledCount,
     failures,
     leftOut,
@@ -69,10 +108,11 @@ export const useReportTransfer = () => {
       return "refused";
     }
 
-    const successTitle =
-      action === "copy"
-        ? t("workspaces.copyToMatter.copied")
-        : t("workspaces.copyToMatter.moved");
+    const successTitle = transferredTitle({
+      action,
+      matterName,
+      count: named ? undefined : settledCount - failures.length,
+    });
     const goToMatterAction = {
       label: t("workspaces.copyToMatter.goToMatter"),
       onClick: () => {
