@@ -14,6 +14,11 @@ import {
   type PdfSignPlacementSession,
   usePdfSignPlacementStore,
 } from "@/components/inspector/pdf-sign-placement-store";
+import {
+  isPdfInFrontInspectorTab,
+  type IsPdfSelected,
+  type PdfSignIdentity,
+} from "@/components/inspector/pdf-sign-selection";
 import type { PdfSignableFile } from "@/components/inspector/pdf-signing";
 import { useDesktopPdfSign } from "@/components/inspector/use-desktop-pdf-sign";
 import {
@@ -71,16 +76,12 @@ export type PdfSignFlow = {
  * unmounts with its menu, so the row menu holds the flow beside the menu and
  * renders {@link PdfSignRequiredDialog} there. The stamp is placed on the
  * page in the PDF viewer; confirming it there hands the file to stella
- * desktop through this flow.
+ * desktop through this flow. `isSelected` reads the choice where the caller's
+ * surface keeps it; it is asked last before stella desktop opens.
  */
-export type PdfSignIdentity = {
-  entityId: string;
-  fieldId: string;
-  workspaceId: string;
-};
-
 export const usePdfSignFlow = (
   activeIdentity: PdfSignIdentity | undefined,
+  isSelected: IsPdfSelected,
 ): PdfSignFlow => {
   const t = useTranslations();
   const gate = useDesktopActionGate("sign-pdf");
@@ -138,7 +139,7 @@ export const usePdfSignFlow = (
         }
         detachedUserAction(
           signing.sign({
-            authority: isCurrent,
+            authority: () => isCurrent() && isSelected(target),
             cancelAuthority: cancel,
             stamp,
             target,
@@ -269,7 +270,7 @@ export const usePdfSignFromList = ({
   target,
   workspaceId,
 }: PdfSignFromListOptions) => {
-  const flow = usePdfSignFlow(target ?? undefined);
+  const flow = usePdfSignFlow(target ?? undefined, isPdfInFrontInspectorTab);
   const sign = () => {
     if (target === null) {
       return;
@@ -291,6 +292,7 @@ export const PdfSignRequiredDialog = ({ flow }: { flow: PdfSignFlow }) => (
 );
 
 type PdfSignButtonProps = {
+  isSelected: IsPdfSelected;
   target: PdfSignTarget;
 };
 
@@ -298,8 +300,8 @@ type PdfSignButtonProps = {
  * The viewer's sign action: it switches the viewer of `target` into stamp
  * placement and, pressed again while placing, back out of it.
  */
-export const PdfSignButton = ({ target }: PdfSignButtonProps) => {
-  const flow = usePdfSignFlow(target);
+export const PdfSignButton = ({ isSelected, target }: PdfSignButtonProps) => {
+  const flow = usePdfSignFlow(target, isSelected);
   const isPlacing = usePdfSignPlacementStore(
     (state) => state.session?.fieldId === target.fieldId,
   );

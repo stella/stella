@@ -64,6 +64,7 @@ import {
   PdfSignRequiredDialog,
   usePdfSignFlow,
 } from "@/components/inspector/pdf-sign-action";
+import { useIsPdfAddressed } from "@/components/inspector/pdf-sign-selection";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import { PlaybookFacet } from "@/components/inspector/playbook-facet";
 import PdfViewer, { PDFSuspenseFallback } from "@/components/pdf/pdf-viewer";
@@ -259,11 +260,10 @@ function DocumentRoute({
   viewId: string;
   workspaceId: string;
 }) {
-  const editorPdfSignFlow = usePdfSignFlow({
-    entityId,
-    fieldId: initialFieldId,
-    workspaceId,
-  });
+  const editorPdfSignFlow = usePdfSignFlow(
+    { entityId, fieldId: initialFieldId, workspaceId },
+    useIsPdfAddressed(),
+  );
 
   return (
     <RouteComponentInner

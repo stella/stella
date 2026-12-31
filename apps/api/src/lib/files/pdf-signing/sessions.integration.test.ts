@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { DESKTOP_HANDOFF_FAILURE } from "@stll/api-contract/desktop-handoff";
@@ -968,8 +968,14 @@ describe("pdf signing finalization attempts", () => {
 });
 
 describe("opening a pdf signing exchange", () => {
-  const openFor = async (now: Date) => {
+  const redeem = async (handoffToken: string) =>
+    await redeemPdfSigningHandoff(handoffToken, tokenDb, {
+      identity: { userId: ids.userA1, organizationId: ids.orgA },
+    });
+  const openFor = async ({ afterMs = 0, createdBy = ids.userA1 } = {}) => {
+    const now = new Date(Date.now() + afterMs);
     const id = createSafeId<"pdfSigningSession">();
+    const handoffToken = createPdfSigningToken({ userId: null });
     createdSessionIds.push(id);
     const expiresAt = new Date(now.getTime() + 2 * MINUTE_MS);
     const opened = await transactionScopedDb(testDb)(
@@ -980,12 +986,10 @@ describe("opening a pdf signing exchange", () => {
           tx,
           values: {
             baseVersionId: ids.entityVersionA1,
-            createdBy: ids.userA1,
+            createdBy,
             entityId: ids.entityA1,
             handoffExpiresAt: expiresAt,
-            handoffTokenHash: hashPdfSigningToken(
-              createPdfSigningToken({ userId: null }),
-            ),
+            handoffTokenHash: hashPdfSigningToken(handoffToken),
             id,
             propertyId: ids.filePropertyA1,
             tokenExpiresAt: expiresAt,
@@ -993,7 +997,7 @@ describe("opening a pdf signing exchange", () => {
           },
         }),
     );
-    return { id, opened };
+    return { handoffToken, id, opened };
   };
 
   test("opens only on the version that was checked, while it is current", async () => {
@@ -1045,22 +1049,62 @@ describe("opening a pdf signing exchange", () => {
     }
   });
 
+  test("a new exchange replaces the person's own one stella desktop has not redeemed", async () => {
+    await testDb
+      .delete(pdfSigningSessions)
+      .where(eq(pdfSigningSessions.workspaceId, ids.wsA1));
+    const colleague = await openFor({ createdBy: ids.userA2 });
+    const first = await openFor();
+    const second = await openFor();
+    expect([colleague, first, second].map(({ opened }) => opened)).toEqual([
+      { status: "created" },
+      { status: "created" },
+      { status: "created" },
+    ]);
+
+    expect(recordedAuditEvents).toContainEqual(
+      expect.objectContaining({
+        changes: { status: { old: "open", new: "cancelled" } },
+        metadata: { closeReason: "user_cancelled" },
+        resourceId: first.id,
+      }),
+    );
+    const open = await testDb
+      .select({ id: pdfSigningSessions.id })
+      .from(pdfSigningSessions)
+      .where(
+        and(
+          eq(pdfSigningSessions.workspaceId, ids.wsA1),
+          eq(pdfSigningSessions.status, "open"),
+        ),
+      );
+    expect(open.map(({ id }) => id).toSorted()).toEqual(
+      [colleague.id, second.id].toSorted(),
+    );
+    // The replaced deep link is dead; the newest one works.
+    expect(await redeem(first.handoffToken)).toBeNull();
+    expect(await redeem(second.handoffToken)).toMatchObject({
+      sessionId: second.id,
+    });
+  });
+
   test("a lapsed exchange no longer blocks the next one", async () => {
     await testDb
       .delete(pdfSigningSessions)
       .where(eq(pdfSigningSessions.workspaceId, ids.wsA1));
-    const start = new Date();
 
-    const first = await openFor(start);
+    const first = await openFor();
     expect(first.opened).toEqual({ status: "created" });
 
-    // While the first is live, a second click is refused, not forked.
-    expect((await openFor(start)).opened).toEqual({ status: "in-progress" });
+    // While stella desktop has the first, a second click is refused, not forked.
+    expect(await redeem(first.handoffToken)).toMatchObject({
+      sessionId: first.id,
+    });
+    expect((await openFor()).opened).toEqual({ status: "in-progress" });
 
     // Past its TTL nothing swept it, yet the next attempt succeeds and the
     // dead one is closed with the reason the browser shows.
-    const later = new Date(start.getTime() + 11 * MINUTE_MS);
-    const second = await openFor(later);
+    const second = await openFor({ afterMs: 11 * MINUTE_MS });
     expect(second.opened).toEqual({ status: "created" });
     // The dead exchange's closing is recorded where it happens.
     expect(recordedAuditEvents).toContainEqual(

@@ -36,6 +36,8 @@ const target = (fieldId: string) => ({
   workspaceId,
 });
 const identity = (fieldId: string) => ({ entityId, fieldId, workspaceId });
+/** These tests cover what is rendered; pdf-sign-selection covers the choice. */
+const isSelected = () => true;
 
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), {
@@ -91,10 +93,10 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 
 const mountOwner = () => {
   const owner = createPageOrganizerOperationOwner();
-  const hook = renderHook(({ fieldId }) => usePdfSignFlow(identity(fieldId)), {
-    initialProps: { fieldId: oldFieldId },
-    wrapper,
-  });
+  const hook = renderHook(
+    ({ fieldId }) => usePdfSignFlow(identity(fieldId), isSelected),
+    { initialProps: { fieldId: oldFieldId }, wrapper },
+  );
   const transfer = (fieldId: string, allowSavedField = false) => {
     const request = owner.beginRequest(owner.operation);
     return hook.result.current.transferToSigning(
@@ -227,9 +229,10 @@ test("a document change after placement and before confirmation starts no handof
 test("a flow ending its session leaves another flow's placement in place", () => {
   const first = mountOwner();
   first.transfer(oldFieldId);
-  const second = renderHook(() => usePdfSignFlow(identity(otherFieldId)), {
-    wrapper,
-  });
+  const second = renderHook(
+    () => usePdfSignFlow(identity(otherFieldId), isSelected),
+    { wrapper },
+  );
   const request = first.owner.beginRequest(first.owner.operation);
   expect(
     second.result.current.transferToSigning(request, target(otherFieldId)),
