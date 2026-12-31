@@ -671,6 +671,24 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("answers stay under every name once people fill in the Document Type column", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.offer(["Lease", "Tenancy", "NDA"]);
+        await matter.addDocument("Garage", "Tenancy");
+        await matter.run("lease");
+        const answered = await matter.answered();
+        expect(answered).toEqual(["Garage", "Office", "Warehouse"]);
+
+        await matter.fillInByHand();
+        await matter.runColumnsOf("lease");
+        expect(await matter.answered()).toEqual(answered);
+        await matter.runMatter();
+        expect(await matter.answered()).toEqual(answered);
+      });
+    });
+
     test("a type the matter does not offer yet refuses the run and writes nothing", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");

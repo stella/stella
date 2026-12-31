@@ -15,16 +15,17 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import { evaluateGatingCondition } from "@/api/lib/workflow/utils";
 
 /** The matter's column that says each document's type, and what the names in
- *  it mean. */
+ *  it mean. The matter can have no such column any more: people may fill in by
+ *  hand the one other columns still wait for. */
 export type DocumentTypeColumn = {
-  propertyId: string;
+  propertyId: string | null;
   types: readonly NamedDocumentType[];
 };
 
 type ColumnGates = {
   dependencies: readonly { condition: ConditionNode | null }[];
   contents: ReadonlyMap<string, FieldContent>;
-  /** Null when the matter has no such column, or no gate can ask for it. */
+  /** Null when no gate can ask for a type. */
   documentTypes: DocumentTypeColumn | null;
 };
 
@@ -37,20 +38,15 @@ export const areColumnGatesOpen = ({
   dependencies,
   contents,
   documentTypes,
-}: ColumnGates): boolean => {
-  const answer =
-    documentTypes === null ? undefined : contents.get(documentTypes.propertyId);
-  const documentName =
-    answer?.type === "single-select" ? answer.value : undefined;
-  return dependencies.every(({ condition }) =>
+}: ColumnGates): boolean =>
+  dependencies.every(({ condition }) =>
     evaluateGatingCondition(
-      condition === null || documentTypes === null || !documentName
+      condition === null || documentTypes === null
         ? condition
-        : inDocumentsWords({ condition, documentTypes, documentName }),
+        : inDocumentsWords({ condition, documentTypes, contents }),
       contents,
     ),
   );
-};
 
 /** What a match of the condition does to the column: gives it, or keeps it
  *  from the document. */
@@ -60,6 +56,9 @@ const OPPOSITE = {
   gives: "excludes",
   excludes: "gives",
 } as const satisfies Record<Match, Match>;
+
+/** What a document has in the column a comparison reads. */
+type Answer = { name: string; isDocumentType: boolean };
 
 /**
  * The condition with each name of the document's type written as the document
@@ -71,32 +70,50 @@ const OPPOSITE = {
  * excludes both: a column it does not get loses the answer it has. Each
  * comparison is read by itself, so two that exclude one type each still let
  * the document in.
+ *
+ * Any other single-select column may have been the document type column when
+ * the condition was written. There a shared type only gives a column; it never
+ * keeps a document from one.
  */
 const inDocumentsWords = ({
   condition,
   documentTypes,
-  documentName,
+  contents,
 }: {
   condition: ConditionNode;
   documentTypes: DocumentTypeColumn;
-  documentName: string;
+  contents: ColumnGates["contents"];
 }): ConditionNode => {
   const { types } = documentTypes;
-  const reword = (names: string[], match: Match): string[] => {
+  const answerIn = (operand: Operand): Answer | null => {
+    if (operand.type !== "property") {
+      return null;
+    }
+    const content = contents.get(operand.propertyId);
+    return content?.type === "single-select" && content.value
+      ? {
+          name: content.value,
+          isDocumentType: operand.propertyId === documentTypes.propertyId,
+        }
+      : null;
+  };
+  const reword = (names: string[], answer: Answer, match: Match): string[] => {
     const isMeant =
       match === "gives"
-        ? names.some((name) => isSameDocumentType(types, name, documentName))
-        : isOnlyAmongDocumentTypes(types, documentName, names);
-    return isMeant ? [documentName] : names;
+        ? names.some((name) => isSameDocumentType(types, name, answer.name))
+        : answer.isDocumentType &&
+          isOnlyAmongDocumentTypes(types, answer.name, names);
+    return isMeant ? [answer.name] : names;
   };
-  const isTypeColumn = (operand: Operand): boolean =>
-    operand.type === "property" &&
-    operand.propertyId === documentTypes.propertyId;
-  const rewordOperand = (operand: Operand, match: Match): Operand =>
+  const rewordOperand = (
+    operand: Operand,
+    answer: Answer,
+    match: Match,
+  ): Operand =>
     operand.type === "literal" && typeof operand.value === "string"
       ? {
           type: "literal",
-          value: reword([operand.value], match).at(0) ?? operand.value,
+          value: reword([operand.value], answer, match).at(0) ?? operand.value,
         }
       : operand;
 
@@ -105,23 +122,20 @@ const inDocumentsWords = ({
     match: Match,
   ): ConditionNode => {
     if (node.type === "predicate") {
-      return node.op === "in" &&
-        isTypeColumn(node.operand) &&
-        node.value !== undefined
-        ? { ...node, value: reword([node.value].flat(), match) }
+      const answer = answerIn(node.operand);
+      return node.op === "in" && answer !== null && node.value !== undefined
+        ? { ...node, value: reword([node.value].flat(), answer, match) }
         : node;
     }
-    if (
-      (node.op !== "eq" && node.op !== "neq") ||
-      !(isTypeColumn(node.left) || isTypeColumn(node.right))
-    ) {
+    const answer = answerIn(node.left) ?? answerIn(node.right);
+    if ((node.op !== "eq" && node.op !== "neq") || answer === null) {
       return node;
     }
     const named = node.op === "eq" ? match : OPPOSITE[match];
     return {
       ...node,
-      left: rewordOperand(node.left, named),
-      right: rewordOperand(node.right, named),
+      left: rewordOperand(node.left, answer, named),
+      right: rewordOperand(node.right, answer, named),
     };
   };
   // What a match does is known only from the groups around a name, so each

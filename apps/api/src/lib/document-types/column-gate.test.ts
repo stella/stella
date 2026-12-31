@@ -171,10 +171,34 @@ describe("a condition on the document type column", () => {
     expect(opens(reads("ends_with", "ase"), "Lease", RENAMED)).toBe(true);
   });
 
-  test("another column compares its values as they are", () => {
-    expect(opens(equals("Lease", "city"), "Tenancy", RENAMED, "city")).toBe(
-      false,
-    );
+  test.each([
+    ["another column", { ...RENAMED, propertyId: "new-document-type-column" }],
+    ["a matter without the column", { ...RENAMED, propertyId: null }],
+  ] as const)(
+    "in %s a shared type gives a column and never keeps a document from one",
+    (_column, documentTypes) => {
+      for (const giving of [
+        equals("Lease"),
+        equalsReversed("Lease"),
+        isOneOf("Loan", "Lease"),
+        none(differs("Lease")),
+      ]) {
+        expect(opens(giving, "Tenancy", documentTypes)).toBe(true);
+        expect(opens(giving, "NDA", documentTypes)).toBe(false);
+      }
+      for (const excluding of [
+        differs("Lease"),
+        none(equals("Lease")),
+        none(isOneOf("Lease")),
+      ]) {
+        expect(opens(excluding, "Tenancy", documentTypes)).toBe(true);
+        expect(opens(excluding, "Lease", documentTypes)).toBe(false);
+      }
+    },
+  );
+
+  test("values that name no type are compared as they are", () => {
+    expect(opens(equals("Prague"), "prague", RENAMED)).toBe(false);
     expect(opens(equals("Lease"), "Tenancy", null)).toBe(false);
   });
 

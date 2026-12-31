@@ -212,12 +212,10 @@ export const readDocumentTypeColumn = async ({
   }
   return await scopedDb(async (tx) => {
     const classifier = await resolveDocTypeClassifier(tx, workspaceId);
-    return classifier === null
-      ? null
-      : {
-          propertyId: classifier.id,
-          types: await readDocumentTypes(tx, organizationId),
-        };
+    return {
+      propertyId: classifier?.id ?? null,
+      types: await readDocumentTypes(tx, organizationId),
+    };
   });
 };
 

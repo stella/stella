@@ -580,6 +580,14 @@ const openMatter = async (
           ),
         );
     },
+    /** Makes the Document Type column one that people fill in, as saving it
+     *  with that setting does. */
+    fillInByHand: async () => {
+      await database
+        .update(properties)
+        .set({ role: null, tool: { version: 1, type: "manual-input" } })
+        .where(eq(properties.id, classifierId));
+    },
     /** Lets one of the playbook's two columns wait for another type name, as a
      *  person can in the column's settings. */
     waitFor: async (
