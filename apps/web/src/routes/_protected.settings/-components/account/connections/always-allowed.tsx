@@ -30,6 +30,7 @@ import { captureUnknownPermission } from "@/features/chat/unknown-permission-tel
 import { useMessageLocale } from "@/i18n/message-locale";
 import type { TranslationKey } from "@/i18n/types";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
+import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { stepPermissionNameKey } from "@/routes/_protected.settings/-components/account/connections/step-permission-names";
@@ -203,7 +204,10 @@ export const useAlwaysAllowed = ({
 }): StandingPermissions => {
   const t = useTranslations();
   const grantWords = useGrantWords();
-  const list = useStandingPermissions({ read });
+  const list = useStandingPermissions({
+    read,
+    staleTime: STALE_TIME.ONE.MINUTE,
+  });
   if (list.type === "unknown") {
     return list;
   }
