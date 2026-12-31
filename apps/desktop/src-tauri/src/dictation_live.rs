@@ -519,25 +519,43 @@ impl CloudGate {
     self.planned_wait = wait;
   }
 
+  fn observe_clock(&mut self, now: Duration) {
+    let prev_now = self.last_now.replace(now);
+    let planned = std::mem::take(&mut self.planned_wait);
+    let elapsed = prev_now.map_or(Duration::ZERO, |p| now.saturating_sub(p));
+    if elapsed > planned.saturating_add(CLOCK_JUMP_THRESHOLD) {
+      self.pending_jump = self.pending_jump.saturating_add(elapsed);
+    }
+  }
+
+  fn note_time(&mut self, now: Duration) {
+    self.last_now = Some(now);
+    self.planned_wait = Duration::ZERO;
+    self.pending_jump = Duration::ZERO;
+  }
+
   fn begin_finish(
     &mut self,
     now: Duration,
     waiting_audio: Duration,
     budget_wait: Duration,
   ) {
+    self.observe_clock(now);
     self.finishing = true;
-    self.last_now = Some(now);
-    self.planned_wait = Duration::ZERO;
+    let hard_end = now + CLOUD_WINDOW + waiting_audio / 2;
     if self.local_installed {
-      // With a local model, the 5 s total starts at the end if stella AI was
-      // already BUSY (or a shared Retry-After is active), or at the first BUSY
-      // after the end; a healthy first upload keeps its normal timeout.
-      self.finish_hard_end = (self.waiting_on_cloud || !budget_wait.is_zero())
-        .then_some(now + LOCAL_FALLBACK_MAX_WAIT);
+      // With a local model, the hard end is 60 s + half the waiting audio,
+      // shortened to 5 s from now if stella AI was already BUSY (or a shared
+      // Retry-After is active), or to 5 s from the first BUSY after the end.
+      self.finish_hard_end = Some(if self.waiting_on_cloud || !budget_wait.is_zero() {
+        now + LOCAL_FALLBACK_MAX_WAIT
+      } else {
+        hard_end
+      });
       self.no_ok_deadline = None;
     } else {
       self.no_ok_deadline = Some(self.stall_since.unwrap_or(now) + CLOUD_WINDOW);
-      self.finish_hard_end = Some(now + CLOUD_WINDOW + waiting_audio / 2);
+      self.finish_hard_end = Some(hard_end);
     }
   }
 
@@ -553,16 +571,14 @@ impl CloudGate {
   }
 
   fn next_step(&mut self, now: Duration, budget_wait: Duration) -> CloudStep {
-    let prev_now = self.last_now.replace(now);
-    let planned = std::mem::take(&mut self.planned_wait);
-    let elapsed = prev_now.map_or(Duration::ZERO, |p| now.saturating_sub(p));
-    let clock_jumped = elapsed > planned.saturating_add(CLOCK_JUMP_THRESHOLD);
+    self.observe_clock(now);
     let time_left = self.deadline().map(|d| d.saturating_sub(now));
     let away_wait = self
       .away_until
       .map_or(Duration::ZERO, |u| u.saturating_sub(now));
     let wait = budget_wait.max(away_wait);
     if !wait.is_zero() {
+      self.pending_jump = Duration::ZERO;
       return if time_left == Some(Duration::ZERO) {
         CloudStep::GiveUp
       } else {
@@ -570,13 +586,11 @@ impl CloudGate {
       };
     }
     if time_left == Some(Duration::ZERO) {
-      if clock_jumped {
-        self.pending_jump = elapsed;
+      if !self.pending_jump.is_zero() {
         CloudStep::Send {
           max_duration: Some(MIN_POST_JUMP_ATTEMPT),
         }
       } else {
-        self.pending_jump = Duration::ZERO;
         CloudStep::GiveUp
       }
     } else {
@@ -593,17 +607,18 @@ impl CloudGate {
     attempt_started: Duration,
     now_after: Duration,
   ) -> bool {
-    self.last_now = Some(now_after);
-    self.planned_wait = Duration::ZERO;
     let jump = std::mem::take(&mut self.pending_jump);
+    self.note_time(now_after);
     match outcome {
       CloudOutcome::Text(_) => {
         self.away_streak = 0;
         self.away_until = None;
         self.stall_since = None;
         self.waiting_on_cloud = false;
-        if !self.local_installed && self.finishing {
-          self.no_ok_deadline = Some(now_after + CLOUD_WINDOW);
+        if self.finishing {
+          if !self.local_installed {
+            self.no_ok_deadline = Some(now_after + CLOUD_WINDOW);
+          }
           if let Some(hard) = &mut self.finish_hard_end
             && *hard <= now_after
           {
@@ -632,8 +647,10 @@ impl CloudGate {
         false
       }
       CloudOutcome::Busy => {
-        if self.local_installed && self.finishing && self.finish_hard_end.is_none() {
-          self.finish_hard_end = Some(now_after + LOCAL_FALLBACK_MAX_WAIT);
+        if self.local_installed && self.finishing {
+          let cap = now_after + LOCAL_FALLBACK_MAX_WAIT;
+          self.finish_hard_end =
+            Some(self.finish_hard_end.map_or(cap, |hard| hard.min(cap)));
         }
         if self.deadline().is_some_and(|d| now_after >= d) {
           self.waiting_on_cloud = false;
@@ -1607,7 +1624,9 @@ impl<T: Transcribe> Transcription<T> {
           return None;
         }
         self.tally.requests += 1;
-        match self.transcriber.cloud_within(clip, max_duration) {
+        let outcome = self.transcriber.cloud_within(clip, max_duration);
+        self.cloud_gate.note_time(self.cloud_budget.now());
+        match outcome {
           CloudOutcome::Text(text) => Some(text),
           CloudOutcome::Busy | CloudOutcome::Away | CloudOutcome::No => None,
         }
@@ -5438,6 +5457,20 @@ mod tests {
         self.inner.1.notify_all();
       }
 
+      /// Waits until `Live::start` is parked in a timed wait, then advances the
+      /// clock by `delta` and closes the input wait atomically so recording
+      /// ends directly without an intermediate `upload_due` look at the clock.
+      fn jump_and_close(&self, delta: Duration) {
+        let mut st = self.inner.0.lock().unwrap();
+        while st.waiting_until.is_none() {
+          st = self.inner.1.wait(st).unwrap();
+        }
+        st.now += delta;
+        st.closed = true;
+        drop(st);
+        self.inner.1.notify_all();
+      }
+
       fn wait_input(
         &self,
         rx: &Receiver<Input>,
@@ -5473,6 +5506,12 @@ mod tests {
           st.waiting_until = None;
           st.idle = false;
           let woken = std::mem::take(&mut st.woken);
+          if st.closed {
+            drop(st);
+            return rx
+              .recv()
+              .map_err(|_disconnected| mpsc::RecvTimeoutError::Disconnected);
+          }
           if let Some(t) = target
             && st.now >= t
             && !woken
@@ -5565,10 +5604,6 @@ mod tests {
     {
       fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
         self.cloud_within(samples, None)
-      }
-
-      fn cloud_ready(&self) -> bool {
-        self.core.is_ready()
       }
 
       fn cloud_within(
@@ -6608,6 +6643,617 @@ mod tests {
         failures.push(format!(
           "BUSY(5s) exact deadline fired extra request (calls={}, finish={finish_time:?}): {row}",
           tr.http_calls
+        ));
+      }
+    }
+
+    // Row: 11 pieces after 10 minutes BUSY with 12 s per answer (all words, inside 360 s).
+    {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let http_clock = Arc::clone(&now);
+      let http_budget = budget.clone();
+      let mut piece_n = 0usize;
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::clone(&now),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |wav_bytes: &[u8], timeout: Duration| {
+          let t = *http_clock.lock().unwrap();
+          if t < Duration::from_secs(600) {
+            *http_clock.lock().unwrap() += Duration::from_millis(100).min(timeout);
+            http_budget.note_retry_after(Duration::from_secs(10));
+            return Err(BUSY.to_string());
+          }
+          let dur = wav_audio_duration(wav_bytes);
+          let cost = Duration::from_secs(12);
+          if cost > timeout {
+            *http_clock.lock().unwrap() += timeout;
+            return Err(TIMED_OUT.to_string());
+          }
+          *http_clock.lock().unwrap() += cost;
+          piece_n += 1;
+          Ok(format!("p{piece_n}:{}ms", dur.as_millis()))
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let now = Arc::clone(&now);
+          move |step| *now.lock().unwrap() += step
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      for i in 0..120usize {
+        {
+          let mut g = now.lock().unwrap();
+          *g = (*g).max(Duration::from_secs((i as u64) * 5));
+        }
+        live.send(speech(i, 5 * SECOND));
+        live.sync();
+      }
+      {
+        let mut g = now.lock().unwrap();
+        *g = (*g).max(Duration::from_secs(600));
+      }
+      let finish_start = *now.lock().unwrap();
+      let (ended, tr, tally) = live.finish_tallied().expect("finish live");
+      let total_time = *now.lock().unwrap();
+      let finish_time = total_time.saturating_sub(finish_start);
+      let words = match &ended {
+        Ended::Text(t) | Ended::Partial { text: t, .. } => t.clone(),
+        _ => String::new(),
+      };
+      let accounted_ms: u64 = words
+        .split_whitespace()
+        .filter_map(|tok| {
+          tok
+            .split(':')
+            .nth(1)?
+            .strip_suffix("ms")?
+            .parse::<u64>()
+            .ok()
+        })
+        .sum();
+      let pieces_ok = words.split_whitespace().count();
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}s/600s ({}p, fin={}s)",
+        "10m_BUSY_11p_12s",
+        false,
+        "across",
+        false,
+        if matches!(ended, Ended::Text(_)) && tally.cut_short.is_none() {
+          "Text"
+        } else {
+          "Partial"
+        },
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        accounted_ms / 1000,
+        pieces_ok,
+        finish_time.as_secs()
+      );
+      rows.push(row.clone());
+      if accounted_ms != 600_000
+        || !matches!(ended, Ended::Text(_))
+        || tally.cut_short.is_some()
+        || finish_time > Duration::from_secs(360)
+        || pieces_ok < 11
+      {
+        failures.push(format!(
+          "10m BUSY 11p@12s failed ({accounted_ms}ms, {pieces_ok}p, fin={finish_time:?}): {row}"
+        ));
+      }
+    }
+
+    // Row: 10 minutes of ordinary dictation with 1.5 s per answer (all words).
+    {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let http_clock = Arc::clone(&now);
+      let mut piece_n = 0usize;
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::clone(&now),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |wav_bytes: &[u8], timeout: Duration| {
+          let dur = wav_audio_duration(wav_bytes);
+          let cost = Duration::from_millis(1500);
+          if cost > timeout {
+            *http_clock.lock().unwrap() += timeout;
+            return Err(TIMED_OUT.to_string());
+          }
+          *http_clock.lock().unwrap() += cost;
+          piece_n += 1;
+          Ok(format!("p{piece_n}:{}ms", dur.as_millis()))
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let now = Arc::clone(&now);
+          move |step| *now.lock().unwrap() += step
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      for i in 0..120usize {
+        {
+          let mut g = now.lock().unwrap();
+          *g = (*g).max(Duration::from_secs((i as u64) * 5));
+        }
+        live.send(speech(i, 5 * SECOND));
+        live.sync();
+      }
+      let (ended, tr, tally) = live.finish_tallied().expect("finish live");
+      let total_time = *now.lock().unwrap();
+      let words = match &ended {
+        Ended::Text(t) | Ended::Partial { text: t, .. } => t.clone(),
+        _ => String::new(),
+      };
+      let accounted_ms: u64 = words
+        .split_whitespace()
+        .filter_map(|tok| {
+          tok
+            .split(':')
+            .nth(1)?
+            .strip_suffix("ms")?
+            .parse::<u64>()
+            .ok()
+        })
+        .sum();
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}s/600s",
+        "10m_ORDINARY_1.5s",
+        false,
+        "during",
+        false,
+        if matches!(ended, Ended::Text(_)) && tally.cut_short.is_none() {
+          "Text"
+        } else {
+          "Partial"
+        },
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        accounted_ms / 1000
+      );
+      rows.push(row.clone());
+      if accounted_ms != 600_000
+        || !matches!(ended, Ended::Text(_))
+        || tally.cut_short.is_some()
+      {
+        failures.push(format!(
+          "10m ordinary 1.5s/req lost words ({accounted_ms}ms): {row}"
+        ));
+      }
+    }
+
+    // Row: five hangs of 30 s with an OK after each, spread over 10 minutes (all words).
+    {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let http_clock = Arc::clone(&now);
+      let mut ok_count = 0usize;
+      let mut hangs_done = [false; 5];
+      let hang_at = [10usize, 30, 50, 70, 90];
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::clone(&now),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |wav_bytes: &[u8], timeout: Duration| {
+          if let Some(pos) = hang_at.iter().position(|&n| n == ok_count)
+            && !hangs_done[pos]
+          {
+            hangs_done[pos] = true;
+            *http_clock.lock().unwrap() += timeout;
+            return Err(TIMED_OUT.to_string());
+          }
+          let dur = wav_audio_duration(wav_bytes);
+          let cost = Duration::from_millis(500);
+          if cost > timeout {
+            *http_clock.lock().unwrap() += timeout;
+            return Err(TIMED_OUT.to_string());
+          }
+          *http_clock.lock().unwrap() += cost;
+          ok_count += 1;
+          Ok(format!("p{ok_count}:{}ms", dur.as_millis()))
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let now = Arc::clone(&now);
+          move |step| *now.lock().unwrap() += step
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      for i in 0..120usize {
+        {
+          let mut g = now.lock().unwrap();
+          *g = (*g).max(Duration::from_secs((i as u64) * 5));
+        }
+        live.send(speech(i, 5 * SECOND));
+        live.sync();
+      }
+      let (ended, tr, tally) = live.finish_tallied().expect("finish live");
+      let total_time = *now.lock().unwrap();
+      let words = match &ended {
+        Ended::Text(t) | Ended::Partial { text: t, .. } => t.clone(),
+        _ => String::new(),
+      };
+      let accounted_ms: u64 = words
+        .split_whitespace()
+        .filter_map(|tok| {
+          tok
+            .split(':')
+            .nth(1)?
+            .strip_suffix("ms")?
+            .parse::<u64>()
+            .ok()
+        })
+        .sum();
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}s/600s",
+        "10m_FIVE_30s_HANGS",
+        false,
+        "during",
+        false,
+        if matches!(ended, Ended::Text(_)) && tally.cut_short.is_none() {
+          "Text"
+        } else {
+          "Partial"
+        },
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        accounted_ms / 1000
+      );
+      rows.push(row.clone());
+      if accounted_ms != 600_000
+        || !matches!(ended, Ended::Text(_))
+        || tally.cut_short.is_some()
+      {
+        failures.push(format!(
+          "10m five 30s hangs lost words ({accounted_ms}ms): {row}"
+        ));
+      }
+    }
+
+    // Rows: jump of 2 h in the wait of the recording, then the end without
+    // another look (OK: all words; AWAY: partial after one attempt).
+    for recover_ok in [true, false] {
+      let clock = TestClock::new();
+      let budget = CloudBudget::with_clock({
+        let clock = clock.clone();
+        move || clock.now()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let seen_post_jump_limit = Arc::new(Mutex::new(None));
+      let seen_limit_ref = Arc::clone(&seen_post_jump_limit);
+      let http_clock = clock.clone();
+      let mut calls = 0usize;
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::new(Mutex::new(Duration::ZERO)),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |wav_bytes: &[u8], timeout: Duration| {
+          calls += 1;
+          match calls {
+            1 => {
+              http_clock.advance(answer_cost(wav_bytes).min(timeout));
+              Ok("one".into())
+            }
+            2 => {
+              http_clock.advance(Duration::from_millis(100).min(timeout));
+              Err(AWAY.to_string())
+            }
+            _ => {
+              *seen_limit_ref.lock().unwrap() = Some(timeout);
+              if recover_ok {
+                http_clock.advance(answer_cost(wav_bytes).min(timeout));
+                Ok("two".into())
+              } else {
+                http_clock.advance(Duration::from_millis(100).min(timeout));
+                Err(AWAY.to_string())
+              }
+            }
+          }
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let clock = clock.clone();
+          move |step| clock.advance(step)
+        })
+        .with_wait_input({
+          let clock = clock.clone();
+          move |rx, wait| clock.wait_input(rx, wait)
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      live.send(speech(0, 3 * SECOND));
+      clock.wake();
+      live.sync();
+      clock.advance_to_at_least(Duration::from_secs(10));
+      live.send(speech(1, 5 * SECOND));
+      clock.wake();
+      live.sync();
+      // Jump 2 h while parked in the recording wait, then end recording
+      // immediately without another look at the clock (no upload_due first).
+      clock.jump_and_close(Duration::from_secs(7200));
+      let (ended, tr, _tally) = live.finish_tallied().expect("finish live");
+      let total_time = clock.now();
+      let (ended_label, words) = match &ended {
+        Ended::Partial { text, .. } => ("Partial", text.clone()),
+        Ended::Text(t) => ("Text", t.clone()),
+        _ => ("Other", format!("{ended:?}")),
+      };
+      let label = if recover_ok {
+        "JUMP(2h)_BEFORE_END->OK"
+      } else {
+        "JUMP(2h)_BEFORE_END->AWAY"
+      };
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | {}",
+        label,
+        false,
+        "end",
+        false,
+        ended_label,
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        words
+      );
+      rows.push(row.clone());
+      let seen = *seen_post_jump_limit.lock().unwrap();
+      if seen != Some(MIN_POST_JUMP_ATTEMPT) {
+        failures.push(format!(
+          "{label} must get 5 s post-jump probe (got {seen:?}, calls={}): {row}",
+          tr.http_calls
+        ));
+      }
+      if recover_ok && (words != "one two" || ended_label != "Text") {
+        failures.push(format!("{label} should recover all words: {row}"));
+      }
+      if !recover_ok
+        && (words != "one" || ended_label != "Partial" || tr.http_calls != 3)
+      {
+        failures.push(format!(
+          "{label} should give partial after one attempt (calls={}): {row}",
+          tr.http_calls
+        ));
+      }
+    }
+
+    // Row: a gap repair of 6 s near the hard end gives no extra attempt.
+    {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let http_clock = Arc::clone(&now);
+      let http_budget = budget.clone();
+      let mut call = 0usize;
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::clone(&now),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |_wav_bytes: &[u8], timeout: Duration| {
+          call += 1;
+          match call {
+            1 => {
+              *http_clock.lock().unwrap() += Duration::from_millis(500).min(timeout);
+              Ok("w1".into())
+            }
+            2 => {
+              *http_clock.lock().unwrap() += Duration::from_millis(500).min(timeout);
+              Ok("w2".into())
+            }
+            3 => {
+              // Piece 1 first try: BUSY for 45 s (inside 60 s no_ok_deadline).
+              *http_clock.lock().unwrap() += Duration::from_millis(100).min(timeout);
+              http_budget.note_retry_after(Duration::from_secs(45));
+              Err(BUSY.to_string())
+            }
+            4 => {
+              // Piece 1 retry: empty gap at t=70 s (resets no_ok_deadline to 130 s).
+              *http_clock.lock().unwrap() += Duration::from_millis(14_900).min(timeout);
+              Ok(String::new())
+            }
+            5 => {
+              // Piece 2 first try: BUSY for 15 s -> waits until t=85.1 s.
+              *http_clock.lock().unwrap() += Duration::from_millis(100).min(timeout);
+              http_budget.note_retry_after(Duration::from_secs(15));
+              Err(BUSY.to_string())
+            }
+            6 => {
+              // Piece 2 retry: OK, takes 23.9 s -> lands at t=109 s (6 s before hard end 115 s).
+              *http_clock.lock().unwrap() += Duration::from_millis(23_900).min(timeout);
+              Ok("p2".into())
+            }
+            7 | 8 => {
+              // Gap repair (decode_again on 65 s -> 2 WAV chunks): 3 s each = 6 s -> t=115 s (hard end).
+              *http_clock.lock().unwrap() += Duration::from_secs(3).min(timeout);
+              Ok("w2 gap p2".into())
+            }
+            _ => {
+              // Piece 3 must never get an extra post-jump attempt.
+              *http_clock.lock().unwrap() += Duration::from_secs(1).min(timeout);
+              Ok("extra".into())
+            }
+          }
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, false)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let now = Arc::clone(&now);
+          move |step| *now.lock().unwrap() += step
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      live.send(speech(0, 5 * SECOND));
+      live.sync();
+      *now.lock().unwrap() = Duration::from_secs(5);
+      live.send(speech(1, 5 * SECOND));
+      live.sync();
+      *now.lock().unwrap() = Duration::from_secs(10);
+      // Fill remaining non-reserve rolling slots so 3x30 s = 90 s wait for finish
+      // (hard end = 10 s + 60 s + 45 s = 115 s).
+      for _ in 0..27 {
+        assert!(budget.try_take(FINAL_UPLOAD_RESERVE));
+      }
+      live.send(speech(2, 30 * SECOND));
+      live.send(speech(3, 30 * SECOND));
+      live.send(speech(4, 30 * SECOND));
+      live.sync();
+      let (ended, tr, _tally) = live.finish_tallied().expect("finish live");
+      let total_time = *now.lock().unwrap();
+      let (ended_label, words) = match &ended {
+        Ended::Partial { text, .. } => ("Partial", text.clone()),
+        Ended::Text(t) => ("Text", t.clone()),
+        _ => ("Other", format!("{ended:?}")),
+      };
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | calls={}",
+        "GAP_REPAIR_6s_AT_HARD_END",
+        false,
+        "after",
+        false,
+        ended_label,
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        tr.http_calls
+      );
+      rows.push(row.clone());
+      if ended_label != "Partial" || tr.http_calls != 8 || words.contains("extra") {
+        failures.push(format!(
+          "6s gap repair near hard end triggered extra attempt (calls={}): {row}",
+          tr.http_calls
+        ));
+      }
+    }
+
+    // Row: local model with 3 minutes waiting and slow healthy answers ends at
+    // its hard end (60 s + 180 s / 2 = 150 s) with local text.
+    {
+      let now = Arc::new(Mutex::new(Duration::ZERO));
+      let budget = CloudBudget::with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      });
+      let cancelled = Arc::new(AtomicBool::new(false));
+      let http_clock = Arc::clone(&now);
+      let mut call = 0usize;
+      let cloud = RealPathCloud {
+        core: CloudSessionCore::new(budget.clone(), Arc::clone(&cancelled)),
+        clock: Arc::clone(&now),
+        http_calls: 0,
+        local_calls: 0,
+        waiting_events: Vec::new(),
+        http: move |_wav_bytes: &[u8], timeout: Duration| {
+          call += 1;
+          if call == 1 {
+            *http_clock.lock().unwrap() += Duration::from_millis(500).min(timeout);
+            return Ok("w1".into());
+          }
+          // Slow healthy answers: 28 s each (<= CHUNK_TIMEOUT 30 s).
+          let cost = Duration::from_secs(28);
+          if cost > timeout {
+            *http_clock.lock().unwrap() += timeout;
+            return Err(TIMED_OUT.to_string());
+          }
+          *http_clock.lock().unwrap() += cost;
+          Ok(format!("p{}", call - 1))
+        },
+      };
+      let transcription = Transcription::new(cloud, Destination::Cloud, true)
+        .with_budget(budget.clone())
+        .with_cancelled(Arc::clone(&cancelled))
+        .with_sleep({
+          let now = Arc::clone(&now);
+          move |step| *now.lock().unwrap() += step
+        });
+      let mut live =
+        Live::start(transcription, MODEL_SAMPLE_RATE, cancelled).expect("start live");
+      live.send(speech(0, 5 * SECOND));
+      live.sync();
+      // Fill remaining non-reserve rolling slots at t=0..1s, then advance to
+      // t=50s so 6x30 s = 180 s wait for finish (final reserve slot is free,
+      // and older slots expire at t=60s while piece 1 is in flight).
+      for _ in 0..28 {
+        assert!(budget.try_take(FINAL_UPLOAD_RESERVE));
+      }
+      *now.lock().unwrap() = Duration::from_secs(50);
+      for i in 0..6usize {
+        live.send(speech(1 + i, 30 * SECOND));
+      }
+      live.sync();
+      let finish_start = *now.lock().unwrap();
+      let (ended, tr, tally) = live.finish_tallied().expect("finish live");
+      let total_time = *now.lock().unwrap();
+      let finish_time = total_time.saturating_sub(finish_start);
+      let (ended_label, words) = match &ended {
+        Ended::Text(t) if tally.fell_back => ("Local", t.clone()),
+        Ended::Text(t) => ("Text", t.clone()),
+        _ => ("Other", format!("{ended:?}")),
+      };
+      let row = format!(
+        "{:<28} {:<5} {:<7} {:<6} | {:<10} {:>5}s {:>4} {:>5} | fin={}s local={}",
+        "LOCAL_3m_SLOW_HARD_END",
+        true,
+        "after",
+        false,
+        ended_label,
+        total_time.as_secs(),
+        tr.http_calls,
+        budget.lock().sent.len(),
+        finish_time.as_secs(),
+        tr.local_calls
+      );
+      rows.push(row.clone());
+      // Hard end = 60 s + 180 s / 2 = 150 s; 5 pieces take 140 s, 6th times out
+      // at 150 s and falls back to local.
+      if ended_label != "Local"
+        || finish_time != Duration::from_secs(150)
+        || tr.local_calls == 0
+        || !words.starts_with("L1 ")
+      {
+        failures.push(format!(
+          "local 3m slow healthy did not end at 150s hard end with local text (fin={finish_time:?}): {row}"
         ));
       }
     }
