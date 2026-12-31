@@ -1,3 +1,6 @@
+// parser-output-unchanged: The optional reading of the document pass leaves every caller that names none as it was.
+// parser-output-unchanged: [case-law-citations] The recorded citation rows are identical.
+// parser-output-unchanged: [case-law-reviews] The recorded review rows are identical.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 /**
  * A decision's blocks read through the letter-spacing owner,
