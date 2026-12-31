@@ -119,6 +119,22 @@ export const lastDayBefore = (end: string): string =>
     .toString();
 
 /**
+ * The last day a version covers, by the first day outside it. An end on or
+ * before the start leaves the version no day, so there is none to name: null,
+ * never a day before the start.
+ */
+export const lastCoveredDay = ({
+  versionValidFrom,
+  on,
+}: {
+  versionValidFrom: string | null;
+  on: string;
+}): string | null =>
+  versionValidFrom !== null && on <= versionValidFrom
+    ? null
+    : lastDayBefore(on);
+
+/**
  * The day a consolidation's text is read for, when the reader asks about
  * `day`: that day while the version covers it, else the nearest day the
  * version does cover. An old version never reads as if a change after its own
@@ -144,10 +160,9 @@ export const wordingDayOf = (
   if (end.type === "open" || day < end.on) {
     return day;
   }
-  const lastDay = lastDayBefore(end.on);
-  return versionValidFrom !== null && lastDay < versionValidFrom
-    ? versionValidFrom
-    : lastDay;
+  return (
+    lastCoveredDay({ versionValidFrom, on: end.on }) ?? versionValidFrom ?? day
+  );
 };
 
 type ReferencesOutsideVersionOptions = {

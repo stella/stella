@@ -69,6 +69,26 @@ describe("how the menu names a version", () => {
   });
 
   test.each([
+    ["invalid-window", "2016-12-31", "Jan 1, 2017 – Dec 31, 2016"],
+    ["invalid-window", "2017-01-01", "Jan 1, 2017 – Jan 1, 2017"],
+    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Jan 1, 2018"],
+    ["effective", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["effective", "2017-01-01", "Jan 1, 2017 – end date not stated"],
+    ["effective", "2016-12-31", "Jan 1, 2017 – end date not stated"],
+  ] as const)(
+    "a window that is %s and ends on %s is named %s",
+    (windowDisposition, versionValidTo, label) => {
+      expect(
+        labelOf({
+          versionValidFrom: "2017-01-01",
+          versionValidTo,
+          windowDisposition,
+        }),
+      ).toBe(label);
+    },
+  );
+
+  test.each([
     ["2004-01-22", "Jan 22, 2004"],
     ["2999-01-01", "Jan 1, 2999"],
   ])(

@@ -61,6 +61,27 @@ test("an applied version names its decision and switches to current wording thro
   expect(selected).toEqual([currentDocumentId]);
 });
 
+test("an applied version that was withdrawn shows the dates its notice shows", () => {
+  const screen = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <ProvisionVersionContext
+          {...validity}
+          expression={{
+            ...validity.expression,
+            windowDisposition: "withdrawn",
+          }}
+          decisionContext={decisionContext}
+          documentId={appliedDocumentId}
+          currentVersionId={undefined}
+          onVersionChange={() => undefined}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  expect(screen.container.textContent).toContain("(Jan 6, 2023 – Jan 1, 2024)");
+});
+
 test("the applied current version keeps its decision attribution without a current wording action", () => {
   const screen = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">

@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import type { createFormatter } from "use-intl/core";
 
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
-import { DAY_IN_MS } from "@stll/time";
+import { lastCoveredDay } from "@stll/api-contract/statute-version";
 
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 
@@ -49,13 +49,15 @@ type FormatWindowOptions = {
  * The last day a version is in force. A stored window is half-open, its end
  * being the day the next version takes effect; a reader expects the closing
  * day instead ("1. 1. 2026 – 31. 12. 2026"), the way official gazettes date
- * a consolidation. The instant is UTC midnight, and UTC has no DST, so a
- * 24-hour step lands on the previous calendar day.
+ * a consolidation. Null for a window that holds no day.
  */
-const lastDayInForce = (validTo: string): Date | null => {
-  const end = parseDeterministicDate(validTo);
-  return end === null ? null : new Date(end.getTime() - DAY_IN_MS);
-};
+const lastDayInForce = (
+  on: string,
+  versionValidFrom: string | null,
+): string | null =>
+  parseDeterministicDate(on) === null
+    ? on
+    : lastCoveredDay({ versionValidFrom, on });
 
 /**
  * The dates a publisher stated for a version, each stored boundary formatted
@@ -72,12 +74,14 @@ export const formatValidityRange = (window: FormatWindowOptions): string =>
 
 const formatWindow = (
   { format, endLabels, validFrom, end }: FormatWindowOptions,
-  closingDate: (on: string) => Date | string | null,
+  closingDay: (on: string, validFrom: string | null) => string | null,
 ): string => {
   const from = formatValidityDate(validFrom, format) ?? EM_DASH;
   switch (end.type) {
-    case "ended":
-      return `${from} – ${formatValidityDate(closingDate(end.on), format) ?? EM_DASH}`;
+    case "ended": {
+      const day = closingDay(end.on, validFrom);
+      return `${from} – ${day === null ? endLabels["not-stated"] : (formatValidityDate(day, format) ?? EM_DASH)}`;
+    }
     case "stated-until": {
       const date = formatValidityDate(end.on, format) ?? EM_DASH;
       return endLabels[end.type](date, validFrom === null ? null : from);

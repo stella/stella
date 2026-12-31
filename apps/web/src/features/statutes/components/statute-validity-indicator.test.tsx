@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteValidityIndicator } from "@/features/statutes/components/statute-validity-indicator";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
@@ -45,6 +46,39 @@ describe("statute validity indicator", () => {
     expect(markup).not.toContain("bg-success");
     expect(markup).toContain("Dates stated by the publisher:");
   });
+
+  test.each([
+    ["invalid-window", "2016-12-31", "Jan 1, 2017 – Dec 31, 2016"],
+    ["invalid-window", "2017-01-01", "Jan 1, 2017 – Jan 1, 2017"],
+    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Jan 1, 2018"],
+  ] as const)(
+    "a window that is %s to %s shows the dates its notice shows",
+    (windowDisposition, validTo, range) => {
+      const expression = { ...EFFECTIVE, windowDisposition };
+      const dates = `Dates stated by the publisher: ${range}`;
+      expect(
+        renderWithIntl(
+          <StatuteValidityIndicator
+            expression={expression}
+            status="historical"
+            validFrom="2017-01-01"
+            validTo={validTo}
+          />,
+        ),
+      ).toContain(dates);
+      expect(
+        renderWithIntl(
+          <StatuteIneligibleVersionNotice
+            version={{
+              ...expression,
+              versionValidFrom: "2017-01-01",
+              versionValidTo: validTo,
+            }}
+          />,
+        ),
+      ).toContain(dates);
+    },
+  );
 
   test.each(["2004-01-22", "2999-01-01"])(
     "a version from %s that ended on no stated day is neither present nor coming",

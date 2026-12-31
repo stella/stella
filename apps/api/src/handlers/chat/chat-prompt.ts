@@ -72,7 +72,7 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
-import { lastDayBefore } from "@stll/api-contract/statute-version";
+import { lastCoveredDay } from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -3925,6 +3925,11 @@ const UNDATED_WINDOW_ENDS = {
   string
 >;
 
+const describeLastDay = (lastDay: string | null): string =>
+  lastDay === null
+    ? "This wording has ended; its last day is not recorded."
+    : `This wording applies until: ${lastDay}`;
+
 /**
  * What the open version's stored dates mean. Only an eligible version's
  * window is a period the wording applied in; any other window is reported as
@@ -3970,7 +3975,7 @@ const describeStatuteWindow = ({
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
         end.type === "ended"
-          ? `This wording applies until: ${lastDayBefore(end.on)}`
+          ? describeLastDay(lastCoveredDay({ versionValidFrom, on: end.on }))
           : "This wording has no recorded end date.",
       ]
     : [

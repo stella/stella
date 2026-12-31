@@ -1,6 +1,10 @@
 import { useTranslations } from "use-intl";
 
-import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationExpressionEligibility,
+  LegislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import {
@@ -24,22 +28,35 @@ export const useStatuteWindowFormat = () => {
         : t("statutes.wordingStatedUntil", { from, date }),
     "not-stated": t("statutes.endNotStated"),
   };
+  const validityRange = (window: StatuteWindow): string =>
+    formatValidityRange({ ...window, endLabels, format });
+  const statedWindow = (window: StatuteWindow): string =>
+    formatStatedWindow({ ...window, endLabels, format });
   return {
     wordingSince: (
       { validFrom, end }: StatuteWindow,
       startKnown = true,
     ): string => {
       if (end.type === "stated-until") {
-        return formatValidityRange({ validFrom, end, endLabels, format });
+        return validityRange({ validFrom, end });
       }
       const from = formatValidityDate(validFrom, format) ?? EM_DASH;
       return startKnown
         ? t("statutes.inForceSince", { date: from })
         : t("statutes.inForceSinceAtLeast", { date: from });
     },
-    validityRange: (window: StatuteWindow): string =>
-      formatValidityRange({ ...window, endLabels, format }),
-    statedWindow: (window: StatuteWindow): string =>
-      formatStatedWindow({ ...window, endLabels, format }),
+    validityRange,
+    statedWindow,
+    /**
+     * The window of a version named in a label: the days it covers where it
+     * can apply, else the publisher's dates as its notice shows them.
+     */
+    versionRange: (
+      expression: LegislationExpressionEligibility,
+      window: StatuteWindow,
+    ): string =>
+      isEligibleLegislationExpression(expression)
+        ? validityRange(window)
+        : statedWindow(window),
   };
 };

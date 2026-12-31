@@ -47,6 +47,17 @@ describe("formatValidityRange", () => {
     );
   });
 
+  test("names no last day for a window that ends on or before its start", () => {
+    for (const end of ["1953-06-30", "1953-06-29"]) {
+      expect(range("1953-06-30", end)).toBe(
+        `${day("1953-06-30")} – ${NOT_STATED}`,
+      );
+    }
+    expect(range("1953-06-30", "1953-07-01")).toBe(
+      `${day("1953-06-30")} – ${day("1953-06-30")}`,
+    );
+  });
+
   test("leaves an open-ended window open", () => {
     expect(range("2026-01-01", null).endsWith(OPEN_ENDED)).toBe(true);
   });

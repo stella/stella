@@ -255,7 +255,7 @@ const ProvisionVersionRowItem = ({
 }: RowItemProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   const versionLabel = useStatuteVersionLabel();
 
   switch (row.type) {
@@ -298,7 +298,7 @@ const ProvisionVersionRowItem = ({
               selectedId: currentVersionId,
             }) ?? newest
           }
-          title={validityRange({
+          title={versionRange(newest, {
             validFrom: oldest.versionValidFrom,
             end: legislationWindowEnd(newest),
           })}
@@ -334,7 +334,8 @@ const ProvisionVersionRowItem = ({
           ? t("lawHome.inForceFrom", {
               date: formatValidityDate(window.from, format) ?? "",
             })
-          : validityRange({
+          : // The window ends with the newest member, so it reads as that one.
+            versionRange(row.members.at(0) ?? target, {
               validFrom: window.from,
               end: window.end,
             });

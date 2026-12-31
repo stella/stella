@@ -192,16 +192,32 @@ describe("statute timeline model", () => {
         new Date(end),
       );
     }
-    expect(
-      windowLabel(
-        version({
-          versionValidTo: "2024-01-01",
-          windowEnd: { type: "ended", on: "2024-01-01" },
-          windowDisposition: "invalid-window",
-        }),
-        words,
-      ),
-    ).toBe("2024-01-01 – 2024-01-01");
+    for (const [on, label] of [
+      ["2023-12-31", { windowDisposition: "invalid-window" }],
+      ["2024-01-01", { windowDisposition: "invalid-window" }],
+      ["2025-01-01", { windowDisposition: "withdrawn" }],
+      ["2025-01-01", { expressionKind: "promulgated" }],
+    ] as const) {
+      expect(
+        windowLabel(
+          version({
+            versionValidTo: on,
+            windowEnd: { type: "ended", on },
+            ...label,
+          }),
+          words,
+        ),
+      ).toBe(`2024-01-01 – ${on}`);
+    }
+    // An effective version whose end leaves it no day has no last day to name.
+    for (const on of ["2024-01-01", "2023-12-31"]) {
+      expect(
+        windowLabel(
+          version({ versionValidTo: on, windowEnd: { type: "ended", on } }),
+          words,
+        ),
+      ).toBe("2024-01-01 – timelineEndNotStated");
+    }
   });
 
   test("a current window stops at the stated limit", () => {

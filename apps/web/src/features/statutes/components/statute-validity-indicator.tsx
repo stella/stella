@@ -91,11 +91,11 @@ export const StatuteValidityIndicator = ({
   validTo,
 }: StatuteValidityIndicatorProps) => {
   const t = useTranslations();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   const end = legislationWindowEnd({ ...expression, versionValidTo: validTo });
   const displayStatus = resolveStatuteDisplayStatus({ status, validFrom, end });
   const ineligibleLabel = ineligibleExpressionLabelKey(expression);
-  const range = validityRange({ validFrom, end });
+  const range = versionRange(expression, { validFrom, end });
   const lifecycleLabel =
     displayStatus === null
       ? status
