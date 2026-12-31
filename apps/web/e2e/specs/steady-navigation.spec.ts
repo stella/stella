@@ -152,7 +152,9 @@ const record = async (page: Page) => {
       steady.frames += 1;
       const seen = new Set<string>();
       for (const heading of document.querySelectorAll("main :is(h1, h2, h3)")) {
-        const text = heading.textContent.trim();
+        // How many a list has arrives with the list: the heading it joins is
+        // the same one.
+        const text = heading.textContent.trim().replace(/[\s\d.,]+$/u, "");
         if (text !== "" && !seen.has(text)) {
           seen.add(text);
           stand(`"${text}"`, heading);

@@ -13,7 +13,6 @@ import { ListItem, ListItemContent } from "@stll/ui/list";
 import {
   ListGroup,
   ListGroupAction,
-  ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
 } from "@stll/ui/list-shell";
@@ -34,6 +33,7 @@ import {
   OVERVIEW_WEEK_CLASS,
   OVERVIEW_WEEK_DAY_CLASS,
   OVERVIEW_WEEK_DAYS_CLASS,
+  OverviewGroupHeader,
   OverviewTimeList,
 } from "./overview-view.pending";
 
@@ -82,7 +82,7 @@ const TimeGroup = ({ children, title, workspaceId }: TimeGroupProps) => {
   const canLogTime = usePermissions({ timeEntry: ["create"] });
   return (
     <ListGroup>
-      <ListGroupHeader>
+      <OverviewGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>{title}</ListGroupTitle>
         </ListGroupHeading>
@@ -103,7 +103,7 @@ const TimeGroup = ({ children, title, workspaceId }: TimeGroupProps) => {
             </Button>
           </ListGroupAction>
         )}
-      </ListGroupHeader>
+      </OverviewGroupHeader>
       {children}
     </ListGroup>
   );

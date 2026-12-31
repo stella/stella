@@ -48,6 +48,11 @@ export const OverviewDocumentsList = ({
   children: ReactNode;
 }) => <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">{children}</List>;
 
+/** As tall with its `sm` buttons as without them, so its list stays put. */
+export const OverviewGroupHeader = ({ children }: { children: ReactNode }) => (
+  <ListGroupHeader className="min-h-8 sm:min-h-7">{children}</ListGroupHeader>
+);
+
 const WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 /** Whose hours the overview shows: the team's to who reviews them. */
@@ -183,10 +188,10 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
 );
 
 const OverviewGroupHeaderPending = ({ title }: { title: ReactNode }) => (
-  <ListGroupHeader>
+  <OverviewGroupHeader>
     <ListGroupHeading>
       <ListGroupTitle>{title}</ListGroupTitle>
     </ListGroupHeading>
-    <FaceLabelPending className="h-7 w-14" />
-  </ListGroupHeader>
+    <FaceLabelPending className="w-14" />
+  </OverviewGroupHeader>
 );

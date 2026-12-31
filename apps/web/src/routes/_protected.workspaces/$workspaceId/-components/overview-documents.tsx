@@ -15,7 +15,6 @@ import {
 import {
   ListGroup,
   ListGroupAction,
-  ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
   ListItemMedia,
@@ -29,7 +28,10 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { isFileDisplayable } from "@/lib/types";
 
-import { OverviewDocumentsList } from "./overview-view.pending";
+import {
+  OverviewDocumentsList,
+  OverviewGroupHeader,
+} from "./overview-view.pending";
 
 const RECENT_DOCUMENTS_SHOWN = 3;
 
@@ -71,7 +73,7 @@ export const OverviewDocuments = ({
     .slice(0, RECENT_DOCUMENTS_SHOWN);
   return (
     <ListGroup className="flex-1">
-      <ListGroupHeader>
+      <OverviewGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("search.recentDocuments")}
@@ -96,7 +98,7 @@ export const OverviewDocuments = ({
             </Button>
           </ListGroupAction>
         )}
-      </ListGroupHeader>
+      </OverviewGroupHeader>
       <OverviewDocumentsList>
         {documentCount === 0 && (
           <ListItem layout="wrap">
