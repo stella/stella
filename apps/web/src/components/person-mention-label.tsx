@@ -13,7 +13,7 @@ type PersonMentionLabelProps = {
 export const PersonMentionLabel = ({
   mention,
   className,
-  avatarClassName = `${PERSON_MENTION_AVATAR_BOX_CLASS} text-(length:--avatar-initials-xs)`,
+  avatarClassName,
 }: PersonMentionLabelProps) => {
   const isDeleted =
     mention.deletedAt !== null && mention.deletedAt !== undefined;
@@ -21,7 +21,12 @@ export const PersonMentionLabel = ({
   return (
     <UserIdentity
       as="span"
-      avatarClassName={avatarClassName}
+      avatarClassName={cn(
+        avatarClassName ?? [
+          PERSON_MENTION_AVATAR_BOX_CLASS,
+          "text-(length:--avatar-initials-xs)",
+        ],
+      )}
       deleted={isDeleted}
       image={mention.image}
       name={mention.name}

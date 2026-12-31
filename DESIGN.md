@@ -467,6 +467,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DialogContent`, `DialogPopup` `size`: `default`, `lg`, `sm`, `xl`
 - `DialogTitle`, `PopoverTitle` `size`: `default`, `sm`
 - `DocumentMark` `kind`: `asicE`, `asicS`, `bdoc`, `cades`, `cadesDetached`, `csv`, `dataBox`, `eAkta`, `epub`, `et3`, `excel`, `fatturaPA`, `isdoc`, `isdocx`, `markdown`, `mbox`, `numbers`, `ofd`, `openDocumentSheet`, `openDocumentText`, `pages`, `pdf`, `powerpoint`, `pst`, `rtf`, `uyap`, `webArchive`, `word`, `wordPerfect`, `works`, `xades`, `xadesZep`, `xml`, `zep`, `zip`
+- `DottedDetail` `reach`: `line`, `words`
 - `DropdownMenuCheckboxItem`, `MenuCheckboxItem` `variant`: `default`, `switch`
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
