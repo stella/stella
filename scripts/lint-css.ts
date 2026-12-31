@@ -3,13 +3,17 @@
 //
 // Modes:
 //   bun scripts/lint-css.ts          check CSS files against stylelint.config.mjs and baseline
-//   bun scripts/lint-css.ts --write  regenerate scripts/stylelint-baseline.json
+//   bun scripts/lint-css.ts --write  regenerate scripts/stylelint-baseline.json (stll/* rules only)
+import { panic } from "better-result";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import stylelint from "stylelint";
 
 import { compareCodeUnit } from "@stll/collation";
-import { checkStylelintBaseline } from "@stll/oxlint-plugin/stylelint-ui-styles";
+import {
+  checkStylelintBaseline,
+  type StylelintJsonFileResult,
+} from "@stll/oxlint-plugin/stylelint-ui-styles";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { BASELINE_PATHS } from "./baseline-paths.ts";
@@ -18,32 +22,59 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const CONFIG_FILE = path.join(REPO_ROOT, "stylelint.config.mjs");
 const BASELINE_FILE = path.join(REPO_ROOT, BASELINE_PATHS.stylelint);
 const CSS_GLOBS = ["apps/**/*.css", "packages/**/*.css"];
+const BASELINABLE_RULE_PREFIX = "stll/";
 
-const writeMode = process.argv.includes("--write");
+export type StylelintBaselineRow = {
+  rule: string;
+  file: string;
+  count: number;
+  reason: string;
+};
 
-const result = await stylelint.lint({
-  cwd: REPO_ROOT,
-  files: CSS_GLOBS,
-  ignorePath: ".gitignore",
-  configFile: CONFIG_FILE,
-});
-
-if (writeMode) {
+/**
+ * Build canonical baseline rows for `stll/*` findings only. Any finding from a
+ * non-`stll/*` rule (colours, `vh`, transitions, syntax/option errors) aborts
+ * `--write` so existing CSS guards can never be baselined away.
+ */
+export const buildStylelintBaselineRows = (
+  results: readonly StylelintJsonFileResult[],
+  rootDir: string = REPO_ROOT,
+): StylelintBaselineRow[] => {
   const counts = new Map<string, number>();
-  for (const fileResult of result.results) {
-    if (fileResult.source === undefined) {
-      continue;
+  const blocked: string[] = [];
+
+  for (const fileResult of results) {
+    const rel =
+      fileResult.source === undefined
+        ? "<unknown>"
+        : repoRelativePath(rootDir, fileResult.source);
+    for (const invalid of fileResult.invalidOptionWarnings ?? []) {
+      blocked.push(`${rel}:1 [invalid-option] ${invalid.text}`);
     }
-    const rel = repoRelativePath(REPO_ROOT, fileResult.source);
+    for (const parseError of fileResult.parseErrors ?? []) {
+      blocked.push(
+        `${rel}:${parseError.line ?? 1} [parse-error] ${parseError.text ?? "Stylelint parse error"}`,
+      );
+    }
     for (const warning of fileResult.warnings) {
-      const rule = warning.rule.includes("/")
-        ? warning.rule
-        : `stylelint/${warning.rule}`;
-      const key = `${rel}\0${rule}`;
+      if (!warning.rule.startsWith(BASELINABLE_RULE_PREFIX)) {
+        blocked.push(
+          `${rel}:${warning.line} [${warning.rule}] ${warning.text}`,
+        );
+        continue;
+      }
+      const key = `${rel}\0${warning.rule}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
-  const rows = [...counts.entries()]
+
+  if (blocked.length > 0) {
+    panic(
+      `Refusing to write ${BASELINE_PATHS.stylelint}: non-stll/* CSS rule(s) reported findings:\n  ${blocked.join("\n  ")}`,
+    );
+  }
+
+  return [...counts.entries()]
     .map(([key, count]) => {
       const sep = key.indexOf("\0");
       return {
@@ -58,28 +89,43 @@ if (writeMode) {
         compareCodeUnit(left.rule, right.rule) ||
         compareCodeUnit(left.file, right.file),
     );
-  writeFileSync(BASELINE_FILE, `${JSON.stringify(rows, null, 2)}\n`);
-  console.log(
-    `Wrote ${rows.length} baseline rows to ${BASELINE_PATHS.stylelint}.`,
-  );
-  process.exit(0);
-}
+};
 
-const findings = checkStylelintBaseline({
-  rootDir: REPO_ROOT,
-  baselineFile: BASELINE_PATHS.stylelint,
-  results: result.results,
-});
+if (import.meta.main) {
+  const writeMode = process.argv.includes("--write");
 
-if (findings.length > 0) {
-  for (const finding of findings) {
-    console.error(
-      `${finding.file}:${finding.line} [${finding.rule}] ${finding.text}`,
+  const result = await stylelint.lint({
+    cwd: REPO_ROOT,
+    files: CSS_GLOBS,
+    ignorePath: ".gitignore",
+    configFile: CONFIG_FILE,
+  });
+
+  if (writeMode) {
+    const rows = buildStylelintBaselineRows(result.results, REPO_ROOT);
+    writeFileSync(BASELINE_FILE, `${JSON.stringify(rows, null, 2)}\n`);
+    console.log(
+      `Wrote ${rows.length} baseline rows to ${BASELINE_PATHS.stylelint}.`,
     );
+    process.exit(0);
   }
-  console.error(
-    `\nStylelint baseline check failed with ${findings.length} finding(s). ` +
-      "Fix new findings, or run `bun scripts/lint-css.ts --write` when counts drop.",
-  );
-  process.exit(1);
+
+  const findings = checkStylelintBaseline({
+    rootDir: REPO_ROOT,
+    baselineFile: BASELINE_PATHS.stylelint,
+    results: result.results,
+  });
+
+  if (findings.length > 0) {
+    for (const finding of findings) {
+      console.error(
+        `${finding.file}:${finding.line} [${finding.rule}] ${finding.text}`,
+      );
+    }
+    console.error(
+      `\nStylelint baseline check failed with ${findings.length} finding(s). ` +
+        "Fix new findings, or run `bun scripts/lint-css.ts --write` when counts drop.",
+    );
+    process.exit(1);
+  }
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import stylelint from "stylelint";
 
 import stylelintConfig from "../stylelint.config.mjs";
+import { buildStylelintBaselineRows } from "./lint-css.ts";
 
 const configFile = fileURLToPath(
   new URL("../stylelint.config.mjs", import.meta.url),
@@ -320,5 +321,43 @@ describe("CSS correctness guard", () => {
       .sample { color: #12; }
     `);
     expect(result.errored).toBe(true);
+  });
+
+  test("lint-css --write only baselines stll/* rules and refuses other CSS findings", () => {
+    const rows = buildStylelintBaselineRows(
+      [
+        {
+          source: path.join(repositoryRoot, "apps/web/src/sample.css"),
+          warnings: [
+            { line: 4, rule: "stll/no-raw-shadow", text: "raw shadow" },
+            { line: 9, rule: "stll/no-raw-shadow", text: "raw shadow" },
+          ],
+        },
+      ],
+      repositoryRoot,
+    );
+    expect(rows).toEqual([
+      {
+        rule: "stll/no-raw-shadow",
+        file: "apps/web/src/sample.css",
+        count: 2,
+        reason: "Legacy CSS value predating UI style ownership adoption.",
+      },
+    ]);
+
+    expect(() =>
+      buildStylelintBaselineRows(
+        [
+          {
+            source: path.join(repositoryRoot, "apps/web/src/sample.css"),
+            warnings: [
+              { line: 4, rule: "stll/no-raw-shadow", text: "raw shadow" },
+              { line: 8, rule: "color-no-hex", text: "raw hex colour" },
+            ],
+          },
+        ],
+        repositoryRoot,
+      ),
+    ).toThrow(/non-stll\/\*.*color-no-hex/su);
   });
 });
