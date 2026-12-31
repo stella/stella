@@ -4026,53 +4026,6 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test("a preview closes a row its adapter failed on the first attempt, unless its re-parse reads beyond the row", async () => {
-      for (const { adapterKey, closes } of [
-        { adapterKey: null, closes: true },
-        { adapterKey: ADAPTER_KEYS.PL_COURTS, closes: false },
-      ]) {
-        const { source: enrolled, ids } = await fixture(10);
-        const source = {
-          ...enrolled,
-          ...(adapterKey === null ? {} : { adapterKey }),
-          mode: "dry-run",
-        } as const;
-        const now = Date.UTC(2026, 9, 1);
-        const store = createBackgroundReplayStore({ db, now: () => now });
-        const preview = await store.previewBatch(source, null);
-        if (preview.type !== "reserved") {
-          throw new TypeError("Expected a preview of the first row");
-        }
-        expect(preview.batch.decisionId).toBe(ids[0]);
-        expect(
-          await store.recordFailure(preview.batch, {
-            ...replayFailure("adapter-exception"),
-            healthyEvidence: "none",
-            durationMs: 1,
-            verdict: verdict(),
-          }),
-        ).toBe(closes ? "failed" : "retryable");
-        const receipt = (
-          await db
-            .select()
-            .from(caseLawReplayBatches)
-            .where(eq(caseLawReplayBatches.id, preview.batch.id))
-        ).at(0);
-        expect(receipt).toMatchObject({
-          failed: 1,
-          attempts: 1,
-          failureCode: "adapter-exception",
-          outcome: closes
-            ? REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED
-            : REPLAY_ROW_OUTCOME.RETRYABLE,
-        });
-        const next = await store.previewBatch(source, null);
-        expect(next.type === "reserved" ? next.batch.decisionId : next).toEqual(
-          closes ? ids[1] : { type: "waiting" },
-        );
-      }
-    });
-
     test("exhausted previews advance durably until an explicit reset re-admits them without excluding apply", async () => {
       const { source: enrolled, ids } = await fixture(10);
       const source = { ...enrolled, mode: "dry-run" } as const;
@@ -4080,7 +4033,7 @@ if (!databaseUrl || !enabled) {
       const restart = () =>
         createBackgroundReplayStore({ db, now: () => clock });
       const failure = {
-        ...replayFailure("stored-raw-too-large"),
+        ...replayFailure("adapter-exception"),
         healthyEvidence: "none",
         durationMs: 1,
         verdict: verdict(),
@@ -4130,8 +4083,8 @@ if (!databaseUrl || !enabled) {
       expect(terminal).toMatchObject({
         failed: 1,
         attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
-        failureCode: "stored-raw-too-large",
-        failureMessageClass: "payload-budget",
+        failureCode: "adapter-exception",
+        failureMessageClass: "adapter",
         outcome: REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
         status: "completed",
         retryAt: null,
@@ -4243,7 +4196,7 @@ if (!databaseUrl || !enabled) {
           if (attempt <= reportedFailures) {
             expect(
               await restart().recordFailure(batch, {
-                ...replayFailure("stored-raw-too-large"),
+                ...replayFailure("adapter-exception"),
                 healthyEvidence: "none",
                 durationMs: 1,
                 verdict: verdict(),
@@ -4331,7 +4284,7 @@ if (!databaseUrl || !enabled) {
           }
           expect(
             await restart().recordFailure(preview.batch, {
-              ...replayFailure("stored-raw-too-large"),
+              ...replayFailure("adapter-exception"),
               healthyEvidence: "none",
               durationMs: 1,
               verdict: verdict(),
@@ -4409,7 +4362,7 @@ if (!databaseUrl || !enabled) {
           }
           expect(
             await restart().recordFailure(preview.batch, {
-              ...replayFailure("stored-raw-too-large"),
+              ...replayFailure("adapter-exception"),
               healthyEvidence: "none",
               durationMs: 1,
               verdict: verdict(),

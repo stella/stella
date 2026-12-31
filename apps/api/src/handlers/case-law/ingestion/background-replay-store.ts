@@ -110,7 +110,6 @@ import type {
   FailureEvidenceReservation,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
-import { previewRowAttemptLimit } from "./preview-row-attempts";
 import {
   BACKGROUND_REPLAY_PREVIEW_SUFFIX,
   buildBackgroundReplayProbe,
@@ -2277,11 +2276,7 @@ const recordPreviewFailure = async (
         : receipt.attempts;
     const exhausted =
       failure.scope === "row" &&
-      attempts >=
-        previewRowAttemptLimit({
-          adapterKey: batch.source.adapterKey,
-          code: failure.code,
-        });
+      attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts;
     const delay = backoffDelay(Math.max(0, attempts - 1), {
       baseMs: BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs,
       maxMs: BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs,

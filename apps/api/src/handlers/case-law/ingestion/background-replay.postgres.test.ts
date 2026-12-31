@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -56,7 +56,6 @@ import {
   emptyCitationTotals,
   emptyLawLinkTotals,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
-import { REPLAY_PREVIEW_FAILURE } from "@/api/handlers/case-law/ingestion/replay-failure";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -65,7 +64,6 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
-import { PayloadBudgetError } from "@/api/lib/compression";
 import { CASE_LAW_MAINTENANCE_LANE_LINE } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -76,7 +74,6 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
 import { isUsableStaticCredential } from "@/api/lib/s3/credentials";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -1363,87 +1360,6 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("a dry-run tick closes a row its adapter failed and inspects the rows behind it", async () => {
-      const state = await fixture(3, "dry-run");
-      await withSlots({
-        run: async ([slot]) => {
-          const canonical = canonicalReplay();
-          const inspected: string[] = [];
-          const adapter = {
-            ...canonical.adapter,
-            reparseStoredRaw: (stored) => {
-              inspected.push(stored.caseNumber);
-              if (stored.caseNumber === "engine-0") {
-                throw new TypeError("fixture adapter failure");
-              }
-              return canonical.adapter.reparseStoredRaw(stored);
-            },
-          } satisfies SourceAdapter;
-          const failures: object[] = [];
-          await tick({
-            fixture: state,
-            slot,
-            maxRows: 2,
-            canonical: {
-              adapter,
-              onPreview: (_decisionId, record) => {
-                if (
-                  "event" in record &&
-                  record.event === "case_law.replay.row_failure"
-                ) {
-                  failures.push(record);
-                }
-              },
-            },
-          });
-          expect(inspected).toEqual(["engine-0", "engine-1"]);
-          expect(failures).toEqual([
-            {
-              event: "case_law.replay.row_failure",
-              sourceId: state.source.id,
-              decisionId: state.ids.at(0),
-              haltReason: "adapter-exception",
-              failureScope: "row",
-              failureCode: "adapter-exception",
-              messageClass: "adapter",
-              stage: "reparse",
-              errorName: "TypeError",
-            },
-          ]);
-          const checkpoint = (
-            await db
-              .select()
-              .from(databaseBackfillStates)
-              .where(
-                eq(
-                  databaseBackfillStates.name,
-                  `case-law-replay:${state.source.id}:2:dry-run`,
-                ),
-              )
-          ).at(0);
-          expect(checkpoint?.cursor).toBe(state.ids.at(1));
-          const closed = await db
-            .select()
-            .from(caseLawReplayBatches)
-            .where(
-              and(
-                eq(caseLawReplayBatches.sourceId, state.source.id),
-                eq(caseLawReplayBatches.failed, 1),
-              ),
-            );
-          expect(closed).toEqual([
-            expect.objectContaining({
-              firstDecisionId: state.ids.at(0),
-              attempts: 1,
-              failureCode: "adapter-exception",
-              outcome: REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
-              retryAt: null,
-            }),
-          ]);
-        },
-      });
-    });
-
     test("a failed dry-run tick leaves its cursor before the row and retries after durable backoff", async () => {
       const state = await fixture(3, "dry-run");
       const before = await db
@@ -1460,10 +1376,7 @@ if (!databaseUrl || !enabled) {
             reparseStoredRaw: (stored) => {
               inspected.push(stored.caseNumber);
               if (fail) {
-                throw new StoredRawBudgetError({
-                  message: "fixture payload over its budget",
-                  cause: new PayloadBudgetError({ message: "fixture budget" }),
-                });
+                throw new TypeError("fixture adapter failure");
               }
               return canonical.adapter.reparseStoredRaw(stored);
             },
@@ -1489,10 +1402,12 @@ if (!databaseUrl || !enabled) {
               event: "case_law.replay.row_failure",
               sourceId: state.source.id,
               decisionId: state.ids.at(0),
-              haltReason: "stored-raw-too-large",
+              haltReason: "adapter-exception",
               failureScope: "row",
-              failureCode: "stored-raw-too-large",
-              messageClass: "payload-budget",
+              failureCode: "adapter-exception",
+              messageClass: "adapter",
+              stage: "reparse",
+              errorName: "TypeError",
             },
           ]);
           expect(inspected).toEqual(["engine-0"]);
@@ -1518,7 +1433,7 @@ if (!databaseUrl || !enabled) {
           expect(failed).toMatchObject({
             failed: 1,
             attempts: 1,
-            failureCode: "stored-raw-too-large",
+            failureCode: "adapter-exception",
           });
           expect(failed?.retryAt).toEqual(
             new Date(state.now() + BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs),
