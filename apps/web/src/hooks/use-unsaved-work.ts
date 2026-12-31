@@ -58,6 +58,7 @@ const HOLDS_TYPED_TEXT = {
   "pdf-content-editor": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,
+  "saved-field": true,
   "skill-editor": true,
   "template-studio": true,
   "waiting-change": false,

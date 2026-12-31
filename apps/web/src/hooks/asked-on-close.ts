@@ -24,6 +24,7 @@ export type UnsavedWorkSurface =
   | "pdf-content-editor"
   | "pdf-page-organizer"
   | "playbook-editor"
+  | "saved-field"
   | "skill-editor"
   | "template-studio"
   | "waiting-change";
