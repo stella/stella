@@ -12,6 +12,7 @@ import { getDisplayName } from "@/lib/get-display-name";
 import { queryView } from "@/lib/query-view.logic";
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 import { useUpdateCorrespondence } from "@/routes/_protected.workspaces/$workspaceId/-mutations/correspondence";
+import { CorrespondenceAssigneePending } from "@/routes/_protected.workspaces/$workspaceId/correspondence/-correspondence-detail.pending";
 
 type CorrespondenceAssigneeFieldProps = {
   workspaceId: string;
@@ -31,16 +32,21 @@ export const CorrespondenceAssigneeField = ({
   const update = useUpdateCorrespondence();
   const canUpdate = usePermissions({ workspace: ["update"] });
 
+  // It stands over the subject, so it keeps its size: no line of its own
+  // while the members load.
+  if (membersView.type === "pending") {
+    return <CorrespondenceAssigneePending />;
+  }
   if (!canUpdate) {
     const assignee = members.find((member) => member.userId === assigneeId);
     return (
-      <>
+      <div className="flex min-h-9 min-w-0 items-center gap-2 sm:min-h-8">
         <QueryViewFeedback view={membersView} />
         {assignee
           ? (getDisplayName(assignee.name, assignee.email) ??
             t("common.unknownUser"))
           : t("common.unassigned")}
-      </>
+      </div>
     );
   }
   return (
