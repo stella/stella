@@ -114,6 +114,52 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
+    test.each(["ai-model", "playbook-verdict"] as const)(
+      "each column keeps the name it waits for when the %s column has another one",
+      async (column) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await answeredLeases(matter);
+          await matter.rename("lease", "Tenancy");
+          await matter.waitFor("lease", column, "Tenancy");
+          const before = await matter.stored();
+
+          expect(await matter.run("lease")).toMatchObject({
+            runPropertyCount: 2,
+          });
+          const after = await matter.stored();
+          expect(gatesOf(after)).toEqual(gatesOf(before));
+          expect(answersOf(after)).toEqual(
+            expect.arrayContaining(answersOf(before)),
+          );
+        });
+      },
+    );
+
+    test("a position added after the rename waits for the name the playbook's columns have", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.addPosition("lease");
+
+        expect(await matter.run("lease")).toMatchObject({
+          runPropertyCount: 4,
+        });
+        expect(
+          gatesOf(await matter.stored()).map(({ condition }) =>
+            condition.type === "compare" && condition.right.type === "literal"
+              ? condition.right.value
+              : null,
+          ),
+        ).toEqual(["Lease", "Lease", "Lease", "Lease"]);
+        expect(await matter.answered()).toEqual([
+          "Office",
+          "Office",
+          "Warehouse",
+          "Warehouse",
+        ]);
+      });
+    });
+
     test("a playbook starts under the former name while the matter offers no other", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");

@@ -523,12 +523,7 @@ describe("opening runs for a files table", () => {
               docTypeGate: {
                 propertyId,
                 label,
-                condition: {
-                  type: "compare",
-                  left: { type: "property", propertyId },
-                  op: "eq",
-                  right: { type: "literal", value: label },
-                },
+                columnLabels: new Map(),
               },
               projection: PLAYBOOK_RUN_PROJECTION.COLUMNS,
             }),

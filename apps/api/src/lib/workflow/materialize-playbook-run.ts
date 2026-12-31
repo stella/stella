@@ -116,12 +116,24 @@ const buildVerdictTool = ({
 
 export type DocTypeGate = {
   propertyId: SafeId<"property">;
-  condition: ConditionNode;
-  // The resolved taxonomy label the classifier field must equal for a row to
-  // match; ephemeral review compares the active document's classification
-  // against it directly (dependency-row consumers ignore this field).
+  // The type name a new column waits for; ephemeral review compares the active
+  // document's classification against it directly.
   label: string;
+  /** The type name each column the playbook already has here waits for. */
+  columnLabels: ReadonlyMap<SafeId<"property">, string>;
 };
+
+/** What a column of the playbook waits for. One that is there already keeps
+ *  its name: under another one, documents could lose the answers they have. */
+const columnGateCondition = (
+  { propertyId, label, columnLabels }: DocTypeGate,
+  columnId: SafeId<"property">,
+): ConditionNode => ({
+  type: "compare",
+  left: { type: "property", propertyId },
+  op: "eq",
+  right: { type: "literal", value: columnLabels.get(columnId) ?? label },
+});
 
 // The workspace's "Document Type" classifier column, identified by property id.
 export type DocTypeClassifier = { id: SafeId<"property"> };
@@ -289,23 +301,18 @@ const resolveDocTypeGate = async ({
   if (!offersType(classifier, types, label)) {
     return { type: "unresolved", label };
   }
-  // The columns go on waiting for the name they were given. One that two types
-  // shared means both, and under today's name the documents of the other type
-  // would lose the answers they were given for it. A run gives every column of
-  // the playbook one name, so any of them has it.
-  const waitedName = gated.at(0)?.typeName ?? label;
 
   return {
     type: "resolved",
     gate: {
       propertyId: classifier.id,
-      condition: {
-        type: "compare",
-        left: { type: "property", propertyId: classifier.id },
-        op: "eq",
-        right: { type: "literal", value: waitedName },
-      },
-      label: waitedName,
+      // A new position joins the columns there are, so that its columns take
+      // the same documents. A playbook without columns starts with today's
+      // name.
+      label: gated.at(0)?.typeName ?? label,
+      columnLabels: new Map(
+        gated.map(({ propertyId, typeName }) => [propertyId, typeName]),
+      ),
     },
   };
 };
@@ -743,7 +750,7 @@ export const materializePlaybookRun = async ({
         workspaceId,
         propertyId: askId,
         dependsOnPropertyId: docTypeGate.propertyId,
-        condition: docTypeGate.condition,
+        condition: columnGateCondition(docTypeGate, askId),
       });
     }
 
@@ -800,7 +807,7 @@ export const materializePlaybookRun = async ({
         workspaceId,
         propertyId: verdictId,
         dependsOnPropertyId: docTypeGate.propertyId,
-        condition: docTypeGate.condition,
+        condition: columnGateCondition(docTypeGate, verdictId),
       });
     }
   }

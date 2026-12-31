@@ -67,8 +67,10 @@ const OPPOSITE = {
  * read the text as it is.
  *
  * A document whose name two types shared may be of either. It gets a column
- * for each of them, and is kept from one only if both are excluded: a column
- * it does not get loses the answer it has.
+ * for each of them, and one comparison keeps it from a column only if it
+ * excludes both: a column it does not get loses the answer it has. Each
+ * comparison is read by itself, so two that exclude one type each still let
+ * the document in.
  */
 const inDocumentsWords = ({
   condition,

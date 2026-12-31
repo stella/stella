@@ -7,10 +7,11 @@
  */
 import { panic, Result } from "better-result";
 import { spyOn } from "bun:test";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { ConditionNode } from "@stll/conditions";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
@@ -555,6 +556,57 @@ const openMatter = async (
             isNotNull(properties.playbookSourceId),
           ),
         );
+    },
+    /** Lets one of the playbook's two columns wait for another type name, as a
+     *  person can in the column's settings. */
+    waitFor: async (
+      key: TypeKey,
+      column: "ai-model" | "playbook-verdict",
+      typeName: string,
+    ) => {
+      const condition: ConditionNode = {
+        type: "compare",
+        left: { type: "property", propertyId: classifierId },
+        op: "eq",
+        right: { type: "literal", value: typeName },
+      };
+      await database
+        .update(propertyDependencies)
+        .set({ condition })
+        .where(
+          and(
+            eq(propertyDependencies.dependsOnPropertyId, classifierId),
+            inArray(
+              propertyDependencies.propertyId,
+              database
+                .select({ id: properties.id })
+                .from(properties)
+                .where(
+                  and(
+                    eq(properties.playbookDefinitionId, playbookIds[key]),
+                    sql`${properties.tool}->>'type' = ${column}`,
+                  ),
+                ),
+            ),
+          ),
+        );
+    },
+    /** Adds a second question to the playbook. */
+    addPosition: async (key: TypeKey) => {
+      const [playbook] = await database
+        .select({ positions: playbookDefinitions.positions })
+        .from(playbookDefinitions)
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
+      const { positions } = playbook ?? panic("There is no such playbook");
+      await database
+        .update(playbookDefinitions)
+        .set({
+          positions: {
+            ...positions,
+            items: [...positions.items, ...reviewPositions().items],
+          },
+        })
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
     },
     /** Deletes the playbook; its columns stay in the matter. */
     deletePlaybook: async (key: TypeKey) => {

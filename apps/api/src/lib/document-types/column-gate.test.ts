@@ -145,7 +145,11 @@ describe("a condition on the document type column", () => {
       expect(opens(excluding, "Tenancy", shared)).toBe(true);
       expect(opens(excluding, "Secrecy", shared)).toBe(false);
     }
-    // Both types are excluded, so whichever was meant is.
+    // Each comparison alone leaves one of the two types, so the document stays.
+    expect(
+      opens(every(differs("Tenancy"), differs("Secrecy")), "Lease", shared),
+    ).toBe(true);
+    // One comparison excludes both types, so whichever was meant is.
     for (const excluding of [
       differs("Lease"),
       every(differs("lease")),
