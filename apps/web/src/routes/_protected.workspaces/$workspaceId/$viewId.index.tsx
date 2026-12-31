@@ -11,7 +11,7 @@ import {
   ensureRouteQueryData,
   prefetchRouteInfiniteQuery,
   prefetchRouteQuery,
-  settlePageParts,
+  readPageWithParts,
 } from "@/lib/react-query";
 import type { ViewLayoutType } from "@/lib/types";
 import {
@@ -63,6 +63,18 @@ const reportTimeError = (error: unknown) => {
   });
 };
 
+const reportMembersError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey:
+      "workspaces.workspaceId.viewId.index.loader:members-failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+    },
+  });
+};
+
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/",
 )({
@@ -102,54 +114,51 @@ export const Route = createFileRoute(
         await ensureRouteQueryData(queryClient, propertiesOptions(workspaceId));
       },
       overview: async () => {
-        await Promise.all([
-          ensureRouteQueryData(
-            queryClient,
-            overviewOptions({
-              workspaceId,
-              organizationId: context.user.activeOrganizationId,
-            }),
-          ),
-          ensureRouteInfiniteQueryData(
-            queryClient,
-            overviewActivityOptions({
-              viewer: {
-                userId: context.user.id,
+        const readPage = async () =>
+          await Promise.all([
+            ensureRouteQueryData(
+              queryClient,
+              overviewOptions({
+                workspaceId,
                 organizationId: context.user.activeOrganizationId,
-              },
-              filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
-              workspaceId,
-            }),
-          ),
-          // The hours show a row for each member, so this small read settles
-          // with the page: hours that come later find their room kept.
-          prefetchRouteQuery(
-            queryClient,
-            workspaceMembersOptions(workspaceId),
-            (error: unknown) => {
-              getAnalytics().captureError(error, {
-                fingerprintKey:
-                  "workspaces.workspaceId.viewId.index.loader:members-failure",
-                scope: {
-                  type: "request",
-                  method: "GET",
-                  routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+              }),
+            ),
+            ensureRouteInfiniteQueryData(
+              queryClient,
+              overviewActivityOptions({
+                viewer: {
+                  userId: context.user.id,
+                  organizationId: context.user.activeOrganizationId,
                 },
-              });
-            },
-          ),
-          settlePageParts(
-            async () =>
-              await prefetchOverviewTime({
+                filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
+                workspaceId,
+              }),
+            ),
+          ]);
+        // The hours show a row for each member, so who they are arrives with
+        // the page too: hours that come later find their room kept.
+        await readPageWithParts({
+          onPartsError: reportTimeError,
+          page: readPage,
+          parts: async () => {
+            const [, members] = await Promise.allSettled([
+              prefetchOverviewTime({
                 locale: getFormattingLocale(),
                 onError: reportTimeError,
                 queryClient,
                 user: context.user,
                 workspaceId,
               }),
-            reportTimeError,
-          ),
-        ]);
+              ensureRouteQueryData(
+                queryClient,
+                workspaceMembersOptions(workspaceId),
+              ),
+            ]);
+            if (members.status === "rejected") {
+              reportMembersError(members.reason);
+            }
+          },
+        });
       },
       filesystem: async () => {
         if (!isFilesystemView(activeView)) {

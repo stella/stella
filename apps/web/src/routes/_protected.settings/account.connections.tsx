@@ -14,7 +14,7 @@ import {
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
-import { ensureRouteQueryData } from "@/lib/react-query";
+import { ensureRouteQueryData, readPageWithParts } from "@/lib/react-query";
 import {
   settingsPageTitle,
   settingsPresentation,
@@ -35,9 +35,9 @@ const reportPrefetchError = (error: unknown) => {
   });
 };
 
-/** What is always allowed, as the page's other reads: the route keeps hold of
- *  it while the settings menu, which looks at the same list, comes and goes.
- *  A read that fails says so in its own group. */
+/** What is always allowed. The route keeps hold of the reads while the settings
+ *  menu, which looks at the same list, comes and goes. One that fails says so
+ *  in the list's own group, beside what the other brought. */
 const readAlwaysAllowed = async (
   queryClient: QueryClient,
   owner: { activeOrganizationId: string; userId: string },
@@ -72,44 +72,51 @@ export const Route = createFileRoute(
       viewer: { organizationId, userId: context.user.id },
       routeTemplate: "/_protected/settings/account/connections",
     });
-    await Promise.all([
-      ensureRouteQueryData(
-        context.queryClient,
-        connectedAppsOptions(organizationId, context.user.id),
-      ),
-      ensureRouteQueryData(
-        context.queryClient,
-        catalogueOptions(organizationId, context.user.id),
-      ),
-      ensureRouteQueryData(
-        context.queryClient,
-        mcpConnectionsOptions(organizationId, context.user.id),
-      ),
-      ensureRouteQueryData(
-        context.queryClient,
-        mcpConnectorsOptions(organizationId),
-      ),
-      ensureRouteQueryData(
-        context.queryClient,
-        browserSiteGrantsOptions({
+    const readPage = async () =>
+      await Promise.all([
+        ensureRouteQueryData(
+          context.queryClient,
+          connectedAppsOptions(organizationId, context.user.id),
+        ),
+        ensureRouteQueryData(
+          context.queryClient,
+          catalogueOptions(organizationId, context.user.id),
+        ),
+        ensureRouteQueryData(
+          context.queryClient,
+          mcpConnectionsOptions(organizationId, context.user.id),
+        ),
+        ensureRouteQueryData(
+          context.queryClient,
+          mcpConnectorsOptions(organizationId),
+        ),
+        ensureRouteQueryData(
+          context.queryClient,
+          browserSiteGrantsOptions({
+            activeOrganizationId: organizationId,
+            userId: context.user.id,
+          }),
+        ),
+        ensureRouteQueryData(
+          context.queryClient,
+          browserSiteNotesOptions({
+            activeOrganizationId: organizationId,
+            userId: context.user.id,
+          }),
+        ),
+      ]);
+    // What is always allowed stands above other groups, so it arrives with the
+    // page. This is where a permission is taken back: the page opens without
+    // the list rather than not at all.
+    await readPageWithParts({
+      onPartsError: reportPrefetchError,
+      page: readPage,
+      parts: async () =>
+        await readAlwaysAllowed(context.queryClient, {
           activeOrganizationId: organizationId,
           userId: context.user.id,
         }),
-      ),
-      ensureRouteQueryData(
-        context.queryClient,
-        browserSiteNotesOptions({
-          activeOrganizationId: organizationId,
-          userId: context.user.id,
-        }),
-      ),
-      // What is always allowed stands above other groups, so the page waits
-      // for it as for the rest.
-      readAlwaysAllowed(context.queryClient, {
-        activeOrganizationId: organizationId,
-        userId: context.user.id,
-      }),
-    ]);
+    });
   },
   component: ConnectionsPage,
   head: () => ({
