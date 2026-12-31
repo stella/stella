@@ -6,11 +6,8 @@ import { panic } from "better-result";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import {
-  ExternalLinkIcon,
-  Maximize2Icon,
-  MoveToSideIcon,
-} from "@stll/ui/icons";
+import { Maximize2Icon, MoveToSideIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
@@ -157,7 +154,7 @@ const PeekActionButton = ({
           tooltip={label}
           variant="ghost"
         >
-          <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+          <LeavesAppMark aria-hidden="true" className="size-3.5" />
         </Button>
       );
     }

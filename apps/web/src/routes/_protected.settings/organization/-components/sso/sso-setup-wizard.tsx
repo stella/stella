@@ -16,7 +16,8 @@ import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
-import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
+import { ArrowLeftIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { StepProgress } from "@stll/ui/step-progress";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
@@ -415,7 +416,7 @@ const WizardStepBody = ({
               }
               variant="outline"
             >
-              <ExternalLinkIcon />
+              <LeavesAppMark />
               {t("settings.organization.sso.wizard.testAction")}
             </Button>
           </div>

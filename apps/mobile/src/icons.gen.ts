@@ -145,6 +145,25 @@ export const MoveToSideIcon: LucideIcon = /* @__PURE__ */ createLucideIcon(
   ],
 );
 
+// Leaves this app: another website, another program, the system's settings.
+// For the website that means leaving stella. The mark mirrors itself under
+// RTL, so the glyph is drawn only by it.
+// ownedBy: LeavesAppMark (packages/ui/src/components/leaves-app-mark.tsx)
+export { ArrowUpRightIcon as LeavesAppIcon } from "lucide-react-native";
+/**
+ * How `LeavesAppMark` draws its arrow, on the web and on the phone. Lucide's
+ * diagonal arrow spans 10 of 24 units where the straight one spans 14, so it
+ * reads smaller beside it. A tighter view box draws it at 12, which looks as
+ * large, and the stroke is scaled back to the line every icon has.
+ */
+export const LEAVES_APP_DRAWING = {
+  strokeWidth: (2 * 20) / 24,
+  viewBox: "2 2 20 20",
+} as const;
+// Opens a page of stella in a new browser tab: a window with an arrow out of
+// it. The control's spoken name says "new tab" as well.
+export { ExternalLinkIcon as NewTabIcon } from "lucide-react-native";
+
 // Published glyphs remain available to package consumers even when no
 // repository component imports them.
 export { DollarSignIcon, ScissorsIcon } from "lucide-react-native";
@@ -239,7 +258,6 @@ export {
   EllipsisVerticalIcon,
   EqualIcon,
   EraserIcon,
-  ExternalLinkIcon,
   EyeIcon,
   FileAudioIcon,
   FileBadgeIcon,

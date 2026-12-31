@@ -512,7 +512,24 @@ const RESTRICTED_IMPORT_RULES = {
   // A glyph whose semantic entry declares `ownedBy:` in the icon module is
   // drawn only by that component (CopyButton confirms a copy in place), so a
   // call site cannot draw it with different behaviour. Read from icons.ts.
-  "no-unowned-icon": ownedIconRestrictions(readIconEntries()),
+  "no-unowned-icon": [
+    ...ownedIconRestrictions(readIconEntries()),
+    // The phone draws the same list through its own build of the glyphs and
+    // turns them around by itself, so the arrow has its own mark there.
+    {
+      messageId: "unownedMobileLeavesAppIcon",
+      message:
+        "Render <LeavesAppMark> from '@/components/direction-icons' instead " +
+        "of '{{name}}': the mark turns the arrow around under RTL.",
+      modules: ["@/icons.gen", "apps/mobile/src/icons.gen"],
+      restriction: {
+        type: "exports",
+        names: new Set(["LeavesAppIcon"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: ["apps/mobile/src/components/direction-icons.tsx"],
+    },
+  ],
   // Most effects are unnecessary; external-system sync goes through the
   // named wrappers so intent is explicit. See /conventions-use-effect.
   // On iOS the native stack's bars, modals and sheets are UIKit views no app

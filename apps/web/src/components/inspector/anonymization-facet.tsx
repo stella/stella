@@ -36,8 +36,8 @@ import {
   ChevronDownIcon as ChevronDown,
   ChevronRightIcon as ChevronRight,
   DownloadIcon as Download,
-  ExternalLinkIcon,
   HideIcon,
+  Maximize2Icon,
   RotateCcwIcon as RotateCcw,
   Trash2Icon as Trash2,
 } from "@stll/ui/icons";
@@ -1068,14 +1068,14 @@ export const AnonymizationFacet = ({
                   type="button"
                   variant="ghost"
                 >
-                  <ExternalLinkIcon className="size-4 shrink-0" />
+                  <Maximize2Icon className="size-4 shrink-0" />
                   <span>{t("inspector.anonymization.openFullViewHint")}</span>
                 </Button>
               );
             }
             return (
               <div className="text-muted-foreground flex items-start gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed">
-                <ExternalLinkIcon className="mt-0.5 size-4 shrink-0" />
+                <Maximize2Icon className="mt-0.5 size-4 shrink-0" />
                 <span>{t("inspector.anonymization.openFullViewHint")}</span>
               </div>
             );

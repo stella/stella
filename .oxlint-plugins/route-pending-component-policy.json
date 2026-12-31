@@ -30,6 +30,7 @@
     "@stll/ui/label",
     "@stll/ui/landing-shell",
     "@stll/ui/layout-tokens",
+    "@stll/ui/leaves-app-mark",
     "@stll/ui/list-shell",
     "@stll/ui/matter-icon",
     "@stll/ui/orientation-gate-face",

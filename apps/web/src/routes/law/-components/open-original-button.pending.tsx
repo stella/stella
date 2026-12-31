@@ -1,5 +1,5 @@
 import { ButtonFace } from "@stll/ui/control-face";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 
 /** `OpenOriginalButton` in a page's top row before its document is read. */
 export const OpenOriginalButtonPending = ({
@@ -8,6 +8,6 @@ export const OpenOriginalButtonPending = ({
   className?: string | undefined;
 }) => (
   <ButtonFace className={className} size="icon-sm" variant="ghost">
-    <ExternalLinkIcon className="size-4" />
+    <LeavesAppMark className="size-4" />
   </ButtonFace>
 );

@@ -19,7 +19,11 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
-import { DisclosureIcon, OnwardIcon } from "@/components/direction-icons";
+import {
+  DisclosureIcon,
+  LeavesAppMark,
+  OnwardIcon,
+} from "@/components/direction-icons";
 import { screenStyles } from "@/components/empty-state-screen";
 import {
   Arrive,
@@ -42,7 +46,6 @@ import {
   CheckIcon,
   CogIcon,
   DictateIcon,
-  ExternalLinkIcon,
   KeyboardIcon,
   LockIcon,
 } from "@/icons.gen";
@@ -468,7 +471,7 @@ const KeyboardLinks = ({
         <SettingsLabel
           title={android ? t("phoneSettings") : t("iphoneSettings")}
         />
-        <ExternalLinkIcon size={17} color={ui.mutedForeground} />
+        <LeavesAppMark size={17} color={ui.mutedForeground} />
       </PickerRow>
     </SettingsCard>
   );

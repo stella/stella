@@ -9,7 +9,7 @@ import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
 } from "@stll/ui/entity-actions";
-import { ClipboardCopyIcon, ExternalLinkIcon } from "@stll/ui/icons";
+import { ClipboardCopyIcon, NewTabIcon } from "@stll/ui/icons";
 import { Menu, MenuAnchor, MenuItem, MenuPopup } from "@stll/ui/menu";
 
 import { useCopyControl } from "@/components/copy-control";
@@ -224,7 +224,7 @@ const ReferenceMenu = ({
             }
           }}
         >
-          <ExternalLinkIcon />
+          <NewTabIcon />
           {t("common.openInNewTab")}
         </MenuItem>
         <MenuItem

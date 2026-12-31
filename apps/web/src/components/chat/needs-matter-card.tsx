@@ -14,7 +14,6 @@ import {
   ArrowRightIcon,
   CheckIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   FilePlusIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
@@ -625,9 +624,6 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
           </span>
         )}
       </div>
-      {canOpen && (
-        <ExternalLinkIcon className="text-muted-foreground size-3.5 shrink-0" />
-      )}
     </>
   );
 

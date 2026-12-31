@@ -40,8 +40,8 @@ import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
-import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ListItemMedia, ListItemStatus } from "@stll/ui/list";
 import {
   Select,
@@ -287,7 +287,7 @@ const SsoConnections = ({
                 size="sm"
                 variant="outline"
               >
-                <ExternalLinkIcon />
+                <LeavesAppMark />
                 {t("settings.organization.sso.wizard.testAction")}
               </Button>
               <Button

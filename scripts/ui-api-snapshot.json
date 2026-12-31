@@ -905,6 +905,7 @@
       "InputOTPSlot"
     ],
     "./components/label": ["Label"],
+    "./components/leaves-app-mark": ["LeavesAppMark"],
     "./components/menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -1434,7 +1435,6 @@
       "EllipsisVerticalIcon",
       "EqualIcon",
       "EraserIcon",
-      "ExternalLinkIcon",
       "EyeIcon",
       "FileAudioIcon",
       "FileBadgeIcon",
@@ -1497,6 +1497,7 @@
       "KanbanIcon",
       "KeyRoundIcon",
       "KeyboardIcon",
+      "LEAVES_APP_DRAWING",
       "LandmarkIcon",
       "LanguagesIcon",
       "LaptopIcon",
@@ -1505,6 +1506,7 @@
       "LayoutGridIcon",
       "LayoutTemplateIcon",
       "LeafIcon",
+      "LeavesAppIcon",
       "LibraryBigIcon",
       "LibraryIcon",
       "LightbulbIcon",
@@ -1546,6 +1548,7 @@
       "MoveUpRightIcon",
       "NetworkIcon",
       "NewChatIcon",
+      "NewTabIcon",
       "NotebookPenIcon",
       "PackageIcon",
       "PaletteIcon",
@@ -1824,6 +1827,7 @@
       "TOOLBAR_ROW_HEIGHT_PX",
       "TOOLBAR_ROW_TEXT"
     ],
+    "./leaves-app-mark": ["LeavesAppMark"],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
       "OVERLAY_COLLISION_PADDING",

@@ -3,7 +3,8 @@ import { useTranslations } from "use-intl";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { ExternalLinkIcon, LogOutIcon } from "@stll/ui/icons";
+import { LogOutIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ListItemMedia } from "@stll/ui/list";
 import { SettingsRow } from "@stll/ui/settings";
 
@@ -44,7 +45,7 @@ export const SubscriptionRow = ({
   if (onManageUsage) {
     actions.push({
       label: t("manageUsage"),
-      icon: <ExternalLinkIcon />,
+      icon: <LeavesAppMark />,
       onClick: onManageUsage,
     });
   }
