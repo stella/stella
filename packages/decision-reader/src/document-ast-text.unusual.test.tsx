@@ -140,6 +140,59 @@ test("a footnote reference to a missing anchor stays a static in-document link",
   expect(markup).toContain(">9</a>");
 });
 
+const linkTo = (
+  href: string,
+  text: string,
+): ParagraphBlock["inlines"][number] => ({
+  children: [{ text, type: "text" }],
+  href,
+  type: "link",
+});
+
+test("a note's own way back is its mark, any other link in it is its words", () => {
+  const body = paragraph("p-12", "The limitation period expires.");
+  const note = (label: string, inlines: ParagraphBlock["inlines"]) =>
+    renderBlocks([
+      body,
+      paragraph("fn-1", "note", { inlines, note: { type: "footnote", label } }),
+    ]);
+  for (const [label, mark] of [
+    ["1", "1"],
+    ["[1]", "1"],
+    ["1", "[1]"],
+    ["*", "*"],
+    ["1", "↑"],
+  ] as const) {
+    expect(note(label, [linkTo("#p-12", mark)])).toContain("reader-note-ref");
+  }
+  const markup = note("1", [
+    { text: "See ", type: "text" },
+    linkTo("#p-12", "[12]"),
+    { text: " and ", type: "text" },
+    linkTo("#missing", "[99]"),
+  ]);
+  expect(markup).not.toContain("reader-note-ref");
+  expect(markup).toContain('href="#p-12"');
+  expect(markup).not.toContain('href="#missing"');
+  expect(markup).toContain(" and [99]");
+});
+
+test("a percent-encoded link reaches the note it names", () => {
+  const call = (href: string) =>
+    renderBlocks([
+      paragraph("p-1", "Text1", { inlines: [linkTo(href, "1")] }),
+      paragraph("fn:12", "First footnote.", {
+        note: { type: "footnote", label: "1" },
+      }),
+    ]);
+  for (const href of ["#fn%3A12", "#fn:12"]) {
+    const markup = call(href);
+    expect(markup).toContain("reader-note-ref");
+    expect(markup).toContain('href="#fn:12"');
+  }
+  expect(call("#fn%E0%A4%A")).not.toContain("reader-note-ref");
+});
+
 test("anonymized names and mixed-direction text preserve the source wording", () => {
   const markup = renderBlocks([
     {

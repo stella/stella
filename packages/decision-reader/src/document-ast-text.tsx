@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useState } from "react";
 import type { Key, ReactNode } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type {
   CaptionLineKind,
@@ -16,6 +16,7 @@ import type {
   Inline,
   ParagraphBlock,
   ParagraphListDepth,
+  ParagraphNote,
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
 import { getParagraphNumberPieceId } from "@stll/legal-ast/document-search-pieces";
@@ -138,9 +139,35 @@ export const documentTargets = (
     ]),
   );
 
+/** Publishers percent-encode a note id in the link and not on the note. */
+const fragmentTargetId = (
+  fragment: string,
+  targets: DocumentTargets,
+): string => {
+  if (targets.has(fragment)) {
+    return fragment;
+  }
+  const decoded = Result.try(() => decodeURIComponent(fragment)).unwrapOr(
+    fragment,
+  );
+  return targets.has(decoded) ? decoded : fragment;
+};
+
+const printedMark = (label: string): string =>
+  label.replaceAll(/[^\p{L}\p{N}*]/gu, "");
+
+/**
+ * Whether a link in a note is the note's own way back to its call: it shows
+ * the note's mark or an arrow. Any other link in a note is part of its words.
+ */
+const isNoteReturn = (label: string, note: ParagraphNote): boolean => {
+  const mark = printedMark(label);
+  return mark === "" || mark === printedMark(note.label);
+};
+
 type HighlightContext = {
   documentTargets: DocumentTargets | null;
-  insideNote: boolean;
+  note: ParagraphNote | undefined;
   noteTargets: NoteTargets;
   activeMatchIndex: number;
   anchorPresentation: AnchorPresentation;
@@ -771,9 +798,12 @@ const renderInline = ({
     const targets =
       context.documentTargets ??
       panic("A fragment link requires ReaderDocumentTargets");
-    const targetId = safeHref.slice(1);
+    const targetId = fragmentTargetId(safeHref.slice(1), targets);
     const target = targets.get(targetId);
-    if (!context.insideNote && target !== "note") {
+    const isReturn =
+      context.note !== undefined &&
+      isNoteReturn(plainTextOf(node.children), context.note);
+    if (!isReturn && target !== "note") {
       if (
         target === undefined ||
         !ANCHOR_ATTRIBUTES[context.anchorPresentation].domId
@@ -1137,7 +1167,7 @@ export const InlineContent = ({
   anchorPresentation = "document",
   anchors = NO_ANCHORS,
   initialOffset = 0,
-  insideNote = false,
+  note,
   inlines,
   pieceId,
   ranges,
@@ -1147,7 +1177,8 @@ export const InlineContent = ({
   anchors?: TextAnchor[] | undefined;
   /** Offset of this inline slice within the complete search piece. */
   initialOffset?: number | undefined;
-  insideNote?: boolean;
+  /** The note these inlines are part of. */
+  note?: ParagraphNote | undefined;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];
@@ -1164,7 +1195,7 @@ export const InlineContent = ({
   );
   const context: HighlightContext = {
     documentTargets: useContext(ReaderDocumentTargets),
-    insideNote,
+    note,
     noteTargets: useContext(ReaderNoteTargets),
     anchorPresentation,
     anchors: [...anchors, ...automaticLinks].toSorted(
@@ -1999,7 +2030,7 @@ const renderParagraphBlock = ({
         anchorPresentation={anchorPresentation}
         anchors={anchors}
         initialOffset={listMarker?.end ?? 0}
-        insideNote={block.note !== undefined}
+        note={block.note}
         inlines={listMarker?.rest ?? block.inlines}
         pieceId={block.id}
         ranges={ranges}
@@ -2052,7 +2083,7 @@ export const WrappedParagraphRun = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
-              insideNote={block.note !== undefined}
+              note={block.note}
               inlines={block.inlines}
               pieceId={block.id}
               ranges={rangesForPiece(rangesByPieceId, block.id)}
@@ -2243,7 +2274,7 @@ const renderTableBlock = ({
                       activeMatchIndex={activeMatchIndex}
                       anchorPresentation={anchorPresentation}
                       anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
-                      insideNote={block.note !== undefined}
+                      note={block.note}
                       inlines={cell.inlines}
                       pieceId={pieceId}
                       ranges={rangesForPiece(rangesByPieceId, pieceId)}
