@@ -972,6 +972,18 @@ pub fn dictation_preview_regions(
 ) {
   state.update(|preview| {
     if preview.snapshot.id == Some(id) && preview.interactive() && regions.len() <= 2 {
+      #[cfg(feature = "proof-windows-dictation")]
+      {
+        let origin = preview
+          .floating_position
+          .as_ref()
+          .map(|pos| (pos.origin.x, pos.origin.y, pos.area.scale_factor));
+        let coords = regions
+          .iter()
+          .map(|r| (r.x, r.y, r.width, r.height))
+          .collect::<Vec<_>>();
+        crate::dictation_proof::log_preview_regions(origin, &coords);
+      }
       preview.regions = regions;
       preview.dragging_until =
         (dragging && preview.hands_free() && !preview.snapshot.menu_open)

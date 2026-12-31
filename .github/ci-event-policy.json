@@ -43,6 +43,7 @@
     "core-journeys.yml/local-runs": "main",
     "core-journeys.yml/verdict": "main",
     "desktop-journey.yml/windows": "main",
+    "windows-dictation-proof.yml/proof": "main",
     "nightly-test.yml/sanctions-real-editions": "main",
     "nightly-test.yml/workspace-replay": "main",
     "nightly-test.yml/full-test-plan": "main",

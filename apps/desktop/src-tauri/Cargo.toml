@@ -244,6 +244,7 @@ winsafe = { version = "0.0.29", features = ["kernel", "user", "version"] }
 allocation-tests = []
 dev-runner-stand-in = []
 local-file-guard-probe = []
+proof-windows-dictation = []
 
 [dev-dependencies]
 dhat = "=0.3.3"
