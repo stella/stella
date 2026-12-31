@@ -64,6 +64,7 @@ globalThis.fetch = Object.assign(
 );
 
 const testing = await import("@testing-library/react");
+const { onlineManager } = await import("@tanstack/react-query");
 const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const {
@@ -536,6 +537,25 @@ describe("an edit the server does not accept", () => {
     });
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(server.unexpected).toEqual([]);
+  });
+
+  test("without a connection says so at once, over the messages shown", async () => {
+    const server = createServer({ answer: { type: "connection-lost" } });
+    const page = await openPage(server);
+    await editSecondQuestion(page);
+    onlineManager.setOnline(false);
+    try {
+      sendEdit(page);
+
+      expect(await editNotice(page)).toBe(
+        translations.chat.sendErrorConnectionFailed,
+      );
+      expect(onlineManager.isOnline()).toBe(false);
+      expect(shownMessages(page)).toEqual([...STORED]);
+      expect(editField(page)?.textContent).toBe("Second question again");
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });
 

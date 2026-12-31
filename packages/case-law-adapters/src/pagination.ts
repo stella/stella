@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Relaying a typed fetch failure preserves the accepted listing and its item decoder.
 // parser-output-unchanged: The checked page reader preserves accepted listing items and their ordering.
@@ -28,7 +29,10 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 // parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
 // parser-output-unchanged: This change only classifies failed listing fetches as source unreachable and does not change parser output.
 // parser-output-unchanged: completion batches use the shared owner with identical items and cursor boundaries; parsed content is unchanged.
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  acceptedDocument,
+  PUBLISHER_REQUEST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   DecisionSupplement,
   IngestionItem,
@@ -41,11 +45,13 @@ import {
   itemBuildFailureOf,
   type ItemRewalk,
 } from "@stll/case-law-ingestion-core/item-build-failure";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { rethrowCycleStop } from "@stll/case-law-ingestion-core/publisher-retry";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { isAdapterRecord as isRecord } from "./internal-helpers";
-import { validatePublisherPage } from "./publisher-page";
+import { validateLivePublisherPage } from "./publisher-page";
 import {
   PUBLISHER_BODY_MAX_BYTES,
   readPublisher,
@@ -688,6 +694,7 @@ const parsePageItems = async ({
   const itemBuildFailures: ItemBuildFailure[] = [];
   let processedThroughIndex = 0;
   const chunkSize = Math.max(1, itemConcurrency ?? 1);
+  const readDocument = createDocumentReadSequence(adapterKey);
   // Complete chunks sequentially so an abort can rewind to the last durable
   // chunk boundary. Replaying that chunk is safe because inserts are
   // idempotent; advancing past an in-flight chunk would lose decisions.
@@ -698,7 +705,14 @@ const parsePageItems = async ({
     }
 
     const results = await Promise.allSettled(
-      chunk.map(async (item) => await parseItem(item, signal)),
+      chunk.map(
+        async (item) =>
+          await readDocument(async () => await parseItem(item, signal), {
+            accepted: (value) =>
+              value?.type === "supplement" ||
+              (value?.type === "decision" && acceptedDocument(value.decision)),
+          }),
+      ),
     );
     if (signal?.aborted) {
       break;
@@ -729,6 +743,7 @@ const parsePageItems = async ({
             return panic(`Unhandled ingestion item: ${String(item)}`);
         }
       } else {
+        rethrowCycleStop(result.reason, signal);
         // A poison item is isolated from the rest of the page. The skip is
         // counted and logged below so it remains operator-visible.
         itemBuildFailures.push(
@@ -947,7 +962,8 @@ export const createPagePaginatedFetch = <TResponse>(
           return Result.err(listingReadError(outcome, opts.adapterKey));
         }
         const checkPage = async (response: Response) =>
-          validatePublisherPage({
+          await validateLivePublisherPage({
+            signal,
             body: await readBodyTextWithIdleDeadline(response, {
               idleMs: listTimeout,
               maxBytes: PUBLISHER_BODY_MAX_BYTES,
@@ -1128,7 +1144,12 @@ export const createPagePaginatedFetch = <TResponse>(
           sourceUrl: url,
         });
       },
-      catch: adapterCatch(opts.adapterKey, cursor),
+      catch: (cause) =>
+        cause instanceof AdapterFetchError &&
+        cause.cursor === null &&
+        cursor !== null
+          ? relayAdapterFetchError(cause, { cursor })
+          : adapterCatch(opts.adapterKey, cursor)(cause),
     });
 
     // The walk's own refusals and the thrown ones arrive nested one level

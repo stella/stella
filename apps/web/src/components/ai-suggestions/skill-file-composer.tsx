@@ -23,7 +23,6 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import { publishPageComposerHeight } from "@/components/ai-suggestions/composer-geometry";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { DockedComposer } from "@/components/chat/docked-composer";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
@@ -55,6 +54,7 @@ export type SkillFileContext = {
   skillId: string;
   path: string;
   content: string;
+  instruction?: readonly [string, (value: string) => void];
   /** The copy of the skill `content` comes from. */
   state: SkillState;
 };
@@ -97,7 +97,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const { owner } = useSkillText(skillId);
   const readAgain = useReadSkillAgain(skillId);
   const editable = useSkillEditAccess(skillId) === "content";
-  const [prompt, setPrompt] = useState("");
+  const localInstruction = useState("");
+  const [prompt, setPrompt] = file.instruction ?? localInstruction;
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -247,7 +248,6 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         bar={
           <ComposerFrame
             empty={!prompt}
-            ref={publishPageComposerHeight}
             ring="focus"
             stature="compact"
             surface="document"

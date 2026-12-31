@@ -31,6 +31,7 @@ import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts
 import { rehydrateMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { parsePlDecisionContent as uncheckedParsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
@@ -301,6 +302,10 @@ describe("pl-courts document the parser cannot read", () => {
   test("keeps the stripped text and reports the parse", async () => {
     expect(() =>
       parsePlDecisionContent({
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
         caseNumber: "II Ca 236/18",
         ecli: undefined,
         court: "Sąd Okręgowy",
@@ -589,13 +594,19 @@ describe("SAOS detail refusals preserve the dump crawl's storage policy", () => 
         }),
       );
 
-      const page = (await plCourtsAdapter.fetchPage(null, {})).unwrap();
+      const page = await plCourtsAdapter.fetchPage(null, {});
       expect(detailRequests).toBe(1);
       if (status === 429) {
-        expect(page.decisions).toEqual([]);
+        // A rate limit applies to the whole source. An empty successful page
+        // would advance the dump cursor past the listed judgment.
+        expect(page.isErr() && page.error).toMatchObject({
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          httpStatus: 429,
+        });
       } else {
-        expect(page.decisions).toHaveLength(1);
-        const decision = page.decisions.at(0);
+        const { decisions } = page.unwrap();
+        expect(decisions).toHaveLength(1);
+        const decision = decisions.at(0);
         expect(decision?.caseNumber).toBe(
           decisionFrom({ listingRow: listing, detail: null }).caseNumber,
         );

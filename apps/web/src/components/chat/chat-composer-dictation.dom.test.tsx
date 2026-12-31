@@ -7,6 +7,7 @@ import {
   expect,
   jest,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -14,6 +15,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import en from "@/i18n/langs/en.json";
@@ -23,8 +25,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
 const { FakeRecorder, FakeTrack } =
   await import("@/__fixtures__/dictation-recorder");
-const { ChatDictationHandoff, DictationHandoff } =
+const { ChatDictationHandoff, DictationHandoff, useDictationHandoff } =
   await import("./dictation-handoff");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { StrictMode, Suspense, use } = await import("react");
 const { Editor } = await import("@tiptap/core");
@@ -36,7 +39,7 @@ const Pause = ({ pending }: { pending: Promise<undefined> }) => {
   return null;
 };
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -429,6 +432,33 @@ test("failed dictation keeps the same recording for saving and retry", async () 
   ).toBeDefined();
 });
 
+test("a recording counts as unsaved work from its start until it is deleted", async () => {
+  Object.defineProperty(globalThis, "OfflineAudioContext", {
+    configurable: true,
+    value: class {
+      async decodeAudioData() {
+        throw new Error("Cannot decode this recording");
+      }
+    },
+  });
+  expect(hasUnsavedWork()).toBe(false);
+  const { view } = await record();
+  expect(hasUnsavedWork()).toBe(true);
+  act(() => restoreRealTimers({ advanceMs: 0 }));
+  fireEvent.click(view.getByRole("button", { name: en.chat.dictationFinish }));
+  expect(hasUnsavedWork()).toBe(true);
+  await view.findByRole("button", { name: en.common.tryAgain });
+  expect(hasUnsavedWork()).toBe(true);
+
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: en.common.delete }));
+  });
+  await view.findByRole("alert");
+  fireEvent.click(view.getByRole("button", { name: en.common.delete }));
+  await view.findByRole("button", { name: en.chat.dictate });
+  expect(hasUnsavedWork()).toBe(false);
+});
+
 test("Escape drops a short take without starting transcription", async () => {
   const { view, recorder } = await record();
   fireEvent.keyDown(
@@ -697,6 +727,17 @@ test("a pending take stays with its signed-in person's organization and chat lay
   }
 });
 
+test("a recording on its way to its thread counts as unsaved work until it arrives or the chat is left", async () => {
+  const layout = renderHook(() => useDictationHandoff());
+  const handoff = layout.result.current;
+  const { view } = await failTake({ handoff });
+  handoff.send("first");
+  view.unmount();
+  expect(hasUnsavedWork()).toBe(true);
+  layout.unmount();
+  expect(hasUnsavedWork()).toBe(false);
+});
+
 test("a kept recording leaves the field and Enter available for sending", async () => {
   const send = mock(() => undefined);
   const { view, renderTake, retry } = await failTake({ send });
@@ -936,6 +977,39 @@ test("an offline availability check rejects but a press records without a warnin
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
   expect(told).toEqual([]);
+});
+
+test("clearing the draft waits a minute after a failed check, but pressing the microphone records at once", async () => {
+  const { client } = await signedIn();
+  const { warmDictation } = await import("./dictation-availability");
+  const read = models(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  const start = Temporal.Now.instant().epochMilliseconds;
+  setSystemTime(start);
+  try {
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    const composer = fixture(client, null, () => undefined);
+    const view = render(composer("first", "firm", undefined, false));
+    setSystemTime(start + 59_999);
+    view.rerender(composer("first", "firm"));
+    await afterIdle();
+    expect(read).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const { recorder } = await record({ client });
+    expect(recorder.state).toBe("recording");
+    expect(told).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    setSystemTime(start + 60_000);
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a later press refreshes a stale refusal without waiting for the server", async () => {

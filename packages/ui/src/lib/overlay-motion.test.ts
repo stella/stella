@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { EASE_OUT_CURVE } from "./motion";
 import { ANCHORED_POPUP_MOTION } from "./overlay-motion";
 import { DIALOG_MOTION } from "./overlay-motion-dialog";
 import { TOAST_MOTION } from "./overlay-motion-toast";
@@ -142,5 +143,14 @@ describe("overlay motion", () => {
     expect(TOAST_MOTION.fadeOnlyWhenReduced.split(" ")).toContain(
       "motion-reduce:data-starting-style:opacity-0",
     );
+  });
+
+  test("EASE_OUT_CURVE matches --ease-out in motion-theme.css", () => {
+    const css = readFileSync(
+      path.join(SOURCE_ROOT, "styles/motion-theme.css"),
+      "utf-8",
+    );
+    const match = /--ease-out:\s*([^;]+);/u.exec(css);
+    expect(match?.[1]?.trim()).toBe(EASE_OUT_CURVE);
   });
 });

@@ -55,7 +55,7 @@ type FloatingDictationBarProps = {
     menu: (id: number, open: boolean) => void;
     choose: (id: number, deviceId: string | null) => void;
   };
-  wave: RefObject<HTMLDivElement | null>;
+  loudnessRef: RefObject<number>;
   control: (id: number, action: Action) => void;
   drag: (movement: {
     id: number;
@@ -67,7 +67,7 @@ type FloatingDictationBarProps = {
 
 export const FloatingDictationBar = ({
   snapshot,
-  wave,
+  loudnessRef,
   onRegions,
   listenForPointerExit,
   control,
@@ -199,7 +199,7 @@ export const FloatingDictationBar = ({
           <DotScope
             variant="capsule"
             muted={paused || noSoundDevice !== null || !listening}
-            wave={wave}
+            loudnessRef={loudnessRef}
           />
           {warning ? (
             <span data-slot="dictation-no-sound">

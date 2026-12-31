@@ -1,10 +1,8 @@
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
 import { Temporal } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  normalizeRateLimitClientAddress,
-  resolveRateLimitClientAddress,
-} from "@/api/lib/client-ip";
+import { resolveRateLimitClientAddress } from "@/api/lib/client-ip";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { recordBudgetRejection } from "@/api/lib/rate-limit/budget-observability";
 import type {

@@ -203,17 +203,14 @@ test("the publisher total preserves refusal classification and does not retry", 
       });
     }),
   );
-  const total = await Result.tryPromise(
-    async () => await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000)),
-  );
+  const total = await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000));
   expect(total).toMatchObject({
-    status: "error",
-    error: {
-      cause: {
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-        httpStatus: 403,
-        retryAfter: "864000",
-      },
+    type: "probe-failed",
+    errorTag: "unreadable-payload",
+    refusal: {
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      httpStatus: 403,
+      retryAfter: "864000",
     },
   });
   expect(requests).toBe(1);
@@ -243,16 +240,13 @@ test("the publisher total classifies a challenge with an invalid UTF-8 byte as a
   expect(marker).toBeGreaterThan(0);
   body[marker] = 0xff;
   fetchState.set(asFetchMock(async () => new Response(body)));
-  const total = await Result.tryPromise(
-    async () => await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000)),
-  );
+  const total = await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000));
   expect(total).toMatchObject({
-    status: "error",
-    error: {
-      cause: {
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-        responseStatus: 200,
-      },
+    type: "probe-failed",
+    errorTag: "unreadable-payload",
+    refusal: {
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      responseStatus: 200,
     },
   });
 });

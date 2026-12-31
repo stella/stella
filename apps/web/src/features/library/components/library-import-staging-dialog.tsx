@@ -57,7 +57,10 @@ import {
 } from "@/features/library/contributors.logic";
 import type { ContributorRow } from "@/features/library/contributors.logic";
 import { readPublicationYear } from "@/features/library/entered-year";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import { libraryEditionNames } from "@/features/library/library-edition-name";
 import {
   formatStatuteEliChip,
@@ -885,10 +888,10 @@ export const LibraryImportStagingDialog = ({
           ? result.parseError
           : null;
       if (parseStatus === "failed") {
-        notifyUserError(
-          new Error(parseError ?? t("common.unexpectedError")),
-          t("common.unexpectedError"),
+        const fallback = t(
+          libraryParseFailureKey(result, "common.unexpectedError"),
         );
+        notifyUserError(new Error(parseError ?? fallback), fallback);
       } else if (result.statedLinks.type === "not_stored") {
         stellaToast.warning(t("internalLibrary.statedLinksNotStored"));
       } else if (parseStatus === "incomplete") {

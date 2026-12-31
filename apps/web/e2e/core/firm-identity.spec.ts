@@ -25,6 +25,7 @@ import { apiAnswer } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 import { CORE_WORKFLOW } from "./workflows";
@@ -339,21 +340,17 @@ test(
     await page
       .getByRole("menuitem", { name: "Remove", exact: true })
       .click(ready);
-    const question = page.getByRole("alertdialog", {
-      name: "Are you sure?",
-      exact: true,
+    const question = typedConfirmation({
+      action: "Remove",
+      field: "fixed-word",
+      page,
+      question: "Remove the organization letterhead?",
+      text: "Organization letterhead",
     });
-    await question
-      .getByRole("textbox", {
-        name: "Type Organization letterhead to confirm.",
-      })
-      .fill("Organization letterhead", ready);
+    await question.field.fill("Organization letterhead", ready);
     await saved(
       { method: "DELETE", path: letterheadPath },
-      async () =>
-        await question
-          .getByRole("button", { name: "Remove", exact: true })
-          .click(ready),
+      async () => await question.confirm.click(ready),
     );
     await page.reload({ waitUntil: "commit" });
     await expect(

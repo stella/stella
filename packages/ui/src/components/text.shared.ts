@@ -30,8 +30,8 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   headline: "text-lg",
   /** The one large line a screen opens with: the web heading's `title`. */
   title: "text-2xl tracking-tight",
-  /** A sign-in page's heading: the auth panel's light 2rem title. */
-  display: "text-[32px] leading-[37px] tracking-tight",
+  /** A sign-in page's heading: matches `Heading variant="display"` (`text-3xl`). */
+  display: "text-3xl leading-tight tracking-tight",
   /** A small bordered tag, as the beta is marked. */
   badge: "text-[length:var(--text-3xs)] text-muted-foreground",
   /** An inline link in a caption, underlined as legal links are. */

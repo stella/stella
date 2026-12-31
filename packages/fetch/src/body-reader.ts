@@ -102,7 +102,7 @@ export async function* iterateBodyWithIdleDeadline(
     }
   } finally {
     reader
-      .cancel(exitReason)
+      .cancel(exitReason ?? signal?.reason)
       .then(() => reader.releaseLock())
       .catch((cancellationError: unknown) => {
         // Cancellation only releases transport resources; the read's failure

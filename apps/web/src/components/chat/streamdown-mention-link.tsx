@@ -12,6 +12,7 @@ import {
   type ChatSourceCitationTarget,
   parseCanonicalChatSourceCitationHref,
   parseChatCellCitationHref,
+  toChatSourceCitationHref,
 } from "@stll/api-contract";
 import { isCaseLawDecisionId } from "@stll/api-contract/case-law-decision-route";
 import { parseChatMemoryCitationHref } from "@stll/api-contract/chat-memory-citation";
@@ -23,7 +24,13 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { isFolioBlockId } from "@stll/folio-react";
 import { MailIcon, TableIcon } from "@stll/ui/icons";
+import {
+  PreviewCard,
+  PreviewCardPopup,
+  PreviewCardTrigger,
+} from "@stll/ui/preview-card";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openCellCitation } from "@/components/chat/cell-citation-open";
 import {
@@ -52,6 +59,7 @@ import { CHIP_ICON_CLASS } from "@/components/chip-scale";
 import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { LazyPart } from "@/components/lazy-part";
 import {
   ContactReferenceChip,
   contactReferenceId,
@@ -415,6 +423,11 @@ export const StreamdownMentionLink = ({
   );
 };
 
+const loadPassagePreview = async () => {
+  const { PdfPassagePreview } = await import("./pdf-passage-preview");
+  return { default: PdfPassagePreview };
+};
+
 const SourceCitationChip = ({
   children,
   interactive,
@@ -484,7 +497,39 @@ const SourceCitationChip = ({
             }
           : undefined
       }
-      tooltip={interactive ? tooltip : undefined}
+      renderPreview={
+        interactive && target.type === "pdf-passage"
+          ? (trigger) => {
+              const quote = (
+                <TruncatedText
+                  render={<p dir="auto" />}
+                  lines={6}
+                  hint={false}
+                  className="text-start wrap-anywhere"
+                >
+                  {target.text}
+                </TruncatedText>
+              );
+              return (
+                <PreviewCard>
+                  <PreviewCardTrigger render={trigger} />
+                  <PreviewCardPopup className="w-[min(36rem,calc(100vw-2rem))] flex-col overflow-hidden">
+                    <LazyPart
+                      key={toChatSourceCitationHref(target)}
+                      load={loadPassagePreview}
+                      props={{ target, quote }}
+                      pending={quote}
+                      failure={() => quote}
+                    />
+                    <div className="text-muted-foreground mt-2 border-t pt-2 text-xs">
+                      {tooltip}
+                    </div>
+                  </PreviewCardPopup>
+                </PreviewCard>
+              );
+            }
+          : undefined
+      }
       truncate
     >
       {visibleText ? children : fallbackLabel}

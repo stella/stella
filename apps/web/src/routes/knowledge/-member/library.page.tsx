@@ -13,6 +13,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
@@ -80,6 +81,7 @@ import { StatusMark } from "@stll/ui/status-mark";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
@@ -127,7 +129,10 @@ import {
   contributorsOfRows,
   rowsOf,
 } from "@/features/library/contributors.logic";
-import { importFailureMessage } from "@/features/library/import-failure";
+import {
+  importFailureMessage,
+  libraryParseFailureKey,
+} from "@/features/library/import-failure";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -924,7 +929,7 @@ const LibraryCatalogueList = ({
 
   if (isLibraryEmpty) {
     return (
-      <div className="bg-muted/15 mx-auto my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center">
+      <div className="bg-muted/15 mx-4 my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center sm:mx-auto">
         <div className="bg-muted flex size-11 items-center justify-center rounded-full">
           <LibraryIcon className="text-muted-foreground size-5" />
         </div>
@@ -1113,6 +1118,10 @@ const LibraryCatalogueHeader = ({
   onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
+  // The field is called what it shows.
+  const searchHint = useIsMobile()
+    ? t("navigation.search")
+    : t("internalLibrary.searchBooksPlaceholder");
   const format = useFormatter();
 
   const activeSortOption =
@@ -1232,12 +1241,12 @@ const LibraryCatalogueHeader = ({
       }
       search={
         <SearchField
-          aria-label={t("internalLibrary.searchBooksPlaceholder")}
+          aria-label={searchHint}
           clearLabel={t("common.clearSearch")}
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
-          placeholder={t("internalLibrary.searchBooksPlaceholder")}
+          placeholder={searchHint}
           size="sm"
           value={searchQuery}
         />
@@ -1624,15 +1633,15 @@ const useLibraryCatalogMutations = ({
               .readings.post(undefined, request),
           ),
       ),
-    onSuccess: ({ parseStatus }) => {
-      if (parseStatus === "ready") {
+    onSuccess: (result) => {
+      if (result.parseStatus === "ready") {
         stellaToast.success(t("internalLibrary.readAgainDone"));
         return;
       }
-      notifyUserError(
-        new Error(t("internalLibrary.statusReadAgainFailed")),
-        t("internalLibrary.statusReadAgainFailed"),
+      const message = t(
+        libraryParseFailureKey(result, "internalLibrary.statusReadAgainFailed"),
       );
+      notifyUserError(new Error(message), message);
     },
     onError: (error) => {
       notifyUserError(error, t(importFailureMessage(error)));
@@ -2149,7 +2158,7 @@ const MemberLibraryPage = () => {
         describeFailure={(error) =>
           describeUserError(error, t("common.unexpectedError"))
         }
-        inputLabel={t("clauses.titleLabel")}
+        inputLabel={t("common.typeNameToConfirm")}
         onConfirm={async () => {
           if (deleteTarget) {
             await deleteWorkMutation.mutateAsync(deleteTarget.id);
@@ -2162,7 +2171,10 @@ const MemberLibraryPage = () => {
           }
         }}
         open={deleteTarget !== null}
-        title={t("internalLibrary.deleteConfirmTitle")}
+        phrase="in-title"
+        title={t("internalLibrary.deleteConfirmTitle", {
+          name: isolatedText(deleteTarget?.title ?? ""),
+        })}
       />
     </div>
   );

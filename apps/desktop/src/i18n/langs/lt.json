@@ -482,6 +482,10 @@
     },
     "continueAs": "Tęsti kaip {email}",
     "enterCallbackAddress": "Įklijuokite visą adresą iš naršyklės prisijungimo kortelės.",
+    "expiredNotice": {
+      "body": "Prisijungus stella vėl galės juo naudotis.",
+      "title": "Prisijunkite prie {tool} iš naujo"
+    },
     "failure": {
       "browserUnavailable": "Nepavyko atidaryti naršyklės. Bandykite dar kartą.",
       "callbackUnavailable": "Šiame kompiuteryje nepavyko paruošti prisijungimo. Bandykite dar kartą.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Sąrašo nepavyko išsaugoti tame faile. Pasirinkite kitą vietą ir bandykite dar kartą."
       }
     },
-    "description": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras naudojamoje programoje. Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
-    "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
       "audioLeaves": "Garsas siunčiamas iš šio kompiuterio.",
       "chooseModel": "Pasirinkite modelį",
@@ -1025,10 +1027,10 @@
       "model": "Pavertimo modelis",
       "modelWithdrawn": "Pasirinktas modelis nebesiūlomas. Pasirinkite kitą; iki tol diktuojamas tekstas perrašomas šiame kompiuteryje.",
       "outsideRegion": "Už jūsų regiono ribų",
-      "retainsData": "Saugo jūsų garsą",
+      "retainsData": "Saugo garsą ir transkripciją",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
-      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Patikrinkite {provider} paslaugų sąlygas.",
-      "retentionSummary": "{provider} saugo garsą. Patikrinkite paslaugų sąlygas.",
+      "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir transkripciją. Patikrinkite {provider} paslaugų sąlygas.",
+      "retentionSummary": "{provider} saugo garsą ir transkripciją. Patikrinkite paslaugų sąlygas.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Patikrinkite prieigą prie mikrofono „Windows“ nustatymuose ir bandykite dar kartą.",
       "chooseMicrophone": "Pasirinkti mikrofoną…",
       "chooseModel": "Pasirinkti modelį…",
+      "cloudPartialBody": "stella DI neatsakė. Jau transkribuota dalis buvo įterpta.",
+      "cloudPartialTitle": "Trūksta diktavimo pabaigos",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
       "instructionBody": "Tekstas įvestas be jo: taisymas su DI buvo išjungtas, nepasiekiamas arba jo nepriėmė.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Nepavyko įkelti mikrofonų sąrašo",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "lockedHint": "Baigti: {key} · Atšaukti: Esc",
       "noSound": "Iš <device></device> negaunama garso",
       "pause": "Pristabdyti diktavimą",
       "paused": "Diktavimas pristabdytas",

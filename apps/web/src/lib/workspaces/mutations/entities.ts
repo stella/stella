@@ -1,4 +1,4 @@
-import type { NetworkMode, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -43,18 +43,10 @@ type CreateEntitiesVars = {
   name: string;
 };
 
-type UseCreateEntitiesOptions = {
-  /** `always` fails at once without a connection instead of waiting for one. */
-  networkMode?: NetworkMode;
-};
-
-export const useCreateEntities = ({
-  networkMode = "online",
-}: UseCreateEntitiesOptions = {}) => {
+export const useCreateEntities = () => {
   const analytics = useAnalytics();
 
   return useIdempotentMutation({
-    networkMode,
     mutationFn: async (
       { workspaceId, ...body }: CreateEntitiesVars,
       request,
@@ -97,8 +89,6 @@ export const useDeleteEntities = () => {
   };
   const mutation = useResourceMutation({
     resource: { mutation: "deleteEntities" },
-    // An offline delete must not resume under a different account.
-    networkMode: "always",
     retry: false,
     meta: { showsAhead: [] },
     onMutate: (selection: DeleteEntitiesVars) =>
@@ -299,6 +289,8 @@ export const useRenameEntity = (
   });
 
   const mutation = useMutation({
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     meta: { showsAhead: [] },
     onMutate: async ({
       workspaceId,

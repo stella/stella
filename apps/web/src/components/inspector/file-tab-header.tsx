@@ -7,6 +7,7 @@ import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
 import { Maximize2Icon, Minimize2Icon, PrinterIcon } from "@stll/ui/icons";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { DocxDocumentStatus } from "@/components/docx/docx-document-status";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
 import { fileExtensionSuffix } from "@/components/file-extension-suffix";
@@ -25,6 +26,7 @@ import {
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
+import { isPdfInFrontInspectorTab } from "@/components/inspector/pdf-sign-selection";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -71,6 +73,13 @@ export const getFileTabHeaderProps = ({
 }: GetFileTabHeaderPropsOptions) =>
   ({
     label: splitFileName(tab.label).baseName,
+    fileIcon: (
+      <DocumentIcon
+        className="size-3.5 shrink-0"
+        fileName={tab.fileName}
+        mimeType={tab.mimeType}
+      />
+    ),
     matter: matterOrigin ? (
       <MatterOriginLink
         color={matterOrigin.color}
@@ -208,7 +217,12 @@ export const fileTabHeaderActions = ({
     actions.push({
       id: "sign",
       requires: AVAILABLE_EVERYWHERE,
-      render: () => <PdfSignButton target={pdfSignTarget} />,
+      render: () => (
+        <PdfSignButton
+          isSelected={isPdfInFrontInspectorTab}
+          target={pdfSignTarget}
+        />
+      ),
     });
   }
   return actions;

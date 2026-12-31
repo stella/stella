@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-ns] Recorded pages read identically. Brackets without an element name stay in the text.
 // parser-output-unchanged: [cz-ns] replay accepts the persisted null for an absent docket list. Already readable rows produce the same result.
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
@@ -29,7 +30,7 @@ import {
   PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
-  validatePublisherPage,
+  validateLivePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyText,
@@ -58,7 +59,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -104,6 +104,7 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
 import { classifyFailure } from "@stll/errors";
@@ -2511,7 +2512,8 @@ export const czNsAdapter = defineSourceAdapter({
 
         const listPage = await readCzNsListPage({ start, signal, cursor });
 
-        const validatedPage = validatePublisherPage({
+        const validatedPage = await validateLivePublisherPage({
+          signal,
           adapterKey: ADAPTER_KEYS.CZ_NS,
           cursor,
           headers: listPage.headers,

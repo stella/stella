@@ -176,8 +176,7 @@ export const DocumentTypesCard = () => {
     mutationFn: createDocumentType,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
-      title: t("errors.actionFailed"),
-      description: t("errors.actionFailed"),
+      title: t("settings.organization.documentTypes.addFailed"),
     },
     onSuccess: () => setNewLabel(""),
   });
@@ -481,8 +480,7 @@ export const DocumentTypeRow = ({
     mutationFn: renameDocumentType,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
-      title: t("errors.actionFailed"),
-      description: t("errors.actionFailed"),
+      title: t("settings.organization.documentTypes.renameFailed"),
     },
     onSuccess: (saved) => {
       setSavedLabel(saved.label);

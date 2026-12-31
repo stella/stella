@@ -24,8 +24,9 @@ describe("deferred-document adapters", () => {
   test("every registry processor enters the durable document operation before fetching", async () => {
     for (const {
       adapterKey,
-      processDocument,
+      createProcessor,
     } of listDeferredDocumentDrains()) {
+      const processDocument = createProcessor();
       const observedSources = new Set<string>();
       const failure = new ProcessorDatabaseProbeError({
         message: "Document database unavailable",
@@ -80,10 +81,10 @@ describe("deferred-document adapters", () => {
     );
     for (const {
       adapterKey,
-      processDocument,
+      createProcessor,
     } of listDeferredDocumentDrains()) {
       expect(registered.has(adapterKey)).toBe(true);
-      expect(processDocument).toBe(DEFERRED_DOCUMENT_PROCESSORS[adapterKey]);
+      expect(createProcessor).toBe(DEFERRED_DOCUMENT_PROCESSORS[adapterKey]);
     }
   });
 });

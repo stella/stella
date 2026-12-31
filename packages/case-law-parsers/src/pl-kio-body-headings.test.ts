@@ -43,7 +43,7 @@ const blocksOf = async (
     keywords: [],
     statutes: [],
     documentId,
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
   }).documentAst.blocks;
 };
 

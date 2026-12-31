@@ -9,18 +9,19 @@
  * bundle carries only this bridge.
  */
 
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
+import { framePart } from "@/components/frame-part";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 
-const CitationCheckHost = lazy(async () => {
+const CitationCheckHost = framePart(async () => {
   const module =
     await import("@/components/docx/citation-check/citation-check-host");
   return { default: module.CitationCheckHost };
-});
+}, "quiet");
 
 export type TextSelection = { from: number; to: number; text: string };
 
@@ -81,14 +82,12 @@ export const useDocxCitationCheck = ({
       ...menu,
     },
     card: (
-      <Suspense fallback={null}>
-        <CitationCheckHost
-          editorRef={editorRef}
-          onMenuChange={setMenu}
-          selectionRef={selectionRef}
-          settleMs={settleMs}
-        />
-      </Suspense>
+      <CitationCheckHost
+        editorRef={editorRef}
+        onMenuChange={setMenu}
+        selectionRef={selectionRef}
+        settleMs={settleMs}
+      />
     ),
   };
 };

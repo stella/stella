@@ -96,6 +96,7 @@ type HandlerErrorBaseProps<
   /** Corrective action for agent and CLI clients; never requires parsing `message`. */
   hint?: string | undefined;
   clause?: SafeErrorBody["clause"];
+  playbookType?: SafeErrorBody["playbookType"];
   contactUrl?: ActionAdmissionRefusal["contactUrl"];
   /**
    * OAuth-style machine-readable error identifier (e.g. `login_required`,
@@ -129,12 +130,17 @@ type HandlerErrorBaseProps<
   unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   /** The task links a move would remove (`HandlerErrorTaskLinks`). */
   taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  /** What a move has no place for (`HandlerErrorDroppedColumns`). */
+  droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
+  /** Column options that conditions still use (`HandlerErrorOptionsInUse`). */
+  optionsInUse?: SafeErrorBody["optionsInUse"] | undefined;
   /** The saved text a deletion would end (`EndingText`). */
   endingText?: SafeErrorBody["endingText"] | undefined;
   /** Why AI providers turned down a save (`SafeErrorBody`). */
   providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   /** What a credit note could still credit (`HandlerErrorCreditLimit`). */
   creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  existingInvoice?: SafeErrorBody["existingInvoice"] | undefined;
   blockedInvoiceDocuments?:
     SafeErrorBody["blockedInvoiceDocuments"] | undefined;
   blockedInvoiceNumbers?: SafeErrorBody["blockedInvoiceNumbers"] | undefined;
@@ -163,6 +169,7 @@ export class HandlerError<
   declare status: TStatus;
   declare hint?: string | undefined;
   declare clause?: HandlerErrorProps["clause"];
+  declare playbookType?: HandlerErrorProps["playbookType"];
   declare contactUrl?: string | undefined;
   declare retryable?: boolean | undefined;
   declare retryAfterMs?: number | undefined;
@@ -178,9 +185,12 @@ export class HandlerError<
   declare attachments?: HandlerErrorAttachment[] | undefined;
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  declare droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
+  declare optionsInUse?: SafeErrorBody["optionsInUse"] | undefined;
   declare endingText?: SafeErrorBody["endingText"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
+  declare existingInvoice?: SafeErrorBody["existingInvoice"] | undefined;
   declare blockedInvoiceDocuments?:
     SafeErrorBody["blockedInvoiceDocuments"] | undefined;
   declare blockedInvoiceNumbers?:
@@ -192,6 +202,7 @@ export class HandlerError<
     this.status = props.status;
     this.hint = props.hint;
     this.clause = props.clause;
+    this.playbookType = props.playbookType;
     this.contactUrl = props.contactUrl;
     this.retryable = props.retryable;
     this.retryAfterMs = props.retryAfterMs;
@@ -207,9 +218,14 @@ export class HandlerError<
     this.attachments = props.attachments;
     this.unsavedText = props.unsavedText;
     this.taskLinks = props.taskLinks;
+    this.droppedColumns = props.droppedColumns;
+    this.optionsInUse = props.optionsInUse;
     this.endingText = props.endingText;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
+    if (props.existingInvoice !== undefined) {
+      this.existingInvoice = props.existingInvoice;
+    }
     if (props.blockedInvoiceDocuments !== undefined) {
       this.blockedInvoiceDocuments = props.blockedInvoiceDocuments;
     }

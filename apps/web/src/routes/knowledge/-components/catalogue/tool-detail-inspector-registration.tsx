@@ -1,7 +1,7 @@
-import { lazy, Suspense } from "react";
-
 import { isSkillIcon } from "@stll/ui/skill-icon";
 
+import { framePart } from "@/components/frame-part";
+import { inspectorViewPart } from "@/components/inspector/inspector-view-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -14,17 +14,17 @@ import type { ToolDetailPayload } from "@/routes/knowledge/-components/catalogue
 
 // The view itself loads only when a tab opens; the registration is what the
 // inspector needs to restore a tab, so it stays with the Tools route.
-const LazyToolDetailView = lazy(async () => {
+const LazyToolDetailView = inspectorViewPart(async () => {
   const module =
     await import("@/routes/knowledge/-components/catalogue/tool-detail-view");
   return { default: module.ToolDetailView };
 });
 
-const LazyToolDetailRailIcon = lazy(async () => {
+const LazyToolDetailRailIcon = framePart(async () => {
   const module =
     await import("@/routes/knowledge/-components/catalogue/tool-detail-view");
   return { default: module.ToolDetailRailIcon };
-});
+}, "quiet");
 
 // Tool-detail tabs live next to a route; they auto-close when the
 // user navigates away from `/knowledge/tools` so the rail doesn't
@@ -78,11 +78,7 @@ function ToolDetailViewRenderer(
 function ToolDetailRailIconRenderer(
   props: InspectorRailIconProps<ToolDetailPayload>,
 ) {
-  return (
-    <Suspense fallback={null}>
-      <LazyToolDetailRailIcon {...props} />
-    </Suspense>
-  );
+  return <LazyToolDetailRailIcon {...props} />;
 }
 
 registerInspectorView<ToolDetailPayload>({

@@ -24,7 +24,16 @@ test("HTML text excludes scripts and styles at every nesting depth", async () =>
       const $ = load(html);
       const original = $.html();
       expect(visibleHtmlText($("body"))).toBe("VisibleTail");
-      expect(inlinesToPlainText(walkInlines($, $("body")))).toBe("VisibleTail");
+      expect(
+        inlinesToPlainText(
+          walkInlines($, $("body"), {
+            scripts: {
+              sup: "unwrap-output-unchanged",
+              sub: "unwrap-output-unchanged",
+            },
+          }),
+        ),
+      ).toBe("VisibleTail");
       expect($.html()).toBe(original);
     }),
     { numRuns: 20 },
@@ -95,7 +104,16 @@ test("Table rows retain nested cell text exactly once", async () => {
             $(row)
               .children("td, th")
               .toArray()
-              .map((cell) => inlinesToPlainText(walkInlines($, $(cell))))
+              .map((cell) =>
+                inlinesToPlainText(
+                  walkInlines($, $(cell), {
+                    scripts: {
+                      sup: "unwrap-output-unchanged",
+                      sub: "unwrap-output-unchanged",
+                    },
+                  }),
+                ),
+              )
               .join(""),
           )
           .join("");

@@ -1,3 +1,5 @@
+// parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
 // parser-output-unchanged: [at-lvwg] Identity findings remain report-only and preserve the parsed detail.
 // parser-output-unchanged: [at-asylgh] Identity findings remain report-only and preserve the parsed detail.
@@ -46,7 +48,6 @@ import type { DecisionTextFields } from "@stll/case-law-ingestion-core/decision-
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   isPersistableSourceDocumentId,
@@ -69,6 +70,7 @@ import {
   DETAIL_IDENTITY,
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
+  unverifiedListing,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -77,6 +79,7 @@ import {
   type ReadOutcome,
   type StoredReadOutcome,
 } from "@stll/case-law-ingestion-core/read-outcome";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import type { RisDocumentSections } from "@stll/case-law-parsers/at-ris";
 import type { RisEmbeddedFile } from "@stll/case-law-parsers/at-ris-markup";
@@ -1190,7 +1193,7 @@ const NO_SECTIONS: RisDocumentSections = {};
 type BuildListingOnlyOptions = {
   identity: RisIdentity;
   item: RisListingItem;
-  reason: string;
+  reason: string | ReturnType<typeof unverifiedListing>;
   source: AtRisSourceDefinition;
   rawDetail?: string | undefined;
   headnoteListing?: string | undefined;
@@ -1211,15 +1214,21 @@ const buildListingOnly = ({
   const caseNumber = data.caseNumber ?? `RIS ${sourceDocumentId}`;
   const court = data.court ?? `RIS ${source.application}`;
   const raw = storedRaw({ item, documentXml: rawDetail, headnoteListing });
+  const { fields, metadata } =
+    typeof reason === "string"
+      ? {
+          fields: { sourceDocumentId, isListingOnly: true },
+          metadata: { detailStatus: reason },
+        }
+      : reason;
   const listing = plainTextIngestionResult(
     {
-      sourceDocumentId,
+      ...fields,
       sourceDocumentIdRepairAliases,
       caseNumber,
       ...(data.caseNumber === undefined
         ? { caseNumberIsPlaceholder: true }
         : {}),
-      isListingOnly: true,
       ecli: data.ecli,
       court,
       country: ADAPTER_MANIFESTS[source.key].country,
@@ -1242,7 +1251,7 @@ const buildListingOnly = ({
           ...decisionMetadata(source, data, NO_SECTIONS),
           sourceAttribution: publisherCredit("ris", { type: "unmodified" }),
           court,
-          detailStatus: reason,
+          ...metadata,
           ...(readOutcome === undefined
             ? {}
             : { [READ_OUTCOME_METADATA_KEY]: readOutcome }),
@@ -1824,10 +1833,12 @@ const resolveRisIdentityDecision = ({
           decision: buildListingOnly({
             identity,
             item,
-            reason:
+            reason: unverifiedListing(
+              sourceDocumentId,
               outcome === "mismatch"
                 ? DETAIL_IDENTITY.MISMATCH
                 : DETAIL_IDENTITY.MISSING,
+            ),
             source,
             rawDetail: documentXml,
             headnoteListing,

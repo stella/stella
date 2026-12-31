@@ -147,3 +147,46 @@ describe("reserving the inspector pane while tabs restore", () => {
     expect(loadingFrameReservesPane()).toBe(false);
   });
 });
+
+test("a reload on another member page restores the signal view but leaves the Tools tab behind", async () => {
+  await import("./workspace-inspector-views");
+  const { getInspectorView } = await import("./view-registry");
+  assignUserStorage(scope.userId);
+  const first = renderHook(() => useInspectorTabPersistence(scope));
+  const signalId = "signal-1";
+  const id = "inbox-signal:signal-1";
+  act(() => {
+    const { openView } = useInspectorTabsStore.getState();
+    openView({
+      type: "inbox-signal",
+      id,
+      label: "Signal",
+      payload: { signalId },
+    });
+    openView({
+      type: "tool-detail",
+      id: "tool-detail:skill:review",
+      label: "Review",
+      ownerRouteId: "/knowledge/tools",
+      payload: {
+        kind: "skill",
+        slug: "review",
+        organizationId: scope.organizationId,
+        iconHint: { icon: null, iconUrl: null },
+      },
+    });
+  });
+  expect(useInspectorTabsStore.getState().tabs).toHaveLength(2);
+  first.unmount();
+  startNewPageLoadForTest();
+  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  renderHook(() => useInspectorTabPersistence(scope));
+  const { tabs } = useInspectorTabsStore.getState();
+  expect(tabs.map((tab) => tab.id)).toEqual([id]);
+  const signal =
+    tabs.find((tab) => tab.type === "view") ??
+    panic("Expected a restored signal");
+  const registration = getInspectorView(signal.viewType);
+  expect(registration?.validate(signal.payload)).toBe(true);
+  expect(registration?.render).toBeFunction();
+});

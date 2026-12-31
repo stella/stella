@@ -400,7 +400,7 @@ const startRun = (
     attachments: [],
     skillFolders: [],
     toolPath: [],
-    unreadablePaths: [],
+    unreadablePaths: [path.join(at.root, "runs")],
     ...launch,
     configDir,
     launch: PLAIN_LAUNCH,
@@ -1885,19 +1885,21 @@ describe("harness holder over its socket", () => {
     const threadStart = v.parse(
       v.looseObject({
         approvalPolicy: v.string(),
-        sandbox: v.string(),
+        permissions: v.string(),
         config: v.record(v.string(), v.unknown()),
       }),
       holder.received().find(({ method }) => method === "thread/start")?.params,
     );
     // The run starts at Ask: Codex's untrusted policy.
-    expect(threadStart).toMatchObject({
-      approvalPolicy: "untrusted",
-      sandbox: "workspace-write",
-    });
+    expect(threadStart.approvalPolicy).toBe("untrusted");
     expect(
-      threadStart.config["sandbox_workspace_write.writable_roots"],
-    ).toEqual([path.join(holder.root, "agent-package-cache")]);
+      threadStart.config[`permissions.${threadStart.permissions}`],
+    ).toMatchObject({
+      filesystem: {
+        [path.join(holder.root, "agent-package-cache")]: "write",
+        [path.join(holder.root, "runs")]: "deny",
+      },
+    });
     const claudeRunId = startRun(
       client,
       holder,
@@ -2383,7 +2385,7 @@ describe("harness holder over its socket", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(root, "runs")],
       session: { type: "fresh" },
       policy: { network: "open", fs: "workspace", approvals: "ask" },
       mcp: {
@@ -2472,7 +2474,7 @@ describe("harness holder over its socket", () => {
         attachments: [],
         skillFolders: [],
         toolPath: [],
-        unreadablePaths: [],
+        unreadablePaths: [path.join(root, "runs")],
         session,
         policy: {
           network: "open",
@@ -2546,7 +2548,7 @@ describe("harness holder over its socket", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(at.root, "runs")],
       session: { type: "fresh" },
       policy: { network: "open", fs: "workspace", approvals: "ask" },
       mcp: {
@@ -2638,7 +2640,7 @@ describe("harness holder over its socket", () => {
         attachments: [],
         skillFolders: [],
         toolPath: [],
-        unreadablePaths: [],
+        unreadablePaths: [path.join(root, "runs")],
         session: { type: "fresh" },
         policy: { network: "open", fs: "workspace", approvals: "ask" },
         mcp: {
@@ -2823,7 +2825,7 @@ describe("harness holder over its socket", () => {
         attachments: [],
         skillFolders: [],
         toolPath: [],
-        unreadablePaths: [],
+        unreadablePaths: [path.join(root, "runs")],
         session: { type: "fresh" },
         policy: { network: "open", fs: "workspace", approvals: "ask" },
         mcp: {
@@ -3115,7 +3117,7 @@ describe("the member's website approvals while a run goes on", () => {
       attachments: [],
       skillFolders: [],
       toolPath: [],
-      unreadablePaths: [],
+      unreadablePaths: [path.join(root, "runs")],
       session: { type: "fresh" },
       policy: {
         network: "open",

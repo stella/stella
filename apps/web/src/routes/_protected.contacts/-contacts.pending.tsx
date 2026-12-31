@@ -63,6 +63,21 @@ export const CONTACT_COLUMNS: readonly ContactColumn[] = [
   { id: "actions", label: null, skeleton: "action" },
 ];
 
+/** A phone's row has room for the name; the contact's page has the rest. */
+export const contactColumnClass = (columnId: string) => {
+  switch (columnId) {
+    case "name":
+      // Takes the room there is, and shortens a longer name to it.
+      return "max-md:w-full max-md:max-w-0";
+    case "email":
+    case "phone":
+    case "matters":
+      return "max-md:hidden";
+    default:
+      return undefined;
+  }
+};
+
 /** Rows held open while the contacts load. */
 const SKELETON_ROW_COUNT = 8;
 
@@ -173,7 +188,10 @@ export const ContactsTableFrame = ({
         {columns.map((column) => (
           <TableHead
             key={column.id}
-            className={cn(column.id === "matters" && "w-24")}
+            className={cn(
+              contactColumnClass(column.id),
+              column.id === "matters" && "w-24",
+            )}
           >
             <ContactColumnLabel column={column} />
           </TableHead>
@@ -209,7 +227,10 @@ export const ContactsSkeletonRows = ({
   Array.from({ length: SKELETON_ROW_COUNT }, (_, row) => (
     <TableRow aria-hidden="true" key={row}>
       {columns.map((column) => (
-        <TableCellFace key={column.id}>
+        <TableCellFace
+          className={cn(contactColumnClass(column.id))}
+          key={column.id}
+        >
           {CONTACT_SKELETON_CELLS[column.skeleton]}
         </TableCellFace>
       ))}

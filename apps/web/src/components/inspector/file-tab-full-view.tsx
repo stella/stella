@@ -1,15 +1,11 @@
 import type { ReactNode } from "react";
 
-import {
-  FullViewPreviewGuard,
-  TabFacetBar,
-} from "@/components/inspector/file-facets";
+import { TabFacetBar } from "@/components/inspector/file-facets";
 import type { Facet } from "@/components/inspector/file-facets";
 import {
   FACETS,
   FULLVIEW_FACETS,
 } from "@/components/inspector/file-tab-panel.logic";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 
 type FileTabFullViewProps = {
@@ -40,33 +36,14 @@ export const FileTabFullView = ({
   tab,
   viewer,
 }: FileTabFullViewProps) => {
-  const setFileFacet = useInspectorTabsStore((s) => s.setFileFacet);
   if (!isActive) {
     return null;
   }
   return (
     <div className="bg-background flex flex-1 flex-col overflow-hidden">
-      {/* The guard exists because the main view is normally the preview.
-          When the route has handed that pane to the review, it is not, and
-          the preview belongs here. */}
-      {!readsDocumentInInspector && (
-        <FullViewPreviewGuard
-          facet={tab.facet}
-          setFileFacet={setFileFacet}
-          tabId={tab.id}
-        />
-      )}
       {header}
       <TabFacetBar
         isActive={isActive}
-        // Preview is intentionally absent in fullscreen — the
-        // main view IS the preview. If the user enters Full
-        // view with Preview active in sidepeek, the
-        // FullViewPreviewGuard above swaps to Metadata and
-        // pulses the Minimize button so they know how to get
-        // a side-by-side view back. The exception is the swapped
-        // arrangement, where this panel is the only place the
-        // document can be read.
         baseFacets={readsDocumentInInspector ? FACETS : FULLVIEW_FACETS}
         entityId={tab.entityId}
         facet={facet}
@@ -85,9 +62,6 @@ export const FileTabFullView = ({
           <div className="flex min-h-0 min-w-0 flex-1">{viewer}</div>
         )}
         {facetContent}
-        {/* Without the swap there is no preview branch here: the main
-         *  view IS the preview, and FullViewPreviewGuard above moves a
-         *  stale "preview" facet to "metadata" on entry. */}
       </div>
     </div>
   );

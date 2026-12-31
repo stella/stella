@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
@@ -339,7 +340,7 @@ const MemberStyleSetsPage = () => {
             ? t("styleSets.compose.inUse")
             : describeUserError(error, t("styleSets.deleteFailed"))
         }
-        inputLabel={t("styleSets.deleteConfirmation")}
+        inputLabel={t("common.typeNameToConfirm")}
         loading={busy}
         onConfirm={remove}
         onOpenChange={(open) => {
@@ -348,7 +349,10 @@ const MemberStyleSetsPage = () => {
           }
         }}
         open={deleteTarget !== null}
-        title={t("styleSets.deleteTitle")}
+        phrase="in-title"
+        title={t("styleSets.deleteTitle", {
+          name: isolatedText(deleteTarget?.name ?? ""),
+        })}
       />
       {editorTarget && (
         <StyleSetEditorDialog

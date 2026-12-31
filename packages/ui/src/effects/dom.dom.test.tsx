@@ -3,6 +3,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { ObservedSystem } from "./dom";
+
 GlobalRegistrator.register();
 const previousActEnvironment: unknown = Reflect.get(
   globalThis,
@@ -10,8 +12,9 @@ const previousActEnvironment: unknown = Reflect.get(
 );
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const { act, cleanup, render } = await import("@testing-library/react");
-const { StrictMode, useState } = await import("react");
+const { createRef, StrictMode, useState } = await import("react");
 const {
+  createObservedSystem,
   createOscillationBreaker,
   flatEqual,
   useLayoutMeasurement,
@@ -163,6 +166,39 @@ describe("useObjectUrl", () => {
 });
 
 describe("useObservedValue", () => {
+  test("its type refuses a ref and a literal", () => {
+    const refused: Parameters<typeof useObservedValue>[0][] = [
+      // @ts-expect-error a ref that attaches later would never be observed
+      createRef<HTMLDivElement>(),
+      // @ts-expect-error a literal would be a new system on each render
+      {},
+    ];
+    expect(refused).toHaveLength(2);
+  });
+
+  test("observes a system outside the DOM, and starts over with another one", async () => {
+    const emits: ((value: string) => void)[] = [];
+    const Reading = ({ system }: { system: ObservedSystem }) => (
+      <p>
+        {useObservedValue(
+          system,
+          (_system, emit: (value: string) => void) => {
+            emits.push(emit);
+            return () => undefined;
+          },
+          [],
+          "waiting",
+        )}
+      </p>
+    );
+    const view = render(<Reading system={createObservedSystem()} />);
+    await act(async () => emits.at(-1)?.("first"));
+    expect(view.container.textContent).toBe("first");
+    view.rerender(<Reading system={createObservedSystem()} />);
+    expect(view.container.textContent).toBe("waiting");
+    expect(emits).toHaveLength(2);
+  });
+
   test("holds a layout feedback alternation under StrictMode", () => {
     const errors: unknown[] = [];
     const originalReportError = globalThis.reportError;

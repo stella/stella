@@ -482,6 +482,10 @@
     },
     "continueAs": "Weiter als {email}",
     "enterCallbackAddress": "Fügen Sie die vollständige Adresse aus dem Anmelde-Tab im Browser ein.",
+    "expiredNotice": {
+      "body": "stella kann es nach der Anmeldung wieder nutzen.",
+      "title": "Erneut bei {tool} anmelden"
+    },
     "failure": {
       "browserUnavailable": "Ihr Browser konnte nicht geöffnet werden. Versuchen Sie es erneut.",
       "callbackUnavailable": "Die Anmeldung konnte auf diesem Computer nicht vorbereitet werden. Versuchen Sie es erneut.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Die Liste konnte nicht in dieser Datei gespeichert werden. Wählen Sie einen anderen Speicherort und versuchen Sie es erneut."
       }
     },
-    "description": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
-    "descriptionCloud": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird von stella KI umgewandelt und von stella nicht gespeichert.",
     "destination": {
       "audioLeaves": "Audio verlässt diesen Computer.",
       "chooseModel": "Wählen Sie ein Modell",
@@ -1025,10 +1027,10 @@
       "model": "Umwandlungsmodell",
       "modelWithdrawn": "Das gewählte Modell wird nicht mehr angeboten. Wählen Sie ein anderes; bis dahin wird auf diesem Computer transkribiert.",
       "outsideRegion": "Außerhalb Ihrer Region",
-      "retainsData": "Speichert Ihre Aufnahmen",
+      "retainsData": "Speichert Audio und Transkript",
       "retainsDataTitle": "{provider} speichert, was Sie diktieren",
       "retainsDataWarning": "Dieses Modell läuft über ein Konto ohne Zero Data Retention. {provider} speichert Audio und Transkript von allem, was Sie diktieren, nach eigenen Bedingungen und außerhalb der Kontrolle von stella. Prüfen Sie die Nutzungsbedingungen von {provider}.",
-      "retentionSummary": "{provider} speichert Ton. Prüfen Sie die Nutzungsbedingungen.",
+      "retentionSummary": "{provider} speichert Audio und Transkript. Prüfen Sie die Nutzungsbedingungen.",
       "title": "Umwandeln mit",
       "unavailable": "Die Umwandlung mit stella KI ist gerade nicht verfügbar. Versuchen Sie es später erneut.",
       "unavailableProvider": "Der KI-Anbieter Ihrer Organisation bietet keine Umwandlung an.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Prüfen Sie den Mikrofonzugriff in den Windows-Einstellungen und versuchen Sie es dann erneut.",
       "chooseMicrophone": "Mikrofon auswählen …",
       "chooseModel": "Modell wählen…",
+      "cloudPartialBody": "stella KI hat nicht geantwortet. Was bereits transkribiert war, wurde eingefügt.",
+      "cloudPartialTitle": "Das Ende Ihres Diktats fehlt",
       "dismiss": "Schließen",
       "inputDevice": "Eingang: {device}",
       "instructionBody": "Der Text wurde ohne sie eingegeben: Die KI-Überarbeitung war aus, nicht verfügbar oder hat sie nicht übernommen.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Mikrofone konnten nicht geladen werden",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "lockedHint": "Abschließen: {key} · Abbrechen: Esc",
       "noSound": "Kein Ton von <device></device>",
       "pause": "Diktat pausieren",
       "paused": "Diktat pausiert",

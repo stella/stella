@@ -434,7 +434,8 @@ describe("court registry enrichment", () => {
           expect(result.isErr() ? result.error : null).toMatchObject({
             stopKind: "publisher_refusal",
             cause: {
-              refusalScope: "part",
+              reason: "interstitial",
+              refusalScope: header === "cf-mitigated" ? "source" : "part",
               responseStatus: 200,
               cooldownUntil: expect.any(String),
             },

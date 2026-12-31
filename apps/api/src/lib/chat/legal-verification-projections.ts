@@ -212,6 +212,8 @@ export const VERIFY_QUOTE_PROJECTION = v.variant("status", [
       verified: v.literal(false),
       decisionId: passthroughId(),
       textSource: quoteTextSource,
+      onlyGapsDiffer: v.exactOptional(v.literal(true)),
+      note: v.exactOptional(v.string()),
       segments: v.array(
         v.strictObject({
           text: v.string(),

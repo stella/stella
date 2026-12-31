@@ -482,6 +482,10 @@
     },
     "continueAs": "Continuer en tant que {email}",
     "enterCallbackAddress": "Collez l’adresse complète depuis l’onglet de connexion du navigateur.",
+    "expiredNotice": {
+      "body": "stella pourra à nouveau l’utiliser après votre connexion.",
+      "title": "Reconnectez-vous à {tool}"
+    },
     "failure": {
       "browserUnavailable": "Votre navigateur n’a pas pu être ouvert. Réessayez.",
       "callbackUnavailable": "La connexion n’a pas pu être préparée sur cet ordinateur. Réessayez.",
@@ -1012,8 +1016,6 @@
         "unwritable": "Impossible d’enregistrer la liste dans ce fichier. Choisissez un autre emplacement et réessayez."
       }
     },
-    "description": "Maintenez {shortcut} et parlez. Le texte apparaît dans l'application que vous utilisez. La parole est transcrite sur cet ordinateur et n'est pas conservée.",
-    "descriptionCloud": "Maintenez {shortcut} et parlez. Le texte apparaît dans l’application que vous utilisez. La parole est transcrite par stella AI et n’est pas conservée par stella.",
     "destination": {
       "audioLeaves": "L’audio quitte cet ordinateur.",
       "chooseModel": "Choisissez un modèle",
@@ -1025,10 +1027,10 @@
       "model": "Modèle de transcription",
       "modelWithdrawn": "Le modèle choisi n’est plus proposé. Choisissez-en un autre ; en attendant, la dictée est transcrite sur cet ordinateur.",
       "outsideRegion": "Hors de votre région",
-      "retainsData": "Conserve votre audio",
+      "retainsData": "Conserve l’audio et la transcription",
       "retainsDataTitle": "{provider} conserve ce que vous dictez",
       "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. Vérifiez les conditions d’utilisation de {provider}.",
-      "retentionSummary": "{provider} garde l’audio. Vérifiez ses conditions d’utilisation.",
+      "retentionSummary": "{provider} garde l’audio et la transcription. Vérifiez ses conditions d’utilisation.",
       "title": "Transcrire avec",
       "unavailable": "La transcription par stella AI n’est pas disponible pour le moment. Réessayez plus tard.",
       "unavailableProvider": "Le fournisseur d’IA de votre organisation ne propose pas de transcription.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Vérifiez l'accès au micro dans les Paramètres Windows, puis réessayez.",
       "chooseMicrophone": "Choisir le micro…",
       "chooseModel": "Choisir un modèle…",
+      "cloudPartialBody": "stella AI n’a pas répondu. Ce qui était déjà transcrit a été inséré.",
+      "cloudPartialTitle": "La fin de votre dictée manque",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
       "instructionBody": "Le texte a été saisi sans elle : la correction par l’IA était désactivée, indisponible ou ne l’a pas prise en compte.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Impossible de charger les microphones",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
-      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "lockedHint": "Terminer : {key} · Annuler : Échap",
       "noSound": "Aucun son de <device></device>",
       "pause": "Mettre la dictée en pause",
       "paused": "Dictée en pause",

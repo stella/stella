@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 import { panic } from "better-result";
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: a run's cloned nodes are appended one at a time instead of spread into append; same nodes, same order.
@@ -1057,7 +1058,7 @@ const INLINE_OPTIONS = {
     bold: ["wyrok_wytluszczenie"],
     italic: ["wyrok_kursywa"],
   },
-  superscripts: true,
+  scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
 } as const;
 
 const isBlankEdge = (inline: Inline | undefined): boolean =>

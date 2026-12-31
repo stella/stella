@@ -250,6 +250,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "STELLA_CLIENT_ADDRESS_HEADER",
   "STELLA_COLLAB_PORT",
   "STELLA_COMMIT_SHA",
+  "STELLA_DOCX_PARSER_IN_PROCESS",
   "STELLA_TRUSTED_PROXY_CIDRS",
   "STELLA_USAGE_POLICY_SEEDS",
   "STELLA_VERSION",
@@ -1173,6 +1174,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   APNS_TEAM_ID: ENV_CREDENTIAL_KIND.notCredential,
   APNS_PRIVATE_KEY: ENV_CREDENTIAL_KIND.credential,
   STELLA_COMMIT_SHA: ENV_CREDENTIAL_KIND.notCredential,
+  STELLA_DOCX_PARSER_IN_PROCESS: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_ORIGIN_VERIFY_SECRET: ENV_CREDENTIAL_KIND.credential,
   STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS: ENV_CREDENTIAL_KIND.credential,
   STELLA_SIGNUP_RATE_LIMIT_IP_SOURCE: ENV_CREDENTIAL_KIND.notCredential,
@@ -1627,6 +1629,9 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 ]);
 
 export const TOOLING_ENV_KEYS = new Set([
+  // publisher-refusal-hold.postgres.test.ts names the source its fresh
+  // process crawls.
+  "CRAWL_TEST_SOURCE",
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
   // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
   // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the

@@ -7,6 +7,7 @@ import type { DocxCompatibility } from "@stll/folio-react";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import { useLockedEditAttemptStore } from "@/components/inspector/locked-edit-attempt";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 
@@ -41,7 +42,7 @@ type UseDocxEditOpeningOptions = {
   editSession: Pick<EditSession, "open" | "resetError" | "state">;
   fieldId: string;
   isEditing: boolean;
-  onBlockedUnlock: (() => void) | undefined;
+  isOlderVersion: boolean;
   onClose: () => void;
   /** Set while an edit request waits for the compatibility probe. */
   pendingEditRequestRef: RefObject<boolean>;
@@ -62,7 +63,7 @@ export const useDocxEditOpening = ({
   editSession,
   fieldId,
   isEditing,
-  onBlockedUnlock,
+  isOlderVersion,
   onClose,
   pendingEditRequestRef,
   previewFile,
@@ -109,7 +110,10 @@ export const useDocxEditOpening = ({
     }
 
     if (!canUnlock) {
-      return { type: "blocked", reason: "readOnly" };
+      return {
+        type: "blocked",
+        reason: isOlderVersion ? "olderVersion" : "readOnly",
+      };
     }
 
     const blockReason = getDocxEditBlockReason({
@@ -143,6 +147,7 @@ export const useDocxEditOpening = ({
     return await waitUntilEditable(openOnRequest);
   }, [
     access.type,
+    isOlderVersion,
     compatibility?.canSafelyEdit,
     canUnlock,
     collaborationEnabled,
@@ -158,7 +163,11 @@ export const useDocxEditOpening = ({
 
   // Taking the session back from the tab that took it: the same open call,
   // which rotates the session token away from that tab in turn.
+  const reportLockedAttempt = useLockedEditAttemptStore((s) => s.report);
   const reopenReleasedSession = () => {
+    if (!canUnlock) {
+      return;
+    }
     detached(openSession(), "docx-browser-editor.reopen-released-session");
   };
 
@@ -187,7 +196,12 @@ export const useDocxEditOpening = ({
   // Auto-open when this component is used as a direct editor, or when the
   // preview is explicitly unlocked from the shell toolbar.
   useExternalSyncEffect(() => {
-    if (!isEditing || previewFile === null || didOpenRef.current) {
+    if (
+      !canUnlock ||
+      !isEditing ||
+      previewFile === null ||
+      didOpenRef.current
+    ) {
       return;
     }
     if (compatibility === null || state.status !== "idle") {
@@ -205,6 +219,7 @@ export const useDocxEditOpening = ({
     }
     detached(openSession(), "docx-browser-editor.open");
   }, [
+    canUnlock,
     compatibility,
     collaborationEnabled,
     isEditing,
@@ -226,7 +241,6 @@ export const useDocxEditOpening = ({
 
   const handleUnlock = () => {
     if (!canUnlock) {
-      onBlockedUnlock?.();
       return;
     }
 
@@ -258,6 +272,10 @@ export const useDocxEditOpening = ({
   };
 
   const handleLockedEditAttempt = () => {
+    if (isOlderVersion) {
+      reportLockedAttempt(fieldId);
+      return;
+    }
     if (!isUnlocked) {
       handleUnlock();
     }

@@ -469,6 +469,30 @@ describe("editing a draft invoice line", () => {
     }
   });
 
+  test("a save whose answer is lost names the connection and keeps the edit", async () => {
+    serveLines({ loseReply: true });
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      mount(draftLine());
+
+      await typeInto(field(messages.common.description), "Lease review, call");
+      await click(messages.common.save);
+
+      await waitFor(() => {
+        expect(toasts).toHaveBeenCalledTimes(1);
+      });
+      expect(toasts.mock.calls.at(0)?.[0]).toMatchObject({
+        title: messages.common.networkError,
+      });
+      expect(field(messages.common.description)).toHaveProperty(
+        "value",
+        "Lease review, call",
+      );
+    } finally {
+      toasts.mockRestore();
+    }
+  });
+
   test("an edited line shows what was recorded and resets to it", async () => {
     const calls = serveLines();
     const client = mount(

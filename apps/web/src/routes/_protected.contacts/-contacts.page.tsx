@@ -107,6 +107,7 @@ import {
 import {
   CONTACT_COLUMNS,
   CONTACT_FILTERS,
+  contactColumnClass,
   contactFilterButton,
   CONTACTS_SEARCH_CLASS,
   CONTACTS_TOOLBAR_BUTTON_SIZE,
@@ -723,6 +724,7 @@ const ContactTableRow = ({
           cell.column.id === "select" || cell.column.id === "actions";
         return (
           <TableCell
+            className={cn(contactColumnClass(cell.column.id))}
             key={cell.id}
             onClick={
               stopsRowClick ? (event) => event.stopPropagation() : undefined

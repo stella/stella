@@ -9,9 +9,11 @@ import { assertProperty } from "@stll/property-testing";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import {
   ANNOTATION_JSON_SCHEMA_KEYWORDS,
+  projectBoundedJsonSchema,
   projectToProviderSafeJsonSchema,
   PROVIDER_SAFE_JSON_SCHEMA_KEYWORDS,
   providerSafeJsonSchemaOptionsForTanStackProvider,
+  SERVICE_SCHEMA_MAX_SIZE,
   VALUE_CONSTRAINT_JSON_SCHEMA_KEYWORDS,
 } from "@/api/lib/provider-safe-json-schema";
 import {
@@ -1482,6 +1484,294 @@ describe("projectToProviderSafeJsonSchema", () => {
         },
       ),
       { numRuns: 100 },
+    );
+  });
+});
+
+/** Definitions that each name the next one twice, and how often they are
+ *  looked at. */
+const doublingDefinitions = (steps: number) => {
+  const looks = { count: 0 };
+  const definitions = Array.from({ length: steps }, (_, step) => {
+    const next = { $ref: `#/$defs/Step${step + 1}` };
+    const properties = { left: next, right: next };
+    return [
+      `Step${step}`,
+      step === steps - 1
+        ? { type: "string" }
+        : {
+            type: "object",
+            get properties() {
+              looks.count += 1;
+              return properties;
+            },
+          },
+    ] as const;
+  });
+  return {
+    looks,
+    schema: {
+      type: "object",
+      properties: { root: { $ref: "#/$defs/Step0" } },
+      $defs: Object.fromEntries(definitions),
+    },
+  };
+};
+
+const nullUnionStrategies = ["json-schema", "openapi"] as const;
+
+const nested = (
+  depth: number,
+  around: (inner: Record<string, unknown>) => Record<string, unknown>,
+) => {
+  let schema: Record<string, unknown> = { type: "string" };
+  for (let level = 0; level < depth; level += 1) {
+    schema = around(schema);
+  }
+  return schema;
+};
+
+const definitionName = fc.constantFrom("A", "B", "C");
+
+/** Schemas that name definitions, themselves included, and combine them. */
+const { schema: referringSchema } = fc.letrec<{
+  schema: Record<string, unknown>;
+}>((tie) => ({
+  schema: fc.oneof(
+    { maxDepth: 3, withCrossShrink: true },
+    scalarSchema,
+    definitionName.map((name) => ({ $ref: `#/$defs/${name}` })),
+    fc.record(
+      {
+        type: fc.constantFrom("object", ["object", "null"], ["string", "null"]),
+        description: fc.string({ maxLength: 12 }),
+        properties: fc.dictionary(schemaPropertyName, tie("schema"), {
+          maxKeys: 3,
+        }),
+        additionalProperties: fc.oneof(fc.boolean(), tie("schema")),
+        items: fc.oneof(
+          tie("schema"),
+          fc.array(tie("schema"), { maxLength: 2 }),
+        ),
+        anyOf: fc.array(tie("schema"), { minLength: 1, maxLength: 3 }),
+        allOf: fc.array(tie("schema"), { minLength: 1, maxLength: 2 }),
+        enum: fc.array(jsonSchemaLiteral, { minLength: 1, maxLength: 3 }),
+      },
+      { requiredKeys: [] },
+    ),
+  ),
+}));
+
+const schemaWithDefinitions = fc
+  .tuple(referringSchema, referringSchema, referringSchema, referringSchema)
+  .map(([root, A, B, C]) => ({ ...root, $defs: { A, B, C } }));
+
+describe("the size of a projected tool schema", () => {
+  test("is bounded where definitions name each other", () => {
+    const { looks, schema } = doublingDefinitions(30);
+    expect(
+      projectBoundedJsonSchema(schema, { maxSize: SERVICE_SCHEMA_MAX_SIZE }),
+    ).toEqual({ status: "too-large" });
+    expect(looks.count).toBeGreaterThan(0);
+    expect(looks.count).toBeLessThan(100_000);
+  });
+
+  const names = Array.from({ length: 2000 }, (_, index) => `name${index}`);
+  const usedManyTimes = (definition: Record<string, unknown>) => ({
+    properties: Object.fromEntries(
+      names.map((name) => [name, { $ref: "#/$defs/Shared" }]),
+    ),
+    $defs: { Shared: definition },
+  });
+
+  test.each([
+    [
+      "nested type lists",
+      nested(40, (inner) => ({
+        type: ["object", "null"],
+        properties: { inner },
+      })),
+    ],
+    [
+      "one long text in many places",
+      usedManyTimes({ type: "string", description: "x".repeat(10_000) }),
+    ],
+    ["one long enum in many places", usedManyTimes({ enum: names })],
+    [
+      "a union whose parent is copied into every branch",
+      {
+        properties: Object.fromEntries(names.map((name) => [name, {}])),
+        anyOf: names.map((description) => ({ description })),
+      },
+    ],
+    [
+      "a union no branch of which is written",
+      usedManyTimes({
+        type: "string",
+        anyOf: [...names.map(() => ({ type: "string", maxLength: 1 })), {}],
+      }),
+    ],
+    [
+      "a list of required names whose merge fails",
+      usedManyTimes({
+        type: "object",
+        anyOf: [{ required: names, type: "string" }],
+      }),
+    ],
+    [
+      "properties whose merge fails",
+      usedManyTimes({
+        type: "object",
+        anyOf: [
+          {
+            properties: Object.fromEntries(names.map((name) => [name, {}])),
+            type: "string",
+          },
+        ],
+      }),
+    ],
+  ])("is bounded for %s", (_, schema) => {
+    expect(
+      projectBoundedJsonSchema(schema, {
+        maxSize: SERVICE_SCHEMA_MAX_SIZE,
+        nullUnionStrategy: "json-schema",
+      }),
+    ).toEqual({ status: "too-large" });
+  });
+
+  test.each([
+    ["properties", { type: "object" }, "properties"],
+    ["items", { type: "array" }, "items"],
+    ["allOf", {}, "allOf"],
+    ["anyOf", { description: "Either" }, "anyOf"],
+    ["a union with null", {}, "nullable"],
+    ["a union of one", {}, "single"],
+    ["oneOf", { description: "One" }, "oneOf"],
+  ] as const)("is bounded in depth through %s", (_, around, form) => {
+    const schema = (depth: number) =>
+      nested(depth, (inner) => {
+        const held = {
+          properties: { properties: { inner } },
+          items: { items: inner },
+          allOf: { allOf: [inner] },
+          anyOf: { anyOf: [inner, { type: "number" }] },
+          nullable: { anyOf: [inner, { type: "null" }] },
+          single: { anyOf: [inner] },
+          oneOf: { oneOf: [inner] },
+        };
+        return { ...around, ...held[form] };
+      });
+    for (const nullUnionStrategy of nullUnionStrategies) {
+      const statusAt = (depth: number) =>
+        projectBoundedJsonSchema(schema(depth), {
+          maxSize: SERVICE_SCHEMA_MAX_SIZE,
+          nullUnionStrategy,
+        }).status;
+      expect(statusAt(45)).toBe("projected");
+      expect(statusAt(200)).toBe("too-large");
+      expect(statusAt(60_000)).toBe("too-large");
+    }
+  });
+
+  test("is bounded in depth through the values it compares", () => {
+    const statusAt = (depth: number) => {
+      const value = nested(depth, (inner) => ({ inner }));
+      return projectBoundedJsonSchema(
+        { enum: [value, 1], anyOf: [{ enum: [value, 2] }] },
+        { maxSize: SERVICE_SCHEMA_MAX_SIZE },
+      ).status;
+    };
+    expect(statusAt(45)).toBe("projected");
+    expect(statusAt(200)).toBe("too-large");
+    expect(statusAt(60_000)).toBe("too-large");
+  });
+
+  test("looks at no further branch once there is no room", () => {
+    let looks = 0;
+    const branches = Array.from({ length: 3000 }, () => ({
+      get maxLength() {
+        looks += 1;
+        return 1;
+      },
+    }));
+    const siblings = Object.fromEntries(
+      Array.from({ length: 3000 }, (_, index) => [`x-${index}`, 0]),
+    );
+    expect(
+      projectBoundedJsonSchema(
+        { ...siblings, anyOf: branches },
+        { maxSize: SERVICE_SCHEMA_MAX_SIZE },
+      ),
+    ).toEqual({ status: "too-large" });
+    expect(looks).toBeGreaterThan(0);
+    expect(looks).toBeLessThan(1000);
+  });
+
+  test("is bounded where null branches are only looked at", () => {
+    const definition = {
+      anyOf: [{ enum: names.map(() => null) }, { type: "string" }],
+    };
+    expect(
+      projectBoundedJsonSchema(usedManyTimes(definition), {
+        maxSize: SERVICE_SCHEMA_MAX_SIZE,
+        nullUnionStrategy: "openapi",
+      }),
+    ).toEqual({ status: "too-large" });
+  });
+
+  test("leaves a definition used in several places whole in each", () => {
+    const person = {
+      type: "object",
+      properties: { mail: { type: "string", description: "Address" } },
+      required: ["mail"],
+    };
+    const use = { $ref: "#/$defs/Person" };
+    expect(
+      projectBoundedJsonSchema(
+        {
+          type: "object",
+          properties: {
+            from: use,
+            to: { type: "array", items: use },
+            reply: { ...use, description: "Where answers go" },
+          },
+          $defs: { Person: person },
+        },
+        { maxSize: SERVICE_SCHEMA_MAX_SIZE },
+      ),
+    ).toMatchObject({
+      status: "projected",
+      schema: {
+        type: "object",
+        properties: {
+          from: person,
+          to: { type: "array", items: person },
+          reply: { ...person, description: "Where answers go" },
+        },
+      },
+    });
+  });
+
+  test("api.provider-schema.size-never-changes-the-result", async () => {
+    await assertProperty(
+      "api.provider-schema.size-never-changes-the-result",
+      fc.property(
+        schemaWithDefinitions,
+        fc.constantFrom(...nullUnionStrategies),
+        (schema, nullUnionStrategy) => {
+          const project = (maxSize: number) =>
+            projectBoundedJsonSchema(schema, { maxSize, nullUnionStrategy });
+          const roomy = project(SERVICE_SCHEMA_MAX_SIZE);
+          fc.pre(roomy.status === "projected");
+          expect(project(roomy.size)).toEqual(roomy);
+          expect(project(roomy.size - 1)).toEqual({ status: "too-large" });
+          // What was taken stands for what is written, up to its punctuation.
+          expect(JSON.stringify(roomy.schema).length).toBeLessThan(
+            4 * roomy.size + 20,
+          );
+        },
+      ),
+      { numRuns: 500 },
     );
   });
 });

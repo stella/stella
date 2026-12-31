@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import type { InvoiceDownloadFormat } from "@stll/api-contract/invoice-report";
-import { invoiceCountryOf } from "@stll/invoicing";
+import { invoiceCountryOf, invoiceXmlExportConflicts } from "@stll/invoicing";
 import type { InvoiceCountry } from "@stll/invoicing";
 
 import type { loadLinkedInvoiceData } from "@/api/handlers/invoice-links/document";
@@ -13,7 +13,7 @@ import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename
 
 /**
  * The structured e-invoice a recipient may download beside the PDF, by the
- * seller's country: ISDOC in Czechia, Peppol BIS Billing in Slovakia, UBL
+ * seller's country: normally ISDOC in Czechia, Peppol BIS Billing in Slovakia, UBL
  * (EN 16931) elsewhere. Poland has none here: an FA(3) document is an
  * invoice only once KSeF accepts it, so a file made outside KSeF would
  * mislead its reader.
@@ -25,7 +25,7 @@ const E_INVOICE_FORMAT = {
   EU: "ubl",
 } as const satisfies Record<InvoiceCountry, InvoiceDownloadFormat | null>;
 
-const eInvoiceFormatOf = (document: InvoiceDocumentSource) =>
+const preferredFormatOf = (document: InvoiceDocumentSource) =>
   E_INVOICE_FORMAT[
     invoiceCountryOf(document.seller ?? { country: null, vatId: null })
   ];
@@ -33,6 +33,16 @@ const eInvoiceFormatOf = (document: InvoiceDocumentSource) =>
 type EInvoiceScope = NonNullable<
   Awaited<ReturnType<typeof loadLinkedInvoiceData>>
 >;
+
+const unavailableFile = () =>
+  Result.err(
+    new HandlerError({
+      status: 409,
+      code: "e_invoice_not_buildable",
+      message:
+        "This invoice cannot be downloaded as an e-invoice. Download the PDF instead.",
+    }),
+  );
 
 /**
  * The invoice's e-invoice file, null when its seller's country has none, or
@@ -42,15 +52,23 @@ export const buildLinkedEInvoice = async ({
   document,
   exportData,
 }: EInvoiceScope) => {
-  const format = eInvoiceFormatOf(document);
-  if (format === null) {
+  const preferred = preferredFormatOf(document);
+  if (preferred === null) {
     return Result.ok(null);
   }
   const invoiceIds = [document.invoice.id];
   const records = toExportRecords(exportData, invoiceIds);
   if (records.isErr()) {
-    return Result.err(records.error);
+    return unavailableFile();
   }
+  // A link offers one format. A separate reference on a cash or card invoice
+  // has its own field in UBL. Never retry a failed export as a different file.
+  const format =
+    preferred === "isdoc" &&
+    invoiceXmlExportConflicts(preferred, records.value).at(0)?.reason ===
+      "reference"
+      ? "ubl"
+      : preferred;
   const file = await buildInvoiceExportFile({
     format,
     records: records.value,
@@ -58,13 +76,7 @@ export const buildLinkedEInvoice = async ({
     packageId: `stella-${Bun.randomUUIDv7()}`,
   });
   if (file.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: "e_invoice_not_buildable",
-        message: file.error.message,
-      }),
-    );
+    return unavailableFile();
   }
   return Result.ok({
     ...file.value,

@@ -17,7 +17,7 @@ import {
 import { chatLocalRunShownText } from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
-import { runRelativePath } from "./step-output";
+import { isPlacedByReader, runRelativePath } from "./step-output";
 import { HARNESS_TOOL_NAMES } from "./tool-parts";
 
 /**
@@ -100,14 +100,21 @@ export const followedPath = (
 
 /**
  * `given` read against `cwd`, joined as written: resolving `..` by name first
- * could skip a link. One with a root of its own stays, whole or not.
+ * could skip a link. One with a root of its own stays, whole or not. `null`
+ * where only its reader knows the place.
  */
 const readAgainst = (
   given: string,
   cwd: string | null,
   { parse, sep }: PathSystem["pathApi"],
-) =>
-  cwd === null || parse(given).root !== "" ? given : `${cwd}${sep}${given}`;
+): string | null => {
+  if (isPlacedByReader(given)) {
+    return null;
+  }
+  return cwd === null || parse(given).root !== ""
+    ? given
+    : `${cwd}${sep}${given}`;
+};
 
 /** The place `given` leads to, read against `cwd`; unknown for no path. */
 export const touchedPath = (
@@ -115,10 +122,8 @@ export const touchedPath = (
   cwd: string | null,
   system: PathSystem = THIS_COMPUTER,
 ): TouchedPath => {
-  const located =
-    given === ""
-      ? null
-      : followedPath(readAgainst(given, cwd, system.pathApi), system);
+  const read = given === "" ? null : readAgainst(given, cwd, system.pathApi);
+  const located = read === null ? null : followedPath(read, system);
   return located === null
     ? { type: "unplaced", path: given }
     : { type: "located", path: located };
@@ -164,6 +169,9 @@ export const touchedPattern = (
 ): TouchedPath => {
   const { pathApi } = system;
   const absolute = readAgainst(pattern, cwd, pathApi);
+  if (absolute === null) {
+    return { type: "unplaced", path: pattern };
+  }
   const { root } = pathApi.parse(absolute);
   const parts = partsOf(absolute.slice(root.length), pathApi);
   const wild = parts.findIndex((part) => /[*?[{]/u.test(part));
@@ -245,9 +253,10 @@ export const approvalPathNames = (
   const workspace = followedPath(workspaceDir, system) ?? workspaceDir;
   return touched.map((entry) => {
     if (entry.type === "unplaced") {
-      // One with a root already reads as outside the run's folder.
+      // One with a root, or placed by its reader, already reads as outside the
+      // run's folder.
       return spelledOutName(
-        pathApi.parse(entry.path).root !== ""
+        pathApi.parse(entry.path).root !== "" || isPlacedByReader(entry.path)
           ? entry.path
           : `${UNPLACED_PREFIX}${entry.path}`,
       );

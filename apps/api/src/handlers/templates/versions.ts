@@ -22,6 +22,8 @@ import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliase
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
+import { LIMITS } from "@/api/lib/limits";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -308,10 +310,17 @@ type DiffSourcesProps = {
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
   versionId: SafeId<"templateVersion">;
+  budget?: RequestBudget | undefined;
 };
 
-const extractDocxText = async (file: ScannedFile): Promise<string> => {
-  const extracted = await extractDocxDocument(file);
+const extractDocxText = async (
+  file: ScannedFile,
+  options: {
+    readonly signal?: AbortSignal | undefined;
+    readonly deadlineAtMs: number;
+  },
+): Promise<string> => {
+  const extracted = await extractDocxDocument(file, options);
   return extracted.paragraphs.map((p) => p.text).join("\n");
 };
 
@@ -326,6 +335,7 @@ export const loadTemplateVersionDiffSources = async ({
   organizationId,
   templateId,
   versionId,
+  budget,
 }: DiffSourcesProps): Promise<TemplateVersionDiffSources> => {
   const loaded = await scopedDb(async (tx) => {
     const template = await tx.query.templates.findFirst({
@@ -372,10 +382,20 @@ export const loadTemplateVersionDiffSources = async ({
 
   const safeDb = safeDbFromScoped(scopedDb);
   const [currentFile, prevFile] = await Promise.all([
-    readStoredTemplateFile({ safeDb, organizationId, row: version }),
+    readStoredTemplateFile({
+      safeDb,
+      organizationId,
+      row: version,
+      signal: budget?.signal,
+    }),
     previousRow === null
       ? Promise.resolve(null)
-      : readStoredTemplateFile({ safeDb, organizationId, row: previousRow }),
+      : readStoredTemplateFile({
+          safeDb,
+          organizationId,
+          row: previousRow,
+          signal: budget?.signal,
+        }),
   ]);
   if (Result.isError(currentFile)) {
     return { type: "unreadable", error: currentFile.error };
@@ -384,10 +404,27 @@ export const loadTemplateVersionDiffSources = async ({
     return { type: "unreadable", error: prevFile.error };
   }
 
-  const [currentText, prevText] = await Promise.all([
-    extractDocxText(currentFile.value),
-    prevFile === null ? Promise.resolve("") : extractDocxText(prevFile.value),
-  ]);
+  let sharedDeadlineAtMs: number;
+  if (budget === undefined) {
+    sharedDeadlineAtMs =
+      performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs;
+  } else {
+    const remaining = budget.remaining();
+    if (Result.isError(remaining)) {
+      return { type: "unreadable", error: remaining.error };
+    }
+    sharedDeadlineAtMs = performance.now() + remaining.value;
+  }
+
+  const parseOptions = {
+    signal: budget?.signal,
+    deadlineAtMs: sharedDeadlineAtMs,
+  };
+  const currentText = await extractDocxText(currentFile.value, parseOptions);
+  const prevText =
+    prevFile === null
+      ? ""
+      : await extractDocxText(prevFile.value, parseOptions);
 
   return { type: "ok", prevText, currentText };
 };

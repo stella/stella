@@ -75,6 +75,22 @@ export const useUnreadableDocx = (
         ?.unreadable === true,
   );
 
+/** Whether an edit of the document runs here, alone or in a shared session. */
+export const useIsDocxEdited = (
+  file: Parameters<typeof docxEditorHostKey>[0],
+) =>
+  useDocxDocumentStatusStore(
+    (state) =>
+      (state.reports[docxEditorHostKey(file)]?.status ?? null) !== null,
+  );
+
+/** A finish on its way holds the page the document is on, not a side panel. */
+export const useIsDocxFinishingOnPage = (hostKey: string) =>
+  useDocxDocumentStatusStore((state) => {
+    const report = state.reports[hostKey];
+    return report?.surface === "fullView" && report.status === "finishing";
+  });
+
 type UseReportDocxDocumentOptions = {
   unreadable?: boolean;
   openCopy?: boolean;

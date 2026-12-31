@@ -55,6 +55,10 @@ const taskA2Dated = createSafeId<"entity">();
 const taskA2Undated = createSafeId<"entity">();
 const taskB1 = createSafeId<"entity">();
 
+const linkedDocument = createSafeId<"entity">();
+const OUTGOING = LIMITS.taskEntityLinksPerDirectionMax + 3;
+const INCOMING = 2;
+
 beforeAll(async () => {
   testDb = await getTestDb();
   ids = createTestIds();
@@ -95,6 +99,23 @@ beforeAll(async () => {
     userId: ids.userA1,
     role: "assignee",
   });
+
+  const others = Array.from({ length: OUTGOING + INCOMING }, (_, index) => ({
+    id: index === 0 ? linkedDocument : createSafeId<"entity">(),
+    workspaceId: ids.wsA1,
+    kind: "document" as const,
+    name: `Linked document ${String(index)}`,
+  }));
+  await testDb.insert(entities).values(others);
+  await testDb.insert(entityLinks).values(
+    others.map(({ id }, index) => ({
+      id: createSafeId<"entityLink">(),
+      workspaceId: ids.wsA1,
+      ...(index < OUTGOING
+        ? { sourceEntityId: taskA1, targetEntityId: id }
+        : { sourceEntityId: id, targetEntityId: taskA1 }),
+    })),
+  );
 });
 
 afterAll(async () => {
@@ -303,37 +324,6 @@ describe("list_tasks with matter_id", () => {
 });
 
 describe("a task with more links than one read lists", () => {
-  const linkedTask = createSafeId<"entity">();
-  const OUTGOING = LIMITS.taskEntityLinksPerDirectionMax + 3;
-  const INCOMING = 2;
-
-  beforeAll(async () => {
-    const others = Array.from({ length: OUTGOING + INCOMING }, (_, index) => ({
-      id: createSafeId<"entity">(),
-      workspaceId: ids.wsA1,
-      kind: "document" as const,
-      name: `Linked document ${String(index)}`,
-    }));
-    await testDb.insert(entities).values([
-      {
-        id: linkedTask,
-        workspaceId: ids.wsA1,
-        kind: "task",
-        name: "Linked task",
-      },
-      ...others,
-    ]);
-    await testDb.insert(entityLinks).values(
-      others.map(({ id }, index) => ({
-        id: createSafeId<"entityLink">(),
-        workspaceId: ids.wsA1,
-        ...(index < OUTGOING
-          ? { sourceEntityId: linkedTask, targetEntityId: id }
-          : { sourceEntityId: id, targetEntityId: linkedTask }),
-      })),
-    );
-  });
-
   test("list_tasks says how many links there are", async () => {
     const context = await createContext({
       organizationId: ids.orgA,
@@ -341,7 +331,7 @@ describe("a task with more links than one read lists", () => {
       memberRole: "member",
     });
     const page = await listTasks(context, {
-      ids: [linkedTask],
+      ids: [taskA1],
       detail: "full",
     });
     const detail = page.tasks.at(0)?.detail;
@@ -372,7 +362,7 @@ describe("a task with more links than one read lists", () => {
       );
     const page = await listTasks(
       { ...context, scopedDb: afterRemoval },
-      { ids: [linkedTask], detail: "full" },
+      { ids: [taskA1], detail: "full" },
     );
     const detail = page.tasks.at(0)?.detail;
     const listed = LIMITS.taskEntityLinksPerDirectionMax + INCOMING;
@@ -380,31 +370,42 @@ describe("a task with more links than one read lists", () => {
     expect(detail?.linksTotal).toBe(listed + 1);
   });
 
+  const readLinks = async (
+    taskId: SafeId<"entity">,
+    cursor?: SafeId<"entityLink">,
+  ) => {
+    const page = await listEntityLinks.handler(
+      createTestHandlerContext<Parameters<typeof listEntityLinks.handler>[0]>({
+        audit: NO_AUDIT,
+        safeDb: createMembershipSafeDb(testDb, {
+          organizationId: ids.orgA,
+          serverValidatedWorkspaceIds: [],
+          userId: ids.userA1,
+        }),
+        scopedDb: NO_DB,
+        workspaceId: ids.wsA1,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        params: { workspaceId: ids.wsA1, taskId },
+        query: cursor === undefined ? {} : { cursor },
+      }),
+    );
+    if (!("items" in page)) {
+      throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
+    }
+    return page;
+  };
+
+  test("a linked document lists its incoming task", async () => {
+    const page = await readLinks(linkedDocument);
+    expect(page.items.map((link) => link.sourceEntity?.id)).toEqual([taskA1]);
+  });
+
   test("the links endpoint pages through all of them, each once", async () => {
     const seen: string[] = [];
     let cursor: SafeId<"entityLink"> | undefined;
     do {
-      const page = await listEntityLinks.handler(
-        createTestHandlerContext<Parameters<typeof listEntityLinks.handler>[0]>(
-          {
-            audit: NO_AUDIT,
-            safeDb: createMembershipSafeDb(testDb, {
-              organizationId: ids.orgA,
-              serverValidatedWorkspaceIds: [],
-              userId: ids.userA1,
-            }),
-            scopedDb: NO_DB,
-            workspaceId: ids.wsA1,
-            session: { activeOrganizationId: ids.orgA },
-            user: { id: ids.userA1 },
-            params: { workspaceId: ids.wsA1, taskId: linkedTask },
-            query: cursor === undefined ? {} : { cursor },
-          },
-        ),
-      );
-      if (!("items" in page)) {
-        throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
-      }
+      const page = await readLinks(taskA1, cursor);
       seen.push(...page.items.map(({ id }) => id));
       cursor =
         page.nextCursor === null

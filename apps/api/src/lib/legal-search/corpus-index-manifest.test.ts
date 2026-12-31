@@ -75,7 +75,7 @@ const EXPECTED_DIGESTS = {
   legislation_v3:
     "a3a9c8005b8475abc0565d4c9ff7aa41b2e9882a86e7202217789ea02c6aa8d0",
   legislation_v4:
-    "7b8e44d1dfa912cd08bd4e02665677de41dbcf83858d670a726fdbd4c266a2c2",
+    "95f2e04f476cba1614627674b47dba2f199b3823d1ef74ce86ec2e1174bc9c5d",
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, string>;
 
 /** The case-law generations that hold every jurisdiction. */
@@ -1069,7 +1069,16 @@ test("legislation v3 is v2 under the v8 commit window and maturation", () => {
 
 test("legislation v4 holds the countries it records and no other; earlier generations hold any", () => {
   const { legislation_v3: v3, legislation_v4: v4 } = CORPUS_INDEX_MANIFESTS;
-  const countries = ["AUT", "CZE", "HUN", "ITA", "POL", "SVK", "USA"] as const;
+  const countries = [
+    "AUT",
+    "CZE",
+    "EU",
+    "HUN",
+    "ITA",
+    "POL",
+    "SVK",
+    "USA",
+  ] as const;
   expect(corpusIndexManifestScopeJurisdictions(v4)).toEqual(countries);
   expect(corpusIndexManifestScopeJurisdictions(v3)).toBeNull();
   // It may serve the family: every country searched in is one it holds.

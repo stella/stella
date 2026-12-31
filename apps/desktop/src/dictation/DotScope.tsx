@@ -7,6 +7,12 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
+import {
+  paintSpeech,
+  recentSpeech,
+  SPEECH_FRAME_MS,
+} from "@stll/ui/speech-level";
+import { cn } from "@stll/ui/utils";
 
 import {
   advanceDotScope,
@@ -23,8 +29,9 @@ import type { DotScopePhase, DotScopeState } from "./dot-scope.logic";
 
 type CapsuleProps = {
   variant: "capsule";
-  muted: boolean;
-  wave: RefObject<HTMLDivElement | null>;
+  readonly muted: boolean;
+  /** Mutable ref carrying the latest microphone loudness in dBFS. */
+  readonly loudnessRef: RefObject<number>;
 };
 
 type DotScopeProps = {
@@ -46,6 +53,28 @@ const readDevicePixelRatio = (): number =>
   typeof window === "undefined"
     ? 1
     : Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR);
+
+const watchDevicePixelRatio = (onChange: () => void): (() => void) => {
+  const controller = new AbortController();
+  const watch = () => {
+    if (controller.signal.aborted) {
+      return;
+    }
+    const media = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio}dppx)`,
+    );
+    media.addEventListener(
+      "change",
+      () => {
+        onChange();
+        watch();
+      },
+      { once: true, signal: controller.signal },
+    );
+  };
+  watch();
+  return () => controller.abort();
+};
 
 type DrawOptions = {
   readonly isDark: boolean;
@@ -118,38 +147,118 @@ const drawDotScope = (
   }
 };
 
-/**
- * DPR-aware dot-matrix speech visualizer for the dictation preview panel.
- * Reacts to live microphone loudness while listening, transitions to a smooth
- * cool sweep while finishing, and settles into a static braided dot field when
- * reduced motion is requested.
- */
+const CAPSULE_DOT_SCALE = 0.6;
+
 export const DotScope = (props: DotScopeProps | CapsuleProps) => {
   if (props.variant === "capsule") {
-    return <Capsule {...props} />;
+    return (
+      <RecentSpeech
+        loudnessRef={props.loudnessRef}
+        muted={props.muted}
+        scale={CAPSULE_DOT_SCALE}
+        slot="dictation-wave"
+        theme="dark"
+      />
+    );
   }
-  return <DotMatrix {...props} />;
+  return props.phase === "listening" ? (
+    <RecentSpeech className={props.className} loudnessRef={props.loudnessRef} />
+  ) : (
+    <TransitionScope {...props} />
+  );
 };
 
-const Capsule = ({ muted, wave }: CapsuleProps) => (
-  <div
-    aria-hidden="true"
-    data-slot="dictation-wave"
-    data-muted={muted}
-    ref={wave}
-  >
-    {CAPSULE_HEIGHTS.map((height) => (
-      <span
-        key={height}
-        style={{ height: `calc(3px + ${height - 3}px * var(--amplitude))` }}
-      />
-    ))}
-  </div>
-);
+type RecentSpeechProps = {
+  readonly loudnessRef: RefObject<number>;
+  readonly className?: string | undefined;
+  readonly slot?: string;
+  readonly muted?: boolean;
+  readonly theme?: "dark" | "light";
+  readonly scale?: number;
+};
 
-const CAPSULE_HEIGHTS = [5, 11, 17, 9, 21, 14, 18, 8, 4] as const;
+const QUIET_READING = {
+  quiet: true,
+  dim: true,
+  at: () => 0,
+};
 
-const DotMatrix = ({ phase, loudnessRef, className }: DotScopeProps) => {
+const buildPaintOptions = (
+  theme: "dark" | "light" | undefined,
+  scale: number | undefined,
+) =>
+  theme === undefined && scale === undefined
+    ? undefined
+    : {
+        ...(theme === undefined ? {} : { theme }),
+        ...(scale === undefined ? {} : { scale }),
+      };
+
+const RecentSpeech = ({
+  loudnessRef,
+  className,
+  slot,
+  muted = false,
+  theme,
+  scale,
+}: RecentSpeechProps) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const reduceMotion = usePrefersReducedMotion();
+  const still = useLatest(reduceMotion);
+
+  useExternalSyncEffect(() => {
+    if (muted) {
+      return undefined;
+    }
+    const canvas = ref.current;
+    if (!canvas) {
+      return undefined;
+    }
+    const options = buildPaintOptions(theme, scale);
+    const sample = recentSpeech();
+    const start = performance.now();
+    const tick = () => {
+      paintSpeech(
+        canvas,
+        sample(performance.now() - start, loudnessRef.current),
+        still.current,
+        options,
+      );
+    };
+    tick();
+    const timer = window.setInterval(tick, SPEECH_FRAME_MS);
+    return () => window.clearInterval(timer);
+  }, [loudnessRef, muted, scale, still, theme]);
+
+  useExternalSyncEffect(() => {
+    if (!muted) {
+      return undefined;
+    }
+    const canvas = ref.current;
+    if (!canvas) {
+      return undefined;
+    }
+    const options = buildPaintOptions(theme, scale);
+    const paint = () => {
+      paintSpeech(canvas, QUIET_READING, reduceMotion, options);
+    };
+    paint();
+    return watchDevicePixelRatio(paint);
+  }, [muted, reduceMotion, scale, theme]);
+
+  return (
+    <canvas
+      aria-hidden="true"
+      className={className}
+      data-muted={slot ? muted : undefined}
+      data-slot={slot}
+      ref={ref}
+    />
+  );
+};
+
+// Keep the cool finishing sweep and reduced-motion pose.
+const TransitionScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<DotScopeState | null>(null);
   const reduceMotion = usePrefersReducedMotion();
@@ -172,28 +281,13 @@ const DotMatrix = ({ phase, loudnessRef, className }: DotScopeProps) => {
       attributeFilter: ["class"],
     });
 
-    const dprController = new AbortController();
-    const watchDpr = () => {
-      if (dprController.signal.aborted) {
-        return;
-      }
-      const media = window.matchMedia(
-        `(resolution: ${window.devicePixelRatio}dppx)`,
-      );
-      media.addEventListener(
-        "change",
-        () => {
-          setDpr(readDevicePixelRatio());
-          watchDpr();
-        },
-        { once: true, signal: dprController.signal },
-      );
-    };
-    watchDpr();
+    const stopDpr = watchDevicePixelRatio(() => {
+      setDpr(readDevicePixelRatio());
+    });
 
     return () => {
       observer.disconnect();
-      dprController.abort();
+      stopDpr();
     };
   });
 
@@ -273,13 +367,9 @@ const DotMatrix = ({ phase, loudnessRef, className }: DotScopeProps) => {
   return (
     <canvas
       aria-hidden="true"
-      className={className}
+      className={cn("object-contain", className)}
       height={DEFAULT_DOT_SCOPE_CONFIG.height}
       ref={canvasRef}
-      style={{
-        height: `${DEFAULT_DOT_SCOPE_CONFIG.height}px`,
-        width: `${DEFAULT_DOT_SCOPE_CONFIG.width}px`,
-      }}
       width={DEFAULT_DOT_SCOPE_CONFIG.width}
     />
   );

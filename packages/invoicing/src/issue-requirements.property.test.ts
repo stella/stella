@@ -10,7 +10,10 @@ import { exportRecord } from "./exports/exports.fixtures";
 import { buildIsdocFiles } from "./exports/isdoc";
 import { buildKsefFa3Files } from "./exports/ksef-fa3";
 import { buildPeppolSkFiles } from "./exports/peppol-sk";
-import type { InvoiceExportRecord } from "./exports/record";
+import {
+  type InvoiceExportRecord,
+  invoiceXmlExportConflicts,
+} from "./exports/record";
 import { buildUblFiles } from "./exports/ubl";
 import {
   invoiceIssueBlockers,
@@ -326,9 +329,9 @@ const recordOf = (
 const issuable = (document: InvoiceIssueDocument) =>
   invoiceIssueBlockers(document).length === 0;
 
-test("a document the evaluator issues passes UBL and ISDOC", async () => {
+test("issued documents pass ISDOC and need seller registration for UBL outside VAT", async () => {
   await assertProperty(
-    "a document the evaluator issues passes UBL and ISDOC",
+    "issued documents pass ISDOC and need seller registration for UBL outside VAT",
     fc.property(
       fc.constantFrom(...INVOICE_COUNTRIES).chain((country) =>
         variedDocument({
@@ -344,8 +347,22 @@ test("a document the evaluator issues passes UBL and ISDOC", async () => {
           currency: "EUR",
           vatRateBps: 2100,
         });
-        expect(buildUblFiles([record]).isOk()).toBe(true);
         expect(buildIsdocFiles([record]).isOk()).toBe(true);
+        // BR-O-02 excludes VAT IDs. The single category drawn here then
+        // needs a separate seller identifier for BR-CO-26.
+        const needsRegistration =
+          record.seller.registrationNumber === undefined &&
+          document.lines.every(
+            ({ vatTreatment }) =>
+              vatTreatment === "not_vat_payer" ||
+              vatTreatment === "outside_scope",
+          );
+        expect(invoiceXmlExportConflicts("ubl", [record])).toEqual(
+          needsRegistration
+            ? [{ document: record, reason: "seller_registration" }]
+            : [],
+        );
+        expect(buildUblFiles([record]).isOk()).toBe(!needsRegistration);
       },
     ),
   );

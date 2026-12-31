@@ -544,7 +544,11 @@ const LevelMeter = ({
       data-status={level?.status ?? "idle"}
       role="meter"
     >
-      <DotScope loudnessRef={loudnessRef} phase={DOT_SCOPE_PHASES.listening} />
+      <DotScope
+        className="h-6 w-76 max-w-full"
+        loudnessRef={loudnessRef}
+        phase={DOT_SCOPE_PHASES.listening}
+      />
     </div>
   );
 };

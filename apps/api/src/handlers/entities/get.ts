@@ -335,6 +335,7 @@ const readEntityById = createSafeHandler(
       kind: entity.kind,
       name: entity.name,
       currentVersionId: entity.currentVersionId,
+      currentVersionNumber: entity.currentVersionNumber,
       currentVersionCreatedAt: entity.currentVersionCreatedAt,
       currentVersionReference: entity.currentVersionReference,
       ...(entity.fileText ? { fileText: entity.fileText } : {}),

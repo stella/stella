@@ -52,7 +52,7 @@ export type DialogCopyProps = {
   iconOnly: true;
   /** Call it once the clipboard holds the text. */
   onCopied: () => void;
-  size: "icon-sm";
+  size: "icon-xs";
   text: string;
   variant: "ghost";
 };

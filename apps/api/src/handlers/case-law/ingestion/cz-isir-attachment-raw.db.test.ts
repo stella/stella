@@ -1,13 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -76,16 +68,12 @@ const hostText = "Independent publication";
 const settledAt = new Date("2022-01-01T00:00:00.000Z");
 const turnSignal = new AbortController().signal;
 
-afterEach(() => {
-  mock.restore();
-});
-
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations });
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
-beforeAll(async () => {
+beforeEach(async () => {
   client = await createTestPglite();
   db = connect(client);
   await db.insert(caseLawSources).values([
@@ -106,7 +94,10 @@ beforeAll(async () => {
     sourceHash: sha256Hex(hostText),
   });
 });
-afterAll(async () => await client.close());
+afterEach(async () => {
+  mock.restore();
+  await client.close();
+});
 
 const keyOf = (data: string) =>
   rawSourcePayloadKey({

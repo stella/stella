@@ -10,7 +10,6 @@ import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dia
 import { useIsMounted } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
-import { CopyControl } from "@/components/copy-control";
 import {
   EndingMatterTextQuestion,
   shownEndingText,
@@ -126,15 +125,6 @@ export const MatterDeletionDialog = ({
       disabledReason={notChecked}
       inputLabel={t("workspaces.deleteMatter.typeName")}
       loading={deleteWorkspace.isPending}
-      nameCopyInTitle={(copy) => (
-        <CopyControl
-          {...copy}
-          iconOnly
-          label={t("workspaces.deleteMatter.copyName")}
-          size="icon-xs"
-          variant="ghost"
-        />
-      )}
       notice={
         question.askedAgain && notChecked === undefined ? (
           <ListChanged isEmpty={shownEndingText(endingText) === null} />
@@ -151,6 +141,7 @@ export const MatterDeletionDialog = ({
         onOpenChange(nextOpen);
       }}
       open={open}
+      phrase="in-title"
       title={t("workspaces.deleteMatter.title", {
         name: isolatedText(matter.name),
       })}

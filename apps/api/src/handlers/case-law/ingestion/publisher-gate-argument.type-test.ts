@@ -19,8 +19,8 @@ import { syncSoftLaw } from "@/api/handlers/soft-law/sync";
 import { fetchDecisionDocument } from "@/api/lib/legal-search/sk-document-backfill";
 
 type ProcessDocument = ReturnType<
-  typeof listDeferredDocumentDrains
->[number]["processDocument"];
+  ReturnType<typeof listDeferredDocumentDrains>[number]["createProcessor"]
+>;
 
 /** The arguments of a call that names everything but the gate. */
 type WithoutGate<Run extends (options: never) => unknown> = Omit<

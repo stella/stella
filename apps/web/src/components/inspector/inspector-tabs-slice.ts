@@ -1546,6 +1546,15 @@ export const createInspectorTabsSlice = (
       };
     }),
 
+  setFilePropertiesOpen: (tabId, open) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.type === "pdf" && tab.id === tabId
+          ? { ...tab, filePropertiesOpen: open }
+          : tab,
+      ),
+    })),
+
   setFileMetadataLane: (tabId, metadataLane) =>
     set((state) => {
       const index = state.tabs.findIndex((candidate) => candidate.id === tabId);

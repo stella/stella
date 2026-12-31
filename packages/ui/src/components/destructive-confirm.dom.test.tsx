@@ -74,6 +74,27 @@ describe("DestructiveConfirm", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  test("stops listening to the window once it is closed", async () => {
+    const added = spyOn(window, "addEventListener");
+    const removed = spyOn(window, "removeEventListener");
+    const listeners = () => {
+      const left = new Set(
+        added.mock.calls.flatMap(([type, listener]) =>
+          type === "resize" ? [listener] : [],
+        ),
+      );
+      for (const [, listener] of removed.mock.calls) {
+        left.delete(listener);
+      }
+      return left.size;
+    };
+    await openDialog(async () => await Promise.resolve("done" as const));
+    expect(listeners()).toBeGreaterThan(0);
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(listeners()).toBe(0);
+  });
+
   test("runs once for two presses, and closes only when it settles", async () => {
     const write = Promise.withResolvers<DestructiveConfirmOutcome>();
     const onConfirm = mock(async () => await write.promise);
@@ -193,10 +214,11 @@ const Typed = ({
       confirmLabel="Delete matter"
       describeFailure={() => "Not deleted."}
       description="Its documents go with it."
-      inputLabel="Type the name"
+      inputLabel={`Type “${confirmation}”`}
       onConfirm={onConfirm}
       onOpenChange={setOpen}
       open={open}
+      phrase="in-label"
       title="Delete matter?"
     />
   );
@@ -349,8 +371,9 @@ describe("the app's Copy beside the text to type", () => {
     const copy = button("Copy");
     const described = copy.getAttribute("aria-describedby") ?? "";
     expect(document.querySelector(`[id="${described}"]`)?.textContent).toBe(
-      "\u2068Example matter\u2069",
+      "Type “\u2068Example matter\u2069”",
     );
+    expect(field.hasAttribute("placeholder")).toBe(false);
     copy.focus();
     fireEvent.click(copy);
     expect(copied).toEqual(["Example matter"]);
@@ -425,6 +448,54 @@ describe("the app's Copy beside the text to type", () => {
     expect(button("Copy").textContent).toBe("Copy");
   });
 
+  test.each(["in-title", "in-label"] as const)(
+    "a copy that ends after the text has changed leaves the focus alone (%s)",
+    async (phrase) => {
+      const pending: (() => void)[] = [];
+      const dialogFor = (confirmation: string) => (
+        <DialogProvider
+          labels={labels}
+          renderCopy={({ onCopied }) => (
+            <Button
+              onClick={() => {
+                pending.push(onCopied);
+              }}
+            >
+              Copy
+            </Button>
+          )}
+        >
+          <DestructiveConfirmDialog
+            cancelLabel="Cancel"
+            confirmation={confirmation}
+            confirmLabel="Delete matter"
+            describeFailure={() => "Not deleted."}
+            inputLabel="Type the name"
+            onConfirm={async () => "done"}
+            onOpenChange={() => undefined}
+            open
+            phrase={phrase}
+            title={`Delete ${confirmation}?`}
+          />
+        </DialogProvider>
+      );
+      const { rerender } = render(dialogFor("Example matter"));
+      const field = await page().findByRole("textbox");
+      await waitFor(() => expect(document.activeElement === field).toBe(true));
+      fireEvent.click(button("Copy"));
+      rerender(dialogFor("Another matter"));
+      fireEvent.click(button("Copy"));
+      expect(pending.length).toBe(2);
+      const cancel = button("Cancel");
+      cancel.focus();
+
+      act(() => pending.at(0)?.());
+      expect(document.activeElement === cancel).toBe(true);
+      act(() => pending.at(1)?.());
+      expect(document.activeElement === field).toBe(true);
+    },
+  );
+
   test("comes before the field, which still has the focus when the dialog opens", async () => {
     render(
       <DialogProvider
@@ -489,6 +560,7 @@ describe("where the focus goes when the dialog stays open", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open={item !== null}
+        phrase="in-title"
         title={`Delete ${item ?? "nothing"}?`}
       />
       <DestructiveConfirm
@@ -566,6 +638,7 @@ describe("DestructiveConfirmDialog", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open={open}
+        phrase="in-title"
         title="Delete matter"
       />
     );
@@ -595,18 +668,18 @@ describe("DestructiveConfirmDialog", () => {
     render(
       <DialogProvider
         labels={labels}
-        renderCopy={({ onCopied }) => <Button onClick={onCopied}>Copy</Button>}
+        renderCopy={({ onCopied, text }) => (
+          <Button onClick={onCopied}>{`Copy ${text}`}</Button>
+        )}
       >
         <DestructiveConfirmDialog
           cancelLabel="Cancel"
-          confirmation={"Example\nmatter"}
+          confirmation={" Example \n matter "}
           confirmLabel="Delete matter"
           description="Its documents go with it."
           describeFailure={() => "It was not deleted."}
           inputLabel="Type the name"
-          nameCopyInTitle={({ onCopied, text }) => (
-            <Button onClick={onCopied}>{`Copy ${text}`}</Button>
-          )}
+          phrase="in-title"
           notice={<p>The list has changed.</p>}
           onConfirm={async () => await Promise.resolve("done" as const)}
           onOpenChange={() => undefined}
@@ -620,9 +693,20 @@ describe("DestructiveConfirmDialog", () => {
     const dialog = page().getByRole("alertdialog", {
       name: "Delete Example matter?",
     });
-    expect(within(dialog).queryAllByText(/^Example/u).length).toBe(0);
+    // The empty field shows it as a hint, which only eyes meet: a placeholder
+    // would be read out after the title.
+    const hint = within(dialog).getByText("Example matter");
+    expect(hint.closest("[aria-hidden]")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
     const name = page().getByRole("textbox");
     expect(name.getAttribute("placeholder")).toBeNull();
+    expect(name).toHaveProperty("value", "");
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+    fireEvent.change(name, { target: { value: "E" } });
+    expect(within(dialog).queryAllByText("Example matter").length).toBe(0);
+    fireEvent.change(name, { target: { value: "" } });
+    expect(within(dialog).queryAllByText("Example matter").length).toBe(1);
     expect(
       name.compareDocumentPosition(page().getByText("The list has changed.")),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -634,6 +718,82 @@ describe("DestructiveConfirmDialog", () => {
     expect(document.activeElement === name).toBe(true);
     fireEvent.change(name, { target: { value: "Example matter" } });
     expect(isDisabledControl(button("Delete matter"))).toBe(false);
+  });
+
+  test("the title keeps its words while the dialog closes, and asks anew after", async () => {
+    // Holds the fade-out open, so the closing dialog can be read.
+    const fading = Promise.withResolvers<undefined>();
+    const dialog = (name: string | null) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={name ?? ""}
+        confirmLabel="Delete matter"
+        describeFailure={() => "Not deleted."}
+        inputLabel="Type the name"
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={name !== null}
+        phrase="in-title"
+        title={`Delete “${name ?? ""}”?`}
+      />
+    );
+    const { rerender } = render(dialog("First"));
+    const popup = await page().findByRole("alertdialog");
+    Object.defineProperty(popup, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: fading.promise }],
+    });
+    const field = () => within(popup).getByRole("textbox", { hidden: true });
+    fireEvent.change(field(), { target: { value: "First" } });
+    rerender(dialog(null));
+    expect(popup.isConnected).toBe(true);
+    expect(within(popup).queryAllByText("Delete “First”?").length).toBe(1);
+    // The field keeps what was typed, so no hint comes back in it.
+    expect(field()).toHaveProperty("value", "First");
+
+    rerender(dialog("Second"));
+    expect(page().queryAllByText("Delete “Second”?").length).toBe(1);
+    expect(field()).toHaveProperty("value", "");
+    await act(async () => {
+      fading.resolve(undefined);
+      await fading.promise;
+    });
+  });
+
+  test("a label that holds the text keeps it while the dialog closes", async () => {
+    const dialogFor = (address: string | null) => (
+      <DestructiveConfirmDialog
+        cancelLabel="Cancel"
+        confirmation={address ?? ""}
+        confirmLabel="Remove"
+        describeFailure={() => "Not removed."}
+        inputLabel={`Type “${address ?? ""}” to confirm`}
+        onConfirm={async () => "done"}
+        onOpenChange={() => undefined}
+        open={address !== null}
+        phrase="in-label"
+        title="Remove this address?"
+      />
+    );
+    const { rerender } = render(dialogFor("https://first.example"));
+    // Holds the fade-out open, so the closing dialog can be read.
+    const fading = Promise.withResolvers<undefined>();
+    const popup = await page().findByRole("alertdialog");
+    Object.defineProperty(popup, "getAnimations", {
+      configurable: true,
+      value: () => [{ finished: fading.promise }],
+    });
+    const label = () => popup.querySelector("label")?.textContent;
+    rerender(dialogFor(null));
+    expect(popup.isConnected).toBe(true);
+    expect(label()).toBe("Type “https://first.example” to confirm");
+
+    rerender(dialogFor("https://second.example"));
+    expect(label()).toBe("Type “https://second.example” to confirm");
+    await act(async () => {
+      fading.resolve(undefined);
+      await fading.promise;
+    });
   });
 
   test("shows what the caller adds above the name, and says why it is off", () => {
@@ -650,6 +810,7 @@ describe("DestructiveConfirmDialog", () => {
         onConfirm={onConfirm}
         onOpenChange={() => undefined}
         open
+        phrase="in-title"
         title="Delete matter"
       >
         <p>Two people have changes here.</p>

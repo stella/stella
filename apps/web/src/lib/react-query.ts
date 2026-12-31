@@ -4,6 +4,7 @@ import {
   InfiniteQueryObserver,
   matchQuery,
   MutationCache,
+  onlineManager,
   QueryCache,
   QueryClient,
   QueryObserver,
@@ -31,6 +32,7 @@ import {
   isCancellation,
   serverApiRetryDelayMs,
   shouldRetryAPIRequest,
+  toAPIError,
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -344,20 +346,19 @@ export const settlePageParts = async (
   onError: (error: unknown) => void,
 ): Promise<void> => {
   const drawn = new AbortController();
-  const settled = Result.tryPromise({ try: read, catch: (cause) => cause });
+  const attempt = async (run: () => Promise<unknown>) =>
+    await Result.tryPromise({ try: run, catch: (cause) => cause });
   await Promise.race([
-    settled.then((result) => {
+    attempt(read).then((result) => {
       if (Result.isError(result)) {
         onError(result.error);
       }
       return undefined;
     }),
-    // Whether the wait ran its full length: the parts' arrival ends it early.
-    Result.tryPromise({
-      try: async () =>
-        await sleep(PAGE_PARTS_WAIT_MS, { signal: drawn.signal }),
-      catch: (cause) => cause,
-    }).then((wait) => Result.isOk(wait)),
+    // The parts' arrival ends the wait early, which is no failure.
+    attempt(async () => await sleep(PAGE_PARTS_WAIT_MS, drawn)).then(
+      Result.isOk,
+    ),
   ]);
   drawn.abort();
 };
@@ -500,10 +501,41 @@ export const createAppQueryClient = () => {
             ? serverApiRetryDelayMs
             : apiRetryDelayMs,
       },
+      mutations: {
+        // Offline a write fails at once and says so. TanStack's default holds
+        // it back, with its form locked, and sends it unseen later.
+        networkMode: "always",
+      },
     },
   });
   endReadsWithRequest(queryClient);
   return queryClient;
+};
+
+/**
+ * Reads through the query cache for somebody waiting on the answer. Without a
+ * connection the cache holds the read back and says nothing, so this fails at
+ * once, as the request itself would. The read stays in the cache and arrives
+ * once the connection is back.
+ */
+export const readUnlessOffline = async <T>(
+  read: () => Promise<T>,
+): Promise<T> => {
+  const offline = Promise.withResolvers<never>();
+  const failWhenOffline = () => {
+    if (!onlineManager.isOnline()) {
+      offline.reject(toAPIError({ kind: "network", status: 0, value: null }));
+    }
+  };
+  const unsubscribe = onlineManager.subscribe(failWhenOffline);
+  try {
+    const answer = read();
+    failWhenOffline();
+    // The lost connection first: a refetch that is held back resolves at once.
+    return await Promise.race([offline.promise, answer]);
+  } finally {
+    unsubscribe();
+  }
 };
 
 type SubscribeQueryCacheKeyOptions = {

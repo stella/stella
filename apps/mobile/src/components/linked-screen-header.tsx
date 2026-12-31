@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 
 import {
   Stack,
@@ -21,17 +21,30 @@ import { useAppColors } from "@/theme";
 /** A system link can present a screen without a previous stack entry. */
 export const LinkedScreenHeader = ({
   title,
+  hideClose = false,
+  right,
   beforeClose,
   fallback = "/more",
   presentation = "push",
 }: {
   title: string;
+  hideClose?: boolean;
+  right?: ReactNode;
   beforeClose?: () => void;
   fallback?: Href;
   presentation?: "modal" | "push";
 }) => {
   const { options } = useLinkedScreen({ beforeClose, fallback, presentation });
-  return <Stack.Screen options={{ ...options, title }} />;
+  return (
+    <Stack.Screen
+      options={{
+        ...options,
+        title,
+        headerLeft: hideClose ? () => null : options.headerLeft,
+        ...(right === undefined ? {} : { headerRight: (): ReactNode => right }),
+      }}
+    />
+  );
 };
 
 type LinkedScreenOptions = {

@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "¿Buscar en todos tus chats?",
       "searchAndOpen": "Permitir siempre: {program} buscará en Internet y abrirá las páginas que encuentre sin mostrarte antes los términos de búsqueda.",
       "searchWithoutAsking": "Permitir siempre: {program} buscará en Internet sin mostrarte antes los términos de búsqueda.",
+      "steps": {
+        "addComment": "Añadir comentarios a documentos",
+        "calendarEvents": "Leer los eventos de tu calendario de Outlook",
+        "calendarFree": "Consultar cuándo estáis libres tú y otras personas",
+        "counterparty": "Verificar contrapartes",
+        "courtProceeding": "Consultar procedimientos judiciales y concursales",
+        "createDocument": "Crear documentos nuevos en tus expedientes",
+        "documentReview": "Iniciar revisiones de documentos según un playbook",
+        "filingRead": "Leer documentos presentados por empresas",
+        "filingsList": "Ver la lista de documentos presentados por empresas",
+        "fillTemplate": "Rellenar plantillas",
+        "houseStyle": "Crear copias de documentos con el estilo del despacho",
+        "italianRead": "Leer legislación italiana",
+        "italianSearch": "Buscar en la legislación italiana",
+        "italianTypes": "Ver los tipos de normas italianas",
+        "readPage": "Leer páginas web",
+        "registrySearch": "Buscar en registros de empresas",
+        "replyComment": "Responder a comentarios en documentos",
+        "resolveComment": "Marcar comentarios como resueltos",
+        "saveSkill": "Crear y modificar habilidades, y eliminar sus archivos",
+        "searchChats": "Buscar en todos tus chats",
+        "skillAddFile": "Añadir archivos a la habilidad desde la que se abrió un chat",
+        "skillFiles": "Reescribir archivos de la habilidad desde la que se abrió un chat",
+        "skillInstructions": "Reescribir las instrucciones de la habilidad desde la que se abrió un chat",
+        "spanishAmendments": "Buscar modificaciones de la legislación española",
+        "spanishArticle": "Leer artículos concretos de la legislación española",
+        "spanishContents": "Leer los índices de la legislación española",
+        "spanishGazette": "Leer el Boletín Oficial del Registro Mercantil",
+        "spanishRead": "Leer legislación española",
+        "spanishSearch": "Buscar en la legislación española",
+        "updateDetails": "Cambiar datos de documentos y tareas, incluso sobrescribir los existentes"
+      },
       "uploadedDocumentPlaceholder": "(documento subido)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "El plugin de Chrome está instalado, pero aún no está conectado.",
       "notInstalled": "El plugin de Chrome aún no está instalado.",
       "page": "§ 2000 Cualquiera de las partes puede desistir antes del cumplimiento. <passage>§ 2001 El desistimiento requiere aviso por escrito a la otra parte.</passage>",
-      "prompt": "¿Qué dice mi portal sobre el desistimiento?",
+      "prompt": "¿Qué dice este sitio sobre el desistimiento?",
       "reload": "El plugin de Chrome se actualizó: recarga esta pestaña.",
       "steps": {
         "ask": "Preguntas",
         "cited": "stella responde",
-        "read": "stella lee tu portal"
+        "read": "stella lee el sitio"
       },
       "updating": "Actualización del plugin de Chrome pendiente."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chat sobre {title}",
     "sourcePlaceholderAction": "Chat sobre",
+    "sourceVersion": "la versión {version, number}",
     "sources": "Fuentes:",
     "steerPrompt": "Enviar a la IA mientras trabaja",
     "steerRefused": {

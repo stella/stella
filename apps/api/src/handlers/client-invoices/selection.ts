@@ -3,15 +3,10 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { ClientInvoiceMatterSelection } from "@/api/lib/billing/invoice-create-operation";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-
-type ClientInvoiceMatterSelection = {
-  workspaceId: SafeId<"workspace">;
-  timeEntryIds: readonly SafeId<"timeEntry">[];
-  expenseIds: readonly SafeId<"expense">[];
-};
 
 export const validateClientInvoiceSelection = (
   matters: readonly ClientInvoiceMatterSelection[],

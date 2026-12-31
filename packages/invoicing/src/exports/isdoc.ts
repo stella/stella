@@ -11,6 +11,7 @@ import {
   exportFileNamer,
   invoiceDescriptionOf,
   type InvoiceExportRecord,
+  PAYMENT_REQUEST_CODE,
   quantityText,
   splitCzechAccountNumber,
   streetOf,
@@ -83,6 +84,39 @@ const addAmounts = (target: IsdocAmounts, amounts: IsdocAmounts) => {
   target.grossAmountMinor += amounts.grossAmountMinor;
 };
 
+const paymentMeans = (record: InvoiceExportRecord) => {
+  const request = record.paymentInstruction;
+  if (!request && (record.documentType === "credit_note" || !record.dueDate)) {
+    return "";
+  }
+  const account = splitCzechAccountNumber(record.seller.accountNumber);
+  return el(
+    "PaymentMeans",
+    el("Payment", [
+      // PaidAmount is the requested sum at issue, independent of later receipts.
+      mandatoryText(
+        "PaidAmount",
+        amountText(record.totals.grossAmountMinor, record.currency),
+      ),
+      mandatoryText(
+        "PaymentMeansCode",
+        request ? PAYMENT_REQUEST_CODE[request] : "42",
+      ),
+      request
+        ? ""
+        : el("Details", [
+            mandatoryText("PaymentDueDate", record.dueDate),
+            mandatoryText("ID", account?.account),
+            mandatoryText("BankCode", account?.bankCode),
+            mandatoryText("Name", ""),
+            mandatoryText("IBAN", record.seller.iban),
+            mandatoryText("BIC", record.seller.bic),
+            text("VariableSymbol", variableSymbolOf(record)),
+          ]),
+    ]),
+  );
+};
+
 const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
   const { currency } = record;
   const amount = (value: number) => amountText(value, currency);
@@ -91,7 +125,6 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
     record.documentType === "credit_note" && record.originalNumber !== null
       ? record.originalNumber
       : null;
-  const account = splitCzechAccountNumber(record.seller.accountNumber);
   const lines: string[] = [];
   for (const [index, line] of record.lines.entries()) {
     const unitNet = line.unitPriceMinor ?? line.netAmountMinor;
@@ -211,25 +244,6 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
     addAmounts(claimed, band.claimed);
   }
   const totals = record.totals;
-  const payable =
-    record.documentType === "credit_note" || !record.dueDate
-      ? ""
-      : el(
-          "PaymentMeans",
-          el("Payment", [
-            mandatoryText("PaidAmount", amount(totals.grossAmountMinor)),
-            mandatoryText("PaymentMeansCode", "42"),
-            el("Details", [
-              mandatoryText("PaymentDueDate", record.dueDate),
-              mandatoryText("ID", account?.account),
-              mandatoryText("BankCode", account?.bankCode),
-              mandatoryText("Name", ""),
-              mandatoryText("IBAN", record.seller.iban),
-              mandatoryText("BIC", record.seller.bic),
-              text("VariableSymbol", variableSymbolOf(record)),
-            ]),
-          ]),
-        );
   const body = [
     mandatoryText("DocumentType", DOCUMENT_TYPE[record.documentType]),
     mandatoryText("ID", record.number),
@@ -284,7 +298,7 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
       mandatoryText("PaidDepositsAmount", amount(paidDepositsMinor)),
       mandatoryText("PayableAmount", amount(totals.grossAmountMinor)),
     ]),
-    payable,
+    paymentMeans(record),
   ];
   return Result.ok(
     `${XML_DECLARATION}${el("Invoice", body, {
@@ -302,7 +316,7 @@ const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
 export const buildIsdocFiles = (
   records: readonly InvoiceExportRecord[],
 ): InvoicingResult<{ fileName: string; content: string }[]> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("isdoc", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }

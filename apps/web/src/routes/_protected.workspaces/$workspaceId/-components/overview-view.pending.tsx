@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { FaceLabelPending } from "@stll/ui/control-face";
-import { Heading, HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
+import { Heading } from "@stll/ui/heading";
 import {
   List,
   LIST_ITEM_ROW_CLASS,
@@ -11,7 +11,6 @@ import {
   ListGroupTitle,
   ListItemSkeleton,
 } from "@stll/ui/list-shell";
-import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText, PendingTextBar } from "@/components/pending-text";
@@ -42,9 +41,6 @@ export const OverviewDocumentsList = ({
 }: {
   children: ReactNode;
 }) => <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">{children}</List>;
-
-/** The first task's text, larger than the rows under it. */
-export const OVERVIEW_AGENDA_LEAD_CLASS = "flex min-w-0 flex-col gap-1 py-2.5";
 
 const WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
@@ -118,8 +114,7 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
             title={<PendingText id="workspaces.overview.upcomingTasks" />}
           />
           <List>
-            <AgendaLeadPending />
-            {[1, 2].map((index) => (
+            {[0, 1, 2].map((index) => (
               <ListItemSkeleton
                 description={false}
                 index={index}
@@ -165,23 +160,6 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
     </div>
     <ActivityPanelPending />
   </div>
-);
-
-/** The first task: its title a size up, over the day it is due. */
-const AgendaLeadPending = () => (
-  <li className="flex">
-    <div className={LIST_ITEM_ROW_CLASS}>
-      <Skeleton className="size-8 shrink-0 rounded-lg" />
-      <div className={OVERVIEW_AGENDA_LEAD_CLASS}>
-        <span className={HEADING_VARIANT_CLASS_NAMES.title}>
-          <PendingTextBar className="w-56" />
-        </span>
-        <span className="text-sm">
-          <PendingTextBar className="w-12" />
-        </span>
-      </div>
-    </div>
-  </li>
 );
 
 const OverviewGroupHeaderPending = ({ title }: { title: ReactNode }) => (

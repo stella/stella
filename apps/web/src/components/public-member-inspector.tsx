@@ -1,9 +1,10 @@
-import { lazy, Suspense } from "react";
 import type { ReactElement } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { useMainLegalDocument } from "@/components/ai-suggestions/use-main-legal-document";
+import { FramePart } from "@/components/frame-part";
+import { InspectorLoadFailure } from "@/components/inspector/inspector-load-failure";
 import { railChatOpenArgs } from "@/components/inspector/inspector-rail-chat.logic";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
@@ -26,15 +27,15 @@ import { useForgetEndedMatters } from "@/lib/workspaces/use-matter-access";
 
 // The full inspector pulls the chat stack in with it. Only a reader with a
 // session can reach any of it, so it stays out of this shell's own chunk.
-const LazySessionInspector = lazy(async () => {
+const loadSessionInspector = async () => {
   const module = await import("@/components/public-session-inspector");
   return { default: module.PublicSessionInspector };
-});
+};
 
 type PublicMemberInspectorProps = {
   /**
    * Optional override for the lazy member session inspector body. Defaults to
-   * `LazySessionInspector`, which pulls in the full chat and editor chunk.
+   * `PublicSessionInspector`, which pulls in the full chat and editor chunk.
    * An element, not any node: `null` would read as "no override" and load
    * the chunk anyway.
    */
@@ -58,6 +59,15 @@ export const PublicMemberInspector = ({
   const restored = useInspectorScopeAttached(scope);
   const hasTabs = useInspectorTabsStore((state) => state.tabs.length > 0);
   const minimized = useInspectorTabsStore((state) => state.minimized);
+  const expanded = !minimized && hasTabs;
+  const openChat = useInspectorTabsStore((state) => state.openChat);
+  const legalDocument = useMainLegalDocument();
+  const startChat = () => {
+    openChat({
+      ...railChatOpenArgs({ legalDocument }),
+      focus: INSPECTOR_FOCUS_INTENT.claim,
+    });
+  };
 
   return (
     <>
@@ -71,15 +81,29 @@ export const PublicMemberInspector = ({
       {restored ? (
         // The pane widens only for a tab; with none the rail stands alone and
         // the inspector draws its own empty state behind the toggle.
-        <PublicInspectorDock expanded={!minimized && hasTabs}>
+        <PublicInspectorDock expanded={expanded}>
           {/*
             The fallback is the rail, never nothing: the toggle is the only way
             into the pane, and a dock that drops it while the inspector's chunk
             (or anything it opens) loads leaves the reader with a blank column.
           */}
-          <Suspense fallback={<SessionRailPlaceholder />}>
-            {sessionInspector ?? <LazySessionInspector />}
-          </Suspense>
+          {sessionInspector ?? (
+            <FramePart
+              load={loadSessionInspector}
+              props={{}}
+              place={{
+                wrap: (notice) => (
+                  <InspectorLoadFailure
+                    expanded={expanded}
+                    onToggle={hasTabs ? toggleInspectorPane : startChat}
+                  >
+                    {notice}
+                  </InspectorLoadFailure>
+                ),
+              }}
+              pending={<SessionRailPlaceholder startChat={startChat} />}
+            />
+          )}
         </PublicInspectorDock>
       ) : (
         // Until then the store may hold another member's or organization's.
@@ -111,23 +135,15 @@ const MemberInspectorPersistence = ({
  * reader can fold the pane or start a chat before it arrives; the tabs are the
  * inspector's own to draw, and it draws them a frame later.
  */
-const SessionRailPlaceholder = () => {
+const SessionRailPlaceholder = ({ startChat }: { startChat: () => void }) => {
   const t = useTranslations();
   const minimized = useInspectorTabsStore((state) => state.minimized);
-  const openChat = useInspectorTabsStore((state) => state.openChat);
-  const legalDocument = useMainLegalDocument();
-
   return (
     <div className="bg-background flex h-full shadow-lg">
       <PublicTabRail
         chatAction={{
           label: t("chat.newChat"),
-          onActivate: () => {
-            openChat({
-              ...railChatOpenArgs({ legalDocument }),
-              focus: INSPECTOR_FOCUS_INTENT.claim,
-            });
-          },
+          onActivate: startChat,
           status: "enabled",
         }}
         minimized={minimized}

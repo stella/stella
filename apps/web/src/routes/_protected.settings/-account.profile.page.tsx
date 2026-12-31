@@ -200,9 +200,9 @@ function ProfilePageBody() {
   const queryClient = useQueryClient();
   const authenticatedUser = useAuthenticatedUser();
   const { data: session } = useSuspenseQuery(sessionOptions);
-  const deleteAccountConfirmation = useDestructiveActionConfirmation(
-    t("settings.account.deleteAccountConfirmationPhrase"),
-  );
+  const deletionPhrase = t("settings.account.deleteAccountConfirmationPhrase");
+  const deleteAccountConfirmation =
+    useDestructiveActionConfirmation(deletionPhrase);
   const storedTz = session?.user.timezoneId ?? "UTC";
   // Jurisdiction suggestions are optional: the profile renders without them.
   const organizationSettings = queryView(
@@ -352,10 +352,10 @@ function ProfilePageBody() {
     dialogStep === "tasks"
       ? t("settings.account.deleteAccountTasksTitle")
       : t("settings.account.deleteAccount");
-  let dialogDescription = t("settings.account.deleteAccountConfirmDescription");
-  if (dialogStep === "otp") {
-    dialogDescription = t("settings.account.deleteAccountOtpDescription");
-  }
+  const dialogDescription =
+    dialogStep === "otp"
+      ? t("settings.account.deleteAccountOtpDescription")
+      : t("settings.account.deleteAccountConfirmDescription");
 
   const resolveDeleteAccountDisabledReason = () => {
     if (sendOtpMutation.isPending) {
@@ -447,11 +447,22 @@ function ProfilePageBody() {
             }}
           />
           <DialogHeader>
-            <DialogTitle>{dialogTitle}</DialogTitle>
-            <DialogDescription>{dialogDescription}</DialogDescription>
+            <DialogTitle>
+              <span className="leading-snug">{dialogTitle}</span>
+            </DialogTitle>
+            <DialogDescription>
+              {dialogDescription}
+              {dialogStep === "confirm" && (
+                <span className="mt-2 block">
+                  {t("settings.account.deleteAccountWarningExplanation")}
+                </span>
+              )}
+            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <div className="flex flex-col gap-4 py-2">
+            {/* The field stands as near the buttons as in the other typed
+                confirmations. */}
+            <div className="-mb-2 flex flex-col gap-4">
               {otpError && (
                 <div className="border-destructive/20 bg-destructive/10 text-destructive-foreground rounded-lg border p-3 text-sm">
                   {otpError}
@@ -502,34 +513,20 @@ function ProfilePageBody() {
                   />
                 </div>
               )}
-              {dialogStep === "confirm" && (
-                <div className="flex flex-col gap-4">
-                  <p className="text-muted-foreground text-sm">
-                    {t("settings.account.deleteAccountWarningExplanation")}
-                  </p>
-                  <DestructiveActionConfirmation
-                    confirmation={t(
-                      "settings.account.deleteAccountConfirmationPhrase",
-                    )}
-                    label={t("settings.account.deleteAccountConfirmationLabel")}
-                    onValueChange={deleteAccountConfirmation.onValueChange}
-                    placeholder={t(
-                      "settings.account.deleteAccountConfirmationPhrase",
-                    )}
-                    value={deleteAccountConfirmation.value}
-                  />
-                </div>
-              )}
-              {dialogStep === "tasks" && (
+              {(dialogStep === "tasks" || dialogStep === "confirm") && (
                 <DestructiveActionConfirmation
-                  confirmation={t(
-                    "settings.account.deleteAccountConfirmationPhrase",
-                  )}
-                  label={t("settings.account.deleteAccountConfirmationLabel")}
+                  // The tasks to hand over come before the typing.
+                  autoFocus={dialogStep === "confirm"}
+                  confirmation={deletionPhrase}
+                  label={
+                    <>
+                      {t("settings.account.deleteAccountConfirmationLabel")}{" "}
+                      <br />
+                      {deletionPhrase}
+                    </>
+                  }
                   onValueChange={deleteAccountConfirmation.onValueChange}
-                  placeholder={t(
-                    "settings.account.deleteAccountConfirmationPhrase",
-                  )}
+                  phrase="in-label"
                   value={deleteAccountConfirmation.value}
                 />
               )}
@@ -539,6 +536,8 @@ function ProfilePageBody() {
                     {t("settings.account.enterOtp")}
                   </Label>
                   <Input
+                    // On a touch screen it would open a keyboard over the text.
+                    autoFocus={!window.matchMedia("(pointer: coarse)").matches}
                     dir="ltr"
                     id="otp-input"
                     placeholder="123456"

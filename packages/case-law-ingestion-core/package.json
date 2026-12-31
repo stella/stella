@@ -151,6 +151,10 @@
       "types": "./src/sk-collection-enrichment.ts",
       "import": "./src/sk-collection-enrichment.ts"
     },
+    "./source-adapter-definition": {
+      "types": "./src/source-adapter-definition.ts",
+      "import": "./src/source-adapter-definition.ts"
+    },
     "./source-exclusion-census": {
       "types": "./src/source-exclusion-census.ts",
       "import": "./src/source-exclusion-census.ts"

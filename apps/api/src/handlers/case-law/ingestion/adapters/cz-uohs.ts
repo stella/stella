@@ -1,3 +1,4 @@
+// parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -26,7 +27,6 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   type IngestionResult,
@@ -47,8 +47,10 @@ import {
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import type { ReadUnavailableCause } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
@@ -2002,11 +2004,16 @@ export const czUohsAdapter = defineSourceAdapter({
         publisherRequest = PUBLISHER_REQUEST.FAILED;
       }
     };
+    const readDocument = createDocumentReadSequence(ADAPTER_KEYS.CZ_UOHS);
     for (const record of selected) {
-      const assembled = await assembleCzUohsDecision({
-        record,
-        read: { type: "publisher", signal, observeRequest },
-      });
+      const assembled = await readDocument(
+        async () =>
+          await assembleCzUohsDecision({
+            record,
+            read: { type: "publisher", signal, observeRequest },
+          }),
+        { accepted: (result) => result.isOk() },
+      );
       if (Result.isOk(assembled)) {
         decisions.push(assembled.value.decision);
       } else {

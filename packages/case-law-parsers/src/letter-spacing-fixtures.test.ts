@@ -176,7 +176,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       keywords: [],
       statutes: [],
       documentId: "9302",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     });
     const blocks = read(documentAst.blocks);
     expect(blocks.map(({ text }) => text)).toContain("Uzasadnienie");
@@ -201,7 +201,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       statutes: [],
       documentId: "IV Kz 73/19",
       sourceSystem: "orzeczenia.ms.gov.pl",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       markup: PL_DECISION_MARKUP.COMMON_COURT,
     });
     const blocks = read(documentAst.blocks);
@@ -237,7 +237,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       keywords: [],
       statutes: [],
       documentId: "80119",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       markup: PL_DECISION_MARKUP.COMMON_COURT,
     });
     const text = read(documentAst.blocks)

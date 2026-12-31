@@ -12,7 +12,6 @@ import {
   shouldBlockDocxEdit,
   shouldFinalizeEditSession,
   shouldPromptReadonlyUnlock,
-  shouldRequestEditFromMouseDown,
   shouldReuseCollaborationPublication,
   shouldUseDocxBrowserEditor,
 } from "./docx-browser-editor.logic";
@@ -214,23 +213,6 @@ describe("DOCX readonly unlock prompt", () => {
       shouldPromptReadonlyUnlock({ canUnlock: true, isEditing: true }),
     ).toBe(false);
   });
-
-  test("toolbar commands never unlock a readonly document", () => {
-    expect(
-      shouldRequestEditFromMouseDown({
-        canUnlock: true,
-        isEditing: false,
-        isToolbarTarget: true,
-      }),
-    ).toBe(false);
-    expect(
-      shouldRequestEditFromMouseDown({
-        canUnlock: true,
-        isEditing: false,
-        isToolbarTarget: false,
-      }),
-    ).toBe(true);
-  });
 });
 
 const OPEN_SESSION = {
@@ -335,7 +317,7 @@ describe("DOCX edit finalization", () => {
 });
 
 describe("DOCX route leave policy", () => {
-  test("retries a failed finalization and blocks other in-flight or failed saves", () => {
+  test("retries a failed finalization and joins one that is on its way", () => {
     expect(
       getDocxLeaveAction({
         status: "error",
@@ -343,7 +325,7 @@ describe("DOCX route leave policy", () => {
         source: "finalize",
       }),
     ).toBe("retryFinalize");
-    expect(getDocxLeaveAction({ status: "saving" })).toBe("block");
+    expect(getDocxLeaveAction({ status: "saving" })).toBe("finalize");
   });
 
   test("lets the reader leave a session another tab took over", () => {

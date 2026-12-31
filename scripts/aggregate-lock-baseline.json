@@ -807,12 +807,6 @@
     "reason": "builder-for in apps/api/src/handlers/document-reviews/parties.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/document-types/create.ts",
-    "fingerprint": "05e6c9ec672366ce86861e7edc122c6ef390b58eb41149f27c9fe70a59f8f67c",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/document-types/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
     "fingerprint": "ee08f90355717ef8012f3fba2b5796a645a86dc2de8f68989a2c4f34ce3dcf87",
     "count": 1,
@@ -2722,12 +2716,6 @@
     "fingerprint": "d6ba7ffb454bca8b87e074336ea2b9a69a0198c9c62a555f7e7dc9fb1bd73be3",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/workflow-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/workflow/materialize-playbook-run.ts",
-    "fingerprint": "051f2a53a4efa4e43dd4cae97a509010c964560bb95d05a3c573b1cf4846810c",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/workflow/materialize-playbook-run.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/scripts/adapter-health-query.ts",

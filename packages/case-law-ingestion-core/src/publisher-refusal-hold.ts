@@ -1,7 +1,10 @@
+// parser-output-unchanged: Refused documents are remembered in the source config; an answer that is read parses as before.
 import * as v from "valibot";
 
+import { Temporal } from "@stll/time";
+
 const MINUTE_IN_MS = 60_000;
-const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
+export const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
 
 /** The first hold after a refusal that names no time; each further one doubles. */
 export const PUBLISHER_REFUSAL_BASE_HOLD_MS = 15 * MINUTE_IN_MS;
@@ -13,6 +16,19 @@ export const PUBLISHER_REFUSAL_UNTIL = "reconciliationPublisherRefusedUntil";
 export const PUBLISHER_REFUSAL_RUN = "publisherRefusalRun";
 /** The listed item refused last. It outlives its hold and a served listing. */
 export const PUBLISHER_REFUSED_ITEM = "publisherRefusedItem";
+
+export const REFUSED_DOCUMENTS = "publisherRefusedDocuments";
+export const MAX_REFUSED_DOCUMENTS = 256;
+/** The stored deadline at that limit: the last instant a timestamp column takes. */
+export const REFUSAL_STOPPED_UNTIL_MS = Temporal.Instant.from(
+  "9999-12-31T23:59:59.999Z",
+).epochMilliseconds;
+const documentsSchema = v.record(
+  v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/u)),
+  v.picklist([401, 403, 451]),
+);
+export const refusedDocuments = (config: SourceConfig) =>
+  v.parse(documentsSchema, config?.[REFUSED_DOCUMENTS] ?? {});
 
 const publisherRefusalRunSchema = v.object({
   /**

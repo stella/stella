@@ -58,3 +58,48 @@ test("a parent update keeps the fallback mounted and reports a failed part once"
   expect(load).toHaveBeenCalledTimes(2);
   expect(frame.getByDisplayValue("Unsaved draft")).toBe(editor);
 });
+
+test("a loaded part remounts immediately with fresh props and focus", async () => {
+  const load = mock(async () => ({
+    default: ({ label }: { label: string }) => (
+      <textarea dir="ltr" autoFocus aria-label={label} />
+    ),
+  }));
+  const open = (label: string) => (
+    <LazyPart
+      load={load}
+      props={{ label }}
+      pending={<span>{englishMessages.common.loading}</span>}
+      failure={() => null}
+    />
+  );
+  const first = render(open("First"));
+  await first.findByLabelText("First");
+  first.unmount();
+  const next = render(open("Next"));
+  expect(next.queryByText(englishMessages.common.loading)).toBeNull();
+  expect(document.activeElement === next.getByLabelText("Next")).toBe(true);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+test("a failed import stays local and a new mount loads the same file again", async () => {
+  const load = mock(async () => ({
+    default: () => <div>{englishMessages.common.done}</div>,
+  }));
+  load.mockRejectedValueOnce(
+    new TypeError("Failed to fetch dynamically imported module"),
+  );
+  const part = (
+    <LazyPart
+      load={load}
+      props={{}}
+      failure={() => <span>{englishMessages.common.retry}</span>}
+    />
+  );
+  const first = render(part);
+  await first.findByText(englishMessages.common.retry);
+  const second = render(part);
+  await second.findByText(englishMessages.common.done);
+  expect(first.getByText(englishMessages.common.retry)).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+});

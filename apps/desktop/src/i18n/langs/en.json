@@ -482,6 +482,10 @@
     },
     "continueAs": "Continue as {email}",
     "enterCallbackAddress": "Paste the full address from the sign-in browser tab.",
+    "expiredNotice": {
+      "body": "stella can use it again once you sign in.",
+      "title": "Sign in to {tool} again"
+    },
     "failure": {
       "browserUnavailable": "Your browser could not be opened. Try again.",
       "callbackUnavailable": "The sign-in could not be prepared on this computer. Try again.",
@@ -1012,8 +1016,6 @@
         "unwritable": "The list could not be saved to that file. Choose another place and try again."
       }
     },
-    "description": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed on this computer and is not stored.",
-    "descriptionCloud": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed by stella AI and is not stored by stella.",
     "destination": {
       "audioLeaves": "Audio leaves this computer.",
       "chooseModel": "Choose a model",
@@ -1025,10 +1027,10 @@
       "model": "Transcription model",
       "modelWithdrawn": "The model you chose is no longer offered. Choose another; until then, dictation is transcribed on this computer.",
       "outsideRegion": "Outside your region",
-      "retainsData": "Keeps your audio",
+      "retainsData": "Keeps audio and transcript",
       "retainsDataTitle": "{provider} keeps what you dictate",
       "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Check {provider}’s terms of service.",
-      "retentionSummary": "{provider} keeps audio. Check its terms of service.",
+      "retentionSummary": "{provider} keeps audio and transcript. Check its terms.",
       "title": "Transcribe with",
       "unavailable": "stella AI transcription is unavailable right now. Try again later.",
       "unavailableProvider": "Your organization’s AI provider does not offer transcription.",
@@ -1171,6 +1173,8 @@
       "checkBodyPc": "Check microphone access in Windows Settings, then try again.",
       "chooseMicrophone": "Choose microphone…",
       "chooseModel": "Choose model…",
+      "cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted.",
+      "cloudPartialTitle": "The end of your dictation is missing",
       "dismiss": "Dismiss",
       "inputDevice": "Input: {device}",
       "instructionBody": "The text was typed without it: AI cleanup was off, unavailable or did not take it.",
@@ -1235,7 +1239,7 @@
       "listFailed": "Couldn’t load microphones",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
-      "lockedHint": "Press {key} to finish, Esc to cancel.",
+      "lockedHint": "Finish: {key} · Cancel: Esc",
       "noSound": "No sound from <device></device>",
       "pause": "Pause dictation",
       "paused": "Dictation paused",

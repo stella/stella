@@ -1,13 +1,22 @@
 import { Result } from "better-result";
 
+import { classifyFailure } from "@stll/errors";
 import { memberChannel, valkeyChannel } from "@stll/redis-config/channels";
 
 import { detached } from "@/api/lib/analytics/capture";
 import type { RunHolder } from "@/api/lib/desktop-runner/store";
+import {
+  RedisClientClosedError,
+  TimeoutError,
+} from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
-import type { createRedisClient } from "@/api/lib/redis-client";
+import {
+  createLazyRedisClient,
+  type createRedisClient,
+  REDIS_CLIENT_CONNECT_TIMEOUT_LABEL,
+} from "@/api/lib/redis-client";
 
 /**
  * Nudges the API task holding a desktop's socket to read that socket's queue.
@@ -56,8 +65,28 @@ const DOORBELL_SUBSCRIBE_SINK = failureSink({
   expected: [],
 });
 
+const DOORBELL_PUBLISH_TIMEOUT_LABEL = "desktop runner doorbell publish";
+const RUN_BELL_PUBLISH_TIMEOUT_LABEL = "desktop runner run bell publish";
+const OWNED_PUBLISH_TIMEOUT_LABELS: ReadonlySet<string> = new Set([
+  REDIS_CLIENT_CONNECT_TIMEOUT_LABEL,
+  DOORBELL_PUBLISH_TIMEOUT_LABEL,
+  RUN_BELL_PUBLISH_TIMEOUT_LABEL,
+]);
+
+const classifyPublishFailure = (error: unknown): unknown => {
+  if (
+    RedisClientClosedError.is(error) ||
+    (TimeoutError.is(error) && OWNED_PUBLISH_TIMEOUT_LABELS.has(error.label))
+  ) {
+    return classifyFailure(error, "redis_connection");
+  }
+  return error;
+};
+
 const observePublishFailure = (error: unknown) => {
-  observeFailure(error, { sink: DOORBELL_PUBLISH_SINK });
+  observeFailure(classifyPublishFailure(error), {
+    sink: DOORBELL_PUBLISH_SINK,
+  });
 };
 const observeSubscribeFailure = (error: unknown) => {
   observeFailure(error, { sink: DOORBELL_SUBSCRIBE_SINK });
@@ -72,7 +101,10 @@ const bestEffort = (
   onFailure: (error: unknown) => void,
 ) => {
   detached(async () => {
-    const done = await Result.tryPromise(operation);
+    const done = await Result.tryPromise({
+      try: operation,
+      catch: (error: unknown) => error,
+    });
     if (done.isErr()) {
       onFailure(done.error);
     }
@@ -87,7 +119,13 @@ const channelOf = (instanceId: string) =>
 
 type RedisDoorbellClient = Pick<
   ReturnType<typeof createRedisClient>,
-  "publish" | "subscribe" | "unsubscribe" | "onReconnect" | "close"
+  | "publish"
+  | "subscribe"
+  | "unsubscribe"
+  | "onReconnect"
+  | "connect"
+  | "onClose"
+  | "close"
 >;
 
 type RedisDoorbellOptions = {
@@ -97,6 +135,24 @@ type RedisDoorbellOptions = {
   /** Schedules a retry of a failed SUBSCRIBE; returns its cancel. */
   scheduleRetry?: (run: () => void, ms: number) => () => void;
 };
+
+const createLazyPublisher = (
+  createClient: RedisDoorbellOptions["createClient"],
+) =>
+  createLazyRedisClient(
+    () =>
+      createClient({
+        storeClass: "cache",
+        overrides: {
+          connectionTimeout: CONNECT_TIMEOUT_MS,
+          enableOfflineQueue: false,
+        },
+      }),
+    {
+      connectPolicy: "once",
+      connectTimeout: { timeoutMs: CONNECT_TIMEOUT_MS },
+    },
+  );
 
 /** First wait before a failed SUBSCRIBE is retried; it doubles up to the cap. */
 const SUBSCRIBE_RETRY_MS = 1000;
@@ -122,19 +178,13 @@ export const createRedisDoorbell = ({
 }: RedisDoorbellOptions): DesktopRunnerDoorbell => {
   const local = createLocalDoorbell();
   const localInstances = new Set<string>();
-  let publisher: RedisDoorbellClient | null = null;
+  const publisher = createLazyPublisher(createClient);
   const publish = async ({ instanceId, sessionId }: RunHolder) => {
-    publisher ??= createClient({
-      storeClass: "cache",
-      overrides: {
-        connectionTimeout: CONNECT_TIMEOUT_MS,
-        enableOfflineQueue: false,
-      },
-    });
+    const client = await publisher.ready();
     await withCommandTimeout({
-      command: publisher.publish(channelOf(instanceId), sessionId),
+      command: client.publish(channelOf(instanceId), sessionId),
       commandTimeoutMs: PUBLISH_TIMEOUT_MS,
-      label: "desktop runner doorbell publish",
+      label: DOORBELL_PUBLISH_TIMEOUT_LABEL,
     });
   };
   return {
@@ -220,8 +270,7 @@ export const createRedisDoorbell = ({
         localInstances.delete(instanceId);
         await stopLocal();
         subscriber.close();
-        publisher?.close();
-        publisher = null;
+        publisher.close();
       };
     },
   };
@@ -324,7 +373,7 @@ export const createRedisRunBell = ({
   createClient,
 }: RedisRunBellOptions): DesktopRunnerRunBell => {
   const waiters = createRunWaiters();
-  let publisher: RedisDoorbellClient | null = null;
+  const publisher = createLazyPublisher(createClient);
   let subscribed: Promise<void> | null = null;
   const subscribe = () => {
     const attempt = (async () => {
@@ -354,17 +403,11 @@ export const createRedisRunBell = ({
     ring: (runId) => {
       queueMicrotask(() => waiters.deliver(runId));
       bestEffort(async () => {
-        publisher ??= createClient({
-          storeClass: "cache",
-          overrides: {
-            connectionTimeout: CONNECT_TIMEOUT_MS,
-            enableOfflineQueue: false,
-          },
-        });
+        const client = await publisher.ready();
         await withCommandTimeout({
-          command: publisher.publish(RUN_BELL_CHANNEL, runId),
+          command: client.publish(RUN_BELL_CHANNEL, runId),
           commandTimeoutMs: PUBLISH_TIMEOUT_MS,
-          label: "desktop runner run bell publish",
+          label: RUN_BELL_PUBLISH_TIMEOUT_LABEL,
         });
       }, observePublishFailure);
     },

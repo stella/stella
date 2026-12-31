@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
@@ -26,6 +27,7 @@ import {
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { LoadingAnnouncement } from "@/components/query-view-feedback";
 import type { TranslationKey } from "@/i18n/types";
 import { useUpdateAiClientPolicy } from "@/lib/organization/ai-client-access";
 
@@ -38,6 +40,24 @@ const MODE_LABELS = {
 
 const isMode = (value: unknown): value is OrganizationAiClientAccessMode =>
   ORGANIZATION_AI_CLIENT_ACCESS_MODES.some((mode) => mode === value);
+
+/** The setting's row before its value: the groups below keep their place. */
+export const AiClientPolicyPlaceholder = () => {
+  const t = useTranslations();
+  return (
+    <>
+      <LoadingAnnouncement />
+      <ul aria-hidden="true" className="-ms-3">
+        <SettingsRow
+          control="value"
+          title={t("settings.organization.aiClientsPolicy")}
+        >
+          <FaceLabelPending className="w-28" />
+        </SettingsRow>
+      </ul>
+    </>
+  );
+};
 
 /**
  * Who may connect AI assistants (Claude, ChatGPT, Claude Code, Codex, the

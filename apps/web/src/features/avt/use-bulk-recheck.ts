@@ -25,6 +25,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 
@@ -99,9 +100,12 @@ export const useBulkRecheck = ({ workspaceId, runId }: BulkRecheckScope) => {
     Result.isOk(
       await Result.tryPromise(
         async () =>
-          await queryClient.refetchQueries(
-            { queryKey: avtKeys.run(workspaceId, runId) },
-            { throwOnError: true },
+          await readUnlessOffline(
+            async () =>
+              await queryClient.refetchQueries(
+                { queryKey: avtKeys.run(workspaceId, runId) },
+                { throwOnError: true },
+              ),
           ),
       ),
     );

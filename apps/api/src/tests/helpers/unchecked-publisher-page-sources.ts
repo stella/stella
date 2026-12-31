@@ -12,6 +12,8 @@ import {
 } from "@stll/scripts/src/syntax-tree";
 
 const OWNER_READERS = new Set([
+  "readLivePublisherPage",
+  "validateLivePublisherPage",
   "readPublisherTextPage",
   "readPublisherBytesPage",
   "validatePublisherPage",
@@ -21,6 +23,7 @@ const OWNER_READERS = new Set([
 
 const RAW_READERS = new Set([
   "readBodyText",
+  "readBodyTextWithIdleDeadline",
   "readBodyBytes",
   "readCappedBytes",
   "readGatedResponseText",

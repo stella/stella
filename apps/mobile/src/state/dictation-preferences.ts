@@ -35,6 +35,8 @@ export type DictationPreferences = {
   readonly enabled: boolean;
   readonly modelId: string | null;
   readonly modelClass: ModelClass | null;
+  readonly modelNotice?:
+    Pick<ModelClass, "retainsData" | "outsideRegion"> | undefined;
   readonly cleanup: boolean;
   readonly style: DesktopDictationCleanupStyle;
   readonly translateTo: DesktopDictationTranslationLanguage | null;
@@ -75,6 +77,9 @@ const preferencesSchema = v.object({
   // Picked before the class was kept: unknown, so a withdrawn model falls
   // back to none.
   modelClass: v.optional(v.nullable(modelClassSchema), null),
+  modelNotice: v.optional(
+    v.object({ retainsData: v.boolean(), outsideRegion: v.boolean() }),
+  ),
   cleanup: v.boolean(),
   style: v.fallback(
     v.picklist(DESKTOP_DICTATION_CLEANUP_STYLES),

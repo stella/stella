@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { LinkRow } from "@stll/ui/rows";
 
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -15,15 +16,15 @@ import {
   RateCardSectionShell,
 } from "@/routes/_protected.settings/organization/-components/organization/rate-card-section.pending";
 
-const RateManagementDialog = lazy(async () => {
+const RateManagementDialog = frameDialog(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
   return { default: module.RateManagementDialog };
-});
+}, controlledDialog("billing.rates.rateCards"));
 
-const BillingCodesDialog = lazy(async () => {
+const BillingCodesDialog = frameDialog(async () => {
   const module = await import("@/components/billing/billing-codes-dialog");
   return { default: module.BillingCodesDialog };
-});
+}, controlledDialog("billing.codes.teamCodes"));
 
 type OpenEditor = "none" | "rate-cards" | "team-codes";
 
@@ -87,9 +88,7 @@ const RateCardSectionBody = ({
           title={t(RATE_ROWS.teamCodes.title)}
         />
       )}
-      <Suspense fallback={null}>
-        <OpenRateCardEditor onOpenChange={close} open={open} owner={team} />
-      </Suspense>
+      <OpenRateCardEditor onOpenChange={close} open={open} owner={team} />
     </RateCardSectionShell>
   );
 };

@@ -46,7 +46,14 @@ test("text copied in another program is found again and copied back, also after 
     await expect(heading("Connect your stella account")).toBeVisible();
     await press("Skip");
     await expect(heading("Get back anything you copied")).toBeVisible();
+    // Here the shortcut opens the practice clipboard, not the real one.
     computer.pressClipsShortcut();
+    const practice = setup.locator("[data-sample-clipboard=open]");
+    await expect(practice).toBeVisible();
+    await setup.keyboard.press("Enter");
+    await expect(practice).toHaveCount(0);
+    await expect(setup.locator("[data-try-done=true]")).toBeVisible();
+    await press("Continue");
     await expect(heading("Get back anything you copied")).toBeHidden();
     // An account's features decide whether Dictation and Activity follow.
     const skip = setup.getByRole("button", { name: "Skip", exact: true });
@@ -62,24 +69,25 @@ test("text copied in another program is found again and copied back, also after 
     await expect.poll(() => setup.isClosed()).toBe(true);
   });
 
-  let window = await app.clips();
-
-  await test.step("Clips opens with the shortcut and starts with one click", async () => {
-    // The press during setup may have left it open; the shortcut would hide it.
-    if (!shown().includes(CLIPS_TITLE)) {
+  // The first opening makes the window, so it is looked for only then.
+  let window =
+    await test.step("Clips opens with the shortcut and starts with one click", async () => {
+      // It may be open already; the shortcut would hide it.
+      if (!shown().includes(CLIPS_TITLE)) {
+        computer.pressClipsShortcut();
+      }
+      await expect.poll(shown).toContain(CLIPS_TITLE);
+      const opened = await app.clips();
+      const start = opened.getByRole("button", { name: "Start copying" });
+      await start.click();
+      await expect(start).toBeHidden();
+      computer.copy(CLAUSE);
+      await expect(clips(opened)).toHaveCount(1);
+      await expect(clips(opened).first()).toContainText(CLAUSE);
       computer.pressClipsShortcut();
-    }
-    await expect.poll(shown).toContain(CLIPS_TITLE);
-    await window.getByRole("button", { name: "Start copying" }).click();
-    await expect(
-      window.getByRole("button", { name: "Start copying" }),
-    ).toBeHidden();
-    computer.copy(CLAUSE);
-    await expect(clips(window)).toHaveCount(1);
-    await expect(clips(window).first()).toContainText(CLAUSE);
-    computer.pressClipsShortcut();
-    await expect.poll(shown).not.toContain(CLIPS_TITLE);
-  });
+      await expect.poll(shown).not.toContain(CLIPS_TITLE);
+      return opened;
+    });
 
   // Check each kind of write independently. A later clipboard capture or
   // group change would save both history and groups again.

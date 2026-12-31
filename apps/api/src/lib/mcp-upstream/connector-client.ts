@@ -3,7 +3,8 @@
  * ends however the client goes away: at the end of a turn, on a discovery
  * timeout, or when connecting fails halfway.
  */
-import type { createMCPClient, MCPClient } from "@tanstack/ai-mcp";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
+import type { MCPClient, MCPClientOptions } from "@tanstack/ai-mcp";
 import { Result, TaggedError } from "better-result";
 
 import { detached } from "@/api/lib/analytics/capture";
@@ -130,10 +131,24 @@ const trackSession = (
 };
 
 type OpenConnectorClientOptions = {
-  createClient: typeof createMCPClient;
+  createClient: (options: MCPClientOptions) => Promise<MCPClient>;
   endpoint: ConnectorEndpoint;
   /** Called for each request of the client, not for the end of its session. */
   onRequest?: (() => void) | undefined;
+};
+
+const ANY_ANSWER = {};
+const anyAnswer = new AjvJsonSchemaValidator();
+
+/**
+ * A service's answer is outside text of whatever shape, and nothing here reads
+ * it by the output schema the service declares. So it is not checked against
+ * that schema either: by then the service has done its work, and a refused
+ * answer reads as a call that failed. The client uses its validator for nothing
+ * else, and still refuses an answer that lacks its structured content.
+ */
+const ANSWERS_AS_THEY_ARE = {
+  getValidator: <T>() => anyAnswer.getValidator<T>(ANY_ANSWER),
 };
 
 export const openConnectorClient = async ({
@@ -145,6 +160,7 @@ export const openConnectorClient = async ({
   let connected = false;
   try {
     const client = await createClient({
+      clientOptions: { jsonSchemaValidator: ANSWERS_AS_THEY_ARE },
       transport: { type: "http", ...endpoint, fetch: session.fetch },
     });
     connected = true;

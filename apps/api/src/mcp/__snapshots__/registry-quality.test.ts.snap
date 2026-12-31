@@ -1113,7 +1113,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -9131,7 +9131,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "update_organization_settings": "dbf786b872dd3cbb",
   "update_reader_annotation": "689d0bcf121c2cdc",
   "upload_document_version": "170edb100f6711f5",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
   "write_capability": "b259d63ef197ef05",
 }
 `;
@@ -10249,7 +10249,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -17770,7 +17770,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "update_organization_settings": "dbf786b872dd3cbb",
   "update_reader_annotation": "689d0bcf121c2cdc",
   "upload_document_version": "170edb100f6711f5",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 
@@ -19849,7 +19849,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -21862,7 +21862,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
   "search_legislation": "e43e29d4886ec254",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 
@@ -22490,7 +22490,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -23399,7 +23399,7 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
   "search_legislation": "e43e29d4886ec254",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 

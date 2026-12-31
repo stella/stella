@@ -1,12 +1,13 @@
 import {
   InfiniteQueryObserver,
   infiniteQueryOptions,
+  onlineManager,
   QueryClient,
   QueryObserver,
   queryOptions,
 } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -20,6 +21,7 @@ import {
   prefetchNonCriticalInfiniteQuery,
   prefetchNonCriticalQuery,
   prefetchRouteInfiniteQuery,
+  readUnlessOffline,
   ROUTE_QUERY_STALE_TIME_MS,
   routeQueryOptions,
   settlePageParts,
@@ -475,6 +477,90 @@ describe("subscribeQueryCacheKey", () => {
     unsubPrefix();
     unsubExact();
     queryClient.clear();
+  });
+});
+
+describe("a read somebody waits for", () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  const heldRead = () => {
+    const queryClient = new QueryClient();
+    const answer = Promise.withResolvers<string>();
+    let requests = 0;
+    const options = queryOptions({
+      queryKey: workspacesKeys.byId("ws_1"),
+      queryFn: async () => {
+        requests += 1;
+        return await answer.promise;
+      },
+    });
+    return {
+      answer,
+      options,
+      queryClient,
+      read: async () =>
+        await readUnlessOffline(async () => await queryClient.query(options)),
+      requests: () => requests,
+    };
+  };
+
+  test.each([{ lost: "before" }, { lost: "during" }] as const)(
+    "fails once the connection is lost $lost it, and arrives when it is back",
+    async ({ lost }) => {
+      const { answer, options, queryClient, read, requests } = heldRead();
+      if (lost === "before") {
+        onlineManager.setOnline(false);
+      }
+      const failure = rejectionOf(read());
+      onlineManager.setOnline(false);
+      expect(await failure).toMatchObject({
+        status: 0,
+        transportKind: "network",
+      });
+      expect(requests()).toBe(lost === "before" ? 0 : 1);
+
+      const arrived = Promise.withResolvers<undefined>();
+      const unsubscribe = subscribeQueryCacheKey({
+        queryClient,
+        queryKey: options.queryKey,
+        onStoreChange: () => {
+          if (queryClient.getQueryData(options.queryKey) !== undefined) {
+            arrived.resolve(undefined);
+          }
+        },
+      });
+      queryClient.mount();
+      onlineManager.setOnline(true);
+      answer.resolve("stored");
+      await arrived.promise;
+      expect(queryClient.getQueryData(options.queryKey)).toBe("stored");
+      expect(requests()).toBe(1);
+      unsubscribe();
+      queryClient.unmount();
+    },
+  );
+
+  test("fails without a connection though a held refetch resolves at once", async () => {
+    onlineManager.setOnline(false);
+    const resolved = Promise.resolve("held back");
+    // oxlint-disable-next-line typescript/promise-function-async -- the already settled promise itself is the case
+    const failure = await rejectionOf(readUnlessOffline(() => resolved));
+    expect(failure).toMatchObject({ transportKind: "network" });
+  });
+
+  test("answers with what was read, or with its own failure", async () => {
+    const { answer, read } = heldRead();
+    answer.resolve("stored");
+    expect(await read()).toBe("stored");
+
+    const failure = new Error("unavailable");
+    expect(
+      await rejectionOf(
+        readUnlessOffline(async () => await Promise.reject<string>(failure)),
+      ),
+    ).toBe(failure);
   });
 });
 

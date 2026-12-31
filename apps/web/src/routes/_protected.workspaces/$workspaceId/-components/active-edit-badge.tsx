@@ -28,7 +28,7 @@ export const ActiveEditBadge = ({
       <LockIcon className="text-warning size-3" />
       <UserIdentityAvatar
         className="size-4"
-        fallbackClassName="text-[7px]"
+        fallbackClassName="text-(length:--avatar-initials-2xs)"
         image={image}
         name={name}
       />

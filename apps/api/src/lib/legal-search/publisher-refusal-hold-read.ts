@@ -5,8 +5,9 @@
  * on it whatever its own clock says. `publisher-refusal-hold.ts` in the
  * ingestion slice owns the writes.
  */
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
+import { ADAPTER_PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-policy";
 import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -18,10 +19,34 @@ export const databaseNowMs = sql<number>`floor(extract(epoch from now()) * 1000)
 
 const storedDeadline = sql`${caseLawSources.config} -> ${PUBLISHER_REFUSAL_UNTIL}::text`;
 
-/** The deadline of a source row's hold while it is open, otherwise null. */
-export const openPublisherHoldUntilMs = sql<
+const rowHoldUntilMs = sql<
   number | null
 >`case when jsonb_typeof(${storedDeadline}) = 'number' then case when (${storedDeadline})::float8 > ${databaseNowMs} then (${storedDeadline})::float8 end end`;
+
+// Keep one durable deadline per refusing source. A sibling sees the longest
+// open hold even after the gate store restarts, without inheriting its streak.
+const publisherHoldExpression = () => {
+  const adaptersByGate = Object.groupBy(
+    Object.entries(ADAPTER_PUBLISHER_GATES),
+    ([, gate]) => gate,
+  );
+  let deadline = rowHoldUntilMs;
+  for (const group of Object.values(adaptersByGate)) {
+    if (group.length < 2) {
+      continue;
+    }
+    const members = inArray(
+      caseLawSources.adapterKey,
+      group.map(([key]) => key),
+    );
+    deadline = sql<number | null>`case when ${members} then
+      (select max(${rowHoldUntilMs}) from ${caseLawSources} where ${members})
+      else ${deadline} end`;
+  }
+  return deadline;
+};
+
+export const openPublisherHoldUntilMs = publisherHoldExpression();
 
 /** When a held source's publisher may be asked again; undefined when open. */
 export const readSourceRefusalHold = async (

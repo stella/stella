@@ -91,6 +91,14 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
     });
   });
 
+  const nalusArgs = [
+    "3",
+    "case-law:publisher-gate:nalus-usoud",
+    "{case-law:publisher-gate:nalus-usoud}:cooldown",
+    "{case-law:publisher-gate:nalus-usoud}:dispatch",
+    String(publisherRequestIntervalMs(ADAPTER_KEYS.CZ_US)),
+  ];
+
   it("reserves three ready requests with one Redis command each", async () => {
     const commands: string[][] = [];
     const sleeps: number[] = [];
@@ -121,15 +129,16 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
     }
   });
 
-  it("reserves future slots in one command each on a gate without shared cooldown", async () => {
-    const waits = [0, 5000, 10_000];
+  it("reserves three concurrent slots before rechecking the delayed dispatches", async () => {
     const commands: string[][] = [];
     const sleeps: number[] = [];
     const reserve = createPublisherSlot(ADAPTER_KEYS.CZ_US, {
       redis: () => ({
         send: async (_command, args) => {
           commands.push(args);
-          return waits.at(commands.length - 1);
+          return [0, [5000, 10_000], [10_000, 15_000], 0, 0].at(
+            commands.length - 1,
+          );
         },
       }),
       sleep: async (durationMs) => {
@@ -139,15 +148,38 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
 
     await Promise.all([reserve(), reserve(), reserve()]);
 
-    expect(sleeps).toEqual(waits);
-    expect(commands).toHaveLength(3);
-    for (const args of commands) {
-      expect(args.slice(1)).toEqual([
-        "1",
-        "case-law:publisher-gate:nalus-usoud",
-        String(publisherRequestIntervalMs(ADAPTER_KEYS.CZ_US)),
-      ]);
-    }
+    expect(sleeps).toEqual([0, 5000, 10_000]);
+    expect(commands.map((command) => command.slice(1))).toEqual([
+      nalusArgs,
+      nalusArgs,
+      nalusArgs,
+      [...nalusArgs, "10000"],
+      [...nalusArgs, "15000"],
+    ]);
+  });
+
+  it("rechecks a future slot against the shared cooldown before dispatch", async () => {
+    const commands: string[][] = [];
+    const sleeps: number[] = [];
+    const reserve = createPublisherSlot(ADAPTER_KEYS.CZ_US, {
+      redis: () => ({
+        send: async (_command, args) => {
+          commands.push(args);
+          return commands.length === 1 ? [5000, 10_000] : 0;
+        },
+      }),
+      sleep: async (durationMs) => {
+        sleeps.push(durationMs);
+      },
+    });
+
+    await reserve();
+
+    expect(sleeps).toEqual([5000]);
+    expect(commands.map((command) => command.slice(1))).toEqual([
+      nalusArgs,
+      [...nalusArgs, "10000"],
+    ]);
   });
 
   it("sends every adapter of one host through one gate", () => {

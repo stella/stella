@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -58,6 +59,7 @@ import {
   inlinesToPlainText,
   isExcludedHtmlTag,
   ownTableRows,
+  type ScriptPolicy,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
 import { readPlainText, stripHtml } from "@stll/case-law-parsers/strip-html";
@@ -161,7 +163,7 @@ type ParsePlDecisionInput = {
    * editor marks an article index with one; other publishers' markup keeps
    * the unwrapped reading their stored documents were made with.
    */
-  superscripts?: boolean | undefined;
+  scripts: ScriptPolicy;
   /**
    * Read a short line set wholly in bold between paragraphs of the reasons
    * as a subheading. A PDF's text layer prints its subheadings so; a
@@ -300,7 +302,7 @@ type ParserState = {
   declaredType: string | undefined;
   normalizedCaseNumber: string;
   panelNames: string[];
-  superscripts: boolean;
+  scripts: ScriptPolicy;
   boldSubheadings: boolean;
   markup: PlDecisionMarkup | undefined;
   layout: PlDecisionLayout | undefined;
@@ -385,7 +387,7 @@ const normalizeDecisionTitle = (
 };
 
 type CreateStateOptions = {
-  superscripts: boolean;
+  scripts: ScriptPolicy;
   boldSubheadings: boolean;
   markup: PlDecisionMarkup | undefined;
   layout: PlDecisionLayout | undefined;
@@ -397,7 +399,7 @@ type CreateStateOptions = {
 
 const createState = ({
   footnoteIds,
-  superscripts,
+  scripts,
   boldSubheadings,
   markup,
   layout,
@@ -419,7 +421,7 @@ const createState = ({
   normalizedCaseNumber: caseNumber.replace(/\s+/gu, " ").trim(),
   panelNames: [],
   footnoteHrefs: new Set(footnoteIds?.map((noteId) => `#${noteId}`)),
-  superscripts,
+  scripts,
   boldSubheadings,
   markup,
   layout,
@@ -583,7 +585,7 @@ const walkInlines = (
             sanitizeHref: (href) =>
               state.footnoteHrefs.has(href) ? href : sanitizeUrl(href),
             anonymized: false,
-            superscripts: state.superscripts,
+            scripts: state.scripts,
           }),
         ),
       ),
@@ -2409,7 +2411,7 @@ const parsePlDecision = (
   const loadHtml = input.loadHtml ?? load;
   const state = createState({
     footnoteIds: input.footnoteIds,
-    superscripts: input.superscripts === true,
+    scripts: input.scripts,
     boldSubheadings: input.boldSubheadings === true,
     markup: input.markup,
     layout: input.layout,

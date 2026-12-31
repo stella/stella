@@ -223,9 +223,10 @@ export const getDocxLeaveAction = (
     case "opening":
       return "allow";
     case "editing":
-      return "finalize";
     case "saving":
-      return "block";
+      // Finishing twice is one finish: a leave asked for while it runs gets
+      // that finish's answer, never a "no" before there is one.
+      return "finalize";
     case "released":
       // The lock is gone, so there is nothing left to save or wait for.
       return "allow";
@@ -269,20 +270,6 @@ export const shouldPromptReadonlyUnlock = ({
   isEditing,
 }: ShouldPromptReadonlyUnlockOptions) => canUnlock && !isEditing;
 
-type ShouldRequestEditFromMouseDownOptions = {
-  canUnlock: boolean;
-  isEditing: boolean;
-  isToolbarTarget: boolean;
-};
-
-/** Toolbar commands act on the readonly document without opening an edit session. */
-export const shouldRequestEditFromMouseDown = ({
-  canUnlock,
-  isEditing,
-  isToolbarTarget,
-}: ShouldRequestEditFromMouseDownOptions) =>
-  canUnlock && !isEditing && !isToolbarTarget;
-
 type ShouldBlockDocxEditOptions = {
   canSafelyEdit: boolean | undefined;
 };
@@ -293,6 +280,7 @@ export type DocxEditBlockReason = "pendingCompatibility" | "unsafe";
  * Why a request to enter edit mode did not reach it. `collaboration` and
  * `opening` are the waits the editor cannot answer synchronously: the shared
  * session is being joined, or an edit session is already opening.
+ * `olderVersion` is a document no longer current: it is read, not edited.
  * `readOnly` is not a wait: this person may only read the document, or the
  * shared session they joined takes no edits from them. `released` is a
  * session another tab took meanwhile, `reviewView` a view of the changes
@@ -302,6 +290,7 @@ export type DocxEditBlockReason = "pendingCompatibility" | "unsafe";
 export type DocxEditModeBlockReason =
   | DocxEditBlockReason
   | "collaboration"
+  | "olderVersion"
   | "opening"
   | "readOnly"
   | "released"
@@ -379,7 +368,8 @@ type EditSessionErrorMessageKey =
   | "folio.editAuthRequired"
   | "folio.editPermissionDenied"
   | "folio.editDownloadFailed"
-  | "folio.editOpenFailed";
+  | "folio.editOpenFailed"
+  | "docxReview.blockedOlderVersion";
 
 export const editSessionErrorDescriptionKey = (
   reason: EditSessionErrorReason,
@@ -391,6 +381,8 @@ export const editSessionErrorDescriptionKey = (
       return "folio.editPermissionDenied";
     case "downloadFailed":
       return "folio.editDownloadFailed";
+    case "olderVersion":
+      return "docxReview.blockedOlderVersion";
     case "unknown":
       return "folio.editOpenFailed";
     default: {

@@ -828,6 +828,7 @@ describe("replaceFileFieldId", () => {
       throw new Error("expected pdf tab");
     }
     const beforeRenderId = before.renderId;
+    useInspectorTabsStore.getState().setFilePropertiesOpen("field-old", true);
 
     useInspectorTabsStore
       .getState()
@@ -841,6 +842,7 @@ describe("replaceFileFieldId", () => {
     }
 
     expect(after.renderId).not.toBe(beforeRenderId);
+    expect(after.filePropertiesOpen).toBe(true);
     expect(useInspectorTabsStore.getState().activeId).toBe("field-new");
   });
 

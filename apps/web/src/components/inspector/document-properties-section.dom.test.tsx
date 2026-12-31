@@ -71,7 +71,10 @@ test("a refused save keeps the typed author, and leaving the field again saves i
         if (request.method === "PATCH") {
           saves.push(await request.json());
           return saves.length === 1
-            ? Response.json({ message: "Conflict" }, { status: 409 })
+            ? Response.json(
+                { code: "edit_session_open", message: "Conflict" },
+                { status: 409 },
+              )
             : Response.json({});
         }
         return Response.json({

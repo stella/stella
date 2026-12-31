@@ -209,6 +209,10 @@ const fixtureAsts = async (): Promise<{ name: string; ast: DocumentAst }[]> => {
   asts.push({
     name: "pl-courts/space-before-break",
     ast: parsePlDecisionContent({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       caseNumber: "II SA/Wa 1/24",
       ecli: undefined,
       court: "WSA",

@@ -70,6 +70,10 @@ const DOCUMENT_ROUTE =
 
 const VIEWER_DATA_READERS: Record<string, ViewerCoverage> = {
   [DOCUMENT_ROUTE]: { type: "boundary", owner: DOCUMENT_ROUTE },
+  "components/chat/pdf-passage-preview.tsx": {
+    type: "boundary",
+    owner: PDF_PROVIDER,
+  },
   "components/pdf/pdf-viewer.tsx": { type: "boundary", owner: PDF_PROVIDER },
   "components/pdf/page-organizer.tsx": {
     type: "boundary",

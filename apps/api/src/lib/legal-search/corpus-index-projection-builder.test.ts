@@ -164,7 +164,7 @@ test("projection fingerprints use the stored hash without reading the document t
     [
       CORPUS_INDEX_MANIFESTS.legislation_v4,
       rule,
-      "cfc23ad691ce23301b243c21cc8e033ae2945a41d5f147a14b0fce70a4b78616",
+      "92a31eef36e55a2e32d9a044b4ad9c342d3c9baa3cdf82a374461c6e3e1a9043",
     ],
   ] as const) {
     const descriptor = deriveCorpusIndexProjectionDescriptor(manifest, input);

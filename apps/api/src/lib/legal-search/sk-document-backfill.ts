@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: only the post-store measurement sees the header evidence.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
@@ -64,7 +65,8 @@ import {
 import {
   checkPublisherPageRefusalHeader,
   type PublisherPageError,
-  readPublisherBytesPage,
+  readLivePublisherPage,
+  settleCheckedPublisherPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
 import {
   assertRegisteredPublisherGate,
@@ -444,11 +446,15 @@ export const fetchPdfBytes = async ({
 
 /** The body of a served download, capped, or the failure of reading it. */
 const servedPdfBytes = async (response: Response): Promise<PdfFetchResult> => {
-  const admitted = checkPublisherPageRefusalHeader({
-    adapterKey: ADAPTER_KEYS.SK_COURTS,
-    cursor: null,
-    headers: response.headers,
-  });
+  const context = { adapterKey: ADAPTER_KEYS.SK_COURTS, cursor: null } as const;
+  const admitted = await settleCheckedPublisherPage(
+    checkPublisherPageRefusalHeader({
+      ...context,
+      headers: response.headers,
+      httpStatus: response.status,
+    }),
+    context,
+  );
   if (admitted.isErr()) {
     await releaseRejectedPublisherBody(response);
     return { type: "refused", refusal: admitted.error };
@@ -1889,13 +1895,13 @@ const assertPdfBody = (bytes: Uint8Array): void => {
 };
 
 /** The publisher's refusal, when a bot challenge came in place of the PDF. */
-const challengePageRefusal = (
+const challengePageRefusal = async (
   bytes: Uint8Array,
-): PublisherPageError | undefined => {
+): Promise<PublisherPageError | undefined> => {
   if (declaredMimeMatchesMagic(PDF_MIME_TYPE, bytes)) {
     return undefined;
   }
-  const checked = readPublisherBytesPage<null>({
+  const checked = await readLivePublisherPage({
     body: bytes,
     adapterKey: ADAPTER_KEYS.SK_COURTS,
     cursor: null,
@@ -2116,7 +2122,7 @@ const settleFetchedDocument = async ({
 }: SettleFetchedDocumentOptions): Promise<SettledFetchedDocument> => {
   switch (fetched.type) {
     case "document": {
-      const refusal = challengePageRefusal(fetched.bytes);
+      const refusal = await challengePageRefusal(fetched.bytes);
       return refusal === undefined
         ? await parseFetchedDocument({
             bytes: fetched.bytes,
@@ -2151,7 +2157,7 @@ const settleFetchedDocument = async ({
     }
     case "too-large": {
       if (fetched.prefix !== null) {
-        const refusal = challengePageRefusal(fetched.prefix);
+        const refusal = await challengePageRefusal(fetched.prefix);
         if (refusal !== undefined) {
           return {
             type: "settled",

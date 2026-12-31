@@ -3,10 +3,11 @@
  * against the migrated Postgres test database; skipped elsewhere.
  */
 import { panic, Result } from "better-result";
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { and, eq, getTableName, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
@@ -14,6 +15,7 @@ import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
+  caseLawHeldDecisionAttachments,
   caseLawReconciliationItems,
   caseLawRemovalReconciliationItems,
   caseLawSources,
@@ -66,7 +68,7 @@ import {
 } from "@/api/tests/helpers/publisher-hold";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { createTestFetch, withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
@@ -85,23 +87,26 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("publisher removal retry lane (postgres)", () => {
-    const { db, cleanUp, sql: observer } = openGatedTestDatabase(databaseUrl);
+    const { db, sql: observer } = openGatedTestDatabase(databaseUrl);
     const ingestionDb = createIngestionDb(markRlsDatabase(db));
     const scopedDb: ScopedDb = async (callback) => await ingestionDb(callback);
     const sourceIds: SafeId<"caseLawSource">[] = [];
 
-    cleanUp(async () => {
-      for (const sourceId of sourceIds) {
+    afterEach(async () => {
+      for (const sourceId of sourceIds.splice(0)) {
         await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
       }
     });
 
-    const insertSource = async (sourceId: SafeId<"caseLawSource">) => {
+    const insertSource = async (
+      sourceId: SafeId<"caseLawSource">,
+      adapterKey = `removal-retry-${sourceId}`,
+    ) => {
       sourceIds.push(sourceId);
       await db.insert(caseLawSources).values(
         caseLawSourceRow({
           id: sourceId,
-          adapterKey: `removal-retry-${sourceId}`,
+          adapterKey,
           name: "Publisher removal retry test source",
           config: {
             [REMOVAL_RECONCILIATION_CONFIG_KEY]: { status: "enabled" },
@@ -1014,7 +1019,480 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("a source refusal advances discovery and holds all publisher reads until its deadline", async () => {
+    test.each(
+      [ADAPTER_KEYS.UK_FCL, ADAPTER_KEYS.CZ_ISIR].flatMap((adapterKey) =>
+        ["present between refusals", "adjacent refusals", "budget"].map(
+          (sequence) => ({ adapterKey, sequence }),
+        ),
+      ),
+    )(
+      "$adapterKey attachment removal tracks $sequence",
+      async ({ adapterKey, sequence }) => {
+        const sourceId = createSafeId<"caseLawSource">();
+        const hostSourceId = createSafeId<"caseLawSource">();
+        const hostDecisionId = createSafeId<"caseLawDecision">();
+        await insertSource(sourceId, adapterKey);
+        await insertSource(hostSourceId);
+        await insertDecision({
+          id: hostDecisionId,
+          sourceId: hostSourceId,
+          sourceDocumentId: "host/1",
+          ordinal: "1",
+        });
+        const ids = Array.from(
+          { length: sequence === "budget" ? 102 : 3 },
+          (_, index) => String(65_350_048 + index),
+        );
+        await db.insert(caseLawHeldDecisionAttachments).values(
+          ids.map((sourceDocumentId) => ({
+            sourceId,
+            sourceDocumentId,
+            hostDecisionId,
+            matchBasis: "court-docket-date" as const,
+            metadata: {},
+            sourceHash: "e".repeat(64),
+            observedAt: FIXED_NOW,
+            observationOrder: 1n,
+          })),
+        );
+        const checkpoint = async () =>
+          (
+            await db
+              .select({ state: caseLawSources.removalCheckpoint })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId))
+          ).at(0)?.state;
+        const requests: string[] = [];
+        const run = async () =>
+          await withTestFetch(
+            asFetchMock(async (input: string | Request | URL) => {
+              const url = new URL(input instanceof Request ? input.url : input);
+              const isIsir = adapterKey === ADAPTER_KEYS.CZ_ISIR;
+              const id = isIsir
+                ? url.searchParams.get("idDokument")
+                : url.pathname.split("/").at(1);
+              requests.push(id ?? panic("Expected an attachment address"));
+              if (id === ids.at(0)) {
+                return new Response(null, { status: 403 });
+              }
+              if (
+                (sequence === "adjacent refusals" && id === ids.at(1)) ||
+                (sequence === "present between refusals" && id === ids.at(2))
+              ) {
+                return new Response(null, { status: 451 });
+              }
+              return new Response(
+                isIsir
+                  ? null
+                  : `<akomaNtoso>${" ".repeat(65_536)}</akomaNtoso>`,
+              );
+            }),
+            async () =>
+              await reconcilePublisherRemovals({
+                publisherGate: getPublisherRequestGate(),
+                scopedDb,
+                sourceId,
+                signal: AbortSignal.timeout(30_000),
+                now: () => FIXED_NOW,
+                removeAttachment: async () => panic("No attachment was absent"),
+              }),
+          );
+        const first = (await run()).unwrap();
+        if (sequence === "adjacent refusals") {
+          expect(requests).toEqual(ids.slice(0, 2));
+          expect(first).toMatchObject({ type: "paused", checked: 2 });
+          expect(
+            await readStoredPublisherHold({ db, sourceId }),
+          ).toBeGreaterThan(await readDatabaseNowMs({ db, sourceId }));
+          expect(await checkpoint()).toMatchObject({
+            status: "paused",
+            resume: {
+              status: "running-attachments",
+              after: ids.at(1),
+              ceiling: ids.at(-1),
+            },
+          });
+          return;
+        }
+        if (sequence === "budget") {
+          expect(first).toMatchObject({ type: "budget", checked: 100 });
+          expect(requests).toEqual(ids.slice(0, 100));
+          expect(await checkpoint()).toEqual({
+            status: "running-attachments",
+            ceiling: ids.at(-1),
+            after:
+              ids.at(99) ?? panic("Expected the last probe of the first sweep"),
+          });
+          await db.insert(caseLawHeldDecisionAttachments).values(
+            ["65350151", "65350152"].map((sourceDocumentId) => ({
+              sourceId,
+              sourceDocumentId,
+              hostDecisionId,
+              matchBasis: "court-docket-date" as const,
+              metadata: {},
+              sourceHash: "e".repeat(64),
+              observedAt: FIXED_NOW,
+              observationOrder: 1n,
+            })),
+          );
+          expect((await run()).unwrap()).toMatchObject({
+            type: "complete",
+            checked: 2,
+          });
+        } else {
+          expect(first).toMatchObject({ type: "complete", checked: 3 });
+        }
+        expect(requests).toEqual(ids);
+        expect(await readStoredPublisherHold({ db, sourceId })).toBeUndefined();
+        expect(await checkpoint()).toMatchObject({ status: "waiting" });
+      },
+    );
+
+    test.each(["429", "block", "404 rate limit", "due pair"])(
+      "discovery passes %s without losing refused probes",
+      async (kind) => {
+        const sourceId = createSafeId<"caseLawSource">();
+        await insertSource(sourceId, ADAPTER_KEYS.UK_FCL);
+        const ids = Array.from({ length: 5 }, () =>
+          createSafeId<"caseLawDecision">(),
+        ).toSorted();
+        await setCheckpoint(sourceId, {
+          status: "running",
+          cursor: null,
+          ceiling: ids.at(-1) ?? panic("missing ceiling"),
+        });
+        for (const [index, id] of ids.entries()) {
+          await insertDecision({
+            id,
+            sourceId,
+            sourceDocumentId: `uksc/2024/${index + 1}`,
+            ordinal: String(index + 1),
+          });
+          if (kind === "due pair" && index >= 3) {
+            await db.insert(caseLawRemovalReconciliationItems).values({
+              sourceId,
+              decisionId: id,
+              kind: REMOVAL_RETRY_KIND.PENDING,
+              payload: {
+                type: "pending",
+                operation: "probe",
+                decisionId: id,
+                reason: REMOVAL_PENDING_REASON.PUBLISHER_REFUSED,
+              },
+              attempts: 1,
+              nextAttemptAt: new Date(FIXED_NOW.getTime() - 1),
+              lastAttemptAt: new Date(FIXED_NOW.getTime() - 60_000),
+              lastError: REMOVAL_PENDING_REASON.PUBLISHER_REFUSED,
+            });
+          }
+        }
+        const requests: string[] = [];
+        let now = FIXED_NOW;
+        const run = async () =>
+          await withTestFetch(
+            asFetchMock(async (input: string | Request | URL) => {
+              const path = new URL(input instanceof Request ? input.url : input)
+                .pathname;
+              requests.push(path);
+              if (kind === "due pair" || path.includes("/1/")) {
+                return new Response(null, { status: 403 });
+              }
+              if (path.includes("/2/")) {
+                if (kind === "429") {
+                  return new Response(null, { status: 429 });
+                }
+                if (kind === "block") {
+                  return new Response("<title>Access Denied</title>");
+                }
+                return new Response(
+                  "<html><body>Too many requests</body></html>",
+                  { status: 404 },
+                );
+              }
+              return new Response("<akomaNtoso/>");
+            }),
+            async () =>
+              (
+                await reconcilePublisherRemovals({
+                  publisherGate: getPublisherRequestGate(),
+                  scopedDb,
+                  sourceId,
+                  signal: AbortSignal.timeout(10_000),
+                  now: () => now,
+                  remove: async () => panic("No decision is absent"),
+                })
+              ).unwrap(),
+          );
+        expect(await run()).toMatchObject({ type: "paused", checked: 2 });
+        expect(requests).toEqual([
+          "/uksc/2024/1/data.xml",
+          "/uksc/2024/2/data.xml",
+        ]);
+        const pending = await db
+          .select({ id: caseLawRemovalReconciliationItems.decisionId })
+          .from(caseLawRemovalReconciliationItems)
+          .where(eq(caseLawRemovalReconciliationItems.sourceId, sourceId))
+          .orderBy(caseLawRemovalReconciliationItems.decisionId);
+        expect(pending.map((row) => row.id)).toEqual(
+          kind === "due pair"
+            ? ids.filter((_, index) => index !== 2)
+            : ids.slice(0, 2),
+        );
+        const until =
+          (await readStoredPublisherHold({ db, sourceId })) ??
+          panic("expected hold");
+        now = new Date(until + 3_600_000);
+        await elapsePublisherHold({ db, sourceId });
+        expect(await run()).toMatchObject({ type: "paused" });
+        expect(requests.slice(2)).toEqual(
+          (kind === "due pair" ? [3, 4] : [3, 4, 5, 1, 2]).map(
+            (id) => `/uksc/2024/${id}/data.xml`,
+          ),
+        );
+        expect(
+          await db
+            .select({ redactedAt: caseLawDecisions.redactedAt })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId)),
+        ).toEqual(ids.map(() => ({ redactedAt: null })));
+      },
+    );
+
+    test("each all-refused UK sweep advances discovery past both decisions after the hold", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      await insertSource(sourceId, ADAPTER_KEYS.UK_FCL);
+      const ids = Array.from({ length: 9 }, () =>
+        createSafeId<"caseLawDecision">(),
+      ).toSorted();
+      await setCheckpoint(sourceId, {
+        status: "running",
+        cursor: null,
+        ceiling: ids.at(-1) ?? panic("Expected decisions"),
+      });
+      for (const [index, id] of ids.entries()) {
+        await insertDecision({
+          id,
+          sourceId,
+          sourceDocumentId: `uksc/2024/${index + 1}`,
+          ordinal: String(index + 1),
+        });
+      }
+      let nextRun = FIXED_NOW;
+      for (let index = 0; index < ids.length; index += 2) {
+        const now = nextRun;
+        const requests: string[] = [];
+        const sweep = await withTestFetch(
+          asFetchMock(async (input: string | Request | URL) => {
+            requests.push(
+              new URL(input instanceof Request ? input.url : input).pathname,
+            );
+            return new Response(null, { status: 403 });
+          }),
+          async () =>
+            await reconcilePublisherRemovals({
+              publisherGate: getPublisherRequestGate(),
+              scopedDb,
+              sourceId,
+              signal: AbortSignal.timeout(10_000),
+              now: () => now,
+              remove: async () => panic("A refusal cannot authorize removal"),
+            }),
+        );
+        const last = index === ids.length - 1;
+        expect(requests).toHaveLength(2);
+        expect(requests.at(0)).toBe(`/uksc/2024/${index + 1}/data.xml`);
+        if (last) {
+          // After the final decision the oldest due retry can run again.
+          expect(requests.at(1)).toMatch(/^\/uksc\/2024\/[12]\/data\.xml$/u);
+        } else {
+          expect(requests.at(1)).toBe(`/uksc/2024/${index + 2}/data.xml`);
+        }
+        expect(sweep.unwrap()).toMatchObject({
+          type: "paused",
+          checked: last ? 1 : 2,
+          retried: last ? 1 : 0,
+        });
+        expect(
+          await db
+            .select({ state: caseLawSources.removalCheckpoint })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId)),
+        ).toMatchObject([
+          {
+            state: {
+              status: "paused",
+              resume: last
+                ? { status: "waiting" }
+                : { status: "running", cursor: ids.at(index + 1) },
+            },
+          },
+        ]);
+        expect(
+          await db
+            .select({
+              id: caseLawDecisions.id,
+              redactedAt: caseLawDecisions.redactedAt,
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId))
+            .orderBy(caseLawDecisions.id),
+        ).toEqual(ids.map((id) => ({ id, redactedAt: null })));
+        const until =
+          (await readStoredPublisherHold({ db, sourceId })) ??
+          panic("Expected a stored hold");
+        nextRun = new Date(until + 1);
+        await elapsePublisherHold({ db, sourceId });
+      }
+    });
+
+    test.each([
+      { lane: "discovery", expected: 2 },
+      { lane: "retry", expected: 2 },
+      { lane: "unavailable between refusals", expected: 3 },
+      { lane: "404 refusal title", expected: 1 },
+    ] as const)(
+      "UK removal leaves refused probes pending and stops at the hold in $lane",
+      async ({ lane, expected }) => {
+        const sourceId = createSafeId<"caseLawSource">();
+        await insertSource(sourceId, ADAPTER_KEYS.UK_FCL);
+        const ids = Array.from({ length: 3 }, () =>
+          createSafeId<"caseLawDecision">(),
+        ).toSorted();
+        const ceiling = ids.at(-1) ?? panic("Expected decisions");
+        const checkpoint = {
+          status: "running",
+          cursor: null,
+          ceiling,
+        } as const;
+        await setCheckpoint(sourceId, checkpoint);
+        for (const [index, id] of ids.entries()) {
+          await insertDecision({
+            id,
+            sourceId,
+            sourceDocumentId: `uksc/2024/${index + 1}`,
+            ordinal: String(index + 1),
+          });
+          if (lane === "retry") {
+            await db.insert(caseLawRemovalReconciliationItems).values({
+              sourceId,
+              decisionId: id,
+              kind: REMOVAL_RETRY_KIND.PENDING,
+              payload: {
+                type: "pending",
+                operation: "probe",
+                decisionId: id,
+                reason: REMOVAL_PENDING_REASON.PUBLISHER_UNAVAILABLE,
+              },
+              attempts: 1,
+              nextAttemptAt: new Date(FIXED_NOW.getTime() - 3 + index),
+              lastAttemptAt: new Date(FIXED_NOW.getTime() - 60_000),
+              lastError: REMOVAL_PENDING_REASON.PUBLISHER_UNAVAILABLE,
+            });
+          }
+        }
+        const requests: string[] = [];
+        const sweep = await withTestFetch(
+          asFetchMock(async (input: string | Request | URL) => {
+            requests.push(
+              new URL(input instanceof Request ? input.url : input).pathname,
+            );
+            if (lane === "404 refusal title") {
+              return new Response(
+                "<head><title>Access Denied</title></head><body><article>Access denied. Please contact support.</article></body>",
+                { status: 404 },
+              );
+            }
+            if (
+              lane === "unavailable between refusals" &&
+              requests.length === 2
+            ) {
+              return new Response(null, { status: 204 });
+            }
+            return new Response(null, {
+              status: requests.length === 1 ? 403 : 451,
+            });
+          }),
+          async () =>
+            await reconcilePublisherRemovals({
+              publisherGate: getPublisherRequestGate(),
+              scopedDb,
+              sourceId,
+              signal: AbortSignal.timeout(10_000),
+              now: () => FIXED_NOW,
+              remove: async () =>
+                panic("A refused probe cannot authorize removal"),
+            }),
+        );
+        expect(requests).toEqual(
+          ids
+            .slice(0, expected)
+            .map((_, index) => `/uksc/2024/${index + 1}/data.xml`),
+        );
+        expect(sweep.unwrap()).toMatchObject({
+          type: "paused",
+          checked: lane === "retry" ? 0 : expected,
+          retried: lane === "retry" ? expected : 0,
+        });
+        expect(await readStoredPublisherHold({ db, sourceId })).toBeGreaterThan(
+          await readDatabaseNowMs({ db, sourceId }),
+        );
+        expect(
+          (
+            await db
+              .select({ state: caseLawSources.removalCheckpoint })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId))
+          ).at(0)?.state,
+        ).toMatchObject({
+          status: "paused",
+          resume: {
+            ...checkpoint,
+            cursor: lane === "retry" ? null : ids.at(expected - 1),
+          },
+        });
+        expect(
+          await db
+            .select({ payload: caseLawRemovalReconciliationItems.payload })
+            .from(caseLawRemovalReconciliationItems)
+            .where(eq(caseLawRemovalReconciliationItems.sourceId, sourceId))
+            .orderBy(caseLawRemovalReconciliationItems.decisionId),
+        ).toEqual(
+          ids
+            .slice(0, lane === "retry" ? ids.length : expected)
+            .map((decisionId, index) => ({
+              payload: {
+                type: "pending",
+                operation: "probe",
+                decisionId,
+                reason:
+                  index < expected &&
+                  !(lane === "unavailable between refusals" && index === 1)
+                    ? REMOVAL_PENDING_REASON.PUBLISHER_REFUSED
+                    : REMOVAL_PENDING_REASON.PUBLISHER_UNAVAILABLE,
+              },
+            })),
+        );
+        expect(
+          await db
+            .select({
+              id: caseLawDecisions.id,
+              fulltext: caseLawDecisions.fulltext,
+              redactedAt: caseLawDecisions.redactedAt,
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId))
+            .orderBy(caseLawDecisions.id),
+        ).toEqual(
+          ids.map((id) => ({
+            id,
+            fulltext: "decision text",
+            redactedAt: null,
+          })),
+        );
+      },
+    );
+
+    test("a source refusal preserves discovery and holds all publisher reads until its deadline", async () => {
       const sourceId = createSafeId<"caseLawSource">();
       await insertSource(sourceId);
       const firstId = createSafeId<"caseLawDecision">();

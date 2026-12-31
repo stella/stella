@@ -31,7 +31,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
-import { subscribeQueryCacheKey } from "@/lib/react-query";
+import { readUnlessOffline, subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -168,10 +168,13 @@ export const readCurrentInvoice = async ({
   invoiceId,
 }: ReadCurrentInvoiceOptions): Promise<InvoiceDetail> => {
   await settleInvoiceReads(queryClient, workspaceId, invoiceId);
-  return await queryClient.query({
-    ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
-    staleTime: 0,
-  });
+  return await readUnlessOffline(
+    async () =>
+      await queryClient.query({
+        ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+        staleTime: 0,
+      }),
+  );
 };
 
 /** When the cached invoice was last read; 0 when it never was. */
@@ -282,6 +285,10 @@ export const transitionInvoice = async ({
     };
   }
   const { error } = reply;
+  await settleInvoiceReads(queryClient, workspaceId, invoiceId);
+  const { queryKey } = invoiceByIdOptions(grant, { workspaceId, invoiceId });
+  const answers = () => queryClient.getQueryState(queryKey)?.dataUpdateCount;
+  const answersBefore = answers();
   const read = await Result.tryPromise({
     try: async () =>
       await readCurrentInvoice({
@@ -292,8 +299,17 @@ export const transitionInvoice = async ({
       }),
     catch: (cause) => cause,
   });
-  if (Result.isError(read)) {
-    reportUserVisibleError(read.error, undefined, undefined);
+  // The answer can arrive just as the connection goes: it counts, and
+  // `reportWhenUndone` would wait for another.
+  const arrived =
+    answers() === answersBefore
+      ? undefined
+      : queryClient.getQueryData(queryKey);
+  const invoice = Result.isOk(read) ? read.value : arrived;
+  if (invoice === undefined) {
+    if (Result.isError(read)) {
+      reportUserVisibleError(read.error, undefined, undefined);
+    }
     reportWhenUndone({
       queryClient,
       grant,
@@ -305,8 +321,8 @@ export const transitionInvoice = async ({
       lastReadAt: invoiceLastReadAt(queryClient, workspaceId, invoiceId),
     };
   }
-  return hasReached(action, read.value)
-    ? { type: "applied", invoice: read.value }
+  return hasReached(action, invoice)
+    ? { type: "applied", invoice }
     : { type: "not_applied", error };
 };
 
@@ -343,8 +359,14 @@ const unreadStateOf = (
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
   data:
-    | (Pick<InvoiceDetail, "updatedAt"> &
-        Partial<Pick<InvoiceDetail, "paymentInstruction">>)
+    | Pick<
+        InvoiceDetail,
+        | "updatedAt"
+        | "paymentInstruction"
+        | "buyerName"
+        | "totalAmount"
+        | "currency"
+      >
     | undefined;
   dataUpdatedAt: number;
   error: unknown;
@@ -387,7 +409,14 @@ type InvoiceTransitionRunOptions = {
 };
 
 export type InvoiceTransition = {
-  paymentInstruction?: InvoicePaymentInstruction | null | undefined;
+  paymentReview:
+    | (Pick<
+        InvoiceDetail,
+        "buyerName" | "totalAmount" | "currency" | "updatedAt"
+      > & {
+        method: InvoicePaymentInstruction;
+      })
+    | null;
   state: InvoiceTransitionState;
   /** The version of the shown invoice; undefined before it was read. */
   version: string | undefined;
@@ -510,7 +539,15 @@ export const useInvoiceTransition = ({
   return {
     state,
     version,
-    paymentInstruction: read.data?.paymentInstruction,
+    paymentReview: read.data?.paymentInstruction
+      ? {
+          method: read.data.paymentInstruction,
+          updatedAt: read.data.updatedAt,
+          buyerName: read.data.buyerName,
+          totalAmount: read.data.totalAmount,
+          currency: read.data.currency,
+        }
+      : null,
     isOutdated: isInvalidated && read.isFetching,
     run: async (
       action,

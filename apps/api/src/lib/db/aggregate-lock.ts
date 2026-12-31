@@ -174,6 +174,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateLockHolder } from "./aggregate-lock-definition";
@@ -6151,6 +6152,48 @@ export const lockSellerProfileForIssue = async ({
 };
 
 /**
+ * Held by whoever adds or renames a document type of the organization, so its
+ * names and their number stand until the transaction ends.
+ */
+export const lockOrganizationDocumentTypes = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
+  );
+};
+
+/** The columns of the matter a playbook run takes over, held for the run. */
+export const lockPlaybookColumns = async (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  {
+    workspaceId,
+    playbookId,
+    sourceIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    playbookId: SafeId<"playbookDefinition">;
+    sourceIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      playbookSourceId: properties.playbookSourceId,
+      tool: properties.tool,
+      content: properties.content,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        columnsOfPlaybook(playbookId, sourceIds),
+      ),
+    )
+    .for("update");
+
+/**
  * Held by everyone who changes which series of a document type there are, and
  * by whoever relies on which one is a seller's default. Taken before any row of
  * these series.
@@ -8834,6 +8877,35 @@ export const lockListColumnProperty = async ({
       )
       .for("key share")
   ).at(0);
+
+/**
+ * Keeps the columns a transfer writes into until its values are stored; false
+ * when one of them is gone or being deleted. A deletion takes the columns of a
+ * pair in its own order, so waiting for it here could deadlock.
+ */
+export const lockTransferTargetColumns = async ({
+  tx,
+  workspaceId,
+  propertyIds,
+}: {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  propertyIds: readonly SafeId<"property">[];
+}) => {
+  const held = await tx
+    .select({ id: properties.id })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        inArray(properties.id, [...propertyIds]),
+      ),
+    )
+    .orderBy(asc(properties.id))
+    .limit(propertyIds.length)
+    .for("key share", { skipLocked: true });
+  return held.length === propertyIds.length;
+};
 
 /** Capture the values a list edit will replace after competing edits commit. */
 export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>

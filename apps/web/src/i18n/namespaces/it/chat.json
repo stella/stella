@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "Cercare in tutte le tue chat?",
       "searchAndOpen": "Consenti sempre: {program} cerca sul web e apre le pagine trovate senza mostrarti prima i termini di ricerca.",
       "searchWithoutAsking": "Consenti sempre: {program} cerca sul web senza mostrarti prima i termini di ricerca.",
+      "steps": {
+        "addComment": "Aggiungere commenti ai documenti",
+        "calendarEvents": "Leggere gli eventi del tuo calendario Outlook",
+        "calendarFree": "Verificare quando tu e altre persone siete liberi",
+        "counterparty": "Verificare le controparti",
+        "courtProceeding": "Cercare procedimenti giudiziari e di insolvenza",
+        "createDocument": "Creare nuovi documenti nelle tue pratiche",
+        "documentReview": "Avviare revisioni di documenti in base a un playbook",
+        "filingRead": "Leggere gli atti depositati dalle società",
+        "filingsList": "Elencare gli atti depositati dalle società",
+        "fillTemplate": "Compilare modelli",
+        "houseStyle": "Creare copie di documenti nello stile dello studio",
+        "italianRead": "Leggere la normativa italiana",
+        "italianSearch": "Cercare nella normativa italiana",
+        "italianTypes": "Elencare i tipi di atti normativi italiani",
+        "readPage": "Leggere pagine web",
+        "registrySearch": "Cercare nei registri delle imprese",
+        "replyComment": "Rispondere ai commenti nei documenti",
+        "resolveComment": "Contrassegnare commenti come risolti",
+        "saveSkill": "Creare e modificare skill, ed eliminarne i file",
+        "searchChats": "Cercare in tutte le tue chat",
+        "skillAddFile": "Aggiungere file alla skill da cui è stata aperta una chat",
+        "skillFiles": "Riscrivere i file della skill da cui è stata aperta una chat",
+        "skillInstructions": "Riscrivere le istruzioni della skill da cui è stata aperta una chat",
+        "spanishAmendments": "Cercare le modifiche alla normativa spagnola",
+        "spanishArticle": "Leggere singoli articoli della normativa spagnola",
+        "spanishContents": "Leggere gli indici della normativa spagnola",
+        "spanishGazette": "Leggere il bollettino spagnolo delle società",
+        "spanishRead": "Leggere la normativa spagnola",
+        "spanishSearch": "Cercare nella normativa spagnola",
+        "updateDetails": "Modificare i dati di documenti e attività, anche sovrascrivendo quelli esistenti"
+      },
       "uploadedDocumentPlaceholder": "(documento caricato)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "Il plugin Chrome è installato ma non ancora connesso.",
       "notInstalled": "Il plugin Chrome non è ancora installato.",
       "page": "Art. 2000 Ciascuna parte può recedere prima dell’esecuzione. <passage>Art. 2001 Il recesso richiede comunicazione scritta all’altra parte.</passage>",
-      "prompt": "Che cosa dice il mio portale sul recesso?",
+      "prompt": "Che cosa dice questo sito sul recesso?",
       "reload": "Il plugin Chrome è stato aggiornato: ricarica questa scheda per continuare a usarlo.",
       "steps": {
         "ask": "Tu chiedi",
         "cited": "stella risponde",
-        "read": "stella legge il tuo portale"
+        "read": "stella legge il sito"
       },
       "updating": "Aggiornamento del plugin Chrome in attesa."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chatta su {title}",
     "sourcePlaceholderAction": "Chatta su",
+    "sourceVersion": "versione {version, number}",
     "sources": "Fonti:",
     "steerPrompt": "Invia all’AI mentre lavora",
     "steerRefused": {

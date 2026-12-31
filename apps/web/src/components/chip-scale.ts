@@ -43,6 +43,15 @@ export const CHIP_PILL_MAX_WIDTH_CLASS = {
   text: "max-w-[min(16em,calc(100%-1ch))]",
 } as const satisfies Record<ChipScale, string>;
 
+// A skill's name says what the message asks for, so in running text it takes
+// the line, up to a length no real name reaches. A sent bubble hugs its text:
+// a cap below 100% there would cut the name that gave the bubble its width.
+// Only a field, where the caret follows the chip, keeps 1ch free.
+export const CHIP_SKILL_MAX_WIDTH_CLASS = {
+  field: "max-w-[min(32em,calc(100%-1ch))]",
+  text: "max-w-[min(32em,100%)]",
+} as const;
+
 // Under a coarse pointer the 8px gap puts two action centres 24px apart
 // (WCAG 2.5.8 spacing) so their 2px touch targets never overlap.
 export const CHIP_ATTACHMENT_CLASS = {
