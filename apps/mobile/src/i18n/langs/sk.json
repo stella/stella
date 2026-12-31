@@ -691,6 +691,7 @@
       "notStored": "Posledné zmeny sa nepodarilo uložiť. Zostaňte a skúste to znova, alebo odíďte bez nich.",
       "openFailed": "Tento dokument sa teraz nedá upraviť",
       "read": "Iba na čítanie",
+      "readOnly": "Tento dokument je len na čítanie.",
       "releaseRequest": "Tento dokument chce upraviť niekto iný. Chcete dokončiť úpravy, aby mohol začať?",
       "resumed": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. To, čo ste práve napísali, sa nezachovalo.",
       "resumedBehind": "Tento dokument máte rozpracovaný, úprava preto pokračuje odtiaľ. Vychádza z verzie {baseVersion}; aktuálna je už verzia {currentVersion}. To, čo ste práve napísali, sa nezachovalo.",

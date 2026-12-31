@@ -2,6 +2,7 @@ import { panic, type Result, type UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import {
   checkpointNeverStored,
   STORAGE_FULL_CODE,
@@ -20,6 +21,8 @@ import type { FormPart } from "@/state/form-part";
  * the edited file under that token, and finishing makes the last checkpoint
  * the document's new version, or gives the lock back when nothing changed.
  */
+
+const READ_ONLY_CODE = "entity_read_only" satisfies ApiRefusalCode;
 
 /** Which document, and which of its file columns, is edited. */
 export type EditTarget = {
@@ -254,6 +257,9 @@ export const closeEditSession = async ({
   if (finalized.isOk()) {
     return finalized.value.outcome;
   }
+  if (documentReadOnly(finalized.error)) {
+    return "readOnly";
+  }
   return storageFull(finalized.error) ? "storageFull" : "failed";
 };
 
@@ -265,10 +271,12 @@ export const finishEditSession = async (
 ) => {
   const result = await closeEditSession({ ...caller, reason: "finish" });
   // A full storage is a definite answer: no version was made, and the edit
-  // stays open under the same token.
+  // stays open under the same token. On a document that opens for reading
+  // only, the server has ended the edit.
   if (
     result === "finalized" ||
     result === "no_changes" ||
+    result === "readOnly" ||
     result === "storageFull"
   ) {
     return result;
@@ -288,6 +296,10 @@ export const finishEditSession = async (
 
 const storageFull = (error: ApiError | UnhandledException): boolean =>
   error._tag === "ApiRequestError" && error.code === STORAGE_FULL_CODE;
+
+/** The server opens the document for reading only. */
+export const documentReadOnly = (error: ApiError): boolean =>
+  error._tag === "ApiRequestError" && error.code === READ_ONLY_CODE;
 
 /** Other conflicts, e.g. an inactive matter, do not imply a takeover. */
 export const sessionTakenOver = (error: ApiError): boolean =>

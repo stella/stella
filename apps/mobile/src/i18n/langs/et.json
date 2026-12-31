@@ -691,6 +691,7 @@
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
       "read": "Kirjutuskaitstud",
+      "readOnly": "See dokument on kirjutuskaitstud.",
       "releaseRequest": "Keegi teine soovib seda dokumenti redigeerida. Kas lõpetad redigeerimise, et ta saaks alustada?",
       "resumed": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. Äsja kirjutatut ei säilitatud.",
       "resumedBehind": "Sellel dokumendil on pooleli jäänud muudatus, nii et jätkate sealt. See põhineb versioonil {baseVersion}; praegune on juba versioon {currentVersion}. Äsja kirjutatut ei säilitatud.",

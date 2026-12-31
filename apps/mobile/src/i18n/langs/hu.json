@@ -691,6 +691,7 @@
       "notStored": "A legutóbbi módosításokat nem sikerült menteni. Maradjon, és próbálja újra, vagy lépjen ki nélkülük.",
       "openFailed": "Ez a dokumentum most nem szerkeszthető",
       "read": "Csak olvasás",
+      "readOnly": "Ez a dokumentum csak olvasható.",
       "releaseRequest": "Valaki más is szerkesztené ezt a dokumentumot. Befejezi a szerkesztést, hogy ő is elkezdhesse?",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
       "resumedBehind": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Alapja a(z) {baseVersion}. verzió; a jelenlegi már a(z) {currentVersion}. verzió. Amit az imént beírt, nem maradt meg.",

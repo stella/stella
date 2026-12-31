@@ -691,6 +691,7 @@
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
       "read": "Solo lectura",
+      "readOnly": "Este documento es de solo lectura.",
       "releaseRequest": "Otra persona quiere editar este documento. ¿Quieres terminar la edición para que pueda empezar?",
       "resumed": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Lo que acabas de escribir no se ha guardado.",
       "resumedBehind": "Tienes una edición sin terminar de este documento, así que continúa desde ahí. Parte de la versión {baseVersion}; la versión actual es la {currentVersion}. Lo que acabas de escribir no se ha guardado.",

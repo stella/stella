@@ -691,6 +691,7 @@
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
       "read": "Tylko do odczytu",
+      "readOnly": "Ten dokument jest tylko do odczytu.",
       "releaseRequest": "Ktoś inny chce edytować ten dokument. Czy chcesz zakończyć edycję, aby ta osoba mogła zacząć?",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "resumedBehind": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. Powstała na podstawie wersji {baseVersion}; aktualna jest już wersja {currentVersion}. To, co przed chwilą wpisano, nie zostało zachowane.",

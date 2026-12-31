@@ -691,6 +691,7 @@
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
       "read": "Read only",
+      "readOnly": "This document is read-only.",
       "releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "resumedBehind": "You have an unfinished edit of this document, so it continues from there. It started from version {baseVersion}; version {currentVersion} is now current. What you typed just now was not kept.",

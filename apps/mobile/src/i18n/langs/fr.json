@@ -691,6 +691,7 @@
       "notStored": "Vos dernières modifications n’ont pas pu être enregistrées. Restez pour réessayer, ou quittez sans elles.",
       "openFailed": "Ce document ne peut pas être modifié pour le moment",
       "read": "Lecture seule",
+      "readOnly": "Ce document est en lecture seule.",
       "releaseRequest": "Une autre personne souhaite modifier ce document. Voulez-vous terminer pour qu’elle puisse commencer ?",
       "resumed": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Ce que vous venez de saisir n’a pas été conservé.",
       "resumedBehind": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Elle part de la version {baseVersion} ; la version actuelle est désormais la {currentVersion}. Ce que vous venez de saisir n’a pas été conservé.",

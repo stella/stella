@@ -691,6 +691,7 @@
       "notStored": "Ihre letzten Änderungen konnten nicht gespeichert werden. Bleiben Sie, um es erneut zu versuchen, oder verlassen Sie das Dokument ohne sie.",
       "openFailed": "Dieses Dokument kann gerade nicht bearbeitet werden",
       "read": "Nur lesen",
+      "readOnly": "Dieses Dokument ist schreibgeschützt.",
       "releaseRequest": "Eine andere Person möchte dieses Dokument bearbeiten. Möchten Sie die Bearbeitung beenden, damit sie beginnen kann?",
       "resumed": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "resumedBehind": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Sie beruht auf Version {baseVersion}; aktuell ist inzwischen Version {currentVersion}. Was Sie gerade getippt haben, wurde nicht übernommen.",
