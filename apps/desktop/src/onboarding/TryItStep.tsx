@@ -5,7 +5,7 @@ import { panic, Result } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { cn } from "@stll/ui/utils";
 
@@ -182,7 +182,9 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
     };
   }, []);
 
-  useExternalSyncEffect(() => {
+  // In the same commit that shows the clipboard: a key pressed right then is
+  // for the clip, not for the focused Continue button.
+  useLayoutSyncEffect(() => {
     const focusTimer = window.setTimeout(() => {
       setFocused(document.hasFocus());
     }, 0);
