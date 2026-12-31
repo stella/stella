@@ -919,6 +919,7 @@ const PlaybookTitle = ({
   return (
     <Heading
       level={1}
+      aria-label={existing ? shown : undefined}
       variant="title"
       balance={false}
       className="min-w-0 flex-1 wrap-anywhere"

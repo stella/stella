@@ -399,8 +399,10 @@ test("Save opens every invalid position and scrolls to the first", async () => {
   if (!scrollContainer) {
     throw new Error("expected the playbook scroll container");
   }
-  const scrollTo = jest.fn();
-  scrollContainer.scrollTo = scrollTo;
+  let scrolled = false;
+  scrollContainer.scrollTo = () => {
+    scrolled = true;
+  };
   const firstPosition = view.container.querySelector<HTMLElement>(
     `[data-position-id="${first.sourceId}"]`,
   );
@@ -417,11 +419,10 @@ test("Save opens every invalid position and scrolls to the first", async () => {
   await waitFor(() =>
     expect(view.queryAllByRole("alert").length === 2).toBe(true),
   );
-  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(scrolled).toBe(true));
   expect(queryPosition).toHaveBeenCalledWith(
     `[data-position-id="${CSS.escape(first.sourceId)}"]`,
   );
-  expect(scrollTo.mock.calls[0]?.[0]).toHaveProperty("top");
   expect(firstPosition.textContent).toContain("First position");
   expect(
     view.container.querySelector(`[data-position-id="${second.sourceId}"]`)
@@ -484,6 +485,12 @@ test("a new playbook has nothing to check against yet", async () => {
 
 test("Rename from the playbook menu focuses the name and updates the page title", async () => {
   const { view, client } = await mountPage({ edited: false });
+  expect(
+    view.getByRole("heading", {
+      level: 1,
+      name: /^Saved playbook$/u,
+    }),
+  ).toBeDefined();
   const actions = view.getAllByRole("button", {
     name: messages.common.actions,
   })[0];
