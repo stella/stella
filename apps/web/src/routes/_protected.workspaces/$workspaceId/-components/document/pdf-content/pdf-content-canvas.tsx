@@ -7,8 +7,12 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 
 import type { ContentPreview } from "@/lib/pdf/page-editor/content-edit";
 
-type PageProps = { preview: ContentPreview; zoom: number; children: ReactNode };
-export const PDFContentPage = ({ preview, zoom, children }: PageProps) => {
+type CanvasProps = {
+  preview: ContentPreview;
+  zoom: number;
+  children: ReactNode;
+};
+export const PDFContentCanvas = ({ preview, zoom, children }: CanvasProps) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { width, height, columns, rows, pixels } = preview;
   useLayoutSyncEffect(() => {

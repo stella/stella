@@ -31,8 +31,8 @@ import { ToolbarIconAction } from "@stll/ui/toolbar-icon-action";
 import { PdfLoadingShell } from "@/components/pdf/pdf-viewer.pending";
 import { useFormatter } from "@/i18n/formatting-context";
 
+import { PDFContentCanvas } from "./pdf-content-canvas";
 import { type ContentTool, PDFContentOverlay } from "./pdf-content-overlay";
-import { PDFContentPage } from "./pdf-content-page";
 import { draftChanged, usePDFContentSession } from "./use-pdf-content-session";
 
 const MAX_FONT_POINTS = 96;
@@ -300,7 +300,7 @@ export const PDFContentEditor = ({
         <>
           <div className="min-h-0 flex-1" inert={busy} aria-busy={busy}>
             {inspection.type === "ready" ? (
-              <PDFContentPage preview={inspection.preview} zoom={zoom / 100}>
+              <PDFContentCanvas preview={inspection.preview} zoom={zoom / 100}>
                 <PDFContentOverlay
                   width={inspection.preview.width}
                   height={inspection.preview.height}
@@ -312,7 +312,7 @@ export const PDFContentEditor = ({
                   italic={italic}
                   apply={apply}
                 />
-              </PDFContentPage>
+              </PDFContentCanvas>
             ) : (
               <PdfLoadingShell />
             )}
