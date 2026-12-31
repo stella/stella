@@ -59,10 +59,12 @@ import type {
 import {
   BlockRenderer,
   DecisionCaptionHeader,
+  documentTargets,
   FulltextFallback,
   InlineContent,
   rangesForPiece,
   READER_PROSE_CLASS,
+  ReaderDocumentTargets,
   WrappedParagraphRun,
 } from "./document-ast-text";
 import type { TextAnchor } from "./document-ast-text";
@@ -2060,9 +2062,11 @@ export const DecisionText = ({
       ]}
     >
       <div className="reader-case-law">
-        <AnswerActivationProvider activate={onAnnotationActivate}>
-          {body}
-        </AnswerActivationProvider>
+        <ReaderDocumentTargets value={documentTargets(renderedBlocks)}>
+          <AnswerActivationProvider activate={onAnnotationActivate}>
+            {body}
+          </AnswerActivationProvider>
+        </ReaderDocumentTargets>
         {trailingNotes.map(([anchorId, note]) => (
           <Fragment key={anchorId}>{note}</Fragment>
         ))}

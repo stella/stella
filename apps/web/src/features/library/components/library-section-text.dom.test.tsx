@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -15,6 +16,11 @@ const { WebReaderPresentationProvider } =
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { plainTextOf } = await import("@stll/legal-ast/document-ast");
 const { LibrarySectionText } = await import("./library-section-text");
+const { cleanSelectionText } =
+  await import("@/components/legal-reader/annotations/reader-copy-text.logic");
+const { selectionAnchorsFrom } =
+  await import("@/components/legal-reader/annotations/selection-anchor");
+const { assertProperty } = await import("@stll/property-testing");
 
 afterEach(async () => {
   mock.restore();
@@ -128,4 +134,140 @@ test("an explicit PDF reference jumps to a note in page order and back", async (
   const back = view.getByRole("button", { name: messages.common.back });
   await act(async () => back.click());
   expect(document.activeElement === link).toBe(true);
+});
+
+const link = (target: string, label: string): Inline => ({
+  type: "link",
+  href: `#${target}`,
+  children: [text(label)],
+});
+
+const selectBlock = (container: HTMLElement, id: string) => {
+  const block =
+    container.querySelector(`[data-anchor="${id}"]`) ??
+    panic("Missing paragraph");
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  return range;
+};
+
+test("a German headnote copies the margin number and jumps to its paragraph", async () => {
+  const view = renderBook(
+    [text("Urteil")],
+    [],
+    [
+      {
+        ...paragraph("head", [
+          text("Zur Frist siehe Rn. "),
+          link("margin", "1"),
+        ]),
+        role: "headnotes",
+      },
+      { ...paragraph("margin", [text("Die Frist beginnt.")]), number: 1 },
+    ],
+  );
+  expect(cleanSelectionText(selectBlock(view.container, "head"))).toBe(
+    "Zur Frist siehe Rn. 1",
+  );
+  const jump = view.getByRole("link", { name: "1" });
+  expect(jump.matches(".underline")).toBe(true);
+  const target =
+    view.container.querySelector("#margin") ?? panic("Missing margin");
+  const scroll = spyOn(target, "scrollIntoView");
+  await act(async () => jump.click());
+  expect(scroll).toHaveBeenCalledWith({ behavior: "instant", block: "center" });
+  expect(target.matches("[data-highlight]")).toBe(true);
+  expect(document.activeElement === target).toBe(true);
+});
+
+const sentence = [
+  text("(viz body "),
+  link("p62", "[62]"),
+  text(" a "),
+  link("_Ref239331992", "[63]"),
+  text(" tohoto rozsudku)"),
+];
+
+test("Czech paragraph references copy both resolved and missing numbers at their saved offsets", () => {
+  const { container } = renderBook(
+    sentence,
+    [],
+    [paragraph("p62", [text("Výrok.")])],
+  );
+  const range = selectBlock(container, "body");
+  const words = "(viz body [62] a [63] tohoto rozsudku)";
+  expect(cleanSelectionText(range)).toBe(words);
+  expect(container.querySelector('a[href="#p62"]')?.textContent).toBe("[62]");
+  expect(container.querySelector('a[href="#_Ref239331992"]')).toBeNull();
+  const selection = document.getSelection() ?? panic("Missing selection");
+  selection.removeAllRanges();
+  selection.addRange(range);
+  expect(selectionAnchorsFrom(selection, container)).toMatchObject([
+    { startOffset: 0, endOffset: words.length, quote: words },
+  ]);
+});
+
+test("Czech note references and return links stay outside the copy and on the text axis", () => {
+  const { container } = renderBook(
+    sentence,
+    [],
+    [
+      {
+        ...paragraph("p62", [text("Poznámka "), link("body", "[62]")]),
+        note: { type: "footnote", label: "62" },
+      },
+    ],
+  );
+  const range = selectBlock(container, "body");
+  expect(cleanSelectionText(range)).toBe("(viz body a [63] tohoto rozsudku)");
+  expect(cleanSelectionText(selectBlock(container, "p62"))).toBe("Poznámka");
+  expect(
+    container.querySelector('a.reader-note-ref[href="#body"]')?.textContent,
+  ).toBe("[62]");
+  const selection = document.getSelection() ?? panic("Missing selection");
+  selection.removeAllRanges();
+  selection.addRange(range);
+  expect(selectionAnchorsFrom(selection, container)).toMatchObject([
+    {
+      startOffset: 0,
+      endOffset: plainTextOf(sentence).length,
+      quote: plainTextOf(sentence),
+    },
+  ]);
+});
+
+test("copying a paragraph without notes preserves its rendered words", async () => {
+  await assertProperty(
+    "copying a paragraph without notes preserves its rendered words",
+    fc.property(
+      fc.array(
+        fc.record({
+          label: fc.constantFrom(
+            "1",
+            "[62]",
+            "Rn. 1",
+            "článek",
+            "§ 2",
+            "Absatz 3",
+          ),
+          resolved: fc.boolean(),
+        }),
+        { minLength: 1, maxLength: 6 },
+      ),
+      (items) => {
+        const blocks = items.flatMap(({ resolved }, i) =>
+          resolved ? [paragraph(`p${i}`, [text("Text")])] : [],
+        );
+        const inlines = items.flatMap(({ label }, i) => [
+          text(" viz "),
+          link(`p${i}`, label),
+        ]);
+        const view = renderBook(inlines, [], blocks);
+        expect(cleanSelectionText(selectBlock(view.container, "body"))).toBe(
+          items.map(({ label }) => `viz ${label}`).join(" "),
+        );
+        view.unmount();
+      },
+    ),
+  );
 });

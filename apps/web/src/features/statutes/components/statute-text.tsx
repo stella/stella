@@ -7,8 +7,10 @@ import { buildAnnotationAnchors } from "@stll/decision-reader/annotation-anchors
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import {
   BlockRenderer,
+  documentTargets,
   FulltextFallback,
   READER_BLOCK_CHROME_REVEAL_CLASS,
+  ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import type {
   AnchorPresentation,
@@ -173,48 +175,50 @@ export const StatuteText = ({
         style={READER_BODY_STYLE}
       >
         {masthead !== null && <StatuteMasthead masthead={masthead} />}
-        {blocks.map((block) => {
-          // The unit case law cites and a drafting history is about: the
-          // designation the heading states, wherever the publisher put it.
-          const detailsAction = (provision: ProvisionHeadingLine) =>
-            citationWork === null ? undefined : (
-              <ProvisionDetailsAction
-                citationCount={provisionCitationCounts.get(block.anchorId)}
-                onOpen={() => {
-                  open(
-                    createProvisionViewTab({
-                      anchorId: provisionNumberAnchor(
-                        { blocks, scheme: statuteAnchors },
-                        block.anchorId,
-                      ),
-                      wording: { type: "printed", anchorId: block.anchorId },
-                      documentId,
-                      eli: citationWork.eli,
-                      jurisdiction: citationWork.jurisdiction,
-                      provisionLabel: provision.text,
-                      statuteTitle,
-                      versionCount,
-                      versionValidFrom,
-                    }),
-                  );
-                }}
-                provision={provision.text}
+        <ReaderDocumentTargets value={documentTargets(blocks)}>
+          {blocks.map((block) => {
+            // The unit case law cites and a drafting history is about: the
+            // designation the heading states, wherever the publisher put it.
+            const detailsAction = (provision: ProvisionHeadingLine) =>
+              citationWork === null ? undefined : (
+                <ProvisionDetailsAction
+                  citationCount={provisionCitationCounts.get(block.anchorId)}
+                  onOpen={() => {
+                    open(
+                      createProvisionViewTab({
+                        anchorId: provisionNumberAnchor(
+                          { blocks, scheme: statuteAnchors },
+                          block.anchorId,
+                        ),
+                        wording: { type: "printed", anchorId: block.anchorId },
+                        documentId,
+                        eli: citationWork.eli,
+                        jurisdiction: citationWork.jurisdiction,
+                        provisionLabel: provision.text,
+                        statuteTitle,
+                        versionCount,
+                        versionValidFrom,
+                      }),
+                    );
+                  }}
+                  provision={provision.text}
+                />
+              );
+
+            return (
+              <StatuteBlock
+                anchorPresentation="document"
+                anchorsByPieceId={anchorsByPieceId}
+                block={block}
+                key={block.id}
+                landing={landingAnchorIds.includes(block.anchorId)}
+                provisionAccessory={detailsAction}
+                rangesByPieceId={NO_RANGES}
+                statuteAnchors={statuteAnchors}
               />
             );
-
-          return (
-            <StatuteBlock
-              anchorPresentation="document"
-              anchorsByPieceId={anchorsByPieceId}
-              block={block}
-              key={block.id}
-              landing={landingAnchorIds.includes(block.anchorId)}
-              provisionAccessory={detailsAction}
-              rangesByPieceId={NO_RANGES}
-              statuteAnchors={statuteAnchors}
-            />
-          );
-        })}
+          })}
+        </ReaderDocumentTargets>
       </article>
     );
   }

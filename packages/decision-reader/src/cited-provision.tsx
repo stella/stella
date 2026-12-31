@@ -16,7 +16,11 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { LEGAL_CITATION_LINK_CLASS_NAME } from "./citation-link";
-import { BlockRenderer } from "./document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "./document-ast-text";
 import { PrintedWordingDateLine } from "./printed-wording-date";
 import { wordingFromLabel } from "./printed-wording-date.logic";
 import type { PrintedWordingDate } from "./printed-wording-date.logic";
@@ -260,36 +264,38 @@ const ProvisionWording = ({
     data-slot="provision-card-wording"
     lang={language ?? undefined}
   >
-    {provisionWordingRuns(
-      extent === "glimpse" ? blocks.slice(0, 1) : blocks,
-      cited,
-    ).map((run) => (
-      <div
-        className={WORDING_RUN_CLASS[run.emphasis]}
-        data-cited={
-          run.emphasis === PROVISION_WORDING_EMPHASIS.cited ? "" : undefined
-        }
-        data-slot="provision-card-quote"
-        key={run.blocks.at(0)?.id}
-      >
-        {run.blocks.map((block) => (
-          <Fragment key={block.id}>
-            <PrintedWordingDateLine date={dates.get(block.id)} />
-            {/* The page's publisher is the decision's, not the statute's. */}
-            <SourceLinkPolicyProvider urls={NO_STATUTE_URLS}>
-              <BlockRenderer
-                activeMatchIndex={NO_ACTIVE_MATCH}
-                anchorPresentation="quoted"
-                block={paragraphFromPreview(block)}
-                rangesByPieceId={NO_RANGES}
-                statuteAnchors={statuteAnchors}
-                variant="statute"
-              />
-            </SourceLinkPolicyProvider>
-          </Fragment>
-        ))}
-      </div>
-    ))}
+    <ReaderDocumentTargets value={documentTargets(blocks)}>
+      {provisionWordingRuns(
+        extent === "glimpse" ? blocks.slice(0, 1) : blocks,
+        cited,
+      ).map((run) => (
+        <div
+          className={WORDING_RUN_CLASS[run.emphasis]}
+          data-cited={
+            run.emphasis === PROVISION_WORDING_EMPHASIS.cited ? "" : undefined
+          }
+          data-slot="provision-card-quote"
+          key={run.blocks.at(0)?.id}
+        >
+          {run.blocks.map((block) => (
+            <Fragment key={block.id}>
+              <PrintedWordingDateLine date={dates.get(block.id)} />
+              {/* The page's publisher is the decision's, not the statute's. */}
+              <SourceLinkPolicyProvider urls={NO_STATUTE_URLS}>
+                <BlockRenderer
+                  activeMatchIndex={NO_ACTIVE_MATCH}
+                  anchorPresentation="quoted"
+                  block={paragraphFromPreview(block)}
+                  rangesByPieceId={NO_RANGES}
+                  statuteAnchors={statuteAnchors}
+                  variant="statute"
+                />
+              </SourceLinkPolicyProvider>
+            </Fragment>
+          ))}
+        </div>
+      ))}
+    </ReaderDocumentTargets>
   </div>
 );
 

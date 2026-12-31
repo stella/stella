@@ -10,7 +10,11 @@ import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { assertProperty } from "@stll/property-testing";
 
 import { fakeReaderAdapters } from "../tests/reader-adapters";
-import { BlockRenderer } from "./document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "./document-ast-text";
 import { ReaderPresentationProvider } from "./reader-adapters";
 
 const { messages } = fakeReaderAdapters;
@@ -18,15 +22,17 @@ const { messages } = fakeReaderAdapters;
 const renderBlocks = (blocks: readonly Block[]): string =>
   renderToStaticMarkup(
     <ReaderPresentationProvider adapters={{ messages }}>
-      {blocks.map((block) => (
-        <BlockRenderer
-          activeMatchIndex={-1}
-          block={block}
-          key={block.id}
-          rangesByPieceId={{}}
-          variant="case-law"
-        />
-      ))}
+      <ReaderDocumentTargets value={documentTargets(blocks)}>
+        {blocks.map((block) => (
+          <BlockRenderer
+            activeMatchIndex={-1}
+            block={block}
+            key={block.id}
+            rangesByPieceId={{}}
+            variant="case-law"
+          />
+        ))}
+      </ReaderDocumentTargets>
     </ReaderPresentationProvider>,
   );
 
@@ -114,6 +120,7 @@ test("a footnote reference to a missing anchor stays a static in-document link",
   const markup = renderBlocks([
     {
       anchorId: "reference",
+      note: { type: "footnote", label: "9" },
       id: "reference",
       inlines: [
         { text: "Text", type: "text" },

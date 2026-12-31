@@ -123,7 +123,24 @@ const ANCHOR_ATTRIBUTES = {
 type NoteTargets = ReadonlyMap<string, string | null> | null;
 export const ReaderNoteTargets = createContext<NoteTargets>(null);
 
+type DocumentTargets = ReadonlyMap<string, "note" | "block">;
+export const ReaderDocumentTargets = createContext<DocumentTargets | null>(
+  null,
+);
+
+export const documentTargets = (
+  blocks: readonly Pick<ParagraphBlock, "anchorId" | "note">[],
+): DocumentTargets =>
+  new Map(
+    blocks.map((block) => [
+      block.anchorId,
+      block.note === undefined ? "block" : "note",
+    ]),
+  );
+
 type HighlightContext = {
+  documentTargets: DocumentTargets | null;
+  insideNote: boolean;
   noteTargets: NoteTargets;
   activeMatchIndex: number;
   anchorPresentation: AnchorPresentation;
@@ -748,11 +765,38 @@ const renderInline = ({
     offset,
   });
 
-  // An in-document link (footnote reference, back-reference) navigates the
-  // reader itself; a new tab would strand it. Note references render as
-  // superscript marks, the way the published decision prints them, and
-  // preview the note's text on hover.
+  const linkClass =
+    "decoration-border underline underline-offset-2 hover:decoration-current";
   if (safeHref.startsWith("#")) {
+    const targets =
+      context.documentTargets ??
+      panic("A fragment link requires ReaderDocumentTargets");
+    const targetId = safeHref.slice(1);
+    const target = targets.get(targetId);
+    if (!context.insideNote && target !== "note") {
+      if (
+        target === undefined ||
+        !ANCHOR_ATTRIBUTES[context.anchorPresentation].domId
+      ) {
+        return <Fragment key={key}>{children}</Fragment>;
+      }
+      return (
+        <a
+          className={linkClass}
+          href={readerHref(node.href, context.sourceLinks)}
+          key={key}
+          onClick={(event) => {
+            event.preventDefault();
+            const block = fragmentTarget(event.currentTarget, targetId);
+            if (block) {
+              jumpToBlock(block, targetId);
+            }
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
     // An excerpt carries none of the ids a fragment points at, and the page
     // around it may carry the same id for something else: the reference
     // keeps its words and its superscript, and loses the jump.
@@ -766,7 +810,7 @@ const renderInline = ({
     return (
       <NoteRefLink
         key={key}
-        targetId={safeHref.slice(1)}
+        targetId={targetId}
         label={plainTextOf(node.children)}
       >
         {children}
@@ -776,7 +820,7 @@ const renderInline = ({
 
   return (
     <a
-      className="decoration-border underline underline-offset-2 hover:decoration-current"
+      className={linkClass}
       href={readerHref(node.href, context.sourceLinks)}
       key={key}
       rel="noopener noreferrer"
@@ -789,14 +833,25 @@ const renderInline = ({
 
 const NOTE_PREVIEW_MAX_CHARS = 600;
 
-const noteRoot = (origin: HTMLElement) =>
+const fragmentRoot = (origin: HTMLElement) =>
   origin.closest("article") ?? origin.ownerDocument;
 
-const noteTarget = (origin: HTMLElement, targetId: string) =>
-  noteRoot(origin).querySelector<HTMLElement>(`[id="${CSS.escape(targetId)}"]`);
+const fragmentTarget = (origin: HTMLElement, targetId: string) =>
+  fragmentRoot(origin).querySelector<HTMLElement>(
+    `[id="${CSS.escape(targetId)}"]`,
+  );
+
+const jumpToBlock = (el: HTMLElement, targetId: string) => {
+  el.scrollIntoView({ behavior: "instant", block: "center" });
+  if (el.dataset["anchor"] === targetId) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  }
+  flashReaderBlock(el);
+};
 
 const noteReference = (origin: HTMLElement, targetId: string) => {
-  const root = noteRoot(origin);
+  const root = fragmentRoot(origin);
   const selector = `a.reader-note-ref[href="#${CSS.escape(targetId)}"]`;
   return (
     root.querySelector<HTMLElement>(`${selector}[data-reader-note-origin]`) ??
@@ -810,7 +865,7 @@ const notePreviewOf = (
   origin: HTMLElement,
   targetId: string,
 ): string | null => {
-  const el = noteTarget(origin, targetId);
+  const el = fragmentTarget(origin, targetId);
   if (!el) {
     return null;
   }
@@ -873,7 +928,7 @@ const NoteRefLink = ({
             // animates when the hash actually changes.
             event.preventDefault();
             const origin = event.currentTarget;
-            const el = noteTarget(origin, targetId);
+            const el = fragmentTarget(origin, targetId);
             if (!el) {
               return;
             }
@@ -882,12 +937,7 @@ const NoteRefLink = ({
               delete prior.dataset["readerNoteOrigin"];
             }
             origin.dataset["readerNoteOrigin"] = "";
-            el.scrollIntoView({ behavior: "instant", block: "center" });
-            if (el.dataset["anchor"] === targetId) {
-              el.tabIndex = -1;
-              el.focus({ preventScroll: true });
-            }
-            flashReaderBlock(el);
+            jumpToBlock(el, targetId);
           }}
           onFocus={(event) =>
             setPreview(notePreviewOf(event.currentTarget, targetId))
@@ -1087,6 +1137,7 @@ export const InlineContent = ({
   anchorPresentation = "document",
   anchors = NO_ANCHORS,
   initialOffset = 0,
+  insideNote = false,
   inlines,
   pieceId,
   ranges,
@@ -1096,6 +1147,7 @@ export const InlineContent = ({
   anchors?: TextAnchor[] | undefined;
   /** Offset of this inline slice within the complete search piece. */
   initialOffset?: number | undefined;
+  insideNote?: boolean;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];
@@ -1111,6 +1163,8 @@ export const InlineContent = ({
     sourceLinks,
   );
   const context: HighlightContext = {
+    documentTargets: useContext(ReaderDocumentTargets),
+    insideNote,
     noteTargets: useContext(ReaderNoteTargets),
     anchorPresentation,
     anchors: [...anchors, ...automaticLinks].toSorted(
@@ -1945,6 +1999,7 @@ const renderParagraphBlock = ({
         anchorPresentation={anchorPresentation}
         anchors={anchors}
         initialOffset={listMarker?.end ?? 0}
+        insideNote={block.note !== undefined}
         inlines={listMarker?.rest ?? block.inlines}
         pieceId={block.id}
         ranges={ranges}
@@ -1997,6 +2052,7 @@ export const WrappedParagraphRun = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
+              insideNote={block.note !== undefined}
               inlines={block.inlines}
               pieceId={block.id}
               ranges={rangesForPiece(rangesByPieceId, block.id)}
@@ -2187,6 +2243,7 @@ const renderTableBlock = ({
                       activeMatchIndex={activeMatchIndex}
                       anchorPresentation={anchorPresentation}
                       anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
+                      insideNote={block.note !== undefined}
                       inlines={cell.inlines}
                       pieceId={pieceId}
                       ranges={rangesForPiece(rangesByPieceId, pieceId)}

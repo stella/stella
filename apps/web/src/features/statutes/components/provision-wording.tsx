@@ -5,7 +5,11 @@ import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
-import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
@@ -125,7 +129,7 @@ export const ProvisionWording = ({
     );
   }
 
-  if (isError || blocks === null) {
+  if (isError || read === null || blocks === null) {
     return (
       <p className="text-muted-foreground text-xs">
         {t("statutes.provisionHistoryUnavailable")}
@@ -147,28 +151,30 @@ export const ProvisionWording = ({
         ref={containerRef}
         style={READER_STYLE}
       >
-        {shown.map((printed) => (
-          <Fragment key={printed.anchorId}>
-            {provision?.type === "undetermined" && (
-              <PrintedWordingRange
-                end={legislationWindowEnd(statute)}
-                date={printed.wording?.date ?? null}
-                type={printed.wording?.type ?? null}
-              />
-            )}
-            {printed.blocks.map((block) => (
-              <BlockRenderer
-                activeMatchIndex={NO_ACTIVE_MATCH}
-                anchorPresentation="embedded"
-                block={block}
-                key={block.id}
-                rangesByPieceId={NO_RANGES}
-                statuteAnchors={statuteAnchors}
-                variant="statute"
-              />
-            ))}
-          </Fragment>
-        ))}
+        <ReaderDocumentTargets value={documentTargets(read.blocks)}>
+          {shown.map((printed) => (
+            <Fragment key={printed.anchorId}>
+              {provision?.type === "undetermined" && (
+                <PrintedWordingRange
+                  end={legislationWindowEnd(statute)}
+                  date={printed.wording?.date ?? null}
+                  type={printed.wording?.type ?? null}
+                />
+              )}
+              {printed.blocks.map((block) => (
+                <BlockRenderer
+                  activeMatchIndex={NO_ACTIVE_MATCH}
+                  anchorPresentation="embedded"
+                  block={block}
+                  key={block.id}
+                  rangesByPieceId={NO_RANGES}
+                  statuteAnchors={statuteAnchors}
+                  variant="statute"
+                />
+              ))}
+            </Fragment>
+          ))}
+        </ReaderDocumentTargets>
       </article>
     </SourceLinkPolicyProvider>
   );

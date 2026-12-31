@@ -11,7 +11,11 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { LiteralTextProvider } from "@stll/decision-reader/display-elision-policy";
-import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "@stll/decision-reader/document-ast-text";
 import { Button, ButtonTextRun } from "@stll/ui/button";
 import {
   CheckIcon,
@@ -658,60 +662,68 @@ const ReadingDocument = ({
           // The shared reader draws the stored text; each claim is a
           // text anchor over its block, so the marks sit on the same
           // offsets the server stored.
-          <LiteralTextProvider>
-            <div className="space-y-4" style={READER_STYLE}>
-              {presentation.blocks.map((block) => (
-                <div
-                  className="space-y-1 whitespace-pre-wrap"
-                  key={block.ordinal}
-                >
-                  {block.pageNumber !== null && (
-                    <div className="text-muted-foreground text-2xs font-sans font-medium">
-                      {t("common.page", {
-                        page: format.number(block.pageNumber),
-                      })}
+          <ReaderDocumentTargets
+            value={documentTargets(
+              presentation.blocks.map((block) => block.paragraph),
+            )}
+          >
+            <LiteralTextProvider>
+              <div className="space-y-4" style={READER_STYLE}>
+                {presentation.blocks.map((block) => (
+                  <div
+                    className="space-y-1 whitespace-pre-wrap"
+                    key={block.ordinal}
+                  >
+                    {block.pageNumber !== null && (
+                      <div className="text-muted-foreground text-2xs font-sans font-medium">
+                        {t("common.page", {
+                          page: format.number(block.pageNumber),
+                        })}
+                      </div>
+                    )}
+                    <div dir="auto">
+                      <BlockRenderer
+                        activeMatchIndex={NO_ACTIVE_MATCH}
+                        anchorPresentation="embedded"
+                        anchorsByPieceId={{
+                          [block.paragraph.id]: [
+                            ...outsideSpansForBlock(scope, {
+                              blockId: block.paragraph.id,
+                              text: block.paragraph.plainText,
+                            }).map(({ start, end }) => ({
+                              start,
+                              end,
+                              key: `outside-${String(start)}`,
+                              render:
+                                start === 0 && scope.kind === "paragraphs"
+                                  ? (children: React.ReactNode) => (
+                                      <OutsideScopeLead from={scope.from}>
+                                        {children}
+                                      </OutsideScopeLead>
+                                    )
+                                  : renderOutsideScope,
+                            })),
+                            ...block.claimSpans.map(
+                              ({ claim, start, end }) => ({
+                                start,
+                                end,
+                                key: claim.id,
+                                render: (children: React.ReactNode) =>
+                                  renderClaim(claim, children),
+                              }),
+                            ),
+                          ].toSorted((a, b) => a.start - b.start),
+                        }}
+                        block={block.paragraph}
+                        rangesByPieceId={NO_RANGES}
+                        variant="case-law"
+                      />
                     </div>
-                  )}
-                  <div dir="auto">
-                    <BlockRenderer
-                      activeMatchIndex={NO_ACTIVE_MATCH}
-                      anchorPresentation="embedded"
-                      anchorsByPieceId={{
-                        [block.paragraph.id]: [
-                          ...outsideSpansForBlock(scope, {
-                            blockId: block.paragraph.id,
-                            text: block.paragraph.plainText,
-                          }).map(({ start, end }) => ({
-                            start,
-                            end,
-                            key: `outside-${String(start)}`,
-                            render:
-                              start === 0 && scope.kind === "paragraphs"
-                                ? (children: React.ReactNode) => (
-                                    <OutsideScopeLead from={scope.from}>
-                                      {children}
-                                    </OutsideScopeLead>
-                                  )
-                                : renderOutsideScope,
-                          })),
-                          ...block.claimSpans.map(({ claim, start, end }) => ({
-                            start,
-                            end,
-                            key: claim.id,
-                            render: (children: React.ReactNode) =>
-                              renderClaim(claim, children),
-                          })),
-                        ].toSorted((a, b) => a.start - b.start),
-                      }}
-                      block={block.paragraph}
-                      rangesByPieceId={NO_RANGES}
-                      variant="case-law"
-                    />
                   </div>
-                </div>
-              ))}
-            </div>
-          </LiteralTextProvider>
+                ))}
+              </div>
+            </LiteralTextProvider>
+          </ReaderDocumentTargets>
         ) : (
           presentation.passages.map((passage) => (
             <div className="space-y-1" key={passage.key}>

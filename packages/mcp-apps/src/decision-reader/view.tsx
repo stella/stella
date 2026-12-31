@@ -7,7 +7,11 @@ import { createFormatter } from "use-intl";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
-import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
+import {
+  BlockRenderer,
+  documentTargets,
+  ReaderDocumentTargets,
+} from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
 import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
 import {
@@ -241,28 +245,30 @@ const McpProvisionPreview = ({
           {provisionPartTextUnavailable(citedPart)}
         </p>
       )}
-      {preview.blocks.map((block) => (
-        <Fragment key={block.id}>
-          <PrintedWordingDateLine date={dates.get(block.id)} />
-          {/* The page's publisher is the decision's, not the statute's. */}
-          <SourceLinkPolicyProvider urls={[]}>
-            <BlockRenderer
-              block={paragraphFromPreview({
-                ...block,
-                gaps: block.gaps?.map((gap) => ({
-                  ...gap,
-                  kind: readableTextGapKind(gap.kind),
-                })),
-              })}
-              activeMatchIndex={-1}
-              rangesByPieceId={{}}
-              statuteAnchors={statuteAnchors}
-              variant="statute"
-              anchorPresentation="embedded"
-            />
-          </SourceLinkPolicyProvider>
-        </Fragment>
-      ))}
+      <ReaderDocumentTargets value={documentTargets(preview.blocks)}>
+        {preview.blocks.map((block) => (
+          <Fragment key={block.id}>
+            <PrintedWordingDateLine date={dates.get(block.id)} />
+            {/* The page's publisher is the decision's, not the statute's. */}
+            <SourceLinkPolicyProvider urls={[]}>
+              <BlockRenderer
+                block={paragraphFromPreview({
+                  ...block,
+                  gaps: block.gaps?.map((gap) => ({
+                    ...gap,
+                    kind: readableTextGapKind(gap.kind),
+                  })),
+                })}
+                activeMatchIndex={-1}
+                rangesByPieceId={{}}
+                statuteAnchors={statuteAnchors}
+                variant="statute"
+                anchorPresentation="embedded"
+              />
+            </SourceLinkPolicyProvider>
+          </Fragment>
+        ))}
+      </ReaderDocumentTargets>
     </aside>
   );
 };
@@ -430,23 +436,32 @@ export const ReaderView = ({
                 }
               }}
             >
-              {state.document.blocks.map(renderBlock)}
-              {state.document.editions.map(
-                ({ sourceRowId, blocks }) =>
-                  blocks.length > 0 && (
-                    <ReaderDisclosure
-                      key={sourceRowId}
-                      label={[
-                        presentation["caseLaw.reader.otherEdition"],
-                        sourceRowId.split("-").slice(1).join("_"),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    >
-                      {blocks.map(renderBlock)}
-                    </ReaderDisclosure>
+              <ReaderDocumentTargets
+                value={documentTargets([
+                  ...state.document.blocks,
+                  ...state.document.editions.flatMap(
+                    (edition) => edition.blocks,
                   ),
-              )}
+                ])}
+              >
+                {state.document.blocks.map(renderBlock)}
+                {state.document.editions.map(
+                  ({ sourceRowId, blocks }) =>
+                    blocks.length > 0 && (
+                      <ReaderDisclosure
+                        key={sourceRowId}
+                        label={[
+                          presentation["caseLaw.reader.otherEdition"],
+                          sourceRowId.split("-").slice(1).join("_"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        {blocks.map(renderBlock)}
+                      </ReaderDisclosure>
+                    ),
+                )}
+              </ReaderDocumentTargets>
             </article>
           )}
           {metadata?.sourceAttribution && (
