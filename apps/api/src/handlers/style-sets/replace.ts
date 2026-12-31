@@ -10,6 +10,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { extractStyleSetFile } from "@/api/lib/style-sets";
 
@@ -64,6 +68,7 @@ const config = {
   },
   params: paramsSchema,
   body: bodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(

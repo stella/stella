@@ -10,6 +10,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { deriveManifest } from "@/api/lib/docx/derived-manifest";
 import { inspectTemplateDocument } from "@/api/lib/docx/render-template-preview";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { listTemplateClausesHandler } from "@/api/lib/template-clause-links";
 import {
   readStoredTemplateFile,
@@ -125,6 +129,7 @@ const config = {
   },
   access: "read",
   params: checkTemplateParamsSchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 const checkTemplate = createSafeRootHandler(

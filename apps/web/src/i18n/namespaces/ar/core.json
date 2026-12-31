@@ -762,7 +762,7 @@
       "sellerLogoUnreadableSvg": "تتعذر قراءة شعار SVG. صدّره مرة أخرى من برنامج التصميم أو ارفع ملف PNG أو JPEG.",
       "sellerLogoUnsupportedType": "يجب أن يكون الشعار صورة بصيغة SVG أو PNG أو JPEG. ارفع ملفًا بإحدى هذه الصيغ.",
       "sellerLogoUploadUnavailable": "انتهت صلاحية رفع الشعار أو لم يصل كاملًا. ارفع الشعار مرة أخرى.",
-      "serviceBusy": "يستغرق تحميل المستندات وقتًا أطول من المعتاد. حاول مرة أخرى بعد لحظة.",
+      "serviceBusy": "تستغرق قراءة المستندات وقتًا أطول من المعتاد. حاول مرة أخرى بعد قليل.",
       "sharepointAccessDenied": "رفضت Microsoft منح الوصول إلى هذا الموقع أو المكتبة أو الملف.",
       "sharepointAccessWarningUnconfirmed": "أكّد من سيتمكن من قراءة هذه الملفات، ثم حاول مرة أخرى.",
       "sharepointAccountRefused": "لا يقبل SharePoint حساب Microsoft هذا. استشر مسؤول Microsoft 365.",

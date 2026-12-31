@@ -9,6 +9,10 @@ import { displayNameSchema, fileSchema } from "@/api/lib/custom-schema";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
+import {
   extractStyleSetFile,
   normalizeStyleSetName,
 } from "@/api/lib/style-sets";
@@ -63,6 +67,7 @@ const config = {
     },
   },
   body: bodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(

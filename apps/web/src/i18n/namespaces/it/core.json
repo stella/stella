@@ -762,7 +762,7 @@
       "sellerLogoUnreadableSvg": "Non è possibile leggere il logo SVG. Esportalo di nuovo dal tuo programma di grafica, oppure carica un file PNG o JPEG.",
       "sellerLogoUnsupportedType": "Il logo deve essere un’immagine SVG, PNG o JPEG. Carica un file in uno di questi formati.",
       "sellerLogoUploadUnavailable": "Il caricamento del logo è scaduto o non è arrivato integro. Carica di nuovo il logo.",
-      "serviceBusy": "Il caricamento dei documenti sta richiedendo più tempo del solito. Riprova tra un momento.",
+      "serviceBusy": "I documenti stanno richiedendo più tempo del solito. Riprova tra poco.",
       "sharepointAccessDenied": "Microsoft ha negato l’accesso a questo sito, a questa raccolta o a questo file.",
       "sharepointAccessWarningUnconfirmed": "Conferma chi potrà leggere questi file, quindi riprova.",
       "sharepointAccountRefused": "SharePoint non accetta questo account Microsoft. Contatta l’amministratore di Microsoft 365.",

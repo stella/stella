@@ -133,6 +133,7 @@ export type DocxLightWorkerHostOptions = {
   readonly backgroundMaxWaiters?: number | undefined;
   readonly interactiveMaxWaitMs?: number | undefined;
   readonly backgroundMaxWaitMs?: number | undefined;
+  readonly interactiveTotalDeadlineMs?: number | undefined;
 };
 
 type OpenCheckCacheEntry =
@@ -321,6 +322,7 @@ const createPriorityGate = ({
   const acquire = async (
     priority: DocxLightPriority,
     signal?: AbortSignal,
+    maxWaitMsOverride?: number,
   ): Promise<Result<() => void, WorkRefusal>> => {
     if (signal?.aborted) {
       return Result.err(
@@ -328,6 +330,7 @@ const createPriorityGate = ({
           message: "Work cancelled",
           reason: "aborted",
           retryAfterMs: 0,
+          pool: "docx-light",
         }),
       );
     }
@@ -339,14 +342,19 @@ const createPriorityGate = ({
       priority === "interactive" ? interactiveQueue : backgroundQueue;
     const maxWaiters =
       priority === "interactive" ? interactiveMaxWaiters : backgroundMaxWaiters;
-    const maxWaitMs =
+    const baseMaxWaitMs =
       priority === "interactive" ? interactiveMaxWaitMs : backgroundMaxWaitMs;
-    if (queue.length >= maxWaiters) {
+    const maxWaitMs =
+      maxWaitMsOverride === undefined
+        ? baseMaxWaitMs
+        : Math.min(baseMaxWaitMs, Math.max(0, maxWaitMsOverride));
+    if (queue.length >= maxWaiters || maxWaitMs <= 0) {
       return Result.err(
         new WorkRefusal({
           message: "Work capacity is unavailable",
           reason: "busy",
           retryAfterMs: 1000,
+          pool: "docx-light",
         }),
       );
     }
@@ -366,6 +374,7 @@ const createPriorityGate = ({
               message: "Work cancelled",
               reason: "aborted",
               retryAfterMs: 0,
+              pool: "docx-light",
             }),
           ),
         );
@@ -379,6 +388,7 @@ const createPriorityGate = ({
               message: "Work capacity is unavailable",
               reason: "busy",
               retryAfterMs: 1000,
+              pool: "docx-light",
             }),
           ),
         );
@@ -765,6 +775,127 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   }
 };
 
+const remainingInteractiveWorkTimeoutMs = ({
+  baseTimeoutMs,
+  interactiveDeadlineAt,
+  op,
+  startedAt,
+  recordOutcome,
+}: {
+  baseTimeoutMs: number;
+  interactiveDeadlineAt: number | undefined;
+  op: string;
+  startedAt: number;
+  recordOutcome: (
+    op: string,
+    outcome: DocxParserOutcome,
+    durationMs: number,
+  ) => void;
+}): number => {
+  if (interactiveDeadlineAt === undefined) {
+    return baseTimeoutMs;
+  }
+  const remainingMs = Math.floor(interactiveDeadlineAt - performance.now());
+  if (remainingMs <= 0) {
+    recordOutcome(op, "timeout", performance.now() - startedAt);
+    throw new DocumentParserLimitError({
+      message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+      reason: "timeout",
+      op,
+    });
+  }
+  return Math.min(baseTimeoutMs, remainingMs);
+};
+
+const createOpenCheckVerifier =
+  ({
+    execute,
+    openCheckCache,
+    openCheckCacheMaxEntries,
+    openCheckTimeoutTtlMs,
+    parserVersion,
+    timeoutMs,
+    nowMs,
+  }: {
+    execute: (args: {
+      readonly op: "openCheck";
+      readonly bytes: ArrayBuffer;
+      readonly signal?: AbortSignal | undefined;
+      readonly priority?: DocxLightPriority | undefined;
+      readonly callTimeoutMs?: number | undefined;
+    }) => Promise<{ readonly ok: true }>;
+    openCheckCache: Map<string, OpenCheckCacheEntry>;
+    openCheckCacheMaxEntries: number;
+    openCheckTimeoutTtlMs: number;
+    parserVersion: string;
+    timeoutMs: number;
+    nowMs: () => number;
+  }) =>
+  async (bytes: ArrayBuffer, signal?: AbortSignal): Promise<void> => {
+    const hash = sha256Hex(new Uint8Array(bytes));
+    const key = `${parserVersion}:${hash}`;
+    const cached = openCheckCache.get(key);
+    if (cached !== undefined) {
+      if (cached.kind === "ok") {
+        return;
+      }
+      if (cached.kind === "permanent") {
+        throw new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: cached.reason,
+          op: "openCheck",
+        });
+      }
+      if (nowMs() < cached.expiresAtMs) {
+        throw new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "timeout",
+          op: "openCheck",
+        });
+      }
+      openCheckCache.delete(key);
+    }
+
+    const openCheckTimeoutMs = Math.min(
+      timeoutMs,
+      LIMITS.docxLightOpenCheckTimeoutMs,
+    );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await execute({
+          op: "openCheck",
+          bytes,
+          signal,
+          priority: "interactive",
+          callTimeoutMs: openCheckTimeoutMs,
+        });
+        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+          kind: "ok",
+        });
+        return;
+      } catch (error) {
+        if (!DocumentParserLimitError.is(error)) {
+          throw error;
+        }
+        if (error.reason === "timeout") {
+          if (attempt === 0) {
+            continue;
+          }
+          putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+            kind: "timeout",
+            expiresAtMs: nowMs() + openCheckTimeoutTtlMs,
+          });
+          throw error;
+        }
+        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+          kind: "permanent",
+          reason: error.reason,
+        });
+        throw error;
+      }
+    }
+  };
+
 /**
  * Persistent light-lane host for single-document DOCX parsing operations.
  *
@@ -790,6 +921,7 @@ export const createDocxLightWorkerHost = ({
   backgroundMaxWaiters = LIMITS.docxLightBackgroundMaxWaiters,
   interactiveMaxWaitMs = LIMITS.docxLightInteractiveMaxWaitMs,
   backgroundMaxWaitMs = LIMITS.docxLightBackgroundMaxWaitMs,
+  interactiveTotalDeadlineMs = LIMITS.docxLightInteractiveTotalDeadlineMs,
 }: DocxLightWorkerHostOptions = {}) => {
   const state: WorkerSlotState = {
     current: null,
@@ -848,6 +980,7 @@ export const createDocxLightWorkerHost = ({
     signal,
     priority = "interactive",
     callTimeoutMs,
+    deadlineAtMs,
   }: {
     readonly op: TOp;
     readonly bytes: ArrayBuffer;
@@ -855,10 +988,28 @@ export const createDocxLightWorkerHost = ({
     readonly signal?: AbortSignal | undefined;
     readonly priority?: DocxLightPriority | undefined;
     readonly callTimeoutMs?: number | undefined;
+    readonly deadlineAtMs?: number | undefined;
   }): Promise<DocxLightOpResultMap[TOp]> => {
     const startedAt = performance.now();
-    const effectiveTimeoutMs = callTimeoutMs ?? timeoutMs;
-    const turn = await gate.acquire(priority, signal);
+    const baseTimeoutMs = callTimeoutMs ?? timeoutMs;
+    const interactiveDeadlineAt =
+      priority === "interactive"
+        ? (deadlineAtMs ?? startedAt + interactiveTotalDeadlineMs)
+        : undefined;
+    const queueWaitLimitMs =
+      interactiveDeadlineAt === undefined
+        ? undefined
+        : Math.max(0, Math.floor(interactiveDeadlineAt - performance.now()));
+    if (queueWaitLimitMs !== undefined && queueWaitLimitMs <= 0) {
+      recordOutcome(op, "busy", performance.now() - startedAt);
+      throw new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      });
+    }
+    const turn = await gate.acquire(priority, signal, queueWaitLimitMs);
     if (Result.isError(turn)) {
       recordOutcome(
         op,
@@ -870,6 +1021,13 @@ export const createDocxLightWorkerHost = ({
     const releaseTurn = turn.value;
 
     try {
+      const effectiveTimeoutMs = remainingInteractiveWorkTimeoutMs({
+        baseTimeoutMs,
+        interactiveDeadlineAt,
+        op,
+        startedAt,
+        recordOutcome,
+      });
       return await executeOnWorker({
         state,
         lifecycle,
@@ -890,79 +1048,20 @@ export const createDocxLightWorkerHost = ({
     }
   };
 
-  const verifySafeToOpen = async (
-    bytes: ArrayBuffer,
-    signal?: AbortSignal,
-  ): Promise<void> => {
-    const hash = sha256Hex(new Uint8Array(bytes));
-    const key = `${parserVersion}:${hash}`;
-    const cached = openCheckCache.get(key);
-    if (cached !== undefined) {
-      if (cached.kind === "ok") {
-        return;
-      }
-      if (cached.kind === "permanent") {
-        throw new DocumentParserLimitError({
-          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-          reason: cached.reason,
-          op: "openCheck",
-        });
-      }
-      if (nowMs() < cached.expiresAtMs) {
-        throw new DocumentParserLimitError({
-          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-          reason: "timeout",
-          op: "openCheck",
-        });
-      }
-      openCheckCache.delete(key);
-    }
-
-    const openCheckTimeoutMs = Math.min(
-      timeoutMs,
-      LIMITS.docxLightOpenCheckTimeoutMs,
-    );
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await execute({
-          op: "openCheck",
-          bytes,
-          signal,
-          priority: "interactive",
-          callTimeoutMs: openCheckTimeoutMs,
-        });
-        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
-          kind: "ok",
-        });
-        return;
-      } catch (error) {
-        if (!DocumentParserLimitError.is(error)) {
-          throw error;
-        }
-        if (error.reason === "timeout") {
-          if (attempt === 0) {
-            // Timeout can be transient on a busy 0.5 vCPU box: retry once
-            // alone on a fresh replacement worker before short-TTL caching.
-            continue;
-          }
-          putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
-            kind: "timeout",
-            expiresAtMs: nowMs() + openCheckTimeoutTtlMs,
-          });
-          throw error;
-        }
-        putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
-          kind: "permanent",
-          reason: error.reason,
-        });
-        throw error;
-      }
-    }
-  };
+  const verifySafeToOpen = createOpenCheckVerifier({
+    execute,
+    openCheckCache,
+    openCheckCacheMaxEntries,
+    openCheckTimeoutTtlMs,
+    parserVersion,
+    timeoutMs,
+    nowMs,
+  });
 
   return {
     execute,
     verifySafeToOpen,
+    nowMonotonicMs: () => performance.now(),
     stats: () => ({
       outcomes: Object.fromEntries(
         [...outcomeCounts.entries()].map(([op, counts]) => [op, { ...counts }]),

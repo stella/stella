@@ -5,6 +5,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 
 import { loadTemplateVersionDiffSources } from "../versions";
@@ -37,6 +41,7 @@ const config = {
   },
   access: "read",
   params: templateVersionDiffParamsSchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 /**

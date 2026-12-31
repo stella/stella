@@ -24,7 +24,6 @@ import {
   DOCUMENT_PARSER_LIMIT_CODE,
   DOCUMENT_PARSER_LIMIT_MESSAGE,
   isDocumentParserLimitError,
-  isTransientDocxParserError,
 } from "@/api/lib/file-scan/docx-parser-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
@@ -452,19 +451,19 @@ export const assembleMultiPartLibraryRevision = async ({
   if (Result.isError(assembled)) {
     const failure = assembled.error;
     if (failure.type === "unreadable") {
-      const transient = isTransientDocxParserError(failure.error.cause);
-      const terminalLimit =
-        !transient && isDocumentParserLimitError(failure.error.cause);
+      const isBusy = WorkRefusal.is(failure.error.cause);
+      const isLimit = isDocumentParserLimitError(failure.error.cause);
       let errorCode = failure.errorCode;
       let errorMessage = failure.errorMessage;
-      if (transient) {
-        errorCode = WorkRefusal.is(failure.error.cause)
-          ? "service_busy"
-          : "document_parser_timeout";
+      if (isBusy) {
+        errorCode = "service_busy";
         errorMessage =
-          "Could not be read just now. Try reading this edition again shortly.";
-      } else if (terminalLimit) {
-        errorCode = DOCUMENT_PARSER_LIMIT_CODE;
+          "Documents are taking longer than usual. Try again in a moment.";
+      } else if (isLimit) {
+        errorCode =
+          failure.error.cause.reason === "timeout"
+            ? "document_parser_timeout"
+            : DOCUMENT_PARSER_LIMIT_CODE;
         errorMessage = DOCUMENT_PARSER_LIMIT_MESSAGE;
       }
       await markRevisionParseFailed({
@@ -474,7 +473,7 @@ export const assembleMultiPartLibraryRevision = async ({
         errorCode,
         errorMessage,
       });
-      if (transient || terminalLimit) {
+      if (isBusy || isLimit) {
         return Result.err(
           new IngestDocxError({
             message: errorMessage,

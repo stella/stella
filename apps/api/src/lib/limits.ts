@@ -49,6 +49,7 @@ import { DAY_IN_MS } from "@stll/time";
 
 import type { envPublicCorpus } from "@/api/env-public-corpus";
 import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import {
   API_RATE_LIMITS,
   MCP_RATE_LIMITS,
@@ -747,9 +748,10 @@ export const LIMITS = {
   /** Wall-clock ceiling for one document-processing object-storage read. */
   documentProcessingObjectReadTimeoutMs: 30_000,
   /** Wall-clock ceiling (ms) for the live DOCX-to-Markdown read path in
-   *  `read_content_across_matters`: the S3 file fetch plus up to 15 s
-   *  interactive queue wait and 45 s bounded worker reading. */
-  docxMarkdownConversionTimeoutMs: 60_000,
+   *  `read_content_across_matters`: derived from `REQUEST_WORK_LIMIT_MS` (55 s)
+   *  minus 5 s for loading the file from object storage, so interactive reads
+   *  always answer before the 60 s edge response limit. */
+  docxMarkdownConversionTimeoutMs: REQUEST_WORK_LIMIT_MS - 5000,
   /** Bounded process-local Markdown and session-redacted window sources. */
   mcpWindowTextCacheMaxBytes: 64 * 1024 * 1024,
   mcpWindowAnonymizationCacheMaxBytes: 64 * 1024 * 1024,
@@ -1287,6 +1289,10 @@ export const LIMITS = {
    *  longest single reading operation). Mutations are intentionally not
    *  auto-retried (react-query.ts): a POST waits 15 s once and returns 503
    *  `service_busy` while preserving what the user typed. */
+  /** Shared interactive deadline (queue + worker start + reading), derived
+   *  from `REQUEST_WORK_LIMIT_MS` (55 s) minus 5 s room for loading the file:
+   *  reading gets `min(45 s, remaining)`. Background keeps 60 s + 45 s. */
+  docxLightInteractiveTotalDeadlineMs: REQUEST_WORK_LIMIT_MS - 5000,
   docxLightInteractiveMaxWaitMs: 15_000,
   docxLightBackgroundMaxWaitMs: 60_000,
   docxLightInteractiveMaxWaiters: 32,

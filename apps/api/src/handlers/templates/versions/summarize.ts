@@ -15,6 +15,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { loadTemplateVersionDiffSources } from "../versions";
@@ -51,6 +55,7 @@ const config = {
   access: "write",
   params: templateVersionSummarizeParamsSchema,
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 /**

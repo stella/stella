@@ -126,6 +126,7 @@ export const extractScannedDocxText = async (
   file: ScannedFile,
   priority: DocxLightPriority,
   signal?: AbortSignal,
+  deadlineAtMs?: number,
 ): Promise<Awaited<ReturnType<typeof extractDocxText>>> => {
   recordReadWork("documentConversions");
   if (isDocxParserInProcessFallback()) {
@@ -136,6 +137,7 @@ export const extractScannedDocxText = async (
     bytes: file.bytes,
     priority,
     signal,
+    deadlineAtMs,
   });
 };
 

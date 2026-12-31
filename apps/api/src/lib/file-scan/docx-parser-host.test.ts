@@ -309,6 +309,7 @@ describe("docx-parser-host (binary light lane)", () => {
       message: "Work capacity is unavailable",
       reason: "busy",
       retryAfterMs: 2500,
+      pool: "docx-light",
     });
     const answer = httpFailureAnswer(refusal);
     expect(answer.status).toBe(503);
@@ -620,6 +621,7 @@ describe("docx-parser-host (binary light lane)", () => {
               message: "Work capacity is unavailable",
               reason: "busy",
               retryAfterMs: 3500,
+              pool: "docx-light",
             });
           }),
         },
@@ -887,6 +889,7 @@ describe("docx-parser-host (binary light lane)", () => {
             message: "Work capacity is unavailable",
             reason: "busy",
             retryAfterMs: 3000,
+            pool: "docx-light",
           }),
         });
         return Result.err(
@@ -972,6 +975,7 @@ describe("docx-parser-host (binary light lane)", () => {
         message: "Work capacity is unavailable",
         reason: "busy",
         retryAfterMs: 2500,
+        pool: "docx-light",
       }),
       "mcp.test.busy",
     );
@@ -1002,5 +1006,107 @@ describe("docx-parser-host (binary light lane)", () => {
         "Expected structured MCP error for DocumentParserLimitError",
       );
     }
+  });
+
+  test("shared interactive deadline ends with busy in queue, timeout in reading, and bounds two reads in one request", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 2000,
+      interactiveMaxWaitMs: 2000,
+      interactiveTotalDeadlineMs: 120,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      // Warm up worker so spawn time does not distort small-number timing.
+      await host.execute({
+        op: "parseDocx",
+        bytes: toAb("WARM"),
+        priority: "background",
+      });
+
+      // (a) Deadline expires while waiting in queue -> WorkRefusal (busy)
+      const blocker = host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_220MS"),
+        priority: "background",
+      });
+      let queueErr: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("QUEUED_INTERACTIVE"),
+          priority: "interactive",
+        });
+      } catch (error) {
+        queueErr = error;
+      }
+      await blocker;
+      expect(WorkRefusal.is(queueErr)).toBe(true);
+
+      // (b) Deadline expires during reading (min(timeoutMs=2000, remaining=120)) -> DocumentParserLimitError(timeout)
+      let readErr: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLOW_220MS"),
+          priority: "interactive",
+        });
+      } catch (error) {
+        readErr = error;
+      }
+      expect(DocumentParserLimitError.is(readErr)).toBe(true);
+      if (DocumentParserLimitError.is(readErr)) {
+        expect(readErr.reason).toBe("timeout");
+      }
+
+      // (c) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second only gets remaining ~70 ms and times out.
+      const sharedDeadlineAtMs = host.nowMonotonicMs() + 150;
+      const first = await host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_80MS"),
+        priority: "interactive",
+        deadlineAtMs: sharedDeadlineAtMs,
+      });
+      expect(v.parse(echoResponseSchema, first).echoed).toBe("SLOW_80MS");
+
+      let secondErr: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLOW_220MS"),
+          priority: "interactive",
+          deadlineAtMs: sharedDeadlineAtMs,
+        });
+      } catch (error) {
+        secondErr = error;
+      }
+      expect(DocumentParserLimitError.is(secondErr)).toBe(true);
+      if (DocumentParserLimitError.is(secondErr)) {
+        expect(secondErr.reason).toBe("timeout");
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("WorkRefusal from another pool or with reason aborted never maps to docx service_busy", () => {
+    const otherPool = new WorkRefusal({
+      message: "Work capacity is unavailable",
+      reason: "busy",
+      retryAfterMs: 2000,
+      pool: "chat-script",
+    });
+    expect(docxParserRefusalHandlerError(otherPool)).toBeNull();
+    expect(httpFailureAnswer(otherPool).status).toBe(500);
+
+    const abortedDocx = new WorkRefusal({
+      message: "Work cancelled",
+      reason: "aborted",
+      retryAfterMs: 0,
+      pool: "docx-light",
+    });
+    expect(docxParserRefusalHandlerError(abortedDocx)).toBeNull();
+    expect(httpFailureAnswer(abortedDocx).status).toBe(500);
   });
 });

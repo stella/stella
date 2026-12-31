@@ -762,7 +762,7 @@
       "sellerLogoUnreadableSvg": "Az SVG-logó nem olvasható. Exportálja újra a grafikai programból, vagy töltsön fel PNG- vagy JPEG-fájlt.",
       "sellerLogoUnsupportedType": "A logónak SVG-, PNG- vagy JPEG-képnek kell lennie. Töltsön fel egy ilyen formátumú fájlt.",
       "sellerLogoUploadUnavailable": "A logó feltöltése lejárt, vagy nem érkezett meg hiánytalanul. Töltse fel újra a logót.",
-      "serviceBusy": "A dokumentumok betöltése a szokásosnál tovább tart. Próbálja újra egy pillanat múlva.",
+      "serviceBusy": "A dokumentumok betöltése a szokásosnál tovább tart. Próbálja újra kis idő múlva.",
       "sharepointAccessDenied": "A Microsoft megtagadta a hozzáférést ehhez a webhelyhez, dokumentumtárhoz vagy fájlhoz.",
       "sharepointAccessWarningUnconfirmed": "Erősítse meg, ki olvashatja majd ezeket a fájlokat, majd próbálja újra.",
       "sharepointAccountRefused": "A SharePoint nem fogadja el ezt a Microsoft-fiókot. Forduljon a Microsoft 365 rendszergazdájához.",

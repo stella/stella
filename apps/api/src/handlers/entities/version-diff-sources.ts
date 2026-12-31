@@ -20,6 +20,7 @@ import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
+import { LIMITS } from "@/api/lib/limits";
 
 type LoadEntityVersionDiffSourcesOptions = {
   safeDb: SafeDb;
@@ -142,6 +143,8 @@ export const loadEntityVersionDiffSources = async function* ({
       )
     : null;
 
+  const sharedDeadlineAtMs =
+    performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs;
   const texts = yield* Result.await(
     Result.tryPromise({
       try: async () => {
@@ -155,7 +158,9 @@ export const loadEntityVersionDiffSources = async function* ({
             }),
             mimeType: DOCX_MIME_TYPE,
           });
-          const extracted = await extractDocxDocument(file);
+          const extracted = await extractDocxDocument(file, {
+            deadlineAtMs: sharedDeadlineAtMs,
+          });
           return extracted.paragraphs.map((p) => p.text).join("\n");
         };
         const currentPromise = toText(currentFile.id);

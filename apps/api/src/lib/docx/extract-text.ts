@@ -66,8 +66,17 @@ const annotateDirective = (
 
 export const extractDocxDocument = async (
   file: ScannedFile,
+  options?: {
+    readonly signal?: AbortSignal | undefined;
+    readonly deadlineAtMs?: number | undefined;
+  },
 ): Promise<ExtractedDocument> => {
-  const result = await extractScannedDocxText(file, "interactive");
+  const result = await extractScannedDocxText(
+    file,
+    "interactive",
+    options?.signal,
+    options?.deadlineAtMs,
+  );
   return {
     paragraphs: result.paragraphs.map(annotateDirective),
     charCount: result.charCount,

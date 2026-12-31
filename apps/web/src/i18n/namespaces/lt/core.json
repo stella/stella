@@ -762,7 +762,7 @@
       "sellerLogoUnreadableSvg": "Nepavyksta nuskaityti SVG logotipo. Eksportuokite jį iš naujo iš grafikos programos arba įkelkite PNG ar JPEG failą.",
       "sellerLogoUnsupportedType": "Logotipas turi būti SVG, PNG arba JPEG paveikslėlis. Įkelkite vieno iš šių formatų failą.",
       "sellerLogoUploadUnavailable": "Logotipo įkėlimo laikas baigėsi arba failas neatkeliavo visas. Įkelkite logotipą dar kartą.",
-      "serviceBusy": "Dokumentų įkėlimas trunka ilgiau nei įprastai. Bandykite dar kartą po akimirkos.",
+      "serviceBusy": "Dokumentų nuskaitymas trunka ilgiau nei įprastai. Bandykite dar kartą po akimirkos.",
       "sharepointAccessDenied": "Microsoft atsisakė suteikti prieigą prie šios svetainės, bibliotekos ar failo.",
       "sharepointAccessWarningUnconfirmed": "Patvirtinkite, kas galės skaityti šiuos failus, ir bandykite dar kartą.",
       "sharepointAccountRefused": "„SharePoint“ nepriima šios „Microsoft“ paskyros. Kreipkitės į savo „Microsoft 365“ administratorių.",

@@ -29,6 +29,10 @@ import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-enti
 import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readScannedBilingualDocx } from "@/api/lib/file-scan/document-parsers";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const PREPARE_TIMEOUT_MS = 150_000;
@@ -51,6 +55,7 @@ const config = {
   params: workspaceParams({}),
   body: prepareBilingualTranslationBodySchema,
   requiresUsage: { actionType: "doc_review", modelTask: "chat" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 const prepareBilingualTranslation = createSafeHandler(

@@ -14,6 +14,10 @@ import {
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 
 const config = {
   effect: "write",
@@ -41,6 +45,7 @@ const config = {
     versionId: resourceIdSchema("entityVersion"),
   }),
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 /**

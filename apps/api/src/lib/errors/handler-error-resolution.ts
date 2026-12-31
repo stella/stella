@@ -134,7 +134,11 @@ export const docxParserRefusalHandlerError = (
         cause: candidate,
       });
     }
-    if (WorkRefusal.is(candidate)) {
+    if (
+      WorkRefusal.is(candidate) &&
+      candidate.reason === "busy" &&
+      candidate.pool === "docx-light"
+    ) {
       return new HandlerError({
         status: 503,
         code: SERVICE_BUSY_CODE,

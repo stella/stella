@@ -22,6 +22,7 @@ import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliase
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
+import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
   decodePaginationCursor,
@@ -310,8 +311,11 @@ type DiffSourcesProps = {
   versionId: SafeId<"templateVersion">;
 };
 
-const extractDocxText = async (file: ScannedFile): Promise<string> => {
-  const extracted = await extractDocxDocument(file);
+const extractDocxText = async (
+  file: ScannedFile,
+  deadlineAtMs: number,
+): Promise<string> => {
+  const extracted = await extractDocxDocument(file, { deadlineAtMs });
   return extracted.paragraphs.map((p) => p.text).join("\n");
 };
 
@@ -384,9 +388,13 @@ export const loadTemplateVersionDiffSources = async ({
     return { type: "unreadable", error: prevFile.error };
   }
 
+  const sharedDeadlineAtMs =
+    performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs;
   const [currentText, prevText] = await Promise.all([
-    extractDocxText(currentFile.value),
-    prevFile === null ? Promise.resolve("") : extractDocxText(prevFile.value),
+    extractDocxText(currentFile.value, sharedDeadlineAtMs),
+    prevFile === null
+      ? Promise.resolve("")
+      : extractDocxText(prevFile.value, sharedDeadlineAtMs),
   ]);
 
   return { type: "ok", prevText, currentText };

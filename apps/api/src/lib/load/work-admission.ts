@@ -33,6 +33,7 @@ export class WorkRefusal extends TaggedError("WorkRefusal")<{
   message: string;
   reason: "busy" | "memory" | "aborted";
   retryAfterMs: number;
+  pool?: string | undefined;
 }> {
   static {
     declareFailureClass(this, ({ reason }) => WORK_REFUSAL_REASON[reason]);

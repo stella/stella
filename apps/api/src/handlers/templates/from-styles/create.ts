@@ -18,6 +18,10 @@ import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-re
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   type CreatedTemplate,
@@ -151,6 +155,7 @@ const config = {
     },
   },
   body: createTemplateFromStylesBodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 const createTemplateFromStyles = createSafeRootHandler(
