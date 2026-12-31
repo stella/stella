@@ -1323,7 +1323,7 @@
         "engineAggregations": 0,
         "engineRequestedHits": 302,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 84,
+        "engineOrLeaves": 90,
         "engineDepth": 3
       },
       "quality": {
@@ -1347,7 +1347,7 @@
         "engineAggregations": 0,
         "engineRequestedHits": 304,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 86,
+        "engineOrLeaves": 92,
         "engineDepth": 3
       },
       "quality": {
@@ -1375,7 +1375,7 @@
         "engineAggregations": 4,
         "engineRequestedHits": 904,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 210,
+        "engineOrLeaves": 224,
         "engineDepth": 3
       },
       "quality": {
@@ -1403,7 +1403,7 @@
         "engineAggregations": 4,
         "engineRequestedHits": 936,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 230,
+        "engineOrLeaves": 244,
         "engineDepth": 3
       },
       "quality": {
@@ -1439,7 +1439,7 @@
         "engineAggregations": 8,
         "engineRequestedHits": 1506,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 332,
+        "engineOrLeaves": 354,
         "engineDepth": 3
       },
       "quality": {
@@ -1469,7 +1469,7 @@
         "engineAggregations": 8,
         "engineRequestedHits": 1568,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 370,
+        "engineOrLeaves": 392,
         "engineDepth": 3
       },
       "quality": {
@@ -2446,7 +2446,7 @@
         "engineAggregations": 2,
         "engineRequestedHits": 301,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 61,
+        "engineOrLeaves": 65,
         "engineDepth": 3
       },
       "quality": {
@@ -2470,7 +2470,7 @@
         "engineAggregations": 2,
         "engineRequestedHits": 312,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 67,
+        "engineOrLeaves": 71,
         "engineDepth": 3
       },
       "quality": {
@@ -2498,7 +2498,7 @@
         "engineAggregations": 6,
         "engineRequestedHits": 903,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 187,
+        "engineOrLeaves": 199,
         "engineDepth": 3
       },
       "quality": {
@@ -2526,7 +2526,7 @@
         "engineAggregations": 6,
         "engineRequestedHits": 944,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 211,
+        "engineOrLeaves": 223,
         "engineDepth": 3
       },
       "quality": {
@@ -2562,7 +2562,7 @@
         "engineAggregations": 10,
         "engineRequestedHits": 1505,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 309,
+        "engineOrLeaves": 329,
         "engineDepth": 3
       },
       "quality": {
@@ -2592,7 +2592,7 @@
         "engineAggregations": 10,
         "engineRequestedHits": 1576,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 351,
+        "engineOrLeaves": 371,
         "engineDepth": 3
       },
       "quality": {
