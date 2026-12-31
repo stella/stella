@@ -45,8 +45,11 @@ export const LibrarySectionText = ({
   }
   // PDF note bodies remain in printed order among page blocks. DOCX
   // supplies a separate list of note bodies for the section.
-  const sectionBlocks = [...blocks, ...notes.flatMap((note) => note.blocks)];
-  const { headIds, backJumpAnchorByLastId } = footnoteParts(sectionBlocks);
+  const noteBlocks = notes.flatMap((note) => note.blocks);
+  const { headIds, backJumpAnchorByLastId } = footnoteParts([
+    ...blocks,
+    ...noteBlocks,
+  ]);
   const renderBlock = (block: Block) => (
     <BlockRenderer
       key={block.id}
@@ -58,7 +61,7 @@ export const LibrarySectionText = ({
     />
   );
   return (
-    <ReaderDocumentTargets value={documentTargets(sectionBlocks)}>
+    <ReaderDocumentTargets value={documentTargets(blocks, noteBlocks)}>
       <ReaderNoteTargets value={targets}>
         {blocks.map(renderBlock)}
       </ReaderNoteTargets>

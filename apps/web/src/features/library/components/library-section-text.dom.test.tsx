@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -48,7 +50,7 @@ const note = (noteId: string) => ({
 
 const renderBook = (
   inlines: Inline[],
-  notes: ReturnType<typeof note>[],
+  notes: ComponentProps<typeof LibrarySectionText>["notes"],
   pageBlocks: Block[] = [],
 ) =>
   render(
@@ -234,6 +236,25 @@ test("Czech note references and return links stay outside the copy and on the te
       quote: plainTextOf(sentence),
     },
   ]);
+});
+
+test("a note a book only lists beside its text keeps its mark and preview", () => {
+  // Markdown lists the note's blocks and writes no note metadata on them.
+  const listed = {
+    kind: "footnote" as const,
+    label: "1",
+    noteId: "a",
+    blocks: [paragraph("a-p0", [text("Srov. další ustanovení.")])],
+  };
+  const { container } = renderBook(
+    [text("Plavidlo je loď."), superscript],
+    [listed],
+  );
+  const mark = container.querySelector('a.reader-note-ref[href="#a-p0"]');
+  expect(mark?.textContent).toBe("[1]");
+  expect(cleanSelectionText(selectBlock(container, "body"))).toBe(
+    "Plavidlo je loď.",
+  );
 });
 
 test("copying a paragraph without notes preserves its rendered words", async () => {

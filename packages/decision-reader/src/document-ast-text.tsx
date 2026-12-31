@@ -124,20 +124,62 @@ const ANCHOR_ATTRIBUTES = {
 type NoteTargets = ReadonlyMap<string, string | null> | null;
 export const ReaderNoteTargets = createContext<NoteTargets>(null);
 
-type DocumentTargets = ReadonlyMap<string, "note" | "block">;
+type DocumentTarget = {
+  /** The note this block is part of; null for a block of the text. */
+  note: string | null;
+  /** The fragments this block links to, as written. */
+  calls: ReadonlySet<string>;
+};
+type DocumentTargets = ReadonlyMap<string, DocumentTarget>;
 export const ReaderDocumentTargets = createContext<DocumentTargets | null>(
   null,
 );
 
+type TargetBlock = {
+  anchorId: string;
+  note?: ParagraphNote | undefined;
+  inlines?: readonly Inline[] | undefined;
+  rows?: readonly (readonly { inlines: readonly Inline[] }[])[] | undefined;
+};
+
+const addFragmentLinks = (inlines: readonly Inline[], into: Set<string>) => {
+  for (const inline of inlines) {
+    if (inline.type === "link" && inline.href.startsWith("#")) {
+      into.add(inline.href.slice(1));
+    }
+    if ("children" in inline) {
+      addFragmentLinks(inline.children, into);
+    }
+  }
+};
+
+/**
+ * What each in-document link of a text can reach. `noteBlocks` are blocks a
+ * source lists as notes beside the text, whether or not they say so.
+ */
 export const documentTargets = (
-  blocks: readonly Pick<ParagraphBlock, "anchorId" | "note">[],
-): DocumentTargets =>
-  new Map(
-    blocks.map((block) => [
-      block.anchorId,
-      block.note === undefined ? "block" : "note",
-    ]),
+  blocks: readonly TargetBlock[],
+  noteBlocks: readonly TargetBlock[] = [],
+): DocumentTargets => {
+  const listed = new Set(noteBlocks);
+  return new Map(
+    [...blocks, ...noteBlocks].map((block) => {
+      const calls = new Set<string>();
+      addFragmentLinks(block.inlines ?? [], calls);
+      for (const cell of block.rows?.flat() ?? []) {
+        addFragmentLinks(cell.inlines, calls);
+      }
+      const isNote = block.note !== undefined || listed.has(block);
+      return [
+        block.anchorId,
+        {
+          note: isNote ? (block.note?.noteId ?? block.anchorId) : null,
+          calls,
+        },
+      ];
+    }),
   );
+};
 
 /** Publishers percent-encode a note id in the link and not on the note. */
 const fragmentTargetId = (
@@ -153,21 +195,27 @@ const fragmentTargetId = (
   return targets.has(decoded) ? decoded : fragment;
 };
 
-const printedMark = (label: string): string =>
-  label.replaceAll(/[^\p{L}\p{N}*]/gu, "");
-
 /**
- * Whether a link in a note is the note's own way back to its call: it shows
- * the note's mark or an arrow. Any other link in a note is part of its words.
+ * Whether a link in a note is its way back: the block it leads to calls this
+ * note. Any other link in a note is part of the note's words.
  */
-const isNoteReturn = (label: string, note: ParagraphNote): boolean => {
-  const mark = printedMark(label);
-  return mark === "" || mark === printedMark(note.label);
+const leadsBackToCall = (
+  noteAnchorId: string,
+  target: DocumentTarget,
+  targets: DocumentTargets,
+): boolean => {
+  const note = targets.get(noteAnchorId)?.note ?? null;
+  return (
+    note !== null &&
+    [...target.calls].some(
+      (call) => targets.get(fragmentTargetId(call, targets))?.note === note,
+    )
+  );
 };
 
 type HighlightContext = {
   documentTargets: DocumentTargets | null;
-  note: ParagraphNote | undefined;
+  noteAnchorId: string | undefined;
   noteTargets: NoteTargets;
   activeMatchIndex: number;
   anchorPresentation: AnchorPresentation;
@@ -800,10 +848,12 @@ const renderInline = ({
       panic("A fragment link requires ReaderDocumentTargets");
     const targetId = fragmentTargetId(safeHref.slice(1), targets);
     const target = targets.get(targetId);
-    const isReturn =
-      context.note !== undefined &&
-      isNoteReturn(plainTextOf(node.children), context.note);
-    if (!isReturn && target !== "note") {
+    const isNoteMark =
+      target !== undefined &&
+      (target.note !== null ||
+        (context.noteAnchorId !== undefined &&
+          leadsBackToCall(context.noteAnchorId, target, targets)));
+    if (!isNoteMark) {
       if (
         target === undefined ||
         !ANCHOR_ATTRIBUTES[context.anchorPresentation].domId
@@ -1167,7 +1217,7 @@ export const InlineContent = ({
   anchorPresentation = "document",
   anchors = NO_ANCHORS,
   initialOffset = 0,
-  note,
+  noteAnchorId,
   inlines,
   pieceId,
   ranges,
@@ -1177,8 +1227,8 @@ export const InlineContent = ({
   anchors?: TextAnchor[] | undefined;
   /** Offset of this inline slice within the complete search piece. */
   initialOffset?: number | undefined;
-  /** The note these inlines are part of. */
-  note?: ParagraphNote | undefined;
+  /** The note block these inlines are part of. */
+  noteAnchorId?: string | undefined;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];
@@ -1195,7 +1245,7 @@ export const InlineContent = ({
   );
   const context: HighlightContext = {
     documentTargets: useContext(ReaderDocumentTargets),
-    note,
+    noteAnchorId,
     noteTargets: useContext(ReaderNoteTargets),
     anchorPresentation,
     anchors: [...anchors, ...automaticLinks].toSorted(
@@ -2030,7 +2080,7 @@ const renderParagraphBlock = ({
         anchorPresentation={anchorPresentation}
         anchors={anchors}
         initialOffset={listMarker?.end ?? 0}
-        note={block.note}
+        noteAnchorId={block.note === undefined ? undefined : block.anchorId}
         inlines={listMarker?.rest ?? block.inlines}
         pieceId={block.id}
         ranges={ranges}
@@ -2083,7 +2133,9 @@ export const WrappedParagraphRun = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
-              note={block.note}
+              noteAnchorId={
+                block.note === undefined ? undefined : block.anchorId
+              }
               inlines={block.inlines}
               pieceId={block.id}
               ranges={rangesForPiece(rangesByPieceId, block.id)}
@@ -2274,7 +2326,9 @@ const renderTableBlock = ({
                       activeMatchIndex={activeMatchIndex}
                       anchorPresentation={anchorPresentation}
                       anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
-                      note={block.note}
+                      noteAnchorId={
+                        block.note === undefined ? undefined : block.anchorId
+                      }
                       inlines={cell.inlines}
                       pieceId={pieceId}
                       ranges={rangesForPiece(rangesByPieceId, pieceId)}

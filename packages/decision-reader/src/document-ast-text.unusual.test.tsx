@@ -116,29 +116,20 @@ test("all supported list depths render without flattening their anchors", () => 
   }
 });
 
-test("a footnote reference to a missing anchor stays a static in-document link", () => {
-  const markup = renderBlocks([
-    {
-      anchorId: "reference",
-      note: { type: "footnote", label: "9" },
-      id: "reference",
-      inlines: [
-        { text: "Text", type: "text" },
-        {
-          children: [{ text: "9", type: "text" }],
-          href: "#missing-note",
-          type: "link",
-        },
-      ],
-      plainText: "Text9",
-      type: "paragraph",
-    },
-  ]);
-
-  expect(markup).toContain('aria-label="9"');
-  expect(markup).toContain('href="#missing-note"');
-  expect(markup).toContain(">9</a>");
-});
+test.each([undefined, { type: "footnote", label: "9" }] as const)(
+  "a reference to a missing anchor is text a reader can copy",
+  (note) => {
+    const markup = renderBlocks([
+      paragraph("reference", "Text9", {
+        inlines: [{ text: "Text", type: "text" }, linkTo("#missing-note", "9")],
+        note,
+      }),
+    ]);
+    expect(markup).toContain("Text9");
+    expect(markup).not.toContain("missing-note");
+    expect(markup).not.toContain("reader-note-ref");
+  },
+);
 
 const linkTo = (
   href: string,
@@ -149,32 +140,46 @@ const linkTo = (
   type: "link",
 });
 
-test("a note's own way back is its mark, any other link in it is its words", () => {
-  const body = paragraph("p-12", "The limitation period expires.");
-  const note = (label: string, inlines: ParagraphBlock["inlines"]) =>
+test("a link in a note leads back only to the block that calls the note", () => {
+  const document = (noteInlines: ParagraphBlock["inlines"], noteId?: string) =>
     renderBlocks([
-      body,
-      paragraph("fn-1", "note", { inlines, note: { type: "footnote", label } }),
+      paragraph("p-3", "Statement12", {
+        inlines: [
+          { text: "Statement", type: "text" },
+          { type: "superscript", children: [linkTo("#fn%2D12", "12")] },
+        ],
+      }),
+      paragraph("p-12", "The limitation period."),
+      paragraph("fn-12", "note", {
+        inlines: noteId === undefined ? noteInlines : [],
+        note: { type: "footnote", label: "12", noteId },
+      }),
+      ...(noteId === undefined
+        ? []
+        : [
+            paragraph("fn-12-more", "note", {
+              inlines: noteInlines,
+              note: { type: "footnote", label: "12", noteId },
+            }),
+          ]),
     ]);
-  for (const [label, mark] of [
-    ["1", "1"],
-    ["[1]", "1"],
-    ["1", "[1]"],
-    ["*", "*"],
-    ["1", "↑"],
-  ] as const) {
-    expect(note(label, [linkTo("#p-12", mark)])).toContain("reader-note-ref");
+  const marks = (markup: string) => markup.split("reader-note-ref").length - 1;
+  // The call itself is one mark; a way back is the second, whatever it shows.
+  for (const label of ["12", "[12]", "¹²", "↑", "Back"]) {
+    for (const noteId of [undefined, "n12"]) {
+      expect(marks(document([linkTo("#p-3", label)], noteId))).toBe(2);
+      expect(marks(document([linkTo("#p-12", label)], noteId))).toBe(1);
+      expect(marks(document([linkTo("#missing", label)], noteId))).toBe(1);
+    }
   }
-  const markup = note("1", [
+  const words = document([
     { text: "See ", type: "text" },
     linkTo("#p-12", "[12]"),
     { text: " and ", type: "text" },
     linkTo("#missing", "[99]"),
   ]);
-  expect(markup).not.toContain("reader-note-ref");
-  expect(markup).toContain('href="#p-12"');
-  expect(markup).not.toContain('href="#missing"');
-  expect(markup).toContain(" and [99]");
+  expect(words).toContain('href="#p-12"');
+  expect(words).toContain(" and [99]");
 });
 
 test("a percent-encoded link reaches the note it names", () => {
