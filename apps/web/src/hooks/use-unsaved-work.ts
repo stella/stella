@@ -15,7 +15,13 @@ import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ReadDirty } from "@/hooks/unsaved-work-registry";
-import { isLeavingHeldPage } from "@/lib/account/page-document";
+import {
+  isDocumentEnding,
+  isLeavingHeldPage,
+  readPageMember,
+} from "@/lib/account/page-document";
+import { pageStaysFor } from "@/lib/account/page-stays";
+import { readsNobodySignedIn } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -56,7 +62,27 @@ const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
  *  has nothing left to be saved to, like everything else on the page. */
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
   leavePhase() === "page-ends" ||
-  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft());
+  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft()) ||
+  (surface === "chat-draft" && isMemberGone());
+
+/** The member's session ended, or the page is on its way out: an unsent chat
+ *  does not hold up what the app does next. */
+const isMemberGone = (): boolean =>
+  isDocumentEnding() || (readPageMember() !== null && readsNobodySignedIn());
+
+/** Whether the address being opened leaves the work alone. An editor asks
+ *  before a download too, since one that fails replaces the page. */
+const isKeptByPage = (surface: UnsavedWorkSurface): boolean => {
+  const reason = pageStaysFor();
+  return (
+    reason === "other-app" ||
+    (reason === "download" && surface === "chat-draft")
+  );
+};
+
+/** Whether the browser asks before it drops work of the surface. */
+const isAskedOnClose = (surface: UnsavedWorkSurface): boolean =>
+  !isKeptByPage(surface) && !isLeftWithSession(surface);
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */
@@ -103,7 +129,7 @@ export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
   window.addEventListener(
     "beforeunload",
     (event) => {
-      if (!isLeftWithSession(surface)) {
+      if (isAskedOnClose(surface)) {
         event.preventDefault();
       }
     },
@@ -157,8 +183,12 @@ type LeavesWork = (move: Pick<Move, "current" | "next">) => boolean;
 type LateReports = { isDirtyNow?: ReadDirty };
 
 /** For work the app may have begun by itself: only what the person added is
- *  asked about before the session changes. */
-type OwnShare = { isOwnWork?: ReadDirty };
+ *  asked about, before the session changes and by the browser. */
+type OwnShare = {
+  isOwnWork?: ReadDirty;
+  /** What only closing the page loses, on top of `isOwnWork`. */
+  isLostOnClose?: ReadDirty;
+};
 
 /** What a sign-out or another organization does about the work. */
 type SettleForSession =
@@ -168,14 +198,14 @@ type SettleForSession =
   | { type: "covered" };
 
 type UnsavedWorkGuard =
-  // Only defers the silent stale-client reload; no prompt, no route block.
-  | ({ guard: "silent-reload" } & OwnShare)
   // Prompts on tab close or hard navigation; in-app navigation proceeds, so
-  // this is for work that goes on past it: a parked editor, an upload.
+  // this is for work that goes on past it: a parked editor, an unsent chat, an
+  // upload.
   | ({
       guard: "unload";
       onSessionChange?: Extract<SettleForSession, { type: "save" }>;
-    } & LateReports)
+    } & LateReports &
+      OwnShare)
   // Blocks in-app navigation until the caller's dialog calls
   // `proceed` or `reset`. `shouldBlockNavigation` is read at navigation
   // time, for state a caller flips just before navigating away itself.
@@ -274,7 +304,6 @@ const shouldBlockFor = ({
   shareSettlement,
 }: ShouldBlockForOptions): ShouldBlockFn => {
   switch (options.guard) {
-    case "silent-reload":
     case "unload":
       return () => false;
     case "confirm-navigation": {
@@ -305,8 +334,6 @@ const asksOf = (
     return null;
   }
   switch (options.guard) {
-    case "silent-reload":
-      return "with-the-rest";
     case "unload":
       return options.onSessionChange === undefined
         ? "with-the-rest"
@@ -331,7 +358,7 @@ const useOpenWork = (
   const [readOwnShare] = useState(createLateReportReader);
 
   const isUnsaved = useLatestCallback(() =>
-    options.guard === "silent-reload" && options.isOwnWork !== undefined
+    options.guard === "unload" && options.isOwnWork !== undefined
       ? readOwnShare(options.isOwnWork)
       : options.isDirty || isDirtyNow(),
   );
@@ -401,15 +428,21 @@ export const useUnsavedWork = (
 
   const question = useOpenWork(options, isDirtyNow);
 
+  // Its own work first: reading it stores the edits that are still on their way.
+  const isLostOnClose = () =>
+    options.guard === "unload" && options.isOwnWork !== undefined
+      ? readLateReport(options.isOwnWork) ||
+        readLateReport(options.isLostOnClose)
+      : isDirty || isDirtyNow();
+
   const shouldBlock = shouldBlockFor({ isDirtyNow, options, shareSettlement });
   const blocker = useBlocker({
     shouldBlockFn: async (move) =>
       isLeftWithSession(surface) || isAskedWithHeldPage(surface, move)
         ? false
         : await shouldBlock(move),
-    enableBeforeUnload: () =>
-      !isLeftWithSession(surface) && (isDirty || isDirtyNow()),
-    disabled: guard === "silent-reload" || (!isDirty && !reportsLate),
+    enableBeforeUnload: () => isAskedOnClose(surface) && isLostOnClose(),
+    disabled: !isDirty && !reportsLate,
     withResolver: guard === "confirm-navigation",
   });
 

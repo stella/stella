@@ -99,6 +99,7 @@ import {
   areDraftDocsEqual,
   createChatDraftState,
   createEmptyChatDraftDoc,
+  hasFileInChatDraft,
   hasTypedChatDraft,
   isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
@@ -842,10 +843,11 @@ const UnsentChatDraftGuard = ({ isOwnWork }: { isOwnWork: () => boolean }) => {
   const isDirty = useHasUnsentChatDraft();
   useUnsavedWork({
     surface: "chat-draft",
-    guard: "silent-reload",
+    guard: "unload",
     isDirty,
     // Store pending edits first, even when checking before an automatic reload.
     isOwnWork,
+    isLostOnClose: hasFileInChatDraft,
   });
   return null;
 };

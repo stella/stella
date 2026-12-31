@@ -34,6 +34,7 @@ import {
 import { useGuideRunner } from "@/features/guides/use-guide-runner";
 import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress";
 import { usePermissions } from "@/hooks/use-permissions";
+import { pageStays } from "@/lib/account/page-stays";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -311,6 +312,7 @@ const GuideSupportLinks = ({ onLeave }: GuideSupportFooterProps) => {
             <a
               aria-label={t("guides.community.personalSupport")}
               href={`mailto:${CONTACT_EMAIL}`}
+              onClick={() => pageStays("other-app")}
             />
           }
           size="sm"
