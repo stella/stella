@@ -97,9 +97,11 @@ test("printed spacing edits fit the original whitespace runs", async () => {
   const check = (text: string) => {
     const folded = collapsePrintedSpacing(text);
     expect(whitespaceEdits(text, folded)).toBeDefined();
+    expect(folded).not.toContain("  ");
     expect(collapsePrintedSpacing(folded)).toBe(folded);
   };
   check("A B\u00a0C D");
+  expect(collapsePrintedSpacing("a b\u00a0c d")).toBe("ab cd");
   expect(
     collapsePrintedSpacing("A\u00a0B\u00a0C v\u00a0t a k t o :"),
   ).not.toContain("ABCv");

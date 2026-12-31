@@ -122,7 +122,9 @@ describe("collapseSpacedLetters (properties)", () => {
     await assertProperty(
       "changes only ASCII spaces",
       fc.property(noisyLine, (input) => {
-        expect(nonSpace(collapseSpacedLetters(input))).toBe(nonSpace(input));
+        const folded = collapseSpacedLetters(input);
+        expect(nonSpace(folded)).toBe(nonSpace(input));
+        expect(folded).not.toContain("  ");
       }),
       { numRuns: 500, seed: propertySeed() },
     );
@@ -177,8 +179,11 @@ describe("collapseSpacedLetters (properties)", () => {
   });
 
   test.each(["w  i  m  i  e  n  i  u", "v  m  e  n  e", "a  b  c  d"])(
-    "keeps wide tracking unresolved in %s",
-    (printed) => expect(collapseSpacedLetters(printed)).toBe(printed),
+    "reads uniform tracking like single spaces in %s",
+    (printed) =>
+      expect(collapseSpacedLetters(printed)).toBe(
+        collapseSpacedLetters(printed.replaceAll("  ", " ")),
+      ),
   );
 
   test("folding never erases a wide boundary between letters", async () => {
@@ -193,6 +198,8 @@ describe("collapseSpacedLetters (properties)", () => {
           const input = `${pairs.map(([char, gap]) => char + gap).join("")}x`;
           const once = collapseSpacedLetters(input);
           expect(collapseSpacedLetters(once)).toBe(once);
+          expect(once).not.toContain("  ");
+          const tracking = Math.min(...pairs.map(([, gap]) => gap.length));
           const boundaries = new Set(
             Array.from(
               once.matchAll(/ +/gu),
@@ -200,7 +207,7 @@ describe("collapseSpacedLetters (properties)", () => {
             ),
           );
           for (const [i, [, gap]] of pairs.entries()) {
-            if (gap.length > 1) {
+            if (gap.length > tracking) {
               expect(boundaries.has(i + 1)).toBe(true);
             }
           }

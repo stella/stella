@@ -6,7 +6,7 @@
  *
  * Courts emphasise operative words by spacing their letters:
  * `N á v r h   s e   z a m í t á .`, `t a k t o :`, `S T A N O V I S K O`,
- * `p o s t a n a w i a`. One space separates letters, a wider gap separates
+ * `p o s t a n a w i a`. The narrowest space separates letters, a wider gap separates
  * words. Read as text, every letter is a word of its own; collapsed blindly,
  * the words weld together (`Návrhsezamítá`). Both lose what the court wrote.
  *
@@ -1089,20 +1089,43 @@ export const printedWordGap = (left: string, right: string): " " | "  " =>
     ? "  "
     : " ";
 
-// Two unresolved single letters can become part of a longer run on the
-// next pass, even when neither has a narrow gap beside it yet.
-const BETWEEN_LETTERS =
-  /(?<=(?<!\S)\p{L}\p{M}*)[ \u00a0]+(?=\p{L}\p{M}*(?:[.,:;!?]|\s|$))/uy;
-const squeezedGap = (gap: string, offset: number, text: string) => {
-  if (gap === LETTER_GAP) {
-    return gap;
+// Measure each continuous sequence independently. A publisher can use
+// several spaces for tracking and still leave a wider gap between words.
+const relativeTracking = (text: string): string =>
+  text.includes("  ")
+    ? text.replaceAll(
+        /(?<!\S)\p{L}\p{M}*(?: +\p{L}\p{M}*){3,}(?=[.,:;!?]|\s|$)/gu,
+        (run) => {
+          let width = Infinity;
+          for (const [gap] of run.matchAll(/ +/gu)) {
+            if (gap.length === 1) {
+              return run;
+            }
+            width = Math.min(width, gap.length);
+          }
+          return run.replaceAll(/ +/gu, (gap) =>
+            gap.length === width ? LETTER_GAP : gap,
+          );
+        },
+      )
+    : text;
+
+// Squeezing can expose an apparent new word made of short fragments
+// ("a b   c d"). Apply that reading only within the printed boundaries,
+// so the next fold sees "ab cd" and cannot join across the word gap.
+const renderGaps = (text: string): string => {
+  if (!text.includes("  ")) {
+    return text;
   }
-  BETWEEN_LETTERS.lastIndex = offset;
-  // An inline rewrite can replace or delete a gap, never insert a glyph.
-  if (!BETWEEN_LETTERS.test(text)) {
-    return " ";
+  const squeezed = text.replaceAll(SPACES_RE, " ");
+  const folded = collapseLetterSpacing(squeezed);
+  if (folded === squeezed) {
+    return squeezed;
   }
-  return gap.length === 1 ? gap : "  ";
+  const joins = new Set(removedWhitespace({ text, folded }));
+  return text.replaceAll(/ +/gu, (gap, offset: number) =>
+    gap === LETTER_GAP && joins.has(offset) ? "" : LETTER_GAP,
+  );
 };
 
 const foldPass = (text: string): string => {
@@ -1118,7 +1141,7 @@ const foldPass = (text: string): string => {
         )
         .replaceAll(/(?<!\S)č í m {2,}s p á ch a l(?!\S)/gu, "čím spáchal")
     : text;
-  return collapseLetterSpacing(phrases).replaceAll(SPACES_RE, squeezedGap);
+  return renderGaps(collapseLetterSpacing(phrases));
 };
 
 // Single-entry cache: the role vocabularies re-fold the same line text in
@@ -1129,8 +1152,7 @@ let lastResult: string | undefined;
 
 /**
  * The search and comparison form of a text: {@link collapseLetterSpacing}
- * with layout spaces squeezed until it settles. A gap between two
- * unresolved runs stays wider than their tracking.
+ * with layout spaces squeezed after reading the printed boundaries.
  *
  * Applied to a fixpoint, so `f(f(x)) === f(x)`: the
  * index side and the query side are folded at different times, the query
@@ -1156,7 +1178,7 @@ export const collapseSpacedLetters = (
   if (text === lastInput && lastResult !== undefined) {
     return lastResult;
   }
-  let result = text;
+  let result = relativeTracking(text);
   for (;;) {
     const next = foldPass(result);
     // Terminates: a pass that changes anything strictly shortens the text.
@@ -1220,9 +1242,18 @@ export const collapsePrintedSpacing = (
   const read =
     options === undefined ? printed : collapseLetterSpacing(printed, options);
   const folded = collapseSpacedLetters(read);
-  return folded.includes("\u00a0")
-    ? folded.replaceAll(/[ \u00a0]+/gu, squeezedGap)
-    : folded;
+  if (!folded.includes("\u00a0")) {
+    return folded;
+  }
+  // An unresolved hard space is a word boundary even when rendering it
+  // as an ordinary blank would expose another run of single letters.
+  return collapseSpacedLetters(
+    renderGaps(
+      folded.replaceAll(/[ \u00a0]+/gu, (gap) =>
+        gap === LETTER_GAP ? gap : "  ",
+      ),
+    ),
+  );
 };
 
 const WHITESPACE_RE = /\s/u;
@@ -1234,8 +1265,15 @@ const WHITESPACE_RE = /\s/u;
  * the folded text; find-in-page reads them as joins rather than as word
  * boundaries.
  */
-export const letterSpacingJoins = (text: string): number[] => {
-  const folded = collapseSpacedLetters(text);
+export const letterSpacingJoins = (text: string): number[] =>
+  removedWhitespace({ text, folded: collapseSpacedLetters(text) });
+
+type RemovedWhitespaceOptions = { text: string; folded: string };
+
+const removedWhitespace = ({
+  text,
+  folded,
+}: RemovedWhitespaceOptions): number[] => {
   if (folded === text) {
     return [];
   }

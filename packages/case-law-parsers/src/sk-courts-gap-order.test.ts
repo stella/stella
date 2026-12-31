@@ -247,7 +247,9 @@ describe("letter spacing across layout boundaries", () => {
         font: "Helvetica-Bold",
       });
     });
-    expect(projectedTexts.join(" ")).toMatch(/^S Ú D +S R$/u);
+    const title = projectedTexts.join(" ");
+    expect(title).toBe("SÚD SR");
+    expect(collapseSpacedLetters(title)).toBe(title);
   });
 
   test("keeps word gaps inside a labelled heading", () => {

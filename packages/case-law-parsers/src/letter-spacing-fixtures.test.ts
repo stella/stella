@@ -263,7 +263,7 @@ test("whole Slovak words occur in the recorded XHTML before spacing repair", asy
       !("content" in payload) ||
       typeof payload.content !== "string"
     ) {
-      return panic("Expected recorded XHTML content");
+      panic("Expected recorded XHTML content");
     }
     const $ = load(Buffer.from(payload.content, "base64").toString("utf-8"));
     for (const span of $("span").toArray()) {

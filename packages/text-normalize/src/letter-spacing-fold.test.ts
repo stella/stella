@@ -23,6 +23,15 @@ const GOLDEN: readonly (readonly [string, string])[] = [
   ["a b c d", "abcd"],
   // Normal prose is never touched.
   ["hello world", "hello world"],
+  ["vypořádal i  s námitkou", "vypořádal i s námitkou"],
+  ["TRANSMARK spol. s  r. o.", "TRANSMARK spol. s r. o."],
+  ["republiky a  o zmene", "republiky a o zmene"],
+  ["majetku a  v prípade", "majetku a v prípade"],
+  ["V. Z. a  A. Fakticky", "V. Z. a A. Fakticky"],
+  ["A  M.-i Városi", "A M.-i Városi"],
+  ["Í  T  É  L  E  T  E  T", "ÍTÉLETET"],
+  ["I  N  D  O  K  O  L  Á  S", "INDOKOLÁS"],
+  ["Ž  a  l  o  b  a    s  e    z  a  m  í  t  á", "Žaloba se zamítá"],
 ];
 
 describe("collapseSpacedLetters", () => {
