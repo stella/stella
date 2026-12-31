@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   expect,
   mock,
@@ -56,19 +57,27 @@ import {
   getRlsFixture,
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const { testDb, ids } = await getRlsFixture();
-const database = applicationRoleDatabase(testDb);
-const extractionRuns = createExtractionRunStore(
-  asTestRaw<ExtractionRunDb>(testDb),
-);
 type BatchGenerator = ReturnType<typeof batchGenerator.getBatchGenerator>;
 
-const [document] = await testDb
-  .select({ versionId: entities.currentVersionId })
-  .from(entities)
-  .where(eq(entities.id, ids.entityA1));
-const versionId = document?.versionId ?? panic("The document has no version");
+let testDb: TestDatabase;
+let ids: TestIds;
+let database: ReturnType<typeof applicationRoleDatabase>;
+let extractionRuns: ReturnType<typeof createExtractionRunStore>;
+let versionId: SafeId<"entityVersion">;
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  database = applicationRoleDatabase(testDb);
+  extractionRuns = createExtractionRunStore(asTestRaw<ExtractionRunDb>(testDb));
+  const [document] = await testDb
+    .select({ versionId: entities.currentVersionId })
+    .from(entities)
+    .where(eq(entities.id, ids.entityA1));
+  versionId = document?.versionId ?? panic("The document has no version");
+});
 
 let modelSays = "NDA";
 
