@@ -45,10 +45,6 @@ export const AiAnswerFrame = ({
   // The card itself mounts beside the trigger, so an answer without one pays
   // for no popup.
   const [handle] = useState(() => PreviewCardPrimitive.createHandle());
-  // The card the pointer opened. It closes when the answer shows another one
-  // or none, and the next press or leave forgets it, so a card that returns
-  // never covers an editor opened meanwhile.
-  const [openCard, setOpenCard] = useState<AnswerCard["type"] | null>(null);
   // A press on the cell (to edit it) dismisses the source until the pointer
   // leaves, also when the source loads after the press.
   const pressedRef = useRef(false);
@@ -62,15 +58,12 @@ export const AiAnswerFrame = ({
         onClick={onClick}
         onPointerDown={() => {
           pressedRef.current = true;
-          if (card.type !== "override") {
-            setOpenCard(null);
+          if (card.type === "source") {
+            handle.close();
           }
         }}
         onPointerLeave={() => {
           pressedRef.current = false;
-          if (openCard !== card.type) {
-            setOpenCard(null);
-          }
         }}
         render={
           <div
@@ -88,13 +81,15 @@ export const AiAnswerFrame = ({
       </PreviewCardTrigger>
       {card.type !== "none" && (
         <PreviewCard
+          // Whether it is open goes away with the card: one that returns starts
+          // closed, so it never covers an editor opened meanwhile.
+          key={card.type}
           handle={handle}
-          onOpenChange={(next) => {
-            if (!next || card.type !== "source" || !pressedRef.current) {
-              setOpenCard(next ? card.type : null);
+          onOpenChange={(next, details) => {
+            if (next && card.type === "source" && pressedRef.current) {
+              details.cancel();
             }
           }}
-          open={openCard === card.type}
         >
           {card.type === "source" ? (
             <AICellSourcePopup

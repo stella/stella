@@ -7,6 +7,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import { keysOf } from "@/lib/arrays";
 import { toSafeId } from "@/lib/safe-id";
@@ -258,6 +259,8 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
   );
   const saved = Promise.withResolvers<Response>();
   const writes: unknown[] = [];
+  const retried = Promise.withResolvers<Response>();
+  const retries: unknown[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | Request | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -283,6 +286,10 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
         writes.push(await request.json());
         return await saved.promise;
       }
+      if (path.endsWith("/cell-retry")) {
+        retries.push(await request.json());
+        return await retried.promise;
+      }
       if (path.endsWith("/metadata")) {
         return Response.json({});
       }
@@ -290,13 +297,13 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
     },
     { preconnect: originalFetch.preconnect },
   );
-  const cell = (options: EntityOptions) => (
+  const cell = (options: EntityOptions, isOpen = open) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
             <ActionCapabilitiesProvider value={capabilities}>
-              <TableCellOpen value={open}>
+              <TableCellOpen value={isOpen}>
                 <PropertyCell
                   entity={entityWith(options)}
                   property={property}
@@ -309,7 +316,8 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
     </QueryClientProvider>
   );
   const ui = render(cell(initial));
-  const show = (options: EntityOptions) => ui.rerender(cell(options));
+  const show = (options: EntityOptions, isOpen?: boolean) =>
+    ui.rerender(cell(options, isOpen));
   /** Opens the editor and types over the answer without leaving it. */
   const typeDraft = async () => {
     fireEvent.click(ui.getByRole("button", { name: initial.answer.value }));
@@ -323,7 +331,17 @@ const setup = (initial: EntityOptions, { open = true } = {}) => {
     expect(document.activeElement === editor).toBe(true);
     expect(writes).toEqual([]);
   };
-  return { client, expectDraftKept, saved, show, typeDraft, ui, writes };
+  return {
+    client,
+    expectDraftKept,
+    retried,
+    retries,
+    saved,
+    show,
+    typeDraft,
+    ui,
+    writes,
+  };
 };
 
 const CARDS = {
@@ -430,6 +448,75 @@ test("a replaced answer without a document shows who replaced it, why, and the A
   expect(ui.getByDisplayValue("Agreed by phone")).toBeDefined();
 });
 
+const shownCard = () =>
+  document.querySelector("[data-slot='preview-card-content']");
+
+const hoverAnswer = async (ui: ReturnType<typeof render>) => {
+  const frame = ui.container.firstElementChild ?? panic("No answer");
+  fireEvent.pointerEnter(frame, { pointerType: "mouse" });
+  fireEvent.mouseEnter(frame);
+  fireEvent.mouseMove(frame);
+  // Past the card's own delay.
+  await act(async () => {
+    jest.advanceTimersByTime(750);
+  });
+};
+
+for (const { away, by } of [
+  { away: "override", by: "press" },
+  { away: "none", by: "keyboard" },
+] as const) {
+  test(`a source that returns after ${away} stays closed over an editor opened by ${by}`, async () => {
+    jest.useFakeTimers();
+    const { show, ui } = setup({ answer: FIRST_ANSWER });
+    enter("source", show);
+    await hoverAnswer(ui);
+    expect(shownCard()?.textContent).toContain(SOURCE_TEXT);
+
+    enter(away, show);
+    const answer = ui.getByRole("button", { name: FIRST_ANSWER.value });
+    if (by === "press") {
+      fireEvent.pointerDown(answer, { pointerType: "mouse" });
+    }
+    // A key on a button arrives as a click without a pointer event.
+    fireEvent.click(answer);
+    // The editor opens once it has read the stored answer.
+    await act(async () => {
+      jest.advanceTimersByTime(0);
+    });
+    const editor = ui.getByRole("textbox");
+
+    enter("source", show);
+    expect(shownCard()).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(750);
+    });
+    expect(shownCard()).toBeNull();
+    expect(document.activeElement === editor).toBe(true);
+  });
+}
+
+test("a retry still running is shown as running after its cell closes and opens again", async () => {
+  const { retried, retries, show, ui } = setup({ answer: FIRST_ANSWER });
+  const retry = () =>
+    ui.getByRole("button", { name: messages.common.regenerate });
+  fireEvent.click(retry());
+  await waitFor(() => expect(retries).toHaveLength(1));
+
+  show({ answer: FIRST_ANSWER }, false);
+  expect(
+    ui.queryByRole("button", { name: messages.common.regenerate }),
+  ).toBeNull();
+  show({ answer: FIRST_ANSWER }, true);
+  expect(isDisabledControl(retry())).toBe(true);
+
+  await act(async () => {
+    retried.resolve(Response.json({ status: "started" }));
+  });
+  await waitFor(() => expect(isDisabledControl(retry())).toBe(false));
+  expect(retries).toHaveLength(1);
+});
+
 test("only an answer with a source or an override shows a card on hover", async () => {
   jest.useFakeTimers();
   const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
@@ -437,17 +524,8 @@ test("only an answer with a source or an override shows a card on hover", async 
   if (!(frame instanceof HTMLElement)) {
     panic("The answer has no frame");
   }
-  const card = () =>
-    document.querySelector("[data-slot='preview-card-content']");
-  const hover = async () => {
-    fireEvent.pointerEnter(frame, { pointerType: "mouse" });
-    fireEvent.mouseEnter(frame);
-    fireEvent.mouseMove(frame);
-    // Past the card's own delay.
-    await act(async () => {
-      jest.advanceTimersByTime(750);
-    });
-  };
+  const card = shownCard;
+  const hover = async () => await hoverAnswer(ui);
   // The close delay, then the frame that ends the exit transition.
   const settle = async () => {
     for (const ms of [200, 50]) {
