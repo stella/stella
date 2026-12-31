@@ -991,6 +991,21 @@ test("Cellar's raised spans retain their index boundary", async () => {
   ).toBe(true);
 });
 
+test("the initials of two companies stay apart from the words around them", () => {
+  const text = "Tvrdili, že spoločnosti A a B s nimi neboli prepojené.";
+  const { documentAst } = parseEcjDecisionHtml({
+    caseNumber: "C-1/00",
+    ecli: undefined,
+    court: "Court of Justice",
+    decisionDate: undefined,
+    decisionType: undefined,
+    sourceUrl: undefined,
+    celex: "62000CJ0001",
+    html: `<html><body><div class="coj-normal"><p class="coj-normal">${text}</p></div></body></html>`,
+  });
+  expect(documentAst.blocks.map((block) => block.plainText)).toEqual([text]);
+});
+
 test.each(["super", "coj-super"])(
   "Cellar's %s class preserves a provision index",
   (superscriptClass) => {
