@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { parseCzNsSbirkaText as uncheckedParseCzNsSbirkaText } from "@stll/case-law-parsers/cz-ns-sbirka";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import type {
   Block,
   Inline,
@@ -566,4 +568,318 @@ test("case-law.collection-section-order-and-duplicate-invariance", async () => {
       },
     ),
   );
+});
+
+const parseCzNsSbirkaText = guardParser(uncheckedParseCzNsSbirkaText);
+
+const parseSbirkaSection = ({
+  postId,
+  html,
+  legacyRead,
+}: {
+  postId: string;
+  html: string;
+  legacyRead?: boolean;
+}): LoadedCollectionPublication => {
+  const parsed = parseCzNsSbirkaText(
+    html,
+    {
+      postId,
+      sourceUrl: `https://sbirka.nsoud.cz/sbirka/${postId}/`,
+      caseNumber: "Ts 1/2003",
+      ecli: undefined,
+      court: "Nejvyšší soud",
+      decisionDate: "2004-01-01",
+      decisionType: "rozhodnutí",
+      keywords: ["Dokazování"],
+      statutes: [],
+    },
+    legacyRead === undefined ? undefined : { legacyRead },
+  );
+  if (Result.isError(parsed)) {
+    throw parsed.error;
+  }
+  const edition = parsed.value.reportEdition;
+  if (edition?.extent !== "section") {
+    return panic(`Expected section edition for post ${postId}`);
+  }
+  return {
+    publication: {
+      source: {
+        id: "018f39de-0001-7000-8000-000000000099",
+        adapterKey: "cz-ns-sbirka",
+        name: "Sbírka soudních rozhodnutí a stanovisek",
+        allowsDerivedAi: true,
+      },
+      sourceDocumentId: postId,
+      sourceUrl: `https://sbirka.nsoud.cz/sbirka/${postId}/`,
+      retrievedAt: "2026-01-01T12:00:00.000Z",
+      documentPart: {
+        extent: "section",
+        sectionNumber: edition.sectionPart.sectionNumber,
+        firstBlock: edition.sectionPart.firstBlock,
+        afterLastBlock: edition.sectionPart.afterLastBlock,
+        collectionLabel: edition.sectionPart.collectionLabel,
+        legalSentence: `Právní věta ${edition.sectionPart.sectionNumber}`,
+        keywords: [`Heslo ${edition.sectionPart.sectionNumber}`],
+      },
+    },
+    payload: {
+      text: parsed.value.fulltext,
+      sections: parsed.value.sections ?? [],
+      ast: parsed.value.documentAst,
+    },
+  };
+};
+
+const sbirkaReportHtml = ({
+  obsah,
+  intro = `<p>Úvodní odstavec.</p>`,
+  sectionHtml,
+}: {
+  obsah: string;
+  intro?: string;
+  sectionHtml: string;
+}) =>
+  [
+    `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>`,
+    `<p>Č. 5</p>`,
+    `<p>${obsah}</p>`,
+    `<p>I. ÚVOD</p>`,
+    intro,
+    `<p>II. ROZHODNUTÍ</p>`,
+    sectionHtml,
+    `<p>III. ZÁVĚR</p>`,
+    `<p>Společný závěr.</p>`,
+  ].join("");
+
+test("split-block OBSAH with different line wrapping composes and preserves both layouts", () => {
+  const first = parseSbirkaSection({
+    postId: "101",
+    html: sbirkaReportHtml({
+      obsah:
+        "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. Dlouhá položka<br>2. Další položka<br>III. Závěr",
+      sectionHtml: `<p>1. Dlouhá položka</p><p>Obsah prvního oddílu.</p>`,
+    }),
+  });
+  const second = parseSbirkaSection({
+    postId: "102",
+    html: sbirkaReportHtml({
+      obsah:
+        "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. Dlouhá<br>položka<br>2. Další položka<br>III. Závěr",
+      sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+    }),
+  });
+  const composed = compose([second, first]).unwrap(
+    "Expected wrapped split-block OBSAH posts to compose",
+  );
+  expect(
+    composed.payload.ast?.blocks.map((block) => block.plainText),
+  ).toContain("1. Dlouhá položka");
+  expect(
+    composed.payload.ast?.blocks.map((block) => block.plainText),
+  ).toContain("Obsah druhého oddílu.");
+  expect(
+    composed.contextLayouts.map(({ representation }) => representation),
+  ).toEqual(["displayed", "alternate-wrapping"]);
+  expect(
+    new Set(composed.contextLayouts.map(({ sha256 }) => sha256)).size,
+  ).toBe(2);
+});
+
+test("split-block OBSAH composes when the final OBSAH item or bold item wraps across <br>", () => {
+  const first = parseSbirkaSection({
+    postId: "103",
+    html: sbirkaReportHtml({
+      obsah:
+        "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br><strong>1. Dlouhá položka</strong><br>III. Závěr a doporučení",
+      sectionHtml: `<p>1. Dlouhá položka</p><p>Obsah prvního oddílu.</p>`,
+    }).replace("<p>III. ZÁVĚR</p>", "<p>III. ZÁVĚR A DOPORUČENÍ</p>"),
+  });
+  const second = parseSbirkaSection({
+    postId: "104",
+    html: sbirkaReportHtml({
+      obsah:
+        "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br><strong>1. Dlouhá<br>položka</strong><br>III. Závěr a<br>doporučení",
+      sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+    }).replace("<p>III. ZÁVĚR</p>", "<p>III. ZÁVĚR A DOPORUČENÍ</p>"),
+  });
+  const composed = compose([first, second]).unwrap(
+    "Expected wrapped final and bold OBSAH lines to compose",
+  );
+  expect(
+    composed.contextLayouts.map(({ representation }) => representation),
+  ).toEqual(["displayed", "alternate-wrapping"]);
+});
+
+test("a legacy single-block OBSAH part composes beside a split-block part in either order", () => {
+  const obsah =
+    "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. Dlouhá položka<br>2. Další položka<br>III. Závěr";
+  const legacyPart = parseSbirkaSection({
+    postId: "201",
+    legacyRead: true,
+    html: sbirkaReportHtml({
+      obsah,
+      sectionHtml: `<p>1. Dlouhá položka</p><p>Obsah prvního oddílu.</p>`,
+    }),
+  });
+  const currentPart = parseSbirkaSection({
+    postId: "202",
+    html: sbirkaReportHtml({
+      obsah,
+      sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+    }),
+  });
+
+  for (const pair of [
+    [legacyPart, currentPart],
+    [currentPart, legacyPart],
+  ] as const) {
+    const composed = compose(pair).unwrap(
+      "Expected legacy and current OBSAH parts to compose",
+    );
+    expect(composed.payload.text).toContain("Obsah prvního oddílu.");
+    expect(composed.payload.text).toContain("Obsah druhého oddílu.");
+    expect(
+      composed.contextLayouts.map(({ representation }) => representation),
+    ).toEqual(["displayed", "alternate-wrapping"]);
+  }
+});
+
+test("multi-block printed lists compose with wrapped and single-block list variants", () => {
+  const makeMultiBlockList = (
+    postId: string,
+    sectionNumber: number,
+    prefixLines: readonly string[],
+  ): LoadedCollectionPublication => ({
+    publication: publication(postId, {
+      extent: "section",
+      sectionNumber,
+      firstBlock: prefixLines.length,
+      afterLastBlock: prefixLines.length + 1,
+      collectionLabel: "Printed collection label",
+      legalSentence: `Actual headnote ${sectionNumber}`,
+      keywords: [`Keyword ${sectionNumber}`],
+    }),
+    payload: body(
+      [...prefixLines, `Section ${sectionNumber}`, "Common closing"],
+      postId,
+    ),
+  });
+
+  const singleBlock = withOpening(section(1), listOpening);
+  const splitUnwrapped = makeMultiBlockList("post-2", 2, [
+    "1. A long item",
+    "2. Next item",
+  ]);
+  const splitWrapped = makeMultiBlockList("post-3", 3, [
+    "1. A",
+    "long item",
+    "2. Next item",
+  ]);
+
+  const composed = compose([splitWrapped, singleBlock, splitUnwrapped]).unwrap(
+    "Expected single-block and split-block printed lists to compose",
+  );
+  expect(composed.payload.text).toContain("Section 1");
+  expect(composed.payload.text).toContain("Section 2");
+  expect(composed.payload.text).toContain("Section 3");
+  expect(
+    composed.contextLayouts.map(({ representation }) => representation),
+  ).toEqual(["displayed", "alternate-wrapping", "alternate-wrapping"]);
+});
+
+test("word, mark, non-list, and body-prose differences stay common-context-conflict", () => {
+  const baseObsah =
+    "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. Dlouhá položka<br>2. Další položka<br>III. Závěr";
+  const base = parseSbirkaSection({
+    postId: "301",
+    html: sbirkaReportHtml({
+      obsah: baseObsah,
+      intro: `<p>První věta.</p><p>Druhá věta.</p>`,
+      sectionHtml: `<p>1. Dlouhá položka</p><p>Obsah prvního oddílu.</p>`,
+    }),
+  });
+
+  const conflicts = [
+    // Different word in OBSAH
+    parseSbirkaSection({
+      postId: "302",
+      html: sbirkaReportHtml({
+        obsah: baseObsah.replace("Dlouhá", "Jiná"),
+        intro: `<p>První věta.</p><p>Druhá věta.</p>`,
+        sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+      }),
+    }),
+    // Different inline formatting in OBSAH
+    parseSbirkaSection({
+      postId: "303",
+      html: sbirkaReportHtml({
+        obsah: baseObsah.replace(
+          "1. Dlouhá položka",
+          "<strong>1. Dlouhá položka</strong>",
+        ),
+        intro: `<p>První věta.</p><p>Druhá věta.</p>`,
+        sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+      }),
+    }),
+    // Different paragraph cutting in Chapter I prose between I. ÚVOD and II. ROZHODNUTÍ
+    parseSbirkaSection({
+      postId: "304",
+      html: sbirkaReportHtml({
+        obsah: baseObsah,
+        intro: `<p>První věta. Druhá věta.</p>`,
+        sectionHtml: `<p>2. Další položka</p><p>Obsah druhého oddílu.</p>`,
+      }),
+    }),
+  ];
+
+  for (const conflicting of conflicts) {
+    const result = compose([base, conflicting]);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isOk(result)) {
+      return panic("Expected common-context-conflict");
+    }
+    expect(result.error.reason).toBe("common-context-conflict");
+  }
+
+  // Non-list blocks split vs merged remain conflicts, including prose after a list.
+  const makePrefixed = (
+    postId: string,
+    sectionNumber: number,
+    prefixLines: readonly string[],
+  ): LoadedCollectionPublication => ({
+    publication: publication(postId, {
+      extent: "section",
+      sectionNumber,
+      firstBlock: prefixLines.length,
+      afterLastBlock: prefixLines.length + 1,
+      collectionLabel: "Printed collection label",
+      legalSentence: null,
+      keywords: [],
+    }),
+    payload: body(
+      [...prefixLines, `Section ${sectionNumber}`, "Common closing"],
+      postId,
+    ),
+  });
+
+  for (const [left, right] of [
+    [["First", "Next"], ["First Next"]],
+    [
+      ["1. A", "2. B", "First", "Next"],
+      ["1. A", "2. B", "First Next"],
+    ],
+  ] as const) {
+    const result = compose([
+      makePrefixed("p1", 1, left),
+      makePrefixed("p2", 2, right),
+    ]);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isOk(result)) {
+      return panic("Expected non-list block split conflict");
+    }
+    expect(result.error.reason).toBe("common-context-conflict");
+  }
+  return undefined;
 });

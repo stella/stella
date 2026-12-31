@@ -6,11 +6,13 @@ import type {
   DecisionBodySource,
 } from "@stll/api-contract/case-law-body-source";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import type {
   Block,
   DecisionMetadata,
   Inline,
+  ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
 import {
   hasInlineChildren,
@@ -193,6 +195,30 @@ const mergeTextRuns = (nodes: readonly Inline[]): Inline[] => {
 };
 
 const LIST_ITEM_START = /^(?:\d+[.)]|[a-zA-Z][.)]|[IVXLCDM]+[.)]|[•‣▪])\s/u;
+const NON_ROMAN_LIST_ITEM_START = /^(?:\d+[.)]|[a-z][.)]|[•‣▪])\s/u;
+const CONTENTS_START = /^OBSAH(?:\s|$)/u;
+const ROMAN_CHAPTER_LINE = /^i{1,3}\s+\p{L}/u;
+const BARE_ROMAN_MARKER = /^[IVX]+\.?$/iu;
+
+const chapterKey = (value: string): string =>
+  value
+    .replaceAll(".", "")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLocaleLowerCase("cs");
+
+const isMergeableContextParagraph = (
+  block: Block | undefined,
+): block is ParagraphBlock =>
+  block !== undefined &&
+  block.type === "paragraph" &&
+  (block.role === undefined || block.role === "apparatus") &&
+  block.listDepth === undefined &&
+  block.number === undefined &&
+  block.note === undefined;
+
+const countListLines = (text: string, pattern: RegExp): number =>
+  text.split("\n").filter((line) => pattern.test(line.trim())).length;
 
 /** Printed markers retain item boundaries even when an edition wraps beside one. */
 const listWrappingKey = (text: string): string => {
@@ -217,6 +243,194 @@ const commonContextKey = (block: Block): string => {
     ),
   );
   return commonBlockKey({ ...block, inlines, plainText: plainTextOf(inlines) });
+};
+
+const sameInlineWrapper = (
+  left: Extract<Inline, { children: readonly Inline[] }>,
+  right: Extract<Inline, { children: readonly Inline[] }>,
+): boolean =>
+  left.type === right.type &&
+  (left.type !== "link" || (right.type === "link" && left.href === right.href));
+
+const appendInlineRun = (
+  target: Inline[],
+  addition: readonly Inline[],
+): void => {
+  const last = target.at(-1);
+  const first = addition.at(0);
+  if (
+    last !== undefined &&
+    first !== undefined &&
+    hasInlineChildren(last) &&
+    hasInlineChildren(first) &&
+    sameInlineWrapper(last, first)
+  ) {
+    const mergedChildren = [...last.children];
+    appendInlineRun(mergedChildren, first.children);
+    target[target.length - 1] = { ...last, children: mergedChildren };
+    pushEach(target, addition.slice(1));
+    return;
+  }
+  target.push({ type: "line-break" });
+  pushEach(target, addition);
+};
+
+const canonicalRunKey = (run: readonly ParagraphBlock[]): string => {
+  const [first, ...rest] = run;
+  if (first === undefined) {
+    return panic("Expected a non-empty context paragraph run");
+  }
+  const joined: Inline[] = [...first.inlines];
+  for (const block of rest) {
+    appendInlineRun(joined, block.inlines);
+  }
+  const inlines = mergeTextRuns(
+    rewriteInlineWhitespace(
+      mapInlineText(joined, (text) => text.replace(/\s+/gu, " ")),
+      (text) => text.replace(/\s+/gu, " ").trim(),
+    ),
+  );
+  return commonBlockKey({ ...first, inlines, plainText: plainTextOf(inlines) });
+};
+
+const repeatsContentsChapter = (
+  blocks: readonly Block[],
+  index: number,
+  role: ParagraphBlock["role"],
+  soFarChapterKey: string,
+): boolean => {
+  const block = blocks[index];
+  if (!isMergeableContextParagraph(block) || block.role !== role) {
+    return false;
+  }
+  const single = chapterKey(block.plainText);
+  if (
+    ROMAN_CHAPTER_LINE.test(single) &&
+    soFarChapterKey.includes(` ${single} `)
+  ) {
+    return true;
+  }
+  if (!BARE_ROMAN_MARKER.test(block.plainText.trim())) {
+    return false;
+  }
+  const next = blocks[index + 1];
+  if (!isMergeableContextParagraph(next) || next.role !== role) {
+    return false;
+  }
+  const paired = chapterKey(`${block.plainText} ${next.plainText}`);
+  return (
+    ROMAN_CHAPTER_LINE.test(paired) && soFarChapterKey.includes(` ${paired} `)
+  );
+};
+
+const contentsRunEnd = (
+  blocks: readonly Block[],
+  start: number,
+  role: ParagraphBlock["role"],
+): number => {
+  let soFar = "";
+  let listLines = 0;
+  let lastItemEnd = start;
+  for (let index = start; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    if (!isMergeableContextParagraph(block) || block.role !== role) {
+      break;
+    }
+    if (
+      index > start &&
+      listLines >= 2 &&
+      repeatsContentsChapter(blocks, index, role, ` ${chapterKey(soFar)} `)
+    ) {
+      return index;
+    }
+    soFar = soFar === "" ? block.plainText : `${soFar}\n${block.plainText}`;
+    const items = countListLines(block.plainText, LIST_ITEM_START);
+    listLines += items;
+    if (items > 0) {
+      lastItemEnd = index + 1;
+    }
+  }
+  return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
+};
+
+const printedListRunEnd = (
+  blocks: readonly Block[],
+  start: number,
+  role: ParagraphBlock["role"],
+): number => {
+  let listLines = 0;
+  let lastItemEnd = start;
+  for (let index = start; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    if (!isMergeableContextParagraph(block) || block.role !== role) {
+      break;
+    }
+    const items = countListLines(block.plainText, NON_ROMAN_LIST_ITEM_START);
+    listLines += items;
+    if (items > 0) {
+      lastItemEnd = index + 1;
+    }
+  }
+  return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
+};
+
+/**
+ * Shared context compares contents lists and printed lists by their words and
+ * inline marks regardless of how lines were cut into blocks, while keeping all
+ * other blocks strict.
+ */
+const commonContextKeys = (blocks: readonly Block[]): string[] => {
+  const keys: string[] = [];
+  for (let index = 0; index < blocks.length;) {
+    const block = blocks[index];
+    if (block === undefined) {
+      break;
+    }
+    if (!isMergeableContextParagraph(block)) {
+      keys.push(commonBlockKey(block));
+      index += 1;
+      continue;
+    }
+    const trimmed = block.plainText.trimStart();
+    if (CONTENTS_START.test(trimmed)) {
+      const end = contentsRunEnd(blocks, index, block.role);
+      const run = blocks.slice(index, end).filter(isMergeableContextParagraph);
+      if (
+        run.length > 1 ||
+        countListLines(block.plainText, LIST_ITEM_START) >= 2
+      ) {
+        keys.push(canonicalRunKey(run));
+        index = end;
+        continue;
+      }
+    } else if (NON_ROMAN_LIST_ITEM_START.test(trimmed)) {
+      const end = printedListRunEnd(blocks, index, block.role);
+      if (end > index + 1) {
+        keys.push(
+          canonicalRunKey(
+            blocks.slice(index, end).filter(isMergeableContextParagraph),
+          ),
+        );
+        index = end;
+        continue;
+      }
+    }
+    keys.push(commonContextKey(block));
+    index += 1;
+  }
+  return keys;
+};
+
+const sameContextBlocks = (
+  left: readonly Block[],
+  right: readonly Block[],
+): boolean => {
+  const leftKeys = commonContextKeys(left);
+  const rightKeys = commonContextKeys(right);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key, index) => key === rightKeys.at(index))
+  );
 };
 
 const sameBlocks = (
@@ -322,8 +536,8 @@ export const composeCollectionDocument = ({
       if (
         fragments.some(
           ({ prefix, suffix }) =>
-            !sameBlocks(first.prefix, prefix, commonContextKey) ||
-            !sameBlocks(first.suffix, suffix, commonContextKey),
+            !sameContextBlocks(first.prefix, prefix) ||
+            !sameContextBlocks(first.suffix, suffix),
         )
       ) {
         return Result.err(

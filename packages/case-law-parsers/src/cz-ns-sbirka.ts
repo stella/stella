@@ -793,16 +793,17 @@ const groupBlocksBySource = (
   return groups;
 };
 
-/** Both editions print a contents block naming the chapters around the numbered sections. */
-const reportEdition = (
-  blocks: readonly Block[],
-  sourceGroups: readonly number[],
-): CzNsReportEdition | undefined => {
-  const groups = groupBlocksBySource(blocks, sourceGroups);
-  const contentsIndex = groups.findIndex(
+const findContentsGroupIndex = (groups: readonly SourceBlockGroup[]): number =>
+  groups.findIndex(
     ({ type, plainText }) =>
       type !== "table" && /^OBSAH\s+I\./u.test(plainText),
   );
+
+/** Both editions print a contents block naming the chapters around the numbered sections. */
+const reportEdition = (
+  groups: readonly SourceBlockGroup[],
+): CzNsReportEdition | undefined => {
+  const contentsIndex = findContentsGroupIndex(groups);
   const contents = groups[contentsIndex];
   if (contents === undefined) {
     return undefined;
@@ -939,6 +940,8 @@ export const parseCzNsSbirkaText = (
   }
   // Recent entries number their paragraphs ("1. Žalobou …"); the number
   // moves onto the block where the paragraphs read as one numbering.
+  // Keep contents-list lines out of paragraph numbering so split OBSAH items
+  // retain their printed markers verbatim.
   const printed = numberedBlocks([
     {
       type: "heading",
@@ -948,13 +951,36 @@ export const parseCzNsSbirkaText = (
     },
     ...drafts,
   ]);
-  const blocks = courtParagraphNumbers(printed.blocks, {
+  const groups = groupBlocksBySource(printed.blocks, printed.sourceGroups);
+  const contentsGroup =
+    options?.legacyRead === true
+      ? undefined
+      : groups[findContentsGroupIndex(groups)];
+  const blocksForNumbering =
+    contentsGroup === undefined
+      ? printed.blocks
+      : printed.blocks.map((block, index) =>
+          index >= contentsGroup.start &&
+          index < contentsGroup.after &&
+          block.type === "paragraph"
+            ? { ...block, role: "apparatus" as const }
+            : block,
+        );
+  const numbered = courtParagraphNumbers(blocksForNumbering, {
     parser: "cz-ns-sbirka",
     caseNumber: identity.caseNumber,
     url: identity.sourceUrl,
   });
+  const blocks =
+    contentsGroup === undefined
+      ? numbered
+      : numbered.map((block, index) =>
+          index >= contentsGroup.start && index < contentsGroup.after
+            ? (printed.blocks[index] ?? block)
+            : block,
+        );
   return Result.ok({
-    reportEdition: reportEdition(printed.blocks, printed.sourceGroups),
+    reportEdition: reportEdition(groups),
     documentAst: {
       version: 1,
       source: {
