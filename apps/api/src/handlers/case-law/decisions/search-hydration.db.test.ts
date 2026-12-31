@@ -556,6 +556,9 @@ test.each([
       panic("Expected the Czech corpus group to be ready");
     }
     const engine = getCorpusIndexClient(manifest.cluster);
+    // Counts are kept per query for the process: a second pass over this file
+    // must not be answered by the first.
+    const uniqueWord = `run${projection.intent.id.replaceAll(/[^a-f]/gu, "")}`;
     const requestedAggregations: string[] = [];
     const fakeEngine = installFakeCorpusEngine(engine, {
       scoredSearch: async () =>
@@ -632,7 +635,7 @@ test.each([
       const result = await searchCorpusIndexDecisions({
         body: {
           country: "CZE",
-          query: `facet selection ${selection}`,
+          query: `facet selection ${selection} ${uniqueWord}`,
           facets: [...facets],
           strict: true,
           limit: 1,

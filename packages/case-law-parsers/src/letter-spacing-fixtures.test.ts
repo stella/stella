@@ -430,7 +430,7 @@ const REFUSED_FIXTURE_WORDS: readonly string[] = [
   "stěžovatelk",
 ];
 
-test("the fixture vocabulary reads whole in every surrounding", async () => {
+const readFixtureVocabulary = async (): Promise<string[]> => {
   const words = new Set<string>();
   const directories = [
     FIXTURES,
@@ -450,17 +450,43 @@ test("the fixture vocabulary reads whole in every surrounding", async () => {
       }
     }
   }
-  expect(words.size).toBeGreaterThan(10_000);
-  const refused = [...words].filter((word) => {
-    const letters = Array.from(word).join(" ");
-    return [
-      `Text ${letters} text`,
-      `Text  ${letters}  text`,
-      letters,
-      `Text ${letters} ho v texte`,
-    ].some(
-      (printed) => collapseSpacedLetters(printed) !== publishedSpacing(printed),
+  return [...words].toSorted();
+};
+
+let fixtureVocabulary: Promise<string[]> | undefined;
+const VOCABULARY_PARTS = 6;
+
+test.each(Array.from({ length: VOCABULARY_PARTS }, (_, part) => part))(
+  "the fixture vocabulary reads whole in every surrounding (part %d)",
+  async (part) => {
+    fixtureVocabulary ??= readFixtureVocabulary();
+    const vocabulary = await fixtureVocabulary;
+    expect(vocabulary.length).toBeGreaterThan(10_000);
+    const words = vocabulary.filter(
+      (_, index) => index % VOCABULARY_PARTS === part,
     );
-  });
-  expect(refused.toSorted()).toEqual([...REFUSED_FIXTURE_WORDS]);
+    const refused = words.filter((word) => {
+      const letters = Array.from(word).join(" ");
+      return [
+        `Text ${letters} text`,
+        `Text  ${letters}  text`,
+        letters,
+        `Text ${letters} ho v texte`,
+      ].some(
+        (printed) =>
+          collapseSpacedLetters(printed) !== publishedSpacing(printed),
+      );
+    });
+    expect(refused).toEqual(
+      REFUSED_FIXTURE_WORDS.filter((word) => words.includes(word)),
+    );
+  },
+);
+
+test("every refused word is still in the fixture vocabulary", async () => {
+  fixtureVocabulary ??= readFixtureVocabulary();
+  const vocabulary = await fixtureVocabulary;
+  for (const word of REFUSED_FIXTURE_WORDS) {
+    expect(vocabulary).toContain(word);
+  }
 });
