@@ -239,6 +239,24 @@ describe("stored polarity evidence windows", () => {
     );
   });
 
+  test("evidence windows belong to the same spacing revision as their sections", () => {
+    const citation = "12 Cdo 34/2026";
+    const original = `AaBs: ${citation}.`;
+    const revised = `A a B s: ${citation}.`;
+    const excerpt = (text: string, start: number) =>
+      polarityExcerptIn({
+        sections: [{ index: 0, text, type: "unknown", title: null }],
+        evidenceWindows: [{ start, end: start + citation.length }],
+      });
+
+    const oldStart = original.indexOf(citation);
+    expect(excerpt(original, oldStart)).toBe(citation);
+    // The old interval is still in bounds, so a bounds check cannot
+    // establish that an excerpt belongs to the new revision.
+    expect(excerpt(revised, oldStart)).not.toBe(citation);
+    expect(excerpt(revised, revised.indexOf(citation))).toBe(citation);
+  });
+
   test("unknown offsets never substitute a display passage", () => {
     const sections = [
       {
