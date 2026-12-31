@@ -8,7 +8,11 @@
  * also handles browser quality weights (e.g. "cs,en-US;q=0.9,en;q=0.8").
  */
 
-import { resolveAcceptLanguage, resolveUiLocale } from "@stll/locales";
+import {
+  displayLanguageName,
+  resolveAcceptLanguage,
+  resolveUiLocale,
+} from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
 
 export type SupportedLang = UiLocale;
@@ -37,6 +41,34 @@ export const acceptLanguagePrimaryTag = (
 ): string | null => {
   const header = request?.headers.get("Accept-Language");
   return header ? (acceptLanguageTags(header)[0] ?? null) : null;
+};
+
+/**
+ * The caller's interface language when the request explicitly names a
+ * supported UI locale; `null` when the header is absent or unrecognized so
+ * callers never mistake a default `"en"` for an explicit choice.
+ */
+export const extractKnownUiLocale = (
+  request: Request | undefined,
+): SupportedLang | null => {
+  const tag = acceptLanguagePrimaryTag(request);
+  return tag === null ? null : resolveUiLocale(tag.toLowerCase());
+};
+
+/**
+ * One-sentence tiebreaker for AI prompts whose input is short user text:
+ * the user's text still decides its own language, and the reader's interface
+ * language breaks ties only when the text leaves it open. Returns `null`
+ * when no interface language is known.
+ */
+export const interfaceLanguageFallbackSentence = (
+  locale: SupportedLang | null | undefined,
+): string | null => {
+  if (locale === null || locale === undefined) {
+    return null;
+  }
+  const languageName = displayLanguageName(locale, { prefer: "english" });
+  return `If the text itself does not clearly determine its language (for example, it is very short or spelled the same in multiple languages), use ${languageName} (the reader's interface language) rather than any other context; if it is clearly in another language, keep that language.`;
 };
 
 export const extractLangFromRequest = (

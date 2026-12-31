@@ -16,6 +16,10 @@ import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  interfaceLanguageFallbackSentence,
+  type SupportedLang,
+} from "@/api/lib/locale";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { noMatter } from "@/api/lib/usage/usage-attribution";
@@ -205,6 +209,7 @@ type ColumnPromptDraft = {
 
 type BuildSuggestPromptUserMessageOptions = ColumnPromptDraft & {
   context: SuggestPromptContext;
+  interfaceLanguage?: SupportedLang | null | undefined;
 };
 
 export const buildSuggestPromptUserMessage = ({
@@ -212,6 +217,7 @@ export const buildSuggestPromptUserMessage = ({
   contentType,
   currentPrompt,
   instruction,
+  interfaceLanguage,
   name,
   options,
 }: BuildSuggestPromptUserMessageOptions): string => {
@@ -227,7 +233,12 @@ export const buildSuggestPromptUserMessage = ({
     lines.push(`Current draft (refine, don't replace): ${currentPrompt}`);
     lines.push("Output language: Match the current draft's language.");
   } else {
-    lines.push("Output language: Match the column name's language.");
+    const fallback = interfaceLanguageFallbackSentence(interfaceLanguage);
+    lines.push(
+      fallback === null
+        ? "Output language: Match the column name's language."
+        : `Output language: Match the column name's language. ${fallback}`,
+    );
   }
   lines.push(`Requested adjustment: ${instruction}`);
   lines.push(closingLine(context));
@@ -323,6 +334,7 @@ type SuggestColumnPromptOptions = {
   completion: ReturnType<ColumnPromptCompletionDeps>;
   draft: ColumnPromptDraft;
   context: SuggestPromptContext;
+  interfaceLanguage?: SupportedLang | null | undefined;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   userId: SafeId<"user">;
@@ -343,6 +355,7 @@ export const suggestColumnPrompt = async ({
   abortSignal,
   context,
   draft,
+  interfaceLanguage,
   orgAIConfig,
   orgAIConfigStatus,
   managedAIResidency,
@@ -419,6 +432,7 @@ export const suggestColumnPrompt = async ({
                 currentPrompt: draft.currentPrompt?.trim() || undefined,
                 instruction,
                 context,
+                interfaceLanguage,
               }),
             },
           ],
