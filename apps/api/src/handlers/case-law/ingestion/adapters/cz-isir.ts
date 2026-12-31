@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-isir] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: The crawl accounts for a document after its reader finishes, preserving the decision it built.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
@@ -137,6 +138,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import { courtFileOutcome } from "@stll/case-law-parsers/court-pdf-text";
 import {
   type CzIsirParagraph,
   type CzIsirParseFailure,
@@ -558,7 +560,7 @@ export const readCzIsirDocumentParagraphs = async (
     | typeof CZ_ISIR_UNBUILT.UNREADABLE
   >
 > => {
-  const read = await Result.tryPromise(
+  const read = await courtFileOutcome(
     async () =>
       await extractStandalonePdfBodyAndNotes(bytes, PDF_PARAGRAPH_START.INDENT),
   );

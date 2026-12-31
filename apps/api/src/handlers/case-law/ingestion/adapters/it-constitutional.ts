@@ -1,3 +1,4 @@
+// parser-output-unchanged: [it-constitutional] A row stored without a retrieval record re-parses; every other row gives the same decision.
 // parser-output-unchanged: [it-constitutional] Only a test reset clears the cached annual reader. Archive parsing is unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
@@ -361,7 +362,8 @@ const retrievalSchema = v.object({
 });
 const storedProvenance = v.object({
   italianArchive: v.object({
-    source: v.object({ retrieval: v.optional(retrievalSchema) }),
+    // The writer stores an unset key as null.
+    source: v.object({ retrieval: v.nullish(retrievalSchema) }),
   }),
 });
 const payloadSchema = v.object({
@@ -1391,7 +1393,7 @@ export const itConstitutionalAdapter = defineSourceAdapter({
     }
     const result = buildItalianDecision({
       ...parsed.output,
-      retrieval: provenance.output.italianArchive.source.retrieval,
+      retrieval: provenance.output.italianArchive.source.retrieval ?? undefined,
     });
     if (result.isErr()) {
       return {

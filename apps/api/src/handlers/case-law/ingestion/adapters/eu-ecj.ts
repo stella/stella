@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] The stored texts and URL diagnostics arrive already split off the metadata; the rebuilt decision is the same.
 // parser-output-unchanged: [eu-ecj] Injected notice and Formex reads classify the same publisher evidence as live reads.
 // parser-output-unchanged: [eu-ecj] The checked manifestation reader preserves accepted document text.
 // parser-output-unchanged: [eu-ecj] Recorded HTML fallback text is unchanged. Formex and notices still use their XML readers.
@@ -141,6 +142,10 @@ import {
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import {
+  type AdapterStoredRawInput,
+  splitStoredRawInput,
+} from "@stll/case-law-ingestion-core/stored-raw-input";
 import type {
   EcjLoadedDocument,
   KeywordJoiningDecision,
@@ -214,7 +219,6 @@ import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   type DecisionTextFields,
-  splitStoredDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
@@ -2549,7 +2553,7 @@ const nonEmptyString = (value: unknown): string | undefined =>
  * publisher never sent.
  */
 const reparseStoredRaw = (
-  stored: StoredRawReparseInput,
+  stored: AdapterStoredRawInput,
   decodedParts?: SourceRawParts,
 ): Exclude<StoredRawReparseOutcome, { type: "supplement" }> => {
   if (
@@ -2616,9 +2620,7 @@ const reparseStoredRaw = (
         "historical source normalization made ECJ keyword spacing ambiguous",
     };
   }
-  const { metadata, textFields } = splitStoredDecisionTextMetadata(
-    stored.metadata,
-  );
+  const { textFields, urlDiagnostics } = stored.storedText;
   const result = ecjDecisionFromParts({
     celex,
     ecli,
@@ -2634,9 +2636,10 @@ const reparseStoredRaw = (
       (publishedLanguage && eurLexSourceUrl(publishedLanguage, celex)),
     documentUrl: stored.documentUrl ?? undefined,
     parts,
-    metadata: checkedDecisionMetadata(metadata, {
+    metadata: checkedDecisionMetadata(stored.metadata, {
       type: "stored",
       schema: EU_ECJ_METADATA_URL_SCHEMA,
+      urlDiagnostics,
     }),
     textFields,
     loaded,
@@ -2698,13 +2701,13 @@ export const reparseEcjQuarantine = (
   const decisionType = ecjDecisionType(binding);
   return countKeywordChainReparse(
     reparseStoredRaw(
-      {
+      splitStoredRawInput({
         ...stored,
         ecli,
         decisionDate,
         decisionType,
         metadata: { celex, ecli, decisionDate, decisionType },
-      },
+      }),
       parts,
     ),
   );
@@ -2833,11 +2836,13 @@ export const refreshEcjStoredFormex = async ({
       ? {}
       : { [RAW_PART.FORMEX_ORIGINAL_ZIP]: fetched.formexOriginalZip }),
   });
-  const reparsed = reparseStoredRaw({
-    ...stored,
-    raw: new TextEncoder().encode(nextRaw),
-    contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  });
+  const reparsed = reparseStoredRaw(
+    splitStoredRawInput({
+      ...stored,
+      raw: new TextEncoder().encode(nextRaw),
+      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    }),
+  );
   if (reparsed.type !== "parsed") {
     return { type: "write-rejected", rejection: reparsed.rejection };
   }

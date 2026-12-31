@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-sn] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Response classification preserves the accepted proxy envelope and its raw text.
@@ -62,7 +63,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import { parsePlSnDecisionPdf } from "@stll/case-law-parsers/pl-sn";
@@ -890,8 +891,8 @@ export const assemblePlSnDecision = async ({
   const parsed =
     documentBytes === undefined
       ? null
-      : await Result.tryPromise({
-          try: async () =>
+      : await courtFileOutcome(
+          async () =>
             await parsePlSnDecisionPdf({
               pdfBytes: documentBytes,
               caseNumber,
@@ -902,8 +903,7 @@ export const assemblePlSnDecision = async ({
               documentUrl: documentUrlOf(id),
               documentId: id,
             }),
-          catch: courtPdfFailure,
-        });
+        );
   if (parsed !== null && Result.isError(parsed)) {
     logDocumentParseFailure({
       adapterKey: ADAPTER_KEYS.PL_SN,

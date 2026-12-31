@@ -175,6 +175,10 @@
       "types": "./src/stored-document-replay.ts",
       "import": "./src/stored-document-replay.ts"
     },
+    "./stored-raw-input": {
+      "types": "./src/stored-raw-input.ts",
+      "import": "./src/stored-raw-input.ts"
+    },
     "./stored-raw-reparse-boundary": {
       "types": "./src/stored-raw-reparse-boundary.ts",
       "import": "./src/stored-raw-reparse-boundary.ts"
