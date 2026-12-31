@@ -1246,7 +1246,8 @@
       "paused": "Dictée en pause",
       "resume": "Reprendre la dictée",
       "switchFailed": "Changement impossible · <device></device>",
-      "tapHint": "Appuyez deux fois sur <key></key> pour dicter en mode mains libres"
+      "tapHint": "Appuyez deux fois sur <key></key> pour dicter en mode mains libres",
+      "waiting": "En attente de stella AI…"
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
     "removeModel": "Supprimer",

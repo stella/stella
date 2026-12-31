@@ -414,6 +414,38 @@ test("the locked footer stays at the bottom and inside the window across empty, 
   expect(crowded!.lastLineVisible).toBe(true);
 });
 
+for (const language of UI_LOCALES) {
+  test(`the waiting line keeps to one line of the card (${language})`, async ({
+    page,
+  }) => {
+    await openPanel(
+      page,
+      "light",
+      { stage: "locked", text: "", anchor: "top", cloudWaiting: true },
+      language,
+    );
+    const waiting = page
+      .locator("section")
+      .getByText(messageIn(language, "dictation.preview.waiting"), {
+        exact: true,
+      });
+    await expect(waiting).toBeVisible();
+    const fit = await waiting.evaluate((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = line.closest("section")?.getBoundingClientRect();
+      const text = range.getBoundingClientRect();
+      const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight);
+      return {
+        inside:
+          box !== undefined && text.left >= box.left && text.right <= box.right,
+        oneLine: line.getBoundingClientRect().height < lineHeight * 1.5,
+      };
+    });
+    expect(fit).toEqual({ inside: true, oneLine: true });
+  });
+}
+
 test("German with Ctrl+Win keeps each key and label together on one line", async ({
   page,
 }) => {

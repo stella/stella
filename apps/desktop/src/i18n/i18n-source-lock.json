@@ -1115,6 +1115,7 @@
   "dictation.preview.resume": "Resume dictation",
   "dictation.preview.switchFailed": "Couldn’t switch · <device></device>",
   "dictation.preview.tapHint": "Press <key></key> twice to dictate hands-free",
+  "dictation.preview.waiting": "Waiting for stella AI…",
   "dictation.removeFailed": "The speech model could not be removed. Try again.",
   "dictation.removeModel": "Remove",
   "dictation.retype.description": "{shortcut} types it again where your cursor is.",

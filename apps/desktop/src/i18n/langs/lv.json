@@ -1246,7 +1246,8 @@
       "paused": "Diktēšana apturēta",
       "resume": "Turpināt diktēšanu",
       "switchFailed": "Neizdevās pārslēgt · <device></device>",
-      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet <key></key>"
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet <key></key>",
+      "waiting": "Tiek gaidīts stella AI…"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
