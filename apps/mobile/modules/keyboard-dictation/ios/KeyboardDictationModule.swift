@@ -73,9 +73,11 @@ public class KeyboardDictationModule: Module {
     ) == .started
   }
 
-  private static func start(warmSeconds: Int, rules: ChunkRulesRecord,
-                            handoffJobId: String?) -> String
-  {
+  private static func start(
+    warmSeconds: Int,
+    rules: ChunkRulesRecord,
+    handoffJobId: String?
+  ) -> String {
     session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
       .rawValue
   }

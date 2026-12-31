@@ -150,9 +150,9 @@ final class KeyboardDictationSession {
       store?.clearInsertion()
       guard practiceUntil != 0 else { return }
       practiceUntil = 0
-      if practiceOnly ||
+      let shouldEnd = practiceOnly ||
         (audioState.phase == .ready && warmUntil <= KeyboardDictationBridge.now())
-      {
+      if shouldEnd {
         endSession()
       } else {
         publish(notify: true)
