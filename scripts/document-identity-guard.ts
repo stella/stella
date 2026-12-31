@@ -8,7 +8,6 @@ import {
   type Node,
   type ParsedSource,
   parseSource,
-  type VariableDeclarator,
   walk,
 } from "../packages/scripts/src/syntax-tree";
 
@@ -101,21 +100,10 @@ const resolveImport = (filename: string, specifier: string) => {
  * A code-split component (`lazy(() => import("./x"))`) renders the export its
  * loader resolves to: `default`, or the member mapped onto `default`.
  */
-const lazyComponentTarget = (
-  declaration: VariableDeclarator,
-  file: SourceTree,
-) => {
-  const call = declaration.init;
-  if (
-    !call ||
-    call.type !== "CallExpression" ||
-    !/^(?:React\.)?lazy$/u.test(nodeText(call.callee, file))
-  ) {
-    return undefined;
-  }
+const lazyComponentTarget = (loader: Node, file: SourceTree) => {
   let specifier: string | undefined;
   let member = "default";
-  walk(call, (node) => {
+  walk(loader, (node) => {
     if (
       node.type === "ImportExpression" &&
       node.source.type === "Literal" &&
@@ -157,16 +145,31 @@ const sourceReferences = ({
           sources.has(candidate),
         );
   };
+  const targetOf = (loader: Node) => {
+    const target = lazyComponentTarget(loader, file);
+    if (!target) {
+      return undefined;
+    }
+    const source = resolveSource(target.specifier);
+    return source ? `${source}#${target.member}` : undefined;
+  };
+  const loaders = new Map<string, RendererFunction>();
   for (const statement of statementsOf(file)) {
     if (statement.type === "VariableDeclaration") {
-      for (const declaration of statement.declarations) {
-        const lazyTarget = lazyComponentTarget(declaration, file);
-        const target =
-          lazyTarget === undefined
-            ? undefined
-            : resolveSource(lazyTarget.specifier);
-        if (lazyTarget && target && declaration.id.type === "Identifier") {
-          imports.set(declaration.id.name, `${target}#${lazyTarget.member}`);
+      for (const { id, init } of statement.declarations) {
+        if (id.type !== "Identifier" || !init) {
+          continue;
+        }
+        if (isFunctionLike(init)) {
+          loaders.set(id.name, init);
+        } else if (
+          init.type === "CallExpression" &&
+          /^(?:React\.)?lazy$/u.test(nodeText(init.callee, file))
+        ) {
+          const target = targetOf(init);
+          if (target) {
+            imports.set(id.name, target);
+          }
         }
       }
       continue;
@@ -192,7 +195,7 @@ const sourceReferences = ({
       }
     }
   }
-  return (name: string) => {
+  const reference = (name: string) => {
     const [namespace, member] = name.split(".");
     const target =
       namespace === undefined ? undefined : namespaces.get(namespace);
@@ -200,6 +203,28 @@ const sourceReferences = ({
       ? `${target}#${member}`
       : (imports.get(name) ?? `${filename}#${name}`);
   };
+  // Only the loader passed to this rendered part names its component.
+  const renderedTag = (
+    element: Extract<Node, { type: "JSXOpeningElement" }>,
+  ) => {
+    const tag = reference(nodeText(element.name, file));
+    if (tag !== "apps/web/src/components/lazy-part.tsx#LazyPart") {
+      return tag;
+    }
+    const load = element.attributes.find(
+      (prop) =>
+        prop.type === "JSXAttribute" && nodeText(prop.name, file) === "load",
+    );
+    const value = load?.type === "JSXAttribute" ? load.value : null;
+    const expression =
+      value?.type === "JSXExpressionContainer" ? value.expression : null;
+    const loader =
+      expression?.type === "Identifier"
+        ? loaders.get(expression.name)
+        : undefined;
+    return loader ? (targetOf(loader) ?? tag) : tag;
+  };
+  return { reference, renderedTag };
 };
 
 /** The chips whose `check` holds what their card opens on. */
@@ -635,7 +660,8 @@ export const checkDocumentIdentitySources = (
       }
     });
     const file = { ...parsed, parents };
-    const reference = sourceReferences({ filename, file, sources });
+    const refs = sourceReferences({ filename, file, sources });
+    const { reference, renderedTag } = refs;
     const cards = new Set<Node>();
     const isCard = (node: Node) => isCitationCard({ node, file, reference });
     const collect = (
@@ -699,21 +725,22 @@ export const checkDocumentIdentitySources = (
         }
         if (child.type === "JSXOpeningElement") {
           hasJsx = true;
-          const tag = nodeText(child.name, file);
-          outputReferences.add(reference(tag));
-          if (ROW_TAG.test(tag)) {
+          if (ROW_TAG.test(nodeText(child.name, file))) {
             hasRows = true;
             const row = file.parents.get(child) ?? child;
             if (ROW_IDENTITY.test(nodeText(row, file))) {
               rowProjectsIdentity = true;
             }
           }
-          if (inRow) {
-            rowReferences.add(reference(tag));
-          }
         }
-        if (child.type === "CallExpression") {
-          const dependency = reference(nodeText(child.callee, file));
+        if (
+          child.type === "JSXOpeningElement" ||
+          child.type === "CallExpression"
+        ) {
+          const dependency =
+            child.type === "JSXOpeningElement"
+              ? renderedTag(child)
+              : reference(nodeText(child.callee, file));
           outputReferences.add(dependency);
           if (inRow) {
             rowReferences.add(dependency);

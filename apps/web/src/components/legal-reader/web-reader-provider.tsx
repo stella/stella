@@ -1,4 +1,3 @@
-import { lazy } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -6,6 +5,7 @@ import { panic } from "better-result";
 import { DecisionReaderProvider } from "@stll/decision-reader/reader-adapters";
 import type { DecisionReaderAdapters } from "@stll/decision-reader/reader-adapters";
 
+import { framePart } from "@/components/frame-part";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import { CitedDecisionSourceText } from "@/components/legal-reader/cited-decision-link";
 import {
@@ -19,10 +19,11 @@ import { DecisionBodyUnavailable } from "@/features/case-law/components/case-vie
 import { createProvisionViewTab } from "@/features/statutes/provision-inspector.logic";
 
 // Collection attribution and its strings load only when a collection body is
-// read; the reader renders it inside its own Suspense boundary.
-const CollectionAttribution = lazy(
+// read.
+const CollectionAttribution = framePart(
   async () =>
     await import("./collection-attribution/web-collection-attribution"),
+  "inline",
 );
 
 export const WebReaderProvider = ({ children }: { children: ReactNode }) => {

@@ -1,7 +1,5 @@
-import { lazy } from "react";
-
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -18,6 +16,7 @@ const { registerInspectorView } =
   await import("@/components/inspector/view-registry");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { inspectorViewPart } = await import("./inspector-view-part");
 const { RegisteredInspectorView } =
   await import("@/components/inspector/registered-inspector-view");
 
@@ -32,7 +31,7 @@ const LOADING_VIEW = "test-loading-view";
 registerInspectorView<null>({
   type: LOADING_VIEW,
   audience: "member",
-  render: lazy(async () => await neverLoads.promise),
+  render: inspectorViewPart<null>(async () => await neverLoads.promise),
   railIcon: () => null,
   validate: (payload): payload is null => payload === null,
   ariaLabel: (tab) => tab.label,
@@ -70,3 +69,53 @@ for (const [state, viewType] of [
     expect(useInspectorTabsStore.getState().minimized).toBe(true);
   });
 }
+
+test("a failed tab still has Back, Close and a local retry beside the draft", async () => {
+  const type = "test-interrupted-view";
+  const load = mock(async () => ({
+    default: () => <div data-testid="loaded" />,
+  }));
+  load.mockRejectedValueOnce(
+    new TypeError("Failed to fetch dynamically imported module"),
+  );
+  registerInspectorView<null>({
+    type,
+    audience: "member",
+    render: inspectorViewPart<null>(load),
+    railIcon: () => null,
+    validate: (payload): payload is null => payload === null,
+  });
+  const close = mock(() => undefined);
+  const report = mock(() => undefined);
+  useInspectorTabsStore.getState().setMinimized(false);
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <TooltipProvider>
+          <textarea dir="ltr" aria-label="Draft" />
+          <RegisteredInspectorView
+            tab={tabOf(type)}
+            onClose={close}
+            onMoveToMain={() => undefined}
+          />
+        </TooltipProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+    { onCaughtError: report },
+  );
+  const field = screen.getByRole("textbox");
+  fireEvent.input(field, { target: { value: "new draft" } });
+  const retry = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  expect(report).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: messages.common.back }));
+  expect(useInspectorTabsStore.getState().minimized).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: messages.common.close }));
+  expect(close).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  expect(await screen.findByTestId("loaded")).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("textbox")).toBe(field);
+  expect(screen.getByDisplayValue("new draft")).toBe(field);
+});

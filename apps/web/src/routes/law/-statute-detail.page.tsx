@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ComponentProps, ReactElement, RefObject } from "react";
 
 import {
@@ -35,6 +35,7 @@ import { Skeleton } from "@stll/ui/skeleton";
 
 import type { ActiveLegalDocument } from "@/components/ai-suggestions/active-legal-document";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { framePart } from "@/components/frame-part";
 import {
   InspectorFindBar,
   useInspectorFind,
@@ -99,11 +100,15 @@ import {
 
 // The comparison runs Folio's content diff over two whole consolidations;
 // the reader loads neither the engine nor the view until one is asked for.
-const LazyStatuteCompareView = lazy(async () => {
-  const module =
-    await import("@/features/statutes/components/statute-compare-view");
-  return { default: module.StatuteCompareView };
-});
+const LazyStatuteCompareView = framePart(
+  async () => {
+    const module =
+      await import("@/features/statutes/components/statute-compare-view");
+    return { default: module.StatuteCompareView };
+  },
+  "inline",
+  () => <Skeleton className="m-6 h-24" />,
+);
 
 type OutlineJumpState = {
   /** What the reader typed; empty is the outline as the act states it. */
@@ -335,9 +340,7 @@ const StatuteComparePane = ({
   ...compare
 }: StatuteComparePaneProps) =>
   complete ? (
-    <Suspense fallback={<Skeleton className="m-6 h-24" />}>
-      <LazyStatuteCompareView {...compare} />
-    </Suspense>
+    <LazyStatuteCompareView {...compare} />
   ) : (
     <Skeleton className="m-6 h-24" />
   );
