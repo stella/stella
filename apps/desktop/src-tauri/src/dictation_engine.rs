@@ -821,38 +821,129 @@ fn tick(
   Some(active)
 }
 
+struct StopRecordingHooks<
+  SetPhase,
+  ReleaseTrace,
+  ReleasePreview,
+  RunTail,
+  CloseRecorder,
+  RestoreMedia,
+  PlayStop,
+> {
+  set_phase: SetPhase,
+  release_trace: ReleaseTrace,
+  release_preview: ReleasePreview,
+  run_tail: RunTail,
+  close_recorder: CloseRecorder,
+  restore_media: RestoreMedia,
+  play_stop: PlayStop,
+}
+
+/// Shared stop-recording transition between `complete()` and `finish()`:
+/// leaves recording immediately, skips the key-release tail for non-key endings
+/// (including `Ending::CloudFailed`), closes the microphone, restores media,
+/// and plays `Cue::Stop` when `sounded` is true.
+fn stop_recording_for_finish<S, R>(
+  state: S,
+  ending: Ending,
+  keying: Keying,
+  sounded: bool,
+  hooks: StopRecordingHooks<
+    impl FnOnce(Phase),
+    impl FnOnce(&mut S),
+    impl FnOnce(),
+    impl FnOnce(&mut S),
+    impl FnOnce(S) -> R,
+    impl FnOnce(&mut R),
+    impl FnOnce(Cue),
+  >,
+) -> R {
+  let mut state = state;
+  (hooks.set_phase)(Phase::Transcribing);
+  (hooks.release_trace)(&mut state);
+  (hooks.release_preview)();
+  // Only a key lets go while the speaker may still say the last word.
+  if ending == Ending::Key && matches!(keying, Keying::Locked | Keying::Held) {
+    (hooks.run_tail)(&mut state);
+  }
+  let mut stopped = (hooks.close_recorder)(state);
+  // Recording stopped: other sound comes back, before the stop sound.
+  (hooks.restore_media)(&mut stopped);
+  // Only once the microphone is closed, so the transcript cannot hear it.
+  if sounded {
+    (hooks.play_stop)(Cue::Stop);
+  }
+  stopped
+}
+
 /// Stops recording, transcribes and types the dictation.
 fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: Ending) {
   let Active {
-    mut capture,
+    capture,
     focus,
     continues,
     context,
-    mut trace,
+    trace,
     temporary_epoch,
     ..
   } = active;
-  dictation::set_phase(app, Phase::Transcribing);
-  trace.release();
-  dictation_preview::release(app);
-  // Only a key lets go while the speaker may still say the last word.
-  if ending == Ending::Key && matches!(capture.keying, Keying::Locked | Keying::Held) {
-    let released = Instant::now();
-    record_tail(
-      trace.held(),
-      || {
-        capture.listen();
-        capture.segmenter.quiet_tail()
+  let keying = capture.keying;
+  let sounded = capture.sounded;
+  let (device, stopped_capture, trace, _media) = stop_recording_for_finish(
+    (capture, trace),
+    ending,
+    keying,
+    sounded,
+    StopRecordingHooks {
+      set_phase: |phase| dictation::set_phase(app, phase),
+      release_trace: |(_, trace): &mut (Capture, Trace)| {
+        let _ = trace.release();
       },
-      || released.elapsed(),
-      thread::sleep,
-    );
-  }
-  let device = capture.recorder.device_now();
+      release_preview: || dictation_preview::release(app),
+      run_tail: |(capture, trace): &mut (Capture, Trace)| {
+        let released = Instant::now();
+        record_tail(
+          trace.held(),
+          || {
+            capture.listen();
+            capture.segmenter.quiet_tail()
+          },
+          || released.elapsed(),
+          thread::sleep,
+        );
+      },
+      close_recorder: |(capture, trace): (Capture, Trace)| {
+        let device = capture.recorder.device_now();
+        let channels = capture.recorder.channels;
+        let rate = capture.recorder.rate;
+        let finished = capture.recorder.finish();
+        let stopped = StoppedCapture {
+          finished,
+          channels,
+          rate,
+          recorded: capture.recorded,
+          mixer: capture.mixer,
+          segmenter: capture.segmenter,
+          live: capture.live,
+          cancelled: capture.cancelled,
+          language: capture.language,
+          cleanup: capture.cleanup,
+          stop_phrases: capture.stop_phrases,
+          account: capture.account,
+          custom_words: capture.custom_words,
+        };
+        (device, stopped, trace, capture.media)
+      },
+      restore_media: |(_, _, _, media): &mut (_, _, _, Option<MediaGuard>)| {
+        drop(media.take());
+      },
+      play_stop: dictation_sounds::play,
+    },
+  );
   let mut moved = None;
   let finish_result = finish(
     app,
-    capture,
+    stopped_capture,
     Delivery {
       focus: focus.as_ref(),
       continues: continues.as_ref(),
@@ -1338,9 +1429,25 @@ impl From<Failure> for DeliveryFailure {
   }
 }
 
+struct StoppedCapture {
+  finished: Finished,
+  channels: usize,
+  rate: u32,
+  recorded: usize,
+  mixer: ChannelMixer,
+  segmenter: Segmenter,
+  live: Live<Engines>,
+  cancelled: Arc<AtomicBool>,
+  language: SpeakerLanguage,
+  cleanup: bool,
+  stop_phrases: Vec<String>,
+  account: Option<crate::dictation_ai::Binding>,
+  custom_words: Vec<crate::dictation_words::CustomWord>,
+}
+
 fn finish(
   app: &AppHandle,
-  capture: Capture,
+  capture: StoppedCapture,
   delivery: Delivery<'_>,
   worker: &mut LocalSpeech,
   moved: &mut Option<dictation_focus::Moved>,
@@ -1353,32 +1460,24 @@ fn finish(
     ending,
     temporary_epoch,
   } = delivery;
-  let Capture {
-    recorder,
+  let StoppedCapture {
+    finished: Finished { last, lost, signal },
+    channels,
+    rate,
+    recorded,
     mut mixer,
     mut segmenter,
     mut live,
     cancelled,
     language,
     cleanup: cleanup_enabled,
-    recorded,
-    sounded,
-    media,
     stop_phrases,
     account,
     custom_words,
-    ..
   } = capture;
   let words = words_of(&custom_words);
-  let channels = recorder.channels;
-  let rate = recorder.rate;
   let stretches = live.sent();
   let held = trace.held();
-  // A microphone that stopped midway leaves what it already delivered: the
-  // stretches sent while the key was down still count.
-  let Finished { last, lost, signal } = recorder.finish();
-  // Recording stopped: other sound comes back, before the stop sound.
-  drop(media);
   // Counted once the stream stopped, so the last frames it delivered count.
   log_hold(
     app,
@@ -1387,10 +1486,6 @@ fn finish(
     rate,
     stretches,
   );
-  // Only once the microphone is closed, so the transcript cannot hear it.
-  if sounded {
-    dictation_sounds::play(Cue::Stop);
-  }
   for stretch in segmenter.push(&mixer.mix(&last)) {
     live.send(stretch);
   }
@@ -7650,31 +7745,66 @@ mod tests {
 
   #[test]
   fn self_ended_cloud_failure_leaves_recording_and_plays_stop_sound() {
-    // Verify that Ending::CloudFailed (NO or 60 s AWAY without local model)
-    // skips the key-release tail, leaves Stage::Listening / Stage::Locked at
-    // once via Preview::release, and plays Cue::Stop whenever sounded == true.
-    let mut preview = crate::dictation_preview::Preview::default();
-    preview.start();
-    assert!(preview.lock("Right Option".to_string()));
-    assert_eq!(
-      preview.snapshot().stage,
-      crate::dictation_preview::Stage::Locked
-    );
+    // Runs through the shared stop_recording_for_finish transition used by
+    // complete() and finish().
+    for (ending, expect_tail, sounded) in [
+      (Ending::CloudFailed, false, true),
+      (Ending::CloudFailed, false, false),
+      (Ending::Key, true, true),
+    ] {
+      let mut preview = crate::dictation_preview::Preview::default();
+      preview.start();
+      assert!(preview.lock("Right Option".to_string()));
+      assert_eq!(
+        preview.snapshot().stage,
+        crate::dictation_preview::Stage::Locked
+      );
 
-    // Same release path called at the top of `complete()` for Ending::CloudFailed.
-    assert!(preview.release());
-    assert_eq!(
-      preview.snapshot().stage,
-      crate::dictation_preview::Stage::Finishing,
-      "bar must leave recording stage at once on self-ended cloud failure"
-    );
+      let events = std::cell::RefCell::new(Vec::<&'static str>::new());
+      let phase_seen = std::cell::Cell::new(None);
+      let cue_seen = std::cell::Cell::new(None);
 
-    // Verify `complete()` transitions directly without waiting for key tail and
-    // `finish()` plays Cue::Stop whenever `sounded` is true for Ending::CloudFailed.
-    assert_ne!(
-      Ending::CloudFailed,
-      Ending::Key,
-      "CloudFailed must not run record_tail before playing Cue::Stop"
-    );
+      stop_recording_for_finish(
+        (),
+        ending,
+        Keying::Locked,
+        sounded,
+        StopRecordingHooks {
+          set_phase: |phase| {
+            phase_seen.set(Some(phase));
+            events.borrow_mut().push("phase");
+          },
+          release_trace: |_: &mut ()| events.borrow_mut().push("trace"),
+          release_preview: || {
+            assert!(preview.release());
+            events.borrow_mut().push("preview");
+          },
+          run_tail: |_: &mut ()| events.borrow_mut().push("tail"),
+          close_recorder: |()| events.borrow_mut().push("close"),
+          restore_media: |_: &mut ()| events.borrow_mut().push("media"),
+          play_stop: |cue| {
+            cue_seen.set(Some(cue));
+            events.borrow_mut().push("cue");
+          },
+        },
+      );
+
+      assert_eq!(phase_seen.get(), Some(Phase::Transcribing));
+      assert_eq!(
+        preview.snapshot().stage,
+        crate::dictation_preview::Stage::Finishing,
+        "bar must leave recording stage at once"
+      );
+      let mut expected = vec!["phase", "trace", "preview"];
+      if expect_tail {
+        expected.push("tail");
+      }
+      expected.extend(["close", "media"]);
+      if sounded {
+        expected.push("cue");
+      }
+      assert_eq!(*events.borrow(), expected);
+      assert_eq!(cue_seen.get(), sounded.then_some(Cue::Stop));
+    }
   }
 }

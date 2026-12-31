@@ -45,15 +45,15 @@ use crate::{
   logging::{json_cause_logged, request_cause_logged},
 };
 
-const FAILURE: &str = "dictation transcription request failed";
+pub(crate) const FAILURE: &str = "dictation transcription request failed";
 const UNAVAILABLE: &str = "stella AI transcription is not enabled for this account";
 const STOPPED: &str = "dictation no longer goes to stella AI";
-const TIMED_OUT: &str = "stella AI transcription timed out";
+pub(crate) const TIMED_OUT: &str = "stella AI transcription timed out";
 const BUDGET_EXHAUSTED: &str = "stella AI transcription budget exhausted";
 /// stella AI returned 429 or non-model-refusal 503: server says wait.
-const BUSY: &str = "stella AI is temporarily busy";
-/// Network error, reset, 408, or other 5xx: server is away.
-const AWAY: &str = "stella AI is temporarily unreachable";
+pub(crate) const BUSY: &str = "stella AI is temporarily busy";
+/// Network error, reset, timeout, 408, or other 5xx: server is away.
+pub(crate) const AWAY: &str = "stella AI is temporarily unreachable";
 /// stella AI returned 401/403: refresh sign-in/feature access once before
 /// treating the refusal as final.
 const AUTH_REFUSED: &str = "stella AI refused sign-in";
@@ -265,7 +265,7 @@ pub fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
 
 /// The longest chunk: a second under the API's limit, so a container
 /// rounding a boundary never pushes one over it.
-fn chunk_limit(rate: u32) -> usize {
+pub(crate) fn chunk_limit(rate: u32) -> usize {
   contract().max_audio_seconds.saturating_sub(1).max(1) * rate as usize
 }
 
@@ -644,6 +644,41 @@ fn deadline_after(limit: Duration) -> tokio::time::Instant {
   tokio::time::Instant::now() + limit
 }
 
+/// Runs one active request within `min(max_cap, budget, deadline_left)` using
+/// `now` as the clock and deducts its elapsed time from `budget`. Exhausting
+/// `budget` returns [`BUDGET_EXHAUSTED`] (`No`); hitting `max_cap` or
+/// `deadline` returns [`TIMED_OUT`] (`Away`).
+async fn run_timed_with<T, F>(
+  budget: &Cell<Duration>,
+  max_cap: Duration,
+  deadline: Option<Duration>,
+  now: impl Fn() -> Duration,
+  make: impl FnOnce(Duration) -> F,
+) -> Result<T, String>
+where
+  F: Future<Output = Result<T, String>>,
+{
+  let remaining = budget.get();
+  if remaining.is_zero() {
+    return Err(BUDGET_EXHAUSTED.to_string());
+  }
+  let mut cap = max_cap.min(remaining);
+  if let Some(dl) = deadline {
+    cap = cap.min(dl.saturating_sub(now()));
+    if cap.is_zero() {
+      return Err(TIMED_OUT.to_string());
+    }
+  }
+  let started = now();
+  let result = make(cap).await;
+  let left = remaining.saturating_sub(now().saturating_sub(started));
+  budget.set(left);
+  if left.is_zero() && matches!(&result, Err(err) if err == TIMED_OUT) {
+    return Err(BUDGET_EXHAUSTED.to_string());
+  }
+  result
+}
+
 /// Runs one active request within `min(max_cap, budget, deadline_left)` and
 /// deducts its elapsed time from `budget`. Exhausting `budget` returns
 /// [`BUDGET_EXHAUSTED`] (`No`); hitting `max_cap` or `deadline` returns
@@ -657,25 +692,16 @@ async fn run_timed<T, F>(
 where
   F: Future<Output = Result<T, String>>,
 {
-  let remaining = budget.get();
-  if remaining.is_zero() {
-    return Err(BUDGET_EXHAUSTED.to_string());
-  }
-  let mut cap = max_cap.min(remaining);
-  if let Some(dl) = deadline {
-    cap = cap.min(dl.saturating_duration_since(tokio::time::Instant::now()));
-    if cap.is_zero() {
-      return Err(TIMED_OUT.to_string());
-    }
-  }
-  let started = tokio::time::Instant::now();
-  let result = within(cap, TIMED_OUT, make(cap)).await;
-  let left = remaining.saturating_sub(started.elapsed());
-  budget.set(left);
-  if left.is_zero() && matches!(&result, Err(err) if err == TIMED_OUT) {
-    return Err(BUDGET_EXHAUSTED.to_string());
-  }
-  result
+  let epoch = tokio::time::Instant::now();
+  let deadline_dur = deadline.map(|dl| dl.saturating_duration_since(epoch));
+  run_timed_with(
+    budget,
+    max_cap,
+    deadline_dur,
+    || epoch.elapsed(),
+    |cap| within(cap, TIMED_OUT, make(cap)),
+  )
+  .await
 }
 
 /// Sends `pieces` in order, acquiring a budget slot via `acquire_slot` before
@@ -928,21 +954,20 @@ impl CloudSession {
     !self.budget.is_zero() && !self.stored_model_unreadable && self.binding.is_some()
   }
 
-  /// The text of one stretch of 16 kHz audio, or an error that names no
-  /// audio and no text. When `limit` is `Some`, the entire attempt (including
-  /// any extra piece or model-refusal retry) is bounded to at most `limit`.
-  pub(crate) fn transcribe(
-    &mut self,
+  /// Splits `samples` into WAV pieces bounded by the API contract, rejecting
+  /// empty budget, cancelled sessions, or oversized pieces before any request.
+  fn prepare_pieces(
+    budget: Duration,
+    cancelled: &AtomicBool,
     samples: &[f32],
-    limit: Option<Duration>,
-  ) -> Result<String, CloudError> {
+  ) -> Result<Vec<Vec<u8>>, CloudError> {
     if samples.is_empty() {
-      return Ok(String::new());
+      return Ok(Vec::new());
     }
-    if self.budget.is_zero() {
+    if budget.is_zero() {
       return Err(CloudError::No(BUDGET_EXHAUSTED.to_string()));
     }
-    if self.cancelled.load(Ordering::SeqCst) {
+    if cancelled.load(Ordering::SeqCst) {
       return Err(CloudError::No(STOPPED.to_string()));
     }
     let pieces = chunks(samples, MODEL_SAMPLE_RATE)
@@ -956,6 +981,21 @@ impl CloudSession {
       return Err(CloudError::No(
         "dictation audio is larger than stella AI accepts".to_string(),
       ));
+    }
+    Ok(pieces)
+  }
+
+  /// The text of one stretch of 16 kHz audio, or an error that names no
+  /// audio and no text. When `limit` is `Some`, the entire attempt (including
+  /// any extra piece or model-refusal retry) is bounded to at most `limit`.
+  pub(crate) fn transcribe(
+    &mut self,
+    samples: &[f32],
+    limit: Option<Duration>,
+  ) -> Result<String, CloudError> {
+    let pieces = Self::prepare_pieces(self.budget, &self.cancelled, samples)?;
+    if pieces.is_empty() {
+      return Ok(String::new());
     }
     let mut budget = self.budget;
     let total_cap = limit.unwrap_or(DEADLINE + CLOUD_WINDOW);
@@ -1142,6 +1182,123 @@ impl CloudSession {
       self.adopt(&choice, &offered)?;
     }
     text
+  }
+}
+
+/// Real [`CloudSession`] upload pipeline (`chunks`, `wav`, `upload_with_slots`,
+/// `run_timed_with`, `CloudBudget` slots, `DEADLINE`, `CHUNK_TIMEOUT`, and
+/// `classify_transcribe_error`) parameterized only by the HTTP transport and
+/// injected clock for deterministic tests.
+#[cfg(test)]
+pub(crate) struct CloudSessionCore {
+  budget: Duration,
+  cancelled: Arc<AtomicBool>,
+  auth_refreshed: bool,
+  cloud_budget: CloudBudget,
+}
+
+#[cfg(test)]
+impl CloudSessionCore {
+  pub(crate) fn new(cloud_budget: CloudBudget, cancelled: Arc<AtomicBool>) -> Self {
+    Self {
+      budget: DEADLINE,
+      cancelled,
+      auth_refreshed: false,
+      cloud_budget,
+    }
+  }
+
+  pub(crate) fn is_ready(&self) -> bool {
+    !self.budget.is_zero()
+  }
+
+  pub(crate) fn transcribe_with<SendPiece, Sleep>(
+    &mut self,
+    samples: &[f32],
+    limit: Option<Duration>,
+    mut send_piece: SendPiece,
+    mut sleep: Sleep,
+  ) -> Result<String, CloudError>
+  where
+    SendPiece: FnMut(&[u8], Duration) -> Result<String, String>,
+    Sleep: FnMut(Duration),
+  {
+    let pieces = CloudSession::prepare_pieces(self.budget, &self.cancelled, samples)?;
+    if pieces.is_empty() {
+      return Ok(String::new());
+    }
+    let deadline = limit.map(|l| self.cloud_budget.now() + l);
+    let active_budget = Cell::new(self.budget);
+    let first_slot_taken = Cell::new(true);
+    let cloud_budget = &self.cloud_budget;
+    let cancelled = &self.cancelled;
+    let sleep_cell = RefCell::new(&mut sleep);
+    let send_cell = RefCell::new(&mut send_piece);
+    let take_extra_slot = || {
+      let first_slot_taken = &first_slot_taken;
+      let sleep_cell = &sleep_cell;
+      async move {
+        if first_slot_taken.replace(false) {
+          return Ok(());
+        }
+        let max_wait =
+          deadline.map_or(CLOUD_WINDOW, |dl| dl.saturating_sub(cloud_budget.now()));
+        let outcome = cloud_budget
+          .wait_and_take_with(0, max_wait, cancelled, |step| {
+            (sleep_cell.borrow_mut())(step);
+            std::future::ready(())
+          })
+          .await;
+        match outcome {
+          SlotWait::Taken => Ok(()),
+          SlotWait::Cancelled => Err(STOPPED.to_string()),
+          SlotWait::TimedOut => Err(BUSY.to_string()),
+        }
+      }
+    };
+    let future = upload_with_slots(
+      pieces,
+      || !cancelled.load(Ordering::SeqCst),
+      take_extra_slot,
+      |piece| {
+        let active_budget = &active_budget;
+        let send_cell = &send_cell;
+        async move {
+          run_timed_with(
+            active_budget,
+            CHUNK_TIMEOUT,
+            deadline,
+            || cloud_budget.now(),
+            |timeout| {
+              let res = (send_cell.borrow_mut())(&piece, timeout);
+              std::future::ready(res)
+            },
+          )
+          .await
+        }
+      },
+    );
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    let mut pinned = std::pin::pin!(future);
+    let outcome = match pinned.as_mut().poll(&mut cx) {
+      std::task::Poll::Ready(res) => res,
+      std::task::Poll::Pending => {
+        unreachable!("synchronous test transport future must complete immediately")
+      }
+    };
+    self.budget = active_budget.get();
+    match outcome {
+      Ok(text) => {
+        self.auth_refreshed = false;
+        Ok(text)
+      }
+      Err(err) => Err(classify_transcribe_error(
+        err,
+        &mut self.auth_refreshed,
+        || {},
+      )),
+    }
   }
 }
 
