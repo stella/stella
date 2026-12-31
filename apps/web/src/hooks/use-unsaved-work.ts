@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import type { QueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import type { ShouldBlockFn } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
@@ -52,7 +53,8 @@ type UnsavedWorkSurface =
   | "pdf-page-organizer"
   | "playbook-editor"
   | "skill-editor"
-  | "template-studio";
+  | "template-studio"
+  | "waiting-change";
 
 /** Only the browser warns about a running upload: it is no unsaved change,
  *  which is what the question before a session change speaks of. */
@@ -64,10 +66,15 @@ const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
 const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
   leavePhase() === "page-ends" ||
   (isAskedBeforeSessionChange(surface) && isOpenWorkLeft()) ||
-  (surface === "chat-draft" && isMemberGone());
+  (isHeldByNoEditor(surface) && isMemberGone());
 
-/** The member's session ended, or the page is on its way out: an unsent chat
- *  does not hold up what the app does next. */
+/** An unsent chat, or a change that waits to be sent: no editor is open for
+ *  it. */
+const isHeldByNoEditor = (surface: UnsavedWorkSurface): boolean =>
+  surface === "chat-draft" || surface === "waiting-change";
+
+/** The member's session ended, or the page is on its way out: what no editor
+ *  holds does not hold up what the app does next. */
 const isMemberGone = (): boolean =>
   isDocumentEnding() || (readPageMember() !== null && readsNobodySignedIn());
 
@@ -77,7 +84,7 @@ const isKeptByPage = (surface: UnsavedWorkSurface): boolean => {
   const reason = pageStaysFor();
   return (
     reason === "other-app" ||
-    (reason === "download" && surface === "chat-draft")
+    (reason === "download" && isHeldByNoEditor(surface))
   );
 };
 
@@ -114,7 +121,29 @@ const HOLDS_TYPED_TEXT = {
   "playbook-editor": true,
   "skill-editor": true,
   "template-studio": true,
+  "waiting-change": false,
 } as const satisfies Record<UnsavedWorkSurface, boolean>;
+
+/**
+ * The browser asks before it closes the tab while a change has yet to be sent:
+ * it waits for the connection, or behind another change. One under way is not
+ * asked about: its own next step may be to open another address.
+ */
+export const askBeforeLosingWaitingChange = (
+  queryClient: QueryClient,
+): void => {
+  window.addEventListener("beforeunload", (event) => {
+    if (
+      isAskedOnClose("waiting-change") &&
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .some(({ state }) => state.isPaused)
+    ) {
+      event.preventDefault();
+    }
+  });
+};
 
 /**
  * For work a module holds beyond any mounted editor: closing the tab asks, and
