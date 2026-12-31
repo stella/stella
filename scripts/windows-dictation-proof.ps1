@@ -44,6 +44,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -528,11 +529,100 @@ public sealed class FocusWatcher {
     }
   }
 }
+
+public sealed class StallEvent {
+  public long BeginMs { get; set; }
+  public long EndMs { get; set; }
+  public long GapMs { get; set; }
+  public string Step { get; set; }
+}
+
+public sealed class StallWatcher {
+  private readonly string logPath;
+  private readonly object gate = new object();
+  private readonly List<StallEvent> events = new List<StallEvent>();
+  private volatile bool running;
+  private volatile string step = "init";
+  private Thread worker;
+
+  public StallWatcher(string logPath) {
+    this.logPath = logPath;
+  }
+
+  public void SetStep(string nextStep) {
+    this.step = nextStep ?? "";
+  }
+
+  public void Start() {
+    if (running) return;
+    running = true;
+    worker = new Thread(Loop) { IsBackground = true, Name = "stall-watcher" };
+    worker.Start();
+  }
+
+  private void Loop() {
+    var sw = Stopwatch.StartNew();
+    long lastTicks = sw.ElapsedTicks;
+    double ticksToMs = 1000.0 / Stopwatch.Frequency;
+    while (running) {
+      Thread.Sleep(5);
+      long nowTicks = sw.ElapsedTicks;
+      long endUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+      double elapsedMs = (nowTicks - lastTicks) * ticksToMs;
+      lastTicks = nowTicks;
+      long gapMs = (long)Math.Round(elapsedMs);
+      if (gapMs > 50) {
+        long beginUtcMs = endUtcMs - gapMs;
+        string curStep = this.step;
+        var ev = new StallEvent {
+          BeginMs = beginUtcMs,
+          EndMs = endUtcMs,
+          GapMs = gapMs,
+          Step = curStep
+        };
+        lock (gate) {
+          events.Add(ev);
+        }
+        string line = string.Format(
+          "begin_ms={0} end_ms={1} gap_ms={2} step={3}",
+          beginUtcMs, endUtcMs, gapMs, curStep
+        );
+        try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { }
+      }
+    }
+  }
+
+  public StallEvent[] GetSnapshot() {
+    lock (gate) {
+      return events.ToArray();
+    }
+  }
+
+  public StallEvent[] StopAndCollect() {
+    running = false;
+    if (worker != null) {
+      worker.Join(2000);
+      worker = null;
+    }
+    lock (gate) {
+      return events.ToArray();
+    }
+  }
+}
 '@
 
 $script:stepResults = [System.Collections.Generic.List[object]]::new()
 $script:shotIndex = 0
 $script:focusLogPath = Join-Path $OutDir 'focus.log'
+$script:stallsLogPath = Join-Path $OutDir 'stalls.log'
+# Fixed before the run: minimum measured stall gap (strictly > 200 ms) required to allow a single repeat.
+$script:STALL_REPEAT_MIN_GAP_MS = 200
+$script:LATE_HOLD_MIN_MS = 300
+$script:stallRepeatUsed = $false
+$script:stallWatcher = [StallWatcher]::new($script:stallsLogPath)
+$script:stallWatcher.SetStep('init')
+$script:stallWatcher.Start()
+$script:stallEvents = @()
 # In the user's own data folder, beside the app's other files.
 $script:proofLogDir = Join-Path $env:LOCALAPPDATA 'dictation-proof'
 New-Item -ItemType Directory -Path $script:proofLogDir -Force | Out-Null
@@ -602,7 +692,11 @@ function Save-Screenshot([string]$Label) {
   }
 }
 
-function Record-Step([string]$Name, [ValidateSet('PASS', 'FAIL', 'NOT DRIVEN', 'NOT RUN')][string]$Status, [string]$Reason) {
+function Record-Step(
+  [string]$Name,
+  [ValidateSet('PASS', 'PASS after a measured stall', 'FAIL', 'NOT DRIVEN', 'NOT RUN')][string]$Status,
+  [string]$Reason
+) {
   $script:stepResults.Add([pscustomobject]@{
     Name = $Name
     Status = $Status
@@ -614,6 +708,7 @@ function Record-Step([string]$Name, [ValidateSet('PASS', 'FAIL', 'NOT DRIVEN', '
 
 function Set-FocusStep([string]$StepLabel) {
   if ($null -ne $script:watcher) { $script:watcher.SetStep($StepLabel) }
+  if ($null -ne $script:stallWatcher) { $script:stallWatcher.SetStep($StepLabel) }
 }
 
 function Start-FocusWatch([IntPtr]$ExpectedHwnd, [string]$InitialStep) {
@@ -621,6 +716,7 @@ function Start-FocusWatch([IntPtr]$ExpectedHwnd, [string]$InitialStep) {
   $script:watcher = [FocusWatcher]::new($ExpectedHwnd, $script:focusLogPath)
   $script:watcher.SetStep($InitialStep)
   $script:watcher.Start()
+  if ($null -ne $script:stallWatcher) { $script:stallWatcher.SetStep($InitialStep) }
 }
 
 function Stop-FocusWatch {
@@ -1651,19 +1747,249 @@ function Get-TextareaValue([System.Windows.Automation.AutomationElement]$Root, [
   return (Get-EditElementValue $el)
 }
 
-function Start-HandsFreeLocked([string]$StepLabel) {
-  for ($try = 1; $try -le 3; $try++) {
-    [WinProofNative]::PressCtrlAltSpace()
-    Start-Sleep -Milliseconds 120
-    [WinProofNative]::PressCtrlAltSpace()
-    $opened = Wait-Until 4000 "$StepLabel-open-$try" { (Get-LatestOpenStreamCount) -eq 1 }
-    if ($opened) {
-      Start-Sleep -Milliseconds 1500
-      if ((Get-LatestOpenStreamCount) -eq 1) { return $true }
-    }
-    Start-Sleep -Milliseconds 300
+function Parse-DictationHoldLines([string[]]$DesktopLines) {
+  $holds = [System.Collections.Generic.List[object]]::new()
+  foreach ($line in $DesktopLines) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    if ($line -notmatch 'span=DictationHold\b') { continue }
+    if ($line -notmatch 'duration_ms=(\d+)') { continue }
+    $durMs = [long]$Matches[1]
+    if ($line -notmatch '^\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))') { continue }
+    $dto = [DateTimeOffset]::MinValue
+    $ok = [DateTimeOffset]::TryParse(
+      $Matches[1],
+      [System.Globalization.CultureInfo]::InvariantCulture,
+      [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal,
+      [ref]$dto
+    )
+    if (-not $ok) { continue }
+    $endMs = $dto.ToUnixTimeMilliseconds()
+    $holds.Add([pscustomobject]@{
+      BeginMs = $endMs - $durMs
+      EndMs = $endMs
+      DurationMs = $durMs
+    })
   }
-  return $false
+  return $holds.ToArray()
+}
+
+function Parse-StallLogLines([string[]]$StallLines) {
+  $stalls = [System.Collections.Generic.List[object]]::new()
+  foreach ($line in $StallLines) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    if ($line -match 'begin_ms=(\d+)\s+end_ms=(\d+)\s+gap_ms=(\d+)(?:\s+step=(.*))?') {
+      $stepName = if ($Matches.Count -ge 5 -and $null -ne $Matches[4]) { $Matches[4].Trim() } else { '' }
+      $stalls.Add([pscustomobject]@{
+        BeginMs = [long]$Matches[1]
+        EndMs = [long]$Matches[2]
+        GapMs = [long]$Matches[3]
+        Step = $stepName
+      })
+    }
+  }
+  return $stalls.ToArray()
+}
+
+function Test-StallRepeatAllowed(
+  [string[]]$DesktopLines,
+  [string[]]$StallLines,
+  [bool]$RepeatAlreadyUsed,
+  [long]$WindowBeginMs = 0,
+  [long]$WindowEndMs = 0,
+  [int]$LateHoldMinMs = $script:LATE_HOLD_MIN_MS,
+  [int]$MinGapMs = $script:STALL_REPEAT_MIN_GAP_MS
+) {
+  $holds = @(Parse-DictationHoldLines $DesktopLines)
+  $stalls = @(Parse-StallLogLines $StallLines)
+  $lateHolds = @($holds | Where-Object { $_.DurationMs -ge $LateHoldMinMs })
+
+  $qualifyWindows = [System.Collections.Generic.List[object]]::new()
+  foreach ($h in $lateHolds) {
+    $qualifyWindows.Add([pscustomobject]@{ BeginMs = $h.BeginMs; EndMs = $h.EndMs })
+  }
+  for ($i = 0; $i + 1 -lt $holds.Count; $i++) {
+    $wBegin = [Math]::Min($holds[$i].EndMs, $holds[$i + 1].BeginMs)
+    $wEnd = [Math]::Max($holds[$i].EndMs, $holds[$i + 1].BeginMs)
+    $qualifyWindows.Add([pscustomobject]@{ BeginMs = $wBegin; EndMs = $wEnd })
+  }
+
+  $longestQualifyingWindowGapMs = [long]0
+  $qualifyingGapMs = [long]0
+  foreach ($s in $stalls) {
+    $overlaps = $false
+    foreach ($w in $qualifyWindows) {
+      if ($s.BeginMs -le $w.EndMs -and $w.BeginMs -le $s.EndMs) {
+        $overlaps = $true
+        break
+      }
+    }
+    if ($overlaps) {
+      if ($s.GapMs -gt $longestQualifyingWindowGapMs) { $longestQualifyingWindowGapMs = $s.GapMs }
+      if ($s.GapMs -gt $MinGapMs -and $s.GapMs -gt $qualifyingGapMs) { $qualifyingGapMs = $s.GapMs }
+    }
+  }
+
+  $longestReportGapMs = $longestQualifyingWindowGapMs
+  $reportWindows = [System.Collections.Generic.List[object]]::new()
+  foreach ($h in $holds) {
+    $reportWindows.Add([pscustomobject]@{ BeginMs = $h.BeginMs; EndMs = $h.EndMs })
+  }
+  if ($WindowBeginMs -gt 0 -and $WindowEndMs -ge $WindowBeginMs) {
+    $reportWindows.Add([pscustomobject]@{ BeginMs = $WindowBeginMs; EndMs = $WindowEndMs })
+  }
+  foreach ($s in $stalls) {
+    foreach ($w in $reportWindows) {
+      if ($s.BeginMs -le $w.EndMs -and $w.BeginMs -le $s.EndMs) {
+        if ($s.GapMs -gt $longestReportGapMs) { $longestReportGapMs = $s.GapMs }
+        break
+      }
+    }
+  }
+
+  $maxLateHoldMs = [long]0
+  foreach ($h in $lateHolds) {
+    if ($h.DurationMs -gt $maxLateHoldMs) { $maxLateHoldMs = $h.DurationMs }
+  }
+
+  $allowed = $false
+  $denialReason = ''
+  if ($lateHolds.Count -eq 0) {
+    $denialReason = "no late hold (>=$LateHoldMinMs ms)"
+  } elseif ($qualifyingGapMs -le $MinGapMs) {
+    $denialReason = "missing stall gap > $MinGapMs ms overlapping late hold or inter-press interval"
+  } elseif ($RepeatAlreadyUsed) {
+    $denialReason = 'a repeat was already used in this run'
+  } else {
+    $allowed = $true
+  }
+
+  return [pscustomobject]@{
+    Allowed = $allowed
+    DenialReason = $denialReason
+    Holds = $holds
+    HoldDurationsMs = @($holds | ForEach-Object { $_.DurationMs })
+    LateHoldMs = $maxLateHoldMs
+    QualifyingGapMs = $qualifyingGapMs
+    LongestGapForReportMs = $longestReportGapMs
+  }
+}
+
+function Resolve-PassStatus([object]$LockResult, [string]$PassReason) {
+  if ($null -ne $LockResult -and $LockResult.UsedStallRepeat) {
+    return [pscustomobject]@{
+      Status = 'PASS after a measured stall'
+      Reason = "$PassReason (stall repeat: late_hold=$($LockResult.LateHoldMs)ms, gap=$($LockResult.GapMs)ms)"
+    }
+  }
+  return [pscustomobject]@{
+    Status = 'PASS'
+    Reason = $PassReason
+  }
+}
+
+function Invoke-SingleHandsFreeLockAttempt([string]$StepLabel, [int]$OpenTimeoutMs, [int]$PostLockWaitMs) {
+  $deskStart = @(Get-DesktopLogLines).Count
+  $startUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  Set-FocusStep $StepLabel
+  [WinProofNative]::PressCtrlAltSpace()
+  Start-Sleep -Milliseconds 120
+  [WinProofNative]::PressCtrlAltSpace()
+  $secondPressAt = [DateTime]::UtcNow
+  $opened = Wait-Until $OpenTimeoutMs "$StepLabel-open" { (Get-LatestOpenStreamCount) -eq 1 }
+  $locked = $false
+  if ($opened) {
+    $openedAt = [DateTime]::UtcNow
+    $elapsedSinceSecond = ([DateTime]::UtcNow - $secondPressAt).TotalMilliseconds
+    if ($elapsedSinceSecond -lt 700) {
+      Start-Sleep -Milliseconds ([int][Math]::Ceiling(700 - $elapsedSinceSecond))
+    }
+    $locked = ((Get-LatestOpenStreamCount) -eq 1)
+    if ($locked -and $PostLockWaitMs -gt 0) {
+      $elapsedSinceOpen = ([DateTime]::UtcNow - $openedAt).TotalMilliseconds
+      $remainMs = [int][Math]::Ceiling($PostLockWaitMs - $elapsedSinceOpen)
+      if ($remainMs -gt 0) {
+        Start-Sleep -Milliseconds $remainMs
+      }
+    }
+  }
+  $endUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  return [pscustomobject]@{
+    Locked = $locked
+    DeskStart = $deskStart
+    StartUtcMs = $startUtcMs
+    EndUtcMs = $endUtcMs
+  }
+}
+
+function Start-HandsFreeLocked([string]$StepLabel, [int]$OpenTimeoutMs = 4000, [int]$PostLockWaitMs = 1500) {
+  $attempt1 = Invoke-SingleHandsFreeLockAttempt $StepLabel $OpenTimeoutMs $PostLockWaitMs
+  if ($attempt1.Locked) {
+    return [pscustomobject]@{
+      Locked = $true
+      UsedStallRepeat = $false
+      LateHoldMs = [long]0
+      GapMs = [long]0
+      FailReason = ''
+    }
+  }
+
+  $deskLines1 = @(Get-DesktopLogLines | Select-Object -Skip $attempt1.DeskStart)
+  $stallLines1 = @(Get-FileLinesSafe $script:stallsLogPath)
+  $decision = Test-StallRepeatAllowed `
+    -DesktopLines $deskLines1 `
+    -StallLines $stallLines1 `
+    -RepeatAlreadyUsed $script:stallRepeatUsed `
+    -WindowBeginMs $attempt1.StartUtcMs `
+    -WindowEndMs $attempt1.EndUtcMs
+  $holds1Str = if ($decision.HoldDurationsMs.Count -gt 0) { ($decision.HoldDurationsMs -join ',') } else { 'none' }
+
+  if (-not $decision.Allowed) {
+    return [pscustomobject]@{
+      Locked = $false
+      UsedStallRepeat = $false
+      LateHoldMs = $decision.LateHoldMs
+      GapMs = $decision.LongestGapForReportMs
+      FailReason = "double press did not lock: holds $holds1Str ms, longest gap $($decision.LongestGapForReportMs) ms ($($decision.DenialReason))"
+    }
+  }
+
+  $script:stallRepeatUsed = $true
+  $repeatWaitStart = [DateTime]::UtcNow
+  $null = Wait-Until 5000 "$StepLabel-repeat-drain" { (Get-LatestOpenStreamCount) -eq 0 }
+  $waitedMs = ([DateTime]::UtcNow - $repeatWaitStart).TotalMilliseconds
+  if ($waitedMs -lt 1000) {
+    Start-Sleep -Milliseconds ([int][Math]::Ceiling(1000 - $waitedMs))
+  }
+
+  $attempt2 = Invoke-SingleHandsFreeLockAttempt "$StepLabel-repeat" $OpenTimeoutMs $PostLockWaitMs
+  if ($attempt2.Locked) {
+    return [pscustomobject]@{
+      Locked = $true
+      UsedStallRepeat = $true
+      LateHoldMs = $decision.LateHoldMs
+      GapMs = $decision.QualifyingGapMs
+      FailReason = ''
+    }
+  }
+
+  $deskLines2 = @(Get-DesktopLogLines | Select-Object -Skip $attempt2.DeskStart)
+  $stallLines2 = @(Get-FileLinesSafe $script:stallsLogPath)
+  $diag2 = Test-StallRepeatAllowed `
+    -DesktopLines $deskLines2 `
+    -StallLines $stallLines2 `
+    -RepeatAlreadyUsed $true `
+    -WindowBeginMs $attempt2.StartUtcMs `
+    -WindowEndMs $attempt2.EndUtcMs
+  $holds2Str = if ($diag2.HoldDurationsMs.Count -gt 0) { ($diag2.HoldDurationsMs -join ',') } else { 'none' }
+  $maxGap = [Math]::Max($decision.LongestGapForReportMs, $diag2.LongestGapForReportMs)
+
+  return [pscustomobject]@{
+    Locked = $false
+    UsedStallRepeat = $false
+    LateHoldMs = $decision.LateHoldMs
+    GapMs = $maxGap
+    FailReason = "double press did not lock: holds $holds1Str ms, repeat holds $holds2Str ms, longest gap $maxGap ms (repeat after measured stall did not lock)"
+  }
 }
 
 function Wait-ForExpectedText([scriptblock]$Reader, [string]$Expected, [int]$TimeoutMs, [string]$StepLabel) {
@@ -2159,8 +2485,15 @@ try {
     # Start hands-free dictation via Ctrl+Alt+Space double-tap (retry up to 3 times if first cold press misses DOUBLE_TAP)
     $lockedAttempt = 0
     $attemptLogStart = $pass1LogStart
+    $try1DeskStart = @(Get-DesktopLogLines).Count
+    $try1StartUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $try1EndUtcMs = $try1StartUtcMs
     for ($attempt = 1; $attempt -le 3; $attempt++) {
       $attemptLogStart = @(Get-ProofLogLines).Count
+      if ($attempt -eq 1) {
+        $try1DeskStart = @(Get-DesktopLogLines).Count
+        $try1StartUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+      }
       Set-FocusStep "pass1-start-try$attempt"
       [WinProofNative]::PressCtrlAltSpace()
       Start-Sleep -Milliseconds 120
@@ -2176,14 +2509,25 @@ try {
         }
         $stillOpen = ((Get-LatestOpenStreamCount) -eq 1) -and ($null -ne (Get-LatestPreviewRegionsSince $attemptLogStart))
         if ($stillOpen) {
+          if ($attempt -eq 1) { $try1EndUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
           $lockedAttempt = $attempt
           break
         }
       }
+      if ($attempt -eq 1) { $try1EndUtcMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
       if ($attempt -lt 3) {
         Start-Sleep -Milliseconds 1000
       }
     }
+    $try1DeskLines = @(Get-DesktopLogLines | Select-Object -Skip $try1DeskStart)
+    $try1StallLines = @(Get-FileLinesSafe $script:stallsLogPath)
+    $try1Diag = Test-StallRepeatAllowed `
+      -DesktopLines $try1DeskLines `
+      -StallLines $try1StallLines `
+      -RepeatAlreadyUsed $true `
+      -WindowBeginMs $try1StartUtcMs `
+      -WindowEndMs $try1EndUtcMs
+    $try1HoldsStr = if ($try1Diag.HoldDurationsMs.Count -gt 0) { ($try1Diag.HoldDurationsMs -join ',') } else { 'none' }
     $streamEvents = [System.Collections.Generic.List[string]]::new()
     $allProofLines = @(Get-ProofLogLines)
     for ($i = $pass1LogStart; $i -lt $allProofLines.Count; $i++) {
@@ -2193,11 +2537,11 @@ try {
     }
     $timingSummary = ($streamEvents -join '; ')
     if ($lockedAttempt -eq 1) {
-      Record-Step 'pass1-first-double-press' 'PASS' "Locked hands-free on try 1 ($timingSummary)"
+      Record-Step 'pass1-first-double-press' 'PASS' "Locked hands-free on try 1 ($timingSummary; longest_gap=$($try1Diag.LongestGapForReportMs)ms)"
     } elseif ($lockedAttempt -gt 1) {
-      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: first double press did not lock hands-free; locked on try $lockedAttempt ($timingSummary)"
+      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: first double press did not lock hands-free (holds $try1HoldsStr ms, longest gap $($try1Diag.LongestGapForReportMs) ms); locked on try $lockedAttempt ($timingSummary)"
     } else {
-      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: did not lock hands-free after 3 double-press tries ($timingSummary)"
+      Record-Step 'pass1-first-double-press' 'FAIL' "Finding: did not lock hands-free after 3 double-press tries (try1 holds $try1HoldsStr ms, longest gap $($try1Diag.LongestGapForReportMs) ms; $timingSummary)"
     }
 
     $opened = ($lockedAttempt -gt 0)
@@ -2507,11 +2851,14 @@ try {
     $quickCycles = 6
     $quickHwnd = Start-FreshNotepad
     $quickLogStart = @(Get-ProofLogLines).Count
+    $quickLock = $null
     if ($quickHwnd -eq [IntPtr]::Zero) {
       Record-Step 'quick-pauses' 'NOT DRIVEN' 'Notepad did not become foreground window'
-    } elseif (-not (Start-HandsFreeLocked 'quick-start')) {
-      Record-Step 'quick-pauses' 'FAIL' 'Recording did not lock'
     } else {
+      $quickLock = Start-HandsFreeLocked 'quick-start'
+      if (-not $quickLock.Locked) {
+        Record-Step 'quick-pauses' 'FAIL' $quickLock.FailReason
+      } else {
       $quickError = ''
       $quickGaps = [System.Collections.Generic.List[string]]::new()
       $null = Hover-BarToRevealControls $quickLogStart 'quick-hover'
@@ -2558,10 +2905,12 @@ try {
       } elseif (-not $quickCmp.Ok -or $quickStretches -lt ($quickCycles + 1)) {
         Record-Step 'quick-pauses' 'FAIL' $quickDetail
       } else {
-        Record-Step 'quick-pauses' 'PASS' $quickDetail
+        $quickPass = Resolve-PassStatus $quickLock $quickDetail
+        Record-Step 'quick-pauses' $quickPass.Status $quickPass.Reason
       }
       # The paste gives the clipboard back before the next part starts.
       Start-Sleep -Seconds 4
+      }
     }
     Close-TrackedNotepad
   }
@@ -2587,14 +2936,10 @@ try {
       $v = @(Stop-FocusWatch)
       Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' 'SetClipboardCfDib failed'
     } else {
-      Set-FocusStep 'pass2a-dib-start'
-      [WinProofNative]::PressCtrlAltSpace()
-      Start-Sleep -Milliseconds 120
-      [WinProofNative]::PressCtrlAltSpace()
-      $startedRec = Wait-Until 8000 'pass2a-dib-record' { (Get-LatestOpenStreamCount) -eq 1 }
-      if (-not $startedRec) {
+      $lock2a = Start-HandsFreeLocked 'pass2a-dib-start' -OpenTimeoutMs 8000 -PostLockWaitMs 0
+      if (-not $lock2a.Locked) {
         $v = @(Stop-FocusWatch)
-        Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+        Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "$($lock2a.FailReason); open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count)"
       } else {
         Start-Sleep -Milliseconds 700
         Set-FocusStep 'pass2a-dib-finish'
@@ -2619,7 +2964,8 @@ try {
         } elseif (-not $dibRestored -or -not $marks2a.Ok -or -not $logOk -or $v.Count -gt 0) {
           Record-Step 'pass2a-clipboard-dib-paste' 'FAIL' "dib_restored=$dibRestored marks=$($marks2a.Ok) desktop_log=$logOk focus_violations=$($v.Count)"
         } else {
-          Record-Step 'pass2a-clipboard-dib-paste' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; CF_DIB ($($wantDib.Length)B) restored with device-only marks after hold; focus held"
+          $p2aPass = Resolve-PassStatus $lock2a "$($cmp.Detail); seq $seqBefore->$seqAfter; CF_DIB ($($wantDib.Length)B) restored with device-only marks after hold; focus held"
+          Record-Step 'pass2a-clipboard-dib-paste' $p2aPass.Status $p2aPass.Reason
         }
       }
     }
@@ -2645,14 +2991,10 @@ try {
     $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
     $logStart = @(Get-ProofLogLines).Count
     $deskStart = @(Get-DesktopLogLines).Count
-    Set-FocusStep 'pass2b-bmp-start'
-    [WinProofNative]::PressCtrlAltSpace()
-    Start-Sleep -Milliseconds 120
-    [WinProofNative]::PressCtrlAltSpace()
-    $startedRec = Wait-Until 8000 'pass2b-bmp-record' { (Get-LatestOpenStreamCount) -eq 1 }
-    if (-not $startedRec) {
+    $lock2b = Start-HandsFreeLocked 'pass2b-bmp-start' -OpenTimeoutMs 8000 -PostLockWaitMs 0
+    if (-not $lock2b.Locked) {
       $v = @(Stop-FocusWatch)
-      Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+      Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "$($lock2b.FailReason); open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count)"
     } else {
       Start-Sleep -Milliseconds 700
       Set-FocusStep 'pass2b-bmp-finish'
@@ -2681,7 +3023,8 @@ try {
       } elseif (-not $imgStillSame -or -not $logOk -or $v.Count -gt 0) {
         Record-Step 'pass2b-clipboard-bitmap-fallback' 'FAIL' "image_same=$imgStillSame desktop_log_snapshot_unavailable=$logOk focus_violations=$($v.Count)"
       } else {
-        Record-Step 'pass2b-clipboard-bitmap-fallback' 'PASS' "$($cmp.Detail); seq unchanged ($seqBefore); bitmap identical; method=typed reason=SnapshotUnavailable; focus held"
+        $p2bPass = Resolve-PassStatus $lock2b "$($cmp.Detail); seq unchanged ($seqBefore); bitmap identical; method=typed reason=SnapshotUnavailable; focus held"
+        Record-Step 'pass2b-clipboard-bitmap-fallback' $p2bPass.Status $p2bPass.Reason
       }
     }
   }
@@ -2704,14 +3047,10 @@ try {
     $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
     $logStart = @(Get-ProofLogLines).Count
     $deskStart = @(Get-DesktopLogLines).Count
-    Set-FocusStep 'pass2c-files-start'
-    [WinProofNative]::PressCtrlAltSpace()
-    Start-Sleep -Milliseconds 120
-    [WinProofNative]::PressCtrlAltSpace()
-    $startedRec = Wait-Until 8000 'pass2c-files-record' { (Get-LatestOpenStreamCount) -eq 1 }
-    if (-not $startedRec) {
+    $lock2c = Start-HandsFreeLocked 'pass2c-files-start' -OpenTimeoutMs 8000 -PostLockWaitMs 0
+    if (-not $lock2c.Locked) {
       $v = @(Stop-FocusWatch)
-      Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "Recording did not start (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+      Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "$($lock2c.FailReason); open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count)"
     } else {
       Start-Sleep -Milliseconds 700
       Set-FocusStep 'pass2c-files-finish'
@@ -2737,7 +3076,8 @@ try {
       } elseif (-not $filesRestored -or -not $marks2c.Ok -or -not $logOk -or $v.Count -gt 0) {
         Record-Step 'pass2c-clipboard-files-restore' 'FAIL' "files_restored=$filesRestored marks=$($marks2c.Ok) desktop_log=$logOk focus_violations=$($v.Count)"
       } else {
-        Record-Step 'pass2c-clipboard-files-restore' 'PASS' "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored with device-only marks after hold; focus held"
+        $p2cPass = Resolve-PassStatus $lock2c "$($cmp.Detail); seq $seqBefore->$seqAfter; file drop list restored with device-only marks after hold; focus held"
+        Record-Step 'pass2c-clipboard-files-restore' $p2cPass.Status $p2cPass.Reason
       }
     }
   }
@@ -3609,10 +3949,12 @@ try {
   $env:STELLA_DICTATION_PROOF_TEXT_FILE = $proofTextFile
 
   # Counter-check for settings-key-mode: prove double-press DOES lock (>= 1500ms) under default "Press twice".
+  $keyModeCounterCheckLock = $null
   $keyModeCounterCheckOk = $false
   $hwndPreKm = Start-FreshNotepad
   if ($hwndPreKm -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndPreKm 'settings-key-mode-countercheck-focus')) {
-    $keyModeCounterCheckOk = Start-HandsFreeLocked 'settings-key-mode-countercheck'
+    $keyModeCounterCheckLock = Start-HandsFreeLocked 'settings-key-mode-countercheck'
+    $keyModeCounterCheckOk = $keyModeCounterCheckLock.Locked
     if ($keyModeCounterCheckOk) {
       [WinProofNative]::PressCtrlAltSpace()
       Wait-Until 6000 'settings-key-mode-countercheck-close' { (Get-LatestOpenStreamCount) -eq 0 } | Out-Null
@@ -3721,11 +4063,13 @@ try {
         $restoredKeyMode = Select-SettingsOption $setWin2 'Hands-free' 'Press twice' 'settings-key-mode-restore-lock' $false
       }
       if ($persistedOff -and $keyModeCounterCheckOk -and $keyModeEffectOk -and $restoredKeyMode) {
-        Record-Step 'settings-key-mode' 'PASS' 'Counter-check locked (>=1.5s) with Press twice; Off saved across restart; double-press did not lock (1.5s); restored Press twice'
+        $kmPass = Resolve-PassStatus $keyModeCounterCheckLock 'Counter-check locked (>=1.5s) with Press twice; Off saved across restart; double-press did not lock (1.5s); restored Press twice'
+        Record-Step 'settings-key-mode' $kmPass.Status $kmPass.Reason
       } else {
         Dump-WindowControls $setWin2 'settings-key-mode-fail'
         $kmErrPrefix = if (-not [string]::IsNullOrEmpty($keyModeSetErr)) { "$keyModeSetErr; " } else { '' }
-        Record-Step 'settings-key-mode' 'FAIL' "${kmErrPrefix}countercheck_locked=$keyModeCounterCheckOk changed=$changedKeyMode readback='$keyModeText' persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk restored=$restoredKeyMode"
+        $kmLockPrefix = if ($null -ne $keyModeCounterCheckLock -and -not $keyModeCounterCheckLock.Locked) { "$($keyModeCounterCheckLock.FailReason); " } else { '' }
+        Record-Step 'settings-key-mode' 'FAIL' "${kmErrPrefix}${kmLockPrefix}countercheck_locked=$keyModeCounterCheckOk changed=$changedKeyMode readback='$keyModeText' persisted_off=$persistedOff effect_no_lock=$keyModeEffectOk restored=$restoredKeyMode"
       }
 
       # Read back stop phrases (now visible again under Press twice) + effect
@@ -3733,25 +4077,21 @@ try {
       $persistedStop = $changedStopPhrase -and ($stopVal.Trim() -ceq 'stop proof')
       $stopEffectOk = $false
       $stopGot = ''
+      $stopLock = $null
       if ($persistedStop) {
         Set-Content -Path $proofTextFile -Value 'hello world stop proof' -NoNewline -Encoding UTF8
         $hwndStop = Start-FreshNotepad
         if ($hwndStop -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndStop 'settings-stop-focus')) {
-          # The stop phrase may end the dictation before Start-HandsFreeLocked could
-          # call it locked, so the text itself proves the lock: a plain hold this
-          # short holds no speech. Do NOT press Ctrl+Alt+Space to finish.
-          for ($try = 1; $try -le 3 -and [string]::IsNullOrWhiteSpace($stopGot); $try++) {
-            [WinProofNative]::PressCtrlAltSpace()
-            Start-Sleep -Milliseconds 120
-            [WinProofNative]::PressCtrlAltSpace()
-            $stopRead = Wait-ForExpectedText { Read-NotepadText $hwndStop } 'hello world' 10000 "settings-stop-text-$try"
+          # Check hands-free lock at 700 ms (before stop phrase self-ends); do NOT press Ctrl+Alt+Space to finish.
+          $stopLock = Start-HandsFreeLocked 'settings-stop-rec' -OpenTimeoutMs 4000 -PostLockWaitMs 0
+          if ($stopLock.Locked) {
+            $stopRead = Wait-ForExpectedText { Read-NotepadText $hwndStop } 'hello world' 10000 'settings-stop-text'
             $stopGot = $stopRead.Text.Trim()
-            $endedBySelf = Wait-Until 2000 "settings-stop-self-end-$try" { (Get-LatestOpenStreamCount) -eq 0 }
+            $endedBySelf = Wait-Until 2000 'settings-stop-self-end' { (Get-LatestOpenStreamCount) -eq 0 }
             $stopEffectOk = $endedBySelf -and $stopRead.Matched
             if (-not $endedBySelf) {
               # Leave no recording behind for the later steps.
               [WinProofNative]::PressCtrlAltSpace()
-              break
             }
           }
         }
@@ -3767,11 +4107,13 @@ try {
         }
       }
       if ($persistedStop -and $stopEffectOk) {
-        Record-Step 'settings-stop-phrases' 'PASS' "Custom stop phrase saved across restart; dictation ended by itself and typed '$stopGot' without phrase; restored default"
+        $stopPass = Resolve-PassStatus $stopLock "Custom stop phrase saved across restart; dictation ended by itself and typed '$stopGot' without phrase; restored default"
+        Record-Step 'settings-stop-phrases' $stopPass.Status $stopPass.Reason
       } else {
         Dump-WindowControls $setWin2 'settings-stop-phrases-fail'
         $stopErrPrefix = if (-not [string]::IsNullOrEmpty($stopSetErr)) { "$stopSetErr; " } else { '' }
-        Record-Step 'settings-stop-phrases' 'FAIL' "${stopErrPrefix}changed=$changedStopPhrase persisted=$persistedStop readback='$stopVal' effect=$stopEffectOk got='$stopGot'"
+        $stopLockPrefix = if ($null -ne $stopLock -and -not $stopLock.Locked) { "$($stopLock.FailReason); " } else { '' }
+        Record-Step 'settings-stop-phrases' 'FAIL' "${stopErrPrefix}${stopLockPrefix}changed=$changedStopPhrase persisted=$persistedStop readback='$stopVal' effect=$stopEffectOk got='$stopGot'"
       }
 
       # Read back Transcription tab (citation form) + effect (compare OFF vs ON for "section two subsection one")
@@ -3783,13 +4125,16 @@ try {
       $citOnText = ''
       $citEffectOk = $false
       $restoredCitOn = $false
+      $citOffLock = $null
+      $citOnLock = $null
       if ($persistedCitOff) {
         # stella writes the number after a no-break space.
         $citOnWant = "section$([char]0xA0)2(1)"
         Set-Content -Path $proofTextFile -Value 'section two subsection one' -NoNewline -Encoding UTF8
         $hwndCitOff = Start-FreshNotepad
         if ($hwndCitOff -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndCitOff 'settings-cit-off-focus')) {
-          if (Start-HandsFreeLocked 'settings-cit-off-rec') {
+          $citOffLock = Start-HandsFreeLocked 'settings-cit-off-rec'
+          if ($citOffLock.Locked) {
             [WinProofNative]::PressCtrlAltSpace()
             $citOffRead = Wait-ForExpectedText { Read-NotepadText $hwndCitOff } 'section two subsection one' 8000 'settings-cit-off-text'
             $citOffText = $citOffRead.Text.Trim()
@@ -3805,7 +4150,8 @@ try {
         if ($restoredCitOn) {
           $hwndCitOn = Start-FreshNotepad
           if ($hwndCitOn -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndCitOn 'settings-cit-on-focus')) {
-            if (Start-HandsFreeLocked 'settings-cit-on-rec') {
+            $citOnLock = Start-HandsFreeLocked 'settings-cit-on-rec'
+            if ($citOnLock.Locked) {
               [WinProofNative]::PressCtrlAltSpace()
               $citOnRead = Wait-ForExpectedText { Read-NotepadText $hwndCitOn } $citOnWant 8000 'settings-cit-on-text'
               $citOnText = $citOnRead.Text.Trim()
@@ -3818,11 +4164,17 @@ try {
         Set-SettingsSwitch $setWin2 'Format legal citations' $true 'settings-citation-restore' $false | Out-Null
       }
       if ($persistedCitOff -and $restoredCitOn -and $citEffectOk) {
-        Record-Step 'settings-citation-form' 'PASS' "Saved across restart; off='$citOffText' vs on='$citOnText'; restored ON"
+        $citRepeatLock = if ($null -ne $citOffLock -and $citOffLock.UsedStallRepeat) { $citOffLock } elseif ($null -ne $citOnLock -and $citOnLock.UsedStallRepeat) { $citOnLock } else { $null }
+        $citPass = Resolve-PassStatus $citRepeatLock "Saved across restart; off='$citOffText' vs on='$citOnText'; restored ON"
+        Record-Step 'settings-citation-form' $citPass.Status $citPass.Reason
       } else {
         Dump-WindowControls $setWin2 'settings-citation-form-fail'
         $citErrPrefix = if (-not [string]::IsNullOrEmpty($citSetErr)) { "$citSetErr; " } else { '' }
-        Record-Step 'settings-citation-form' 'FAIL' "${citErrPrefix}changed=$changedCitation readback_state=$citAfterState persisted_off=$persistedCitOff restored_on=$restoredCitOn off='$citOffText' on='$citOnText'"
+        $citLockErrs = @()
+        if ($null -ne $citOffLock -and -not $citOffLock.Locked) { $citLockErrs += "off: $($citOffLock.FailReason)" }
+        if ($null -ne $citOnLock -and -not $citOnLock.Locked) { $citLockErrs += "on: $($citOnLock.FailReason)" }
+        $citLockPrefix = if ($citLockErrs.Count -gt 0) { ($citLockErrs -join '; ') + '; ' } else { '' }
+        Record-Step 'settings-citation-form' 'FAIL' "${citErrPrefix}${citLockPrefix}changed=$changedCitation readback_state=$citAfterState persisted_off=$persistedCitOff restored_on=$restoredCitOn off='$citOffText' on='$citOnText'"
       }
 
       # Read back Clean up tab
@@ -3863,11 +4215,13 @@ try {
       }
       $instrPhraseEffectOk = $false
       $instrPhraseGot = ''
+      $ipLock = $null
       if ($persistedInstrPhrase) {
         Set-Content -Path $proofTextFile -Value 'hello world proof note make it formal' -NoNewline -Encoding UTF8
         $hwndIp = Start-FreshNotepad
         if ($hwndIp -ne [IntPtr]::Zero -and (Ensure-ForegroundWindow $hwndIp 'settings-ip-focus')) {
-          if (Start-HandsFreeLocked 'settings-ip-rec') {
+          $ipLock = Start-HandsFreeLocked 'settings-ip-rec'
+          if ($ipLock.Locked) {
             [WinProofNative]::PressCtrlAltSpace()
             $ipRead = Wait-ForExpectedText { Read-NotepadText $hwndIp } 'hello world' 8000 'settings-ip-text'
             $instrPhraseGot = $ipRead.Text.Trim()
@@ -3884,11 +4238,13 @@ try {
         }
       }
       if ($persistedInstrPhrase -and $instrPhraseEffectOk) {
-        Record-Step 'settings-instruction-phrases' 'PASS' "Instruction phrase saved across restart; with cleanup off typed '$instrPhraseGot' (instruction stripped); restored defaults"
+        $ipPass = Resolve-PassStatus $ipLock "Instruction phrase saved across restart; with cleanup off typed '$instrPhraseGot' (instruction stripped); restored defaults"
+        Record-Step 'settings-instruction-phrases' $ipPass.Status $ipPass.Reason
       } else {
         Dump-WindowControls $setWin2 'settings-instruction-phrases-fail'
         $ipErrPrefix = if (-not [string]::IsNullOrEmpty($instrPhraseSetErr)) { "$instrPhraseSetErr; " } else { '' }
-        Record-Step 'settings-instruction-phrases' 'FAIL' "${ipErrPrefix}changed=$changedInstrPhrase persisted=$persistedInstrPhrase readback='$voiceVal' effect=$instrPhraseEffectOk got='$instrPhraseGot'"
+        $ipLockPrefix = if ($null -ne $ipLock -and -not $ipLock.Locked) { "$($ipLock.FailReason); " } else { '' }
+        Record-Step 'settings-instruction-phrases' 'FAIL' "${ipErrPrefix}${ipLockPrefix}changed=$changedInstrPhrase persisted=$persistedInstrPhrase readback='$voiceVal' effect=$instrPhraseEffectOk got='$instrPhraseGot'"
       }
 
       Record-Step 'settings-cleanup-models' 'NOT RUN' 'Needs sign-in and network to fetch organization cleanup models'
@@ -3945,6 +4301,7 @@ try {
       $p3TypedOk = $false
       $p3TypedSummary = ''
       $p3FailReason = ''
+      $p3Lock = $null
       if (-not $persistedType) {
         Dump-WindowControls $setWinVerify 'pass3-type-mode-readback-fail'
         $p3vPrefix = if ($null -eq $setWinVerify -and -not [string]::IsNullOrEmpty($script:lastSettingsOpenError)) { "$($script:lastSettingsOpenError); " } else { '' }
@@ -3960,10 +4317,10 @@ try {
           $seqBefore = [WinProofNative]::GetClipboardSequenceNumber()
           $logStart = @(Get-ProofLogLines).Count
           $deskStart = @(Get-DesktopLogLines).Count
-          Set-FocusStep 'pass3-type-start'
-          if (-not (Start-HandsFreeLocked 'pass3-type-record')) {
+          $p3Lock = Start-HandsFreeLocked 'pass3-type-record'
+          if (-not $p3Lock.Locked) {
             $v = @(Stop-FocusWatch)
-            $p3FailReason = "Recording did not lock (open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count))"
+            $p3FailReason = "$($p3Lock.FailReason); open_streams=$(Get-LatestOpenStreamCount), focus_violations=$($v.Count)"
           } else {
             Set-FocusStep 'pass3-type-finish'
             [WinProofNative]::PressCtrlAltSpace()
@@ -4010,7 +4367,8 @@ try {
         $restorePasteErr = $script:lastSettingsOpenError
       }
       if ($p3TypedOk -and $restoredPasteIt) {
-        Record-Step 'pass3-type-mode' 'PASS' "$p3TypedSummary; restored Paste it"
+        $p3Pass = Resolve-PassStatus $p3Lock "$p3TypedSummary; restored Paste it"
+        Record-Step 'pass3-type-mode' $p3Pass.Status $p3Pass.Reason
       } elseif (-not $p3TypedOk) {
         Record-Step 'pass3-type-mode' 'FAIL' $p3FailReason
       } else {
@@ -4048,8 +4406,9 @@ try {
         Record-Step 'pass4-unread-three-runs' 'FAIL' "Target window did not hold foreground focus (fg=$([WinProofNative]::GetForegroundWindow()) want=$($target4.Hwnd))"
       } else {
         $deskStart = @(Get-DesktopLogLines).Count
-        if (-not (Start-HandsFreeLocked 'pass4-record')) {
-          Record-Step 'pass4-unread-three-runs' 'FAIL' 'Recording did not lock'
+        $p4Lock = Start-HandsFreeLocked 'pass4-record'
+        if (-not $p4Lock.Locked) {
+          Record-Step 'pass4-unread-three-runs' 'FAIL' $p4Lock.FailReason
         } else {
           [WinProofNative]::PressCtrlAltSpace()
           $unreadLogged = Wait-Until 10000 'pass4-unread-notice' {
@@ -4082,7 +4441,8 @@ try {
             } elseif (-not $priorReturned -or -not $marksAfter.Ok) {
               Record-Step 'pass4-unread-three-runs' 'FAIL' "prior_returned=$priorReturned marks_after=$($marksAfter.Ok)"
             } else {
-              Record-Step 'pass4-unread-three-runs' 'PASS' '3-run unread clipboard held whole text with device-only marks; manual paste inserted once; prior clipboard restored'
+              $p4Pass = Resolve-PassStatus $p4Lock '3-run unread clipboard held whole text with device-only marks; manual paste inserted once; prior clipboard restored'
+              Record-Step 'pass4-unread-three-runs' $p4Pass.Status $p4Pass.Reason
             }
           }
         }
@@ -4139,8 +4499,9 @@ try {
       } else {
         $logStart5 = @(Get-ProofLogLines).Count
         $deskStart5 = @(Get-DesktopLogLines).Count
-        if (-not (Start-HandsFreeLocked 'pass5-record')) {
-          Record-Step 'pass5-early-reader-hold' 'FAIL' 'Recording did not lock'
+        $p5Lock = Start-HandsFreeLocked 'pass5-record'
+        if (-not $p5Lock.Locked) {
+          Record-Step 'pass5-early-reader-hold' 'FAIL' $p5Lock.FailReason
         } else {
           [WinProofNative]::PressCtrlAltSpace()
           $expected5 = ''
@@ -4164,7 +4525,8 @@ try {
           } elseif (-not $priorReturned5 -or -not $marks5.Ok) {
             Record-Step 'pass5-early-reader-hold' 'FAIL' "prior_returned=$priorReturned5 marks=$($marks5.Ok) reader_saw=$readerSaw"
           } else {
-            Record-Step 'pass5-early-reader-hold' 'PASS' "$($cmp5.Detail); early_reader_saw=$readerSaw; 2s delayed window received exact text; prior clipboard restored after 3s hold with device-only marks"
+            $p5Pass = Resolve-PassStatus $p5Lock "$($cmp5.Detail); early_reader_saw=$readerSaw; 2s delayed window received exact text; prior clipboard restored after 3s hold with device-only marks"
+            Record-Step 'pass5-early-reader-hold' $p5Pass.Status $p5Pass.Reason
           }
         }
       }
@@ -4190,6 +4552,10 @@ try {
   Record-Step 'unhandled-error' 'FAIL' $_.Exception.Message
 } finally {
   Stop-FocusWatch | Out-Null
+  if ($null -ne $script:stallWatcher) {
+    $script:stallEvents = @($script:stallWatcher.StopAndCollect())
+    $script:stallWatcher = $null
+  }
   Copy-Item -Path (Join-Path $script:proofLogDir '*') -Destination $OutDir -ErrorAction SilentlyContinue
   if ($null -ne $script:notepadProc -and -not $script:notepadProc.HasExited) {
     Stop-Process -Id $script:notepadProc.Id -Force -ErrorAction SilentlyContinue
@@ -4205,9 +4571,33 @@ if (-not [string]::IsNullOrEmpty($script:reusedInstallerBanner)) {
   Write-Host $script:reusedInstallerBanner
 }
 $bad = 0
+$passCount = 0
+$passStallCount = 0
+$failCount = 0
+$notDrivenCount = 0
+$notRunCount = 0
 foreach ($r in $script:stepResults) {
   Write-Host ("{0,-10} {1} -- {2}" -f $r.Status, $r.Name, $r.Reason)
-  if ($r.Status -eq 'FAIL' -or $r.Status -eq 'NOT DRIVEN') { $bad++ }
+  switch ($r.Status) {
+    'PASS' { $passCount++ }
+    'PASS after a measured stall' { $passStallCount++ }
+    'FAIL' { $failCount++; $bad++ }
+    'NOT DRIVEN' { $notDrivenCount++; $bad++ }
+    'NOT RUN' { $notRunCount++ }
+  }
 }
+Write-Host ("Counts: PASS={0}, PASS after a measured stall={1}, FAIL={2}, NOT DRIVEN={3}, NOT RUN={4}" -f $passCount, $passStallCount, $failCount, $notDrivenCount, $notRunCount)
+$stallsOver50 = @($script:stallEvents | Where-Object { $_.GapMs -gt 50 }).Count
+$stallsOver100 = @($script:stallEvents | Where-Object { $_.GapMs -gt 100 }).Count
+$stallsOver200 = @($script:stallEvents | Where-Object { $_.GapMs -gt 200 }).Count
+$longestStallGap = [long]0
+$longestStallStep = 'none'
+foreach ($se in $script:stallEvents) {
+  if ($se.GapMs -gt $longestStallGap) {
+    $longestStallGap = $se.GapMs
+    $longestStallStep = if ([string]::IsNullOrEmpty($se.Step)) { 'unknown' } else { $se.Step }
+  }
+}
+Write-Host ("Stalls: >50ms={0}, >100ms={1}, >200ms={2}, longest={3}ms (step={4})" -f $stallsOver50, $stallsOver100, $stallsOver200, $longestStallGap, $longestStallStep)
 if ($bad -gt 0) { exit 1 }
 exit 0
