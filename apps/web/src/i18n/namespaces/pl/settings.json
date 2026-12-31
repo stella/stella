@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Grupy wymiany wiedzy",
       "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
       "lawSuggestions": {
-        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie, najwyżej pięć razy dziennie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Sugestia powstaje na komputerze członka, który wyraził na to zgodę, a w przeciwnym razie z użyciem własnego klucza AI Twojej organizacji.",
+        "description": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Twoja organizacja otrzymuje dziennie najwyżej {limit, plural, one {# nową sugestię} few {# nowe sugestie} many {# nowych sugestii} other {# nowej sugestii}}. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii. Sugestia powstaje na komputerze członka, który wyraził na to zgodę, a w przeciwnym razie z użyciem własnego klucza AI Twojej organizacji.",
         "nobodyAgreed": "Sugestie nie powstają: Twoja organizacja nie ma własnego klucza AI, a żaden członek nie zgodził się na użycie swojego komputera.",
         "summary": "Gdy zmieni się przepis przywołany w umiejętności, stella zaproponuje nowe brzmienie. Nic się nie zmieni, dopóki ktoś nie zatwierdzi sugestii.",
         "title": "Proponuj zmiany po zmianie prawa",
         "unavailable": "Dodaj klucz AI swojej kancelarii lub zezwól na działania AI na komputerach członków.",
-        "usedUpToday": "Dzisiejsze {limit} sugestii zostało wykorzystane. Kolejne pojawią się jutro."
+        "usedUpToday": "Kolejne propozycje brzmienia stella może przygotować dopiero jutro."
       },
       "leaveOnly": "Opuść organizację",
       "leaveOrDelete": "Opuść lub usuń organizację",

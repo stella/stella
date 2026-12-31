@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Teadmiste jagamise rühmad",
       "knowhowGroupsEmpty": "Rühmi veel pole.",
       "lawSuggestions": {
-        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
+        "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Teie organisatsioon saab päevas kuni {limit, plural, one {# uue soovituse} other {# uut soovitust}}. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
         "nobodyAgreed": "Soovitusi ei kirjutata: teie organisatsioonil pole oma AI-võtit ja ükski liige pole andnud nõusolekut oma arvuti kasutamiseks.",
         "summary": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Midagi ei muutu enne, kui keegi soovituse heaks kiidab.",
         "title": "Soovita seaduse muutumisel parandusi",
         "unavailable": "Lisage oma büroo AI-võti või lubage AI-toimingud liikmete arvutites.",
-        "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
+        "usedUpToday": "Järgmised sõnastusettepanekud saab stella koostada homme."
       },
       "leaveOnly": "Lahku organisatsioonist",
       "leaveOrDelete": "Organisatsioonist lahkumine või selle kustutamine",

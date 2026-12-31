@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Skupiny na zdieľanie know-how",
       "knowhowGroupsEmpty": "Zatiaľ tu nie sú žiadne skupiny.",
       "lawSuggestions": {
-        "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie, najviac päťkrát denne. Nič sa nezmení, kým návrh niekto neschváli. Návrh vzniká na počítači člena, ktorý s tým súhlasil, inak pomocou vlastného AI kľúča vašej organizácie.",
+        "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie. Vaša organizácia dostane denne najviac {limit, plural, one {# nový návrh} few {# nové návrhy} many {# nového návrhu} other {# nových návrhov}}. Nič sa nezmení, kým návrh niekto neschváli. Návrh vzniká na počítači člena, ktorý s tým súhlasil, inak pomocou vlastného AI kľúča vašej organizácie.",
         "nobodyAgreed": "Návrhy nevznikajú: vaša organizácia nemá vlastný AI kľúč a žiadny člen nesúhlasil s použitím svojho počítača.",
         "summary": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie. Nič sa nezmení, kým návrh niekto neschváli.",
         "title": "Navrhovať úpravy pri zmene zákona",
         "unavailable": "Pridajte AI kľúč kancelárie alebo povoľte akcie AI na počítačoch členov.",
-        "usedUpToday": "Dnešných {limit} návrhov je vyčerpaných. Ďalšie prídu zajtra."
+        "usedUpToday": "Ďalšie návrhy znenia môže stella pripraviť až zajtra."
       },
       "leaveOnly": "Opustiť organizáciu",
       "leaveOrDelete": "Opustiť alebo odstrániť organizáciu",

@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Grupos de conocimiento",
       "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "lawSuggestions": {
-        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción, como máximo 5 veces al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado; si no, con la clave de IA propia de tu organización.",
+        "description": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Tu organización recibe como máximo {limit, plural, one {# sugerencia nueva} many {# sugerencias nuevas} other {# sugerencias nuevas}} al día. Nada cambia hasta que alguien aprueba la sugerencia. Se redacta en el ordenador de un miembro que haya aceptado o, en su defecto, con la clave de IA propia de tu organización.",
         "nobodyAgreed": "No se redacta ninguna sugerencia: tu organización no tiene clave de IA propia y ningún miembro ha aceptado que se use su ordenador.",
         "summary": "Cuando cambia una disposición citada en una habilidad, stella sugiere una nueva redacción. Nada cambia hasta que alguien aprueba la sugerencia.",
         "title": "Sugerir cambios cuando cambie la ley",
         "unavailable": "Añade la clave de IA de tu despacho o permite las acciones de IA en los ordenadores de los miembros.",
-        "usedUpToday": "Se han agotado las {limit} sugerencias de hoy. Las próximas llegarán mañana."
+        "usedUpToday": "Mañana stella podrá proponer otras redacciones."
       },
       "leaveOnly": "Salir de la organización",
       "leaveOrDelete": "Salir de la organización o eliminarla",

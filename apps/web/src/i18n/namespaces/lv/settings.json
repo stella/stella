@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Zināšanu apmaiņas grupas",
       "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "lawSuggestions": {
-        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu, ne vairāk kā 5 reizes dienā. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tas tiek rakstīts tāda dalībnieka datorā, kurš tam piekritis, citādi – ar jūsu organizācijas AI atslēgu.",
+        "description": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu. Jūsu organizācija dienā saņem ne vairāk kā {limit, plural, zero {# jaunu ieteikumu} one {# jaunu ieteikumu} other {# jaunus ieteikumus}}. Nekas nemainās, kamēr kāds ieteikumu neapstiprina. Tas tiek rakstīts tāda dalībnieka datorā, kurš tam piekritis, citādi – ar jūsu organizācijas AI atslēgu.",
         "nobodyAgreed": "Ieteikumi netiek rakstīti: jūsu organizācijai nav savas AI atslēgas, un neviens dalībnieks nav piekritis sava datora izmantošanai.",
         "summary": "Kad mainās prasmē citēta tiesību norma, stella iesaka jaunu formulējumu. Nekas nemainās, kamēr kāds ieteikumu neapstiprina.",
         "title": "Ieteikt labojumus, ja mainās likums",
         "unavailable": "Pievienojiet sava biroja AI atslēgu vai atļaujiet AI darbības dalībnieku datoros.",
-        "usedUpToday": "Šodienas {limit} ieteikumi ir izmantoti. Nākamie būs rīt."
+        "usedUpToday": "Citus formulējuma variantus stella varēs ieteikt rīt."
       },
       "leaveOnly": "Pamest organizāciju",
       "leaveOrDelete": "Izstāties no organizācijas vai dzēst to",

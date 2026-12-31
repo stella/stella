@@ -12,6 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { MAX_NEW_LAW_SUGGESTIONS_PER_DAY } from "@stll/api-contract/organization-ai-config";
 import {
   SCOUT_KEY,
   SIGNAL_KIND,
@@ -72,7 +73,6 @@ const SCAN_MS = 2000;
 // The corpus reader returns at most two successive changes per citation.
 const PROPOSAL_PAGE = CITATION_PAGE * VERSION_CHANGE_COMPARISON_BATCH_MAX;
 const LOCK_WAIT_MS = 500;
-const DAILY_HINTS = 3;
 type Work = typeof changes.$inferSelect;
 type Citation = typeof citations.$inferSelect;
 type LawJob = typeof agentSkillLawJobs.$inferInsert;
@@ -119,9 +119,9 @@ const publishWithinDay = async (
   );
   const today = await readLeading(
     tx.select({ id: signals.id }).from(signals).where(todayFor(organizationId)),
-    DAILY_HINTS,
+    MAX_NEW_LAW_SUGGESTIONS_PER_DAY,
   );
-  const remaining = DAILY_HINTS - today.length;
+  const remaining = MAX_NEW_LAW_SUGGESTIONS_PER_DAY - today.length;
   const { inserted } = await emitSignals({
     tx,
     organizationId,
@@ -288,7 +288,7 @@ const readCitationPage = async (db: SchedulerDb, work: Work) => {
       .select({ id: signals.id })
       .from(signals)
       .where(todayFor(citations.organizationId))
-      .offset(DAILY_HINTS - 1)
+      .offset(MAX_NEW_LAW_SUGGESTIONS_PER_DAY - 1)
       .limit(1),
   );
   const rows = await readLeading(

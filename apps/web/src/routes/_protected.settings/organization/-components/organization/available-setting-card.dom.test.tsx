@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import { MAX_NEW_LAW_SUGGESTIONS_PER_DAY } from "@stll/api-contract/organization-ai-config";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -143,8 +144,7 @@ describe.each([
   );
 });
 
-const USED_UP =
-  "Today's 5 suggestions have been used. The next ones will follow tomorrow.";
+const USED_UP = "stella can draft more new wording tomorrow.";
 const { nobodyAgreed } = messages.settings.organization.lawSuggestions;
 
 test.each([
@@ -183,7 +183,7 @@ test.each([
     writer: null,
     shown: null,
   },
-])("law suggestions $name", ({ enabled, usedUpToday, writer, shown }) => {
+])("law suggestions $name", async ({ enabled, usedUpToday, writer, shown }) => {
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
@@ -222,4 +222,11 @@ test.each([
       (line) => screen.queryAllByText(line).length > 0,
     ),
   ).toEqual(shown === null ? [] : [shown]);
+  fireEvent.click(screen.getByRole("button", { name: rule.title }));
+  expect(
+    await screen.findByText(
+      `Your organization gets at most ${MAX_NEW_LAW_SUGGESTIONS_PER_DAY} new suggestions a day.`,
+      { exact: false },
+    ),
+  ).toBeDefined();
 });
