@@ -35,6 +35,7 @@ import { parseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
 import { load } from "@stll/html";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   assembleAtFindokDecision,
@@ -665,18 +666,34 @@ const collectHungarianDocuments = async ({
         path.join(parserFixtures, "hu-bhgy-decision.docx"),
       ).bytes(),
     ) ?? panic("Invalid hu-bhgy document");
-  for (const [index, row] of huRows.rows.entries()) {
+  const documents = huRows.rows.map((row, index) => ({
+    row,
+    document: huDocument,
+    fixture: `hu-bhgy-listing-2000-gazdasagi.json[${index}]+hu-bhgy-decision.docx`,
+  }));
+  // The RTF has uniform tracking even across the two words "nem jogerős".
+  documents.push({
+    row: huRows.rows.at(0) ?? panic("Missing Hungarian listing row"),
+    document:
+      huBhgyDocumentOf(
+        new TextEncoder().encode(
+          String.raw`{\rtf1\ansi A hat\u225?rozat n e m j o g e r \u337? s.\par}`,
+        ),
+      ) ?? panic("Invalid Hungarian spacing fixture"),
+    fixture: "uniformly spaced words.rtf (synthetic document; census metadata)",
+  });
+  for (const { row, document, fixture } of documents) {
     const built = await assembleHuBhgyDecision({
       row: normalizeHuBhgyRow(row),
-      document: huDocument,
-      rawParts: huBhgyRawPartsOf(row, huDocument),
+      document,
+      rawParts: huBhgyRawPartsOf(row, document),
     });
     if (built.type !== "built") {
-      panic(`hu-bhgy recorded listing row ${index}: ${built.type}`);
+      panic(`hu-bhgy ${fixture}: ${built.type}`);
     }
     add({
       adapter: "hu-bhgy",
-      fixture: `hu-bhgy-listing-2000-gazdasagi.json[${index}]+hu-bhgy-decision.docx`,
+      fixture,
       decision: built.decision,
     });
   }
@@ -1035,7 +1052,17 @@ const collectSlovakCourtDocuments = async ({
 }: CollectorContext) => {
   const seed =
     seeds.get("sk-courts") ?? panic("Missing sk-courts fixture seed");
-  for (const filename of SK_COURTS_DECISION_PDFS) {
+  const pdf = new PdfFixture();
+  pdf.addPage({ size: "a4" }).drawText("j e   v i n n ý", {
+    x: 72,
+    y: 700,
+    size: 10,
+  });
+  for (const filename of [...SK_COURTS_DECISION_PDFS, null]) {
+    const fixture =
+      filename === null
+        ? "wide word gap.pdf (synthetic document; census metadata)"
+        : `${filename} (recorded document; census metadata)`;
     const parsed = (
       await parsePendingDocument(
         {
@@ -1045,19 +1072,17 @@ const collectSlovakCourtDocuments = async ({
           decisionDate: seed.decisionDate ?? null,
           decisionType: seed.decisionType ?? null,
         },
-        new Uint8Array(
-          await Bun.file(path.join(parserFixtures, filename)).arrayBuffer(),
-        ),
+        filename === null
+          ? pdf.bytes()
+          : await Bun.file(path.join(parserFixtures, filename)).bytes(),
       )
-    ).unwrap(
-      "A recorded Slovak court PDF parses as a stored decision document",
-    );
+    ).unwrap("A Slovak court PDF parses as a stored decision document");
     if (parsed === undefined) {
-      panic(`${filename} holds no decision document`);
+      panic(`${fixture} holds no decision document`);
     }
     add({
       adapter: "sk-courts",
-      fixture: `${filename} (recorded document; census metadata)`,
+      fixture,
       decision: { ...seed, ...parsed },
     });
   }
