@@ -1,5 +1,16 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import { READER_MATTER_TARGET_TYPES } from "@stll/api-contract/legal-reader-annotations";
@@ -17,6 +28,7 @@ import {
   agentSkills,
   aiMemories,
   billingDraftUserSettings,
+  CHAT_TITLE_SOURCE,
   chatBrowserSiteNotes,
   chatMessageRevisions,
   chatMessages,
@@ -49,6 +61,10 @@ import {
   type ReadWithdrawnCopies,
   readWithdrawnCopyProjection,
 } from "@/api/lib/case-law/withdrawn-copy-read";
+import {
+  cameWithChatCopy,
+  lastEditedByAnother,
+} from "@/api/lib/chat/own-chat-content";
 import {
   listAccountMembershipPage,
   readAccountProfileForExport,
@@ -101,6 +117,30 @@ const personalThread = (userId: SafeId<"user">) =>
     eq(chatThreads.userId, userId),
     isNull(chatThreads.workspaceId),
     sql`cardinality(${chatThreads.dataWorkspaceIds}) = 0`,
+  );
+/** Questions stored under the account in its chats without a matter. */
+const personalChatMessage = (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+) =>
+  and(
+    eq(chatThreads.organizationId, organizationId),
+    eq(chatMessages.userId, userId),
+    eq(chatMessages.role, "user"),
+    isNull(chatMessages.workspaceId),
+    personalThread(userId),
+    stillMember(organizationId, userId),
+  );
+/** Files stored under the account in its chats without a matter. */
+const personalChatFile = (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+) =>
+  and(
+    eq(chatThreads.organizationId, organizationId),
+    eq(userFiles.userId, userId),
+    personalThread(userId),
+    stillMember(organizationId, userId),
   );
 
 type ExportRow = { id: string; value: unknown };
@@ -176,12 +216,9 @@ const readChatMessagesPage = async ({
       .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
       .where(
         and(
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatMessages.userId, userId),
-          eq(chatMessages.role, "user"),
-          isNull(chatMessages.workspaceId),
-          personalThread(userId),
-          stillMember(organizationId, userId),
+          personalChatMessage(organizationId, userId),
+          not(cameWithChatCopy(chatMessages.createdAt)),
+          not(lastEditedByAnother(userId)),
           after(chatMessages.id, cursor),
         ),
       )
@@ -1026,10 +1063,8 @@ const readUserFileObjectsPage = async ({
       .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
       .where(
         and(
-          eq(chatThreads.organizationId, organizationId),
-          eq(userFiles.userId, userId),
-          personalThread(userId),
-          stillMember(organizationId, userId),
+          personalChatFile(organizationId, userId),
+          not(cameWithChatCopy(userFiles.createdAt)),
           after(userFiles.id, cursor),
         ),
       )
@@ -1037,6 +1072,84 @@ const readUserFileObjectsPage = async ({
       .limit(ACCOUNT_EXPORT_PAGE_SIZE);
     return rows.map(({ row }) => row);
   });
+
+const NOTHING_LEFT_OUT = {
+  /** Questions a chat brought along when it was made as a copy. */
+  copiedMessages: 0,
+  /** Questions whose text someone else edited last. */
+  messagesEditedByOthers: 0,
+  /** Files a chat brought along when it was made as a copy. */
+  copiedFiles: 0,
+  /** Typed titles a chat brought along when it was made as a copy. */
+  copiedChatTitles: 0,
+};
+export type LeftOutChatContent = typeof NOTHING_LEFT_OUT;
+
+/**
+ * How much of the account's chats the export leaves out because it did not
+ * come from the person there, summed over their organizations.
+ */
+export const countLeftOutChatContent = async ({
+  db,
+  userId,
+  signal,
+  scopedDatabase,
+}: Omit<
+  AccountExportRowsOptions,
+  "projections" | "table"
+>): Promise<LeftOutChatContent> => {
+  const database = scopedDatabase ?? (await resolveScopedDatabase());
+  const total = { ...NOTHING_LEFT_OUT };
+  for await (const membership of accountMemberships({ db, userId, signal })) {
+    signal.throwIfAborted();
+    const organizationId = brandPersistedOrganizationId(
+      membership.organizationId,
+    );
+    const narrowScopedDb = createScopedDb(database, [], organizationId, userId);
+    const counted = await narrowScopedDb(async (tx) => {
+      const copied = cameWithChatCopy(chatMessages.createdAt);
+      const [messages] = await tx
+        .select({
+          copiedMessages: sql<number>`count(*) FILTER (WHERE ${copied})::int`,
+          messagesEditedByOthers: sql<number>`count(*) FILTER (WHERE ${not(copied)} AND ${lastEditedByAnother(userId)})::int`,
+        })
+        .from(chatMessages)
+        .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
+        .where(personalChatMessage(organizationId, userId));
+      const [files] = await tx
+        .select({ copiedFiles: count() })
+        .from(userFiles)
+        .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
+        .where(
+          and(
+            personalChatFile(organizationId, userId),
+            cameWithChatCopy(userFiles.createdAt),
+          ),
+        );
+      const [titles] = await tx
+        .select({ copiedChatTitles: count() })
+        .from(chatThreads)
+        .where(
+          and(
+            eq(chatThreads.organizationId, organizationId),
+            personalThread(userId),
+            stillMember(organizationId, userId),
+            isNotNull(chatThreads.forkedFromMessageId),
+            eq(chatThreads.titleSource, CHAT_TITLE_SOURCE.USER),
+          ),
+        );
+      if (!messages || !files || !titles) {
+        return panic("A count answers with one row");
+      }
+      return { ...messages, ...files, ...titles };
+    });
+    total.copiedMessages += counted.copiedMessages;
+    total.messagesEditedByOthers += counted.messagesEditedByOthers;
+    total.copiedFiles += counted.copiedFiles;
+    total.copiedChatTitles += counted.copiedChatTitles;
+  }
+  return total;
+};
 
 type AccountExportFilesOptions = Omit<AccountExportRowsOptions, "table">;
 export type AccountExportFile = {

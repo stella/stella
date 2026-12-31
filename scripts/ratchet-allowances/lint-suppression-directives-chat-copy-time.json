@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "Whether a message came with a copied chat compares its time with the chat's, two columns of different tables, inside Postgres. No JS Date is bound, so no precision is lost; the rule recognises this only for two columns of one table."
+}
