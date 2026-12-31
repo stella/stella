@@ -189,10 +189,12 @@ export const PdfViewerControls = ({
   const fileActions = (
     <div className="flex items-center">
       {onEditContent && (
-        <Button onClick={onEditContent} size="sm" variant="ghost">
-          <PencilIcon />
-          {t("workspaces.pdf.contentEditor.edit")}
-        </Button>
+        <ToolbarIconAction
+          density="toolbar"
+          icon={<PencilIcon className="size-3.5" />}
+          label={t("workspaces.pdf.contentEditor.edit")}
+          onClick={onEditContent}
+        />
       )}
       {onEditPages && (
         <ToolbarIconAction

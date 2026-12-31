@@ -880,17 +880,24 @@ function RouteComponentInner({
 
           if (pdfMode === "edit") {
             return (
-              <PdfContentEditSession
-                currentSource={
-                  pdfSignTarget === null
-                    ? null
-                    : { ...pdfSignTarget, versionId: entity.currentVersionId }
-                }
-                canUpdateEntity={canUpdateEntity}
-                initialPage={pageNumber}
-                onClose={() => setPdfMode(undefined)}
-                onSaved={openSavedPdfField}
-              />
+              <RecoverableViewerBoundary
+                key={fieldId}
+                onDownload={() => downloadActiveFile()}
+                pending={<PDFSuspenseFallback />}
+                surface="document-pdf"
+              >
+                <PdfContentEditSession
+                  currentSource={
+                    pdfSignTarget === null
+                      ? null
+                      : { ...pdfSignTarget, versionId: entity.currentVersionId }
+                  }
+                  canUpdateEntity={canUpdateEntity}
+                  initialPage={pageNumber}
+                  onClose={() => setPdfMode(undefined)}
+                  onSaved={openSavedPdfField}
+                />
+              </RecoverableViewerBoundary>
             );
           }
 
