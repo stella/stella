@@ -50,6 +50,26 @@ test(
       "aria-pressed",
       "true",
     );
+    const viewport = page.viewportSize() ?? panic("Missing invoice viewport");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await method.scrollIntoViewIfNeeded();
+    await expect
+      .poll(
+        async () =>
+          await method.evaluate(
+            (group) =>
+              [...group.querySelectorAll("button")].filter((item) => {
+                const box = item.getBoundingClientRect();
+                const target = document.elementFromPoint(
+                  box.left + box.width / 2,
+                  box.top + box.height / 2,
+                );
+                return item.contains(target);
+              }).length,
+          ),
+      )
+      .toBe(3);
+    await page.setViewportSize(viewport);
     const formats = button("Cash and card in XML");
     await formats.press("Enter", ready);
     const formatList = page.getByRole("dialog", {
@@ -76,6 +96,7 @@ test(
       page.getByRole("heading", { name: "Draft invoice saved" }),
     ).toBeVisible(ready);
 
+    await expect(page.getByText("Cash", { exact: true })).toBeVisible();
     const list = await apiGet<ApiOk<"v1/invoices/:workspaceId", "get">>(
       request,
       `/invoices/${matter.id}`,
@@ -87,6 +108,7 @@ test(
       .click(ready);
     await page.waitForURL(`**/invoices/${id}`, ready);
     await page.reload({ waitUntil: "commit" });
+    await expect(page.getByText("Cash", { exact: true })).toBeVisible(ready);
     await button("Issue invoice").click(ready);
     const review = page.getByRole("alertdialog", { name: "Cash" });
     await expect(review).toBeVisible(ready);
@@ -107,6 +129,10 @@ test(
     await expect(button("Issue invoice")).toBeFocused();
     await button("Issue invoice").press("Enter", ready);
     await expect(review).toBeVisible(ready);
+    await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(review).toBeHidden();
+    await expect(button("Issue invoice")).toBeFocused();
     const saved = await apiGet<
       ApiOk<"v1/invoices/:workspaceId/:invoiceId", "get">
     >(request, `/invoices/${matter.id}/${id}`);

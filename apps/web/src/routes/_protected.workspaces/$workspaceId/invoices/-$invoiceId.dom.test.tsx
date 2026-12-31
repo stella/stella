@@ -1453,6 +1453,11 @@ test("review the buyer, amount and requested method before issuing", async () =>
     },
   });
   try {
+    expect(
+      await page.view.findByText(
+        messages.billing.invoices.payments.methods.card,
+      ),
+    ).toBeDefined();
     await page.press(messages.billing.invoiceComposer.issueInvoice);
     const review = within(await page.view.findByRole("alertdialog"));
     expect(

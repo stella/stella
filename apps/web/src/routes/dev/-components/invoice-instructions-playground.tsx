@@ -63,6 +63,7 @@ export const InvoiceInstructionsPlayground = () => {
             : "billing.invoiceComposer.draftSavedTitle",
         )}
         invoice={{ totalAmount, currency, dueDate }}
+        paymentInstruction={method}
         status="saved"
       >
         <Button onClick={() => setResult(null)} variant="ghost">
@@ -82,7 +83,7 @@ export const InvoiceInstructionsPlayground = () => {
         lead={lead}
         navigation={null}
         footer={
-          <ComposerFooterFrame>
+          <ComposerFooterFrame step="issue">
             <Button onClick={() => setResult(null)} variant="ghost">
               {t("common.back")}
             </Button>
@@ -136,7 +137,7 @@ export const InvoiceInstructionsPlayground = () => {
       lead={lead}
       navigation={null}
       footer={
-        <ComposerFooterFrame>
+        <ComposerFooterFrame step="issue">
           <InvoiceIssueActions
             reviewDraft={payment.reviewDraft}
             onSave={(issue) => setResult(issue ? "issued" : "draft")}

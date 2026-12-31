@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import type { InvoiceTotals, VatTreatment } from "@stll/invoicing";
 import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { focusDateDraft } from "@stll/ui/form";
@@ -60,6 +61,7 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { EmptyScreenShell } from "@/components/empty-screen";
 import { InvoicesPreview } from "@/components/empty-screen-scenes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { InvoiceDraftPayment } from "@/features/billing/invoice-draft-payment";
 import { InvoiceTransitionButton } from "@/features/billing/invoice-transition";
 import { useInvoicePaymentInstruction } from "@/features/billing/use-invoice-payment-instruction";
 import { useTimekeeperName } from "@/features/time-review/use-timekeeper-name";
@@ -2013,6 +2015,7 @@ type InvoiceIssueActionsProps = Pick<
   ComposerFooterProps,
   "reviewDraft" | "onSave"
 > & {
+  back?: ReactElement | undefined;
   draftDisabledReason?: string | undefined;
   issueDisabledReason?: string | undefined;
 };
@@ -2020,21 +2023,29 @@ type InvoiceIssueActionsProps = Pick<
 export const InvoiceIssueActions = ({
   reviewDraft,
   onSave,
+  back,
   draftDisabledReason,
   issueDisabledReason,
 }: InvoiceIssueActionsProps) => {
   const t = useTranslations();
+  const draft = (
+    <Button
+      disabled={draftDisabledReason !== undefined}
+      disabledReason={draftDisabledReason}
+      onClick={onSingleClick(() => onSave(false))}
+      variant={reviewDraft ? "default" : "outline"}
+    >
+      {t("billing.invoiceComposer.saveDraft")}
+    </Button>
+  );
+  if (reviewDraft) {
+    return <DecisionBar start={back} main={draft} />;
+  }
   return (
-    <>
-      <Button
-        disabled={draftDisabledReason !== undefined}
-        disabledReason={draftDisabledReason}
-        onClick={onSingleClick(() => onSave(false))}
-        variant={reviewDraft ? "default" : "outline"}
-      >
-        {t("billing.invoiceComposer.saveDraft")}
-      </Button>
-      {!reviewDraft && (
+    <DecisionBar
+      start={back}
+      others={[draft]}
+      main={
         <Button
           disabled={issueDisabledReason !== undefined}
           disabledReason={issueDisabledReason}
@@ -2042,8 +2053,8 @@ export const InvoiceIssueActions = ({
         >
           {t("billing.invoiceComposer.issueInvoice")}
         </Button>
-      )}
-    </>
+      }
+    />
   );
 };
 
@@ -2075,39 +2086,45 @@ const ComposerFooter = ({
     (issueBlocker === undefined
       ? undefined
       : t(INVOICE_ISSUE_ERROR_KEYS[issueBlocker.code]));
+  const back = previous && (
+    <Button
+      disabled={pending}
+      disabledReason={t("common.saving")}
+      onClick={() => onStep(previous)}
+      variant="ghost"
+    >
+      <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
+      {t("common.back")}
+    </Button>
+  );
   return (
-    <ComposerFooterFrame>
-      {previous !== undefined && (
-        <Button
-          disabled={pending}
-          disabledReason={t("common.saving")}
-          onClick={() => onStep(previous)}
-          variant="ghost"
-        >
-          <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
-          {t("common.back")}
-        </Button>
-      )}
+    <ComposerFooterFrame step={step}>
       {next === undefined ? (
         <InvoiceIssueActions
           reviewDraft={reviewDraft}
           onSave={onSave}
+          back={back}
           draftDisabledReason={draftDisabledReason}
           issueDisabledReason={issueDisabledReason}
         />
       ) : (
-        <Button
-          disabled={!hasItems}
-          disabledReason={t("billing.invoiceComposer.addItemsFirst")}
-          onClick={onSingleClick(() => onStep(next))}
-        >
-          {t(
-            next === "details"
-              ? "billing.invoiceComposer.continueToDetails"
-              : "billing.invoiceComposer.continueToIssue",
-          )}
-          <DirectionalIcon className="size-4" icon={ArrowRightIcon} />
-        </Button>
+        <DecisionBar
+          start={back}
+          main={
+            <Button
+              disabled={!hasItems}
+              disabledReason={t("billing.invoiceComposer.addItemsFirst")}
+              onClick={onSingleClick(() => onStep(next))}
+            >
+              {t(
+                next === "details"
+                  ? "billing.invoiceComposer.continueToDetails"
+                  : "billing.invoiceComposer.continueToIssue",
+              )}
+              <DirectionalIcon className="size-4" icon={ArrowRightIcon} />
+            </Button>
+          }
+        />
       )}
     </ComposerFooterFrame>
   );
@@ -2240,6 +2257,7 @@ const useComposedTitle = (invoice: ComposedInvoice): string => {
 type InvoiceSaveResultProps = {
   title: string;
   status: "saved" | "notice";
+  paymentInstruction: InvoiceDetail["paymentInstruction"];
   buyerName: string | null;
   invoice: Pick<ComposedInvoiceDetails, "totalAmount" | "currency" | "dueDate">;
   children: ReactNode;
@@ -2247,6 +2265,7 @@ type InvoiceSaveResultProps = {
 
 export const InvoiceSaveResult = ({
   title,
+  paymentInstruction,
   status,
   buyerName,
   invoice,
@@ -2281,6 +2300,7 @@ export const InvoiceSaveResult = ({
         <p className="text-muted-foreground text-sm tabular-nums">
           {summary.join(" · ")}
         </p>
+        <InvoiceDraftPayment method={paymentInstruction} />
       </div>
       <div className="flex flex-wrap justify-center gap-2">{children}</div>
     </div>
@@ -2333,6 +2353,11 @@ export const IssuedState = ({
       buyerName={buyerName}
       invoice={invoice}
       status={unconfirmed || invoice.status === "void" ? "notice" : "saved"}
+      paymentInstruction={
+        invoice.status === "draft" && !unconfirmed
+          ? detail.data?.paymentInstruction
+          : undefined
+      }
       title={title}
     >
       {needsRefresh && (

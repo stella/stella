@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { createTranslator } from "use-intl/core";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
-import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import type {
+  InvoiceIssueBlocker,
+  InvoicePaymentInstruction,
+} from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -150,6 +153,7 @@ let lostAs: "connection" | "crash" = "connection";
 let voidedOnceIssued = false;
 let invoiceStatus: "draft" | "finalized" | "void" = "draft";
 let invoiceReadable = true;
+let storedInstruction: InvoicePaymentInstruction | undefined;
 let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
 /** What each draft was created from. */
@@ -243,7 +247,8 @@ globalThis.fetch = Object.assign(
         status: invoiceStatus,
         invoiceNumber: invoiceStatus === "draft" ? null : INVOICE_NUMBER,
         totalAmount: storedAmount,
-        currency: "EUR",
+        currency: storedInstruction ? "CZK" : "EUR",
+        ...(storedInstruction && { paymentInstruction: storedInstruction }),
         dueDate: "2026-11-13",
       });
     }
@@ -279,6 +284,7 @@ afterEach(async () => {
   voidedOnceIssued = false;
   invoiceStatus = "draft";
   invoiceReadable = true;
+  storedInstruction = undefined;
   requests.length = 0;
   drafts.length = 0;
   resetUserErrorReportDedupeForTests();
@@ -991,8 +997,10 @@ test("a cash request is saved for review without issuing or recording a payment"
   expect(screen.queryByText(copy.readyDescription)).toBeNull();
   expect(await screen.findByText(copy.instructionNotice)).toBeDefined();
   expect(screen.queryByRole("button", { name: copy.issueInvoice })).toBeNull();
+  storedInstruction = "cash";
   await click(copy.saveDraft);
   await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(screen.getByText(method.methods.cash)).toBeDefined();
   expect(
     requests.some((req) =>
       req.endsWith(`/invoices/${WORKSPACE_ID}/payment-instructions`),
