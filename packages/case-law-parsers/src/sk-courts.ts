@@ -1,3 +1,4 @@
+// parser-output-unchanged: Recorded PDFs retain their readings across changes of weight between spaced words.
 // parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
 // parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
@@ -377,10 +378,16 @@ const buildSpanSegments = (
 
     for (const range of boldRanges) {
       const chunk = lineText.slice(range.start, range.end);
-      if (!chunk.trim()) {
+      const text = chunk.trim();
+      if (!text) {
         continue;
       }
-      const seg: PdfSegment = { text: chunk.trim() };
+      // Font ranges give the gap to the preceding style. The inline
+      // builder adds one blank at each seam, so retain one more for a
+      // word boundary until readLetterSpacing has read the whole line.
+      const seg: PdfSegment = {
+        text: chunk.endsWith("  ") ? `${text} ` : text,
+      };
       if (range.bold) {
         seg.bold = true;
       }
@@ -391,7 +398,7 @@ const buildSpanSegments = (
   // 3. Trailing redaction: wide whitespace at end
   const totalTextLen = segments
     .filter((s) => !s.anonymized)
-    .reduce((sum, s) => sum + s.text.length, 0);
+    .reduce((sum, s) => sum + s.text.trimEnd().length, 0);
   if (spans.length > 0 && totalTextLen >= 30) {
     const lastSpan = spans.at(-1);
     if (
@@ -406,14 +413,7 @@ const buildSpanSegments = (
     }
   }
 
-  // The gaps stay as printed: the wider gap between two letter-spaced words
-  // (`t ý m  s p á c h a l :`) is the word boundary, and a spaced word can
-  // run over a line break (`… 7.8.2006    j` / `e    n e p l a t n á.`).
-  for (const seg of segments) {
-    seg.text = seg.text.trim();
-  }
-
-  return segments.filter((s) => s.text !== "");
+  return segments;
 };
 
 /**
