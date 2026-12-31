@@ -44,7 +44,10 @@ import { shouldUseDocxBrowserEditor } from "@/components/docx/docx-browser-edito
 import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorActionBar } from "@/components/docx/docx-editor-action-bar";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
-import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import {
+  DOCX_EDITOR_SLOT,
+  docxEditorHostKey,
+} from "@/components/docx/docx-editor-host.logic";
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 import { ReadOnlyDocxDocument } from "@/components/docx/read-only-docx-document";
@@ -406,6 +409,7 @@ function RouteComponentInner({
     setIsUnlocked: setDocxUnlocked,
   } = useDocumentPageEditor({
     fieldId,
+    hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     onClosed: ({ replace }) =>
       detached(
         navigate({
