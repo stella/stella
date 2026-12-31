@@ -365,6 +365,7 @@ test.each([
   "výroku",
   "rozhodla",
   "zrušila",
+  "zavinené",
 ])("reads %s whole in every surrounding", (word) => {
   const printed = Array.from(word).join(" ");
   expect(collapseSpacedLetters(`Text ${printed} text`)).toBe(
@@ -391,6 +392,7 @@ test.each([
 test.each([
   "zastavujea",
   "zaneplatné",
+  "zavinného",
   "ženáhrada",
   "muukladá",
   "návrhje",

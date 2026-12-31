@@ -251,6 +251,9 @@ const AFFIXES: ReadonlySet<string> = new Set([
 ]);
 // These end ordinary words (`proto·že`, `winne·mu`) but begin none.
 const ENDINGS: ReadonlySet<string> = new Set(["že", "mu"]);
+// `nie je`, and `za vinného` (guilty): the ordinary word for fault is written
+// with one n (`zavinený`, `zaviněný`).
+const LOST_GAP = /^(?:nie(?:je|sú)|zavinn\p{L}+)$/u;
 // Prepositions no court word takes as an ending.
 const FINAL_PREPOSITION = /[kvz]$/u;
 // No ending of the three languages is an `a` after another vowel.
@@ -295,7 +298,7 @@ export const readsAsSeveralWords = (
   if (key.length > MAX_SPACED_WORD_LENGTH || WHOLE_WORDS.has(key)) {
     return false;
   }
-  if (/^nie(?:je|sú)$/u.test(key)) {
+  if (LOST_GAP.test(key)) {
     return true;
   }
   if (WHOLE_WORDS.has(key.slice(0, -1))) {
