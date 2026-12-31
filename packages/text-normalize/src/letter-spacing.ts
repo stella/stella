@@ -445,6 +445,8 @@ const interruptsTracking = (
 };
 
 const VOWEL = /[aeiouy]/iu;
+/** Variables and labels (`x y z q`): every word writes `u` after a `q`. */
+const BARE_Q = /q(?!u)/iu;
 
 /**
  * Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. A
@@ -476,6 +478,7 @@ const MIN_CAPITAL_WORD = 6;
 const spellsWord = (word: string): boolean =>
   (VOWEL.test(normalizeUnicode(word, "NFD")) ||
     (word.length > STRONG_RUN_LETTERS && word !== word.toUpperCase())) &&
+  !BARE_Q.test(word) &&
   isSingleHeading(word) &&
   !isRowOfWords(Array.from(word.toLowerCase()));
 
