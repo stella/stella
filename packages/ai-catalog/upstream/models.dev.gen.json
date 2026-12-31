@@ -13133,9 +13133,9 @@
       },
       "deepseek/deepseek-v4-pro": {
         "cost": {
-          "cache_read": 0.2,
-          "input": 0.89,
-          "output": 1.5069
+          "cache_read": 0.08,
+          "input": 0.9,
+          "output": 1.7
         },
         "limit": {
           "output": 393216
@@ -13192,7 +13192,7 @@
       },
       "deepseek/deepseek-v4.1-flash": {
         "cost": {
-          "cache_read": 0.018,
+          "cache_read": 0.024,
           "input": 0.05,
           "output": 0.24
         },
@@ -13285,9 +13285,9 @@
       },
       "deepseek/deepseek-v4.1-flash-1214": {
         "cost": {
-          "cache_read": 0.0003,
-          "input": 0.015,
-          "output": 0.06
+          "cache_read": 0.003,
+          "input": 0.15,
+          "output": 0.6
         },
         "limit": {
           "output": 393216
@@ -14254,11 +14254,12 @@
       },
       "google/gemma-3-4b-it": {
         "cost": {
-          "input": 0.05,
-          "output": 0.1
+          "cache_read": 0.02,
+          "input": 0.04,
+          "output": 0.05
         },
         "limit": {
-          "output": 16384
+          "output": 131072
         },
         "modalities": {
           "input": [
@@ -14273,9 +14274,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.031875,
-          "input": 0.06375,
-          "output": 0.19125
+          "cache_read": 0.02275,
+          "input": 0.0455,
+          "output": 0.221
         },
         "limit": {
           "output": 32768
@@ -14350,9 +14351,9 @@
       },
       "google/gemma-4-31b-it": {
         "cost": {
-          "cache_read": 0.042,
-          "input": 0.083,
-          "output": 0.139
+          "cache_read": 0.044,
+          "input": 0.087,
+          "output": 0.146
         },
         "limit": {
           "output": 16384
@@ -18939,11 +18940,12 @@
       },
       "qwen/qwen3-30b-a3b-instruct-2507": {
         "cost": {
-          "input": 0.09,
-          "output": 0.3
+          "cache_read": 0.05,
+          "input": 0.1,
+          "output": 0.32
         },
         "limit": {
-          "output": 16384
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -20931,11 +20933,12 @@
       },
       "thinkingmachines/inkling-2-small": {
         "cost": {
-          "input": 0.19,
-          "output": 1.5
+          "cache_read": 0.03,
+          "input": 0.3,
+          "output": 1
         },
         "limit": {
-          "output": 40960
+          "output": 262144
         },
         "modalities": {
           "input": [
@@ -22187,9 +22190,9 @@
       },
       "~deepseek/deepseek-flash-latest": {
         "cost": {
-          "cache_read": 0.0003,
-          "input": 0.015,
-          "output": 0.06
+          "cache_read": 0.003,
+          "input": 0.15,
+          "output": 0.6
         },
         "limit": {
           "output": 393216
