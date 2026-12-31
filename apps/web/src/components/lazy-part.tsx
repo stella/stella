@@ -8,11 +8,39 @@ import { useMountLayoutEffect } from "@stll/ui/effects";
 // The loader identifies the component, never its props or a mounted instance.
 // Keep the type only once its import succeeds. A rejection stays local to the
 // failed attempt, and an unmounted caller can be collected with its loader.
-const resolved = new WeakMap<object, ReturnType<typeof lazy>>();
+type Attempt = {
+  Part: ReturnType<typeof lazy>;
+  Failure: ({ error }: { error: unknown }) => null;
+};
+const resolved = new WeakMap<object, Attempt>();
 
 const Ready = ({ notify }: { notify: () => void }) => {
   useMountLayoutEffect(notify);
   return null;
+};
+
+const createAttempt = <P extends object>(
+  load: () => Promise<{ default: FunctionComponent<P> }>,
+) => {
+  const known = resolved.get(load);
+  if (known) {
+    return known;
+  }
+  let loaded = false;
+  const Failure = ({ error }: { error: unknown }) => {
+    // Once loaded, the part's existing boundary owns render errors.
+    if (loaded) {
+      throw error;
+    }
+    return null;
+  };
+  const Part = lazy(async () => {
+    const module = await load();
+    loaded = true;
+    resolved.set(load, { Part, Failure });
+    return module;
+  });
+  return { Part, Failure };
 };
 
 // Keep the rest of the frame mounted. React caches a rejected import on the
@@ -30,32 +58,21 @@ export const LazyPart = <P extends object>({
   pending?: ReactNode;
   onReady?: (() => void) | undefined;
 }) => {
-  const create = () => {
-    const known = resolved.get(load);
-    if (known) {
-      return known;
-    }
-    const Loaded = lazy(async () => {
-      const module = await load();
-      resolved.set(load, Loaded);
-      return module;
-    });
-    return Loaded;
-  };
-  const [Part, replace] = useState<ReturnType<typeof create> | null>(create);
-  if (!Part) {
+  const create = () => createAttempt(load);
+  const [attempt, replace] = useState<ReturnType<typeof create> | null>(create);
+  if (!attempt) {
     return <>{failure(() => replace(create()))}</>;
   }
   return (
-    <CatchBoundary
-      getResetKey={() => 0}
-      errorComponent={() => null}
-      onCatch={() => replace(null)}
-    >
-      <Suspense fallback={pending}>
-        <Part {...props} />
+    <Suspense fallback={pending}>
+      <CatchBoundary
+        getResetKey={() => 0}
+        errorComponent={attempt.Failure}
+        onCatch={() => replace(null)}
+      >
+        <attempt.Part {...props} />
         {onReady && <Ready notify={onReady} />}
-      </Suspense>
-    </CatchBoundary>
+      </CatchBoundary>
+    </Suspense>
   );
 };

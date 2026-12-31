@@ -199,7 +199,7 @@ test("the failed inspector's real rail opens the retry and folds again", async (
 
 test("closing the notice restores focus and the same opener loads the dialog afresh", async () => {
   const { useState } = await import("react");
-  const { frameDialog, controlledDialog, FrameNoticeTarget } =
+  const { controlledDialog, FrameNoticeTarget } =
     await import("./frame-dialog");
   const load = mock(async () => ({
     default: ({
@@ -275,7 +275,6 @@ test("dismissing an unloaded form ends just the request, without creating or cha
     await import("@/lib/workspaces/quick-entry-store");
   const created = mock(() => undefined);
   const opener = document.createElement("button");
-  const { frameDialog } = await import("./frame-dialog");
   const Dialog = frameDialog(async () => {
     throw new TypeError("Failed to fetch dynamically imported module");
   }, pendingMatter);
@@ -315,7 +314,6 @@ test("dismissing an unloaded form ends just the request, without creating or cha
 
 for (const { kind } of [{ kind: "part" }, { kind: "dialog" }] as const) {
   test(`a loaded frame ${kind} restores its field on the first render after remount`, async () => {
-    const { frameDialog } = await import("./frame-dialog");
     const load = mock(async () => ({
       default: ({ label }: { label: string }) => (
         <textarea dir="ltr" autoFocus aria-label={label} />
@@ -332,4 +330,89 @@ for (const { kind } of [{ kind: "part" }, { kind: "dialog" }] as const) {
     expect(document.activeElement === next.getByLabelText("Next")).toBe(true);
     expect(load).toHaveBeenCalledTimes(1);
   });
+}
+
+const { CatchBoundary } = await import("@tanstack/react-router");
+const { LazyPart } = await import("./lazy-part");
+const { frameDialog } = await import("./frame-dialog");
+
+for (const { owner } of [
+  { owner: "LazyPart" },
+  { owner: "framePart" },
+  { owner: "frameDialog" },
+] as const) {
+  for (const { phase } of [
+    { phase: "import" },
+    { phase: "render" },
+    { phase: "update" },
+  ] as const) {
+    test(`${owner} sends a failure during ${phase} to its owner exactly once`, async () => {
+      // Identical error in each case: its source decides which boundary owns it.
+      const error = failed();
+      const load = mock(async () => ({
+        default: ({ crash }: { crash: boolean }) => {
+          if (crash) {
+            throw error;
+          }
+          return <span>{common.done}</span>;
+        },
+      }));
+      if (phase === "import") {
+        load.mockRejectedValueOnce(error);
+      }
+      const Form = {
+        frameDialog: frameDialog(load, () => ({ close: () => undefined })),
+        framePart: framePart(load, "inline"),
+        LazyPart: (props: { crash: boolean }) => (
+          <LazyPart
+            load={load}
+            props={props}
+            failure={(retry) => (
+              <button type="button" onClick={retry}>
+                {common.retry}
+              </button>
+            )}
+          />
+        ),
+      }[owner];
+      const captureError = mock(() => undefined);
+      const caught = mock((_reason: unknown) => undefined);
+      const tree = (crash: boolean) => (
+        <IntlProvider locale="en" messages={messages}>
+          <textarea dir="ltr" aria-label="Draft" />
+          <CatchBoundary
+            getResetKey={() => 0}
+            onCatch={caught}
+            errorComponent={() => <span>{common.cancel}</span>}
+          >
+            <Form crash={crash} />
+          </CatchBoundary>
+        </IntlProvider>
+      );
+      const page = render(tree(phase === "render"), {
+        onCaughtError: createRootCaughtErrorHandler(() => ({ captureError })),
+      });
+      const editor = page.getByRole("textbox");
+      fireEvent.input(editor, { target: { value: "Edited draft" } });
+      if (phase === "import") {
+        fireEvent.click(
+          await page.findByRole("button", { name: common.retry }),
+        );
+        await page.findByText(common.done);
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(caught).not.toHaveBeenCalled();
+      } else {
+        if (phase === "update") {
+          await page.findByText(common.done);
+          page.rerender(tree(true));
+        }
+        await page.findByText(common.cancel);
+        expect(caught).toHaveBeenCalledTimes(1);
+        expect(caught.mock.calls[0]?.[0]).toBe(error);
+        expect(page.queryByRole("button", { name: common.retry })).toBeNull();
+      }
+      await waitFor(() => expect(captureError).toHaveBeenCalledTimes(1));
+      expect(page.getByDisplayValue("Edited draft")).toBe(editor);
+    });
+  }
 }
