@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 
 import {
   chatQueueChangedRealtimeEvent,
@@ -14,7 +14,12 @@ import {
   timersChangedRealtimeEvent,
 } from "@stll/api-contract";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import {
+  SESSION_REFUSED,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -40,6 +45,11 @@ class FakeEventSource extends EventTarget {
   /** The browser lost the connection and is retrying on its own. */
   drop() {
     this.readyState = 0;
+    this.dispatchEvent(new Event("error"));
+  }
+  /** The server refused the connection, and the browser gave up on it. */
+  refuse() {
+    this.readyState = FakeEventSource.CLOSED;
     this.dispatchEvent(new Event("error"));
   }
   push(data: unknown) {
@@ -85,9 +95,18 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { claimPage, isChoosingOrganization, readSessionForPage, setPageHost } =
+  await import("@/lib/account/page-document");
+const { testPageHost } =
+  await import("@/lib/account/page-document.test-fixtures");
+const { pageNotices } = await import("@/lib/account/page-notices");
+const { installSessionExpiredNotice } =
+  await import("@/lib/errors/session-expired-install");
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
+  restoreRealTimers();
   cleanup();
   globalThis.fetch = originalFetch;
   FakeEventSource.opened.length = 0;
@@ -587,6 +606,258 @@ test("a reopen after a drop re-reads everything the stream keeps fresh", async (
   expect(view.isStale(view.lawSuggestionComputer)).toBe(true);
   expect(view.isStale(view.timers)).toBe(true);
   expect(view.isStale(view.otherFirmContacts)).toBe(false);
+});
+
+/** Longer than any wait before the page asks for its session. */
+const PAST_THE_WAIT_MS = 20_000;
+
+const nobody = (headers?: Record<string, string>) =>
+  Response.json(null, headers === undefined ? undefined : { headers });
+const endedSession = () =>
+  nobody({ [SESSION_REFUSED_HEADER]: SESSION_REFUSED });
+
+/** The page asks half-way through the time the pages spread over. */
+const TURN = 0.5;
+const TURN_MS = 2500;
+
+/** A member's page whose session read gets `answer`. */
+const mountWithSession = (
+  answer: () => Response | Promise<Response>,
+  turn = TURN,
+) => {
+  let reads = 0;
+  const chance = spyOn(Math, "random").mockReturnValue(turn);
+  const report = spyOn(getAnalytics(), "captureError");
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/get-session")) {
+        reads += 1;
+        return await answer();
+      }
+      return Response.json({});
+    },
+    { preconnect: () => undefined },
+  );
+  jest.useFakeTimers();
+  const client = createStreamClient();
+  const stopNotice = installSessionExpiredNotice(client);
+  const { unmount } = renderHook(
+    () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const wait = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+      for (let step = 0; step < 20; step += 1) {
+        // Each step lets one more answer through.
+        await Promise.resolve();
+      }
+    });
+  };
+  return {
+    client,
+    [Symbol.dispose]: () => {
+      stopNotice();
+      chance.mockRestore();
+      report.mockRestore();
+    },
+    newest: () =>
+      FakeEventSource.opened.at(-1) ?? panic("the page opened no stream"),
+    notice: () => pageNotices.getState().expired,
+    reads: () => reads,
+    reports: () => report.mock.calls.length,
+    unmount,
+    wait,
+  };
+};
+
+test("a stream the server ended for good asks for the session once and tells that it ended", async () => {
+  using page = mountWithSession(endedSession);
+  await act(async () => {
+    page.newest().open();
+    page.newest().refuse();
+  });
+  expect(page.reads()).toBe(0);
+  for (let refusals = 0; refusals < 4; refusals += 1) {
+    await page.wait(PAST_THE_WAIT_MS);
+    await act(async () => page.newest().refuse());
+  }
+  expect(FakeEventSource.opened.length).toBeGreaterThan(3);
+  expect(page.reads()).toBe(1);
+  expect(page.notice()?.compact).toBe(true);
+  // The page keeps its member, so nothing on it goes.
+  expect(page.client.getQueryData(sessionOptions.queryKey)).toEqual(
+    STREAM_SESSION,
+  );
+});
+
+test.each([
+  ["nobody, without saying that the session ended", () => nobody()],
+  ["the same member", () => Response.json(STREAM_SESSION)],
+  ["an outage", () => new Response(null, { status: 502 })],
+  [
+    "no answer",
+    async () => await Promise.reject(new TypeError("Failed to fetch")),
+  ],
+  [
+    "no answer in time",
+    async () =>
+      await Promise.reject(new DOMException("Timed out", "TimeoutError")),
+  ],
+])(
+  "a session read that finds %s changes nothing and is not reported",
+  async (_name, answer) => {
+    using page = mountWithSession(answer);
+    await act(async () => {
+      page.newest().open();
+      page.newest().refuse();
+    });
+    await page.wait(PAST_THE_WAIT_MS);
+    expect(page.reads()).toBe(1);
+    expect(page.notice()).toBeNull();
+    expect(page.reports()).toBe(0);
+    expect(page.client.getQueryData(sessionOptions.queryKey)).toEqual(
+      STREAM_SESSION,
+    );
+  },
+);
+
+test.each([
+  { chance: 0, turnMs: 0 },
+  { chance: 0.9998, turnMs: 4999 },
+])(
+  "pages ask spread over five seconds: $chance is asked after $turnMs ms",
+  async ({ chance, turnMs }) => {
+    using page = mountWithSession(endedSession, chance);
+    await act(async () => {
+      page.newest().open();
+      page.newest().refuse();
+    });
+    if (turnMs > 0) {
+      await page.wait(turnMs - 1);
+    }
+    expect(page.reads()).toBe(0);
+    await page.wait(1);
+    expect(page.reads()).toBe(1);
+  },
+);
+
+test.each(["the stream is open again", "the page has left"])(
+  "an answer that comes once %s tells nothing",
+  async (meanwhile) => {
+    const answer = Promise.withResolvers<Response>();
+    using page = mountWithSession(async () => await answer.promise);
+    await act(async () => {
+      page.newest().open();
+      page.newest().refuse();
+    });
+    await page.wait(TURN_MS);
+    expect(page.reads()).toBe(1);
+    if (meanwhile === "the page has left") {
+      page.unmount();
+    } else {
+      await act(async () => page.newest().open());
+    }
+    answer.resolve(endedSession());
+    await page.wait(0);
+    expect(page.notice()).toBeNull();
+  },
+);
+
+test("a stream that opens again takes back what the page told, and no other notice", async () => {
+  using page = mountWithSession(endedSession);
+  const endAndTell = async () => {
+    await act(async () => page.newest().refuse());
+    await page.wait(TURN_MS);
+    expect(page.notice()?.compact).toBe(true);
+  };
+  await act(async () => page.newest().open());
+  await endAndTell();
+  await act(async () => page.newest().open());
+  expect(page.notice()).toBeNull();
+
+  await endAndTell();
+  const other = { title: "Another sign-in", description: undefined };
+  pageNotices.setState({ expired: other });
+  await act(async () => page.newest().open());
+  expect(page.notice()).toBe(other);
+
+  // One that is there already is not replaced either, so it is never taken back.
+  await act(async () => page.newest().refuse());
+  await page.wait(TURN_MS);
+  expect(page.reads()).toBe(3);
+  expect(page.notice()).toBe(other);
+});
+
+test.each(["on a sign-in page", "while the person chooses an organization"])(
+  "nothing is told %s",
+  async (where) => {
+    using page = mountWithSession(endedSession);
+    if (where === "on a sign-in page") {
+      window.history.replaceState(null, "", "/auth");
+    } else {
+      setPageHost(testPageHost({ isTypedTextHeld: () => true }));
+      claimPage({ userId: USER, organizationId: ORGANIZATION });
+      const withoutOrganization = {
+        ...STREAM_SESSION,
+        session: { ...STREAM_SESSION.session, activeOrganizationId: null },
+      };
+      await readSessionForPage({
+        read: async () => await Promise.resolve(withoutOrganization),
+        shown: () => null,
+      });
+      expect(isChoosingOrganization()).toBe(true);
+    }
+    try {
+      await act(async () => {
+        page.newest().open();
+        page.newest().refuse();
+      });
+      await page.wait(TURN_MS);
+      expect(page.reads()).toBe(1);
+      expect(page.notice()).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/contacts");
+      setPageHost(null);
+    }
+  },
+);
+
+test("a stream that opens again before its turn never asks for the session, and the next gap asks anew", async () => {
+  using page = mountWithSession(endedSession);
+  await act(async () => {
+    page.newest().open();
+    page.newest().refuse();
+  });
+  await page.wait(1000);
+  expect(FakeEventSource.opened).toHaveLength(2);
+  await act(async () => page.newest().open());
+  await page.wait(PAST_THE_WAIT_MS);
+  expect(page.reads()).toBe(0);
+
+  await act(async () => page.newest().refuse());
+  await page.wait(PAST_THE_WAIT_MS);
+  expect(page.reads()).toBe(1);
+});
+
+test("stays as today: a stream that only dropped, never opened or left with its page asks for no session", async () => {
+  using page = mountWithSession(endedSession);
+  await act(async () => page.newest().refuse());
+  await page.wait(PAST_THE_WAIT_MS);
+  await act(async () => {
+    page.newest().open();
+    page.newest().drop();
+  });
+  await page.wait(PAST_THE_WAIT_MS);
+  await act(async () => page.newest().refuse());
+  page.unmount();
+  await page.wait(PAST_THE_WAIT_MS);
+  expect(page.reads()).toBe(0);
 });
 
 test("a frame that is no known event refreshes nothing", async () => {
