@@ -101,11 +101,8 @@ export const frameDialog = <P extends object>(
     return (
       <FramePart
         key={attempt}
-        load={async () => {
-          const module = await load();
-          setLoaded(true);
-          return module;
-        }}
+        load={load}
+        onReady={() => setLoaded(true)}
         props={props}
         place={
           current

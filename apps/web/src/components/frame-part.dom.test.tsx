@@ -82,7 +82,9 @@ for (const { place } of [
         expect(load).toHaveBeenCalledTimes(2);
         expect(captureError).toHaveBeenCalledTimes(2);
         expect(reload).not.toHaveBeenCalled();
+        const address = window.location.href;
         fireEvent.click(again);
+        expect(window.location.href).toBe(address);
         expect(reload).toHaveBeenCalledTimes(1);
       }
       expect(page.getByDisplayValue("Edited draft")).toBe(editor);
@@ -310,3 +312,24 @@ test("dismissing an unloaded form ends just the request, without creating or cha
   expect(useQuickEntryStore.getState().dialog.status).toBe("closed");
   expect(page.getByDisplayValue("Draft in the page") === editor).toBe(true);
 });
+
+for (const { kind } of [{ kind: "part" }, { kind: "dialog" }] as const) {
+  test(`a loaded frame ${kind} restores its field on the first render after remount`, async () => {
+    const { frameDialog } = await import("./frame-dialog");
+    const load = mock(async () => ({
+      default: ({ label }: { label: string }) => (
+        <textarea dir="ltr" autoFocus aria-label={label} />
+      ),
+    }));
+    const Form =
+      kind === "part"
+        ? framePart(load, "inline")
+        : frameDialog(load, () => ({ close: () => undefined }));
+    const first = render(<Form label="First" />);
+    await first.findByLabelText("First");
+    first.unmount();
+    const next = render(<Form label="Next" />);
+    expect(document.activeElement === next.getByLabelText("Next")).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+}

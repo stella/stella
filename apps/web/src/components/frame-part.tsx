@@ -29,7 +29,7 @@ const PartFailure = ({
 }): ReactNode => {
   const t = useTranslations();
   const label = retry ? t("common.retry") : t("common.reload");
-  const run = retry ?? reloadDocument;
+  const run = retry ?? (() => reloadDocument());
   const notice = (
     <RecoverableErrorStatus
       className="flex w-full items-start gap-2 px-3 py-2 text-sm sm:py-2.5"
@@ -75,16 +75,19 @@ export const FramePart = <P extends object>({
   load,
   props,
   place,
+  onReady,
   pending,
 }: {
   load: PartLoad<P>;
   props: P;
   place: Place;
+  onReady?: (() => void) | undefined;
   pending?: ReactNode;
 }) => {
   const [retried, setRetried] = useState(false);
   return (
     <LazyPart
+      onReady={onReady}
       load={load}
       props={props}
       pending={pending}

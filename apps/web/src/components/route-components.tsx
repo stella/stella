@@ -400,7 +400,7 @@ export const ReportProblem = ({
       )}
       <Button
         loading={opening}
-        onClick={needsReload ? reloadDocument : open}
+        onClick={needsReload ? () => reloadDocument() : open}
         size="sm"
         variant="outline"
       >
