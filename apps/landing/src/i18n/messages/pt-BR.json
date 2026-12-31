@@ -21,7 +21,7 @@
     "days": "45 dias",
     "deadlines": "Quais prazos vencem esta semana no projeto Atlas?",
     "desktopBody": "Use sua assinatura do ChatGPT ou do Claude na stella. O uso conta para os limites do seu plano atual.",
-    "desktopSetup": "Abra a stella desktop e acesse Configurações → Geral → Assinaturas de IA. Escolha ChatGPT ou Claude Code e siga as instruções para entrar.",
+    "desktopSetup": "Abra a stella desktop e acesse Configurações → IA → Assinaturas de IA. Escolha ChatGPT ou Claude Code e siga as instruções para entrar.",
     "distribution": "Contrato de distribuição",
     "explore": "Explorar CLI e MCP",
     "grouped": "Resultados agrupados por órgão",

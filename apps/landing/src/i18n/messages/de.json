@@ -21,7 +21,7 @@
     "days": "45 Tage",
     "deadlines": "Was steht diese Woche im Projekt Atlas an?",
     "desktopBody": "Nutzen Sie Ihr ChatGPT- oder Claude-Abo in stella. Die Nutzung wird auf Ihr bestehendes Kontingent angerechnet.",
-    "desktopSetup": "Öffnen Sie stella desktop und wählen Sie Einstellungen → Allgemein → KI-Abos. Wählen Sie ChatGPT oder Claude Code und folgen Sie den Anweisungen zur Anmeldung.",
+    "desktopSetup": "Öffnen Sie stella desktop und wählen Sie Einstellungen → KI → KI-Abos. Wählen Sie ChatGPT oder Claude Code und folgen Sie den Anweisungen zur Anmeldung.",
     "distribution": "Vertriebsvertrag",
     "explore": "CLI und MCP entdecken",
     "grouped": "Nach Behörde gruppiert",

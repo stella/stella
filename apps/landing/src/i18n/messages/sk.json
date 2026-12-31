@@ -21,7 +21,7 @@
     "days": "45 dní",
     "deadlines": "Aké lehoty nás tento týždeň čakajú v projekte Atlas?",
     "desktopBody": "V aplikácii stella využijete svoje predplatné ChatGPT alebo Claude. Čerpáte pritom limit svojho aktuálneho programu.",
-    "desktopSetup": "V aplikácii stella desktop otvorte Nastavenia → Všeobecné → Predplatné AI. Vyberte ChatGPT alebo Claude Code a podľa pokynov sa prihláste.",
+    "desktopSetup": "V aplikácii stella desktop otvorte Nastavenia → AI → Predplatné AI. Vyberte ChatGPT alebo Claude Code a podľa pokynov sa prihláste.",
     "distribution": "Distribučná zmluva",
     "explore": "Viac o CLI a MCP",
     "grouped": "Zoskupené podľa orgánu",

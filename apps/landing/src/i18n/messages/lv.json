@@ -21,7 +21,7 @@
     "days": "45 dienas",
     "deadlines": "Kādi termiņi projektā “Atlas” ir šonedēļ?",
     "desktopBody": "Izmantojiet savu ChatGPT vai Claude abonementu lietotnē stella. Lietojums tiek ieskaitīts Jūsu esošajā plānā.",
-    "desktopSetup": "Datorā atveriet lietotni stella un izvēlieties Iestatījumi → Vispārīgi → AI abonementi. Izvēlieties ChatGPT vai Claude Code un izpildiet pierakstīšanās norādījumus.",
+    "desktopSetup": "Datorā atveriet lietotni stella un izvēlieties Iestatījumi → AI → AI abonementi. Izvēlieties ChatGPT vai Claude Code un izpildiet pierakstīšanās norādījumus.",
     "distribution": "Izplatīšanas līgums",
     "explore": "Vairāk par CLI un MCP",
     "grouped": "Grupēts pēc iestādes",

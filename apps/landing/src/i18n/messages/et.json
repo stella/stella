@@ -21,7 +21,7 @@
     "days": "45 päeva",
     "deadlines": "Millised on projekti Atlas selle nädala tähtajad?",
     "desktopBody": "Kasuta rakenduses stella oma ChatGPT või Claude’i tellimust. Kasutus läheb sinu praeguse paketi arvestusse.",
-    "desktopSetup": "Ava arvutis rakendus stella ja vali Seaded → Üldine → AI-tellimused. Vali ChatGPT või Claude Code ja järgi sisselogimisjuhiseid.",
+    "desktopSetup": "Ava arvutis rakendus stella ja vali Seaded → AI → AI-tellimused. Vali ChatGPT või Claude Code ja järgi sisselogimisjuhiseid.",
     "distribution": "Turustusleping",
     "explore": "Tutvu CLI ja MCP-ga",
     "grouped": "Rühmitatud asutuse järgi",

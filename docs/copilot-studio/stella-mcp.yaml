@@ -14,10 +14,12 @@ securityDefinitions:
     authorizationUrl: https://my.stll.app/api/auth/oauth2/authorize
     tokenUrl: https://my.stll.app/api/auth/oauth2/token
     scopes:
+      offline_access: Refresh the signed-in user’s connection.
       "stella:search": Search accessible records.
       "stella:read": Read accessible matters and documents.
 security:
   - stellaOAuth:
+      - offline_access
       - "stella:search"
       - "stella:read"
 paths:

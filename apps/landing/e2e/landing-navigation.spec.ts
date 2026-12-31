@@ -378,3 +378,25 @@ for (const { path, width } of [
     ).toBeLessThanOrEqual(1);
   });
 }
+
+test("setup snippets copy after visiting the product page and returning", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.locator('#ai-apps a[href*="/product/cli-mcp"]').click();
+  await page.waitForURL("**/product/cli-mcp/");
+  const copy = page.locator("[data-copy-snippet]").first();
+  await copy.click();
+  await expect(copy).toHaveClass(/is-copied/u);
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.locator("#ai-apps .codex > button").click();
+  const command = page.getByRole("dialog").locator("[data-copy-snippet]");
+  await command.click();
+  await expect(command).toHaveClass(/is-copied/u);
+  expect(await page.evaluate(async () => navigator.clipboard.readText())).toBe(
+    await command.getAttribute("data-copy-snippet"),
+  );
+});

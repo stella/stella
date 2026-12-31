@@ -21,7 +21,7 @@
     "days": "45 nap",
     "deadlines": "Milyen határidők vannak ezen a héten az Atlas projektben?",
     "desktopBody": "Használja ChatGPT- vagy Claude-előfizetését a stella alkalmazásban. A használat a meglévő keretébe számít bele.",
-    "desktopSetup": "A stella desktop alkalmazásban nyissa meg a Beállítások → Általános → AI-előfizetések részt. Válassza a ChatGPT vagy a Claude Code lehetőséget, majd kövesse a bejelentkezési útmutatót.",
+    "desktopSetup": "A stella desktop alkalmazásban nyissa meg a Beállítások → AI → AI-előfizetések részt. Válassza a ChatGPT vagy a Claude Code lehetőséget, majd kövesse a bejelentkezési útmutatót.",
     "distribution": "Forgalmazási szerződés",
     "explore": "A CLI és az MCP bemutatása",
     "grouped": "Hatóság szerint csoportosítva",

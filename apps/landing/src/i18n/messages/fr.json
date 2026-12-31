@@ -21,7 +21,7 @@
     "days": "45 jours",
     "deadlines": "Quelles sont les échéances de la semaine pour le projet Atlas ?",
     "desktopBody": "Utilisez votre abonnement ChatGPT ou Claude dans stella. Votre consommation est décomptée de votre forfait actuel.",
-    "desktopSetup": "Ouvrez stella desktop et accédez à Paramètres → Général → Abonnements IA. Choisissez ChatGPT ou Claude Code et suivez les instructions de connexion.",
+    "desktopSetup": "Ouvrez stella desktop et accédez à Paramètres → IA → Abonnements IA. Choisissez ChatGPT ou Claude Code et suivez les instructions de connexion.",
     "distribution": "Contrat de distribution",
     "explore": "Découvrir la CLI et le MCP",
     "grouped": "Résultats classés par autorité",

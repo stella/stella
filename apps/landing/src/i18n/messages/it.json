@@ -21,7 +21,7 @@
     "days": "45 giorni",
     "deadlines": "Quali sono le scadenze di questa settimana per il progetto Atlas?",
     "desktopBody": "Usa il tuo abbonamento a ChatGPT o Claude in stella. I consumi rientrano nei limiti del tuo piano attuale.",
-    "desktopSetup": "Apri stella desktop e vai su Impostazioni → Generali → Abbonamenti AI. Scegli ChatGPT o Claude Code e segui le istruzioni per accedere.",
+    "desktopSetup": "Apri stella desktop e vai su Impostazioni → AI → Abbonamenti AI. Scegli ChatGPT o Claude Code e segui le istruzioni per accedere.",
     "distribution": "Contratto di distribuzione",
     "explore": "Esplora CLI e MCP",
     "grouped": "Risultati raggruppati per autorità",

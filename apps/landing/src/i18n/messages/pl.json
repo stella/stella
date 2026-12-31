@@ -21,7 +21,7 @@
     "days": "45 dni",
     "deadlines": "Jakie terminy przypadają w tym tygodniu w projekcie Atlas?",
     "desktopBody": "Korzystaj z subskrypcji ChatGPT lub Claude w aplikacji stella. Zużycie wlicza się do limitu Twojego planu.",
-    "desktopSetup": "W aplikacji stella desktop otwórz Ustawienia → Ogólne → Subskrypcje AI. Wybierz ChatGPT lub Claude Code i zaloguj się zgodnie z instrukcjami.",
+    "desktopSetup": "W aplikacji stella desktop otwórz Ustawienia → AI → Subskrypcje AI. Wybierz ChatGPT lub Claude Code i zaloguj się zgodnie z instrukcjami.",
     "distribution": "Umowa dystrybucyjna",
     "explore": "Poznaj CLI i MCP",
     "grouped": "Pogrupowano według organu",

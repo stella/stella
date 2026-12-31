@@ -21,7 +21,7 @@
     "days": "45 days",
     "deadlines": "What’s due this week on Project Atlas?",
     "desktopBody": "Use your ChatGPT or Claude subscription in stella. Usage counts toward your existing plan.",
-    "desktopSetup": "Open stella desktop and go to Settings → General → AI subscriptions. Choose ChatGPT or Claude Code and follow the sign-in prompts.",
+    "desktopSetup": "Open stella desktop and go to Settings → AI → AI subscriptions. Choose ChatGPT or Claude Code and follow the sign-in prompts.",
     "distribution": "Distribution agreement",
     "explore": "Explore CLI & MCP",
     "grouped": "Grouped by authority",
