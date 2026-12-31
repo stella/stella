@@ -7,7 +7,6 @@ import { cn } from "@stll/ui/utils";
 
 import { DECISION_LIST_HEADING_KEYS } from "@/features/case-law/decision-order.logic";
 import type { DecisionOrder } from "@/features/case-law/decision-order.logic";
-import { useFormatter } from "@/i18n/formatting-context";
 
 type CaseLawResultsSummaryProps = {
   exactCount: number;
@@ -15,13 +14,11 @@ type CaseLawResultsSummaryProps = {
   order: DecisionOrder;
   /** The count still answers the previous search; say so without hiding it. */
   isRefreshing: boolean;
-  page: number;
   relaxedHitCount: number | undefined;
   total: SearchTotal;
   /**
    * The count is on its way in the search's own description request: the
-   * line holds its place, shimmering, rather than reading "page 1" and then
-   * growing.
+   * line holds its place, shimmering, rather than growing once it arrives.
    */
   totalPending: boolean;
 };
@@ -29,35 +26,38 @@ type CaseLawResultsSummaryProps = {
 export const CaseLawResultsSummary = ({
   isRefreshing,
   ...summary
-}: CaseLawResultsSummaryProps) => (
-  <div
-    aria-busy={isRefreshing}
-    className={cn(
-      "transition-opacity duration-200",
-      isRefreshing && "opacity-56",
-    )}
-  >
-    <CaseLawResultsSummaryText {...summary} />
-  </div>
-);
+}: CaseLawResultsSummaryProps) => {
+  const text = useResultsSummaryText(summary);
+  // Nothing to say takes no place in the row, not even a gap.
+  if (text === null) {
+    return null;
+  }
+  return (
+    <div
+      aria-busy={isRefreshing}
+      className={cn(
+        "transition-opacity duration-200",
+        isRefreshing && "opacity-56",
+      )}
+    >
+      {text}
+    </div>
+  );
+};
 
-const CaseLawResultsSummaryText = ({
+const useResultsSummaryText = ({
   exactCount,
   order,
-  page,
   relaxedHitCount = 0,
   total,
   totalPending,
 }: Omit<CaseLawResultsSummaryProps, "isRefreshing">) => {
   const t = useTranslations();
-  const format = useFormatter();
 
   if (order.type === "browse") {
     return (
       <h2 className="text-muted-foreground text-xs font-medium">
-        {page > 1
-          ? t("common.page", { page: format.number(page) })
-          : t(DECISION_LIST_HEADING_KEYS[order.sort])}
+        {t(DECISION_LIST_HEADING_KEYS[order.sort])}
       </h2>
     );
   }
@@ -72,8 +72,7 @@ const CaseLawResultsSummaryText = ({
     if (total.type === SEARCH_TOTAL_TYPE.NOT_COUNTED) {
       return (
         <p aria-busy={totalPending} className="text-xs tabular-nums">
-          {t("caseLaw.pagination.pageWithPartialMatchCount", {
-            page: format.number(page),
+          {t("caseLaw.pagination.partialMatchCount", {
             relaxedCount: relaxedHitCount,
           })}
           {totalPending && (
@@ -85,9 +84,8 @@ const CaseLawResultsSummaryText = ({
     if (total.type === SEARCH_TOTAL_TYPE.ESTIMATE) {
       return (
         <p className="text-xs tabular-nums">
-          {t("caseLaw.pagination.pageWithEstimatedMatchCounts", {
+          {t("caseLaw.pagination.estimatedMatchCounts", {
             exactCount: total.count,
-            page: format.number(page),
             relaxedCount: relaxedHitCount,
           })}
         </p>
@@ -95,9 +93,8 @@ const CaseLawResultsSummaryText = ({
     }
     return (
       <p className="text-xs tabular-nums">
-        {t("caseLaw.pagination.pageWithMatchCounts", {
+        {t("caseLaw.pagination.matchCounts", {
           exactCount: total.count,
-          page: format.number(page),
           relaxedCount: relaxedHitCount,
         })}
       </p>
@@ -107,30 +104,25 @@ const CaseLawResultsSummaryText = ({
     case SEARCH_TOTAL_TYPE.EXACT:
       return (
         <p className="text-xs tabular-nums">
-          {t("caseLaw.pagination.pageWithResultCount", {
+          {t("search.resultCount", {
             count: total.count,
-            page: format.number(page),
           })}
         </p>
       );
     case SEARCH_TOTAL_TYPE.ESTIMATE:
       return (
         <p className="text-xs tabular-nums">
-          {t("caseLaw.pagination.pageWithEstimatedResultCount", {
+          {t("caseLaw.pagination.estimatedResultCount", {
             count: total.count,
-            page: format.number(page),
           })}
         </p>
       );
     case SEARCH_TOTAL_TYPE.NOT_COUNTED:
-      return (
-        <p aria-busy={totalPending} className="text-xs tabular-nums">
-          {t("common.page", { page: format.number(page) })}
-          {totalPending && (
-            <InlineSkeleton className="ms-2 inline-block h-3 w-24 align-middle" />
-          )}
+      return totalPending ? (
+        <p aria-busy className="text-xs">
+          <InlineSkeleton className="inline-block h-3 w-24 align-middle" />
         </p>
-      );
+      ) : null;
     default:
       total satisfies never;
       return panic("Unhandled search total");

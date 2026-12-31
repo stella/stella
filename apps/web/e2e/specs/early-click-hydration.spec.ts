@@ -57,11 +57,13 @@ test("early click on a non-disclosure button is not replayed after hydration", a
   });
 
   const nonDisclosure = page.getByRole("button", {
-    name: "Wrap content",
+    name: "Clear filters",
     exact: true,
   });
   try {
-    await page.goto("/law/cases?country=cze", { waitUntil: "commit" });
+    await page.goto("/law/cases?country=cze&from=2020-01-01", {
+      waitUntil: "commit",
+    });
     await expect(nonDisclosure).toBeVisible(ready);
     await expect(nonDisclosure).toBeEnabled(ready);
     await nonDisclosure.click(ready);
@@ -73,7 +75,7 @@ test("early click on a non-disclosure button is not replayed after hydration", a
   const filters = page.getByRole("button", { name: /^Filters/u });
   await filters.click(ready);
   await expect(filters).toHaveAttribute("aria-expanded", "true", ready);
-  await expect(nonDisclosure).not.toHaveAttribute("aria-pressed", "true");
+  expect(new URL(page.url()).searchParams.get("from")).toBe("2020-01-01");
 });
 
 test("clicking a disclosure control after hydration runs only once", async ({
