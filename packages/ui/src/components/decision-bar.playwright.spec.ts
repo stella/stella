@@ -46,6 +46,69 @@ for (const rtl of [false, true]) {
   });
 }
 
+for (const { touch, ...screen } of [
+  { width: 390, height: 844, touch: true },
+  { width: 390, height: 420, touch: true },
+  { width: 1280, height: 600, touch: false },
+]) {
+  test.describe(`a long confirmation at ${screen.width}x${screen.height}`, () => {
+    test.use({ hasTouch: touch, isMobile: touch, viewport: screen });
+
+    for (const kind of ["Simple", "Typed"] as const) {
+      test(`@webkit scrolls above its buttons and says why it failed, ${kind}`, async ({
+        page,
+      }) => {
+        await page.goto(`${path}?long`);
+        await page.getByRole("button", { name: kind, exact: true }).click();
+        const dialog = page.getByRole("alertdialog");
+        const heading = dialog.getByRole("heading");
+        const cancel = dialog.getByRole("button", { name: "Cancel" });
+        const remove = dialog.getByRole("button", { name: "Delete" });
+        const field = dialog.getByRole("textbox");
+        // It opens where the reading starts: a field further down waits.
+        await expect(
+          kind === "Simple" && !touch ? cancel : dialog,
+        ).toBeFocused();
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await expect(heading).toBeInViewport();
+        for (const part of [
+          dialog.getByText("Line 40", { exact: true }),
+          ...(kind === "Typed" ? [field] : []),
+          heading,
+        ]) {
+          await part.scrollIntoViewIfNeeded();
+          await expect(part).toBeInViewport();
+          await expect(cancel).toBeInViewport({ ratio: 1 });
+          await expect(remove).toBeInViewport({ ratio: 1 });
+        }
+        if (kind === "Typed") {
+          await field.fill("Lease");
+        }
+        await remove.click();
+        await expect(dialog.getByRole("alert")).toBeInViewport({ ratio: 1 });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await cancel.click();
+        await expect(dialog).toBeHidden();
+      });
+    }
+  });
+}
+
+test("@webkit the field a person types in stays in view when the window gets lower", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?long`);
+  await page.getByRole("button", { name: "Typed", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  const field = dialog.getByRole("textbox");
+  await field.fill("Lea");
+  await page.setViewportSize({ width: 390, height: 420 });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(dialog.locator("label")).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeFocused();
+});
+
 test("conditional choices, a growing label and text zoom remeasure the live controls", async ({
   page,
 }) => {

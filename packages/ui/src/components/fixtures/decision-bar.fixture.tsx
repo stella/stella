@@ -5,7 +5,7 @@ import {ReviewDecisionActions} from "../../review/review-decision-actions";
 import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
-import {DestructiveConfirm} from "../destructive-confirm-dialog";
+import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
 import {DialogFooter} from "../dialog";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
 import {SheetFooter} from "../sheet";
@@ -44,6 +44,48 @@ const Confirmation = () => {
   );
 };
 
+/** Confirmations with more to read than a screen holds. */
+const LongConfirmations = () => {
+  const common = {
+    cancelLabel: "Cancel",
+    confirmLabel: "Delete",
+    describeFailure: () => "Could not delete",
+    description: Array.from({ length: 40 }, (_, line) => (
+      <span className="block" key={`line-${line}`}>
+        {`Line ${line + 1}`}
+      </span>
+    )),
+    onConfirm: async () =>
+      await Promise.resolve({
+        type: "failed" as const,
+        message: "Could not delete",
+      }),
+  };
+  const [open, setOpen] = useState<"simple" | "typed" | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <TooltipProvider>
+      <Button onClick={() => setOpen("simple")}>Simple</Button>
+      <Button onClick={() => setOpen("typed")}>Typed</Button>
+      <DestructiveConfirm
+        {...common}
+        onOpenChange={close}
+        open={open === "simple"}
+        title="Delete item?"
+      />
+      <DestructiveConfirmDialog
+        {...common}
+        confirmation="Lease"
+        inputLabel="Type the name"
+        loading={false}
+        onOpenChange={close}
+        open={open === "typed"}
+        title="Delete “Lease”?"
+      />
+    </TooltipProvider>
+  );
+};
+
 const Fixture=()=>{
  const saveLabel=rtl?"حفظ":"Save";
  const [busy,setBusy]=useState(false);
@@ -78,5 +120,12 @@ const Fixture=()=>{
  <label><input type="checkbox" checked={extra} onChange={()=>setExtra(!extra)}/>Extra</label>
  </main></TooltipProvider>;
 };
+const Shown = () => {
+  const params = new URLSearchParams(location.search);
+  if (params.has("long")) {
+    return <LongConfirmations />;
+  }
+  return params.has("confirm") ? <Confirmation /> : <Fixture/>;
+};
 const root=document.querySelector("#root");
-if(root){createRoot(root).render(new URLSearchParams(location.search).has("confirm") ? <Confirmation /> : <Fixture/>);}
+if(root){createRoot(root).render(<Shown />);}
