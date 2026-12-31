@@ -117,10 +117,44 @@ test("pasted hex accepts whitespace and shorthand without accepting partial edit
   await page.getByRole("button", { name: "Custom color" }).click();
   const input = page.getByRole("textbox", { name: "Custom hex color" });
   const selected = page.getByRole("status", { name: "Selected color" });
-  await input.fill("  #abc  ");
+  await input.selectText();
+  await input.evaluate((element) => {
+    if (element instanceof HTMLInputElement) {
+      element.setRangeText("  #abc  ", 0, element.value.length);
+      element.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          inputType: "insertFromPaste",
+          data: "  #abc  ",
+        }),
+      );
+    }
+  });
   expect(await selected.textContent()).toBe("AABBCC");
   await input.fill("  123456  ");
   await expect(selected).toHaveText("123456");
   await input.fill("#ab?");
   await expect(selected).toHaveText("123456");
+});
+
+test("typing six digits leaves the colour alone at three until committed @webkit", async ({
+  page,
+}) => {
+  await page.goto(fixturePath);
+  const button = page.getByRole("button", { name: "Custom color" });
+  await button.click();
+  const input = page.getByRole("textbox", { name: "Custom hex color" });
+  const selected = page.getByRole("status", { name: "Selected color" });
+  await input.clear();
+  await input.pressSequentially("1A7");
+  expect(await selected.textContent()).toBe("EF4444");
+  await input.pressSequentially("B5C");
+  await expect(selected).toHaveText("1A7B5C");
+  await input.fill("abc");
+  await input.press("Enter");
+  await expect(selected).toHaveText("AABBCC");
+  await button.click();
+  await input.fill("f93");
+  await input.press("Escape");
+  await expect(selected).toHaveText("FF9933");
 });

@@ -183,7 +183,7 @@ test("the loading picture names the ink choices and starts with red selected", a
     labels.markupWhite,
     labels.customColor,
   ]) {
-    const button = await view.findByRole("button", { name });
+    const button = view.getByRole("button", { name });
     expect(palette.contains(button)).toBe(true);
     expect(button.getAttribute("aria-pressed")).toBe(
       String(name === labels.markupRed),

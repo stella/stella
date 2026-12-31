@@ -778,7 +778,7 @@ test("ink and highlighter recall only their own custom colours", async ({
   }
 });
 
-for (const close of ["Escape", "Enter", "outside"] as const) {
+for (const close of ["Escape", "Enter"] as const) {
   test(`closing custom ink with ${close} resumes the text at its caret`, async ({
     page,
   }) => {
@@ -792,11 +792,7 @@ for (const close of ["Escape", "Enter", "outside"] as const) {
     await pick("More colors");
     const field = page.getByRole("textbox", { name: "Custom hex color" });
     await field.fill("119966");
-    if (close === "outside") {
-      await page.locator("header h1").click();
-    } else {
-      await field.press(close);
-    }
+    await field.press(close);
     await expect(field).toBeHidden();
     await expect(text).toBeFocused();
     await page.keyboard.type("x");
@@ -845,4 +841,78 @@ test("custom ink and highlights leave redactions opaque even when saved mid-drag
     [171, 205, 239, 255],
     [17, 34, 51, 255],
   ]);
+});
+
+for (const action of ["Undo", "Highlight", "Name", "header"] as const) {
+  test(`a press on ${action} finishes the draft behind the custom picker`, async ({
+    page,
+  }) => {
+    const { pick, drag } = await openImageClip(page);
+    await page.setViewportSize({ width: 1100, height: 650 });
+    await pick("Text");
+    await drag([420, 460], [420, 460]);
+    const text = page.getByRole("textbox", { name: "Text", exact: true });
+    await text.fill("TOTAL");
+    await pick("More colors");
+    const field = page.getByRole("textbox", { name: "Custom hex color" });
+    await field.fill("167A56");
+    if (action === "Name") {
+      const name = page.getByRole("textbox", { name: "Name", exact: true });
+      await name.click();
+      await expect(
+        page.locator('[data-slot="color-picker-custom-popup"]'),
+      ).toHaveCount(0);
+      await expect(name).toBeFocused();
+      await page.keyboard.type("X");
+      await expect(name).toHaveValue(/X/u);
+    } else if (action === "header") {
+      await page.locator("header h1").click();
+    } else {
+      await pick(action);
+    }
+    await expect(
+      page.locator('[data-slot="color-picker-custom-popup"]'),
+    ).toHaveCount(0);
+    expect(await text.count()).toBe(0);
+    if (action === "Undo") {
+      await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+      await pick("Redo");
+    } else if (action === "Highlight") {
+      await pick("Light blue");
+    }
+    await pick("Save as new clip");
+    await savedClip(page, []);
+    const green = await page.evaluate(() => {
+      const context: CanvasRenderingContext2D = Reflect.get(
+        window,
+        "savedClip",
+      );
+      const { data } = context.getImageData(410, 440, 120, 40);
+      return data.some(
+        (channel, i) =>
+          i % 4 === 0 &&
+          channel === 22 &&
+          data[i + 1] === 122 &&
+          data[i + 2] === 86,
+      );
+    });
+    expect(green).toBe(true);
+  });
+}
+
+test("Name keeps the caret when leaving custom ink without a text draft", async ({
+  page,
+}) => {
+  const { pick } = await openImageClip(page);
+  await pick("More colors");
+  const field = page.getByRole("textbox", { name: "Custom hex color" });
+  await field.fill("167A56");
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.click();
+  await expect(
+    page.locator('[data-slot="color-picker-custom-popup"]'),
+  ).toHaveCount(0);
+  expect(
+    await name.evaluate((element) => element === document.activeElement),
+  ).toBe(true);
 });

@@ -1,6 +1,5 @@
 "use client";
 
-import { lazy, Suspense } from "react";
 import type * as React from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
@@ -20,8 +19,7 @@ import {
   looksLikeHex,
 } from "./color-swatch";
 import type { HexColorPickerLabels } from "./hex-color-picker";
-
-const InlineColorPicker = lazy(async () => import("./inline-color-picker"));
+import InlineColorPicker from "./inline-color-picker";
 
 type CustomColor = HexColorPickerLabels & {
   /** Last non-preset colour for this palette, in six hex digits. */
@@ -185,15 +183,7 @@ const ColorPickerContent = (props: ColorPickerContentProps) => {
       ? value
       : (paletteColorOf(value) ?? value);
   if (props.presentation === "inline") {
-    return (
-      <Suspense
-        fallback={
-          <div aria-hidden className={props.size === "sm" ? "h-5" : "h-11"} />
-        }
-      >
-        <InlineColorPicker {...props} value={selectedValue} />
-      </Suspense>
-    );
+    return <InlineColorPicker {...props} value={selectedValue} />;
   }
 
   return (

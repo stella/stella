@@ -326,7 +326,7 @@ const MarkupTextField = ({
     if (
       target instanceof Element &&
       target !== textRef.current &&
-      !document.querySelector(CUSTOM_COLOR_POPUP) &&
+      !target.closest(CUSTOM_COLOR_POPUP) &&
       !paletteRef.current?.contains(target) &&
       !target.closest("[data-base-ui-focus-guard]")
     ) {

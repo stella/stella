@@ -103,8 +103,8 @@ const prefersBlackTick = (red: number, green: number, blue: number) => {
   return black >= white;
 };
 
-const normalizeHex = (value: string) =>
-  /^[a-fA-F0-9]{3}$/u.test(value) ? value.replace(/./gu, "$&$&") : value;
+const isShortHex = (value: string) => /^[a-fA-F0-9]{3}$/u.test(value);
+const expandHex = (value: string) => value.replace(/./gu, "$&$&");
 
 const CustomColorControls = ({
   labels,
@@ -115,7 +115,7 @@ const CustomColorControls = ({
   labels: CustomColor;
   hex: string;
   input: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, commit?: boolean) => void;
 }) => (
   <div className="flex flex-col gap-2" dir="ltr">
     <Suspense fallback={<div aria-hidden className="h-36" />}>
@@ -125,9 +125,15 @@ const CustomColorControls = ({
       <span className="text-muted-foreground text-xs">#</span>
       <Input
         aria-label={labels.customHex}
-        aria-invalid={!looksLikeHex(normalizeHex(input))}
+        aria-invalid={!looksLikeHex(input) && !isShortHex(input)}
         dir="ltr"
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) =>
+          onChange(
+            event.currentTarget.value,
+            event.nativeEvent instanceof InputEvent &&
+              event.nativeEvent.inputType === "insertFromPaste",
+          )
+        }
         size="sm"
         value={input}
       />
@@ -157,12 +163,20 @@ const InlineCustomColor = ({
   // edits to an open session so they never carry over to another palette.
   const [input, setInput] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const swatch = selected ? hex : labels.lastValue;
   const initial = swatch ?? hex ?? "000000";
-  const change = (raw: string) => {
+  const close = () => {
+    if (input && isShortHex(input)) {
+      onSelect?.(expandHex(input));
+    }
+    setInput(null);
+  };
+  const change = (raw: string, commit = false) => {
     const inputValue = raw.trim().replace(/^#/u, "").toUpperCase();
-    setInput(inputValue);
-    const next = normalizeHex(inputValue);
+    const next =
+      commit && isShortHex(inputValue) ? expandHex(inputValue) : inputValue;
+    setInput(next);
     if (looksLikeHex(next)) {
       onSelect?.(next);
     }
@@ -171,8 +185,12 @@ const InlineCustomColor = ({
     <Popover
       open={input !== null}
       onOpenChange={(next) => {
-        setInput(next ? initial : null);
-        if (next && swatch && !selected) {
+        if (!next) {
+          close();
+          return;
+        }
+        setInput(initial);
+        if (swatch && !selected) {
           onSelect?.(swatch);
         }
       }}
@@ -197,7 +215,14 @@ const InlineCustomColor = ({
         {selected && <InlineCheck size={size} cssColor={`#${hex}`} />}
       </PopoverTrigger>
       <PopoverPopup
-        finalFocus={() => labels.finalFocus?.current ?? trigger.current ?? true}
+        ref={popup}
+        finalFocus={() => {
+          const active = document.activeElement;
+          if (active !== document.body && !popup.current?.contains(active)) {
+            return false;
+          }
+          return labels.finalFocus?.current ?? trigger.current ?? true;
+        }}
         onKeyDown={(event) => {
           if (
             event.key === "Enter" &&
@@ -207,7 +232,7 @@ const InlineCustomColor = ({
           ) {
             event.preventDefault();
             event.stopPropagation();
-            setInput(null);
+            close();
           }
         }}
         align="end"
