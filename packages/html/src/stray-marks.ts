@@ -64,6 +64,12 @@ const EMBEDDED_ELEMENTS: ReadonlySet<string> = new Set(
   msub msubsup msup mtable mtd mtext mtr munder munderover`.split(/\s+/u),
 );
 
+// parser-output-unchanged: expose the same names to the metadata predicate.
+export const ELEMENT_NAMES: readonly string[] = [
+  ...HTML_ELEMENTS,
+  ...EMBEDDED_ELEMENTS,
+];
+
 // Sticky matching checks only the name at the given opening bracket.
 const TAG_START =
   /<(?:!--|!doctype\b|!\[cdata\[|\?[a-z]|\/?(?<name>[a-z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/iuy;

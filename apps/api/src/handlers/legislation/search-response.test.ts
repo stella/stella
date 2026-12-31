@@ -60,6 +60,17 @@ const hitWithText = (text: string, headline: string) =>
     score: -Number.MAX_VALUE,
   }) as const;
 
+test("quoted statute titles stay literal in search and highlighted excerpts", () => {
+  const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";
+  const hit = projectLegislationSearchHit(
+    hitWithText(title, `<mark>${escapeSearchHtml(title)}</mark>`),
+  );
+  expect(hit.title).toBe(title);
+  expect(hit.headline).toBe(
+    "<mark>&lt;&lt;i diritti&gt;&gt; &lt;&lt;/script&gt;&gt; &lt;&lt;img src=x onerror=1&gt;&gt;</mark>",
+  );
+});
+
 const assertBalanced = (headline: string) => {
   let depth = 0;
   for (const tag of headline.matchAll(/<\/?mark>/gu)) {
