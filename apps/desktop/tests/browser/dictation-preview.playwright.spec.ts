@@ -485,9 +485,10 @@ test("the floating bar keeps its place through speech, silence and private field
   await answer(page, { ...floating, noSoundDevice: "AirPods Max" });
   await expect(bar).toContainText("AirPods Max");
   expect((await bar.boundingBox())?.y).toBe(rest?.y);
-  await expect(
-    bar.locator('[data-slot="dictation-wave"] span').first(),
-  ).toHaveCSS("height", "3px");
+  await expect(bar.locator('[data-slot="dictation-wave"]')).toHaveAttribute(
+    "data-muted",
+    "true",
+  );
   await answer(page, {
     ...floating,
     stage: "hidden",
@@ -496,6 +497,108 @@ test("the floating bar keeps its place through speech, silence and private field
   });
   await expect(page.getByText(/Press Esc again/u)).toBeVisible();
   await expect(page.getByText("private")).toHaveCount(0);
+});
+
+test("floating bar keeps its size and paints dark-surface speech dots on a light desktop", async ({
+  page,
+}) => {
+  await openPanel(page, "light", floating);
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const wave = bar.locator('[data-slot="dictation-wave"]');
+  await expect(wave).toBeVisible();
+
+  // Capsule dimensions stay unchanged from the previous waveform bar.
+  const collapsed = await bar.boundingBox();
+  expect(collapsed).toEqual({ x: 136, y: 112, width: 108, height: 44 });
+  expect(await wave.boundingBox()).toMatchObject({ width: 44, height: 24 });
+
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  expect(await bar.boundingBox()).toEqual({
+    x: 91,
+    y: 112,
+    width: 198,
+    height: 44,
+  });
+  await page.mouse.move(1, 1);
+
+  await emitTauriEvent(page, "dictation-preview-level", { loudness: -16 });
+  await expect
+    .poll(
+      async () =>
+        await wave.evaluate((node) => {
+          if (!(node instanceof HTMLCanvasElement)) {
+            return false;
+          }
+          const ctx = node.getContext("2d");
+          if (!ctx) {
+            return false;
+          }
+          const { data, width, height } = ctx.getImageData(
+            0,
+            0,
+            node.width,
+            node.height,
+          );
+          const rows = new Set<number>();
+          let warmPixels = 0;
+          for (let y = 0; y < height; y += 1) {
+            for (let x = 0; x < width; x += 1) {
+              const offset = (y * width + x) * 4;
+              const r = data[offset] ?? 0;
+              const g = data[offset + 1] ?? 0;
+              const b = data[offset + 2] ?? 0;
+              const a = data[offset + 3] ?? 0;
+              if (a > 20) {
+                rows.add(Math.floor(y / 8));
+                if (r > 220 && g > 220 && b > 210) {
+                  warmPixels += 1;
+                }
+              }
+            }
+          }
+          return rows.size >= 4 && warmPixels > 20;
+        }),
+    )
+    .toBe(true);
+
+  await answer(page, { ...floating, paused: true });
+  await expect(wave).toHaveAttribute("data-muted", "true");
+  expect(await bar.boundingBox()).toEqual(collapsed);
+  const mutedBounds = await wave.evaluate((node) => {
+    if (!(node instanceof HTMLCanvasElement)) {
+      return { minY: 0, maxY: 0, height: 0 };
+    }
+    const ctx = node.getContext("2d");
+    if (!ctx) {
+      return { minY: 0, maxY: 0, height: 0 };
+    }
+    const { data, width, height } = ctx.getImageData(
+      0,
+      0,
+      node.width,
+      node.height,
+    );
+    let minY = height;
+    let maxY = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if ((data[(y * width + x) * 4 + 3] ?? 0) > 20) {
+          minY = Math.min(minY, y);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+    return { minY, maxY, height };
+  });
+  expect(mutedBounds.maxY).toBeGreaterThanOrEqual(mutedBounds.minY);
+  expect(mutedBounds.maxY - mutedBounds.minY).toBeLessThanOrEqual(8);
+  expect(mutedBounds.minY).toBeGreaterThan(mutedBounds.height / 4);
+  expect(mutedBounds.maxY).toBeLessThan((mutedBounds.height * 3) / 4);
 });
 
 test("only hands-free hover exposes controls, and a double click sends one discard", async ({

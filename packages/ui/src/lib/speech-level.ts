@@ -163,10 +163,15 @@ export const recentSpeech = () => {
 
 type Reading = ReturnType<ReturnType<typeof recentSpeech>>;
 
+type PaintSpeechOptions = {
+  readonly theme?: "dark" | "light";
+};
+
 export const paintSpeech = (
   canvas: HTMLCanvasElement,
   reading: Reading,
   still: boolean,
+  options?: PaintSpeechOptions,
 ) => {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -187,10 +192,11 @@ export const paintSpeech = (
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  const { core } = resolveDotScopePalette(
-    document.documentElement.classList.contains("dark"),
-    0,
-  );
+  const isDark =
+    options?.theme !== undefined
+      ? options.theme === "dark"
+      : document.documentElement.classList.contains("dark");
+  const { core } = resolveDotScopePalette(isDark, 0);
   ctx.fillStyle = `rgb(${core.join(",")})`;
   const pitch = 4.9;
   const radius = Math.max(

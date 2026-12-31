@@ -29,8 +29,9 @@ import type { DotScopePhase, DotScopeState } from "./dot-scope.logic";
 
 type CapsuleProps = {
   variant: "capsule";
-  muted: boolean;
-  wave: RefObject<HTMLDivElement | null>;
+  readonly muted: boolean;
+  /** Mutable ref carrying the latest microphone loudness in dBFS. */
+  readonly loudnessRef: RefObject<number>;
 };
 
 type DotScopeProps = {
@@ -126,39 +127,53 @@ const drawDotScope = (
 
 export const DotScope = (props: DotScopeProps | CapsuleProps) => {
   if (props.variant === "capsule") {
-    return <Capsule {...props} />;
+    return (
+      <RecentSpeech
+        loudnessRef={props.loudnessRef}
+        muted={props.muted}
+        slot="dictation-wave"
+        theme="dark"
+      />
+    );
   }
   return props.phase === "listening" ? (
-    <RecentSpeech {...props} />
+    <RecentSpeech className={props.className} loudnessRef={props.loudnessRef} />
   ) : (
     <TransitionScope {...props} />
   );
 };
 
-const Capsule = ({ muted, wave }: CapsuleProps) => (
-  <div
-    aria-hidden="true"
-    data-slot="dictation-wave"
-    data-muted={muted}
-    ref={wave}
-  >
-    {CAPSULE_HEIGHTS.map((height) => (
-      <span
-        key={height}
-        style={{ height: `calc(3px + ${height - 3}px * var(--amplitude))` }}
-      />
-    ))}
-  </div>
-);
+type RecentSpeechProps = {
+  readonly loudnessRef: RefObject<number>;
+  readonly className?: string | undefined;
+  readonly slot?: string;
+  readonly muted?: boolean;
+  readonly theme?: "dark" | "light";
+};
 
-const CAPSULE_HEIGHTS = [5, 11, 17, 9, 21, 14, 18, 8, 4] as const;
+const QUIET_READING = {
+  quiet: true,
+  dim: true,
+  at: () => 0,
+};
 
-const RecentSpeech = ({ loudnessRef, className }: DotScopeProps) => {
+const RecentSpeech = ({
+  loudnessRef,
+  className,
+  slot,
+  muted = false,
+  theme,
+}: RecentSpeechProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
-  const still = useLatest(usePrefersReducedMotion());
+  const reduceMotion = usePrefersReducedMotion();
   useExternalSyncEffect(() => {
     const canvas = ref.current;
     if (!canvas) {
+      return undefined;
+    }
+    const options = theme === undefined ? undefined : { theme };
+    if (muted) {
+      paintSpeech(canvas, QUIET_READING, reduceMotion, options);
       return undefined;
     }
     const sample = recentSpeech();
@@ -167,14 +182,23 @@ const RecentSpeech = ({ loudnessRef, className }: DotScopeProps) => {
       paintSpeech(
         canvas,
         sample(performance.now() - start, loudnessRef.current),
-        still.current,
+        reduceMotion,
+        options,
       );
     };
     tick();
     const timer = window.setInterval(tick, SPEECH_FRAME_MS);
     return () => window.clearInterval(timer);
-  }, [loudnessRef, still]);
-  return <canvas aria-hidden="true" className={className} ref={ref} />;
+  }, [loudnessRef, muted, reduceMotion, theme]);
+  return (
+    <canvas
+      aria-hidden="true"
+      className={className}
+      data-muted={slot ? muted : undefined}
+      data-slot={slot}
+      ref={ref}
+    />
+  );
 };
 
 // Keep the cool finishing sweep and reduced-motion pose.
