@@ -4,12 +4,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
+  useExternalSyncEffect,
   useLatest,
   useLayoutSyncEffect,
   useMountEffect,
   useMountLayoutEffect,
 } from "@stll/ui/effects";
 
+import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -64,6 +66,15 @@ export const DictationSession = (
       take: take.phase === "failed" ? take : take.recovery,
     });
   }, [handoff, threadId, take]);
+  const isRecordingOpen =
+    take.phase === "listening" ||
+    take.phase === "writing" ||
+    take.phase === "failed";
+  // The recording lives only in this page.
+  useExternalSyncEffect(
+    () => (isRecordingOpen ? registerUnsavedWork() : undefined),
+    [isRecordingOpen],
+  );
   const active = useRef<DictationRecording | null>(null);
   const owner = useRef<AbortController | null>(null);
   const writing = useRef(false);

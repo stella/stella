@@ -39,6 +39,8 @@ const { createTestPresentationPrefsSync } =
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
+const { installPreloadErrorRecovery } =
+  await import("@/lib/preload-error-recovery");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { Route: rootRoute } = await import("@/routes/__root");
 const { Route: protectedRoute } = await import("@/routes/_protected");
@@ -201,6 +203,37 @@ test.each([
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(reloads));
   },
 );
+
+test("after a newer server version was seen, a hidden page somebody typed on reloads only once they went on", async () => {
+  const reload = spyOn(window.location, "reload").mockImplementation(
+    () => undefined,
+  );
+  let visibility: DocumentVisibilityState = "visible";
+  spyOn(document, "visibilityState", "get").mockImplementation(
+    () => visibility,
+  );
+  const showPage = (state: DocumentVisibilityState) => {
+    visibility = state;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  installPreloadErrorRecovery();
+  const app = await openApp("/first", "1.3.0");
+  await screen.findByText(FIRST_PAGE);
+  await app.readServerVersion();
+  window.history.replaceState(null, "", "/typed-on");
+  window.dispatchEvent(
+    Object.defineProperty(new Event("input"), "isTrusted", { value: true }),
+  );
+
+  showPage("hidden");
+  showPage("visible");
+  expect(reload).not.toHaveBeenCalled();
+
+  window.history.replaceState(null, "", "/next");
+  showPage("hidden");
+  expect(reload).toHaveBeenCalledTimes(1);
+  window.history.replaceState(null, "", "/first");
+});
 
 test("an address no page answers says it was not found", async () => {
   await openApp("/no-such-page");
