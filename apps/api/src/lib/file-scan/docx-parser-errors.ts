@@ -2,7 +2,7 @@ import { TaggedError } from "better-result";
 
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 
-import { WorkRefusal } from "@/api/lib/load/work-admission";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 
 export const DOCUMENT_PARSER_LIMIT_CODE =
   "document_processing_limit_exceeded" as const;

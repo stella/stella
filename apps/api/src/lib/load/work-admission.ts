@@ -1,11 +1,6 @@
 // parser-output-unchanged: failure grades and fingerprint dimensions preserve admitted work, error payloads and parser results.
 import { panic, Result, TaggedError, UnhandledException } from "better-result";
 
-import {
-  declareFailureClass,
-  declareFingerprintFields,
-  type FailureReason,
-} from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { LIMITS } from "@/api/lib/limits";
@@ -19,29 +14,12 @@ import {
 } from "./work-admission-test-state";
 import { createWorkBudget, type WorkBudget } from "./work-budget";
 import { WORK_POOL_LIMITS, type WorkPool } from "./work-pools";
+import { WorkRefusal, type WorkRefusalPool } from "./work-refusal";
+
+export { WorkRefusal, type WorkRefusalPool };
 
 const ADMITTED = Symbol("work-admission");
 type WorkHold = { status: "held" | "settled" };
-
-const WORK_REFUSAL_REASON = {
-  busy: "work_capacity_unavailable",
-  memory: "work_capacity_unavailable",
-  aborted: "work_cancelled",
-} as const satisfies Record<WorkRefusal["reason"], FailureReason>;
-
-export type WorkRefusalPool = WorkPool | "docx-light";
-
-export class WorkRefusal extends TaggedError("WorkRefusal")<{
-  message: string;
-  reason: "busy" | "memory" | "aborted";
-  retryAfterMs: number;
-  pool?: WorkRefusalPool | undefined;
-}> {
-  static {
-    declareFailureClass(this, ({ reason }) => WORK_REFUSAL_REASON[reason]);
-    declareFingerprintFields(this, ["reason"]);
-  }
-}
 
 export class WorkDeadlineError extends TaggedError("WorkDeadlineError")<{
   message: string;

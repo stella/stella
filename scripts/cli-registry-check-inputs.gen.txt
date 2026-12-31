@@ -109,6 +109,7 @@ apps/api/src/lib/load/work-admission-test-state.ts
 apps/api/src/lib/load/work-admission.ts
 apps/api/src/lib/load/work-budget.ts
 apps/api/src/lib/load/work-pools.ts
+apps/api/src/lib/load/work-refusal.ts
 apps/api/src/lib/markdown/ai-tool.ts
 apps/api/src/lib/markdown/chat-message.ts
 apps/api/src/lib/markdown/sanitize-html.ts

@@ -12,7 +12,7 @@ import {
   DOCUMENT_PARSER_LIMIT_CODE,
   isDocumentParserLimitError,
 } from "@/api/lib/file-scan/docx-parser-errors";
-import { WorkRefusal } from "@/api/lib/load/work-admission";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";

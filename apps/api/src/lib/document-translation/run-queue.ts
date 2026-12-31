@@ -1475,7 +1475,7 @@ export const handleTransientParserFailure = async ({
 }): Promise<void> => {
   const isBusy = WorkRefusal.is(error);
   const delays = isBusy ? BUSY_RETRY_DELAYS_MS : TIMEOUT_RETRY_DELAYS_MS;
-  const delayMs = delays[parserRetries];
+  const delayMs = delays.at(parserRetries);
   if (delayMs !== undefined && delayJob !== undefined) {
     await updateActiveRunStatus(actor, { status: "queued" });
     // Move THIS SAME job (keeping the single deterministic jobId) to
