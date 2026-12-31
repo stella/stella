@@ -120,6 +120,7 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { useRef } = await import("react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
+const { createEmptyDocument } = await import("@stll/folio-react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
@@ -395,23 +396,28 @@ test("an edit the room refuses is reported undone only when its text is gone", a
   }
 });
 
-/** Opens the room as its editor does, and hands out what it reports to. */
-const followRoom = (room: NonNullable<RoomState["room"]>) => {
+/** Opens the room as its editor does. */
+const connect = ({ collaboration }: NonNullable<RoomState["room"]>) =>
+  collaboration.connect({
+    document: createEmptyDocument(),
+    snapshot: collaboration.snapshot,
+  });
+
+/** Opens the room, and hands out what it reports its errors to. */
+const connectAndFail = (room: NonNullable<RoomState["room"]>) => {
   const opened = spyOn(canonicalRoom, "openCanonicalYjsRoom");
   try {
-    room.collaboration.connect();
-    const report =
+    connect(room);
+    const onError =
       opened.mock.calls.at(0)?.[0].onError ??
       panic("The room was opened without an error report");
-    return {
-      fail: (reason: canonicalRoom.CanonicalYjsRoomError["reason"]) =>
-        report(
-          new canonicalRoom.CanonicalYjsRoomError({
-            message: "The room refused.",
-            reason,
-          }),
-        ),
-    };
+    return (reason: canonicalRoom.CanonicalYjsRoomError["reason"]) =>
+      onError(
+        new canonicalRoom.CanonicalYjsRoomError({
+          message: "The room refused.",
+          reason,
+        }),
+      );
   } finally {
     opened.mockRestore();
   }
@@ -423,7 +429,7 @@ test("a room that holds only an older document is kept on screen and its connect
     .getXmlFragment("prosemirror")
     .insert(0, [new XmlElement("paragraph")]);
   act(() => {
-    room.collaboration.connect();
+    connect(room);
   });
   expect(provider.disconnect).toHaveBeenCalledTimes(1);
   screen.getByText("kept");
@@ -432,7 +438,7 @@ test("a room that holds only an older document is kept on screen and its connect
 test("a room whose authority stopped keeps an edit it never confirmed", async () => {
   const { provider, report, room } = await openRoom();
   act(() => report(1));
-  const { fail } = followRoom(room);
+  const fail = connectAndFail(room);
   act(() => fail("authorityStopped"));
   expect(provider.disconnect).toHaveBeenCalledTimes(1);
   screen.getByText("kept");
@@ -450,7 +456,7 @@ test("a room whose authority stopped keeps an edit it never confirmed", async ()
 test("an edit of a failed submission stays unconfirmed until it is taken back", async () => {
   const { provider, report, room } = await openRoom();
   act(() => report(1));
-  const { fail } = followRoom(room);
+  const fail = connectAndFail(room);
   act(() => fail("submissionFailed"));
   expect(provider.disconnect).not.toHaveBeenCalled();
   screen.getByText("synced");
