@@ -247,7 +247,7 @@ const TITLE_SEQUENCE = /^(?:\p{Lu}\p{Ll}{2,}){2,}$/u;
 
 // Words that link the parts of a Slovak, Czech or Polish court formula. None
 // begins or ends an ordinary word built on a court word, but for the `je` of
-// the verbs in `-uje` (`wyrok·uje`), which splitAfter tells apart.
+// verb endings (`wyrok·uje`, `uznáva·je`), which splitAfter tells apart.
 const LINKS: ReadonlySet<string> = new Set(
   courtWordsIn(`je sa sú čím tým má majú bolo súd podľa alebo podmienečne
     neodkladne aby jest są się oraz`),
@@ -283,8 +283,8 @@ type PieceOptions = {
   split: Split;
   piece: string;
   start: number;
-  /** Whether the letter before the piece is `u`. */
-  afterU: boolean;
+  /** Whether the letters before the piece end a verb stem (`-uje`, `-vaje`). */
+  afterStem: boolean;
 };
 
 /** The split after one more piece, or null where the piece is no known word. */
@@ -292,7 +292,7 @@ const splitAfter = ({
   split,
   piece,
   start,
-  afterU,
+  afterStem,
 }: PieceOptions): Split | null => {
   if (WHOLE_WORDS.has(piece)) {
     // A prefix stands before a verb or noun, never before its negation.
@@ -300,8 +300,8 @@ const splitAfter = ({
       ? "court"
       : "proved";
   }
-  // `-uje` is a verb ending: it carries a split on but proves none.
-  if (piece === "je" && afterU) {
+  // The `je` of a verb ending carries a split on but proves none.
+  if (piece === "je" && afterStem) {
     return split;
   }
   if (LINKS.has(piece) || (start === 0 && ENDINGS.has(piece))) {
@@ -340,7 +340,7 @@ export const readsAsSeveralWords = (
           split,
           piece: key.slice(start, end),
           start,
-          afterU: key[start - 1] === "u",
+          afterStem: /(?:u|va)$/u.test(key.slice(0, start)),
         });
         if (next !== null) {
           splits[end] = (splits[end] ?? new Set()).add(next);
@@ -410,7 +410,7 @@ const headingEvidence = (
     : "none";
 };
 
-// No word of two letters is written without a vowel; a digraph is.
+// No word of two letters is written without a vowel; an abbreviation is.
 const CONSONANT_PAIR = /^[^\P{Ll}aáąäeéęěiíoóôöőuúůüűyý]{2}$/u;
 
 const interruptsTracking = (
@@ -418,25 +418,36 @@ const interruptsTracking = (
   run: Run,
   key: string,
 ) => {
+  if (WHOLE_WORDS.has(key)) {
+    return false;
+  }
+  // Only a letter gap leaves the run and its neighbour one word.
+  const closeBefore = tokens[run.start]?.gap === LETTER_GAP;
+  const closeAfter = tokens[run.end]?.gap === LETTER_GAP;
   // The run is the rest of a court word its neighbour begins or ends, as in
   // `Od ů v o d n ě n í`: joined alone it would spell no word.
   const before = wordKey(tokens[run.start - 1]?.text ?? "");
   const after = wordKey(tokens[run.end]?.text ?? "");
   if (
-    (before !== "" && WHOLE_WORDS.has(before + key)) ||
-    (after !== "" && WHOLE_WORDS.has(key + after))
+    (closeBefore && WHOLE_WORDS.has(before + key)) ||
+    (closeAfter && WHOLE_WORDS.has(key + after))
   ) {
     return true;
   }
-  // A pair between tracked fragments can interrupt one word (spá ch al).
-  for (const [pair, next] of [
-    [run.end, run.end + 1],
-    [run.start - 1, run.start - 2],
+  // A pair between tracked fragments can interrupt one word (spá ch al). A
+  // one-letter word behind it is prose, not a fragment (`smlouvy čl a text`).
+  for (const [close, pair, next, beyond] of [
+    [closeAfter, run.end, run.end + 1, run.end + 2],
+    [closeBefore, run.start - 1, run.start - 2, run.start - 3],
   ] as const) {
+    const letter = tokens[next]?.text ?? "";
     const chunk = tokens[pair]?.text ?? "";
     if (
+      close &&
       CONSONANT_PAIR.test(chunk) &&
-      LETTER_RE.test(tokens[next]?.text ?? "")
+      LETTER_RE.test(letter) &&
+      (!ONE_LETTER_WORDS.has(letter.toLowerCase()) ||
+        LETTER_RE.test(tokens[beyond]?.text ?? ""))
     ) {
       return true;
     }
@@ -445,6 +456,26 @@ const interruptsTracking = (
 };
 
 const VOWEL = /[aeiouy]/iu;
+/** An `r` or `l` between consonants carries a syllable (`ČTVRT`). */
+const SYLLABIC = /[^aeiouy][rl][^aeiouy]/iu;
+
+/**
+ * Points of a list in order, also with gaps or a conjunction between them
+ * (`a b d e`, `a i b c`): no word of four letters or more rises so from a to h.
+ */
+const isRisingPoints = (word: string): boolean => {
+  const points = Array.from(word.toLowerCase().replaceAll("i", ""));
+  return (
+    points.length >= 3 &&
+    points.every(
+      (point, index) =>
+        /^[a-h]$/u.test(point) && point > (points[index - 1] ?? ""),
+    )
+  );
+};
+
+/** Two function words whose gap the print lost (`je to`, `že sa`). */
+const FUNCTION_PAIR = /^(je|sa|se|sú|to|že)(?!\1)(?:je|sa|se|sú|to|že)$/u;
 
 /**
  * Capitals tracked unevenly (`H A T Á R O ZA T`): the run is a word's part. A
@@ -474,17 +505,17 @@ const MIN_CAPITAL_WORD = 6;
  * stays joined.
  */
 const spellsWord = (word: string): boolean => {
-  const voweled = VOWEL.test(normalizeUnicode(word, "NFD"));
-  // Four letters are as often variables (`x y z q`) or points in order
-  // (`a b c d`); only the longer runs join on their length.
+  const letters = normalizeUnicode(word, "NFD");
+  const voweled = VOWEL.test(letters);
+  // Four letters are as often variables (`x y z q`); only the longer runs
+  // join on their length.
   const plausible =
     word.length > STRONG_RUN_LETTERS
-      ? voweled || word !== word.toUpperCase()
-      : voweled &&
-        !/q/iu.test(word) &&
-        !LATIN_POINT_LABELS.includes(word.toUpperCase());
+      ? voweled || SYLLABIC.test(letters) || word !== word.toUpperCase()
+      : voweled && !/q/iu.test(word) && !FUNCTION_PAIR.test(word);
   return (
     plausible &&
+    !isRisingPoints(word) &&
     isSingleHeading(word) &&
     !isRowOfWords(Array.from(word.toLowerCase()))
   );
