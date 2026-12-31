@@ -64,9 +64,11 @@ const misfits = async (page: Page) =>
         .map((name) => `name squeezed: ${name.textContent}`);
       const tables = [...document.querySelectorAll("main table")]
         .filter(
-          ({ parentElement }) =>
-            parentElement !== null &&
-            parentElement.scrollWidth > parentElement.clientWidth + 1,
+          (table) =>
+            table.getBoundingClientRect().right > window.innerWidth + 1 ||
+            (table.parentElement !== null &&
+              table.parentElement.scrollWidth >
+                table.parentElement.clientWidth + 1),
         )
         .map(() => "table wider than the screen");
       return [...hints, ...names, ...tables];
@@ -75,7 +77,7 @@ const misfits = async (page: Page) =>
   );
 
 const openOnPhone = async (page: Page, path: string) => {
-  await page.goto(path);
+  await page.goto(path, { waitUntil: "commit" });
   await expect(page.locator(LOADED_MAIN)).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
