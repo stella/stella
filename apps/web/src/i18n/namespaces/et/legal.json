@@ -1489,8 +1489,8 @@
           "loadFailed": "Klausleid ei õnnestunud laadida."
         },
         "playbooks": {
-          "description": "Seisukohad, mille järgi lepingut ülevaatusel kontrollitakse",
-          "empty": "Kirjutage oma seisukohad ühe lepinguliigi kohta, et luua playbook",
+          "description": "Seisukohad, mille järgi dokumente kontrollitakse",
+          "empty": "Kirjutage oma seisukohad ühe dokumendiliigi kohta, et luua playbook",
           "emptyAction": "Uus playbook",
           "item": "Playbook",
           "loadFailed": "Playbooke ei õnnestunud laadida."
@@ -1585,7 +1585,7 @@
       "addRule": "Reegel",
       "adoptAsIdeal": "Võta ideaalse sõnastusena kasutusele",
       "all": "Kõik playbookid",
-      "allDescription": "Teie enda reeglid lepingute läbivaatamiseks. stella kontrollib dokumenti nende järgi ja märgib ära, mida muuta.",
+      "allDescription": "Teie enda reeglid dokumentide läbivaatamiseks. stella kontrollib dokumenti nende järgi ja märgib ära, milles see neist erineb.",
       "approval": {
         "approve": "Kiida heaks",
         "approveFailed": "Playbooki heakskiitmine nurjus",
@@ -1609,8 +1609,8 @@
         "title": "Koosta oma playbook vestluses"
       },
       "check": "Kasuta tehisintellekti asemel täpset reeglit",
-      "checkContract": "Kontrolli lepingut",
-      "checkFirstWords": "Kontrolli manustatud lepingut playbooki „{name}“ järgi.",
+      "checkDocument": "Kontrolli dokumenti",
+      "checkFirstWords": "Kontrolli manustatud dokumenti playbooki „{name}“ järgi.",
       "checkHint": "Mõõdetavate tingimuste jaoks, näiteks: maksetähtaeg ≤ 30 päeva.",
       "checkKind": {
         "constraint": "Kontrolli vastust tingimuse järgi",

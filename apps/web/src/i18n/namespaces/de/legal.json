@@ -1489,8 +1489,8 @@
           "loadFailed": "Klauseln konnten nicht geladen werden."
         },
         "playbooks": {
-          "description": "Positionen, an denen eine Vertragsprüfung misst",
-          "empty": "Halten Sie Ihre Positionen zu einem Vertragstyp fest, um ein Playbook anzulegen",
+          "description": "Standpunkte, anhand derer Dokumente geprüft werden",
+          "empty": "Halten Sie Ihre Standpunkte zu einem Dokumenttyp fest, um ein Playbook anzulegen",
           "emptyAction": "Neues Playbook",
           "item": "Playbook",
           "loadFailed": "Playbooks konnten nicht geladen werden."
@@ -1585,7 +1585,7 @@
       "addRule": "Regel",
       "adoptAsIdeal": "Als ideale Formulierung übernehmen",
       "all": "Alle Playbooks",
-      "allDescription": "Ihre eigenen Regeln für die Vertragsprüfung. stella prüft ein Dokument danach und markiert, was zu ändern ist.",
+      "allDescription": "Ihre eigenen Regeln zur Prüfung von Dokumenten. stella prüft ein Dokument danach und markiert, worin es davon abweicht.",
       "approval": {
         "approve": "Genehmigen",
         "approveFailed": "Playbook konnte nicht genehmigt werden",
@@ -1609,8 +1609,8 @@
         "title": "Eigenes Playbook im Chat schreiben"
       },
       "check": "Exakte Regel statt KI verwenden",
-      "checkContract": "Vertrag prüfen",
-      "checkFirstWords": "Prüfen Sie den angehängten Vertrag anhand des Playbooks „{name}“.",
+      "checkDocument": "Dokument prüfen",
+      "checkFirstWords": "Prüfen Sie das angehängte Dokument anhand des Playbooks „{name}“.",
       "checkHint": "Für messbare Bedingungen, etwa: Zahlungsziel ≤ 30 Tage.",
       "checkKind": {
         "constraint": "Antwort anhand einer Bedingung prüfen",

@@ -917,7 +917,12 @@ const PlaybookTitle = ({
   const nameMissing = name.trim() === "";
   const shown = name || t("knowledge.playbooks.namePlaceholder");
   return (
-    <Heading level={1} variant="title" className="min-w-0 flex-1 wrap-anywhere">
+    <Heading
+      level={1}
+      variant="title"
+      balance={false}
+      className="min-w-0 flex-1 wrap-anywhere"
+    >
       <Label className="sr-only" htmlFor={nameId}>
         {t("common.name")}
       </Label>

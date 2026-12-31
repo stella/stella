@@ -15,10 +15,10 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 /**
- * Checks a contract against a playbook, by the playbook's name; null for
+ * Checks a document against a playbook, by the playbook's name; null for
  * someone who may not start a chat.
  */
-export const useCheckContract = (): ((name: string) => void) | null => {
+export const useCheckDocument = (): ((name: string) => void) | null => {
   const t = useTranslations();
   const openChat = useOpenChatInInspector();
   const warnRefusedFiles = useChatFileRefusalNotice();
@@ -26,7 +26,7 @@ export const useCheckContract = (): ((name: string) => void) | null => {
   if (!canChat) {
     return null;
   }
-  // The contract first: the request reads "the attached contract", so no chat
+  // The document first: the request reads "the attached document", so no chat
   // opens for a file it cannot take.
   return (name) =>
     openFilePicker({
@@ -46,7 +46,7 @@ export const useCheckContract = (): ((name: string) => void) | null => {
     });
 };
 
-export const CheckContractButton = ({
+export const CheckDocumentButton = ({
   onCheck,
   size,
   variant,
@@ -64,7 +64,7 @@ export const CheckContractButton = ({
           variant={variant}
           {...capabilityProps}
         >
-          {t("knowledge.playbooks.checkContract")}
+          {t("knowledge.playbooks.checkDocument")}
         </Button>
       )}
     </CapabilityAction>

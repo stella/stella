@@ -1489,8 +1489,8 @@
           "loadFailed": "Les clauses n’ont pas pu être chargées."
         },
         "playbooks": {
-          "description": "Positions auxquelles une revue de contrat se réfère",
-          "empty": "Rédigez vos positions sur un type de contrat pour créer un playbook",
+          "description": "Critères de vérification des documents",
+          "empty": "Précisez vos critères pour un type de document afin de créer un playbook",
           "emptyAction": "Nouveau playbook",
           "item": "Playbook",
           "loadFailed": "Les playbooks n’ont pas pu être chargés."
@@ -1585,7 +1585,7 @@
       "addRule": "Règle",
       "adoptAsIdeal": "Adopter comme formulation idéale",
       "all": "Tous les playbooks",
-      "allDescription": "Vos propres règles pour relire un contrat. stella vérifie un document selon ces règles et signale ce qu’il faut modifier.",
+      "allDescription": "Vos propres règles de relecture des documents. stella vérifie le document selon ces règles et signale en quoi il s’en écarte.",
       "approval": {
         "approve": "Approuver",
         "approveFailed": "Échec de l’approbation du playbook",
@@ -1609,8 +1609,8 @@
         "title": "Rédiger le vôtre dans une conversation"
       },
       "check": "Utiliser une règle exacte plutôt que l’IA",
-      "checkContract": "Vérifier un contrat",
-      "checkFirstWords": "Vérifie le contrat joint au regard du playbook « {name} ».",
+      "checkDocument": "Vérifier un document",
+      "checkFirstWords": "Vérifie le document joint au regard du playbook « {name} ».",
       "checkHint": "Pour des conditions mesurables, par exemple : délai de paiement ≤ 30 jours.",
       "checkKind": {
         "constraint": "Tester la réponse selon une condition",

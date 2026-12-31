@@ -1489,8 +1489,8 @@
           "loadFailed": "Clauses didn't load."
         },
         "playbooks": {
-          "description": "Positions a contract review checks against",
-          "empty": "Write your positions on one contract type to make a playbook",
+          "description": "Positions that documents are checked against",
+          "empty": "Write your positions on one type of document to make a playbook",
           "emptyAction": "New playbook",
           "item": "Playbook",
           "loadFailed": "Playbooks didn't load."
@@ -1585,7 +1585,7 @@
       "addRule": "Rule",
       "adoptAsIdeal": "Adopt as ideal language",
       "all": "All playbooks",
-      "allDescription": "Your own rules for reading a contract. stella checks a document against them and marks what to change.",
+      "allDescription": "Your own rules for reviewing documents. stella checks a document against them and marks where it differs from them.",
       "approval": {
         "approve": "Approve",
         "approveFailed": "Failed to approve playbook",
@@ -1609,8 +1609,8 @@
         "title": "Write your own in a chat"
       },
       "check": "Use an exact rule instead of AI",
-      "checkContract": "Check a contract",
-      "checkFirstWords": "Check the attached contract against the playbook “{name}”.",
+      "checkDocument": "Check a document",
+      "checkFirstWords": "Check the attached document against the playbook “{name}”.",
       "checkHint": "For measurable conditions, such as payment term ≤ 30 days.",
       "checkKind": {
         "constraint": "Test the answer against a condition",

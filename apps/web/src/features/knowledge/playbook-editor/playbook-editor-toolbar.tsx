@@ -186,7 +186,7 @@ export const PlaybookEditorToolbar = ({
   return (
     <div
       ref={headerRef}
-      className="@2xl:bg-background contents @2xl:sticky @2xl:top-0 @2xl:z-10 @2xl:flex @2xl:items-start @2xl:justify-between @2xl:gap-x-3 @2xl:py-2 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:gap-x-8"
+      className="@2xl:bg-background contents @2xl:sticky @2xl:top-0 @2xl:z-10 @2xl:flex @2xl:items-start @2xl:justify-between @2xl:gap-x-3 @2xl:py-2 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_17rem] @3xl:gap-x-4"
     >
       <div {...basics} className="min-w-0 @2xl:flex-1">
         <EntityActions

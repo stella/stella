@@ -357,7 +357,7 @@ test("saving an edited playbook goes back to the list without asking", async () 
   client.clear();
 });
 
-const CHECK = messages.knowledge.playbooks.checkContract;
+const CHECK = messages.knowledge.playbooks.checkDocument;
 const SAVE = messages.common.save;
 type PageView = Awaited<ReturnType<typeof mountPage>>["view"];
 const rename = async (view: PageView, name: string) => {
@@ -368,7 +368,7 @@ const rename = async (view: PageView, name: string) => {
   });
 };
 
-test("a contract is checked against the saved rules only: unsaved changes put Save in its place", async () => {
+test("a document is checked against the saved rules only: unsaved changes put Save in its place", async () => {
   const { view, checked } = await mountPage({ edited: false });
   expect(view.queryByRole("button", { name: SAVE })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: CHECK }), { detail: 1 });

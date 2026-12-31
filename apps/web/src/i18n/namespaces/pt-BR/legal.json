@@ -1489,8 +1489,8 @@
           "loadFailed": "Não foi possível carregar as cláusulas."
         },
         "playbooks": {
-          "description": "Posições com as quais a revisão de contratos compara",
-          "empty": "Escreva suas posições sobre um tipo de contrato para criar um playbook",
+          "description": "Posições usadas para verificar os documentos",
+          "empty": "Escreva suas posições sobre um tipo de documento para criar um playbook",
           "emptyAction": "Novo playbook",
           "item": "Playbook",
           "loadFailed": "Não foi possível carregar os playbooks."
@@ -1585,7 +1585,7 @@
       "addRule": "Regra",
       "adoptAsIdeal": "Adotar como redação ideal",
       "all": "Todos os playbooks",
-      "allDescription": "Suas próprias regras para analisar um contrato. A stella revisa um documento de acordo com elas e marca o que precisa mudar.",
+      "allDescription": "Suas próprias regras para analisar documentos. A stella verifica o documento de acordo com elas e marca em que ele difere delas.",
       "approval": {
         "approve": "Aprovar",
         "approveFailed": "Não foi possível aprovar o playbook",
@@ -1609,8 +1609,8 @@
         "title": "Escrever o seu em um chat"
       },
       "check": "Usar uma regra exata em vez de IA",
-      "checkContract": "Revisar um contrato",
-      "checkFirstWords": "Revise o contrato anexado de acordo com o playbook “{name}”.",
+      "checkDocument": "Verificar um documento",
+      "checkFirstWords": "Verifique o documento anexado de acordo com o playbook “{name}”.",
       "checkHint": "Para condições mensuráveis, por exemplo: prazo de pagamento ≤ 30 dias.",
       "checkKind": {
         "constraint": "Testar a resposta com uma condição",

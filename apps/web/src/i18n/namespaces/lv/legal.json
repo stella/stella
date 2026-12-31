@@ -1489,8 +1489,8 @@
           "loadFailed": "Neizdevās ielādēt klauzulas."
         },
         "playbooks": {
-          "description": "Nostājas, pēc kurām pārbauda līgumus",
-          "empty": "Aprakstiet savas nostājas par vienu līguma veidu, lai izveidotu pārbaudes ceļvedi",
+          "description": "Pozīcijas, pēc kurām pārbauda dokumentus",
+          "empty": "Aprakstiet savas pozīcijas par vienu dokumentu veidu, lai izveidotu pārbaudes ceļvedi",
           "emptyAction": "Jauns pārbaudes ceļvedis",
           "item": "Pārbaudes ceļvedis",
           "loadFailed": "Neizdevās ielādēt pārbaudes ceļvežus."
@@ -1585,7 +1585,7 @@
       "addRule": "Noteikums",
       "adoptAsIdeal": "Pieņemt kā ideālu formulējumu",
       "all": "Visi pārbaudes ceļveži",
-      "allDescription": "Jūsu pašu noteikumi līgumu izvērtēšanai. stella pēc tiem pārbauda dokumentu un atzīmē, kas būtu jāmaina.",
+      "allDescription": "Jūsu pašu noteikumi dokumentu izvērtēšanai. stella pēc tiem pārbauda dokumentu un atzīmē, ar ko tas no tiem atšķiras.",
       "approval": {
         "approve": "Apstiprināt",
         "approveFailed": "Neizdevās apstiprināt pārbaudes ceļvedi",
@@ -1609,8 +1609,8 @@
         "title": "Izveidot savu ceļvedi tērzēšanā"
       },
       "check": "Izmantot precīzu noteikumu AI vietā",
-      "checkContract": "Pārbaudīt līgumu",
-      "checkFirstWords": "Pārbaudi pievienoto līgumu pēc pārbaudes ceļveža „{name}”.",
+      "checkDocument": "Pārbaudīt dokumentu",
+      "checkFirstWords": "Pārbaudi pievienoto dokumentu pēc pārbaudes ceļveža „{name}”.",
       "checkHint": "Izmērāmiem nosacījumiem, piemēram: maksājuma termiņš ≤ 30 dienas.",
       "checkKind": {
         "constraint": "Pārbaudīt atbildi pēc nosacījuma",

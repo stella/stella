@@ -43,9 +43,9 @@ import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
-  CheckContractButton,
-  useCheckContract,
-} from "@/routes/knowledge/-components/check-contract";
+  CheckDocumentButton,
+  useCheckDocument,
+} from "@/routes/knowledge/-components/check-document";
 
 type PlaybookListProps = {
   playbooks: PlaybookListItem[];
@@ -86,7 +86,7 @@ export const PlaybookList = ({
   );
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(organizationId);
-  const checkContract = useCheckContract();
+  const checkDocument = useCheckDocument();
   const navigate = useNavigate();
 
   const isMobile = useIsMobile();
@@ -224,10 +224,10 @@ export const PlaybookList = ({
           // A phone's row has no room for it beside the name: there the opened
           // playbook has it.
           renderCheck:
-            checkContract !== null && !isMobile
+            checkDocument !== null && !isMobile
               ? ({ name }) => (
-                  <CheckContractButton
-                    onCheck={() => checkContract(name)}
+                  <CheckDocumentButton
+                    onCheck={() => checkDocument(name)}
                     size="xs"
                     variant="outline"
                   />

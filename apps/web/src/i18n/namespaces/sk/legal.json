@@ -1489,8 +1489,8 @@
           "loadFailed": "Ustanovenia sa nenačítali."
         },
         "playbooks": {
-          "description": "Pozície, podľa ktorých sa zmluvy kontrolujú pri revízii",
-          "empty": "Spíšte svoje pozície k jednému typu zmluvy a vytvorte playbook",
+          "description": "Pozície, podľa ktorých sa dokumenty kontrolujú",
+          "empty": "Spíšte svoje pozície k jednému typu dokumentu a vytvorte playbook",
           "emptyAction": "Nový playbook",
           "item": "Playbook",
           "loadFailed": "Playbooky sa nenačítali."
@@ -1585,7 +1585,7 @@
       "addRule": "Pravidlo",
       "adoptAsIdeal": "Prijať ako ideálne znenie",
       "all": "Všetky playbooky",
-      "allDescription": "Vaše vlastné pravidlá na čítanie zmlúv. stella podľa nich skontroluje dokument a označí, čo treba zmeniť.",
+      "allDescription": "Vaše vlastné pravidlá na posudzovanie dokumentov. stella podľa nich skontroluje dokument a označí, v čom sa od nich líši.",
       "approval": {
         "approve": "Schváliť",
         "approveFailed": "Playbook sa nepodarilo schváliť",
@@ -1609,8 +1609,8 @@
         "title": "Napíšte si vlastný v chate"
       },
       "check": "Použiť presné pravidlo namiesto AI",
-      "checkContract": "Skontrolovať zmluvu",
-      "checkFirstWords": "Skontroluj priloženú zmluvu podľa playbooku „{name}“.",
+      "checkDocument": "Skontrolovať dokument",
+      "checkFirstWords": "Skontroluj priložený dokument podľa playbooku „{name}“.",
       "checkHint": "Pre merateľné podmienky, napríklad: splatnosť ≤ 30 dní.",
       "checkKind": {
         "constraint": "Overiť odpoveď podľa podmienky",

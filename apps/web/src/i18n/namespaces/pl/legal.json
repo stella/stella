@@ -1489,8 +1489,8 @@
           "loadFailed": "Nie udało się wczytać klauzul."
         },
         "playbooks": {
-          "description": "Stanowiska, z którymi porównuje się umowy podczas przeglądu",
-          "empty": "Opisz swoje stanowiska dla jednego typu umowy, aby utworzyć playbook",
+          "description": "Stanowiska, według których sprawdza się dokumenty",
+          "empty": "Opisz swoje stanowiska dla jednego typu dokumentu, aby utworzyć playbook",
           "emptyAction": "Nowy playbook",
           "item": "Playbook",
           "loadFailed": "Nie udało się wczytać playbooków."
@@ -1585,7 +1585,7 @@
       "addRule": "Reguła",
       "adoptAsIdeal": "Przyjmij jako idealne brzmienie",
       "all": "Wszystkie playbooki",
-      "allDescription": "Twoje własne reguły oceny umów. stella sprawdza według nich dokument i zaznacza, co trzeba zmienić.",
+      "allDescription": "Twoje własne reguły oceny dokumentów. stella sprawdza według nich dokument i zaznacza, czym się od nich różni.",
       "approval": {
         "approve": "Zatwierdź",
         "approveFailed": "Nie udało się zatwierdzić playbooka",
@@ -1609,8 +1609,8 @@
         "title": "Napisz własny w czacie"
       },
       "check": "Użyj dokładnej reguły zamiast AI",
-      "checkContract": "Sprawdź umowę",
-      "checkFirstWords": "Sprawdź załączoną umowę według playbooka „{name}”.",
+      "checkDocument": "Sprawdź dokument",
+      "checkFirstWords": "Sprawdź załączony dokument według playbooka „{name}”.",
       "checkHint": "Do mierzalnych warunków, na przykład: termin płatności ≤ 30 dni.",
       "checkKind": {
         "constraint": "Sprawdź odpowiedź według warunku",

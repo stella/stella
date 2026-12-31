@@ -1489,8 +1489,8 @@
           "loadFailed": "Nepavyko įkelti sąlygų."
         },
         "playbooks": {
-          "description": "Pozicijos, pagal kurias tikrinamos sutartys peržiūros metu",
-          "empty": "Aprašykite savo pozicijas dėl vieno sutarties tipo, kad sukurtumėte peržiūros vadovą",
+          "description": "Pozicijos, pagal kurias tikrinami dokumentai",
+          "empty": "Aprašykite savo pozicijas dėl vieno dokumentų tipo, kad sukurtumėte peržiūros vadovą",
           "emptyAction": "Naujas peržiūros vadovas",
           "item": "Peržiūros vadovas",
           "loadFailed": "Nepavyko įkelti peržiūros vadovų."
@@ -1585,7 +1585,7 @@
       "addRule": "Taisyklė",
       "adoptAsIdeal": "Priimti kaip idealią formuluotę",
       "all": "Visi peržiūros vadovai",
-      "allDescription": "Jūsų pačių taisyklės sutartims vertinti. stella pagal jas patikrina dokumentą ir pažymi, ką reikėtų pakeisti.",
+      "allDescription": "Jūsų pačių taisyklės dokumentams vertinti. stella pagal jas patikrina dokumentą ir pažymi, kuo jis nuo jų skiriasi.",
       "approval": {
         "approve": "Patvirtinti",
         "approveFailed": "Nepavyko patvirtinti peržiūros vadovo",
@@ -1609,8 +1609,8 @@
         "title": "Sukurti savo vadovą pokalbyje"
       },
       "check": "Naudoti tikslią taisyklę vietoje DI",
-      "checkContract": "Patikrinti sutartį",
-      "checkFirstWords": "Patikrink pridėtą sutartį pagal peržiūros vadovą „{name}“.",
+      "checkDocument": "Tikrinti dokumentą",
+      "checkFirstWords": "Patikrink pridėtą dokumentą pagal peržiūros vadovą „{name}“.",
       "checkHint": "Išmatuojamoms sąlygoms, pavyzdžiui: mokėjimo terminas ≤ 30 dienų.",
       "checkKind": {
         "constraint": "Tikrinti atsakymą pagal sąlygą",
