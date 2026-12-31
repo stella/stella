@@ -1471,6 +1471,50 @@ describe("cz-nss fetchPage", () => {
     },
   );
 
+  test.each(["header", "body"] as const)(
+    "a challenge by %s on a rich document stops the source before the next row",
+    async (evidence) => {
+      const { requests } = installStub({
+        search: [
+          htmlResponse(
+            searchPage({
+              statedCount: 3,
+              rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+            }),
+          ),
+        ],
+        htmlDocument: ({ pathname }) => {
+          if (!pathname.endsWith(`/${REGIONAL_ROW.documentId}`)) {
+            return undefined;
+          }
+          return evidence === "header"
+            ? htmlResponse("", 200, { "cf-mitigated": "challenge" })
+            : htmlResponse(
+                '<html><script src="/_Incapsula_Resource"></script></html>',
+              );
+        },
+      });
+      const attempt = await czNssAdapter.fetchPage(`${SLICE}:0`, {});
+      expect(attempt.isErr() && attempt.error).toMatchObject({
+        stopKind: "publisher_refusal",
+        refusalScope: "source",
+      });
+      expect(
+        requests
+          .map(({ url }) => new URL(url).pathname)
+          .filter((path) => path.startsWith("/DokumentOriginal/")),
+      ).toEqual([
+        `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+        `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+      ]);
+      expect(
+        requests.some(({ url }) =>
+          url.includes(OPTIONAL_CITATION_ROW.documentId),
+        ),
+      ).toBe(false);
+    },
+  );
+
   test.each(["still exists", "no longer exists"] as const)(
     "reopens the first page when a held row moves back and its old page %s",
     async (oldPage) => {
@@ -1506,7 +1550,7 @@ describe("cz-nss fetchPage", () => {
             heldReads += 1;
             if (heldReads === 1) {
               return new Response(null, {
-                headers: { "cf-mitigated": "challenge" },
+                headers: { "Retry-After": "60" },
               });
             }
           }
@@ -3203,7 +3247,7 @@ describe("cz-nss reads the portal did not answer", () => {
         search: [search()],
         htmlDocument: ({ pathname }) =>
           pathname.endsWith(`/${REGIONAL_ROW.documentId}`)
-            ? htmlResponse("", 200, { "cf-mitigated": "challenge" })
+            ? htmlResponse("", 200, { "Retry-After": "60" })
             : undefined,
       });
       const held = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();

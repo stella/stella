@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Response classification preserves the accepted proxy envelope and its raw text.
 // parser-output-unchanged: [pl-sn] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -130,7 +131,7 @@ import { buildPlainTextItem } from "./item-build";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
 import {
   type PublisherPageEvidence,
-  readPublisherTextPage,
+  readLivePublisherPage,
 } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
@@ -515,7 +516,8 @@ const requestProxy = async ({
     body.type === "present" ||
     (body.type === "unavailable" && body.cause.kind === "empty-body")
   ) {
-    return readPublisherTextPage({
+    return await readLivePublisherPage({
+      signal,
       body: body.type === "present" ? body.value : "",
       headers: response.headers,
       adapterKey: ADAPTER_KEYS.PL_SN,

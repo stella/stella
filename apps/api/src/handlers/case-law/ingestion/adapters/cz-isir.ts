@@ -1,3 +1,4 @@
+// parser-output-unchanged: The crawl accounts for a document after its reader finishes, preserving the decision it built.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
 // parser-output-unchanged: [cz-isir] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -134,6 +135,7 @@ import {
   type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   type CzIsirParagraph,
@@ -868,6 +870,7 @@ const crawlPage = async ({
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
   const failed: ItemBuildFailure[] = [];
+  const readDocument = createDocumentReadSequence(KEY);
   for (const action of page.value.actions) {
     if (isStruckOff(action)) {
       continue;
@@ -893,12 +896,18 @@ const crawlPage = async ({
       }
       continue;
     }
-    const read = await readCzIsirDecision({
-      action,
-      documentId: selected.documentId,
-      cursor: cursorText,
-      signal,
-    });
+    const read = await readDocument(
+      async () =>
+        await readCzIsirDecision({
+          action,
+          documentId: selected.documentId,
+          cursor: cursorText,
+          signal,
+        }),
+      {
+        accepted: (result) => result.isOk() && result.value.type === "built",
+      },
+    );
     if (Result.isError(read)) {
       return Result.err(read.error);
     }

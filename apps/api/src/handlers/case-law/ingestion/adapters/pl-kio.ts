@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
 
@@ -16,6 +17,7 @@ import {
 import {
   type PublisherPageError,
   type PublisherPageEvidence,
+  readLivePublisherPage,
   readPublisherTextPage,
   unavailablePublisherPageCause,
 } from "@stll/case-law-adapters/publisher-page";
@@ -1600,7 +1602,8 @@ const listPage = async ({
       }),
     );
   }
-  return readPublisherTextPage({
+  return await readLivePublisherPage({
+    signal,
     ...requested.outcome.value,
     adapterKey: ADAPTER_KEYS.PL_KIO,
     cursor,

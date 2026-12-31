@@ -16,6 +16,7 @@ import * as fc from "fast-check";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
@@ -32,6 +33,7 @@ import {
   czUohsAdapter,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -119,6 +121,24 @@ const office: {
 } = { records: [], files: new Map(), requested: [], pauses: [] };
 
 /** One day of the source: a crawl turn, then its walk and due retries. */
+/** End the hold two refused documents in a row began; false when there is none. */
+const endPublisherHold = async (): Promise<boolean> => {
+  const ended = await db
+    .update(caseLawSources)
+    .set({
+      config: sql`jsonb_set(${caseLawSources.config}, array[${PUBLISHER_REFUSAL_UNTIL}::text], '1')`,
+    })
+    .where(
+      and(
+        eq(caseLawSources.id, sourceId),
+        sql`(${caseLawSources.config} ->> ${PUBLISHER_REFUSAL_UNTIL})::float8 > 1`,
+      ),
+    )
+    .returning({ id: caseLawSources.id });
+  resetPublisherGateFixtures();
+  return ended.length > 0;
+};
+
 const runDay = async (day: number) => {
   const at = new Date(FIRST_DAY.getTime() + day * WALK_INTERVAL_MS);
   setSystemTime(at);
@@ -878,6 +898,15 @@ test(
             recordWith(files, 90_001 + index),
           );
           await runDay(1);
+          // Each hold remembers what was refused, so every return gets further.
+          for (const later of cases.keys()) {
+            // db-await-in-loop: a run starts from the hold the last one stored
+            if (!(await endPublisherHold())) {
+              break;
+            }
+            await runDay(2 + later);
+          }
+          expect(await endPublisherHold()).toBe(false);
 
           const owed = new Set(
             (await owedItems()).map(({ identityKey }) => identityKey),

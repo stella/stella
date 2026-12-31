@@ -17,7 +17,10 @@ import {
   NALUS_REQUEST_INTERVAL_MS,
   NalusRateLimitedError,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us-throttle";
-import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  publisherGateKeys,
+  registerSharedPublisherGate,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { isReadRefusal } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
@@ -178,9 +181,13 @@ describe("the NALUS publisher budget", () => {
 
     expect(trace.reservations).toHaveLength(3);
     for (const args of trace.reservations) {
+      const { key, cooldownKey, dispatchKey } =
+        publisherGateKeys("nalus-usoud");
       expect(args.slice(1)).toEqual([
-        "1",
-        "case-law:publisher-gate:nalus-usoud",
+        "3",
+        key,
+        cooldownKey,
+        dispatchKey,
         String(NALUS_REQUEST_INTERVAL_MS),
       ]);
     }
@@ -197,7 +204,12 @@ describe("the NALUS publisher budget", () => {
       ),
     );
     const fetchNalus = createNalusFetch({
-      redis: () => ({ send: () => 18_000 }),
+      redis: () => ({
+        send: () =>
+          order.length === 0
+            ? [NALUS_REQUEST_INTERVAL_MS, NALUS_REQUEST_INTERVAL_MS]
+            : 0,
+      }),
       sleep: async (durationMs) => {
         order.push(`sleep:${durationMs}`);
       },

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -75,6 +76,7 @@ import {
   type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   CZ_NS_SBIRKA_TEXT_HEADING,
@@ -1413,10 +1415,14 @@ const crawlPage = async (
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
   const failed: ItemBuildFailure[] = [];
+  const readDocument = createDocumentReadSequence(KEY);
   let last: CzNsSbirkaSitemapEntry | undefined;
   for (const entry of batch) {
     last = entry;
-    const read = await readCzNsSbirkaEntry(entry.postId, cursorText, signal);
+    const read = await readDocument(
+      async () => await readCzNsSbirkaEntry(entry.postId, cursorText, signal),
+      { accepted: (result) => result.isOk() && result.value.type === "built" },
+    );
     if (Result.isError(read)) {
       return Result.err(read.error);
     }

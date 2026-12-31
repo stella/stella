@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 /**
  * Polarity is written when the citation row is published, and a refresh
  * re-derives it.
@@ -159,7 +159,7 @@ const readRule = async () =>
       .where(eq(caseLawPolarityRules.pattern, SROV_PATTERN))
   ).at(0);
 
-beforeAll(async () => {
+beforeEach(async () => {
   client = await createTestPglite();
   db = connect(client);
   sourceId = createSafeId<"caseLawSource">();
@@ -189,9 +189,9 @@ beforeAll(async () => {
     throw new TypeError("expected the seeded Czech `srov.` rule to be stored");
   }
   srovRule = rule;
-}, 120_000);
+});
 
-afterAll(async () => {
+afterEach(async () => {
   await client.close();
 });
 

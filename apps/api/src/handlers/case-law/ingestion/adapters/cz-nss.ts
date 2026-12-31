@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-nss] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
@@ -43,6 +44,7 @@ import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
   type PublisherPageEvidence,
+  readLivePublisherPage,
   readPublisherTextPage,
   settleCheckedPublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
@@ -2628,7 +2630,8 @@ const initSession = async (signal: AbortSignal): Promise<SessionState> => {
       cursor: null,
     });
   }
-  const checked = readPublisherTextPage({
+  const checked = await readLivePublisherPage({
+    signal,
     body: htmlRead.type === "present" ? htmlRead.value : "",
     headers: response.headers,
     httpStatus: response.status,
@@ -2842,7 +2845,8 @@ const executeSearch = async ({
     };
   }
   const body = htmlRead.type === "present" ? htmlRead.value : "";
-  const checked = readPublisherTextPage<SearchPage>({
+  const checked = await readLivePublisherPage<SearchPage>({
+    signal,
     body,
     headers: response.headers,
     httpStatus: response.status,
@@ -3004,7 +3008,8 @@ const fetchResultPage = async ({
   // is refused for the same reason: nothing here can say the day is over.
   const requiredRows =
     statedCount === null ? null : czNssExpectedRows({ page, statedCount });
-  const checked = readPublisherTextPage<ParsedRow[]>({
+  const checked = await readLivePublisherPage<ParsedRow[]>({
+    signal,
     body: htmlRead.type === "present" ? htmlRead.value : "",
     headers: read.value.headers,
     httpStatus: read.value.status,

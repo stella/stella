@@ -1,10 +1,11 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Naming the transport bytes before their existing checked read preserves each parsed response.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
   type PublisherPageEvidence,
-  readPublisherBytesPage,
+  readLivePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyBytes,
@@ -137,7 +138,8 @@ export const readHudoc = async <TValue>(
   if (outcome.type !== "present") {
     return panic("A HUDOC body was read without a response");
   }
-  const checked = readPublisherBytesPage({
+  const checked = await readLivePublisherPage({
+    signal,
     adapterKey: ECHR_KEY,
     cursor: null,
     headers: outcome.value.headers,

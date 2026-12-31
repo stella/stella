@@ -3,9 +3,13 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
-import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
+import {
+  ADAPTER_PUBLISHER_GATES,
+  readPublisherCooldown,
+} from "@stll/case-law-adapters/publisher-policy";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { isExclusivePublisherGate } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { compareCodeUnit } from "@stll/collation";
 
@@ -24,6 +28,7 @@ import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk
 import {
   registerSharedPublisherGate,
   resetPublisherGateFixtures,
+  withPublisherGateFixture,
 } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -35,6 +40,7 @@ import {
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
+  czUsFixture,
   ES_TC_BOE_ROBOTS,
   ES_TC_BOE_SUMMARY,
   EU_ECJ_BINDING,
@@ -60,6 +66,7 @@ import {
   runCheckedPageFixture,
 } from "@/api/tests/helpers/checked-publisher-page-fixtures";
 import { CZ_ISIR_FIXTURE_CURSOR } from "@/api/tests/helpers/cz-isir-fixture";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import {
   inspectPublisherModule,
   isPublisherBodyReadChecked,
@@ -90,10 +97,15 @@ type Surface =
   | "manifestation"
   | "removal"
   | "reconciliation-continuation"
-  | "search-form"
-  | "search-submit"
   | "sitemap"
   | "print"
+  | "search-form"
+  | "search-submit"
+  | "count-search-form"
+  | "count-search-submit"
+  | "reconciliation-search-form"
+  | "reconciliation-search-submit"
+  | "abstract"
   | "session"
   | "stage-search";
 type PagePath = `${AdapterKey}/${Surface}`;
@@ -296,7 +308,17 @@ const nssContinuationZero = (accepted: object): ValidZero => ({
       : nssPrerequisite(request),
 });
 
-const expectFormexOutcome = (value: unknown): void => {
+const isChallenge = (fault: PublisherPageFault) =>
+  fault === "challenge-body" || fault === "challenge-header";
+
+const expectFormexOutcome = (
+  value: unknown,
+  fault: PublisherPageFault,
+): void => {
+  if (isChallenge(fault)) {
+    expectPageFailure(value, fault);
+    return;
+  }
   expect(value).toMatchObject({
     observationDetail: "secondary-pending",
     sourceRaw: expect.stringContaining("formex:pending"),
@@ -408,7 +430,14 @@ const shardLocator = ({ method, url }: PageRequest) =>
     ? new Response(null, { status: 302, headers: { Location: url.href } })
     : undefined;
 
-const expectEuEcjBranchNoticeOutcome = (value: unknown) => {
+const expectEuEcjBranchNoticeOutcome = (
+  value: unknown,
+  fault: PublisherPageFault,
+) => {
+  if (isChallenge(fault)) {
+    expectPageFailure(value, fault);
+    return;
+  }
   expect(value).toMatchObject({
     observationDetail: "secondary-pending",
     sourceRaw: expect.stringContaining("notice:pending"),
@@ -416,7 +445,7 @@ const expectEuEcjBranchNoticeOutcome = (value: unknown) => {
   });
 };
 
-const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
+const checkedPages: readonly PageCase[] = [
   crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), zeroPage(dominoZero), "1"),
   crawl("cz-nss", nssSession, "no-zero", `${DAY}:0`),
   {
@@ -562,7 +591,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     run: plTkFixture().buildDecision,
     expectOutcome: (value, fault) => {
       expectPageFailure(value, fault);
-      if (isPublisherRefusalFault(fault)) {
+      if (fault === "retry-after-empty") {
         expect(value).toMatchObject({
           refusalScope: "document",
           stopKind: "publisher_refusal",
@@ -823,6 +852,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     endpoint(/\/judgement\/content\?/u),
     plNcourtFixture().buildDecision,
   ),
+  // The archive supplies both the listing and the documents. There is no separate document request.
   crawl(
     "it-constitutional",
     endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
@@ -922,16 +952,18 @@ const expectHeldDetailDeclaration = (key: AdapterKey, value: unknown): void => {
   }
 };
 
+const pageErrorOf = (value: unknown) =>
+  value instanceof AdapterFetchError &&
+  value.cause instanceof PublisherPageError
+    ? value.cause
+    : value;
+
 const expectPageFailure = (
   value: unknown,
   fault: PublisherPageFault,
   expectsJson = false,
 ): void => {
-  const error =
-    value instanceof AdapterFetchError &&
-    value.cause instanceof PublisherPageError
-      ? value.cause
-      : value;
+  const error = pageErrorOf(value);
   expect(error).toBeInstanceOf(PublisherPageError);
   const isInvalidJson = fault === "truncated-json" && expectsJson;
   if (isInvalidJson) {
@@ -941,6 +973,9 @@ const expectPageFailure = (
       reason: "invalid-syntax",
     });
     return;
+  }
+  if (isChallenge(fault)) {
+    expect(error).toMatchObject({ refusalScope: "source" });
   }
   const refused = isPublisherRefusalFault(fault);
   expect(value).toMatchObject({
@@ -954,135 +989,7 @@ const expectPageFailure = (
 const ADAPTER_SOURCE_ROOT =
   "apps/api/src/handlers/case-law/ingestion/adapters/";
 
-const sourceReader = (
-  file: string,
-  scope: string,
-  callee: string,
-  occurrences?: number,
-): SourceReader => ({ file: `${file}.ts`, scope, callee, count: occurrences });
-
-const apiReader = (
-  name: string,
-  scope: string,
-  callee: string,
-  occurrences?: number,
-) => sourceReader(`${ADAPTER_SOURCE_ROOT}${name}`, scope, callee, occurrences);
-
-type FullPageAllowance = {
-  path: PagePath;
-  reason: string;
-  readers: readonly SourceReader[];
-};
-
-const allowedRead = (
-  key: AdapterKey | readonly AdapterKey[],
-  reason: string,
-  readers: readonly SourceReader[],
-  ...surfaces: readonly Surface[]
-): FullPageAllowance[] =>
-  (typeof key === "string" ? [key] : key).flatMap((adapterKey) =>
-    surfaces.map((surface): FullPageAllowance => ({
-      path: `${adapterKey}/${surface}`,
-      reason,
-      readers,
-    })),
-  );
-
-/**
- * Scope exceptions are by entry point or reader, never whole adapters.
- * The listed readers still consume a live body or binary stream without the
- * shared page owner. Remove an entry when its fixture is enrolled above.
- */
-const UNCHECKED_PUBLISHER_PAGES = [
-  ...allowedRead(
-    "eu-ecj",
-    "Cellar manifestation challenge and absence paths await recorded answers for missing language versions",
-    [apiReader("eu-ecj", "readDocumentResponse", "readBodyText")],
-    "manifestation",
-  ),
-  ...allowedRead(
-    "cz-us",
-    "NALUS WebForms search",
-    [
-      apiReader("cz-us", "fetchSearchPage", "readNalusResponseText", 3),
-      apiReader(
-        "cz-us",
-        "czUsAdapter/getTotalCount",
-        "readNalusResponseText",
-        2,
-      ),
-      apiReader("cz-us", "readNalusResponseText", "readCappedBytes"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-    "search-form",
-    "search-submit",
-  ),
-] satisfies readonly FullPageAllowance[];
-
-// These modules have an unchecked route and an independent enrolled route.
-// A new owner call in any allowance module requires revisiting its allowances,
-// even if a former raw reader is retained or a count probe projects its error.
-const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
-  Record<string, readonly string[]>
-> = {
-  [`${ADAPTER_SOURCE_ROOT}cz-us.ts`]: [
-    "czUsAdapter/getTotalCount/checkTotalChallenge",
-  ],
-  [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
-    "euEcjAdapter/getTotalCount/total",
-    "fetchFormex/checked",
-    "fetchFormex/checked",
-    "fetchNotice/page",
-    "hasFormexArchiveDocument/checked",
-    "queryDecisions/checked",
-  ],
-};
 const repository = new URL("../../../../../../../", import.meta.url);
-
-test("every full allowance still has its audited unchecked reader", async () => {
-  const files = new Set(
-    UNCHECKED_PUBLISHER_PAGES.flatMap(({ readers }) =>
-      readers.map(({ file }) => file),
-    ),
-  );
-  const modules = new Map(
-    await Promise.all(
-      [...files].map(
-        async (file) =>
-          [
-            file,
-            inspectPublisherModule(
-              file,
-              await Bun.file(new URL(file, repository)).text(),
-            ),
-          ] as const,
-      ),
-    ),
-  );
-  const issues: string[] = [];
-  for (const [file, module] of modules) {
-    const expected = CHECKED_SCOPES_IN_ALLOWANCE_MODULES[file] ?? [];
-    if (JSON.stringify(module.ownerScopes) !== JSON.stringify(expected)) {
-      issues.push(
-        `${file}: enrolled owner calls changed (${module.ownerScopes.join(", ")})`,
-      );
-    }
-  }
-  for (const { path, readers } of UNCHECKED_PUBLISHER_PAGES) {
-    for (const reader of readers) {
-      const module =
-        modules.get(reader.file) ?? panic(`Missing ${reader.file}`);
-      if (!matchesSourceReader(module, reader)) {
-        issues.push(
-          `${path}: review allowance for ${reader.file} ${reader.scope} → ${reader.callee}`,
-        );
-      }
-    }
-  }
-  expect(issues).toEqual([]);
-});
 
 test("the allowance inspection detects replacing or adding a checked call", () => {
   const read = {
@@ -1110,10 +1017,9 @@ test("the allowance inspection detects replacing or adding a checked call", () =
   expect(beside.ownerScopes).toEqual(["count"]);
 });
 
-test("publisher body reads must reach the owner outside the declared allowance modules", async () => {
+test("publisher body reads must reach the shared owner", async () => {
   const issues: string[] = [];
   const cappedBodyCallers: string[] = [];
-  const allowanceHits = { nalus: 0, manifestation: 0 };
   for (const root of [ADAPTER_SOURCE_ROOT, "packages/case-law-adapters/src/"]) {
     const cwd = fileURLToPath(new URL(root, repository));
     for (const name of new Bun.Glob("**/*.ts").scanSync(cwd)) {
@@ -1142,18 +1048,6 @@ test("publisher body reads must reach the owner outside the declared allowance m
         }
       }
       for (const read of module.rawReads) {
-        if (file === `${ADAPTER_SOURCE_ROOT}cz-us.ts`) {
-          allowanceHits.nalus += 1;
-          continue;
-        }
-        if (
-          file === `${ADAPTER_SOURCE_ROOT}eu-ecj.ts` &&
-          read.functionScope === "readDocumentResponse" &&
-          read.callee === "readBodyText"
-        ) {
-          allowanceHits.manifestation += 1;
-          continue;
-        }
         if (!isPublisherBodyReadChecked(module, read)) {
           issues.push(`${file}: ${read.scope} → ${read.callee}`);
         }
@@ -1165,8 +1059,6 @@ test("publisher body reads must reach the owner outside the declared allowance m
     "packages/case-law-adapters/src/pl-ncourt.ts",
   ]);
   expect(issues.toSorted()).toEqual([]);
-  expect(allowanceHits.nalus).toBeGreaterThan(0);
-  expect(allowanceHits.manifestation).toBeGreaterThan(0);
 });
 
 test("Cellar part requests only originate in the fenced adapter", async () => {
@@ -1316,6 +1208,14 @@ test.each([
   expect(isPublisherBodyReadChecked(module, unsettled)).toBe(false);
 });
 
+type FullPageAllowance = {
+  path: PagePath;
+  reason: string;
+  readers: readonly SourceReader[];
+};
+
+const UNCHECKED_PUBLISHER_PAGES: readonly FullPageAllowance[] = [];
+
 type PartialPageAllowance = {
   path: PagePath;
   fault: PublisherPageFault;
@@ -1336,14 +1236,19 @@ test("registered listing entry points have a fixture or a declared unchecked rea
   const checked = CHECKED_PUBLISHER_PAGES.map(({ path }) => path);
   const unchecked = UNCHECKED_PUBLISHER_PAGES.map(({ path }) => path);
   expect(checked).toHaveLength(new Set(checked).size);
-  expect(unchecked).toEqual([
-    "eu-ecj/manifestation",
-    "cz-us/crawl",
-    "cz-us/reconciliation",
-    "cz-us/count",
-    "cz-us/search-form",
-    "cz-us/search-submit",
-  ]);
+  expect(unchecked).toEqual([]);
+  expect(checked).toEqual(
+    expect.arrayContaining([
+      "eu-ecj/manifestation",
+      "cz-us/session",
+      "cz-us/search-form",
+      "cz-us/search-submit",
+      "cz-us/count",
+      "cz-us/document",
+      "cz-us/detail",
+      "cz-us/abstract",
+    ]),
+  );
   expect(unchecked.filter((path) => checked.includes(path))).toEqual([]);
   expect(UNCHECKED_PAGE_FAULTS).toEqual([]);
   expect(
@@ -1451,8 +1356,62 @@ test("a heading on a sign-in form does not establish a collection entry", async 
   );
   expect(read.hits).toHaveLength(1);
   expect(read.unexpected).toEqual([]);
-  expectPageFailure(read.value, "challenge-body");
+  expect(read.value).toMatchObject({ stopKind: "publisher_refusal" });
+  const error = pageErrorOf(read.value);
+  expect(error).toBeInstanceOf(PublisherPageError);
+  expect(error).toMatchObject({
+    classification: "refusal",
+    reason: "interstitial",
+  });
 });
+
+const rejectedTitle =
+  "<html><head><TiTle>  Request\n REJECTED </TiTle></head></html>";
+
+test.each(["pl-uokik/crawl", "pl-uokik/detail"] as const)(
+  "%s holds reconciliation until the deadline",
+  async (path) => {
+    const walk =
+      CHECKED_PUBLISHER_PAGES.find((fixture) => fixture.path === path) ??
+      panic("Missing view fixture");
+    const listing = reconciliation("pl-uokik", uokikView, "no-zero", "2019");
+    const refused = await runCheckedPageFixture(
+      walk,
+      "challenge-body",
+      path === "pl-uokik/crawl"
+        ? () => publisherHtml(rejectedTitle)
+        : undefined,
+    );
+    expect(refused.hits).toHaveLength(1);
+    expectPageFailure(refused.value, "challenge-body");
+    const until = await readPublisherCooldown(
+      ADAPTER_PUBLISHER_GATES["pl-uokik"],
+    );
+    if (until === null) {
+      panic("Missing view hold");
+    }
+    fixtureTime = until - 1;
+    setSystemTime(fixtureTime);
+    const held = await runCheckedPageFixture(
+      listing,
+      "unavailable",
+      dominoZero,
+    );
+    expect(held.hits).toHaveLength(0);
+    expect(held.unexpected).toEqual([]);
+    expect(held.value).toMatchObject({ stopKind: "publisher_refusal" });
+    fixtureTime = until;
+    setSystemTime(fixtureTime);
+    const resumed = await runCheckedPageFixture(
+      listing,
+      "unavailable",
+      dominoZero,
+    );
+    expect(resumed.hits).toHaveLength(1);
+    expect(resumed.unexpected).toEqual([]);
+    expect(resumed.value).toMatchObject(emptyListing);
+  },
+);
 
 test("the registered decision XML reader stores its own refusal deadline", async () => {
   const fixture = CHECKED_PUBLISHER_PAGES.find(
@@ -1703,6 +1662,9 @@ const nalusPrerequisite = ({
       `<html><body>Výsledky 1 - 1 z celkem 1<table>${nalusListingRow}</table></body></html>`,
     );
   }
+  if (url.pathname === "/Search/GetText.aspx") {
+    return publisherHtml("<html><body><p>Rozsudek</p></body></html>");
+  }
   if (url.pathname === "/Search/ResultDetail.aspx") {
     return publisherHtml(nalusCard);
   }
@@ -1741,6 +1703,132 @@ const expectUnreadAtRisListings =
       ],
     });
   };
+
+const nalusForm = ({ url, method }: PageRequest) =>
+  url.pathname === "/Search/Search.aspx" && method === "GET";
+const nalusSubmit = ({ url, method }: PageRequest) =>
+  url.pathname === "/Search/Search.aspx" && method === "POST";
+const nalusResults = endpoint(/\/Search\/Results\.aspx/u);
+const nalusSearchFailure = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toBeInstanceOf(Error);
+    expect(value).toMatchObject({ message: expect.stringContaining("NALUS") });
+  }
+};
+const nalusCrawl = (
+  path: PagePath,
+  matches: CheckedPageFixture["matches"],
+  expectOutcome: NonNullable<PageCase["expectOutcome"]> = nalusSearchFailure,
+): PageCase => ({
+  ...crawl(
+    "cz-us",
+    matches,
+    "no-zero",
+    "search:historical:2026-06-10:1993:collect:0:0:-",
+  ),
+  path,
+  prerequisite: nalusPrerequisite,
+  expectOutcome,
+});
+
+const expectNalusSession = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toMatchObject({
+      sourceDocumentId: "nalus-record:900026",
+      fulltext: expect.stringContaining("Ústavní soud rozhodl"),
+    });
+  }
+};
+
+const nalusListingOnly = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toMatchObject({
+      decisions: [
+        { isListingOnly: true, sourceDocumentId: "nalus-record:56652" },
+      ],
+    });
+  }
+};
+const nalusDocument = nalusCrawl(
+  "cz-us/document",
+  endpoint(/\/Search\/GetText\.aspx/u),
+  nalusListingOnly,
+);
+
+const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
+  ...checkedPages,
+  {
+    path: "eu-ecj/manifestation",
+    zero: "no-zero",
+    matches: endpoint(/\/resource\/cellar\//u),
+    prerequisite: (request) =>
+      cellarSearch(request)
+        ? Response.json({ results: { bindings: [EU_ECJ_BINDING] } })
+        : undefined,
+    run: async () =>
+      await adapter("eu-ecj").reconciliation.buildDecision({
+        celex: EU_ECJ_BINDING.celex.value,
+        language: "EN",
+      }),
+    requests: (fault) => (isPublisherRefusalFault(fault) ? 1 : 4),
+    expectOutcome: (value, fault) => {
+      if (isPublisherRefusalFault(fault)) {
+        expectPageFailure(value, fault);
+      } else {
+        expect(value).toMatchObject({ type: "detail-unavailable" });
+      }
+    },
+  },
+  enrolledPage(
+    "cz-us/session",
+    nalusForm,
+    czUsFixture().buildDecision,
+    expectNalusSession,
+  ),
+  nalusDocument,
+  nalusCrawl(
+    "cz-us/detail",
+    endpoint(/\/Search\/ResultDetail\.aspx/u),
+    nalusListingOnly,
+  ),
+  nalusCrawl(
+    "cz-us/abstract",
+    endpoint(/\/Search\/GetAbstract\.aspx/u),
+    nalusListingOnly,
+  ),
+  nalusCrawl("cz-us/crawl", nalusResults),
+  nalusCrawl("cz-us/search-form", nalusForm),
+  nalusCrawl("cz-us/search-submit", nalusSubmit),
+  ...(
+    [
+      ["reconciliation", nalusResults],
+      ["reconciliation-search-form", nalusForm],
+      ["reconciliation-search-submit", nalusSubmit],
+    ] as const
+  ).map(([stage, matches]): PageCase => ({
+    ...reconciliation("cz-us", matches, "no-zero"),
+    expectOutcome: nalusSearchFailure,
+    path: `cz-us/${stage}`,
+    prerequisite: nalusPrerequisite,
+  })),
+  ...(
+    [
+      ["count", nalusResults],
+      ["count-search-form", nalusForm],
+      ["count-search-submit", nalusSubmit],
+    ] as const
+  ).map(([stage, matches]): PageCase => ({
+    ...count("cz-us", matches, "no-zero"),
+    path: `cz-us/${stage}`,
+    prerequisite: nalusPrerequisite,
+  })),
+];
 
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
@@ -1818,12 +1906,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined,
   },
+  // The archive supplies both the listing and the documents. There is no separate document request.
   crawl(
     "it-constitutional",
     endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
     "no-zero",
   ),
   {
+    // The requested shard range contains the text and listing together.
     ...crawl("pl-nsa", shardRange, "no-zero"),
     path: "pl-nsa/crawl",
     prerequisite: shardLocator,
@@ -2107,16 +2197,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined),
   },
-  {
-    ...crawl(
-      "cz-us",
-      endpoint(/\/Search\/GetText\.aspx/u),
-      "no-zero",
-      "search:historical:2026-06-10:1993:collect:0:0:-",
-    ),
-    path: "cz-us/document",
-    prerequisite: nalusPrerequisite,
-  },
+  nalusDocument,
   {
     ...crawl("at-findok", endpoint(/\.zip$/u), "no-zero"),
     path: "at-findok/document",
@@ -2186,13 +2267,18 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
   }
   for (const fault of PUBLISHER_PAGE_FAULTS) {
     test(`${fixture.path} / ${fault}`, async () => {
-      const { value, hits, unexpected } = await runCheckedPageFixture(
-        fixture,
-        fault,
-      );
+      const { value, hits, unexpected, following } =
+        await runCheckedPageFixture(fixture, fault);
       expect(unexpected).toEqual([]);
       expect(hits).toHaveLength(fixture.requests?.(fault) ?? 1);
       expectHeldDetailDeclaration(registered.key, value);
+      const gate = ADAPTER_PUBLISHER_GATES[registered.key];
+      if (isChallenge(fault)) {
+        expect(following, fixture.path).toEqual([]);
+      }
+      if (isPublisherRefusalFault(fault) && !isExclusivePublisherGate(gate)) {
+        expect(await readPublisherCooldown(gate), fixture.path).not.toBeNull();
+      }
       if (fixture.expectOutcome !== undefined) {
         fixture.expectOutcome(value, fault);
       } else {
@@ -2245,5 +2331,83 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
     expect(held.unexpected).toEqual([]);
     expect(held.hits).toHaveLength(1);
     expect(held.value).toMatchObject(zero.refused);
+  });
+}
+
+const refusalCases = [...CHECKED_PUBLISHER_PAGES, ...listingOnlyCrawlFixtures];
+test("every registered adapter exercises listing and document refusals", () => {
+  const keys = listAdapters()
+    .map(({ key }) => key)
+    .toSorted();
+  for (const mode of ["crawl", "reconciliation"] as const) {
+    expect(
+      [
+        ...new Set(
+          refusalCases
+            .filter(({ path }) => path.endsWith(`/${mode}`))
+            .map(({ path }) => path.slice(0, path.indexOf("/"))),
+        ),
+      ].toSorted(compareCodeUnit),
+    ).toEqual(keys);
+  }
+  expect(
+    [...standInCasesBySource]
+      .filter(([, cases]) => cases.length > 0)
+      .map(([key]) => key)
+      .toSorted(),
+  ).toEqual(keys);
+  const checked = CHECKED_PUBLISHER_PAGES.map(({ path }) => path);
+  expect(new Set(checked).size).toBe(checked.length);
+});
+const runExclusiveFixture = async (run: () => Promise<void>) => {
+  fixtureTime = Date.parse("2026-01-01T11:00:00Z");
+  setSystemTime(fixtureTime);
+  const store = publisherGateRedisFixture(() => fixtureTime);
+  await withPublisherGateFixture(
+    {
+      redis: () => store.redis,
+      now: () => fixtureTime,
+      sleep: async (ms) => {
+        fixtureTime += ms;
+        setSystemTime(fixtureTime);
+      },
+    },
+    run,
+  );
+};
+for (const [index, fixture] of refusalCases.entries()) {
+  test(`title refusal ${index} ${fixture.path}`, async () => {
+    const key =
+      listAdapters().find((source) => fixture.path.startsWith(`${source.key}/`))
+        ?.key ?? panic("Unknown fixture");
+    const gate = ADAPTER_PUBLISHER_GATES[key];
+    const run = async () => {
+      const { hits, unexpected, following, value } =
+        await runCheckedPageFixture(fixture, "challenge-body", () =>
+          publisherHtml(
+            "<head><title>Request Rejected</title></head><body><p>Request Rejected</p></body>",
+          ),
+        );
+      expect(hits.length).toBe(1);
+      expect(unexpected.length).toBe(0);
+      expect(following.length).toBe(0);
+      expect(await readPublisherCooldown(gate)).not.toBeNull();
+      if (fixture.path.includes("/count")) {
+        expect(value).toMatchObject({
+          type: "probe-failed",
+          refusal: { stopKind: "publisher_refusal" },
+        });
+      } else {
+        // Only an error may cross the adapter boundary. Even a listing-only
+        // decision could replace the stored text during a refresh.
+        expect(value).toBeInstanceOf(AdapterFetchError);
+        expect(value).toMatchObject({ stopKind: "publisher_refusal" });
+      }
+    };
+    if (isExclusivePublisherGate(gate)) {
+      await runExclusiveFixture(run);
+    } else {
+      await run();
+    }
   });
 }

@@ -19,11 +19,14 @@ import { PublisherPageError } from "@stll/case-law-ingestion-core/publisher-page
 import {
   type EndedPublisherRefusalHold,
   endedPublisherRefusalHold,
+  MAX_REFUSED_DOCUMENTS,
   nextPublisherRefusalHold,
   PUBLISHER_REFUSAL_RUN,
   PUBLISHER_REFUSAL_UNTIL,
   PUBLISHER_REFUSED_ITEM,
   publisherRefusalHoldUntil,
+  REFUSED_DOCUMENTS,
+  refusedDocuments,
   storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -113,6 +116,7 @@ type PublisherRefusalHoldOptions = PublisherHoldTarget & {
   error: unknown;
   /** The listed item whose request was refused; absent for a listing. */
   item?: string | undefined;
+  documents?: Record<string, number> | undefined;
   /** The source's own fixed hold; undefined takes the doubling one. */
   minimumHoldMs: number | undefined;
 };
@@ -187,6 +191,56 @@ type StoredPublisherHold = {
   config: CaseLawSourceIngestionLease["source"]["config"];
 };
 
+const LAST_STORABLE_INSTANT_MS = Temporal.Instant.from(
+  "9999-12-31T23:59:59.999Z",
+).epochMilliseconds;
+
+type RunRefusals = {
+  config: CaseLawSourceIngestionLease["source"]["config"];
+  held: Record<string, number> | undefined;
+  replayed: Record<string, number> | undefined;
+  stoppedByReplay: boolean;
+  stored: boolean;
+  walkStands: boolean;
+};
+
+/**
+ * The refused documents a source still remembers after a run. While the walk
+ * stands on one page they are the ones that page still names; a run stopped by
+ * a remembered refusal alone forgets them, so the next one asks again.
+ */
+export const remainingRefusalsOf = ({
+  config,
+  held,
+  replayed,
+  stoppedByReplay,
+  stored,
+  walkStands,
+}: RunRefusals): { remainingRefusals?: Record<string, number> | null } => {
+  if (
+    !(stored || stoppedByReplay) ||
+    Object.keys(refusedDocuments(config)).length === 0
+  ) {
+    return {};
+  }
+  return {
+    remainingRefusals:
+      walkStands && replayed && !stoppedByReplay
+        ? { ...replayed, ...held }
+        : (held ?? null),
+  };
+};
+
+export const isUnaskedPublisherHold = (error: unknown): boolean => {
+  const refusal = publisherRefusalOf(error);
+  // A session hold with no failure behind it was read, not answered.
+  return (
+    refusal instanceof PublisherPageError &&
+    refusal.cooldownUntil !== undefined &&
+    refusal.cause === undefined
+  );
+};
+
 /**
  * Hold the source after a refusal, or lengthen the hold it already has.
  * Answers with the stored hold, or undefined when the caller lost its lease
@@ -195,18 +249,14 @@ type StoredPublisherHold = {
 export const extendPublisherRefusalHold = async ({
   error,
   item,
+  documents,
   minimumHoldMs,
   scopedDb,
   ...target
 }: PublisherRefusalHoldOptions): Promise<StoredPublisherHold | undefined> => {
   const source =
     target.lease === undefined ? target.source : target.lease.source;
-  const refusal = publisherRefusalOf(error);
-  // A session hold with no failure behind it was read, not answered.
-  const unasked =
-    refusal instanceof PublisherPageError &&
-    refusal.cooldownUntil !== undefined &&
-    refusal.cause === undefined;
+  const unasked = isUnaskedPublisherHold(error);
   // Read against the clock that set it, so only its length reaches the
   // database, whose clock sets the stored deadline.
   const gateDeadlineMs = gateDeadlineOf(error);
@@ -225,14 +275,24 @@ export const extendPublisherRefusalHold = async ({
       config: row.config,
       nowMs,
       retryAfterMs: parsePublisherRetryAfter(
-        refusal?.retryAfter ?? null,
+        publisherRefusalOf(error)?.retryAfter ?? null,
         nowMs,
       ),
       gateRemainingMs,
       minimumHoldMs,
       unasked,
     });
+    const merged = documents
+      ? { ...refusedDocuments(row.config), ...documents }
+      : undefined;
+    if (merged && Object.keys(merged).length >= MAX_REFUSED_DOCUMENTS) {
+      logger.error("case_law.publisher_hold.document_limit", {
+        sourceId: source.id,
+      });
+      next.untilMs = LAST_STORABLE_INSTANT_MS;
+    }
     const hold = JSON.stringify({
+      ...(merged ? { [REFUSED_DOCUMENTS]: merged } : {}),
       [PUBLISHER_REFUSAL_UNTIL]: next.untilMs,
       [PUBLISHER_REFUSAL_RUN]: next.run,
       ...(item === undefined || unasked

@@ -952,14 +952,30 @@ describe("the sitemap walk", () => {
     },
   );
 
-  test.each(["verified challenge header", "document refusal"] as const)(
+  test("a verified challenge stops the source before the next collection entry", async () => {
+    const served = stubSite({
+      sitemaps: [sitemapXml(entries(100, 2))],
+      detail: () =>
+        new Response(null, { headers: { "cf-mitigated": "challenge" } }),
+    });
+    const page = await czNsSbirkaFetchPage(null);
+    expect(page.isErr() && page.error).toMatchObject({
+      refusalScope: "source",
+      stopKind: "publisher_refusal",
+    });
+    expect(detailRequests(served).map(({ url }) => url)).toEqual([
+      czNsSbirkaEntryUrl("100"),
+    ]);
+  });
+
+  test.each(["empty response with Retry-After", "document refusal"] as const)(
     "reconciles an entry with %s without requesting its suffix",
     async (response) => {
       const served = stubSite({
         sitemaps: [sitemapXml(entries(100, 2))],
         detail: () =>
-          response === "verified challenge header"
-            ? new Response(null, { headers: { "cf-mitigated": "challenge" } })
+          response === "empty response with Retry-After"
+            ? new Response(null, { headers: { "Retry-After": "30" } })
             : new Response(null, { status: 403 }),
       });
       const page = (await czNsSbirkaFetchPage(null)).unwrap();
@@ -969,7 +985,7 @@ describe("the sitemap walk", () => {
         {
           listing: { sourceDocumentId: "100", isListingOnly: true },
           outcome:
-            response === "verified challenge header"
+            response === "empty response with Retry-After"
               ? {
                   type: "unavailable",
                   cause: {

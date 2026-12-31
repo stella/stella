@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 
 import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket-grammar";
@@ -1557,7 +1558,9 @@ export const buildPlTkDecision = async ({
       refusalScope: "document",
     });
     if (checked.isErr()) {
-      return unavailableTkCase(row, checked.error);
+      return checked.error.classification === "refusal"
+        ? Result.err(await parkSessionRefusalError(checked.error, "document"))
+        : unavailableTkCase(row, checked.error);
     }
     parsedPage = checked.value;
     casePage = response.body;

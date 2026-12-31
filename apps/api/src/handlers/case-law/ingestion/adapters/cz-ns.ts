@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-ns] replay accepts the persisted null for an absent docket list. Already readable rows produce the same result.
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -28,7 +29,7 @@ import {
   PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
-  validatePublisherPage,
+  validateLivePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyText,
@@ -2510,7 +2511,8 @@ export const czNsAdapter = defineSourceAdapter({
 
         const listPage = await readCzNsListPage({ start, signal, cursor });
 
-        const validatedPage = validatePublisherPage({
+        const validatedPage = await validateLivePublisherPage({
+          signal,
           adapterKey: ADAPTER_KEYS.CZ_NS,
           cursor,
           headers: listPage.headers,

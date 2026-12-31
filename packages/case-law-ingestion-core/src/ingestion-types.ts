@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Only the collection adapter opts into explicit field refutations and advances its version.
 // parser-output-unchanged: Scoping the decision-index document read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Scoping the disabled decision-index read adds a callback without changing parsed decisions.
@@ -100,6 +101,7 @@ import {
   toPlainTextMetadataObject,
   validatePlainTextControls,
 } from "./plain-text";
+import { readListingHold, withPublisherReadRun } from "./publisher-page";
 import {
   type HeldDocumentMarker,
   isStoredReadUnavailable,
@@ -484,6 +486,9 @@ export type IngestionResult = Omit<
     /** Publisher headnotes travel with the write, outside the decision metadata. */
     linkedMassime?: readonly PlainTextMetadataValue[];
   };
+
+export const acceptedDocument = (decision: IngestionResult | undefined) =>
+  decision?.plainTextOutcome.type === "accepted" && !decision.isListingOnly;
 
 /** Read the write instruction only after matching the source identity. */
 export const decisionFieldUpdate = (
@@ -2031,6 +2036,7 @@ export type SourceReconciliation = SourceSliceWalk & {
   buildDecision: (
     payload: unknown,
     signal?: AbortSignal,
+    observation?: { refused?: true },
   ) => Promise<ReconciliationBuildOutcome>;
   /** Creates a reader owned by one slice walk or one slice's bounded retry batch. */
   createSliceBuildDecision?:
@@ -2629,10 +2635,22 @@ const observePublisherAdapterPage =
       fetchPage: async () => {
         const fetched = await Result.tryPromise({
           try: async () =>
-            await adapter.fetchPage(cursor, config, signal, {
-              refreshPartRetries: callbacks?.refreshPartRetries,
-              checkPublisherProceedings: callbacks?.checkPublisherProceedings,
-            }),
+            await withPublisherReadRun(
+              adapter.key,
+              async () => {
+                const page = await adapter.fetchPage(cursor, config, signal, {
+                  refreshPartRetries: callbacks?.refreshPartRetries,
+                  checkPublisherProceedings:
+                    callbacks?.checkPublisherProceedings,
+                });
+                // Keep the adapter's cursor and failure context when it already propagated the hold.
+                return page.isErr() &&
+                  page.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+                  ? await Promise.reject(page.error)
+                  : page;
+              },
+              cursor,
+            ),
           catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
         });
         const page = fetched.andThen((outcome) => outcome);
@@ -2659,6 +2677,26 @@ const observePublisherAdapterPage =
       },
       observe: callbacks?.onDocumentObservation,
     });
+  };
+
+const readSourceTotalProbe = (read: SourceAdapter["getTotalCount"]) =>
+  async function (this: unknown, signal: AbortSignal) {
+    const probe = read.call(this, signal);
+    const result = await Result.tryPromise({
+      try: async () => await probe,
+      catch: (cause) => cause,
+    });
+    if (
+      result.isErr() &&
+      result.error instanceof AdapterFetchError &&
+      sourceTotalRefusalOf(result.error)
+    ) {
+      return sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+        result.error,
+      );
+    }
+    return await probe;
   };
 
 /** Build an adapter from the source facts declared for its registry key. */
@@ -2697,7 +2735,10 @@ export const defineSourceAdapter = <
     operation: (...args: TArgs) => Promise<TOutcome>,
   ) =>
     scoped(async function (this: unknown, ...args: TArgs) {
-      const outcome = await operation.apply(this, args);
+      const outcome = await withPublisherReadRun(
+        adapter.key,
+        async () => await operation.apply(this, args),
+      );
       await inspectBuiltPublisherRecords(outcome, inspectRecord);
       return outcome;
     });
@@ -2722,7 +2763,7 @@ export const defineSourceAdapter = <
         ? undefined
         : inspectBuild(buildStoredDocument),
     observeDocumentStage,
-    getTotalCount: scoped(adapter.getTotalCount),
+    getTotalCount: scoped(readSourceTotalProbe(adapter.getTotalCount)),
     reparseStoredRaw:
       reparseStoredRaw === undefined
         ? undefined
@@ -2760,7 +2801,20 @@ export const defineSourceAdapter = <
     sliceOf: scoped(reconciliation.sliceOf),
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),
-    listSlicePage: scoped(reconciliation.listSlicePage),
+    listSlicePage: scoped(async (options: ReconciliationSlicePageOptions) => {
+      const hold = await readListingHold(adapter.key, options.slice);
+      if (hold.isErr()) {
+        return await Promise.reject(hold.error);
+      }
+      if (hold.value !== null) {
+        return await Promise.reject(hold.value);
+      }
+      return await withPublisherReadRun(
+        adapter.key,
+        async () => await reconciliation.listSlicePage(options),
+        options.slice,
+      );
+    }),
     listingInScope:
       reconciliation.listingInScope === undefined
         ? undefined

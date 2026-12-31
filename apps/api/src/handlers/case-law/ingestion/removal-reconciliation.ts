@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  notInArray,
   sql,
 } from "drizzle-orm";
 import * as v from "valibot";
@@ -15,6 +16,7 @@ import * as v from "valibot";
 import { ownEntry } from "@stll/api-contract/own-key";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
@@ -175,13 +177,41 @@ const readSource = async (
         .limit(1)
     ).at(0),
   );
-const readerForSource = (
-  source: RemovalSource,
-  probe: RemovalProbe | undefined,
-) =>
-  readRemovalControl(source.config) === "disabled"
-    ? undefined
-    : (probe ?? ownEntry(REMOVAL_SOURCE_PROBES, source.adapterKey));
+// The retry phases and discovery share one sequence for the entire sweep.
+const createRemovalReader = (probe: RemovalProbe | undefined) => {
+  const sequences = new Map<
+    string,
+    ReturnType<typeof createDocumentReadSequence>
+  >();
+  return (source: RemovalSource): RemovalProbe | undefined => {
+    const { adapterKey } = source;
+    const reader = probe ?? ownEntry(REMOVAL_SOURCE_PROBES, adapterKey);
+    if (readRemovalControl(source.config) === "disabled" || !reader) {
+      return undefined;
+    }
+    const readDocument =
+      sequences.get(adapterKey) ?? createDocumentReadSequence(adapterKey);
+    sequences.set(adapterKey, readDocument);
+    return async (identity, signal) => {
+      const result = await Result.tryPromise({
+        try: async () =>
+          await readDocument(async () => await reader(identity, signal), {
+            accepted: (read) => read.isOk() && read.value.type === "present",
+          }),
+        catch: (cause) =>
+          cause instanceof AdapterFetchError
+            ? cause
+            : new AdapterFetchError({
+                adapterKey,
+                cursor: null,
+                cause,
+                message: "Publisher removal read failed",
+              }),
+      });
+      return result.isOk() ? result.value : Result.err(result.error);
+    };
+  };
+};
 
 /** When the source's publisher may be asked again after a refusal any loop saw. */
 const publisherHoldEnd = (source: RemovalSource): Date | null =>
@@ -298,9 +328,8 @@ const sourceRefusal = (error: unknown): SourceRefusedOutcome | null =>
     : null;
 
 type PauseRefusedSourceOptions = Omit<CommitRemovalProgressOptions, "next"> & {
+  resume?: RemovalCheckpoint;
   error: unknown;
-  /** The walk to resume once the publisher may be asked again. */
-  resume: RemovalCheckpoint | null;
   /** A prior probe in this turn received a served answer from the publisher. */
   served?: boolean;
 };
@@ -312,8 +341,8 @@ type PauseRefusedSourceOptions = Omit<CommitRemovalProgressOptions, "next"> & {
  */
 const pauseRefusedSource = async ({
   error,
-  resume,
   served = false,
+  resume,
   source,
   ...progress
 }: PauseRefusedSourceOptions): Promise<Date | undefined> => {
@@ -337,7 +366,10 @@ const pauseRefusedSource = async ({
   const paused = await commitRemovalProgress({
     ...progress,
     source: { ...source, config: held.config },
-    next: pauseRemovalCheckpoint(resume, resumeAt.toISOString()),
+    next: pauseRemovalCheckpoint(
+      resume ?? source.removalCheckpoint,
+      resumeAt.toISOString(),
+    ),
   });
   return paused ? resumeAt : undefined;
 };
@@ -727,10 +759,11 @@ const createRemovalServedTracker = (
   };
 };
 
+type AttachmentPosition = { sourceDocumentId: string; ceiling: string };
 type HeldAttachmentProbeStep =
   | { type: "done" }
-  | { type: "probed"; sourceDocumentId: string; served: boolean }
-  | (SourceRefusedOutcome & { sourceDocumentId: string });
+  | ({ type: "probed"; served: boolean } & AttachmentPosition)
+  | (SourceRefusedOutcome & AttachmentPosition);
 
 /**
  * The next record this source holds as an attachment to another source's
@@ -742,6 +775,7 @@ const probeHeldAttachment = async ({
   scopedDb,
   sourceId,
   after,
+  ceiling: pinned,
   reader,
   removeAttachment,
   signal,
@@ -749,10 +783,29 @@ const probeHeldAttachment = async ({
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   after: string | null;
+  ceiling: string | undefined;
   reader: RemovalProbe;
   removeAttachment: typeof removeHeldAttachmentAtPublisher;
   signal: AbortSignal;
 }): Promise<HeldAttachmentProbeStep> => {
+  // Pin the source range once, even if the first probe pauses the sweep.
+  const held = caseLawHeldDecisionAttachments;
+  const ceiling =
+    pinned ??
+    (await scopedDb(
+      async (tx) =>
+        (
+          await tx
+            .select({ id: held.sourceDocumentId })
+            .from(held)
+            .where(eq(held.sourceId, sourceId))
+            .orderBy(desc(held.sourceDocumentId))
+            .limit(1)
+        ).at(0)?.id,
+    ));
+  if (ceiling === undefined) {
+    return { type: "done" };
+  }
   const attachment = await scopedDb(async (tx) =>
     (
       await tx
@@ -765,6 +818,7 @@ const probeHeldAttachment = async ({
             eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
             isNotNull(caseLawHeldDecisionAttachments.hostDecisionId),
             isNull(caseLawHeldDecisionAttachments.hostWithdrawnAt),
+            lte(caseLawHeldDecisionAttachments.sourceDocumentId, ceiling),
             after === null
               ? undefined
               : gt(caseLawHeldDecisionAttachments.sourceDocumentId, after),
@@ -784,7 +838,7 @@ const probeHeldAttachment = async ({
   if (observed.isErr()) {
     const refused = sourceRefusal(observed.error);
     if (refused !== null) {
-      return { ...refused, sourceDocumentId };
+      return { ...refused, sourceDocumentId, ceiling };
     }
     captureError(
       observed.error,
@@ -792,12 +846,13 @@ const probeHeldAttachment = async ({
         sourceDocumentId,
       }),
     );
-    return { type: "probed", sourceDocumentId, served: false };
+    return { type: "probed", sourceDocumentId, ceiling, served: false };
   }
   if (observed.value.type !== "absent") {
     return {
       type: "probed",
       sourceDocumentId,
+      ceiling,
       served: observed.value.type === "present",
     };
   }
@@ -816,18 +871,20 @@ const probeHeldAttachment = async ({
         ]),
     );
   }
-  return { type: "probed", sourceDocumentId, served: true };
+  return { type: "probed", sourceDocumentId, ceiling, served: true };
 };
 
 const selectNextRemovalDecision = async ({
   scopedDb,
   sourceId,
   ceiling,
+  skipped,
   cursor,
 }: {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   ceiling: string;
+  skipped: ReadonlySet<SafeId<"caseLawDecision">>;
   cursor: string | null;
 }) =>
   await scopedDb(async (tx) =>
@@ -839,6 +896,9 @@ const selectNextRemovalDecision = async ({
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             lte(caseLawDecisions.id, brandPersistedCaseLawDecisionId(ceiling)),
+            skipped.size
+              ? notInArray(caseLawDecisions.id, [...skipped])
+              : undefined,
             cursor === null
               ? undefined
               : gt(
@@ -858,18 +918,21 @@ type DiscoveryOptions = Required<
     "sourceId" | "signal" | "now" | "remove" | "removeAttachment"
   >
 > & {
-  probe: RemovalProbe | undefined;
+  readerForSource: ReturnType<typeof createRemovalReader>;
+  skipped: Set<SafeId<"caseLawDecision">>;
   mode?: "publisher-discovery" | "claimed-erasures";
   scopedDb: ScopedDb;
   deadline: number;
   clock: () => number;
 };
+
 const discoverPublisherRemovals = async ({
   scopedDb,
   sourceId,
   signal,
   now,
-  probe,
+  readerForSource,
+  skipped,
   remove,
   removeAttachment,
   deadline,
@@ -885,7 +948,7 @@ const discoverPublisherRemovals = async ({
       if (source === undefined) {
         return { type: "disabled", checked };
       }
-      const reader = readerForSource(source, probe);
+      const reader = readerForSource(source);
       if (reader === undefined) {
         return { type: "disabled", checked };
       }
@@ -951,6 +1014,7 @@ const discoverPublisherRemovals = async ({
           scopedDb,
           sourceId,
           after: state.after,
+          ceiling: state.ceiling,
           reader,
           removeAttachment,
           signal,
@@ -967,14 +1031,16 @@ const discoverPublisherRemovals = async ({
         const next = {
           status: "running-attachments",
           after: step.sourceDocumentId,
+          ceiling: step.ceiling,
         } as const;
         if (step.type === "source-refused") {
           const resumeAt = await pauseRefusedSource({
             scopedDb,
             sourceId,
             source,
-            error: step.error,
+            // The held row itself queues the next cycle, even after a refusal.
             resume: next,
+            error: step.error,
             served: served.take(),
             items: [],
             now: now(),
@@ -996,6 +1062,7 @@ const discoverPublisherRemovals = async ({
         scopedDb,
         sourceId,
         ceiling: state.ceiling,
+        skipped,
         cursor: state.cursor,
       });
       if (decision === undefined) {
@@ -1030,8 +1097,8 @@ const discoverPublisherRemovals = async ({
           scopedDb,
           sourceId,
           source,
-          error: outcome.error,
           resume: next,
+          error: outcome.error,
           served: served.take(),
           items: [
             {
@@ -1062,18 +1129,21 @@ const discoverPublisherRemovals = async ({
   }
 };
 
-type RetryOptions = DiscoveryOptions;
+const discoveryInProgress = (state: RemovalCheckpoint | null) =>
+  state?.status === "running-attachments" || state?.status === "running";
+
 const retryPublisherRemovals = async ({
   scopedDb,
   sourceId,
   signal,
   now,
-  probe,
+  readerForSource,
+  skipped,
   remove,
   deadline,
   clock,
   mode,
-}: RetryOptions): Promise<{ retried: number; pauseUntil: Date | null }> => {
+}: DiscoveryOptions): Promise<{ retried: number; pauseUntil: Date | null }> => {
   const { items, invalid } = await selectDueRemovalRetries({
     scopedDb,
     sourceId,
@@ -1131,12 +1201,19 @@ const retryPublisherRemovals = async ({
       if (source === undefined) {
         break;
       }
+      // A refused pair could renew the hold before discovery moves again.
+      if (
+        item.payload.reason === REMOVAL_PENDING_REASON.PUBLISHER_REFUSED &&
+        discoveryInProgress(source.removalCheckpoint)
+      ) {
+        continue;
+      }
       const reader =
         mode === "claimed-erasures" ||
         source.removalCheckpoint?.status === "paused" ||
         publisherHoldEnd(source) !== null
           ? undefined
-          : readerForSource(source, probe);
+          : readerForSource(source);
       const isErasure =
         item.payload.type === "pending" && item.payload.operation === "erase";
       if (reader === undefined) {
@@ -1173,7 +1250,6 @@ const retryPublisherRemovals = async ({
           sourceId,
           source,
           error: outcome.error,
-          resume: source.removalCheckpoint,
           served: served.take(),
           items: [
             {
@@ -1210,6 +1286,7 @@ const retryPublisherRemovals = async ({
       const settled = decisionOutcomeServed(outcome);
       counts.settled += settled ? 1 : 0;
       served.record(settled, source);
+      skipped.add(item.decisionId);
       retried++;
     }
     return { retried, pauseUntil: null };
@@ -1230,11 +1307,11 @@ const retryPublisherRemovals = async ({
 const prepareRemovalRun = async ({
   scopedDb,
   sourceId,
-  probe,
+  readerForSource,
   now,
 }: DiscoveryOptions): Promise<{ type: "ready" } | DiscoveryOutcome> => {
   const source = await readSource(scopedDb, sourceId);
-  if (source === undefined || readerForSource(source, probe) === undefined) {
+  if (source === undefined || readerForSource(source) === undefined) {
     return { type: "disabled", checked: 0 };
   }
   const heldUntil = publisherHoldEnd(source);
@@ -1299,7 +1376,8 @@ export const reconcilePublisherRemovals = async ({
         sourceId,
         signal: runSignal,
         now,
-        probe,
+        readerForSource: createRemovalReader(probe),
+        skipped: new Set<SafeId<"caseLawDecision">>(),
         remove,
         removeAttachment,
         deadline,

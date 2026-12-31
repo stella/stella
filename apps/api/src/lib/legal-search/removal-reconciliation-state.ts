@@ -26,6 +26,7 @@ const activeRemovalCheckpointSchema = v.variant("status", [
   v.strictObject({
     status: v.literal("running-attachments"),
     after: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
+    ceiling: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
   }),
 ]);
 

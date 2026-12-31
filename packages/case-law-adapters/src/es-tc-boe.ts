@@ -1,3 +1,5 @@
+// parser-output-unchanged: The crawl accounts for a document after its reader finishes, preserving the decision it built.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
@@ -33,6 +35,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { getIngestionUserAgent } from "@stll/case-law-ingestion-core/ingestion-user-agent-hook";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { readGatedResponse } from "@stll/case-law-ingestion-core/publisher-response";
 import { readPresent } from "@stll/case-law-ingestion-core/read-outcome";
@@ -61,7 +64,7 @@ import { ES_TC_BOE_METADATA_URL_SCHEMA } from "./es-tc-boe.metadata-urls";
 import {
   inspectPublisherJson,
   type PublisherPageEvidence,
-  readPublisherTextPage,
+  readLivePublisherPage,
 } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
@@ -327,7 +330,8 @@ async function inspectNonSuccessChallenge({
   signal?: AbortSignal | undefined;
 }): Promise<void> {
   const probe = await readBodyText(readPresent(page), signal);
-  const checked = readPublisherTextPage({
+  const checked = await readLivePublisherPage({
+    signal,
     adapterKey: key,
     cursor,
     refusalScope,
@@ -413,7 +417,8 @@ async function loadBoeRobots(signal?: AbortSignal): Promise<BoeRobotsPolicy> {
     );
   }
   const productToken = productTokenFromUserAgent(userAgent);
-  const checked = readPublisherTextPage({
+  const checked = await readLivePublisherPage({
+    signal,
     ...context,
     body: body.value,
     headers: responseHeaders,
@@ -548,7 +553,8 @@ async function listDay(slice: string, signal?: AbortSignal) {
       }),
     );
   }
-  const result = readPublisherTextPage({
+  const result = await readLivePublisherPage({
+    signal,
     ...context,
     ...body.value,
     inspect: (raw) =>
@@ -563,18 +569,14 @@ async function listDay(slice: string, signal?: AbortSignal) {
 
 type MissingDetail = Exclude<UnreadPublisherOutcome, { type: "absent" }>;
 type BoeRead =
-  | { type: "built"; decision: IngestionResult; fetched: boolean }
+  | { type: "built"; decision: IngestionResult }
   | { type: "absent"; decision: IngestionResult }
   | {
       type: "unread";
       item: { listing: UnreadListedItem["listing"]; outcome: MissingDetail };
     };
 
-async function build(
-  row: BoeListing,
-  signal?: AbortSignal,
-  stopOnRefusal = false,
-): Promise<BoeRead> {
+async function build(row: BoeListing, signal?: AbortSignal): Promise<BoeRead> {
   const id = row.item.identificador;
   const robots = await loadBoeRobots(signal);
   const detailPath = `/diario_boe/txt.php?id=${id}`;
@@ -586,14 +588,12 @@ async function build(
     return {
       type: "built",
       decision: assemble(row, null, LISTING_ONLY.withheld),
-      fetched: false,
     };
   }
   if (row.item.url_html === undefined) {
     return {
       type: "built",
       decision: assemble(row, null, LISTING_ONLY.pdf),
-      fetched: false,
     };
   }
   getPublisherRequestGate();
@@ -610,7 +610,7 @@ async function build(
         },
         redirect: "error",
         fetchStage: "document",
-        refusalMode: stopOnRefusal ? "session-refusal" : "stop-rate-limit",
+        refusalMode: "stop-rate-limit",
         timeout: BOE_REQUEST_TIMEOUT,
         signal,
       });
@@ -646,7 +646,8 @@ async function build(
   if (body.type === "unavailable") {
     return unread(body);
   }
-  const checked = readPublisherTextPage({
+  const checked = await readLivePublisherPage({
+    signal,
     adapterKey: key,
     cursor: id,
     refusalScope: "document",
@@ -675,7 +676,7 @@ async function build(
       cause: { kind: "thrown", error: checked.error },
     });
   }
-  return { type: "built", decision: checked.value, fetched: true };
+  return { type: "built", decision: checked.value };
 }
 
 async function buildForReconciliation(
@@ -887,7 +888,7 @@ export const esTcBoeAdapter = defineSourceAdapter({
         const unreadItems: UnreadListedItem[] = [];
         let processedCount = 0;
         let lastProcessed: BoeListing | undefined;
-        let consecutiveRefusals = 0;
+        const readDocument = createDocumentReadSequence(key);
         for (const row of batch) {
           if (
             processedCount > 0 &&
@@ -896,25 +897,18 @@ export const esTcBoeAdapter = defineSourceAdapter({
           ) {
             break;
           }
-          const result = await build(row, signal, consecutiveRefusals > 0);
+          const result = await readDocument(
+            async () => await build(row, signal),
+            { accepted: (read) => read.type === "built" },
+          );
           processedCount++;
           lastProcessed = row;
           switch (result.type) {
             case "built":
-              if (result.fetched) {
-                consecutiveRefusals = 0;
-              }
-              decisions.push(result.decision);
-              break;
             case "absent":
-              consecutiveRefusals = 0;
               decisions.push(result.decision);
               break;
             case "unread":
-              consecutiveRefusals =
-                result.item.outcome.type === "refused"
-                  ? consecutiveRefusals + 1
-                  : 0;
               unreadItems.push(result.item);
               break;
             default:
