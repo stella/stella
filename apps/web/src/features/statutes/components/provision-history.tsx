@@ -58,7 +58,7 @@ export const ProvisionHistory = ({
   documentId,
 }: ProvisionHistoryProps) => {
   const t = useTranslations();
-  const { statedWindow, wordingSince } = useStatuteWindowFormat();
+  const { versionRange, wordingSince } = useStatuteWindowFormat();
   const { anchor: historyAnchor, statute } = useProvisionHistoryAnchor({
     anchorId,
     documentId,
@@ -133,7 +133,7 @@ export const ProvisionHistory = ({
       ? wordingSince(wording, startKnown)
       : t("statutes.ineligibleVersion", {
           label: t(ineligibleLabel),
-          range: statedWindow(wording),
+          range: versionRange(version, wording),
         });
   };
 

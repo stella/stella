@@ -61,7 +61,7 @@ test("an applied version names its decision and switches to current wording thro
   expect(selected).toEqual([currentDocumentId]);
 });
 
-test("an applied version that was withdrawn shows the dates its notice shows", () => {
+test("an applied version that was withdrawn closes on its last covered day", () => {
   const screen = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
@@ -79,7 +79,9 @@ test("an applied version that was withdrawn shows the dates its notice shows", (
       </FormattingProvider>
     </IntlProvider>,
   );
-  expect(screen.container.textContent).toContain("(Jan 6, 2023 – Jan 1, 2024)");
+  expect(screen.container.textContent).toContain(
+    "(Jan 6, 2023 – Dec 31, 2023)",
+  );
 });
 
 test("the applied current version keeps its decision attribution without a current wording action", () => {

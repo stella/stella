@@ -161,7 +161,7 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
   const validityRange = (
     window: Pick<
       Parameters<typeof formatValidityRange>[0],
-      "validFrom" | "end"
+      "expression" | "validFrom" | "end"
     >,
   ) =>
     formatValidityRange({
@@ -188,6 +188,7 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
     return t("statutes.ineligibleVersion", {
       label: t(ineligibleLabel),
       range: validityRange({
+        expression: version,
         validFrom: version.versionValidFrom,
         end: legislationWindowEnd(version),
       }),

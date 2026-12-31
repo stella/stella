@@ -72,7 +72,7 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
-import { lastCoveredDay } from "@stll/api-contract/statute-version";
+import { closingDayOf } from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -3961,6 +3961,15 @@ const describeStatuteWindow = ({
     expressionKind,
     windowDisposition,
   });
+  const closes =
+    end.type === "ended"
+      ? closingDayOf({
+          expressionKind,
+          windowDisposition,
+          versionValidFrom,
+          on: end.on,
+        })
+      : null;
   if (end.type === "stated-until") {
     return [
       ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
@@ -3975,14 +3984,14 @@ const describeStatuteWindow = ({
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
         end.type === "ended"
-          ? describeLastDay(lastCoveredDay({ versionValidFrom, on: end.on }))
+          ? describeLastDay(closes)
           : "This wording has no recorded end date.",
       ]
     : [
         // An effective window of a kind that cannot apply is a promulgated
         // text; every other disposition names itself.
         INELIGIBLE_WINDOW_LINES[windowDisposition],
-        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${end.type === "ended" ? end.on : UNDATED_WINDOW_ENDS[end.type]}.`,
+        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${closes ?? UNDATED_WINDOW_ENDS[end.type === "ended" ? "not-stated" : end.type]}.`,
       ];
 };
 

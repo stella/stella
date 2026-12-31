@@ -1,6 +1,5 @@
 import { useTranslations } from "use-intl";
 
-import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
 import type {
   LegislationExpressionEligibility,
   LegislationWindowEnd,
@@ -9,14 +8,19 @@ import type {
 import { useFormatter } from "@/i18n/formatting-context";
 import {
   EM_DASH,
-  formatStatedWindow,
   formatValidityDate,
   formatValidityRange,
 } from "@/lib/statutes/statute-format";
 
 type StatuteWindow = { validFrom: string | null; end: LegislationWindowEnd };
 
-/** The two ways a version's window is written, in the reader's language. */
+/** A window shown for a day it covers, or beside no version of its own. */
+const APPLICABLE = {
+  expressionKind: "consolidation",
+  windowDisposition: "effective",
+} as const satisfies LegislationExpressionEligibility;
+
+/** How a version's window is written, in the reader's language. */
 export const useStatuteWindowFormat = () => {
   const t = useTranslations();
   const format = useFormatter();
@@ -28,10 +32,13 @@ export const useStatuteWindowFormat = () => {
         : t("statutes.wordingStatedUntil", { from, date }),
     "not-stated": t("statutes.endNotStated"),
   };
+  const versionRange = (
+    expression: LegislationExpressionEligibility,
+    window: StatuteWindow,
+  ): string =>
+    formatValidityRange({ ...window, expression, endLabels, format });
   const validityRange = (window: StatuteWindow): string =>
-    formatValidityRange({ ...window, endLabels, format });
-  const statedWindow = (window: StatuteWindow): string =>
-    formatStatedWindow({ ...window, endLabels, format });
+    versionRange(APPLICABLE, window);
   return {
     wordingSince: (
       { validFrom, end }: StatuteWindow,
@@ -46,17 +53,7 @@ export const useStatuteWindowFormat = () => {
         : t("statutes.inForceSinceAtLeast", { date: from });
     },
     validityRange,
-    statedWindow,
-    /**
-     * The window of a version named in a label: the days it covers where it
-     * can apply, else the publisher's dates as its notice shows them.
-     */
-    versionRange: (
-      expression: LegislationExpressionEligibility,
-      window: StatuteWindow,
-    ): string =>
-      isEligibleLegislationExpression(expression)
-        ? validityRange(window)
-        : statedWindow(window),
+    /** The window of a version, the same in its label and its notice. */
+    versionRange,
   };
 };

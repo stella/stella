@@ -667,8 +667,12 @@ describe("active statute prompt", () => {
     ] as const;
     for (const { line, ...expression } of labelled) {
       // Reversed, zero-length and ordinary: the end is given as the version's
-      // notice gives it, never stepped back to a last day it did not have.
-      for (const versionValidTo of ["2023-12-31", "2024-01-01", "2025-01-01"]) {
+      // notice gives it, its last covered day where it has one.
+      for (const [versionValidTo, closes] of [
+        ["2023-12-31", "2023-12-31"],
+        ["2024-01-01", "2024-01-01"],
+        ["2025-01-01", "2024-12-31"],
+      ] as const) {
         const prompt = buildActiveStatutePrompt({
           ...ACT,
           fulltext: "",
@@ -678,7 +682,7 @@ describe("active statute prompt", () => {
         });
         expect(prompt).toContain(line);
         expect(prompt).toContain(
-          `The publisher states this window: 2024-01-01 to ${versionValidTo}.`,
+          `The publisher states this window: 2024-01-01 to ${closes}.`,
         );
         expect(prompt).not.toContain("This wording applies from");
       }

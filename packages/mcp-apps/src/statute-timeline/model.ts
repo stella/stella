@@ -4,7 +4,7 @@ import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import {
-  lastCoveredDay,
+  closingDayOf,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
 import { maxOf, minOf } from "@stll/collections";
@@ -36,8 +36,8 @@ export const mergeHistory = (
 
 /**
  * Both bounds of a version, with the publisher's stated limit where given. An
- * ended window closes on its last day, or on none where it holds no day. The
- * dates of a version that cannot apply are the publisher's, shown as stored.
+ * ended window closes on its last covered day, whatever its disposition;
+ * `closingDayOf` says what an empty or reversed one shows.
  */
 export const windowLabel = (
   version: ProvisionVersion,
@@ -62,9 +62,7 @@ export const windowLabel = (
   const start = from ?? t("timelineOpenStart");
   switch (windowEnd.type) {
     case "ended": {
-      const end = isEligibleLegislationExpression(version)
-        ? lastCoveredDay({ versionValidFrom, on: windowEnd.on })
-        : windowEnd.on;
+      const end = closingDayOf({ ...version, on: windowEnd.on });
       return `${start} – ${end === null ? t("timelineEndNotStated") : date(end)}`;
     }
     case "stated-until": {

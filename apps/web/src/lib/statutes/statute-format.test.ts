@@ -3,10 +3,7 @@ import { createFormatter } from "use-intl/core";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 
-import {
-  formatStatedWindow,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-format";
 
 const format = createFormatter({ locale: "cs", timeZone: "UTC" });
 
@@ -27,8 +24,17 @@ const endOn = (versionValidTo: string | null) =>
     claimCutoff: null,
   });
 
+const LABELS = {
+  format,
+  endLabels,
+  expression: {
+    expressionKind: "consolidation",
+    windowDisposition: "effective",
+  },
+} as const;
+
 const range = (validFrom: string | null, validTo: string | null): string =>
-  formatValidityRange({ format, endLabels, validFrom, end: endOn(validTo) });
+  formatValidityRange({ ...LABELS, validFrom, end: endOn(validTo) });
 
 // The formatted day alone: an open-ended window minus its open end.
 const day = (date: string): string =>
@@ -47,12 +53,31 @@ describe("formatValidityRange", () => {
     );
   });
 
-  test("names no last day for a window that ends on or before its start", () => {
-    for (const end of ["1953-06-30", "1953-06-29"]) {
-      expect(range("1953-06-30", end)).toBe(
+  test.each(["1953-06-30", "1953-06-29"])(
+    "a window from 1953-06-30 that ends before %s has no last day, only stated dates",
+    (validTo) => {
+      expect(range("1953-06-30", validTo)).toBe(
         `${day("1953-06-30")} – ${NOT_STATED}`,
       );
-    }
+      for (const kind of [
+        { windowDisposition: "withdrawn" },
+        { windowDisposition: "invalid-window" },
+        { windowDisposition: "never-in-force" },
+        { expressionKind: "promulgated" },
+      ] as const) {
+        expect(
+          formatValidityRange({
+            ...LABELS,
+            expression: { ...LABELS.expression, ...kind },
+            validFrom: "1953-06-30",
+            end: endOn(validTo),
+          }),
+        ).toBe(`${day("1953-06-30")} – ${day(validTo)}`);
+      }
+    },
+  );
+
+  test("closes a one-day window on its one day", () => {
     expect(range("1953-06-30", "1953-07-01")).toBe(
       `${day("1953-06-30")} – ${day("1953-06-30")}`,
     );
@@ -63,29 +88,6 @@ describe("formatValidityRange", () => {
   });
 });
 
-describe("formatStatedWindow", () => {
-  const stated = (validFrom: string | null, validTo: string | null): string =>
-    formatStatedWindow({ format, endLabels, validFrom, end: endOn(validTo) });
-
-  test("shows both stored boundaries as stated, never a stepped-back end", () => {
-    expect(stated("2022-01-01", "2023-01-01")).toBe(
-      `${day("2022-01-01")} – ${day("2023-01-01")}`,
-    );
-  });
-
-  test("keeps a zero-length window on the one day the publisher stated", () => {
-    const window = stated("2022-01-01", "2022-01-01");
-    expect(window).not.toContain(day("2021-12-31"));
-    expect(window).toBe(`${day("2022-01-01")} – ${day("2022-01-01")}`);
-  });
-
-  test("leaves an open end open", () => {
-    expect(stated("2022-01-01", null)).toBe(
-      `${day("2022-01-01")} – ${OPEN_ENDED}`,
-    );
-  });
-});
-
 describe("an end the source does not state", () => {
   const end = legislationWindowEnd({
     versionValidTo: null,
@@ -93,24 +95,20 @@ describe("an end the source does not state", () => {
     claimCutoff: null,
   });
 
-  test("is named so in either form, and never reads as open", () => {
-    for (const formatWindow of [formatStatedWindow, formatValidityRange]) {
-      expect(
-        formatWindow({ format, endLabels, validFrom: "2004-01-22", end }),
-      ).toBe(`${day("2004-01-22")} – ${NOT_STATED}`);
-    }
+  test("is named so, and never reads as open", () => {
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2004-01-22", end }),
+    ).toBe(`${day("2004-01-22")} – ${NOT_STATED}`);
   });
 });
 
-test("a stated limit is printed on the same day in both forms", () => {
+test("a stated limit is printed on its day", () => {
   const end = legislationWindowEnd({
     versionValidTo: null,
     claimCutoff: "2024-03-01",
     windowDispositionBasis: null,
   });
-  for (const render of [formatStatedWindow, formatValidityRange]) {
-    expect(render({ format, endLabels, validFrom: "2024-01-01", end })).toBe(
-      `od ${day("2024-01-01")}, uvedeno do ${day("2024-03-01")}`,
-    );
-  }
+  expect(formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end })).toBe(
+    `od ${day("2024-01-01")}, uvedeno do ${day("2024-03-01")}`,
+  );
 });

@@ -17,7 +17,6 @@ import { FormattingProvider, useFormatter } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 import {
-  formatStatedWindow,
   formatValidityDate,
   formatValidityRange,
 } from "@/lib/statutes/statute-format";
@@ -71,7 +70,9 @@ describe("how the menu names a version", () => {
   test.each([
     ["invalid-window", "2016-12-31", "Jan 1, 2017 – Dec 31, 2016"],
     ["invalid-window", "2017-01-01", "Jan 1, 2017 – Jan 1, 2017"],
-    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Jan 1, 2018"],
+    ["invalid-window", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["never-in-force", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
     ["effective", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
     ["effective", "2017-01-01", "Jan 1, 2017 – end date not stated"],
     ["effective", "2016-12-31", "Jan 1, 2017 – end date not stated"],
@@ -108,7 +109,7 @@ describe("how the menu names a version", () => {
 // use-statute-window-format.ts at 1f2518dd8b7.
 type StatuteWindow = { validFrom: string | null; end: LegislationWindowEnd };
 
-/** The two ways a version's window is written, in the reader's language. */
+/** How a version's window is written, in the reader's language. */
 const useStatuteWindowFormat = () => {
   const t = useTranslations();
   const format = useFormatter();
@@ -119,9 +120,12 @@ const useStatuteWindowFormat = () => {
   };
   return {
     validityRange: (window: StatuteWindow): string =>
-      formatValidityRange({ ...window, endLabels, format }),
-    statedWindow: (window: StatuteWindow): string =>
-      formatStatedWindow({ ...window, endLabels, format }),
+      formatValidityRange({
+        ...window,
+        expression: VERSION,
+        endLabels,
+        format,
+      }),
   };
 };
 

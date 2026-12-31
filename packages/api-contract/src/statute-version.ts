@@ -135,6 +135,22 @@ export const lastCoveredDay = ({
     : lastDayBefore(on);
 
 /**
+ * The day every label and notice closes an ended window on: its last covered
+ * day, whatever the version's disposition. An empty or reversed window has
+ * none. A version that cannot apply then keeps its stored end, which is what
+ * its publisher stated; one that can apply names no day (null), because a
+ * one-day window would be a reading nobody stated.
+ */
+export const closingDayOf = (
+  version: LegislationExpressionEligibility & {
+    versionValidFrom: string | null;
+    on: string;
+  },
+): string | null =>
+  lastCoveredDay(version) ??
+  (isEligibleLegislationExpression(version) ? null : version.on);
+
+/**
  * The day a consolidation's text is read for, when the reader asks about
  * `day`: that day while the version covers it, else the nearest day the
  * version does cover. An old version never reads as if a change after its own

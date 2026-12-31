@@ -17,6 +17,7 @@ import {
 } from "@/api/handlers/legislation/reader-response";
 import { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislation/search-schema";
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
+import { safePublicHandlerErrorResponseSchema } from "@/api/lib/search/public-error-response";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
@@ -112,6 +113,7 @@ describe("the exclusive end of a statute version", () => {
       provisionPreviewSuccessResponseSchema,
       statuteReaderSuccessResponseSchema,
       statuteVersionsSuccessResponseSchema,
+      safePublicHandlerErrorResponseSchema,
     ]) {
       const json = toRouteJsonSchema(schema);
       expect(exclusiveFields(json).length).toBeGreaterThan(0);

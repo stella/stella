@@ -47,36 +47,94 @@ describe("statute validity indicator", () => {
     expect(markup).toContain("Dates stated by the publisher:");
   });
 
-  test.each([
-    ["invalid-window", "2016-12-31", "Jan 1, 2017 – Dec 31, 2016"],
-    ["invalid-window", "2017-01-01", "Jan 1, 2017 – Jan 1, 2017"],
-    ["withdrawn", "2018-01-01", "Jan 1, 2017 – Jan 1, 2018"],
-  ] as const)(
-    "a window that is %s to %s shows the dates its notice shows",
-    (windowDisposition, validTo, range) => {
-      const expression = { ...EFFECTIVE, windowDisposition };
-      const dates = `Dates stated by the publisher: ${range}`;
+  // The end is stored as the first day outside the window, whatever the
+  // publisher prints, so each row states the last day it closes on.
+  const STORED_WINDOWS = [
+    ["CZ", "2017-01-01", "2018-01-01", "Jan 1, 2017 – Dec 31, 2017"],
+    ["SK", "2019-07-01", "2020-03-01", "Jul 1, 2019 – Feb 29, 2020"],
+    ["HU", "2024-01-01", "2025-04-01", "Jan 1, 2024 – Mar 31, 2025"],
+    ["AT", "2026-12-31", "2027-01-01", "Dec 31, 2026 – Dec 31, 2026"],
+  ] as const;
+  // 52/1953 is stored with no covered day; the second window runs backwards.
+  const NO_COVERED_DAY = [
+    ["empty", "1953-06-30", "1953-06-30", "Jun 30, 1953 – Jun 30, 1953"],
+    ["reversed", "1953-06-30", "1953-06-29", "Jun 30, 1953 – Jun 29, 1953"],
+  ] as const;
+  const INELIGIBLE = [
+    { windowDisposition: "withdrawn" },
+    { windowDisposition: "invalid-window" },
+    { windowDisposition: "never-in-force" },
+    { expressionKind: "promulgated" },
+  ] as const;
+
+  test.each(
+    INELIGIBLE.flatMap((kind) =>
+      [...STORED_WINDOWS, ...NO_COVERED_DAY].map(
+        (window) => [kind, ...window] as const,
+      ),
+    ),
+  )(
+    "%p, %s from %s to %s: label and notice both show %s",
+    (kind, _case, versionValidFrom, versionValidTo, range) => {
+      const expression = { ...EFFECTIVE, ...kind };
+      const dates = `Dates stated by the publisher: ${range}<`;
       expect(
         renderWithIntl(
           <StatuteValidityIndicator
             expression={expression}
             status="historical"
-            validFrom="2017-01-01"
-            validTo={validTo}
+            validFrom={versionValidFrom}
+            validTo={versionValidTo}
           />,
         ),
       ).toContain(dates);
       expect(
         renderWithIntl(
           <StatuteIneligibleVersionNotice
-            version={{
-              ...expression,
-              versionValidFrom: "2017-01-01",
-              versionValidTo: validTo,
-            }}
+            version={{ ...expression, versionValidFrom, versionValidTo }}
           />,
         ),
       ).toContain(dates);
+    },
+  );
+
+  test.each(STORED_WINDOWS)(
+    "effective, %s from %s to %s: the label shows %s",
+    (_case, validFrom, validTo, range) => {
+      expect(
+        renderWithIntl(
+          <StatuteValidityIndicator
+            expression={EFFECTIVE}
+            status="historical"
+            validFrom={validFrom}
+            validTo={validTo}
+          />,
+        ),
+      ).toContain(`>${range}<`);
+    },
+  );
+
+  test.each(NO_COVERED_DAY)(
+    "effective, %s from %s to %s: the label names no last day and no notice stands beside it",
+    (_case, versionValidFrom, versionValidTo) => {
+      const label = renderWithIntl(
+        <StatuteValidityIndicator
+          expression={EFFECTIVE}
+          status="historical"
+          validFrom={versionValidFrom}
+          validTo={versionValidTo}
+        />,
+      );
+      expect(label).toContain(
+        `>Jun 30, 1953 – ${messages.statutes.endNotStated}<`,
+      );
+      expect(
+        renderWithIntl(
+          <StatuteIneligibleVersionNotice
+            version={{ ...EFFECTIVE, versionValidFrom, versionValidTo }}
+          />,
+        ),
+      ).toBe("");
     },
   );
 
