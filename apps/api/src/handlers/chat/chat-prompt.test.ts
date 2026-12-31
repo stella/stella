@@ -580,6 +580,28 @@ describe("active statute prompt", () => {
     expect(prompt).toContain("This wording has no recorded end date.");
   });
 
+  test.each([
+    ["2025-01-01", "2024-12-31"],
+    ["2024-03-01", "2024-02-29"],
+    ["2025-03-01", "2025-02-28"],
+  ])(
+    "names the last day of a wording that ends before %s",
+    (versionValidTo, lastDay) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: provision("par_1", 40),
+          maxChars: 5000,
+        }),
+        versionValidTo,
+      });
+      expect(prompt).toContain(`This wording applies until: ${lastDay}\n`);
+      expect(prompt).not.toContain(versionValidTo);
+    },
+  );
+
   test("limits a publisher statement without asserting the wording ended", () => {
     const selection = selectStatuteProvisions({
       annotatedAnchorIds: [],
