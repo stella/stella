@@ -15,6 +15,8 @@ use crate::{
   desktop_telemetry::{
     DesktopTelemetry, DesktopTelemetrySpan, DesktopTelemetryWindow, DesktopTimingReport,
   },
+  dictation::{self, FromTray},
+  dictation_hold_key::MenuCommand,
   foreground_app_visual::ClipboardSourceAppVisual,
   local_window::ClipboardCaller,
 };
@@ -743,6 +745,24 @@ pub fn clipboard_hide(
 #[tauri::command]
 pub fn clipboard_report_painted(_caller: ClipboardCaller, app: AppHandle) {
   clipboard_window::clips_painted(&app);
+}
+
+/// Hands over to the app under the window and starts a hands-free dictation
+/// there, the way the tray's start does: it binds the account now, and records
+/// once the window is gone and focus is back in that app.
+#[tauri::command]
+pub fn clipboard_dictate(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+  window: WebviewWindow,
+) -> Result<(), String> {
+  let start = dictation::from_tray(&app, MenuCommand::Start);
+  clipboard_window::hide(&window)?;
+  if start == FromTray::NotListening {
+    // Settings says why nothing listens.
+    crate::ensure_main_window(&app, crate::PreferencesTab::Dictation);
+  }
+  Ok(())
 }
 
 #[tauri::command]

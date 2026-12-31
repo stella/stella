@@ -120,7 +120,7 @@ import { cn } from "@stll/ui/utils";
 import { RegistrySearch } from "../registry/RegistrySearch";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DisconnectStep } from "../shared/disconnect-step";
-import { useDictationAvailability } from "../shared/use-dictation-availability";
+import { useDictationOffer } from "../shared/use-dictation-availability";
 import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -239,6 +239,7 @@ import type {
 } from "./clipboard-types";
 import { ClipboardCardFooter, ClipboardCardFrame } from "./ClipboardCardFrame";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
+import { ClipboardDictateButton } from "./ClipboardDictateButton";
 import {
   ClipboardGroupDialogBody,
   useClipboardGroupDialogFrame,
@@ -1546,9 +1547,8 @@ const ClipboardApp = () => {
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
   const tAction = useTranslations("shortcut.action");
-  const dictationAvailability = useDictationAvailability(
-    DESKTOP_TELEMETRY_WINDOWS.clipboard,
-  );
+  const { availability: dictationAvailability, key: dictationKey } =
+    useDictationOffer(DESKTOP_TELEMETRY_WINDOWS.clipboard);
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1930,8 +1930,8 @@ const ClipboardApp = () => {
     window: railWindow,
   });
 
-  const requestHide = () => {
-    void invoke("clipboard_hide").catch((error: unknown) => {
+  const leaveWindow = (command: "clipboard_dictate" | "clipboard_hide") => {
+    void invoke(command).catch((error: unknown) => {
       reportDesktopError({
         code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
         detail: describeError(error),
@@ -1941,6 +1941,7 @@ const ClipboardApp = () => {
       setError({ message: t("errorUpdateHistory"), source: "operation" });
     });
   };
+  const requestHide = () => leaveWindow("clipboard_hide");
 
   const prepareNextOpen = () => {
     if (connectionFlowRef.current === "signIn") {
@@ -3712,6 +3713,12 @@ const ClipboardApp = () => {
                 </nav>
               </div>
               <div className="flex shrink-0 items-center gap-0.5 justify-self-end">
+                {dictationKey === null ? null : (
+                  <ClipboardDictateButton
+                    dictationKey={dictationKey}
+                    onDictate={() => leaveWindow("clipboard_dictate")}
+                  />
+                )}
                 <Menu>
                   <MenuTrigger
                     render={

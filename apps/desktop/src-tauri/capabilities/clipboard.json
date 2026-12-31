@@ -47,6 +47,7 @@
     "allow-clipboard-hide",
     "allow-clipboard-report-painted",
     "allow-clipboard-open-stella",
+    "allow-clipboard-dictate",
     "allow-account-record-use",
     "allow-desktop-report-error",
     "allow-desktop-report-timing",

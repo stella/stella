@@ -65,12 +65,25 @@ const SNAPSHOT = {
 
 type DictationOffer = "available" | "unavailable";
 
+/** What the native snapshot says once dictation can start. */
+const DICTATION_SET_UP = {
+  destination: "local",
+  enabled: true,
+  holdKey: "fn",
+  holdKeyWaiting: false,
+  keys: { code: "Space", modifiers: ["control", "alt"] },
+  model: { status: "ready" },
+  shortcutTaken: false,
+};
+
 type NativeBoundaryOptions = {
   language: "ar" | "de" | "en";
   groups?: ClipboardSnapshot["groups"];
   refuseGroup?: boolean;
   copyLifecycle?: "keepVisible" | "hideUntilReopened";
   dictation?: DictationOffer;
+  /** The rest of the dictation snapshot; without it dictation is not set up. */
+  dictationSetup?: Record<string, unknown>;
   /** Whether native code kept the deleted clip for its Undo. */
   deletionUndo?: "available" | "unavailable";
   welcomeStatus?: ClipboardSnapshot["welcomeStatus"];
@@ -84,6 +97,7 @@ const installNativeBoundary = async (
     refuseGroup = false,
     copyLifecycle = "keepVisible",
     dictation = "unavailable",
+    dictationSetup = {},
     deletionUndo = "available",
     welcomeStatus = SNAPSHOT.welcomeStatus,
   }: NativeBoundaryOptions,
@@ -98,6 +112,7 @@ const installNativeBoundary = async (
       refuseGroup,
       nativeCopyLifecycle: copyLifecycle,
       nativeDictation: dictation,
+      nativeDictationSetup: dictationSetup,
       nativeDeletionUndo: deletionUndo,
       windowSessionEvent: CLIPBOARD_WINDOW_SESSION_EVENT,
     },
@@ -108,6 +123,7 @@ const installNativeBoundary = async (
         refuseGroup: groupRefused,
         nativeCopyLifecycle,
         nativeDictation,
+        nativeDictationSetup,
         nativeDeletionUndo,
         windowSessionEvent,
       },
@@ -184,6 +200,7 @@ const installNativeBoundary = async (
         clipboard_copy_item: copy,
         clipboard_copy_items: copy,
         clipboard_hide: copy,
+        clipboard_dictate: copy,
         clipboard_delete_item: (args) => ({
           ...clipboardSnapshot,
           undo: nativeDeletionUndo,
@@ -277,6 +294,7 @@ const installNativeBoundary = async (
         }),
         dictation_get_snapshot: () => ({
           access: dictationOffer,
+          ...nativeDictationSetup,
         }),
         get_desktop_appearance: () => "system",
         get_desktop_language: () => nativeLanguage,
@@ -487,6 +505,103 @@ test("the transcribe button follows dictation availability and opens the Transcr
     page.getByText(enMessages.clipboard.errorOpenTranscribeRecording),
   ).toHaveCount(0);
 });
+
+test("the bar shows the dictation key and starts a dictation under the window", async ({
+  page,
+}) => {
+  await openClipboard(page, {
+    copyLifecycle: "hideUntilReopened",
+    dictation: "available",
+    dictationSetup: DICTATION_SET_UP,
+    language: "en",
+  });
+  const dictate = page.getByRole("button", {
+    name: enMessages.tray.dictationStart,
+  });
+  await expect(dictate.locator("kbd")).toHaveText(["fn"]);
+  await dictate.hover();
+  await expect(page.getByText("Hold fn to dictate")).toBeVisible();
+
+  await dictate.click();
+  await expect
+    .poll(async () => invocationCount(page, "clipboard_dictate"))
+    .toBe(1);
+  expect(await invocationCount(page, "clipboard_hide")).toBe(0);
+  expect(await invocationCount(page, "transcribe_open")).toBe(0);
+});
+
+for (const [state, change] of [
+  ["turned off", { enabled: false }],
+  ["waiting for access to its key", { holdKeyWaiting: true }],
+  ["without its shortcut", { shortcutTaken: true }],
+  ["without a speech model", { model: { status: "missing" } }],
+] as const) {
+  test(`the bar offers no dictation while it is ${state}`, async ({ page }) => {
+    await openClipboard(page, {
+      dictation: "available",
+      dictationSetup: { ...DICTATION_SET_UP, ...change },
+      language: "en",
+    });
+    // Comes with the same snapshot.
+    await expect(
+      page.getByRole("button", { name: enMessages.transcribe.title }),
+    ).toBeVisible();
+    await expect(page.locator("[data-clipboard-dictate]")).toHaveCount(0);
+  });
+}
+
+test("stella AI needs no speech model for the bar to offer dictation", async ({
+  page,
+}) => {
+  await openClipboard(page, {
+    dictation: "available",
+    dictationSetup: {
+      ...DICTATION_SET_UP,
+      destination: "cloud",
+      model: { status: "missing" },
+    },
+    language: "en",
+  });
+  await expect(page.locator("[data-clipboard-dictate]")).toBeVisible();
+});
+
+for (const language of ["ar", "de"] as const) {
+  for (const holdKey of ["rightControl", "combination"]) {
+    test(`the longest dictation keys fit the bar (${language}, ${holdKey})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1024, height: 326 });
+      await openClipboard(page, {
+        dictation: "available",
+        dictationSetup: { ...DICTATION_SET_UP, holdKey },
+        language,
+      });
+      const bar = page.locator("footer.clipboard-controls");
+      await expect(bar.locator("[data-clipboard-dictate]")).toBeInViewport({
+        ratio: 1,
+      });
+      expect(
+        await bar.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+      const boxes = await Promise.all(
+        [
+          bar.getByRole("navigation"),
+          bar.locator("[data-clipboard-dictate]"),
+          bar.getByRole("button").last(),
+        ].map(async (part) => await part.boundingBox()),
+      );
+      const ordered = language === "ar" ? boxes.toReversed() : boxes;
+      for (const [index, box] of ordered.slice(1).entries()) {
+        const before = ordered[index];
+        expect(box?.x).toBeGreaterThanOrEqual(
+          (before?.x ?? 0) + (before?.width ?? 0) - 0.5,
+        );
+      }
+    });
+  }
+}
 
 const DIRECTIONS = [
   {
