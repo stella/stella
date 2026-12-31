@@ -753,6 +753,7 @@ test("a kept recording leaves the field and Enter available for sending", async 
   ).toBe(true);
   expect(frame?.contains(retry)).toBe(false);
   expect(frame?.querySelector("[data-dictation]")).toBeNull();
+  expect(document.querySelector("[data-speech-to-field]")).toBeNull();
 });
 
 test("retry appends after the current draft without replacing selected text or taking focus back", async () => {
@@ -814,6 +815,9 @@ test("a second microphone press keeps the take until deletion is confirmed and o
   expect(mic).toHaveBeenCalledTimes(1);
   fireEvent.click(view.getByRole("button", { name: en.common.delete }));
   await view.findByRole("button", { name: en.chat.dictationFinish });
+  // The person is speaking into the field: a question that appears now leaves
+  // the focus alone (`focusUnlessWriting`), and may take it once this ends.
+  expect(document.querySelector("[data-speech-to-field]")).not.toBeNull();
   expect(mic).toHaveBeenCalledTimes(2);
 });
 

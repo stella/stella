@@ -856,6 +856,7 @@
       "tryOne": "Pradėk vienu iš šių"
     },
     "questionAt": "{number} klausimas: {preview}",
+    "questionsInChat": "Klausimai šiame pokalbyje",
     "queue": {
       "actions": "Eilėje esančios žinutės veiksmai",
       "editNeedsComposer": "Atidarykite šį pokalbį, kad redaguotumėte eilėje esančią žinutę.",

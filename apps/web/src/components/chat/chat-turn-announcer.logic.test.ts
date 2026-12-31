@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 
-import type { ChatUIMessage } from "@/components/chat/chat-ui-tools";
 import {
   announcementKey,
   isOpeningPhase,
   turnAnnouncement,
-} from "@/routes/_protected.chat/-components/chat-turn-announcer.logic";
+} from "@/components/chat/chat-turn-announcer.logic";
+import type { ChatUIMessage } from "@/components/chat/chat-ui-tools";
 
 type Outcome = NonNullable<
   NonNullable<ChatUIMessage["metadata"]>["turnOutcome"]

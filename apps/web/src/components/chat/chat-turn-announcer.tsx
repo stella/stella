@@ -8,7 +8,7 @@ import {
   TURN_ANNOUNCEMENT_KEYS,
   turnAnnouncement,
   type TurnAnnouncementInput,
-} from "@/routes/_protected.chat/-components/chat-turn-announcer.logic";
+} from "@/components/chat/chat-turn-announcer.logic";
 
 type ChatTurnAnnouncerProps = TurnAnnouncementInput & {
   /** `turnsStarted` of the thread's chat runtime. */

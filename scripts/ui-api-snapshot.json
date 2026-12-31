@@ -1257,7 +1257,11 @@
     ],
     "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
     "./duration-field": ["DurationField", "MAX_DAY_MINUTES"],
-    "./editable-target": ["isEditableEventTarget"],
+    "./editable-target": [
+      "SPEECH_TO_FIELD",
+      "focusUnlessWriting",
+      "isEditableEventTarget"
+    ],
     "./effects": [
       "useClockReading",
       "useDebouncedCallback",

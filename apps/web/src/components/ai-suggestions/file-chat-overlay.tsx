@@ -121,6 +121,7 @@ import {
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
+import { ChatTurnAnnouncer } from "@/components/chat/chat-turn-announcer";
 import {
   isApprovalPart,
   selectIdleFolioAgentDocToolCallParts,
@@ -1030,6 +1031,7 @@ const OpenFileChatOverlay = ({
     stopPending,
     leave,
     isGenerating,
+    turnsStarted,
     turnAbandoned,
     alwaysApprovedTools,
     conversationApprovedTools,
@@ -2323,6 +2325,14 @@ const OpenFileChatOverlay = ({
           </ChatThreadCard>
         )}
 
+        {/* The thread card is no log, so this is what says a question came. */}
+        <ChatTurnAnnouncer
+          hasError={error !== undefined}
+          isGenerating={isGenerating}
+          key={`turn-announcer-${threadRef.threadId}`}
+          messages={messages}
+          turnsStarted={turnsStarted}
+        />
         <ChatAnonymizationLayer
           editor={editorController.editor}
           enabled={anonymized}

@@ -65,6 +65,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
 import {
   BrainIcon,
@@ -79,6 +80,7 @@ import { MatterIcon } from "@stll/ui/matter-icon";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -1289,10 +1291,10 @@ const ApprovalAnswers = ({
         <Button
           disabled={blockReason !== null}
           disabledReason={blockReason}
-          autoFocus
-          onClick={() => {
+          ref={focusUnlessWriting}
+          onClick={containedEventHandler(() => {
             handleApprove(approvalId, name);
-          }}
+          })}
           size="xs"
         >
           {t("chat.approval.allowOnce")}

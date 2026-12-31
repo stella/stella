@@ -6,7 +6,7 @@ import type { BusinessRegistrySlug, ChatSourceScope } from "@stll/api-contract";
 import { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME } from "@/api/handlers/chat/tools/business-registry-tools";
 import type { BusinessRegistryCallScope } from "@/api/handlers/chat/tools/business-registry-tools";
 import { corpusScopeDroppedTools } from "@/api/handlers/chat/tools/corpus-scope";
-import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
 import { describeSourceScopes } from "@/api/handlers/chat/tools/source-scope-description";
 import type { RegistryJurisdictionCode } from "@/api/lib/business-registries/dispatch";

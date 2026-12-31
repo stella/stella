@@ -37,7 +37,7 @@ export const ChatTurnNavigator = ({
   });
 
   const [active, setActive] = useState<string>();
-  const nav = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const last = navigationItems.at(-1)?.id;
   // Paging can prepend questions without changing the last 40 links.
   // Refresh the section snapshot on membership changes, not streamed text.
@@ -134,8 +134,9 @@ export const ChatTurnNavigator = ({
   };
 
   return (
-    <div
+    <nav
       ref={nav}
+      aria-label={t("chat.questionsInChat")}
       aria-live="off"
       className="absolute inset-s-4 top-5 z-20 hidden max-h-[calc(100%-2.5rem)] flex-col overflow-y-auto overscroll-contain @min-[920px]:flex @min-[1140px]:w-40 @min-[1260px]:w-52"
     >
@@ -230,6 +231,6 @@ export const ChatTurnNavigator = ({
           </Tooltip>
         );
       })}
-    </div>
+    </nav>
   );
 };

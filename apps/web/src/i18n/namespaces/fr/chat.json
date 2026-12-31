@@ -856,6 +856,7 @@
       "tryOne": "Essayez l’une d’entre elles pour commencer"
     },
     "questionAt": "Question {number} : {preview}",
+    "questionsInChat": "Questions dans cette conversation",
     "queue": {
       "actions": "Actions du message en file d’attente",
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",

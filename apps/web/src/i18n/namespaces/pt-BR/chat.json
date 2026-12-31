@@ -856,6 +856,7 @@
       "tryOne": "Experimente um destes para começar"
     },
     "questionAt": "Pergunta {number}: {preview}",
+    "questionsInChat": "Perguntas neste chat",
     "queue": {
       "actions": "Ações da mensagem na fila",
       "editNeedsComposer": "Abra este chat para editar uma mensagem na fila.",

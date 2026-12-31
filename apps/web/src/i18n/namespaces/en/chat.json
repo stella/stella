@@ -856,6 +856,7 @@
       "tryOne": "Try one of these to start"
     },
     "questionAt": "Question {number}: {preview}",
+    "questionsInChat": "Questions in this chat",
     "queue": {
       "actions": "Queued message actions",
       "editNeedsComposer": "Open this chat to edit a queued message.",
