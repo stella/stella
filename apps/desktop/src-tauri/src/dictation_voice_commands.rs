@@ -341,18 +341,23 @@ pub fn ends_with_phrase(text: &str, phrases: &[String]) -> bool {
   trailing_start(text, phrases).is_some()
 }
 
-/// `text` without the phrase its last words are, or `None` when they are
-/// none of `phrases`. What only joined the phrase to the text (spaces,
-/// commas, colons, semicolons, dashes) goes with it, and so does a quotation
-/// mark or bracket that opened it; a sentence's own full stop stays:
-/// "Děkuji. Konec diktátu." reads "Děkuji.".
+/// `text` without the trailing stop phrase(s) of `phrases`, or `None` when
+/// its last words are none of `phrases`. A phrase repeated at the end (e.g.
+/// when the first was not heard) is stripped completely while any occurrence
+/// in the middle of the text stays. What only joined a stripped phrase to the
+/// text (spaces, commas, colons, semicolons, dashes) goes with it, and so
+/// does a quotation mark or bracket that opened it; a sentence's own full
+/// stop stays: "Děkuji. Konec diktátu." reads "Děkuji.".
 pub fn strip_trailing(text: &str, phrases: &[String]) -> Option<String> {
-  let start = trailing_start(text, phrases)?;
-  Some(
-    text[..start]
-      .trim_end_matches(|character| joining(character) || opening(character))
-      .to_string(),
-  )
+  let (start, matched) = trailing_match(text, phrases)?;
+  let matched = std::slice::from_ref(matched);
+  let mut rest = text[..start]
+    .trim_end_matches(|character| joining(character) || opening(character));
+  while let Some((prev_start, _)) = trailing_match(rest, matched) {
+    rest = rest[..prev_start]
+      .trim_end_matches(|character| joining(character) || opening(character));
+  }
+  Some(rest.to_string())
 }
 
 /// A word of the text, folded for matching, and where it starts.
@@ -389,6 +394,15 @@ fn keys_of(phrase: &str) -> Vec<String> {
 /// Where in `text` the phrase its last words are starts; the longest phrase
 /// when several end it.
 fn trailing_start(text: &str, phrases: &[String]) -> Option<usize> {
+  trailing_match(text, phrases).map(|(start, _)| start)
+}
+
+/// Where in `text` the phrase its last words are starts and which phrase
+/// matched; the longest phrase when several end it.
+fn trailing_match<'a>(
+  text: &str,
+  phrases: &'a [String],
+) -> Option<(usize, &'a String)> {
   let spoken = words(text);
   phrases
     .iter()
@@ -402,9 +416,9 @@ fn trailing_start(text: &str, phrases: &[String]) -> Option<usize> {
         .iter()
         .zip(&wanted)
         .all(|(word, key)| same_word(&word.key, key))
-        .then(|| tail[0].start)
+        .then(|| (tail[0].start, phrase))
     })
-    .min()
+    .min_by_key(|(start, _)| *start)
 }
 
 /// Whether a spoken word is the phrase's word: the same letters, or past a
@@ -590,7 +604,11 @@ mod tests {
           dictated(&mut draws),
           draws.pick(&[" ", ", ", ". ", " – "])
         );
-        let phrase = spoken(draws.pick(&named), &mut draws);
+        let chosen = draws.pick(&named);
+        if ends_with_phrase(&before, &[chosen.to_string()]) {
+          continue;
+        }
+        let phrase = spoken(chosen, &mut draws);
         let joined = format!("{before}{phrase}");
         assert_eq!(
           strip_trailing(&joined, &listed).as_deref(),
@@ -847,5 +865,45 @@ mod tests {
       let text = dictated(&mut draws);
       assert_eq!(split_instruction(&text, &listed), None, "{text}");
     }
+  }
+
+  #[test]
+  fn repeated_stop_phrase_at_the_end_is_stripped_while_middle_stays() {
+    let listed = phrases(&["end dictation", "konec diktátu"]);
+    for (text, expected) in [
+      // Twice at the end (space, ".", and "," between).
+      ("Hello world end dictation end dictation", "Hello world"),
+      ("Hello world. End dictation. End dictation.", "Hello world."),
+      ("Hello world, end dictation, end dictation.", "Hello world"),
+      ("Hello world. End dictation, end dictation.", "Hello world."),
+      // Three times at the end.
+      (
+        "Děkuji. Konec diktátu. Konec diktátu. Konec diktátu.",
+        "Děkuji.",
+      ),
+      (
+        "Hello, end dictation, end dictation, end dictation",
+        "Hello",
+      ),
+      // Only repeated stop phrases -> empty.
+      ("End dictation. End dictation.", ""),
+      // Once in the middle stays; repeated ones at the end go.
+      (
+        "Say end dictation to stop. End dictation. End dictation.",
+        "Say end dictation to stop.",
+      ),
+      (
+        "Say end dictation to stop. End dictation.",
+        "Say end dictation to stop.",
+      ),
+    ] {
+      assert_eq!(
+        strip_trailing(text, &listed).as_deref(),
+        Some(expected),
+        "{text}"
+      );
+    }
+    // Only in the middle (not at the end): nothing stripped.
+    assert_eq!(strip_trailing("Say end dictation to stop.", &listed), None);
   }
 }
