@@ -21,6 +21,16 @@ import { readDrizzleSchemaConfig } from "./drizzle-config";
 const MISSING_MIGRATION_MESSAGE =
   "ERROR: Database schema changed without a migration file in apps/api/drizzle/.";
 
+/**
+ * Holds the USING and WITH CHECK texts of every schema policy to the migrated
+ * database, so this check leaves those two texts to it. Every change under
+ * apps/api/src/db or apps/api/drizzle runs it: `API_ALL_RULES` in
+ * api-test-impact.ts selects the full API suite for both.
+ */
+export const POLICY_TEXT_TEST = "apps/api/src/tests/pglite-policies.db.test.ts";
+
+const MISSING_POLICY_TEXT_TEST_MESSAGE = `ERROR: ${POLICY_TEXT_TEST} is missing. It alone compares policy texts with the migrations; restore it, or compare the texts here again.`;
+
 const canonicalJson = (value: unknown): string => {
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
@@ -57,7 +67,13 @@ const generateSchemaSnapshot = async (root: string) => {
   // entity is self-contained, so sorting them keeps only semantic differences.
   // Arrays inside an entity (column lists) stay ordered: their order is DDL.
   return ddl
-    .map((entity) => canonicalJson(entity))
+    .map((entity) =>
+      canonicalJson(
+        entity.entityType === "policies"
+          ? { ...entity, using: null, withCheck: null }
+          : entity,
+      ),
+    )
     .toSorted()
     .join("\n");
 };
@@ -255,6 +271,13 @@ export const checkMigrationRequirement = async (
   root: string,
   baseRef: string,
 ) => {
+  if (!existsSync(path.join(root, POLICY_TEXT_TEST))) {
+    return {
+      status: "policy-text-test-missing",
+      message: MISSING_POLICY_TEXT_TEST_MESSAGE,
+    } as const;
+  }
+
   // Both the changed-file list and the baseline schema come from the merge
   // base: a base branch that moved on must not judge this branch's schema.
   const mergeBase = runGit(root, [
@@ -318,6 +341,10 @@ if (import.meta.main) {
     panic("Usage: bun scripts/check-migration-schema.ts <base-ref>");
   }
   const result = await checkMigrationRequirement(process.cwd(), baseRef);
+  if (result.status === "policy-text-test-missing") {
+    console.error(result.message);
+    process.exit(1);
+  }
   if (result.status === "migration-missing") {
     console.error(result.message);
     console.error(
