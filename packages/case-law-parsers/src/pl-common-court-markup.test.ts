@@ -32,7 +32,7 @@ const read = (content: string) =>
     keywords: [],
     statutes: [],
     documentId: "markup",
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     markup: PL_DECISION_MARKUP.COMMON_COURT,
   }).documentAst.blocks;
 

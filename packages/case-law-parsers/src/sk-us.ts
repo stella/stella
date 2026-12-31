@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: Direct lookahead skips the same blank and page-number lines at page boundaries.
 // parser-output-unchanged: inlines are appended through pushEach and a split line's parts replace it by moving the tail, not by spreading them into splice; same lines, same order.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
@@ -272,6 +273,10 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
         const fontSize = fontSizeOf(element.attr("style"));
         appendRun(
           walkInlines($, element, {
+            scripts: {
+              sup: "unwrap-output-unchanged",
+              sub: "unwrap-output-unchanged",
+            },
             anonymized: element.hasClass(ANONYMIZED_CLASS),
           }),
           fontSize,

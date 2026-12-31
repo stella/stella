@@ -69,6 +69,10 @@ test("HTML document building preserves every non-marker text run", async () => {
         expected.push("keptNoteText");
         const html = `<article id="text"><h2 id="preservation">PreservationHeading</h2>${paragraphs.join("")}<aside id="fn1" role="doc-footnote">keptNoteText <a href="#preservation" role="doc-backlink">back</a></aside></article>`;
         const ast = buildHtmlDocumentAst({
+          scripts: {
+            sup: "unwrap-output-unchanged",
+            sub: "unwrap-output-unchanged",
+          },
           html,
           contentRoot: "#text",
           baseUrl: "https://publisher.test/document",
