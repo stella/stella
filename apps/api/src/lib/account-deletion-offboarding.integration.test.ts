@@ -35,6 +35,7 @@ import {
   fields,
   legalHolds,
   organizationSettings,
+  pdfSigningSessions,
   properties,
   rateEntries,
   rateTables,
@@ -53,7 +54,11 @@ import approveTimeEntries from "@/api/handlers/time-entries/approval-queue/appro
 import listApprovalQueue from "@/api/handlers/time-entries/approval-queue/list";
 import readTimeEntries from "@/api/handlers/time-entries/list";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { createAuditRecorder } from "@/api/lib/audit-log";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
@@ -829,6 +834,7 @@ const createDocument = async ({ matterId, userId }: Person) => {
   });
   return {
     entityId,
+    propertyId,
     versionId,
     key: createFileKey({
       organizationId: ids.orgA,
@@ -904,6 +910,74 @@ describe("account deletion and the person's work", () => {
         .where(eq(taskAssignees.entityId, taskId)),
     ).toEqual([{ assignee: "Deleted account" }]);
     expect(await erasedKeysOf(person)).not.toContain(document.key);
+  });
+
+  test("keeps a signed version with its signature details and audit entry", async () => {
+    const person = await createPerson();
+    const { matterId, userId } = person;
+    const document = await createDocument(person);
+    await db
+      .update(entityVersions)
+      .set({
+        source: {
+          kind: "signature",
+          baseVersionId: document.versionId,
+          certificateSha256Hex: "a".repeat(64),
+          level: "B-B",
+          signingTime: STARTED_AT.toISOString(),
+          timestampAuthorityUrl: null,
+          warnings: [],
+        },
+      })
+      .where(eq(entityVersions.id, document.versionId));
+    const sessionId = createSafeId<"pdfSigningSession">();
+    await db.insert(pdfSigningSessions).values({
+      id: sessionId,
+      workspaceId: matterId,
+      entityId: document.entityId,
+      propertyId: document.propertyId,
+      createdBy: userId,
+      baseVersionId: document.versionId,
+      finalizedVersionId: document.versionId,
+      status: "finalized",
+      closedAt: STARTED_AT,
+      handoffTokenHash: Bun.randomUUIDv7(),
+      handoffExpiresAt: STARTED_AT,
+      tokenExpiresAt: STARTED_AT,
+    });
+    await db.transaction(
+      async (tx) =>
+        await createAuditRecorder({
+          organizationId: ids.orgA,
+          workspaceId: matterId,
+          userId,
+          request: new Request("http://localhost"),
+          server: null,
+        })(testTransaction(tx), {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
+          resourceId: sessionId,
+          changes: { status: { old: "open", new: "finalized" } },
+        }),
+    );
+    const auditOfSigning = async () =>
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, sessionId));
+    const signed = await storedDocument(document);
+    const audit = await auditOfSigning();
+    expect(audit).toHaveLength(1);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await storedDocument(document)).toEqual(signed);
+    expect(await auditOfSigning()).toEqual(audit);
+    expect(await erasedKeysOf(person)).not.toContain(document.key);
+    // The exchange with the person's computer holds their certificate.
+    expect(
+      await db.$count(pdfSigningSessions, eq(pdfSigningSessions.id, sessionId)),
+    ).toBe(0);
   });
 });
 
