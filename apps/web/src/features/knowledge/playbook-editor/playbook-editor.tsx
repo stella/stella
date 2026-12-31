@@ -116,7 +116,12 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -1719,6 +1724,10 @@ const PlaybookEditorForm = ({
       organizationId,
       playbookId,
       onReadError: (error) => {
+        // Read only after a refused or failed save, which has its own notice.
+        if (isUnconfirmedWriteError(error)) {
+          return;
+        }
         notifyUserError(error, t("common.unexpectedError"), {
           description: userErrorFromThrown(error, t("common.unexpectedError")),
         });
