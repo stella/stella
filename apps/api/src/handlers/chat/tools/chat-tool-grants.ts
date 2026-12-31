@@ -131,68 +131,70 @@ const storedConnectorCoverage = (writePolicy: McpConnectionWritePolicy) =>
     ? "everything"
     : "reading";
 
+type StoredGrantsOf = {
+  chatThreadId: SafeId<"chatThread"> | null;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+
 /**
  * The user's `always` grants, plus the grants given in one conversation when
  * the caller names it.
  */
-export const loadChatToolGrants = async ({
-  chatThreadId,
-  organizationId,
-  safeDb,
-  userId,
-}: {
-  chatThreadId: SafeId<"chatThread"> | null;
-  organizationId: SafeId<"organization">;
-  safeDb: SafeDb;
-  userId: SafeId<"user">;
-}) =>
-  await safeDb(async (tx): Promise<StoredChatToolGrant[]> => {
-    const read = await readBounded(
-      tx
-        .select({
-          id: chatToolGrants.id,
-          scope: chatToolGrants.scope,
-          chatThreadId: chatToolGrants.chatThreadId,
-          toolName: chatToolGrants.toolName,
-          mcpConnectorId: chatToolGrants.mcpConnectorId,
-          mcpConnectorSlug: mcpConnectors.slug,
-          mcpConnectorName: mcpConnectors.displayName,
-          writePolicy: mcpUserConnections.writePolicy,
-        })
-        .from(chatToolGrants)
-        .leftJoin(
-          mcpConnectors,
-          eq(mcpConnectors.id, chatToolGrants.mcpConnectorId),
-        )
-        .leftJoin(
-          mcpUserConnections,
-          and(
-            eq(mcpUserConnections.connectorId, chatToolGrants.mcpConnectorId),
-            eq(mcpUserConnections.organizationId, organizationId),
-            eq(mcpUserConnections.userId, userId),
-          ),
-        )
-        .where(
-          and(
-            eq(chatToolGrants.organizationId, organizationId),
-            eq(chatToolGrants.userId, userId),
-            or(
-              eq(chatToolGrants.scope, "always"),
-              chatThreadId === null
-                ? undefined
-                : eq(chatToolGrants.chatThreadId, chatThreadId),
-            ),
+export const readChatToolGrants = async (
+  tx: Transaction,
+  { chatThreadId, organizationId, userId }: StoredGrantsOf,
+): Promise<StoredChatToolGrant[]> => {
+  const read = await readBounded(
+    tx
+      .select({
+        id: chatToolGrants.id,
+        scope: chatToolGrants.scope,
+        chatThreadId: chatToolGrants.chatThreadId,
+        toolName: chatToolGrants.toolName,
+        mcpConnectorId: chatToolGrants.mcpConnectorId,
+        mcpConnectorSlug: mcpConnectors.slug,
+        mcpConnectorName: mcpConnectors.displayName,
+        writePolicy: mcpUserConnections.writePolicy,
+      })
+      .from(chatToolGrants)
+      .leftJoin(
+        mcpConnectors,
+        eq(mcpConnectors.id, chatToolGrants.mcpConnectorId),
+      )
+      .leftJoin(
+        mcpUserConnections,
+        and(
+          eq(mcpUserConnections.connectorId, chatToolGrants.mcpConnectorId),
+          eq(mcpUserConnections.organizationId, organizationId),
+          eq(mcpUserConnections.userId, userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatToolGrants.organizationId, organizationId),
+          eq(chatToolGrants.userId, userId),
+          or(
+            eq(chatToolGrants.scope, "always"),
+            chatThreadId === null
+              ? undefined
+              : eq(chatToolGrants.chatThreadId, chatThreadId),
           ),
         ),
-      CHAT_TOOL_GRANTS_MAX,
-    );
-    if (read.type === "overflow") {
-      return panic(
-        "Stored chat tool grants exceed their per-conversation bound",
-      );
-    }
-    return read.rows.map(storedGrantOf);
-  });
+      ),
+    CHAT_TOOL_GRANTS_MAX,
+  );
+  if (read.type === "overflow") {
+    return panic("Stored chat tool grants exceed their per-conversation bound");
+  }
+  return read.rows.map(storedGrantOf);
+};
+
+export const loadChatToolGrants = async ({
+  safeDb,
+  ...of
+}: StoredGrantsOf & { safeDb: SafeDb }) =>
+  await safeDb(async (tx) => await readChatToolGrants(tx, of));
 
 export type ChatToolGrantSubjectResolution =
   | { type: "tool"; toolName: string }

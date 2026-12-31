@@ -3,7 +3,7 @@ import type { StandingToolGrant } from "@/features/chat/chat-tool-grants";
 import type { QueryView } from "@/lib/query-view.logic";
 
 /** One of the two reads the list is made of. */
-export type StandingRead<Row> =
+type StandingRead<Row> =
   | { type: "loaded"; rows: readonly Row[] }
   | {
       type: "failed";

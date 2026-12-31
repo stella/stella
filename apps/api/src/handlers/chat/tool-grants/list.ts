@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { withOrganizationSwitches } from "@/api/handlers/chat/tool-grants/organization-switches";
 import {
-  loadChatToolGrants,
+  readChatToolGrants,
   type StoredChatToolGrant,
 } from "@/api/handlers/chat/tools/chat-tool-grants";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -32,29 +32,28 @@ const listChatToolGrants = createSafeRootHandler(
   config,
   async function* ({ query: { threadId }, safeDb, session, user }) {
     const organizationId = session.activeOrganizationId;
-    const stored = yield* Result.await(
-      loadChatToolGrants({
-        chatThreadId: threadId ?? null,
-        organizationId,
-        safeDb,
-        userId: user.id,
-      }),
+    const grants = yield* Result.await(
+      safeDb(
+        async (
+          tx,
+        ): Promise<
+          (StoredChatToolGrant & { offByOrganization: boolean | null })[]
+        > => {
+          const stored = await readChatToolGrants(tx, {
+            chatThreadId: threadId ?? null,
+            organizationId,
+            userId: user.id,
+          });
+          return threadId === undefined
+            ? await withOrganizationSwitches({
+                grants: stored,
+                organizationId,
+                tx,
+              })
+            : stored.map((grant) => ({ ...grant, offByOrganization: null }));
+        },
+      ),
     );
-    const grants: (StoredChatToolGrant & {
-      offByOrganization: boolean | null;
-    })[] =
-      threadId === undefined
-        ? yield* Result.await(
-            safeDb(
-              async (tx) =>
-                await withOrganizationSwitches({
-                  grants: stored,
-                  organizationId,
-                  tx,
-                }),
-            ),
-          )
-        : stored.map((grant) => ({ ...grant, offByOrganization: null }));
     return Result.ok({ grants });
   },
 );
