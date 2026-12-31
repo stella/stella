@@ -499,6 +499,7 @@ const analyzeQuotations = (
   let unbalancedSeen = false;
   let openSpan: number[] = [];
   let openerIndex: number | undefined;
+  let anyOpenerIndex: number | undefined;
 
   for (const [index, text] of texts.entries()) {
     if (text === undefined) {
@@ -517,6 +518,7 @@ const analyzeQuotations = (
     const depthAfter = totalDirectedDepth(state);
     if (depthBefore === 0 && depthAfter > 0) {
       openerIndex = OPENING_DIRECTED_QUOTE_RE.test(text) ? index : undefined;
+      anyOpenerIndex = index;
       openSpan = [];
     } else if (depthBefore > 0 && depthAfter === 0) {
       if (openerIndex !== undefined) {
@@ -541,12 +543,13 @@ const analyzeQuotations = (
       }
       openSpan = [];
       openerIndex = undefined;
+      anyOpenerIndex = undefined;
     }
   }
 
   if (totalDirectedDepth(state) > 0) {
-    if (openerIndex !== undefined) {
-      doubtful.add(openerIndex);
+    if (anyOpenerIndex !== undefined) {
+      doubtful.add(anyOpenerIndex);
     }
     for (const member of openSpan) {
       doubtful.add(member);

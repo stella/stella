@@ -1295,6 +1295,27 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [1, 2, 3],
         false,
       ],
+      [
+        "tab: mid-line opener that never closes at EOF sets doubt",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>Die Partei sagt „Hallo."),
+        ].join(""),
+        [],
+        true,
+      ],
+      [
+        "bracket: mid-line opener that never closes at EOF sets doubt",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] Die Partei sagt „Hallo."),
+        ].join(""),
+        [],
+        true,
+      ],
     ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
       const actual = numbersOf(body);
       expect(actual.numbers).toEqual(expectedNumbers);
