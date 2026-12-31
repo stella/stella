@@ -54,7 +54,7 @@ export const OrganizationTimeZoneRow = ({
 export const OrganizationTimeZoneCardPending = () => (
   <OrganizationTimeZoneRow>
     <FieldTriggerFace>
-      <FaceLabelPending className="w-48" />
+      <FaceLabelPending className="w-40" />
     </FieldTriggerFace>
   </OrganizationTimeZoneRow>
 );

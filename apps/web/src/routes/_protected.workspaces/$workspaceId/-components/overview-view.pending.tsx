@@ -28,6 +28,12 @@ export const OVERVIEW_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-8";
 export const OVERVIEW_GRID_WITH_TIME_CLASS =
   "@4xl/overview:grid-cols-[minmax(0,1fr)_22rem]";
 
+/**
+ * What stands beside the lists in two columns stands under them in one. How
+ * long they are only the data says, so there it arrives with the page.
+ */
+const OVERVIEW_UNDER_LISTS_CLASS = "@max-4xl/overview:hidden";
+
 /** The week's total over its days, in the first row of the hours. */
 export const OVERVIEW_WEEK_CLASS = "flex flex-1 flex-col gap-5 py-2.5";
 export const OVERVIEW_WEEK_DAYS_CLASS = "grid flex-1 grid-cols-7 gap-1.5";
@@ -147,7 +153,7 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
         </ListGroup>
       </div>
       {time !== "none" && (
-        <ListGroup>
+        <ListGroup className={OVERVIEW_UNDER_LISTS_CLASS}>
           <OverviewGroupHeaderPending
             title={
               <PendingText
@@ -163,7 +169,9 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
         </ListGroup>
       )}
     </div>
-    <ActivityPanelPending />
+    <div className={OVERVIEW_UNDER_LISTS_CLASS}>
+      <ActivityPanelPending />
+    </div>
   </div>
 );
 
