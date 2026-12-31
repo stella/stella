@@ -1,7 +1,9 @@
 // The measurements are taken inside the browser.
 /// <reference lib="dom" />
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 
+import { apiDelete, apiWrite } from "../helpers/api";
 import { LOADED_MAIN } from "../helpers/app-shell";
 import { waitForHydratedPage } from "../helpers/decision-reader";
 import { waitForStableGeometry } from "../helpers/stable-geometry";
@@ -17,6 +19,8 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 /** Less than this shows no more than the first word or two of a name. */
 const MIN_CUT_NAME_WIDTH_PX = 120;
+/** Half the screen: what a name too long for its row keeps at least. */
+const MIN_LONG_NAME_WIDTH_PX = 195;
 const MIN_HINT_ROOM_PX = 24;
 
 const misfits = async (page: Page) =>
@@ -69,6 +73,16 @@ const misfits = async (page: Page) =>
     { minHintRoom: MIN_HINT_ROOM_PX, minNameWidth: MIN_CUT_NAME_WIDTH_PX },
   );
 
+const openOnPhone = async (page: Page, path: string) => {
+  await page.goto(path);
+  await expect(page.locator(LOADED_MAIN)).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await waitForHydratedPage(page);
+  await page.waitForLoadState("networkidle");
+  await waitForStableGeometry(page, page.locator("main"));
+};
+
 for (const path of [
   "/contacts",
   "/knowledge",
@@ -80,13 +94,61 @@ for (const path of [
   "/workspaces",
 ]) {
   test(`${path} fits a phone`, async ({ page }) => {
-    await page.goto(path);
-    await expect(page.locator(LOADED_MAIN)).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    });
-    await waitForHydratedPage(page);
-    await page.waitForLoadState("networkidle");
-    await waitForStableGeometry(page, page.locator("main"));
+    await openOnPhone(page, path);
     expect(await misfits(page)).toEqual([]);
+  });
+}
+
+/** Longer than a phone's row, so the row has to shorten it. The lists run by
+ *  name, so it also has to come early to be among the first rows. */
+const longName = (kind: string) =>
+  `Aaa ${kind} ${randomUUID().slice(0, 8)} for the long-term supply of components and related services in Central Europe`;
+
+for (const { create, path } of [
+  {
+    path: "/contacts",
+    create: async (request: APIRequestContext, name: string) => {
+      const { id } = await apiWrite(request, {
+        method: "put",
+        path: "v1/contacts",
+        body: {
+          type: "organization",
+          displayName: name,
+          organizationName: name,
+        },
+      });
+      return `/contacts/${id}`;
+    },
+  },
+  {
+    path: "/knowledge/playbooks",
+    create: async (request: APIRequestContext, name: string) => {
+      const { id } = await apiWrite(request, {
+        method: "post",
+        path: "v1/playbooks",
+        body: { name, positions: { version: 3, items: [] } },
+      });
+      return `/playbooks/${id}`;
+    },
+  },
+]) {
+  test(`${path} leaves a long name room on a phone`, async ({
+    page,
+    request,
+  }) => {
+    const name = longName(path.slice(1));
+    const record = await create(request, name);
+    try {
+      await openOnPhone(page, path);
+      const shown = page.locator("main").getByText(name, { exact: true });
+      await expect(shown.first()).toBeVisible();
+      const width = await shown
+        .first()
+        .evaluate((element) => element.getBoundingClientRect().width);
+      expect(width).toBeGreaterThan(MIN_LONG_NAME_WIDTH_PX);
+      expect(await misfits(page)).toEqual([]);
+    } finally {
+      await apiDelete(request, record);
+    }
   });
 }
