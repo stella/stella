@@ -758,6 +758,7 @@
       "moreRows": "a další: {count, number}",
       "moveAndDelete": "Přesunout a údaje smazat",
       "moveButton": "Přesunout",
+      "moveCount": "Přesunout {count, plural, one {# položku} few {# položky} many {# položky} other {# položek}}",
       "moveCountAndDelete": "Přesunout {count, plural, one {# položku} few {# položky} many {# položky} other {# položek}} a údaje smazat",
       "moveFolder": "Přesunout složku",
       "moveFolderTo": "Přesunout složku do",
@@ -796,7 +797,7 @@
       "unsavedSharedEdit": "V dokumentu \"{documentName}\" jsou společné úpravy, které nejsou uložené jako verze. Otevřete ho, uložte je jako verzi a pak ho přesuňte znovu.",
       "valuesAndFilesStay": "V kopii tyto údaje ani {count, plural, one {soubor} few {soubory} many {soubory} other {soubory}} nebudou, v originálu zůstanou.",
       "valuesGroup": "Smazaly by se údaje:",
-      "valuesNotConfirmed": "Tato položka nebyla přesunuta. Druhý spis nemá {count, plural, one {tento sloupec, takže by se přesunem smazaly jeho} few {tyto sloupce, takže by se přesunem smazaly jejich} many {tyto sloupce, takže by se přesunem smazaly jejich} other {tyto sloupce, takže by se přesunem smazaly jejich}} hodnoty: {columns}. Přesuňte ji znovu a potvrďte to.",
+      "valuesNotConfirmed": "Tato položka nebyla přesunuta. Druhý spis nemá {count, plural, one {tento sloupec, takže by se přesunem smazaly jeho} few {tyto sloupce, takže by se přesunem smazaly jejich} many {tyto sloupce, takže by se přesunem smazaly jejich} other {tyto sloupce, takže by se přesunem smazaly jejich}} údaje: {columns}. Přesuňte ji znovu a potvrďte to.",
       "valuesStay": "V kopii tyto údaje nebudou, v originálu zůstanou."
     },
     "create": {

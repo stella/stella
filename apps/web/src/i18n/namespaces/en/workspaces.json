@@ -758,6 +758,7 @@
       "moreRows": "and {count, number} more",
       "moveAndDelete": "Move and delete information",
       "moveButton": "Move",
+      "moveCount": "Move {count, plural, one {# item} other {# items}}",
       "moveCountAndDelete": "Move {count, plural, one {# item} other {# items}} and delete information",
       "moveFolder": "Move folder",
       "moveFolderTo": "Move folder to",
@@ -796,7 +797,7 @@
       "unsavedSharedEdit": "\"{documentName}\" has shared edits that are not saved as a version. Open the document, save them as a version, then move it again.",
       "valuesAndFilesStay": "The copy will not have this information or {count, plural, one {this file} other {these files}}; the original keeps them.",
       "valuesGroup": "This information would be deleted:",
-      "valuesNotConfirmed": "This item was not moved. The other matter does not have {count, plural, one {this column} other {these columns}}, so the move would delete {count, plural, one {its} other {their}} values: {columns}. Move it again and confirm.",
+      "valuesNotConfirmed": "This item was not moved. The other matter does not have {count, plural, one {this column} other {these columns}}, so the move would delete {count, plural, one {its} other {their}} information: {columns}. Move it again and confirm.",
       "valuesStay": "The copy will not have this information; the original keeps it."
     },
     "create": {
