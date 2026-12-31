@@ -172,34 +172,38 @@ const addCalls = (
 };
 
 type ListedNotes = {
-  /** Blocks a source lists as notes beside the text, marked so or not. */
-  blocks: readonly TargetBlock[];
+  /** The notes a source lists beside the text, their blocks marked so or not. */
+  notes: readonly { blocks: readonly TargetBlock[] }[];
   /** The superscript marks that call them. */
   marks: NoteTargets;
 };
-const NO_LISTED_NOTES: ListedNotes = { blocks: [], marks: null };
+const NO_LISTED_NOTES: ListedNotes = { notes: [], marks: null };
 
 /** What each in-document link of a text can reach. */
 export const documentTargets = (
   blocks: readonly TargetBlock[],
-  notes: ListedNotes = NO_LISTED_NOTES,
+  { notes, marks }: ListedNotes = NO_LISTED_NOTES,
 ): DocumentTargets => {
-  const listed = new Set(notes.blocks);
+  const listed = new Map(
+    notes.flatMap((note, index) =>
+      note.blocks.map((block) => [block, `listed ${String(index)}`] as const),
+    ),
+  );
   return new Map(
-    [...blocks, ...notes.blocks].map((block) => {
+    [...blocks, ...listed.keys()].map((block) => {
       const calls = new Set<string>();
       for (const inlines of [
         block.inlines ?? [],
         ...(block.rows ?? []).flatMap((row) => row.map((cell) => cell.inlines)),
       ]) {
-        addCalls(inlines, notes.marks, calls);
+        addCalls(inlines, marks, calls);
       }
       // A note without an id of its own is complete in its block, and that
       // block's anchor may be spelled as another note's id.
       const own = block.note?.noteId;
       const note = own === undefined ? `#${block.anchorId}` : `id ${own}`;
-      const isNote = block.note !== undefined || listed.has(block);
-      return [block.anchorId, { note: isNote ? note : null, calls }];
+      const marked = block.note === undefined ? null : note;
+      return [block.anchorId, { note: listed.get(block) ?? marked, calls }];
     }),
   );
 };

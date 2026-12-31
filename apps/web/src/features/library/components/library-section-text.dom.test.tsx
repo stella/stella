@@ -290,6 +290,32 @@ test("a listed note leads back to the superscript or link that calls it", () => 
   }
 });
 
+test("a listed note of several paragraphs leads back from its last one", () => {
+  for (const call of [superscript, link("a-p0", "[1]")]) {
+    const view = renderBook(
+      [text("Text"), call],
+      [
+        {
+          label: "1",
+          noteId: "a",
+          blocks: [
+            paragraph("a-p0", [text("Opening.")]),
+            paragraph("a-p1", [text("Continuation "), link("body", "↑")]),
+          ],
+        },
+      ],
+    );
+    expect(
+      view.container.querySelector('a.reader-note-ref[href="#body"]')
+        ?.textContent,
+    ).toBe("↑");
+    expect(cleanSelectionText(selectBlock(view.container, "a-p1"))).toBe(
+      "Continuation",
+    );
+    view.unmount();
+  }
+});
+
 test("copying a paragraph without notes preserves its rendered words", async () => {
   await assertProperty(
     "copying a paragraph without notes preserves its rendered words",
