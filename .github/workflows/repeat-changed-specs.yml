@@ -125,7 +125,7 @@ jobs:
         uses: ./.github/actions/flaky-test-quarantine
 
       # A test that fails once in thirty runs needs many attempts to show it, so
-      # the time limit ends this, not the count: about 60 attempts of 15 s fit.
+      # the time limit ends this, not the count: about 50 attempts of 15 s fit.
       # Whatever finished by then is reported.
       - name: Repeat the changed specs
         if: steps.e2e-stack.outcome == 'success'
@@ -144,7 +144,8 @@ jobs:
             --reporter=list,json \
             --repeat-each=20 \
             --global-timeout=480000 \
-            "${specs[@]}"
+            "${specs[@]}" ||
+            echo "Playwright ended with $?; the next step reports the attempts."
 
       - name: Report the attempts
         if: ${{ !cancelled() && steps.e2e-stack.outcome == 'success' }}
