@@ -23,7 +23,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -65,6 +64,7 @@ import {
   rememberPublisherFailure,
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
   courtPdfFailure,

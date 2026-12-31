@@ -1,3 +1,4 @@
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
 // parser-output-unchanged: [at-lvwg] Identity findings remain report-only and preserve the parsed detail.
 // parser-output-unchanged: [at-asylgh] Identity findings remain report-only and preserve the parsed detail.
@@ -46,7 +47,6 @@ import type { DecisionTextFields } from "@stll/case-law-ingestion-core/decision-
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   isPersistableSourceDocumentId,
@@ -77,6 +77,7 @@ import {
   type ReadOutcome,
   type StoredReadOutcome,
 } from "@stll/case-law-ingestion-core/read-outcome";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import type { RisDocumentSections } from "@stll/case-law-parsers/at-ris";
 import type { RisEmbeddedFile } from "@stll/case-law-parsers/at-ris-markup";

@@ -40,7 +40,6 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -86,6 +85,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
 import { readPlKioLayout } from "@stll/case-law-parsers/pl-kio-layout";
 import {

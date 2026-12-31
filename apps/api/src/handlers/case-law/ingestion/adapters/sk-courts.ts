@@ -62,7 +62,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   DOCUMENT_DELIVERY,
   EMPTY_AST,
   encodeSourceRawEnvelope,
@@ -102,6 +101,7 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { courtPdfOutcome } from "@stll/case-law-parsers/court-pdf-text";

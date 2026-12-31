@@ -15,7 +15,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -39,6 +38,7 @@ import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publis
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { readGatedResponse } from "@stll/case-law-ingestion-core/publisher-response";
 import { readPresent } from "@stll/case-law-ingestion-core/read-outcome";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   parseEsTcBoeDetail,

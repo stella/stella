@@ -18,7 +18,6 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -67,6 +66,7 @@ import type {
   UnavailablePublisherPageCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { inlineStyleIsItalic } from "@stll/case-law-parsers/inline-style";
 import {
   listPlTkPageFields,

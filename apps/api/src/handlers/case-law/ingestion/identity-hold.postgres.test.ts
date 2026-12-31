@@ -40,6 +40,8 @@ import {
   listingOf,
   postgresOnly,
 } from "@/api/tests/helpers/ingestion-cycle-fixture";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
@@ -63,6 +65,10 @@ if (!url || !enabled) {
   });
 } else {
   registerSharedPublisherGate();
+  // Every page is built here; the fixture admits the exclusive Austrian gate.
+  createTestFetch().set(
+    asFetchMock(async () => panic("These pages send no request")),
+  );
   for (const [odd, good, status] of [
     [10, 1, "down"],
     [2, 1, "healthy"],

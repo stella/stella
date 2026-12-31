@@ -50,7 +50,6 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -83,6 +82,7 @@ import {
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   parsePlNsaDecision,
   PL_NSA_TEXT_SECTIONS,

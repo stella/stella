@@ -167,6 +167,7 @@ import {
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
 import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 registerSharedPublisherGate();
 
@@ -4224,7 +4225,7 @@ test.each([
         await fetchPublisher("https://www.nsoud.cz/listing", {
           adapterKey: ADAPTER_KEYS.CZ_NS,
           fetchStage: "listing",
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         });
       }
       for (const id of pageIds) {
@@ -4233,7 +4234,7 @@ test.each([
           fetchStage: "document",
           refusalMode:
             name === "session" ? "session-refusal" : "stop-rate-limit",
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         });
         if (response.ok) {
           decisions.push(fullDecision(id));
@@ -4391,7 +4392,7 @@ test.each(["page-1", null])(
           adapterKey: ADAPTER_KEYS.CZ_NS,
           fetchStage: "document",
           refusalMode: "stop-rate-limit",
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         });
       }
       return Result.ok({

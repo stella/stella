@@ -102,7 +102,6 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   encodeSourceRawEnvelope,
   excludedSourceField,
   excludedSourceSurface,
@@ -136,6 +135,7 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   type CzIsirParagraph,

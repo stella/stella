@@ -171,6 +171,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import { reconcilePublisherRemovals } from "./removal-reconciliation";
 
@@ -10055,7 +10056,7 @@ test(
         const response = await fetchPublisher("https://sn.pl/fixture", {
           adapterKey,
           fetchStage,
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         });
         await response.json();
       } finally {
@@ -11732,7 +11733,7 @@ test.each(
         ...(gap === "none"
           ? { retryPolicy: "publisher-backoff" as const }
           : {}),
-        timeoutMs: 1000,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       });
       const text = await response.text();
       if (!response.ok || !text) {
@@ -11880,7 +11881,7 @@ test("reconciliation passes two refused neighbours after the hold", async () => 
         adapterKey,
         fetchStage: "document",
         refusalMode: "stop-rate-limit",
-        timeoutMs: 1000,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       });
       if (!response.ok) {
         return { type: "detail-unavailable" };
@@ -12007,7 +12008,7 @@ test.each([
                 adapterKey,
                 fetchStage: "document",
                 refusalMode: "stop-rate-limit",
-                timeoutMs: 1000,
+                timeoutMs: HAPPY_PATH_TIMEOUT_MS,
               });
               const failure = new AdapterFetchError({
                 adapterKey,

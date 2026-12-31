@@ -23,7 +23,6 @@ import {
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -66,6 +65,7 @@ import {
   PublisherPageError,
   readLivePublisherPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
 // parser-output-unchanged: [cz-us] Only the unstored hint for matching an older identity is restricted. Stored fields, including the ECLI, are unchanged.
 // parser-output-unchanged: publisher cells read through the shared break-keeping owner, which yields the text the hand-written copy did.

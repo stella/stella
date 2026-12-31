@@ -1,3 +1,4 @@
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [coe-echr] a failed source total keeps the refusal behind it; no decision it builds changes.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -5,7 +6,6 @@ import * as v from "valibot";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import {
-  defineSourceAdapter,
   excludedSourceSurface,
   PUBLISHER_REQUEST,
   type ReconciliationBuildOutcome,
@@ -19,6 +19,7 @@ import {
   type SyncPage,
   type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";

@@ -1627,6 +1627,9 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 ]);
 
 export const TOOLING_ENV_KEYS = new Set([
+  // publisher-refusal-hold.postgres.test.ts names the source its fresh
+  // process crawls.
+  "CRAWL_TEST_SOURCE",
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
   // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
   // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the

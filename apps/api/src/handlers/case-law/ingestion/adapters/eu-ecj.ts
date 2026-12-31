@@ -78,7 +78,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -139,6 +138,7 @@ import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import type {
   EcjLoadedDocument,

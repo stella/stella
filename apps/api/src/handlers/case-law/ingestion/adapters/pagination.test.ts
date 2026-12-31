@@ -36,6 +36,7 @@ import {
 } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testFetchState = createTestFetch();
 
@@ -108,7 +109,7 @@ const createTestPageFetcher = (opts?: {
           {
             adapterKey: ADAPTER_KEYS.PL_COURTS,
             fetchStage: "document",
-            timeoutMs: 1000,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           },
         );
       }
@@ -858,7 +859,7 @@ describe("a page the origin never answered does not move the cursor", () => {
                   method: outcome === "head" ? "HEAD" : "GET",
                   refusalScope: part ? "part" : "document",
                   refusalMode: "stop-rate-limit",
-                  timeoutMs: 1000,
+                  timeoutMs: HAPPY_PATH_TIMEOUT_MS,
                 },
               );
               if (outcome === "prefix") {

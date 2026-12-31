@@ -149,6 +149,11 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts:130",
+  "Its own file crawls once more in a fresh process",
+  "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+);
+launch(
   "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
   "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
   "handlers/chat/tools/execute/sandbox/script-worker.ts",
@@ -614,6 +619,13 @@ const configuredTests = [
     env: database,
     site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts",
     configuration: "inherited",
+  },
+  {
+    module:
+      "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+    configuration: "preload",
   },
   {
     module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
