@@ -29,13 +29,20 @@ describe("find in a library section", () => {
       },
       totalMatches: 1,
     });
-    expect(buildShardMatchRanges(blocks, "j").totalMatches).toBe(0);
+    // A letter starts no word here but the joined one.
+    expect(buildShardMatchRanges(blocks, "j").rangesByPieceId["b-0"]).toEqual([
+      expect.objectContaining({
+        start: text.indexOf("j"),
+        end: text.indexOf(" text"),
+      }),
+    ]);
+    expect(buildShardMatchRanges(blocks, "n").totalMatches).toBe(0);
   });
 
   test("finds the letters of a block stored with them apart", () => {
     const text = "Text j e p o v i n n ý text";
     const blocks = [paragraph(text, text)];
-    expect(buildShardMatchRanges(blocks, "j").totalMatches).toBe(1);
+    expect(buildShardMatchRanges(blocks, "n").totalMatches).toBe(2);
   });
 
   test("reads each table cell on its own", () => {
@@ -53,7 +60,7 @@ describe("find in a library section", () => {
       },
     ];
     expect(buildShardMatchRanges(blocks, "jepovinný").totalMatches).toBe(1);
-    expect(buildShardMatchRanges(blocks, "j").totalMatches).toBe(0);
+    expect(buildShardMatchRanges(blocks, "n").totalMatches).toBe(0);
   });
 
   test("an empty query or section has no match", () => {
