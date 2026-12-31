@@ -12,19 +12,13 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import {
-  EllipsisIcon,
   HistoryIcon,
+  PencilIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from "@stll/ui/icons";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "@stll/ui/menu";
 
 import Tooltip from "@/components/tooltip";
 import type { PaneSaveStatus } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
@@ -139,6 +133,10 @@ type ToolbarSave =
 
 type PlaybookEditorToolbarProps = {
   title: React.ReactNode;
+  basics: TourAttributes;
+  headerRef: React.Ref<HTMLDivElement>;
+  actionsRef: React.Ref<HTMLDivElement>;
+  onRename: (() => void) | undefined;
   details: React.ReactNode;
   isEdit: boolean;
   isDirty: boolean;
@@ -162,6 +160,10 @@ type PlaybookEditorToolbarProps = {
 
 export const PlaybookEditorToolbar = ({
   title,
+  basics,
+  headerRef,
+  actionsRef,
+  onRename,
   details,
   isEdit,
   isDirty,
@@ -182,9 +184,50 @@ export const PlaybookEditorToolbar = ({
 }: PlaybookEditorToolbarProps) => {
   const t = useTranslations();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0 basis-full space-y-2 @2xl:flex-1">
-        {title}
+    <div
+      ref={headerRef}
+      className="@2xl:bg-background contents @2xl:sticky @2xl:top-0 @2xl:z-10 @2xl:flex @2xl:items-start @2xl:justify-between @2xl:gap-x-3 @2xl:py-2 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_16rem] @3xl:gap-x-8"
+    >
+      <div {...basics} className="min-w-0 @2xl:flex-1">
+        <EntityActions
+          label={t("common.actions")}
+          actions={
+            isEdit
+              ? [
+                  ...(onRename
+                    ? [
+                        {
+                          label: t("common.rename"),
+                          icon: <PencilIcon />,
+                          onClick: onRename,
+                        },
+                      ]
+                    : []),
+                  {
+                    label: t("knowledge.playbooks.versions.versionHistory"),
+                    icon: <HistoryIcon />,
+                    onClick: onOpenVersionHistory,
+                  },
+                  ...(canDelete
+                    ? [
+                        {
+                          label: t("knowledge.playbooks.deletePlaybook"),
+                          icon: <Trash2Icon />,
+                          separatorBefore: true,
+                          variant: "destructive" as const,
+                          onClick: () => onDeleteOpenChange(true),
+                        },
+                      ]
+                    : []),
+                ]
+              : []
+          }
+        >
+          <div className="flex items-start gap-2 @2xl:pt-0.5">
+            {title}
+            <EntityActionsButton size="sm" />
+          </div>
+        </EntityActions>
         <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
           {isEdit && (
             <>
@@ -200,41 +243,10 @@ export const PlaybookEditorToolbar = ({
           )}
         </div>
       </div>
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-        {isEdit && (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("common.actions")}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <EllipsisIcon />
-                </Button>
-              }
-            />
-            <MenuPopup align="end">
-              <MenuItem onClick={onOpenVersionHistory}>
-                <HistoryIcon />
-                {t("knowledge.playbooks.versions.versionHistory")}
-              </MenuItem>
-              {canDelete && (
-                <>
-                  <MenuSeparator />
-                  <MenuItem
-                    onClick={() => onDeleteOpenChange(true)}
-                    variant="destructive"
-                  >
-                    <Trash2Icon />
-                    {t("knowledge.playbooks.deletePlaybook")}
-                  </MenuItem>
-                </>
-              )}
-            </MenuPopup>
-          </Menu>
-        )}
+      <div
+        ref={actionsRef}
+        className="bg-background sticky top-0 z-10 flex flex-wrap items-center justify-end gap-2 py-2 @2xl:static @2xl:py-0"
+      >
         {isEdit && canDelete && (
           <AlertDialog onOpenChange={onDeleteOpenChange} open={deleteOpen}>
             <AlertDialogPopup>
@@ -279,9 +291,8 @@ export const PlaybookEditorToolbar = ({
             }
             loading={approving}
             onClick={onApprove}
-            size="sm"
             type="button"
-            variant="ghost"
+            variant="outline"
           >
             {t("knowledge.playbooks.approval.approve")}
           </Button>

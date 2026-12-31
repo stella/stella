@@ -70,9 +70,21 @@ export const PlaybookMainAction = ({
           type="button"
           {...capabilityProps}
         >
-          {check === undefined
-            ? t("common.save")
-            : t("knowledge.playbooks.checkContract")}
+          <span className="grid">
+            <span aria-hidden className="invisible col-start-1 row-start-1">
+              {t("common.save")}
+            </span>
+            {onCheck !== undefined && (
+              <span aria-hidden className="invisible col-start-1 row-start-1">
+                {t("knowledge.playbooks.checkContract")}
+              </span>
+            )}
+            <span className="col-start-1 row-start-1">
+              {check === undefined
+                ? t("common.save")
+                : t("knowledge.playbooks.checkContract")}
+            </span>
+          </span>
         </Button>
       )}
     </CapabilityAction>

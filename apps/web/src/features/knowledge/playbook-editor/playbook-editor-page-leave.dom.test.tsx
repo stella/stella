@@ -263,7 +263,7 @@ test("a refused creation leaves the same editable draft and selection", async ()
   creation = pending;
   const { view, client } = await mountPage({ creating: true });
   const name = view.getByLabelText(messages.common.name);
-  if (!(name instanceof HTMLInputElement)) {
+  if (!(name instanceof HTMLTextAreaElement)) {
     throw new TypeError("Expected name input");
   }
   const button = view.getByRole("button", { name: messages.common.save });
@@ -406,4 +406,28 @@ test("a new playbook has nothing to check against yet", async () => {
   const { view } = await mountPage({ creating: true, edited: false });
   expect(view.queryByRole("button", { name: CHECK })).toBeNull();
   expect(view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("Rename from the playbook menu focuses the name and updates the page title", async () => {
+  const { view, client } = await mountPage({ edited: false });
+  const actions = view.getAllByRole("button", {
+    name: messages.common.actions,
+  })[0];
+  if (!actions) {
+    throw new Error("expected playbook actions");
+  }
+  fireEvent.click(actions);
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const field = view.getByLabelText(messages.common.name);
+  await waitFor(() =>
+    expect(field.ownerDocument.activeElement === field).toBe(true),
+  );
+  fireEvent.change(field, { target: { value: "Commercial agreement" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(view.getByRole("heading", { level: 1 }).textContent).toContain(
+    "Commercial agreement",
+  );
+  client.clear();
 });
