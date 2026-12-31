@@ -971,7 +971,7 @@ const PlaybookDetailsToggle = ({
         : (documentTypes.find((type) => type.key === documentTypeKey)?.label ??
           t("common.unavailable"))}
       <Button
-        className="ms-auto flex items-center gap-2"
+        className="ms-auto flex items-center"
         variant="plain"
         aria-expanded={detailsOpen}
         onClick={onToggle}
