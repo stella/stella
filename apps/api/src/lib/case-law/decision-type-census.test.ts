@@ -26,6 +26,7 @@ import {
   ADAPTER_MANIFESTS,
   IMPORT_SOURCE_MANIFESTS,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { HU_DECISION_TYPES } from "@stll/case-law-parsers/hu-bhgy";
 
 import {
   CZ_UOHS_PRINTED_DECISION_TYPES,
@@ -249,6 +250,19 @@ test("every title the competition authority prints is a stated type with a kind"
   }
   expect(decisionTypeKind("příkaz")).toBe("decision");
   expect(decisionTypeKind("PŘÍKAZ")).toBe("decision");
+});
+
+test("every type the Hungarian parser stores is a stated type with a kind", () => {
+  const hungarianSpellings = new Set([
+    ...inventory.jurisdictions.HUN,
+    ...inventory.adapterVocabulary.HUN,
+  ]);
+  for (const stated of HU_DECISION_TYPES) {
+    expect(hungarianSpellings.has(stated)).toBe(true);
+    expect(decisionTypeKind(stated, "HUN")).not.toBe(DECISION_TYPE_KIND_OTHER);
+  }
+  expect(decisionTypeKind("közbenső ítélet", "HUN")).toBe("judgment");
+  expect(decisionTypeKind("részítélet", "HUN")).toBe("judgment");
 });
 
 test("jurisdiction spellings never expand the shared decision type keys", () => {
