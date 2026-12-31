@@ -524,7 +524,7 @@
       "deleteAccountTasksUnassignedNotice": "Úkoly bez vybraného člena zůstanou ve spisu bez řešitele.",
       "deleteAccountTitle": "Smazat účet?",
       "deleteAccountWarning": "Smazání je nezvratný krok. Přihlašovací údaje a soukromá data účtu budou odstraněny.",
-      "deleteAccountWarningExplanation": "Dokumenty a dokončené úkoly zůstanou ve spisech. Co si chcete ponechat, si nejdřív stáhněte.",
+      "deleteAccountWarningExplanation": "Dokumenty a dokončené úkoly zůstanou ve spisech. Nejdřív dokončete rozdělané úpravy a stáhněte si, co si chcete ponechat.",
       "desktop": "Aplikace pro počítač",
       "desktopAccountConflict": "Aplikace stella desktop na tomto počítači je připojená k jinému účtu stella. Před přepnutím vás požádá o potvrzení.",
       "desktopAppDescription": "Vraťte se k čemukoli, co zkopírujete, a otevírejte dokumenty z aplikace stella v aplikacích, které už používáte.",

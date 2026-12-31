@@ -7003,7 +7003,7 @@
   "settings.account.deleteAccountTasksUnassignedNotice": "Tasks without a selected member will stay in their workspace with no assignee.",
   "settings.account.deleteAccountTitle": "Delete account?",
   "settings.account.deleteAccountWarning": "Deletion is irreversible. Your login and private account data will be removed.",
-  "settings.account.deleteAccountWarningExplanation": "We will send a verification code to your email address to confirm this request. Completed workspace history remains attributed to your deleted account.",
+  "settings.account.deleteAccountWarningExplanation": "Documents and finished tasks stay in their matters. First finish your edits and download what you want to keep.",
   "settings.account.desktop": "Desktop",
   "settings.account.desktopAccountConflict": "stella desktop on this computer is connected to another stella account. Switching asks you to confirm in stella desktop first.",
   "settings.account.desktopAppDescription": "Recall anything you copy, and open stella documents in the desktop apps you already use.",
