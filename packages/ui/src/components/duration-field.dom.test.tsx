@@ -24,7 +24,13 @@ const LABELS = {
   zero: "Zero",
 };
 
-const Host = ({ opened }: { opened: number }) => {
+const Host = ({
+  opened,
+  readingSpace,
+}: {
+  opened: number;
+  readingSpace?: "kept" | "released" | undefined;
+}) => {
   const [minutes, setMinutes] = useState(opened);
   const [text, setText] = useState<string | null>(null);
   const [shown, setShown] = useState(true);
@@ -42,6 +48,7 @@ const Host = ({ opened }: { opened: number }) => {
             setMinutes(next);
             setText(typed);
           }}
+          readingSpace={readingSpace}
           storedMinutes={opened}
           text={text}
           value={minutes}
@@ -83,23 +90,31 @@ test("what is typed is kept, with its reading below", () => {
   expect(note()).toBe("45 min");
 });
 
-test("the reading shows only where it says more than the text", () => {
-  render(<Host opened={90} />);
-  const shown = () =>
-    document
-      .querySelector(`[id="${field().getAttribute("aria-describedby") ?? ""}"]`)
-      ?.classList.contains("sr-only") === false;
-  expect(field().value).toBe("1:30");
-  expect(note()).toBe("1 hr 30 min");
-  expect(shown()).toBe(false);
+test.each([
+  { hidden: "opacity-0", readingSpace: undefined },
+  { hidden: "sr-only", readingSpace: "released" as const },
+])(
+  "the reading shows only where it says more than the text ($hidden)",
+  ({ hidden, readingSpace }) => {
+    render(<Host opened={90} readingSpace={readingSpace} />);
+    const shown = () =>
+      document
+        .querySelector(
+          `[id="${field().getAttribute("aria-describedby") ?? ""}"]`,
+        )
+        ?.classList.contains(hidden) === false;
+    expect(field().value).toBe("1:30");
+    expect(note()).toBe("1 hr 30 min");
+    expect(shown()).toBe(false);
 
-  type("1,5");
-  expect(shown()).toBe(true);
-  type("1:30");
-  expect(shown()).toBe(false);
-  type("");
-  expect(shown()).toBe(true);
-});
+    type("1,5");
+    expect(shown()).toBe(true);
+    type("1:30");
+    expect(shown()).toBe(false);
+    type("");
+    expect(shown()).toBe(true);
+  },
+);
 
 test("a text that is no duration never leaves the older one behind", () => {
   render(<Host opened={90} />);

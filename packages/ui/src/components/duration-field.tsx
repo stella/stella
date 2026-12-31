@@ -48,6 +48,10 @@ type DurationFieldProps = {
   /** Gets 0 while the text is empty or cannot be read, never an older value.
    *  The form keeps the text too, so it outlives the field. */
   onChange: (minutes: number, text: string) => void;
+  /** Whether the line below stays free while the text needs no reading.
+   *  `released` lets what follows move as someone types, so it is only for a
+   *  form whose buttons stand apart from its scrolling fields. */
+  readingSpace?: "kept" | "released" | undefined;
   size?: InputProps["size"] | undefined;
   /** The duration of an entry that exists; it stays valid over the limit. */
   storedMinutes?: number | undefined;
@@ -74,6 +78,7 @@ export const DurationField = ({
   locale,
   maxMinutes = MAX_DAY_MINUTES,
   onChange,
+  readingSpace = "kept",
   size,
   storedMinutes,
   text: typed,
@@ -184,7 +189,8 @@ export const DurationField = ({
         aria-live="polite"
         className={cn(
           "text-xs",
-          repeatsText && "sr-only",
+          repeatsText &&
+            (readingSpace === "kept" ? "opacity-0 select-none" : "sr-only"),
           failed ? "text-destructive-foreground" : "text-muted-foreground",
         )}
         id={noteId}

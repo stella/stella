@@ -343,6 +343,7 @@ const CardWorkedMinutes = ({
       <WorkedMinutesField
         disabled={disabled}
         onChange={onEdit}
+        readingSpace="released"
         recordedMinutes={suggestion.workedMinutes}
         workedMinutes={edit.workedMinutes}
         workedText={edit.workedText}

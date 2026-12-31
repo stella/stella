@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -20,6 +22,7 @@ type WorkedMinutesFieldProps = {
   /** What the member typed for them, `null` while nothing was. */
   workedText: string | null;
   disabled: boolean;
+  readingSpace?: ComponentProps<typeof DurationField>["readingSpace"];
   onChange: (change: WorkedTime) => void;
 };
 
@@ -34,6 +37,7 @@ export const WorkedMinutesField = ({
   workedMinutes,
   workedText,
   disabled,
+  readingSpace,
   onChange,
 }: WorkedMinutesFieldProps) => {
   const t = useTranslations("activity");
@@ -62,6 +66,7 @@ export const WorkedMinutesField = ({
             workedText: text,
           })
         }
+        readingSpace={readingSpace}
         size="sm"
         storedMinutes={recordedMinutes}
         text={workedText}
