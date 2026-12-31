@@ -354,7 +354,9 @@ export const settlePageParts = async (
       return undefined;
     }),
     // The parts' arrival ends the wait early, which is no failure.
-    attempt(async () => await sleep(PAGE_PARTS_WAIT_MS, drawn)),
+    attempt(async () => await sleep(PAGE_PARTS_WAIT_MS, drawn)).then(
+      Result.isOk,
+    ),
   ]);
   drawn.abort();
 };
