@@ -48,7 +48,7 @@ const ShowButton = () => {
   return (
     <button
       onClick={() => {
-        void showVersionFile(VERSION_1, { sidePanel: "front" });
+        void showVersionFile(VERSION_1, { sidePanel: "preview" });
       }}
       type="button"
     >
@@ -130,6 +130,29 @@ test("on the document page the panel keeps what it shows and never draws the ver
   for (const state of seen) {
     expect(state).toEqual({ facet: "versions", metadataLane: "expanded" });
   }
+});
+
+test("a version that arrives while another tab is in front waits in the document's tab", async () => {
+  readHistory();
+  useInspectorTabsStore.getState().openFile({
+    ...VERSION_1,
+    id: "annex-file",
+    entityId: "annex",
+    label: "Annex.docx",
+    pdfFileId: null,
+    workspaceId: WORKSPACE_ID,
+  });
+  const { screen } = openAt(`/workspaces/${WORKSPACE_ID}/view`);
+
+  fireEvent.click(await screen.findByRole("button", { name: SHOW_VERSION_1 }));
+
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toMatchObject([
+      { id: VERSION_1.fieldId, facet: "preview" },
+      { id: "annex-file" },
+    ]),
+  );
+  expect(useInspectorTabsStore.getState().activeId).toBe("annex-file");
 });
 
 test.each([

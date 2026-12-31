@@ -195,7 +195,7 @@ export const CompareVersionsPanel = ({
       result,
       redlineStatus: "opened",
     });
-    await showVersionFile(file, { sidePanel: "front" });
+    await showVersionFile(file, { sidePanel: "preview" });
   };
 
   const requestComparison = async ({

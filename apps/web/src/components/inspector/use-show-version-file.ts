@@ -19,11 +19,13 @@ type VersionFile = Pick<
 >;
 
 type ShowVersionFileOptions = {
-  /** Where the side panel alone can show the version: `front` ends with the
-   * version in sight, whatever the panel showed; `keep` is for a control in
-   * the document's own tab, which stays on what it shows. Beside the document
-   * page the panel always keeps what it shows. */
-  sidePanel?: "front" | "keep";
+  /** Where the side panel alone can show the version: `front` answers a press
+   * and ends with the version in sight, whatever the panel showed; `preview`
+   * is for a result that arrives later, so the document's tab turns to it but
+   * another tab in front stays there; `keep` is for a control in the
+   * document's own tab, which stays on what it shows. Beside the document page
+   * the panel always keeps what it shows. */
+  sidePanel?: "front" | "preview" | "keep";
 };
 
 type VersionFileInSight = UseShowVersionFileOptions & { fieldId: string };
@@ -90,7 +92,6 @@ export const useShowVersionFile = ({
       { entityId, workspaceId },
       getCurrentWorkspaceDocument(router.state.matches),
     );
-    const bringsToFront = !onDocumentRoute && sidePanel === "front";
     openFileForEntity({
       id: file.fieldId,
       entityId,
@@ -103,9 +104,11 @@ export const useShowVersionFile = ({
       // The main pane shows the file: the panel must not draw it first, or the
       // document would open at the panel's width and move over from there.
       ...(onDocumentRoute ? { metadataLane: "expanded" as const } : {}),
-      ...(bringsToFront ? { facet: "preview" as const } : {}),
+      ...(!onDocumentRoute && sidePanel !== "keep"
+        ? { facet: "preview" as const }
+        : {}),
     });
-    if (bringsToFront) {
+    if (!onDocumentRoute && sidePanel === "front") {
       // An open tab of this document stays behind another one until activated.
       setActive(file.fieldId);
     }
