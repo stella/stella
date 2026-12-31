@@ -1270,6 +1270,31 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [],
         true,
       ],
+      [
+        "tab: host 3 preceding an opened quotation keeps n3 and skips quoted 1, 2",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>„Auszug:"),
+          p("1<tab/>Fremd."),
+          p("2<tab/>Ende.“"),
+        ].join(""),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "bracket: host [3] preceding an opened quotation keeps n3 and skips quoted [1], [2]",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] „Auszug:"),
+          p("[1] Fremd."),
+          p("[2] Ende.“"),
+        ].join(""),
+        [1, 2, 3],
+        false,
+      ],
     ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
       const actual = numbersOf(body);
       expect(actual.numbers).toEqual(expectedNumbers);

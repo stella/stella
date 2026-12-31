@@ -485,7 +485,7 @@ const scanDirectedQuotes = (
  */
 const analyzeQuotations = (
   texts: readonly (string | undefined)[],
-  hasCandidate: (index: number) => boolean,
+  candidateNumber: (index: number) => number | undefined,
 ): QuoteAnalysis => {
   const closedQuoted = new Set<number>();
   const doubtful = new Set<number>();
@@ -519,11 +519,22 @@ const analyzeQuotations = (
       openerIndex = OPENING_DIRECTED_QUOTE_RE.test(text) ? index : undefined;
       openSpan = [];
     } else if (depthBefore > 0 && depthAfter === 0) {
-      if (
-        openerIndex !== undefined &&
-        openSpan.some((member) => hasCandidate(member))
-      ) {
-        closedQuoted.add(openerIndex);
+      if (openerIndex !== undefined) {
+        const openerNum = candidateNumber(openerIndex);
+        const firstInnerNum = openSpan
+          .map((member) => candidateNumber(member))
+          .find((num): num is number => num !== undefined);
+        // Only treat the opening paragraph's number as quoted when the quoted
+        // span continues that same numbering (e.g. `1|„... / 2|...“`).
+        // A host number preceding an excerpt (`3|„Auszug: / 1|Fremd / 2|Ende.“`)
+        // stays with the host.
+        if (
+          openerNum !== undefined &&
+          firstInnerNum !== undefined &&
+          firstInnerNum === openerNum + 1
+        ) {
+          closedQuoted.add(openerIndex);
+        }
       }
       for (const member of openSpan) {
         closedQuoted.add(member);
@@ -580,18 +591,17 @@ const resolveXmlMarginNumbers = (
       ? line.text
       : line.text.replace(LEADING_MARGIN_NUMBER_RE, "");
   });
-  const isXmlCandidate = (index: number): boolean => {
+  const xmlCandidateNumber = (index: number): number | undefined => {
     const unit = units[index];
-    return (
-      unit?.type === "paragraph" &&
+    return unit?.type === "paragraph" &&
       rendered[index] !== undefined &&
-      courtTextSection(unit.contentType) !== undefined &&
-      unit.marginNumber !== undefined
-    );
+      courtTextSection(unit.contentType) !== undefined
+      ? unit.marginNumber
+      : undefined;
   };
   const { closedQuoted, doubtful } = analyzeQuotations(
     postTexts,
-    isXmlCandidate,
+    xmlCandidateNumber,
   );
   const candidates: { unitIndex: number; number: number }[] = [];
   let expected = 1;
@@ -657,14 +667,19 @@ const applyBracketMarginNumbers = (
   blocks: readonly Block[],
   tableParagraphBlocks: ReadonlySet<number>,
 ): { blocks: Block[]; doubt: boolean; prefixes: Map<number, string> } => {
-  const isBracketCandidate = (blockIndex: number): boolean => {
+  const bracketCandidateNumber = (blockIndex: number): number | undefined => {
     const block = blocks[blockIndex];
-    return (
-      block !== undefined &&
-      isBracketBodyParagraph(block) &&
-      !tableParagraphBlocks.has(blockIndex) &&
-      LEADING_BRACKET_MARGIN_RE.test(block.plainText)
-    );
+    if (
+      block === undefined ||
+      !isBracketBodyParagraph(block) ||
+      tableParagraphBlocks.has(blockIndex)
+    ) {
+      return undefined;
+    }
+    const num = LEADING_BRACKET_MARGIN_RE.exec(block.plainText)?.groups?.[
+      "num"
+    ];
+    return num === undefined ? undefined : Number(num);
   };
   const { closedQuoted, doubtful } = analyzeQuotations(
     blocks.map((block) =>
@@ -672,7 +687,7 @@ const applyBracketMarginNumbers = (
         ? block.plainText
         : undefined,
     ),
-    isBracketCandidate,
+    bracketCandidateNumber,
   );
   const candidates: { blockIndex: number; number: number }[] = [];
   let substantiveUnnumberedBeforeFirst = 0;
