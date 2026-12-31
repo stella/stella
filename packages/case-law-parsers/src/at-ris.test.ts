@@ -1,10 +1,16 @@
 import { Result } from "better-result";
 import { describe, expect, it } from "bun:test";
+import * as fc from "fast-check";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
+import {
+  assertProperty,
+  propertyConfig,
+  propertySeed,
+} from "@stll/property-testing";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
@@ -535,30 +541,30 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     ]);
   });
 
-  it("keeps rising XML margin numbers after an unclosed or differently closed quote", () => {
+  it("flags doubt when an unclosed or mixed-mark quote precedes XML margin numbers", () => {
     const unclosed = parseBody(
       '<absatz ct="text">1<tab/>Der Kläger sagt „unbeendet</absatz>' +
         '<absatz ct="text">2<tab/>Zweiter Absatz.</absatz>' +
         '<absatz ct="text">3<tab/>Dritter Absatz.</absatz>',
     );
-    expect(unclosed.marginNumberDoubt).toBe(false);
+    expect(unclosed.marginNumberDoubt).toBe(true);
     expect(
-      unclosed.documentAst.blocks.map((b) =>
-        b.type === "paragraph" ? b.number : undefined,
+      unclosed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
       ),
-    ).toEqual([1, 2, 3]);
+    ).toBe(true);
 
-    const straightClose = parseBody(
+    const mixedMark = parseBody(
       '<absatz ct="text">1<tab/>Zitat „eröffnet" geschlossen.</absatz>' +
         '<absatz ct="text">2<tab/>Weiter im Text.</absatz>' +
         '<absatz ct="text">3<tab/>„Wörtliches Zitat“ am Beginn.</absatz>',
     );
-    expect(straightClose.marginNumberDoubt).toBe(false);
+    expect(mixedMark.marginNumberDoubt).toBe(true);
     expect(
-      straightClose.documentAst.blocks.map((b) =>
-        b.type === "paragraph" ? b.number : undefined,
+      mixedMark.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
       ),
-    ).toEqual([1, 2, 3]);
+    ).toBe(true);
   });
 
   it("flags doubt when a non-sequential XML tab number follows an unclosed quote", () => {
@@ -810,22 +816,35 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ),
     ).toEqual([1, 2, 3]);
 
-    // Closed with ” (U+201D) and straight "
-    for (const closer of ["”", '"']) {
-      const closedBySign = parseBody(
-        '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
-          '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
-          '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
-          `<absatz ct="begruendung">4<tab/>Zitiert vier.${closer}</absatz>` +
-          '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
-      );
-      expect(closedBySign.marginNumberDoubt).toBe(false);
-      expect(
-        closedBySign.documentAst.blocks.flatMap((b) =>
-          b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
-        ),
-      ).toEqual([1, 2, 3]);
-    }
+    // Closed with ” (U+201D): cleanly closed directed pair
+    const closedByTypographic = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
+        '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier.”</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(closedByTypographic.marginNumberDoubt).toBe(false);
+    expect(
+      closedByTypographic.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+      ),
+    ).toEqual([1, 2, 3]);
+
+    // Mixed „ closed by straight ": unbalanced, never guessed -> doubt
+    const closedByStraight = parseBody(
+      '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
+        '<absatz ct="begruendung">„3<tab/>Zitiert drei.</absatz>' +
+        '<absatz ct="begruendung">4<tab/>Zitiert vier."</absatz>' +
+        '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
+    );
+    expect(closedByStraight.marginNumberDoubt).toBe(true);
+    expect(
+      closedByStraight.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
   });
 
   it("ignores quoted [N] runs, flags endnotes after 1+ unnumbered paragraphs as doubt, and enforces [N] role/empty/wrap/fallback guards", () => {
@@ -973,15 +992,15 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
 
     it.each([
       [
-        "tab: straight-sign closed quotation skips foreign 3, 4",
+        "tab: odd straight-sign quotation sets doubt (never guessed)",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Zitat:') +
           p("3<tab/>Fremd eins.") +
           p('4<tab/>Fremd zwei."') +
           p("Schluss ohne Nummer."),
-        [1, 2],
-        false,
+        [],
+        true,
       ],
       [
         "tab: straight-sign unclosed quotation sets doubt",
@@ -990,6 +1009,37 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p('"Zitat:') +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei."),
+        [],
+        true,
+      ],
+      [
+        "tab: broken „ before straight-sign quote sets doubt",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Offenes „Wort.") +
+          p('"Aus einem Urteil:') +
+          p("3<tab/>Fremd.") +
+          p('4<tab/>Ende."'),
+        [],
+        true,
+      ],
+      [
+        "tab: broken straight quote before straight-sign quote sets doubt",
+        p("1<tab/>Eins.") +
+          p('2<tab/>Offenes "Wort.') +
+          p('"Aus einem Urteil:') +
+          p("3<tab/>Fremd.") +
+          p('4<tab/>Ende."'),
+        [],
+        true,
+      ],
+      [
+        "tab: unclosed straight outer quote with nested „ opener sets doubt",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Aus einem Urteil:') +
+          p("„Begründung:") +
+          p("3<tab/>Fremd.") +
+          p("4<tab/>Ende."),
         [],
         true,
       ],
@@ -1024,13 +1074,22 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         false,
       ],
       [
-        "tab: broken „ in own 1 then inner closed „3 ... 4“ skips foreign 3, 4",
+        "tab: broken „ in own 1 then inner closed „3 ... 4“ sets doubt",
         p("1<tab/>Offenes „Zitat ohne Schluss.") +
           p("2<tab/>Zweiter eigener Absatz.") +
           p("„Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.“"),
-        [1, 2],
+        [],
+        true,
+      ],
+      [
+        "tab: own last paragraph opening a quote at start of text keeps n3 (point 2)",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>„Die Partei.") +
+          p("Sie hat Recht.“"),
+        [1, 2, 3],
         false,
       ],
       [
@@ -1059,25 +1118,21 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         false,
       ],
       [
-        'tab: broken „ in own 3 followed by 4 and 5 with balanced "word" keeps 3, 4, 5',
-        p("1<tab/>Eins.") +
-          p("2<tab/>Zwei.") +
-          p("3<tab/>Offenes „Zitat.") +
-          p("4<tab/>Weiter.") +
-          p('5<tab/>Mit "Wort" im Satz.'),
-        [1, 2, 3, 4, 5],
+        'tab: balanced straight "word" inside own paragraph keeps 1..3',
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
+        [1, 2, 3],
         false,
       ],
       [
-        "bracket: straight-sign closed quotation skips foreign [3], [4]",
+        "bracket: odd straight-sign quotation sets doubt",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
           p('"Zitat:') +
           p("[3] Fremd eins.") +
           p('[4] Fremd zwei."'),
-        [1, 2],
-        false,
+        [],
+        true,
       ],
       [
         "bracket: straight-sign unclosed quotation sets doubt",
@@ -1215,6 +1270,130 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       );
       expect(lvwgTable?.type === "table" ? lvwgTable.role : undefined).toBe(
         "holding",
+      );
+
+      // Spruch heading directly above a ct="text" bordered table with no following paragraph
+      const spruchHeadingTextTable = parseBody(
+        "<ueberschrift>Spruch</ueberschrift>" +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Spalte 1</absatz></td><td><absatz ct="text">Spalte 2</absatz></td></tr>' +
+          '<tr><td><absatz ct="text">Wert 1</absatz></td><td><absatz ct="text">Wert 2</absatz></td></tr>' +
+          "</table>",
+      );
+      const spruchHeadingTable = spruchHeadingTextTable.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(
+        spruchHeadingTable?.type === "table"
+          ? spruchHeadingTable.role
+          : undefined,
+      ).toBe("holding");
+    });
+
+    it("property: quoted numbers never become host anchors with doubt=false, and clean directed quotes keep host numbers", () => {
+      const DIRECTED_PAIRS = [
+        ["„", "“"],
+        ["„", "”"],
+        ["«", "»"],
+        ["»", "«"],
+        ["‚", "‘"],
+      ] as const;
+      const ALL_MARKS = ["„", "“", "”", "«", "»", "‚", "‘", '"'] as const;
+
+      const segmentArb = fc.oneof(
+        fc.record({
+          kind: fc.constant("clean-quote" as const),
+          pair: fc.constantFrom(...DIRECTED_PAIRS),
+          quotedCount: fc.integer({ min: 1, max: 3 }),
+          continuesHost: fc.boolean(),
+        }),
+        fc.record({
+          kind: fc.constant("broken-quote" as const),
+          openMark: fc.constantFrom(...ALL_MARKS),
+          closeMark: fc.option(fc.constantFrom(...ALL_MARKS), {
+            nil: undefined,
+          }),
+          quotedCount: fc.integer({ min: 1, max: 3 }),
+        }),
+      );
+
+      assertProperty(
+        "at-ris-quotation-margin-safety",
+        fc.property(
+          fc.constantFrom("tab" as const, "bracket" as const),
+          fc.integer({ min: 2, max: 4 }),
+          fc.array(segmentArb, { minLength: 1, maxLength: 3 }),
+          fc.integer({ min: 0, max: 2 }),
+          (mode, leadHost, segments, tailHost) => {
+            const fmt = (n: number, text: string) =>
+              mode === "tab"
+                ? p(`${String(n)}<tab/>${text}`)
+                : p(`[${String(n)}] ${text}`);
+            const parts: string[] =
+              mode === "bracket" ? [p("Begründung:")] : [];
+            let hostN = 0;
+            let hasBroken = false;
+            const quotedTags = new Set<string>();
+
+            for (let i = 0; i < leadHost; i += 1) {
+              hostN += 1;
+              parts.push(fmt(hostN, `HOST_${String(hostN)} Eigener Satz.`));
+            }
+            for (const [segIdx, seg] of segments.entries()) {
+              if (seg.kind === "clean-quote") {
+                const [open, close] = seg.pair;
+                parts.push(p(`${open}Zitat:`));
+                for (let q = 1; q <= seg.quotedCount; q += 1) {
+                  const num = seg.continuesHost ? hostN + q : q;
+                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
+                  quotedTags.add(tag);
+                  const suffix = q === seg.quotedCount ? close : "";
+                  parts.push(fmt(num, `${tag} Fremd.${suffix}`));
+                }
+              } else {
+                hasBroken = true;
+                parts.push(p(`${seg.openMark}Unklar:`));
+                for (let q = 1; q <= seg.quotedCount; q += 1) {
+                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
+                  quotedTags.add(tag);
+                  const suffix =
+                    q === seg.quotedCount && seg.closeMark !== undefined
+                      ? seg.closeMark
+                      : "";
+                  parts.push(fmt(hostN + q, `${tag} Fremd.${suffix}`));
+                }
+              }
+            }
+            for (let i = 0; i < tailHost; i += 1) {
+              hostN += 1;
+              parts.push(fmt(hostN, `HOST_${String(hostN)} Schluss.`));
+            }
+
+            const parsed = parseBody(parts.join(""));
+            expect(parsed.textFidelity).toBeUndefined();
+            const numberedBlocks = parsed.documentAst.blocks.filter(
+              (b) => b.type === "paragraph" && b.number !== undefined,
+            );
+            // Invariant 1: NEVER a quoted number with a host anchor and doubt=false
+            if (!parsed.marginNumberDoubt) {
+              for (const block of numberedBlocks) {
+                for (const tag of quotedTags) {
+                  expect(block.plainText).not.toContain(tag);
+                }
+              }
+            }
+            // Invariant 2: Clean directed quotes never break host numbering
+            if (!hasBroken) {
+              expect(parsed.marginNumberDoubt).toBe(false);
+              expect(
+                numberedBlocks.map((b) =>
+                  b.type === "paragraph" ? b.number : undefined,
+                ),
+              ).toEqual(Array.from({ length: hostN }, (_, i) => i + 1));
+            }
+          },
+        ),
+        propertyConfig({ numRuns: 100, seed: propertySeed() }),
       );
     });
   });
