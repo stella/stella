@@ -109,28 +109,6 @@ const isCssFullScope = (rollouts?: readonly GuardRollout[]): boolean =>
     ...(rollouts === undefined ? {} : { rollouts }),
   });
 
-/**
- * During the `ui-style-css` first-week rollout, `stll/*` violation findings are
- * enforced only on lines changed against the merge base. Baseline maintenance
- * findings (`stale-baseline`, `unscanned-baseline`), syntax/option errors, and
- * all existing CSS rules (colours, `vh`, transitions) stay strict on every line.
- */
-export const filterStylelintFindingsForRollout = (
-  findings: readonly StylelintBaselineFinding[],
-  options: StylelintRolloutFilterOptions = {},
-): StylelintBaselineFinding[] =>
-  findings.filter(
-    (finding) =>
-      finding.kind !== "violation" ||
-      !finding.rule.startsWith(BASELINABLE_RULE_PREFIX) ||
-      guardEnforcesLine({
-        guard: CSS_ROLLOUT_ID,
-        file: finding.file,
-        line: finding.line,
-        ...options,
-      }),
-  );
-
 type EvaluateStylelintFindingsOptions = StylelintRolloutFilterOptions & {
   results: readonly StylelintJsonFileResult[];
   rootDir?: string;

@@ -9,7 +9,6 @@ import { createTestState } from "@stll/test-state";
 import {
   buildAstroBaselineRows,
   evaluateAstroFindings,
-  filterAstroFindingsForRollout,
 } from "./lint-astro-templates.ts";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -53,7 +52,7 @@ describe("Astro template UI style ownership guard", () => {
     }
   });
 
-  test("during the changed-lines rollout, Astro style hits fail only on changed lines while non-violations stay strict", () => {
+  test("during the changed-lines rollout, evaluateAstroFindings enforces changed lines and non-violations, and widens under full / STELLA_GUARD_SCOPE=all", () => {
     testState.setEnv("STELLA_GUARD_SCOPE", "");
     const file = "apps/landing/src/components/HomePage.astro";
     const changedLinesRollout = [
@@ -71,7 +70,7 @@ describe("Astro template UI style ownership guard", () => {
         check: ["bun", "scripts/lint-astro-templates.ts"],
       },
     ];
-    const findings = [
+    const rawFindings = [
       {
         file,
         line: 145,
@@ -86,6 +85,9 @@ describe("Astro template UI style ownership guard", () => {
         text: "new hit on changed line",
         kind: "violation" as const,
       },
+    ];
+    const baselineFindings = [
+      ...rawFindings,
       {
         file,
         line: 1,
@@ -94,25 +96,31 @@ describe("Astro template UI style ownership guard", () => {
         kind: "stale-baseline" as const,
       },
     ];
-    const changed = filterAstroFindingsForRollout(findings, {
+    const changed = evaluateAstroFindings({
+      rawFindings,
+      baselineFindings,
       changedLines: new Map([[file, new Set([200])]]),
       rollouts: changedLinesRollout,
     });
     expect(
       changed.map(({ line, rule, kind }) => ({ line, rule, kind })),
     ).toEqual([
-      { line: 200, rule: "template-classes/no-raw-shadow", kind: "violation" },
       { line: 1, rule: "template-classes/text-scale", kind: "stale-baseline" },
+      { line: 200, rule: "template-classes/no-raw-shadow", kind: "violation" },
     ]);
 
-    const full = filterAstroFindingsForRollout(findings, {
+    const full = evaluateAstroFindings({
+      rawFindings,
+      baselineFindings,
       changedLines: new Map([[file, new Set([200])]]),
       rollouts: fullRollout,
     });
     expect(full).toHaveLength(3);
 
     testState.setEnv("STELLA_GUARD_SCOPE", "all");
-    const widened = filterAstroFindingsForRollout(findings, {
+    const widened = evaluateAstroFindings({
+      rawFindings,
+      baselineFindings,
       changedLines: new Map([[file, new Set([200])]]),
       rollouts: changedLinesRollout,
     });

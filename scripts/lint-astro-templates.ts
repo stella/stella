@@ -86,27 +86,6 @@ const isAstroFullScope = (rollouts?: readonly GuardRollout[]): boolean =>
     ...(rollouts === undefined ? {} : { rollouts }),
   });
 
-/**
- * During the `ui-style-astro-templates` first-week rollout, style violations
- * are enforced only on lines changed against the merge base. Baseline
- * maintenance findings (`stale-baseline`, `unscanned-baseline`) and
- * parse/option errors stay unconditional.
- */
-export const filterAstroFindingsForRollout = (
-  findings: readonly TemplateFinding[],
-  options: AstroRolloutFilterOptions = {},
-): TemplateFinding[] =>
-  findings.filter(
-    (finding) =>
-      finding.kind !== "violation" ||
-      guardEnforcesLine({
-        guard: ASTRO_ROLLOUT_ID,
-        file: finding.file,
-        line: finding.line,
-        ...options,
-      }),
-  );
-
 type EvaluateAstroFindingsOptions = AstroRolloutFilterOptions & {
   rawFindings: readonly TemplateFinding[];
   baselineFindings: readonly TemplateFinding[];

@@ -11,7 +11,6 @@ import stylelintConfig from "../stylelint.config.mjs";
 import {
   buildStylelintBaselineRows,
   evaluateStylelintFindings,
-  filterStylelintFindingsForRollout,
 } from "./lint-css.ts";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -371,78 +370,124 @@ describe("CSS correctness guard", () => {
     ).toThrow(/non-stll\/\*.*color-no-hex/su);
   });
 
-  test("during the changed-lines rollout, stll/* hits fail only on changed lines while old CSS rules stay strict", () => {
+  test("during the changed-lines rollout, evaluateStylelintFindings enforces changed stll/* lines, stale rows, and old CSS rules, and widens under full / STELLA_GUARD_SCOPE=all", () => {
     testState.setEnv("STELLA_GUARD_SCOPE", "");
-    const file = "apps/web/src/sample.css";
-    const changedLinesRollout = [
-      {
-        id: "ui-style-css",
-        type: "changed-lines" as const,
-        expiresAt: "2027-01-07T00:00:00.000Z",
-        check: ["bun", "scripts/lint-css.ts"],
-      },
-    ];
-    const fullRollout = [
-      {
-        id: "ui-style-css",
-        type: "full" as const,
-        check: ["bun", "scripts/lint-css.ts"],
-      },
-    ];
-    const findings = [
-      {
-        file,
-        line: 3,
-        rule: "stll/no-raw-shadow",
-        text: "old shadow on untouched line",
-        kind: "violation" as const,
-      },
-      {
-        file,
-        line: 10,
-        rule: "stll/no-raw-shadow",
-        text: "new shadow on changed line",
-        kind: "violation" as const,
-      },
-      {
-        file,
-        line: 1,
-        rule: "stll/no-raw-shadow",
-        text: "stale baseline row",
-        kind: "stale-baseline" as const,
-      },
-      {
-        file,
-        line: 5,
-        rule: "stylelint/color-no-hex",
-        text: "raw hex colour on untouched line",
-        kind: "violation" as const,
-      },
-    ];
-    const changed = filterStylelintFindingsForRollout(findings, {
-      changedLines: new Map([[file, new Set([10])]]),
-      rollouts: changedLinesRollout,
-    });
-    expect(
-      changed.map(({ line, rule, kind }) => ({ line, rule, kind })),
-    ).toEqual([
-      { line: 10, rule: "stll/no-raw-shadow", kind: "violation" },
-      { line: 1, rule: "stll/no-raw-shadow", kind: "stale-baseline" },
-      { line: 5, rule: "stylelint/color-no-hex", kind: "violation" },
-    ]);
+    const root = mkdtempSync(path.join(tmpdir(), "stylelint-eval-"));
+    try {
+      const file = "apps/web/src/sample.css";
+      const staleFile = "apps/web/src/stale.css";
+      const baselineFile = "stylelint-baseline.json";
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), ".sample {}\n");
+      writeFileSync(path.join(root, staleFile), ".stale {}\n");
+      writeFileSync(
+        path.join(root, baselineFile),
+        JSON.stringify([
+          {
+            rule: "stll/no-raw-shadow",
+            file: staleFile,
+            count: 1,
+            reason: "legacy shadow already removed",
+          },
+        ]),
+      );
+      const changedLinesRollout = [
+        {
+          id: "ui-style-css",
+          type: "changed-lines" as const,
+          expiresAt: "2027-01-07T00:00:00.000Z",
+          check: ["bun", "scripts/lint-css.ts"],
+        },
+      ];
+      const fullRollout = [
+        {
+          id: "ui-style-css",
+          type: "full" as const,
+          check: ["bun", "scripts/lint-css.ts"],
+        },
+      ];
+      const results = [
+        {
+          source: path.join(root, file),
+          warnings: [
+            {
+              line: 3,
+              rule: "stll/no-raw-shadow",
+              text: "old shadow on untouched line",
+            },
+            {
+              line: 10,
+              rule: "stll/no-raw-shadow",
+              text: "new shadow on changed line",
+            },
+            {
+              line: 5,
+              rule: "color-no-hex",
+              text: "raw hex colour on untouched line",
+            },
+          ],
+        },
+        {
+          source: path.join(root, staleFile),
+          warnings: [],
+        },
+      ];
+      const changed = evaluateStylelintFindings({
+        results,
+        rootDir: root,
+        baselineFile,
+        changedLines: new Map([[file, new Set([10])]]),
+        rollouts: changedLinesRollout,
+      });
+      expect(
+        changed.map(({ file: f, line, rule, kind }) => ({
+          file: f,
+          line,
+          rule,
+          kind,
+        })),
+      ).toEqual([
+        {
+          file,
+          line: 5,
+          rule: "stylelint/color-no-hex",
+          kind: "violation",
+        },
+        {
+          file: staleFile,
+          line: 1,
+          rule: "stll/no-raw-shadow",
+          kind: "stale-baseline",
+        },
+        {
+          file,
+          line: 10,
+          rule: "stll/no-raw-shadow",
+          kind: "violation",
+        },
+      ]);
 
-    const full = filterStylelintFindingsForRollout(findings, {
-      changedLines: new Map([[file, new Set([10])]]),
-      rollouts: fullRollout,
-    });
-    expect(full).toHaveLength(4);
+      const full = evaluateStylelintFindings({
+        results,
+        rootDir: root,
+        baselineFile,
+        changedLines: new Map([[file, new Set([10])]]),
+        rollouts: fullRollout,
+      });
+      expect(full).toHaveLength(4);
 
-    testState.setEnv("STELLA_GUARD_SCOPE", "all");
-    const widened = filterStylelintFindingsForRollout(findings, {
-      changedLines: new Map([[file, new Set([10])]]),
-      rollouts: changedLinesRollout,
-    });
-    expect(widened).toHaveLength(4);
+      testState.setEnv("STELLA_GUARD_SCOPE", "all");
+      const widened = evaluateStylelintFindings({
+        results,
+        rootDir: root,
+        baselineFile,
+        changedLines: new Map([[file, new Set([10])]]),
+        rollouts: changedLinesRollout,
+      });
+      expect(widened).toHaveLength(4);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("during the changed-lines rollout, a new CSS hit above a baselined hit still fails", () => {
