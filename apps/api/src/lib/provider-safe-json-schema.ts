@@ -280,7 +280,15 @@ const resolveLocalJsonPointer = (root: JsonObject, ref: string): unknown => {
  * and writes. References, unions and type lists copy what they hold, so a
  * short schema can stand for a long one. One budget serves a whole projection.
  */
-type SizeBudget = { left: number };
+type SizeBudget = {
+  left: number;
+  /** How many schemas may still open inside the one being projected. */
+  levels: number;
+};
+
+/** How deep schemas, and the values in them, may lie in one another: the
+ *  deepest of stella's own has fifteen levels. */
+const MAX_LEVELS = 100;
 
 /** What one schema of a connected service may take: twelve times the largest
  *  of stella's own, which takes about 40,000. */
@@ -297,23 +305,52 @@ const take = (budget: SizeBudget, size: number): boolean => {
   return budget.left >= 0;
 };
 
+/** Ends the budget of a schema that lies too deep. */
+const refuse = (budget: SizeBudget): false => {
+  budget.left = -1;
+  return false;
+};
+
+/** Does the work on a schema that lies one level further in, or gives `closed`
+ *  where there is no level or room left. */
+const oneLevelIn = <TResult>(
+  budget: SizeBudget,
+  closed: TResult,
+  work: () => TResult,
+): TResult => {
+  if (budget.levels === 0) {
+    refuse(budget);
+  }
+  if (budget.left < 0) {
+    return closed;
+  }
+  budget.levels -= 1;
+  const result = work();
+  budget.levels += 1;
+  return result;
+};
+
 /** Takes a value and everything in it. */
 const takeWhole = (budget: SizeBudget, value: unknown): boolean => {
-  const waiting = [value];
-  while (waiting.length > 0) {
-    const next = waiting.pop();
+  const waiting = [{ level: 0, next: value }];
+  for (let entry = waiting.pop(); entry !== undefined; entry = waiting.pop()) {
+    const { next } = entry;
+    const level = entry.level + 1;
+    if (level > MAX_LEVELS) {
+      return refuse(budget);
+    }
     const isText = typeof next === "string" || typeof next === "number";
     if (!take(budget, isText ? String(next).length + 1 : 1)) {
       return false;
     }
     if (isUnknownArray(next)) {
-      for (const entry of next) {
-        waiting.push(entry);
+      for (const inner of next) {
+        waiting.push({ level, next: inner });
       }
     } else if (isJsonObject(next)) {
-      for (const [key, entry] of Object.entries(next)) {
+      for (const [key, inner] of Object.entries(next)) {
         take(budget, key.length);
-        waiting.push(entry);
+        waiting.push({ level, next: inner });
       }
     }
   }
@@ -989,12 +1026,14 @@ const normalizeAnyOfKeyword = ({
       context,
       path: `${joinPath(path, "anyOf")}[${firstBranch.index}]`,
     });
-    return normalizeSchemaDialect({
-      node: isJsonObject(mergedBranch) ? mergedBranch : branch,
-      path,
-      context,
-      seenRefs,
-    });
+    return oneLevelIn(context.budget, {}, () =>
+      normalizeSchemaDialect({
+        node: isJsonObject(mergedBranch) ? mergedBranch : branch,
+        path,
+        context,
+        seenRefs,
+      }),
+    );
   }
 
   if (Object.keys(branchSiblings).length > 0) {
@@ -1294,16 +1333,15 @@ const filterProviderSafeKeywords = ({
   return Object.fromEntries(result);
 };
 
-const projectNode = ({
+const projectNode = (params: ProjectNodeParams): unknown =>
+  oneLevelIn<unknown>(params.context.budget, {}, () => projectOpenNode(params));
+
+const projectOpenNode = ({
   node,
   path,
   context,
   seenRefs,
 }: ProjectNodeParams): unknown => {
-  if (context.budget.left < 0) {
-    return {};
-  }
-
   if (typeof node === "boolean") {
     take(context.budget, 1);
     if (!node) {
@@ -1363,14 +1401,15 @@ type BoundedSchemaProjection =
 /**
  * Project a JSON Schema into the provider-safe subset. Pure: returns a fresh
  * schema plus the dotted paths of every keyword that was dropped, or says that
- * the schema stands for more than `maxSize`. It is never shortened to fit.
+ * the schema stands for more than `maxSize` or lies deeper than any real one.
+ * It is never shortened to fit.
  */
 export const projectBoundedJsonSchema = (
   schema: Record<string, unknown>,
   options: ProviderSafeJsonSchemaProjectionOptions & { maxSize: number },
 ): BoundedSchemaProjection => {
   const nullUnionStrategy = options.nullUnionStrategy ?? "json-schema";
-  const budget = { left: options.maxSize };
+  const budget = { left: options.maxSize, levels: MAX_LEVELS };
   const context: ProjectionContext = {
     budget,
     root: schema,
@@ -1409,7 +1448,7 @@ export const projectToProviderSafeJsonSchema = (
     maxSize: OWN_SCHEMA_MAX_SIZE,
   });
   if (projection.status === "too-large") {
-    return panic("A tool schema stands for more than its size limit");
+    return panic("A tool schema is larger or deeper than its limit");
   }
   const { droppedKeywords, schema: projected } = projection;
   return { droppedKeywords, schema: projected };

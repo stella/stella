@@ -239,7 +239,7 @@ for (const [path, list] of Object.entries(CALL_PATHS)) {
     );
 
     test.each(["legacy", "modern"] as const)(
-      "does not list a %s server again after its tools changed",
+      `lists a %s server ${path === "a direct call" ? "once more" : "no more"} after its tools changed`,
       async (era) => {
         const { call, changeNoticed, client, server } = await connect({
           era,

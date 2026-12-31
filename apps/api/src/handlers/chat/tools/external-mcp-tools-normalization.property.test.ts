@@ -125,16 +125,30 @@ const plainTool = (name: string) => ({
   inputSchema: { type: "object", properties: { query: { type: "string" } } },
 });
 
-test.each(["inputSchema", "outputSchema"])(
-  "a tool whose %s is too large is not offered, and the service's others are",
-  (field) => {
+/** Lists of lists, each level a schema of its own. */
+const deepSchema = (levels: number) => {
+  let value: Record<string, unknown> = { type: "string" };
+  for (let level = 0; level < levels; level += 1) {
+    value = { type: "array", items: value };
+  }
+  return { type: "object", properties: { value } };
+};
+
+test.each([
+  ["inputSchema", "large", doublingSchema(30)],
+  ["outputSchema", "large", doublingSchema(30)],
+  ["inputSchema", "deep", deepSchema(5000)],
+  ["outputSchema", "deep", deepSchema(5000)],
+] as const)(
+  "a tool whose %s is too %s is not offered, and the service's others are",
+  (field, _, schema) => {
     const normalized = normalizeExternalMcpToolsForChat({
       allowedTools: null,
       connectorSlug: "fixture",
       nullUnionStrategy: "json-schema",
       tools: [
         plainTool("first"),
-        { ...plainTool("large"), [field]: doublingSchema(30) },
+        { ...plainTool("refused"), [field]: schema },
         plainTool("last"),
       ],
     });
