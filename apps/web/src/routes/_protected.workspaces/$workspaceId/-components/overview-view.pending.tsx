@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { FaceLabelPending } from "@stll/ui/control-face";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
 import {
   List,
@@ -11,10 +11,14 @@ import {
   ListGroupTitle,
   ListItemSkeleton,
 } from "@stll/ui/list-shell";
+import { InlineSkeleton, Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText, PendingTextBar } from "@/components/pending-text";
+import { PersonMentionLabelPending } from "@/components/person-mention-label.pending";
 import { ActivityPanelPending } from "@/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.pending";
+
+import { ROW_ACTIONS_BUTTON_SIZE } from "./row-actions.logic";
 
 /** The overview's page: its own scroll column, sized to the view's body. */
 export const OVERVIEW_VIEW_CLASS =
@@ -47,6 +51,39 @@ export const OverviewDocumentsList = ({
 }: {
   children: ReactNode;
 }) => <List className="flex-1 [&>li]:max-h-20 [&>li]:flex-1">{children}</List>;
+
+/** A document's menu. Its button's room is there before the menu is, and stays
+ *  when there is none, so the date beside it keeps its place. */
+export const OverviewDocumentActions = ({
+  children,
+}: {
+  children?: ReactNode;
+}) => (
+  <div className="relative flex shrink-0 items-center gap-2">
+    {children ?? (
+      <ButtonFace size={ROW_ACTIONS_BUTTON_SIZE} variant="ghost">
+        {null}
+      </ButtonFace>
+    )}
+  </div>
+);
+
+/** A document's row: its name over who made it, the date and its menu. */
+const OverviewDocumentRowPending = () => (
+  <li className="flex">
+    <div className={LIST_ITEM_ROW_CLASS}>
+      <Skeleton className="size-8 shrink-0 rounded-lg" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex h-5 items-center">
+          <InlineSkeleton className="h-3.5 w-48 max-w-full" />
+        </span>
+        <PersonMentionLabelPending />
+      </div>
+      <PendingTextBar className="w-12" />
+      <OverviewDocumentActions />
+    </div>
+  </li>
+);
 
 /** As tall with its `sm` buttons as without them, so its list stays put. */
 export const OverviewGroupHeader = ({ children }: { children: ReactNode }) => (
@@ -154,12 +191,7 @@ export const OverviewViewPending = ({ time }: { time: OverviewTimeKind }) => (
           />
           <OverviewDocumentsList>
             {[0, 1, 2].map((index) => (
-              <ListItemSkeleton
-                index={index}
-                key={index}
-                media
-                trailing="text"
-              />
+              <OverviewDocumentRowPending key={index} />
             ))}
           </OverviewDocumentsList>
         </ListGroup>

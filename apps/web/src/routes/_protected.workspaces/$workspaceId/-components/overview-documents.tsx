@@ -40,6 +40,7 @@ import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
 import { FileNameEditor } from "./entry-name-editor";
 import {
+  OverviewDocumentActions,
   OverviewDocumentsList,
   OverviewGroupHeader,
 } from "./overview-view.pending";
@@ -260,8 +261,8 @@ const DocumentRow = ({
         format="relative"
         value={document.updatedAt ?? document.createdAt}
       />
-      {entity && (
-        <ListItemActions className="relative">
+      <OverviewDocumentActions>
+        {entity && (
           <RowActions
             workspaceId={workspaceId}
             entity={entity}
@@ -274,8 +275,8 @@ const DocumentRow = ({
             }
             onRename={() => setEditing(true)}
           />
-        </ListItemActions>
-      )}
+        )}
+      </OverviewDocumentActions>
     </ContextMenuSurface>
   );
 };
