@@ -7,7 +7,10 @@ import type { ConditionNode } from "@stll/conditions";
 import { assertProperty } from "@stll/property-testing";
 
 import type { FieldContent } from "@/api/db/schema-validators";
-import { areColumnGatesOpen } from "@/api/lib/document-types/column-gate";
+import {
+  areColumnGatesOpen,
+  isColumnUndecided,
+} from "@/api/lib/document-types/column-gate";
 import type { DocumentTypeColumn } from "@/api/lib/document-types/column-gate";
 import { renameDocumentType } from "@/api/lib/document-types/rename-type";
 
@@ -180,6 +183,33 @@ describe("a condition on the document type column", () => {
     };
     expect(opens(differs("Lease"), "Memo", renamed)).toBe(true);
   });
+
+  test.each([
+    ["another type", equals("Lease"), "NDA", false],
+    ["a name that means no type", equals("Lease"), "Memo", true],
+    ["a type, in a column for a name of no type", equals("Memo"), "NDA", true],
+    ["one more type, in a list", isOneOf("Lease", "Loan"), "NDA", true],
+    ["the name itself, in a column for it", equals("Memo"), "Memo", false],
+    ["the name a column keeps out", differs("Memo"), "Memo", false],
+    ["no name", equals("Memo"), null, false],
+  ] as const)(
+    "a closed column is undecided only between two names of which one means no type: %s",
+    (_name, condition, documentName, expected) => {
+      const gates = {
+        dependencies: [
+          { dependsOnPropertyId: "file", condition: null },
+          { dependsOnPropertyId: COLUMN, condition },
+        ],
+        contents: new Map<string, FieldContent>([
+          [COLUMN, { version: 1, type: "single-select", value: documentName }],
+        ]),
+      };
+      expect(isColumnUndecided({ ...gates, documentTypes: RENAMED })).toBe(
+        expected,
+      );
+      expect(isColumnUndecided({ ...gates, documentTypes: null })).toBe(false);
+    },
+  );
 
   test("values that name no type are compared as they are", () => {
     expect(opens(equals("Prague"), "prague", RENAMED)).toBe(false);

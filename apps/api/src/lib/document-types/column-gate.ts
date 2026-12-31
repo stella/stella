@@ -56,9 +56,10 @@ export const areColumnGatesOpen = ({
   );
 
 /**
- * Whether nobody can say if the column is for the document: it waits for a
- * type, and the document's name for its own means none. The type it meant may
- * have been deleted, so an answer the document has in the column stays.
+ * Whether nobody can say if a closed column is for the document: the two have
+ * different names, and one of the names means no type. It may have meant the
+ * type of the other one before that type was deleted, so an answer the
+ * document has in the column stays.
  */
 export const isColumnUndecided = (gates: ColumnGates): boolean => {
   const { dependencies, contents, documentTypes } = gates;
@@ -70,14 +71,46 @@ export const isColumnUndecided = (gates: ColumnGates): boolean => {
   if (content?.type !== "single-select" || !content.value) {
     return false;
   }
+  const documentName = content.value;
+  const meansNoType = (name: string): boolean =>
+    documentTypesNamed(types, name).length === 0;
   return (
-    documentTypesNamed(types, content.value).length === 0 &&
     dependencies.some(
-      ({ dependsOnPropertyId, condition }) =>
-        condition !== null && dependsOnPropertyId === propertyId,
-    ) &&
-    !areColumnGatesOpen(gates)
+      ({ condition }) =>
+        condition !== null &&
+        namesComparedWith(condition, propertyId).some(
+          (name) =>
+            name !== documentName &&
+            (meansNoType(documentName) || meansNoType(name)),
+        ),
+    ) && !areColumnGatesOpen(gates)
   );
+};
+
+/** The whole names the condition compares the column with. */
+const namesComparedWith = (
+  condition: ConditionNode,
+  propertyId: string,
+): string[] => {
+  const isColumn = (operand: Operand): boolean =>
+    operand.type === "property" && operand.propertyId === propertyId;
+  const names = foldCondition<unknown[]>(condition, {
+    leaf: (node) => {
+      if (node.type === "predicate") {
+        return node.op === "in" && isColumn(node.operand)
+          ? [node.value].flat()
+          : [];
+      }
+      return (node.op === "eq" || node.op === "neq") &&
+        (isColumn(node.left) || isColumn(node.right))
+        ? [node.left, node.right].flatMap((operand) =>
+            operand.type === "literal" ? [operand.value] : [],
+          )
+        : [];
+    },
+    group: (_node, children) => children.flat(),
+  });
+  return (names ?? []).filter((name) => typeof name === "string");
 };
 
 /** What a match of the condition does to the column: gives it, or keeps it

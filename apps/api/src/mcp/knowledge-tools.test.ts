@@ -1528,15 +1528,15 @@ describe("MCP knowledge tools", () => {
       error: {
         code: "validation_error",
         message:
-          "This playbook is scoped to a document type that no longer exists. Nothing was changed.",
-        hint: "Choose another document type for the playbook. An approved playbook runs on its approved scope until it is approved again.",
+          "This playbook is scoped to a document type whose current name the matter's Document Type column does not offer. Nothing was changed.",
+        hint: "Add the document type's current name to the options of the matter's Document Type column and classify the documents, or change the playbook document-type scope before running it. An approved playbook runs on its approved scope until it is approved again.",
         retryable: false,
         issues: [
           {
             path: "",
             code: "playbook_scope_unresolved",
             message:
-              "This playbook is scoped to a document type that no longer exists. Nothing was changed.",
+              "This playbook is scoped to a document type whose current name the matter's Document Type column does not offer. Nothing was changed.",
             reason: "not_admitted",
           },
         ],

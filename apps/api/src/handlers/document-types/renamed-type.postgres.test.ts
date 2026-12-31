@@ -275,45 +275,61 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("the columns go on under the name the matter offers after a rename", async () => {
-      await withClassifiedMatter(databaseUrl, async (matter) => {
-        await answeredLeases(matter);
-        await matter.rename("lease", "Tenancy");
-        const before = await matter.stored();
+    test.each([
+      [
+        "renamed",
+        async (matter: ClassifiedMatter) => {
+          await matter.rename("lease", "Tenancy");
+        },
+      ],
+      [
+        "deleted",
+        async (matter: ClassifiedMatter) => {
+          await matter.deleteType("lease");
+        },
+      ],
+    ] as const)(
+      "the columns go on under the name the matter offers after the type is %s",
+      async (_change, change) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await answeredLeases(matter);
+          await change(matter);
+          const before = await matter.stored();
 
-        expect(await matter.upload("Garage", "Lease")).toEqual({
-          status: "started",
-        });
-        expect(await matter.sorted()).toMatchObject({ Garage: "Lease" });
-        expect(await matter.answered()).toEqual([
-          "Garage",
-          "Office",
-          "Warehouse",
-        ]);
-        const after = await matter.stored();
-        expect(after.answers).toEqual(expect.arrayContaining(before.answers));
-        expect(after.gates).toEqual(before.gates);
+          expect(await matter.upload("Garage", "Lease")).toEqual({
+            status: "started",
+          });
+          expect(await matter.sorted()).toMatchObject({ Garage: "Lease" });
+          expect(await matter.answered()).toEqual([
+            "Garage",
+            "Office",
+            "Warehouse",
+          ]);
+          const after = await matter.stored();
+          expect(after.answers).toEqual(expect.arrayContaining(before.answers));
+          expect(after.gates).toEqual(before.gates);
 
-        const started = {
-          edit: await matter.runDocument("Office", "Lease"),
-          ownColumns: await matter.runColumnsOf("lease"),
-          cell: await matter.retryCell("lease", "Office"),
-        };
-        expect(started).toEqual({
-          edit: { status: "started" },
-          ownColumns: { status: "started" },
-          cell: { status: "started" },
+          const started = {
+            edit: await matter.runDocument("Office", "Lease"),
+            ownColumns: await matter.runColumnsOf("lease"),
+            cell: await matter.retryCell("lease", "Office"),
+          };
+          expect(started).toEqual({
+            edit: { status: "started" },
+            ownColumns: { status: "started" },
+            cell: { status: "started" },
+          });
+          expect(await matter.answered()).toEqual([
+            "Garage",
+            "Office",
+            "Warehouse",
+          ]);
+          const last = await matter.stored();
+          expect(last.cells).toEqual(before.cells);
+          expect(last.gates).toEqual(before.gates);
         });
-        expect(await matter.answered()).toEqual([
-          "Garage",
-          "Office",
-          "Warehouse",
-        ]);
-        const last = await matter.stored();
-        expect(last.cells).toEqual(before.cells);
-        expect(last.gates).toEqual(before.gates);
-      });
-    });
+      },
+    );
 
     test.each([
       ["both names", ["Lease", "Tenancy", "NDA"]],
@@ -611,33 +627,6 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("a deleted type's columns are left as they are, for a new document too", async () => {
-      await withClassifiedMatter(databaseUrl, async (matter) => {
-        await answeredLeases(matter);
-        await matter.deleteType("lease");
-        const before = await matter.stored();
-
-        expect(await matter.upload("Garage", "Lease")).toEqual({
-          status: "started",
-        });
-        expect(await matter.sorted()).toMatchObject({ Garage: "Lease" });
-        for (const refused of [
-          await matter.runColumnsOf("lease"),
-          await matter.retryCell("lease", "Office"),
-        ]) {
-          expect(refused).toMatchObject(NOT_OFFERED);
-        }
-        await matter.runDocument("Office", "Lease");
-
-        const after = await matter.stored();
-        expect(answersOf(after)).toEqual(
-          expect.arrayContaining(answersOf(before)),
-        );
-        expect(after.gates).toEqual(before.gates);
-        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
-      });
-    });
-
     test("the names of a deleted type are free again and its answers stay", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await answeredLeases(matter);
@@ -658,14 +647,14 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     test.each([
-      { created: [], held: true, gone: [] },
-      { created: ["Tenancy"], held: true, gone: [] },
-      { created: ["Lease"], held: false, gone: [] },
+      { created: [], gone: [] },
+      { created: ["Tenancy"], gone: [] },
+      { created: ["Lease"], gone: [] },
       // Accepted: the organization has made them two types.
-      { created: ["Lease", "Tenancy"], held: false, gone: ["Garage"] },
+      { created: ["Lease", "Tenancy"], gone: ["Garage"] },
     ] as const)(
       "a deleted type's documents keep their answers unless both names are new types: %j",
-      async ({ created, held, gone }) => {
+      async ({ created, gone }) => {
         await withClassifiedMatter(databaseUrl, async (matter) => {
           await answeredLeases(matter);
           await matter.rename("lease", "Tenancy");
@@ -679,14 +668,11 @@ if (!databaseUrl || !runPostgresTests) {
           for (const name of created) {
             await matter.createType(name);
           }
-          const before = await matter.stored();
-          const started = await matter.runColumnsOf("lease");
-          if (held) {
-            expect(started).toMatchObject(NOT_OFFERED);
-            expect(await matter.stored()).toEqual(before);
-          } else {
-            expect(started).not.toHaveProperty("code");
-          }
+          await matter.addDocument("Shed", "Tenancy");
+          expect(await matter.runColumnsOf("lease")).toEqual({
+            status: "started",
+          });
+          // "Shed" has no answer to lose, so nothing runs for it.
           expect(await matter.answered()).toEqual(
             answered.filter((name) => !gone.some((lost) => lost === name)),
           );
@@ -705,14 +691,7 @@ if (!databaseUrl || !runPostgresTests) {
         await matter.addDocument("Garage", "Lease");
         const before = await matter.stored();
 
-        const refused = await matter.run("lease");
-        expect(refused).toMatchObject(NOT_OFFERED);
-        expect(refused).toMatchObject({
-          response: {
-            message:
-              "This playbook is scoped to a document type that no longer exists. Nothing was changed.",
-          },
-        });
+        expect(await matter.run("lease")).toMatchObject(NOT_OFFERED);
         expect(await matter.stored()).toEqual(before);
         expect(await matter.runAll()).toMatchObject({
           playbooksRun: 1,

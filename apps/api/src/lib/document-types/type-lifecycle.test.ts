@@ -15,7 +15,6 @@ import {
   areColumnGatesOpen,
   isColumnUndecided,
 } from "@/api/lib/document-types/column-gate";
-import { heldColumnReason } from "@/api/lib/document-types/held-column";
 import { renameDocumentType } from "@/api/lib/document-types/rename-type";
 
 const COLUMN = "document-type-column";
@@ -105,15 +104,6 @@ class Matter {
 
   /** The documents that lost their answer in this run. */
   run(): Document[] {
-    const held = heldColumnReason({
-      types: this.types,
-      playbookType: this.types.find(({ id }) => id === "lease"),
-      typeName: WAITS_FOR,
-      offeredNames: NAMES,
-    });
-    if (held !== null) {
-      return [];
-    }
     const lost: Document[] = [];
     for (const document of this.documents) {
       const gates = {

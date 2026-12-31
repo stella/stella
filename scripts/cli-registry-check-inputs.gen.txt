@@ -56,7 +56,6 @@ apps/api/src/lib/document-citations/read-links.ts
 apps/api/src/lib/document-citations/resolve.ts
 apps/api/src/lib/document-types/column-gate.ts
 apps/api/src/lib/document-types/defaults.ts
-apps/api/src/lib/document-types/held-column.ts
 apps/api/src/lib/document-types/read-types.ts
 apps/api/src/lib/document-types/rename-type.ts
 apps/api/src/lib/docx-authoring/check-edit-revisions.ts

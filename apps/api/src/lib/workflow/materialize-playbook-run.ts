@@ -34,11 +34,6 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-playbook-versions";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { resolvePlaybookPin } from "@/api/lib/document-review/resolve-playbook-pin";
-import {
-  heldColumnReason,
-  offersDocumentType,
-} from "@/api/lib/document-types/held-column";
-import type { HeldColumnReason } from "@/api/lib/document-types/held-column";
 import { readDocumentTypes } from "@/api/lib/document-types/read-types";
 import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
@@ -273,6 +268,14 @@ type DocTypeGateResolution =
   /** The playbook's columns here wait for another type name. */
   | { type: "renamed"; label: string; columnsLabel: string };
 
+/** Whether the column can give a document a name that means the same type. */
+const offersType = (
+  { offeredNames }: OfferingDocTypeClassifier,
+  types: readonly NamedDocumentType[],
+  name: string,
+): boolean =>
+  [...offeredNames].some((offered) => isSameDocumentType(types, offered, name));
+
 // A playbook scoped to a document TYPE gates its materialized columns on the
 // workspace's "Document Type" classifier, so a row only extracts/grades when
 // its classified type matches. A column whose gate matches no document loses
@@ -318,7 +321,7 @@ const resolveDocTypeGate = async ({
   if (otherName !== undefined) {
     return { type: "renamed", label, columnsLabel: otherName.typeName };
   }
-  if (!offersDocumentType(classifier.offeredNames, types, label)) {
+  if (!offersType(classifier, types, label)) {
     return { type: "unresolved", label };
   }
 
@@ -396,27 +399,17 @@ export const resolveScopedGate = async ({
 };
 
 const scopeRefusal = (
-  resolution:
-    Exclude<DocTypeGateResolution, { type: "resolved" }> | HeldColumnReason,
+  resolution: Exclude<DocTypeGateResolution, { type: "resolved" }>,
 ): ScopeRefusal => {
   switch (resolution.type) {
     case "unresolved":
-      if (resolution.label === null) {
-        return {
-          ok: false,
-          status: 400,
-          code: PLAYBOOK_RUN_FAILURE_CODE.SCOPE_UNRESOLVED,
-          retryable: false,
-          hint: "Choose another document type for the playbook. An approved playbook runs on its approved scope until it is approved again.",
-          message:
-            "This playbook is scoped to a document type that no longer exists. Nothing was changed.",
-        };
-      }
       return {
         ok: false,
         status: 400,
         code: PLAYBOOK_RUN_FAILURE_CODE.SCOPE_UNRESOLVED,
-        playbookType: { current: resolution.label },
+        ...(resolution.label === null
+          ? {}
+          : { playbookType: { current: resolution.label } }),
         retryable: false,
         hint: "Add the document type's current name to the options of the matter's Document Type column and classify the documents, or change the playbook document-type scope before running it. An approved playbook runs on its approved scope until it is approved again.",
         message:
@@ -434,15 +427,6 @@ const scopeRefusal = (
         retryable: false,
         hint: "Give the document type, or the playbook's document-type scope, back what the columns use, then run the playbook again. To start over under the current name, delete the playbook's columns in this matter first; their answers are deleted with them. The matter's Document Type column must then offer the current name and the documents must be classified again.",
         message: `The playbook's columns in this matter are for the document type "${resolution.columnsLabel}", and the playbook is now for "${resolution.label}". Nothing was changed.`,
-      };
-    case "nameless":
-      return {
-        ok: false,
-        status: 400,
-        code: PLAYBOOK_RUN_FAILURE_CODE.SCOPE_UNRESOLVED,
-        retryable: false,
-        hint: "Create a document type with that name, or change which document type the columns apply to. Their answers stay as they are.",
-        message: `These columns wait for documents of the type "${resolution.columnsLabel}", and the organization has no document type of that name. Nothing was changed.`,
       };
     default:
       resolution satisfies never;
@@ -472,9 +456,7 @@ export const columnRunRefusal = async (
  * was given up in a rename nobody kept, or belongs to the type the playbook
  * was for: its columns go on while sorting can only give the documents that
  * name, and are held once the classifier no longer offers it, or offers the
- * playbook's type beside it. The columns of a playbook without a type are held
- * while the name they wait for is no type's: which other names meant the same
- * type went with it. A column without a gate depends on no type name.
+ * playbook's type beside it. A column without a gate depends on no type name.
  */
 export const readHeldColumns = async ({
   tx,
@@ -519,16 +501,25 @@ export const readHeldColumns = async ({
   return gated.flatMap(({ propertyId, playbookId, typeName }) => {
     const typeKey = playbookId === null ? undefined : typeKeys.get(playbookId);
     // A playbook without a type, or whose type was deleted, has none.
-    const playbookType = types.find(({ key }) => key === typeKey);
-    const reason = heldColumnReason({
-      types,
-      playbookType,
-      typeName,
-      offeredNames: classifier.offeredNames,
-    });
-    return reason === null
-      ? []
-      : [{ propertyId, refusal: scopeRefusal(reason) }];
+    const type = types.find(({ key }) => key === typeKey);
+    const isOtherName =
+      type !== undefined && !isNameOfDocumentType(types, type, typeName);
+    const goesOn =
+      offersType(classifier, types, typeName) &&
+      !(isOtherName && offersType(classifier, types, type.label));
+    if (goesOn) {
+      return [];
+    }
+    return [
+      {
+        propertyId,
+        refusal: scopeRefusal(
+          isOtherName
+            ? { type: "renamed", label: type.label, columnsLabel: typeName }
+            : { type: "unresolved", label: type?.label ?? typeName },
+        ),
+      },
+    ];
   });
 };
 
