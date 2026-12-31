@@ -126,29 +126,9 @@ fn roots() -> &'static [Root] {
 
 // Platform-selected ancestors may be system aliases. Resolve those before
 // pinning the application root; the root and its descendants remain no-follow.
-fn physical_platform_parent(path: &Path) -> io::Result<PathBuf> {
-  let mut ancestor = path;
-  let mut missing = Vec::new();
-  loop {
-    match ancestor.canonicalize() {
-      Ok(mut physical) => {
-        for name in missing.into_iter().rev() {
-          physical.push(name);
-        }
-        return Ok(physical);
-      }
-      Err(error) if error.kind() == io::ErrorKind::NotFound => {
-        missing.push(ancestor.file_name().ok_or_else(invalid_path)?);
-        ancestor = ancestor.parent().ok_or_else(invalid_path)?;
-      }
-      Err(error) => return Err(error),
-    }
-  }
-}
-
 fn physical_application_root(path: &Path) -> io::Result<PathBuf> {
   Ok(
-    physical_platform_parent(path.parent().ok_or_else(invalid_path)?)?
+    crate::app_data::physical(path.parent().ok_or_else(invalid_path)?)?
       .join(path.file_name().ok_or_else(invalid_path)?),
   )
 }
