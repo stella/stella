@@ -240,9 +240,24 @@ const commonContextKey = (block: Block): string => {
 const sameInlineWrapper = (
   left: Extract<Inline, { children: readonly Inline[] }>,
   right: Extract<Inline, { children: readonly Inline[] }>,
-): boolean =>
-  left.type === right.type &&
-  (left.type !== "link" || (right.type === "link" && left.href === right.href));
+): boolean => {
+  if (left.type !== right.type) {
+    return false;
+  }
+  switch (left.type) {
+    case "bold":
+    case "italic":
+    case "subscript":
+    case "superscript":
+    case "underline":
+      return true;
+    case "link":
+      return right.type === "link" && left.href === right.href;
+    case "citation":
+    case "gap":
+      return false;
+  }
+};
 
 const mergeAdjacentInlines = (nodes: readonly Inline[]): Inline[] => {
   const merged: Inline[] = [];
@@ -295,13 +310,7 @@ const splitInlineLines = (inlines: readonly Inline[]): Inline[][] => {
         continue;
       }
       if (hasInlineChildren(node)) {
-        walk(node.children, (inner) =>
-          wrap([
-            node.type === "link"
-              ? { type: "link", href: node.href, children: inner }
-              : { type: node.type, children: inner },
-          ]),
-        );
+        walk(node.children, (inner) => wrap([{ ...node, children: inner }]));
         continue;
       }
       for (const wrapped of wrap([{ ...node }])) {
