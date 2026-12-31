@@ -365,7 +365,7 @@ const buildSpanSegments = (
   //    multiple spans (e.g., "N" + "apadnuté").
   // The gaps stay as the page sets them until each segment is cleaned: a
   // wider gap is the word boundary between two letter-spaced words.
-  const lineText = lineBbox.text.trim();
+  const lineText = lineBbox.text.replaceAll("\u00a0", " ").trim();
   if (lineText) {
     // Build a bold map: for each char offset, is it bold?
     // Walk spans and line text in parallel.
@@ -381,7 +381,7 @@ const buildSpanSegments = (
       // builder adds one blank at each seam, so retain one more for a
       // word boundary until readLetterSpacing has read the whole line.
       const seg: PdfSegment = {
-        text: /\s\s$|\u00a0$/u.test(chunk) ? `${text} ` : text,
+        text: /\s\s$/u.test(chunk) ? `${text} ` : text,
       };
       if (range.bold) {
         seg.bold = true;

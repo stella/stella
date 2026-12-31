@@ -57,6 +57,25 @@ const parseBuiltSkPdf = async (
 };
 
 describe("printed word boundaries", () => {
+  test("PDF readers treat a no-break space like one blank before taking evidence", async () => {
+    const text = "Súd\u00a0s a dnes  r u š í";
+    const pdf = new PdfFixture();
+    pdf.addPage({ size: "a4" }).drawText(text, { x: 72, y: 700, size: 10 });
+    const bytes = pdf.bytes();
+    const lines = await extractPdfLines(bytes);
+    expect({
+      paragraph: await projectSk(bytes),
+      bands: lines.flatMap((line) =>
+        line.type === "text" ? [line.runs.map((run) => run.text).join("")] : [],
+      ),
+      span: normalizeSpanText(text),
+    }).toEqual({
+      paragraph: ["Súd s a dnes ruší"],
+      bands: ["Súd s a dnes ruší"],
+      span: "Súd s a dnes ruší",
+    });
+  });
+
   test("keeps the gap across a real change of weight with hard spaces", async () => {
     const bytes = gunzipSync(
       await readFixture(ADAPTER_FIXTURES, "sk-us-decision.pdf.gz"),
@@ -93,9 +112,9 @@ describe("letter spacing across layout boundaries", () => {
     expect(projectedTexts).toEqual(["čím spáchal"]);
   });
 
-  test("distinguishes a hard word gap from tracked letters", async () => {
+  test("distinguishes two no-break spaces from tracked letters", async () => {
     const projectedTexts = await parseBuiltSkPdf((page) => {
-      page.drawText("j e\u00A0v i n n ý", { x: 72, y: 700, size: 10 });
+      page.drawText("j e\u00A0\u00A0v i n n ý", { x: 72, y: 700, size: 10 });
     });
     expect(projectedTexts).toEqual(["je vinný"]);
   });
@@ -304,10 +323,9 @@ describe("letter spacing across layout boundaries", () => {
         expect(projectPlainText(collapseHtmlWhitespace(inlines))).toBe(
           projectPlainText(inlines),
         );
+        expect(normalizeSpanText(text)).toBe(projectPlainText(inlines));
         for (const reading of [
           projectPlainText(readInlineLetterSpacing(inlines)),
-          normalizeSpanText(text),
-
           plainTextOf(readInlineLetterSpacing(inlines)).replaceAll(
             /\s+/gu,
             " ",
@@ -321,9 +339,11 @@ describe("letter spacing across layout boundaries", () => {
   });
 });
 
-test("hard gaps cannot supply missing tracking evidence", () => {
-  expect(normalizeSpanText("r u\u00a0š í")).toBe("r u\u00a0š í");
-  expect(normalizeSpanText("s e\u00a0v r a c í .")).toBe("se vrací.");
-  const printed = "Stížnost   s e   z a m í t á .".replaceAll(" ", "\u00a0");
-  expect(normalizeSpanText(printed)).toBe(printed);
+test("no-break spaces preserve the printed width of PDF gaps", () => {
+  expect(normalizeSpanText("r u\u00a0š í")).toBe("ruší");
+  expect(normalizeSpanText("s e\u00a0\u00a0v r a c í .")).toBe("se vrací.");
+  const printed = "Stížnost   s e   z a m í t á .";
+  expect(normalizeSpanText(printed.replaceAll(" ", "\u00a0"))).toBe(
+    normalizeSpanText(printed),
+  );
 });

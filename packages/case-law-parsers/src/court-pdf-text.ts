@@ -562,9 +562,13 @@ const PUA_BULLET_MAP: Record<string, string> = {
 };
 const PUA_BULLET_RE = /[\uF02D\uF076\uF0A7\uF0A8\uF0B7\uF0FC]/gu;
 
-/** Map symbol fonts without moving the positions used to match font spans. */
+/** A no-break space occupies one position, like a tracking space. Keep
+ * the offsets used to match font spans until we have read the whole line. */
 export const printedSpanText = (text: string): string =>
-  text.replace(PUA_BULLET_RE, (ch) => PUA_BULLET_MAP[ch] ?? ch).trim();
+  text
+    .replaceAll("\u00a0", " ")
+    .replace(PUA_BULLET_RE, (ch) => PUA_BULLET_MAP[ch] ?? ch)
+    .trim();
 
 export const normalizeSpanText = (text: string): string =>
   collapsePrintedSpacing(printedSpanText(text));
