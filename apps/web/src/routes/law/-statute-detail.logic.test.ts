@@ -209,6 +209,27 @@ const load = async (
 const canonicalRedirect = async (loading: Promise<unknown>): Promise<unknown> =>
   await rejectionOf(loading);
 
+test("quoted wording survives the statute head and structured data", () => {
+  const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";
+  const header = { ...statute(CURRENT), title };
+  const head = createPublicStatuteHead({
+    document: null,
+    statute: header,
+    work: header,
+    versions: WORK_VERSIONS,
+    windowGap: null,
+  });
+  expect(head.meta.at(0)).toMatchObject({
+    title: expect.stringContaining(title),
+  });
+  const json = head.scripts?.at(0)?.children;
+  expect(json).toBeDefined();
+  expect(json).not.toContain("<");
+  expect(JSON.parse(String(json))).toMatchObject({
+    name: expect.stringContaining(title),
+  });
+});
+
 describe("the address a statute consolidation is canonical at", () => {
   test("a non-incumbent amendment id address stays self-canonical through the actual loader and head", async () => {
     const queryClient = new QueryClient();

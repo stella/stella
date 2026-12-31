@@ -1016,8 +1016,6 @@
         "unwritable": "Seznam se do toho souboru nepodařilo uložit. Zvolte jiné místo a zkuste to znovu."
       }
     },
-    "description": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč se převádí na tomto počítači a neukládá se.",
-    "descriptionCloud": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč převádí stella AI a stella ji neukládá.",
     "destination": {
       "audioLeaves": "Zvuk opouští tento počítač.",
       "chooseModel": "Zvolte model",
@@ -1120,7 +1118,7 @@
         "holdOrLock": "Dvojím stisknutím"
       },
       "description": "Stiskněte dvakrát {shortcut} a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
-      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo ji podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
+      "descriptionSpace": "Stiskněte dvakrát {shortcut}, nebo klávesu podržte a stiskněte mezerník, a mluvte. Dalším stisknutím diktování dokončíte, klávesou Esc ho zrušíte.",
       "title": "Bez držení"
     },
     "language": {
@@ -1241,7 +1239,7 @@
       "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "lockedHint": "Dokončit: {key} · Zrušit: Esc",
       "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
       "pause": "Pozastavit diktování",
       "paused": "Diktování pozastaveno",

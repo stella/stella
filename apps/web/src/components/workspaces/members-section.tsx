@@ -170,7 +170,10 @@ const MemberRow = ({
   return (
     <li className={cn("flex items-center gap-2 px-3", TOOLBAR_ROW_HEIGHT)}>
       <UserIdentity
-        avatarClassName={cn(MATTER_INFO_ICON_SLOT_CLASS, "text-[0.5625rem]")}
+        avatarClassName={cn(
+          MATTER_INFO_ICON_SLOT_CLASS,
+          "text-(length:--avatar-initials-xs)",
+        )}
         className="min-w-0 flex-1"
         image={member.user?.image}
         name={member.user?.name ?? member.userId}

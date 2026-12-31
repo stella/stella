@@ -97,10 +97,7 @@ export const useCreateWorkspace = ({
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
-    ...(refresh === "manual" && {
-      retry: false,
-      networkMode: "always" as const,
-    }),
+    ...(refresh === "manual" && { retry: false }),
     mutationFn: resourceMutation({
       mutation: "createWorkspace",
       queryClient,
@@ -298,6 +295,8 @@ export const useUpdateWorkspace = (
   });
 
   return useMutation({
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     mutationFn: writeUpdate,
     onSuccess: async (_data, variables) => {
       const { workspaceId } = variables;

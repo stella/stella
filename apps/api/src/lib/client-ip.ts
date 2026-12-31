@@ -24,19 +24,26 @@ import { panic } from "better-result";
  * Custom proxy headers may leave origin verification unconfigured.
  */
 import { timingSafeEqual } from "node:crypto";
-import { BlockList, isIP, isIPv4, isIPv6 } from "node:net";
+import { BlockList, isIP, isIPv6 } from "node:net";
 
+import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
+import {
+  openReaderAddress,
+  READER_SEAL_HEADER,
+} from "@stll/api-contract/reader-address-seal";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import { env } from "@/api/env";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
-  ORIGIN_VERIFY_HEADER,
   SIGNUP_RATE_LIMIT_IP_SOURCE,
   type SignupRateLimitIpSource,
 } from "@/api/lib/client-ip-config";
 import { logger } from "@/api/lib/observability/logger";
 import {
+  requestPageReader,
   sealedRequestClientAddress,
   sealRequestClientAddress,
 } from "@/api/lib/observability/request-context";
@@ -53,7 +60,7 @@ export { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip-config";
  * `STELLA_ORIGIN_VERIFY_SECRET` or `STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS` is
  * set, the edge address header is read only from requests carrying either value.
  */
-export { ORIGIN_VERIFY_HEADER } from "@/api/lib/client-ip-config";
+export { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
 
 const EDGE_ADDRESS_FORMAT = {
   withPort: "with-port",
@@ -310,18 +317,31 @@ export const clientAddressConfigurationWarning = ({
     ? "client_ip.viewer_address_unconfigured"
     : null;
 
-let cachedOriginSecrets: readonly string[] | null = null;
+const getOriginSecrets = (options?: OriginSecrets): readonly string[] =>
+  normalizeOriginSecrets(
+    options ?? {
+      current: env.STELLA_ORIGIN_VERIFY_SECRET,
+      previous: env.STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS,
+    },
+  );
 
-const getOriginSecrets = (options?: OriginSecrets): readonly string[] => {
-  if (options) {
-    return normalizeOriginSecrets(options);
-  }
-  cachedOriginSecrets ??= normalizeOriginSecrets({
-    current: env.STELLA_ORIGIN_VERIFY_SECRET,
-    previous: env.STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS,
-  });
-  return cachedOriginSecrets;
-};
+/**
+ * The reader whose page the web server makes this read for, or `null` when the
+ * request carries no seal that opens. Only the public corpus routes ask: their
+ * budgets are charged to the reader, and nothing else learns the address.
+ *
+ * Opened only by a deployment whose edge is CloudFront: the web server compares
+ * the reader with CloudFront's viewer address, which behind another proxy is
+ * whatever the reader sent.
+ */
+export const openPageReader = (request: Request): string | null =>
+  requiresOriginProof(env.STELLA_CLIENT_ADDRESS_HEADER)
+    ? openReaderAddress({
+        nowMs: Temporal.Now.instant().epochMilliseconds,
+        seal: request.headers.get(READER_SEAL_HEADER),
+        secrets: getOriginSecrets(),
+      })
+    : null;
 
 type TrustedPeerInput = {
   request: Request;
@@ -408,16 +428,18 @@ export const resolveClientAddress = (
 
 /**
  * Records the request's resolved address for later readers and removes the
- * edge headers, so handlers and logs never see the origin secret and later
- * lookups cannot re-read a header.
+ * edge headers and the reader's seal, so handlers and logs never see the
+ * origin secret and later lookups cannot re-read a header.
  */
 export const sealEdgeHeaders = (
   request: Request,
   clientAddress: ClientAddress | null,
+  pageReader: string | null,
 ): void => {
-  sealRequestClientAddress(clientAddress);
+  sealRequestClientAddress(clientAddress, pageReader);
   for (const header of [
     ORIGIN_VERIFY_HEADER,
+    READER_SEAL_HEADER,
     env.STELLA_CLIENT_ADDRESS_HEADER,
   ]) {
     if (header !== undefined) {
@@ -502,74 +524,22 @@ export const resolveSignupRateLimitClientIp = (
   );
 };
 
-const IPV6_RATE_LIMIT_PREFIX_LENGTH = 64;
-
-// A valid IPv6 spelling may end in a dotted IPv4 address; rewrite it as the
-// two hex groups it stands for.
-const expandEmbeddedIPv4 = (address: string): string => {
-  const lastGroupStart = address.lastIndexOf(":") + 1;
-  const lastGroup = address.slice(lastGroupStart);
-  if (!lastGroup.includes(".")) {
-    return address;
-  }
-  const value = lastGroup
-    .split(".")
-    .reduce((n, octet) => n * 256 + Number(octet), 0);
-  return `${address.slice(0, lastGroupStart)}${Math.floor(value / 65_536).toString(16)}:${(value % 65_536).toString(16)}`;
-};
-
-export const normalizeRateLimitClientAddress = (identity: string): string => {
-  if (isIPv4(identity) || !isIPv6(identity)) {
-    return identity;
-  }
-  const zoneStart = identity.indexOf("%");
-  const address = expandEmbeddedIPv4(
-    zoneStart === -1 ? identity : identity.slice(0, zoneStart),
-  );
-  const [left = "", right = ""] = address.split("::");
-  const head = left === "" ? [] : left.split(":");
-  const tail = right === "" ? [] : right.split(":");
-  const groups = address.includes("::")
-    ? [
-        ...head,
-        ...Array.from({ length: 8 - head.length - tail.length }, () => "0"),
-        ...tail,
-      ]
-    : head;
-  const values = groups.map((group) => Number.parseInt(group, 16));
-  if (
-    values.slice(0, 5).every((group) => group === 0) &&
-    values.at(5) === 0xff_ff
-  ) {
-    const ipv4 = values
-      .slice(6)
-      .reduce((value, group) => value * 65_536 + group, 0);
-    return [24, 16, 8, 0]
-      .map((shift) => Math.floor(ipv4 / 2 ** shift) % 256)
-      .join(".");
-  }
-  const network = values.slice(0, IPV6_RATE_LIMIT_PREFIX_LENGTH / 16);
-  // The /64 mask supplies four trailing zero groups, so its trailing run is
-  // always the longest; no earlier run can contain more than three zeros.
-  while (network.at(-1) === 0) {
-    network.pop();
-  }
-  return `${network.map((group) => group.toString(16)).join(":")}::`;
-};
-
 export type RateLimitClientAddressOptions = {
   request: Request;
   server: ServerLike | null;
   clientAddressOptions?: ClientAddressOptions;
 };
 
+/** Who a budget is charged to: the page's reader, else the caller itself. */
 export const resolveRateLimitClientAddress = ({
   request,
   server,
   clientAddressOptions,
 }: RateLimitClientAddressOptions): string | null => {
-  const client = resolveClientAddress(request, server, clientAddressOptions);
-  return client === null
+  const address =
+    requestPageReader() ??
+    resolveClientAddress(request, server, clientAddressOptions)?.address;
+  return address === undefined
     ? null
-    : normalizeRateLimitClientAddress(client.address);
+    : normalizeRateLimitClientAddress(address);
 };

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [it-constitutional] Carry typed publisher failures through period loading without changing archive parsing.
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -31,7 +32,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import {
-  defineSourceAdapter,
   encodeSourceRawEnvelope,
   type IngestionResult,
   PUBLISHER_REQUEST,
@@ -45,6 +45,7 @@ import {
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   ITALIAN_DECISION_TYPES,
@@ -636,16 +637,25 @@ const readArchiveBytes = async (url: string, signal?: AbortSignal) => {
       adapterCatch(KEY, null)(invalid("Invalid archive origin")),
     );
   }
-  const response = await readPublisher(target, {
-    adapterKey: KEY,
-    fetchStage: "listing",
-    refusalScope: "source",
-    refusalMode: "stop-refusal",
-    timeoutMs: 120_000,
-    redirect: "error",
-    signal,
-    headers: { "User-Agent": INGESTION_USER_AGENT },
+  // Keep the transport's typed cycle stop across the archive generators.
+  const request = await Result.tryPromise({
+    try: async () =>
+      await readPublisher(target, {
+        adapterKey: KEY,
+        fetchStage: "listing",
+        refusalScope: "source",
+        refusalMode: "stop-refusal",
+        timeoutMs: 120_000,
+        redirect: "error",
+        signal,
+        headers: { "User-Agent": INGESTION_USER_AGENT },
+      }),
+    catch: adapterCatch(KEY, null),
   });
+  if (request.isErr()) {
+    return Result.err(request.error);
+  }
+  const response = request.value;
   const body =
     response.type === "present"
       ? await readPageResponseBytes(response.value, signal)

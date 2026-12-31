@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher accounting observes the assembled item without changing its decision.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
@@ -9,10 +10,12 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
+  acceptedDocument,
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { classifyFailure } from "@stll/errors";
 
 type PlainTextItemOptions<T> = {
@@ -33,8 +36,16 @@ export const buildPlainTextItem = async <T>({
   build,
   decisionOf,
 }: PlainTextItemOptions<T>): Promise<PlainTextItemOutcome<T>> => {
-  const value = await build();
-  const decision = decisionOf(value);
+  const readDocument = createDocumentReadSequence(adapterKey);
+  const { value, decision } = await readDocument(
+    async () => {
+      const built = await build();
+      return { value: built, decision: decisionOf(built) };
+    },
+    {
+      accepted: (item) => acceptedDocument(item.decision),
+    },
+  );
   if (decision === undefined) {
     return { type: "built", value };
   }

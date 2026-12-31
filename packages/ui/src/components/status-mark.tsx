@@ -52,10 +52,10 @@ const SPIN_CLASS =
 const markClass = (status: "done" | "failed") =>
   cn(
     "opacity-0 [stroke-dasharray:1_2] [stroke-dashoffset:1.05]",
-    "[transition:stroke-dashoffset_150ms_cubic-bezier(0.22,1,0.36,1),opacity_0ms_linear_150ms]",
+    "[transition:stroke-dashoffset_150ms_var(--ease-out),opacity_0ms_linear_150ms]",
     status === "done"
-      ? "group-data-[status=done]/status:opacity-100 group-data-[status=done]/status:[stroke-dashoffset:0] group-data-[status=done]/status:[transition:stroke-dashoffset_300ms_cubic-bezier(0.22,1,0.36,1)_140ms,opacity_0ms_linear_140ms]"
-      : "group-data-[status=failed]/status:opacity-100 group-data-[status=failed]/status:[stroke-dashoffset:0] group-data-[status=failed]/status:[transition:stroke-dashoffset_300ms_cubic-bezier(0.22,1,0.36,1)_140ms,opacity_0ms_linear_140ms]",
+      ? "group-data-[status=done]/status:opacity-100 group-data-[status=done]/status:[stroke-dashoffset:0] group-data-[status=done]/status:[transition:stroke-dashoffset_300ms_var(--ease-out)_140ms,opacity_0ms_linear_140ms]"
+      : "group-data-[status=failed]/status:opacity-100 group-data-[status=failed]/status:[stroke-dashoffset:0] group-data-[status=failed]/status:[transition:stroke-dashoffset_300ms_var(--ease-out)_140ms,opacity_0ms_linear_140ms]",
     "motion-reduce:[stroke-dashoffset:0] motion-reduce:[transition:opacity_200ms_ease]",
   );
 

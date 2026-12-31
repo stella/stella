@@ -246,15 +246,6 @@ local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
 return untilAt > now and untilAt or 0
 `;
 
-// The cooldown's end, unless at most ARGV[1] milliseconds of it are left. A
-// script of its own, so the read every other gate sends stays as it is.
-const READ_LONG_COOLDOWN_SCRIPT = `
-local clock = redis.call("TIME")
-local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
-return untilAt - now > tonumber(ARGV[1]) and untilAt or 0
-`;
-
 // The store's copy of `stepPublisherPace`; the Valkey suite holds the two to
 // the same transitions. One script call per outcome keeps the step atomic.
 // The single admissions counter bounds growth to one step per new admission.
@@ -892,23 +883,13 @@ const createGateSlot = (
         replies: [0, 1],
       })) === 1,
   );
-  /** The stored deadline, unless at most `toleratedMs` of it are left. */
-  reserve.readCooldownBeyond = async (
-    toleratedMs: number,
+  reserve.readCooldown = async (
     signal?: AbortSignal,
   ): Promise<number | null> => {
     const deadline = await commandWait(
-      [READ_LONG_COOLDOWN_SCRIPT, "1", cooldownKey, String(toleratedMs)],
+      [READ_COOLDOWN_SCRIPT, "1", cooldownKey],
       { signal },
     );
-    return deadline === 0 ? null : deadline;
-  };
-  reserve.readCooldown = async (): Promise<number | null> => {
-    const deadline = await commandWait([
-      READ_COOLDOWN_SCRIPT,
-      "1",
-      cooldownKey,
-    ]);
     return deadline === 0 ? null : deadline;
   };
   reserve.defer = async (
@@ -1032,9 +1013,8 @@ export const openPublisherConnection = async (
       });
     }
   };
-  // A retry's short backoff is waited out by the reservation; a refusal pause
-  // ends the caller's turn instead of holding its cycle open. The store
-  // compares the pause with its own clock, the one that set it.
+  // A pause can arrive between lease acquisition and dispatch. Both checks
+  // use the store's clock and stop even in the last seconds of a hold.
   const requireUnpaused = (resumesAt: number | null) => {
     if (resumesAt !== null) {
       throw new PublisherGateClosedError({
@@ -1069,9 +1049,7 @@ export const openPublisherConnection = async (
     for (;;) {
       stop?.throwIfAborted();
       requireHours();
-      requireUnpaused(
-        await slot.readCooldownBeyond(EXCLUSIVE_REQUEST_DEADLINE_MS, stop),
-      );
+      requireUnpaused(await slot.readCooldown(stop));
       if (await take(stop)) {
         return;
       }
@@ -1082,9 +1060,7 @@ export const openPublisherConnection = async (
   return {
     reserve: async (stop) => {
       for (;;) {
-        requireUnpaused(
-          await slot.unlessPausedBeyond(EXCLUSIVE_REQUEST_DEADLINE_MS, stop),
-        );
+        requireUnpaused(await slot.unlessPausedBeyond(0, stop));
         requireHours();
         if (await slot.connection.renew(token, stop)) {
           return;

@@ -1,4 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
+import { deepStrictEqual } from "node:assert";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import { cents } from "@stll/money";
@@ -10,10 +11,15 @@ import {
   invoiceLines,
   invoicePayments,
   invoices,
+  workspaceMembers,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  resetMetricLineSinkForTesting,
+  setMetricLineSinkForTesting,
+} from "@/api/lib/observability/request-metrics";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -25,6 +31,68 @@ import {
   getRlsFixture,
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
+
+type InvoiceExportFixture = Pick<
+  Awaited<ReturnType<typeof getRlsFixture>>,
+  "testDb" | "ids"
+>;
+
+export const setInvoiceExportReaders = async (
+  { testDb, ids }: InvoiceExportFixture,
+  billingAccess: boolean,
+) => {
+  await testDb
+    .update(member)
+    .set({ billingAccess })
+    .where(inArray(member.id, [ids.memberA1org, ids.memberB1org]));
+};
+
+const setInvoiceExportMatter = async (
+  { testDb, ids }: InvoiceExportFixture,
+  enabled: boolean,
+) => {
+  if (enabled) {
+    await testDb
+      .insert(workspaceMembers)
+      .values({
+        id: ids.memberA1wsA1,
+        workspaceId: ids.wsA1,
+        userId: ids.userA1,
+      })
+      .onConflictDoNothing();
+  } else {
+    await testDb
+      .delete(workspaceMembers)
+      .where(eq(workspaceMembers.id, ids.memberA1wsA1));
+  }
+};
+
+export const invoiceExportGrants = [
+  ["matter", setInvoiceExportMatter],
+  ["billing", setInvoiceExportReaders],
+] as const;
+
+export const expectUndeliveredExports = async <T>(
+  count: 0 | 1,
+  run: () => Promise<T>,
+) => {
+  const lines: string[] = [];
+  setMetricLineSinkForTesting((line) => {
+    if (line.includes("InvoiceExportUndelivered")) {
+      lines.push(line);
+    }
+  });
+  try {
+    const response = await run();
+    deepStrictEqual(
+      lines,
+      count ? [JSON.stringify({ InvoiceExportUndelivered: 1 })] : [],
+    );
+    return response;
+  } finally {
+    resetMetricLineSinkForTesting();
+  }
+};
 
 export const invoiceExportFixture = async () => {
   const { testDb, ids } = await getRlsFixture();

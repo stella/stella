@@ -16,6 +16,26 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 describe("plain text preserves publisher wording without presentation syntax", () => {
   test.each([
+    ["<<i diritti>>", "<<i diritti>>"],
+    ["<<b>>", "<<b>>"],
+    ["<<a parità di condizioni>>", "<<a parità di condizioni>>"],
+    ["<omissis>", "<omissis>"],
+    ["a<b and c>d", "a<b and c>d"],
+    ["<nella specie>", "<nella specie>"],
+    ["<b>x</b>", "x"],
+    ["<P class='a'>", ""],
+    ["<td nowrap>", ""],
+    ['<a href="x"title="y">Court</a>', "Court"],
+    ["<td align=left width>Court</td>", "Court"],
+    ["<a download>Act</a>", "Act"],
+    ["<details open>Act</details>", "Act"],
+    ["<div itemscope>Act</div>", "Act"],
+    ["<br/>", ""],
+    ['<a title="a > b">', ""],
+    ["<o:p>", ""],
+    ["<!--note-->", ""],
+    ["<![CDATA[words]]>", "words"],
+    ["<?xml version='1.0'?>", ""],
     ["a < b", "a < b"],
     ["§ 5 < 3", "§ 5 < 3"],
     ["x<y", "x<y"],
@@ -34,9 +54,17 @@ describe("plain text preserves publisher wording without presentation syntax", (
     ["&quot;Supreme Court&quot; &#x26; &#38;", '"Supreme Court" & &'],
     ["<?xml version='1.0'?><b>Bundesgerichtshof</b>", "Bundesgerichtshof"],
     ["one\r\n\r\n\r\n two\t words", "one\n\ntwo words"],
-    ["<sp<span>an>hidden</span>", "hidden"],
+    // The separator left by the inner span forms prose, not an element.
+    ["<sp<span>an>hidden</span>", "<sp an>hidden"],
+    ["<<b>testo</b>>", "< testo >"],
+    ["<sp<!--note-->an>hidden</span>", "hidden"],
+    ["<<b<!--note-->>>", "<<b>>"],
+    ["<ſpan> <Kbd>", "<ſpan> <Kbd>"],
   ])("normalizes %s", (raw, expected) => {
-    expect(toPlainText(raw).unwrap() === expected).toBe(true);
+    const output = toPlainText(raw).unwrap();
+    expect(output === expected).toBe(true);
+    expect(containsTagLikeMarkup(output)).toBe(false);
+    expect(toPlainText(output).unwrap()).toBe(output);
   });
 
   test.each([
@@ -180,6 +208,39 @@ describe("plain text preserves publisher wording without presentation syntax", (
     if (encodedSyntax.isErr()) {
       expect(encodedSyntax.error.reason).toBe("rtf-syntax");
     }
+  });
+
+  test("letters outside markup survive normalization in order", async () => {
+    await assertProperty(
+      "letters outside markup survive normalization in order",
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.stringMatching(/^[a-zA-Z]{1,12}$/u),
+            fc.constantFrom(
+              "<b>",
+              "</B>",
+              "<sPaN Title='a < b'>",
+              "<TD CHECKED>",
+              "<o:p>",
+              "<!--note-->",
+              "<?Xml ?>",
+              "<![CDATA[]]>",
+            ),
+          ),
+          { minLength: 1, maxLength: 30 },
+        ),
+        (pairs) => {
+          const output = toPlainText(pairs.flat().join("")).unwrap();
+          expect(output.replaceAll(" ", "")).toBe(
+            pairs.map(([word]) => word).join(""),
+          );
+          expect(containsTagLikeMarkup(output)).toBe(false);
+          expect(toPlainText(output).unwrap()).toBe(output);
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 
   test("successful output is a markup-free fixed point over arbitrary input", async () => {

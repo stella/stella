@@ -59,6 +59,8 @@ const INGESTION_ROLE_HELPER_EXEMPTIONS = {
     "unit transaction doubles have no Drizzle PGlite handle",
   "handlers/case-law/ingestion/primary-reference.db.test.ts":
     "primary-reference fixture belongs to a separate suite owner",
+  "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts":
+    "Postgres fixture uses production createIngestionDb",
   "handlers/case-law/ingestion/reconciliation-listing-revisions.postgres.test.ts":
     "Postgres reconciliation fixture owns its transaction boundary",
   "handlers/case-law/ingestion/replay-apply.db.test.ts":

@@ -1922,6 +1922,8 @@
     ],
     "./menu-section": ["MenuSection"],
     "./middle-truncate": ["MiddleTruncate"],
+    "./motion": ["EASE_OUT_CURVE"],
+    "./motion-theme.css": [],
     "./native-context-menu": [
       "isEditableContextMenuTarget",
       "isLinkContextMenuTarget",
@@ -2188,9 +2190,12 @@
     "./sparkline": ["Sparkline"],
     "./speech-level": [
       "SILENT_DBFS",
+      "SPEECH_FRAME_MS",
       "SPEECH_LEVEL",
       "createAutoLevel",
       "mixRgb",
+      "paintSpeech",
+      "recentSpeech",
       "resolveDotScopePalette",
       "stepAutoLevel"
     ],

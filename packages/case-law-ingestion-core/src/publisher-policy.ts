@@ -1,3 +1,4 @@
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Only the constitutional supplement uses the BOE gate.
 // parser-output-unchanged: Italian archive registration leaves existing sources and their publisher policies unchanged.
 // parser-output-unchanged: Run controls receive the typed refusal in place of its deadline; accepted payloads are unchanged.
@@ -132,9 +133,7 @@ export type SharedGateAdapterKey = {
 const CHECKED_CASE_LAW_GATES = new Set<PublisherGateId>([
   "nsud-sk",
   "nssud-sk",
-  ...Object.values(ADAPTER_PUBLISHER_GATES).filter(
-    (gateId) => gateId !== ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.CZ_US],
-  ),
+  ...Object.values(ADAPTER_PUBLISHER_GATES),
 ]);
 
 /** The hosts an adapter's publisher serves from. */

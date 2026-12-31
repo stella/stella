@@ -499,6 +499,11 @@ export const createAppQueryClient = () => {
             ? serverApiRetryDelayMs
             : apiRetryDelayMs,
       },
+      mutations: {
+        // Offline a write fails at once and says so. TanStack's default holds
+        // it back, with its form locked, and sends it unseen later.
+        networkMode: "always",
+      },
     },
   });
   endReadsWithRequest(queryClient);

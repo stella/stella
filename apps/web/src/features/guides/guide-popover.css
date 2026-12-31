@@ -75,7 +75,7 @@
   min-block-size: 0;
   overflow-y: auto;
   margin-block-start: 0.5rem;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--stella-guide-text);
 }
@@ -130,7 +130,7 @@
   box-sizing: border-box;
   padding: 0.75rem 1.25rem;
   font-family: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.25;
   text-align: center;

@@ -1016,8 +1016,6 @@
         "unwritable": "No se pudo guardar la lista en ese archivo. Elige otra ubicación e inténtalo de nuevo."
       }
     },
-    "description": "Mantén pulsado {shortcut} y habla. El texto aparece en la aplicación que estás usando. La voz se transcribe en este ordenador y no se guarda.",
-    "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
       "audioLeaves": "El audio sale de este ordenador.",
       "chooseModel": "Elige un modelo",
@@ -1241,7 +1239,7 @@
       "listFailed": "No se pudieron cargar los micrófonos",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
-      "lockedHint": "Pulse {key} para terminar o Esc para cancelar.",
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
       "noSound": "No llega sonido de <device></device>",
       "pause": "Pausar el dictado",
       "paused": "Dictado en pausa",

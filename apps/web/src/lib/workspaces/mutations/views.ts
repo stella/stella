@@ -104,6 +104,8 @@ export const useUpdateView = (
   const localizedKey = viewsOptions(workspaceId).queryKey;
 
   return useMutation({
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     mutationFn: async ({ viewId, ...body }: UpdateViewVars) => {
       readQueryResult(
         ensureViewMutationAvailable({

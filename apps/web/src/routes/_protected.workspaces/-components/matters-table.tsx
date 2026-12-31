@@ -276,7 +276,7 @@ const TeamCell = ({ workspace }: CellProps) => (
       maxVisible={MAX_VISIBLE_AVATARS}
       members={workspace.members}
       size="size-5 sm:size-6"
-      textSize="text-[0.55rem] sm:text-3xs"
+      textSize="text-(length:--avatar-initials-xs) sm:text-3xs"
     />
   </div>
 );

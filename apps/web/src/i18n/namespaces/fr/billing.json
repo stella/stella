@@ -495,7 +495,7 @@
     "month": {
       "addExpenseOn": "Ajouter une dépense : {date}",
       "closed": "Mois clôturé",
-      "expensesDescription": "Notez ce que vous payez pour ce dossier, comme les frais de justice ou de déplacement, et refacturez-le au client",
+      "expensesDescription": "Notez ce que vous payez pour ce dossier, comme les frais de justice ou de déplacement, et refacturez-le au client.",
       "lastExpense": "Dernière dépense le {date}",
       "lastLogged": "Dernière saisie le {date}",
       "logTimeOn": "Saisir du temps : {date}",

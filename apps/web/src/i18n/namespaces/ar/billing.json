@@ -495,7 +495,7 @@
     "month": {
       "addExpenseOn": "إضافة مصروف: {date}",
       "closed": "شهر مغلق",
-      "expensesDescription": "سجّل ما تدفعه في هذا الملف، مثل رسوم المحكمة أو السفر، وحمّله على العميل",
+      "expensesDescription": "سجّل ما تدفعه في هذا الملف، مثل رسوم المحكمة أو السفر، وحمّله على العميل.",
       "lastExpense": "آخر مصروف في {date}",
       "lastLogged": "آخر تسجيل في {date}",
       "logTimeOn": "تسجيل الوقت: {date}",

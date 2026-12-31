@@ -2,7 +2,7 @@
  * and changes is in `@stll/ui/setup-stage`. */
 @media (prefers-reduced-motion: no-preference) {
   [data-setup-grow] {
-    animation: setup-grow 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: setup-grow 640ms var(--ease-out) both;
     transform-origin: left center;
   }
   [dir="rtl"] [data-setup-grow] {
@@ -43,7 +43,7 @@
   height: 50%;
   scale: 1 0.5;
   transform-origin: top;
-  transition: scale 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: scale 360ms var(--ease-out);
   width: 2px;
 }
 [data-setup-connection-end] + [data-setup-connection-end] {
@@ -58,7 +58,7 @@
   scale: 0.6;
   transition:
     opacity 240ms ease-out 200ms,
-    scale 360ms cubic-bezier(0.22, 1, 0.36, 1) 200ms;
+    scale 360ms var(--ease-out) 200ms;
 }
 [data-setup-connection="joined"] [data-setup-connection-check] {
   opacity: 1;

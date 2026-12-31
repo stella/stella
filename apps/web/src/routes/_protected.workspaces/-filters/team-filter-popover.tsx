@@ -156,7 +156,7 @@ export const TeamFilterPopover = ({
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <UserIdentity
-                        avatarClassName="size-5 shrink-0 text-[0.5625rem]"
+                        avatarClassName="size-5 shrink-0 text-(length:--avatar-initials-xs)"
                         className="min-w-0 flex-1"
                         image={m.userImage}
                         name={m.userName}

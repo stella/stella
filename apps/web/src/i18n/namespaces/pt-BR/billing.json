@@ -495,7 +495,7 @@
     "month": {
       "addExpenseOn": "Adicionar despesa: {date}",
       "closed": "Mês fechado",
-      "expensesDescription": "Registre o que você paga por este caso, como custas judiciais ou viagens, e repasse ao cliente",
+      "expensesDescription": "Registre o que você paga por este caso, como custas judiciais ou viagens, e repasse ao cliente.",
       "lastExpense": "Última despesa em {date}",
       "lastLogged": "Último registro em {date}",
       "logTimeOn": "Registrar tempo: {date}",

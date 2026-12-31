@@ -299,6 +299,7 @@ test("room sync does not promise a saved document version", async () => {
     resolveDocxDocumentStatus({
       autosaveStatus: "synced",
       collaborationState: { status: "synced", room },
+      isFinishing: false,
       isLoadingDraft: false,
       isUnlocked: true,
     }),

@@ -535,6 +535,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     isBlocked: blockingError !== null,
+    isFinishing: state.status === "saving",
     unreadable: reviewUnavailable,
     leave: handleFinalize,
     opening,
@@ -778,7 +779,7 @@ type ReportEditorDocumentOptions = Pick<
 > &
   Pick<
     Parameters<typeof resolveDocxDocumentStatus>[0],
-    "autosaveStatus" | "collaborationState"
+    "autosaveStatus" | "collaborationState" | "isFinishing"
   > & {
     /** The error that stands in the document's place says it all. */
     isBlocked: boolean;
@@ -792,6 +793,7 @@ const useReportEditorDocument = ({
   autosaveStatus,
   collaborationState,
   isBlocked,
+  isFinishing,
   opening: { isLoadingDraft, isUnlocked },
   ...report
 }: ReportEditorDocumentOptions) =>
@@ -803,6 +805,7 @@ const useReportEditorDocument = ({
       : resolveDocxDocumentStatus({
           autosaveStatus,
           collaborationState,
+          isFinishing,
           isLoadingDraft,
           isUnlocked,
         }),

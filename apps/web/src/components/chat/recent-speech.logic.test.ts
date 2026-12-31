@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { SILENT_DBFS } from "@stll/ui/speech-level";
+import { recentSpeech, SILENT_DBFS } from "@stll/ui/speech-level";
 
-import { decibels, recentSpeech } from "./recent-speech.logic";
+import { decibels } from "./recent-speech.logic";
 
 test("the meter reads sample power regardless of polarity", () => {
   expect(decibels(new Float32Array(20))).toBe(SILENT_DBFS);

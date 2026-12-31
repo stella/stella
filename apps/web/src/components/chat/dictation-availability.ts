@@ -1,5 +1,7 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
+import { Temporal } from "@stll/time";
+
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
@@ -30,6 +32,15 @@ export const warmDictation = async (client: QueryClient) => {
       organizationId: owner.organizationId,
       userId: owner.userId,
     });
+    // Clearing the draft remounts the microphone. A failed query has no fresh data.
+    const cached = client.getQueryState(options.queryKey);
+    if (
+      cached?.status === "error" &&
+      Temporal.Now.instant().epochMilliseconds - cached.errorUpdatedAt <
+        STALE_TIME.ONE.MINUTE
+    ) {
+      return;
+    }
     await client.query(options);
   }
 };

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
+
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
   CLIENT_ADDRESS_SOURCE,
   clientAddressConfigurationWarning,
   isTrustedProxy,
-  normalizeRateLimitClientAddress,
   ORIGIN_VERIFY_HEADER,
   parseEdgeClientAddress,
   parseTrustedProxies,
@@ -558,7 +559,7 @@ describe("edge origin verification", () => {
         fakeServer("10.0.0.5"),
         options,
       );
-      sealEdgeHeaders(sealed, address);
+      sealEdgeHeaders(sealed, address, null);
       expect(sealed.headers.get(ORIGIN_VERIFY_HEADER)).toBeNull();
       expect(resolveClientAddress(sealed, fakeServer("10.0.0.5"))).toEqual(
         address,

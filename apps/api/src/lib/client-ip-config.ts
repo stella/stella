@@ -19,5 +19,5 @@ export const AUTH_CLIENT_ADDRESS_HEADER = "x-stella-client-address";
  *   cloudfront-viewer-address  STELLA_CLIENT_ADDRESS_HEADER
  */
 
-/** The header the edge adds to prove a request came through it. */
-export const ORIGIN_VERIFY_HEADER = "x-stella-origin-verify";
+/** What the log names as the address of a read made for a page's reader. */
+export const PAGE_BUILD_ADDRESS_SOURCE = "page_build";

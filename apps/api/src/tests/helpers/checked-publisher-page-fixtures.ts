@@ -85,6 +85,7 @@ export const runCheckedPageFixture = async (
 ) => {
   const hits: PageRequest[] = [];
   const unexpected: PageRequest[] = [];
+  const following: PageRequest[] = [];
   const execution = await withTestFetch(
     asFetchMock(async () => panic("Publisher page fixture escaped its mock")),
     async () =>
@@ -97,6 +98,9 @@ export const runCheckedPageFixture = async (
             headers: new Headers(init?.headers ?? request?.headers),
             ...(typeof init?.body === "string" ? { body: init.body } : {}),
           };
+          if (hits.length > 0) {
+            following.push(page);
+          }
           if (fixture.matches(page)) {
             hits.push(page);
             return makeTargetResponse();
@@ -124,5 +128,6 @@ export const runCheckedPageFixture = async (
     value: execution.isOk() ? execution.value : execution.error,
     hits,
     unexpected,
+    following,
   };
 };

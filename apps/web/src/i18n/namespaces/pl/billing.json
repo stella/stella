@@ -495,7 +495,7 @@
     "month": {
       "addExpenseOn": "Dodaj wydatek: {date}",
       "closed": "Zamknięty miesiąc",
-      "expensesDescription": "Zapisuj, za co płacisz w tej sprawie, na przykład opłaty sądowe lub dojazdy, i rozlicz to z klientem",
+      "expensesDescription": "Zapisuj, za co płacisz w tej sprawie, na przykład opłaty sądowe lub dojazdy, i rozlicz to z klientem.",
       "lastExpense": "Ostatni wydatek: {date}",
       "lastLogged": "Ostatni wpis: {date}",
       "logTimeOn": "Zarejestruj czas: {date}",

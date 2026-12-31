@@ -1016,8 +1016,6 @@
         "unwritable": "Sarakstu neizdevās saglabāt šajā failā. Izvēlieties citu vietu un mēģiniet vēlreiz."
       }
     },
-    "description": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runa tiek pārveidota šajā datorā un netiek saglabāta.",
-    "descriptionCloud": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runu tekstā pārvērš stella AI, un stella to nesaglabā.",
     "destination": {
       "audioLeaves": "Audio tiek nosūtīts ārpus šī datora.",
       "chooseModel": "Izvēlieties modeli",
@@ -1241,7 +1239,7 @@
       "listFailed": "Neizdevās ielādēt mikrofonu sarakstu",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "lockedHint": "Pabeigt: {key} · Atcelt: Esc",
       "noSound": "No ierīces <device></device> nenāk skaņa",
       "pause": "Apturēt diktēšanu",
       "paused": "Diktēšana apturēta",

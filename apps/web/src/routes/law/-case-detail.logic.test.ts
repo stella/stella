@@ -116,6 +116,27 @@ const PUBLISHED_DECISION = {
   country: PUBLIC_COUNTRY,
 } satisfies DecisionBySlug;
 
+test("quoted wording survives the decision head and structured data", async () => {
+  const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";
+  const head = await createPublicCaseLawDecisionHead({
+    decision: { ...PUBLISHED_DECISION, caseNumber: title, hasDocument: true },
+    params: {
+      country: PUBLIC_COUNTRY.toLowerCase(),
+      court: "synthetic-court",
+      slug: "synthetic-decision",
+    },
+  });
+  expect(head.meta.at(0)).toMatchObject({
+    title: expect.stringContaining(title),
+  });
+  const json =
+    head.scripts?.at(0)?.children ?? panic("Missing structured data");
+  expect(json).not.toContain("<");
+  expect(JSON.parse(json)).toMatchObject({
+    name: expect.stringContaining(title),
+  });
+});
+
 test("textless decision heads stay noindex until the text arrives", async () => {
   for (const country of CASE_LAW_BROWSER_COUNTRIES) {
     const params = {
