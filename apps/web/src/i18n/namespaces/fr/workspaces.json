@@ -814,7 +814,6 @@
       "changedToNobody": "Un changement vient d’avoir lieu. Confirmez à nouveau.",
       "checkFailed": "Impossible de vérifier s’il y a des modifications non publiées.",
       "checking": "Recherche de modifications non publiées…",
-      "copyName": "Copier le nom",
       "nextName": "{names}, {name}",
       "own": "Vos modifications non publiées seront aussi supprimées.",
       "people": "Les modifications non publiées seront aussi supprimées : {names}",

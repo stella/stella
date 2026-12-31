@@ -278,7 +278,7 @@
       "allDocuments": "Všechny typy dokladů",
       "amountInclVat": "Částka vč. DPH",
       "changedMeanwhile": "Faktura se mezitím změnila. Podívejte se na ni a zkuste to znovu.",
-      "confirmDelete": "Tato akce trvale smaže tento koncept faktury. Nelze vrátit zpět.",
+      "confirmDelete": "Koncept faktury se trvale smaže. Tuto akci nelze vrátit zpět.",
       "confirmVoid": "Zrušenou fakturu nelze obnovit.",
       "createInvoice": "Vytvořit fakturu",
       "credit": {
@@ -875,7 +875,7 @@
     "deleteBlockedCount": "Neodebrané kontakty: {count}",
     "deleteContact": "Smazat kontakt",
     "deleteContactBlockedByMatters": "Tento kontakt je stále přiřazen jako klient u spisů. Než kontakt smažete, přeřaďte nebo smažte tyto spisy.",
-    "deleteContactConfirmDescription": "Opravdu chcete smazat tento kontakt? Tuto akci nelze vrátit.",
+    "deleteContactTitle": "Smazat kontakt „{name}“?",
     "deleteNotFoundCount": "Nenalezené kontakty: {count}.",
     "deleteSelected": "Smazat {count, plural, one {# kontakt} few {# kontakty} many {# kontaktu} other {# kontaktů}}",
     "deleteSelectedConfirm": "Trvale smazat {count, plural, one {tento kontakt} few {tyto # kontakty} many {# kontaktu} other {těchto # kontaktů}}? Tuto akci nelze vrátit zpět.",

@@ -385,8 +385,9 @@
     "letterhead": {
       "description": "Vyberte soubor DOCX se záhlavím nebo zápatím, včetně případných variant pro první stránku. Stávající dokumenty se nezmění.",
       "name": "Hlavičkový papír",
-      "remove": "Odebrat hlavičkový papír pro budoucí dokumenty a vzory?",
+      "remove": "Nové dokumenty se budou vytvářet bez něj. Stávající zůstanou beze změny.",
       "removeFailed": "Hlavičkový papír se nepodařilo odebrat",
+      "removeTitle": "Odebrat hlavičkový papír organizace?",
       "replace": "Nahradit DOCX",
       "saveFailed": "Hlavičkový papír se nepodařilo uložit",
       "template": "Přidat hlavičkový papír, pokud vzor nemá záhlaví ani zápatí",
@@ -565,6 +566,7 @@
     "turnOn": "Zapnout",
     "type": "Typ",
     "typeNameToConfirm": "Pro potvrzení napište název",
+    "typeWordsToConfirm": "Pro potvrzení napište „{words}“",
     "unassigned": "Nepřiřazeno",
     "unavailable": "Nedostupné",
     "uncategorized": "Nekategorizováno",

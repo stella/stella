@@ -875,7 +875,7 @@
     "deleteBlockedCount": "Neodstránené kontakty: {count}",
     "deleteContact": "Vymazať kontakt",
     "deleteContactBlockedByMatters": "Tento kontakt je stále priradený ako klient v spisoch. Pred odstránením kontaktu tieto spisy priraďte inému klientovi alebo ich odstráňte.",
-    "deleteContactConfirmDescription": "Naozaj chcete vymazať tento kontakt? Túto akciu nemožno vrátiť.",
+    "deleteContactTitle": "Vymazať kontakt „{name}“?",
     "deleteNotFoundCount": "Nenájdené kontakty: {count}.",
     "deleteSelected": "Odstrániť {count, plural, one {# kontakt} few {# kontakty} many {# kontaktu} other {# kontaktov}}",
     "deleteSelectedConfirm": "Natrvalo odstrániť {count, plural, one {tento kontakt} few {tieto # kontakty} many {# kontaktu} other {týchto # kontaktov}}? Túto akciu nemožno vrátiť späť.",

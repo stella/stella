@@ -875,7 +875,7 @@
     "deleteBlockedCount": "Contatos não removidos: {count}",
     "deleteContact": "Excluir contato",
     "deleteContactBlockedByMatters": "Este contato ainda está atribuído como cliente em casos. Reatribua ou exclua esses casos antes de excluir o contato.",
-    "deleteContactConfirmDescription": "Tem certeza de que deseja excluir este contato? Esta ação não pode ser desfeita.",
+    "deleteContactTitle": "Excluir o contato “{name}”?",
     "deleteNotFoundCount": "Contatos não encontrados: {count}.",
     "deleteSelected": "Excluir {count, plural, one {# contato} many {# contatos} other {# contatos}}",
     "deleteSelectedConfirm": "Excluir permanentemente {count, plural, one {este contato} many {estes # contatos} other {estes # contatos}}? Esta ação não pode ser desfeita.",

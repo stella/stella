@@ -875,7 +875,7 @@
     "deleteBlockedCount": "Nepašalinti kontaktai: {count}",
     "deleteContact": "Ištrinti kontaktą",
     "deleteContactBlockedByMatters": "Šis kontaktas vis dar priskirtas kaip klientas bylose. Prieš ištrindami kontaktą, perskirkite arba ištrinkite tas bylas.",
-    "deleteContactConfirmDescription": "Ar tikrai norite ištrinti šį kontaktą? Šio veiksmo negalima atšaukti.",
+    "deleteContactTitle": "Ištrinti kontaktą „{name}“?",
     "deleteNotFoundCount": "Nerasti kontaktai: {count}.",
     "deleteSelected": "Ištrinti {count, plural, one {# kontaktą} few {# kontaktus} many {# kontakto} other {# kontaktų}}",
     "deleteSelectedConfirm": "Visam laikui ištrinti {count, plural, one {# kontaktą} few {# kontaktus} many {# kontakto} other {# kontaktų}}? Šio veiksmo anuliuoti negalima.",

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -128,7 +129,8 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
         onConfirm={remove}
         onOpenChange={setIsDeleting}
         open={isDeleting}
-        title={tTests("deleteTitle")}
+        phrase="in-title"
+        title={tTests("deleteTitle", { name: isolatedText(matterName) })}
       />
     </>
   );

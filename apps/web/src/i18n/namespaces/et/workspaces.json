@@ -814,7 +814,6 @@
       "changedToNobody": "Midagi just muutus. Kinnitage uuesti.",
       "checkFailed": "Avaldamata muudatusi ei saanud kontrollida.",
       "checking": "Avaldamata muudatuste kontrollimine…",
-      "copyName": "Kopeeri nimi",
       "nextName": "{names}, {name}",
       "own": "Kustutatakse ka teie avaldamata muudatused.",
       "people": "Kustutatakse ka avaldamata muudatused: {names}",

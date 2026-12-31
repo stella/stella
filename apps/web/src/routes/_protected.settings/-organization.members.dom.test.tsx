@@ -377,8 +377,10 @@ test.each([{ reply: "refused" }, { reply: "lost" }] as const)(
         const submit = dialog.getByRole("button", {
           name: messages.common.removeMember,
         });
+        // Two members can have the same name; the address tells them apart.
+        expect(dialog.queryAllByText("member@example.test").length).toBe(1);
         fireEvent.change(dialog.getByRole("textbox"), {
-          target: { value: "intern@example.test" },
+          target: { value: "Directory intern" },
         });
         expect(submit.matches(":disabled, [aria-disabled=true]")).toBe(true);
         await act(async () => {
@@ -392,7 +394,7 @@ test.each([{ reply: "refused" }, { reply: "lost" }] as const)(
         expect(requests).toEqual([]);
         const retry = within(await openRemoval());
         fireEvent.change(retry.getByRole("textbox"), {
-          target: { value: "member@example.test" },
+          target: { value: "Directory member" },
         });
         const confirm = retry.getByRole("button", {
           name: messages.common.removeMember,
@@ -452,9 +454,7 @@ test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
           fireEvent.click(option);
         });
         const dialog = within(await screen.findByRole("alertdialog"));
-        fireEvent.change(dialog.getByRole("textbox"), {
-          target: { value: "member@example.test" },
-        });
+        expect(dialog.queryAllByRole("textbox").length).toBe(0);
         const confirm = dialog.getByRole("button", {
           name: messages.organization.members.changeRole,
         });

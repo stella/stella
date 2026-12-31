@@ -385,8 +385,9 @@
     "letterhead": {
       "description": "Izvēlieties DOCX failu ar galvenēm vai kājenēm, tostarp pirmajai lappusei. Esošie dokumenti nemainīsies.",
       "name": "Veidlapa",
-      "remove": "Vai noņemt veidlapu turpmākajiem dokumentiem un veidnēm?",
+      "remove": "Jaunie dokumenti tiks veidoti bez tās. Esošie dokumenti nemainīsies.",
       "removeFailed": "Neizdevās noņemt veidlapu",
+      "removeTitle": "Vai noņemt organizācijas veidlapu?",
       "replace": "Aizstāt DOCX failu",
       "saveFailed": "Neizdevās saglabāt veidlapu",
       "template": "Pievienot veidlapu, ja veidnē nav galveņu un kājeņu",
@@ -565,6 +566,7 @@
     "turnOn": "Ieslēgt",
     "type": "Tips",
     "typeNameToConfirm": "Ievadiet nosaukumu, lai apstiprinātu",
+    "typeWordsToConfirm": "Ievadiet „{words}”, lai apstiprinātu",
     "unassigned": "Nav piešķirts",
     "unavailable": "Nav pieejams",
     "uncategorized": "Nekategorizēts",

@@ -13,6 +13,7 @@ import {
 import {
   destructiveConfirmationState,
   textToType,
+  typingFocus,
 } from "../lib/destructive-confirmation";
 import {
   AlertDialog,
@@ -26,8 +27,10 @@ import {
   AlertDialogTrigger,
 } from "./alert-dialog";
 import { Button } from "./button";
+import { ConfirmationCopy } from "./confirmation-copy";
 import { DecisionBar } from "./decision-bar";
 import { DestructiveActionConfirmation } from "./destructive-action-confirmation";
+import type { ConfirmationPhrase } from "./destructive-action-confirmation";
 import { ScrollArea, ScrollAreaContent } from "./scroll-area";
 import { stellaToast } from "./toast";
 
@@ -217,20 +220,53 @@ const standsInScrollingText = (field: HTMLElement | null) => {
   return text ? text.scrollHeight > text.clientHeight : false;
 };
 
-type NameCopy = {
-  /** Brings the person to the field, where paste works at once. */
-  onCopied: () => void;
-  /** The name as the field accepts it. */
-  text: string;
+/**
+ * What the dialog says and holds, as it was, while it fades out: a caller lets
+ * go of the item as the dialog closes, and the typed text starts anew.
+ */
+const KeptWhileClosing = React.memo(
+  ({
+    children,
+  }: {
+    children: React.ReactNode;
+    open: boolean;
+  }): React.ReactNode => children,
+  (_, next) => !next.open,
+);
+
+type ConfirmTitleProps = {
+  confirmation: string;
+  field: React.RefObject<HTMLInputElement | null>;
+  phrase: ConfirmationPhrase;
+  title: React.ReactNode;
 };
 
-type RenderNameCopy = (copy: NameCopy) => React.ReactElement;
-
-/** The caller's own Copy control, right after the name in the title. */
-const TitleNameCopy = ({
-  render,
-  ...copy
-}: NameCopy & { render: RenderNameCopy }) => render(copy);
+/** The question, and the Copy of a name in it. */
+const ConfirmTitle = ({
+  confirmation,
+  field,
+  phrase,
+  title,
+}: ConfirmTitleProps) => {
+  const titleId = React.useId();
+  return (
+    // Beside the heading, not in it: the dialog is named by the title.
+    <div className="wrap-anywhere">
+      <AlertDialogTitle className="inline leading-snug" id={titleId}>
+        {title}
+      </AlertDialogTitle>{" "}
+      {phrase === "in-title" ? (
+        <ConfirmationCopy
+          // Another name has not been copied yet.
+          key={confirmation}
+          describedBy={titleId}
+          field={field}
+          text={textToType(confirmation)}
+        />
+      ) : null}
+    </div>
+  );
+};
 
 type DestructiveConfirmDialogProps = {
   cancelLabel: React.ReactNode;
@@ -238,12 +274,10 @@ type DestructiveConfirmDialogProps = {
   confirmation: string;
   /** A line or two that go with the description and may change. */
   children?: React.ReactNode;
-  description: React.ReactNode;
-  /**
-   * For a title that holds the whole name: its Copy stands right after it, and
-   * the field does not repeat the name.
-   */
-  nameCopyInTitle?: RenderNameCopy | undefined;
+  /** What the title does not say yet; leave it out where that is nothing. */
+  description?: React.ReactNode;
+  /** Which of the two, `title` or `inputLabel`, holds the text to type. */
+  phrase: ConfirmationPhrase;
   /** What changed since the person last read; stands above the buttons. */
   notice?: React.ReactNode;
   /** Says why a rejected action failed. */
@@ -270,11 +304,11 @@ const DestructiveConfirmDialog = ({
   disabledReason,
   inputLabel,
   loading = false,
-  nameCopyInTitle,
   notice,
   onConfirm,
   onOpenChange,
   open,
+  phrase,
   title,
 }: DestructiveConfirmDialogProps) => {
   const [typed, setTyped] = useKeyedState(open, "");
@@ -302,66 +336,46 @@ const DestructiveConfirmDialog = ({
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup
-        // The Copy comes first in the order, the typing first in the task. On
-        // a touch screen the field would open a keyboard over the text, so the
-        // dialog takes the focus. Asked of the screen: a dialog opened by its
-        // `open` alone is not told what opened it. A field below the fold would
-        // scroll the text away before it is read.
+        // The Copy comes first in the order, the typing first in the task. A
+        // field below the fold would scroll the text away before it is read.
         initialFocus={() =>
-          window.matchMedia("(pointer: coarse)").matches ||
           standsInScrollingText(nameField.current)
             ? nameField.current?.closest<HTMLElement>('[role="alertdialog"]')
-            : nameField.current
+            : typingFocus(nameField.current)
         }
       >
         <ConfirmText>
-          <AlertDialogHeader
-            // One edge for the title, a long name in it and the lines below.
-            className={
-              nameCopyInTitle === undefined ? undefined : "max-sm:text-start"
-            }
-          >
-            {nameCopyInTitle === undefined ? (
-              <AlertDialogTitle>{title}</AlertDialogTitle>
-            ) : (
-              // Beside the heading, not in it: the dialog is named by the title.
-              <div className="wrap-anywhere">
-                <AlertDialogTitle className="inline leading-snug">
-                  {title}
-                </AlertDialogTitle>{" "}
-                <TitleNameCopy
-                  // Another name has not been copied yet.
-                  key={confirmation}
-                  onCopied={() => {
-                    nameField.current?.focus();
-                  }}
-                  render={nameCopyInTitle}
-                  text={textToType(confirmation)}
-                />
-              </div>
-            )}
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-            {children}
-          </AlertDialogHeader>
-          <AlertDialogPanel
-            className={
-              hasMessage
-                ? "in-[[data-slot=alert-dialog-popup]:has([data-slot=alert-dialog-footer])]:pb-1"
-                : undefined
-            }
-          >
-            <DestructiveActionConfirmation
-              confirmation={confirmation}
-              label={inputLabel}
-              onValueChange={setTyped}
-              phrase={nameCopyInTitle === undefined ? "shown" : "in-title"}
-              placeholder={
-                nameCopyInTitle === undefined ? confirmation : undefined
+          <KeptWhileClosing open={open}>
+            {/* One edge for the title, a long name in it and the lines below. */}
+            <AlertDialogHeader className="max-sm:text-start">
+              <ConfirmTitle
+                confirmation={confirmation}
+                field={nameField}
+                phrase={phrase}
+                title={title}
+              />
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+              {children}
+            </AlertDialogHeader>
+            <AlertDialogPanel
+              className={
+                hasMessage
+                  ? "in-[[data-slot=alert-dialog-popup]:has([data-slot=alert-dialog-footer])]:pb-1"
+                  : undefined
               }
-              ref={nameField}
-              value={typed}
-            />
-          </AlertDialogPanel>
+            >
+              <DestructiveActionConfirmation
+                confirmation={confirmation}
+                label={inputLabel}
+                onValueChange={setTyped}
+                phrase={phrase}
+                ref={nameField}
+                value={typed}
+              />
+            </AlertDialogPanel>
+          </KeptWhileClosing>
         </ConfirmText>
         {hasMessage ? (
           <AlertDialogPanel className="space-y-3 pt-2">
@@ -404,8 +418,9 @@ type DestructiveConfirmContentProps = {
   cancelLabel: React.ReactNode;
   /** The verb and its object: "Delete rate table", never "Confirm". */
   confirmLabel: React.ReactNode;
-  /** What goes with the item, and whether it can come back. */
-  description: React.ReactNode;
+  /** What goes with the item, and whether it can come back; leave it out where
+   *  nothing does. */
+  description?: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
   /** Another way on, between Cancel and the action. */
@@ -468,22 +483,28 @@ const DestructiveConfirm = ({
       <AlertDialogPopup
         initialFocus={(interaction) => {
           // A controlled opening without a trigger has no interaction type.
+          // What opened it still has the focus, and shows it after a key.
           const touch =
             interaction === "touch" ||
             (interaction === "" &&
-              window.matchMedia("(pointer: coarse)").matches);
+              window.matchMedia("(pointer: coarse)").matches &&
+              document.activeElement?.matches(":focus-visible") !== true);
           return touch
             ? cancel.current?.closest<HTMLElement>('[role="alertdialog"]')
             : cancel.current;
         }}
       >
         <ConfirmText>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="leading-snug wrap-anywhere">
-              {title}
-            </AlertDialogTitle>
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-          </AlertDialogHeader>
+          <KeptWhileClosing open={isOpen}>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="leading-snug wrap-anywhere">
+                {title}
+              </AlertDialogTitle>
+              {description === undefined ? null : (
+                <AlertDialogDescription>{description}</AlertDialogDescription>
+              )}
+            </AlertDialogHeader>
+          </KeptWhileClosing>
         </ConfirmText>
         {phase.type === "failed" ? (
           <AlertDialogPanel>

@@ -814,7 +814,6 @@
       "changedToNobody": "Es hat sich gerade etwas geändert. Bestätigen Sie erneut.",
       "checkFailed": "Es konnte nicht geprüft werden, ob es unveröffentlichte Änderungen gibt.",
       "checking": "Es wird geprüft, ob es unveröffentlichte Änderungen gibt…",
-      "copyName": "Namen kopieren",
       "nextName": "{names}, {name}",
       "own": "Ihre unveröffentlichten Änderungen werden auch gelöscht.",
       "people": "Unveröffentlichte Änderungen werden auch gelöscht: {names}",
