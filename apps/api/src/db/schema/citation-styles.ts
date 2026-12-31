@@ -33,7 +33,7 @@ export const citationStyleUserChoices = p.pgTable(
     p.primaryKey({ columns: [table.organizationId, table.userId] }),
     // Account deletion finds a member's rows across organizations.
     p.index("citation_style_user_choices_user_idx").on(table.userId),
-    ...userOrganizationPolicies(),
+    ...userOrganizationPolicies("organizationFirst"),
     ...accountErasureUserOwnerPolicies("citation_style_user_choices"),
   ],
 );

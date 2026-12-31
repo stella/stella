@@ -35,7 +35,7 @@ export const chatRunOnUserChoices = p.pgTable(
     p.primaryKey({ columns: [table.organizationId, table.userId] }),
     // Account deletion finds a member's rows across organizations.
     p.index("chat_run_on_user_choices_user_idx").on(table.userId),
-    ...userOrganizationPolicies(),
+    ...userOrganizationPolicies("organizationFirst"),
     ...accountErasureUserOwnerPolicies("chat_run_on_user_choices"),
   ],
 );

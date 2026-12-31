@@ -67,12 +67,23 @@ const policySql = (value: SQL | undefined) =>
 const compactSql = (expression: string) =>
   expression.toLowerCase().replace(/\s+/gu, "");
 
-const WORKSPACE_SCOPE_SQL = compactSql(
-  "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw) END",
-);
-const ORGANIZATION_SCOPE_SQL = compactSql(
-  "organization_id = (SELECT current_setting('app.organization_id', true))",
-);
+/** Every wording of a tenant scope the migrations gave a policy. */
+const SCOPE_SQL: Record<"workspace" | "organization", ReadonlySet<string>> = {
+  workspace: new Set(
+    [
+      "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw) END",
+      "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT authorized_workspace_id FROM public.stella_authorized_workspaces) END",
+      "workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) OR workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw)",
+      // Admits only the workspaces the session names, so it is a scope too.
+      "workspace_id = ANY((SELECT current_setting('app.workspace_ids', true))::uuid[])",
+    ].map(compactSql),
+  ),
+  organization: new Set([
+    compactSql(
+      "organization_id = (SELECT current_setting('app.organization_id', true))",
+    ),
+  ]),
+};
 
 const hasOuterParentheses = (expression: string) => {
   if (!expression.startsWith("(") || !expression.endsWith(")")) {
@@ -211,7 +222,7 @@ const assertCacheableParent = (table: PgTable) => {
     policies.some((policy) =>
       conjunctionTerms(policySql(policy.using)).some(
         (term) =>
-          term !== WORKSPACE_SCOPE_SQL && term !== ORGANIZATION_SCOPE_SQL,
+          !SCOPE_SQL.workspace.has(term) && !SCOPE_SQL.organization.has(term),
       ),
     )
   ) {
@@ -239,10 +250,10 @@ const policyScopesColumn = (
         policy.for === "all") &&
       !ownerOnlySelect(table, policy),
   );
-  const scopeSql =
-    scope === "workspace" ? WORKSPACE_SCOPE_SQL : ORGANIZATION_SCOPE_SQL;
   const scopes = (policy: (typeof selectPolicies)[number]) =>
-    conjunctionTerms(policySql(policy.using)).includes(scopeSql);
+    conjunctionTerms(policySql(policy.using)).some((term) =>
+      SCOPE_SQL[scope].has(term),
+    );
   const scopePolicyName =
     scope === "workspace"
       ? (name: string) =>
@@ -276,8 +287,6 @@ const assertWriteScope = (
   scope: "workspace" | "organization",
 ) => {
   const config = getTableConfig(table);
-  const scopeSql =
-    scope === "workspace" ? WORKSPACE_SCOPE_SQL : ORGANIZATION_SCOPE_SQL;
   for (const action of ["insert", "update"] as const) {
     const policies = config.policies.filter(
       (policy) =>
@@ -309,7 +318,7 @@ const assertWriteScope = (
     const terms = (expression: string) => conjunctionTerms(expression);
     const denies = (expression: string) => terms(expression).includes("false");
     const hasScope = (expression: string) =>
-      terms(expression).includes(scopeSql);
+      terms(expression).some((term) => SCOPE_SQL[scope].has(term));
     const permissiveChecks = permissive.filter(
       (policy) =>
         !denies(checkExpression(policy)) &&

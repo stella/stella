@@ -408,6 +408,9 @@ const isUnownedRowPolicyExpression = (table: string, expr: string) =>
 // Policy existence: every scoped table has policies
 // ════════════════════════════════════════════════════════
 
+/** The whole predicate of a policy that reads only the session's setting. */
+const NAMED_WORKSPACES_PREDICATE = `(workspace_id = ANY ((( SELECT current_setting('${SETTING_WORKSPACE_IDS}'::text, true) AS current_setting))::uuid[]))`;
+
 describe("policy coverage", () => {
   test("recorded payment insert classification requires its complete restrictive fence", () => {
     const policy = {
@@ -1125,7 +1128,10 @@ describe("policy coverage", () => {
         }
         expect(expr).toContain("workspace_id");
         expect(expr).toContain(SETTING_WORKSPACE_IDS);
-        expect(expr).toContain(WORKSPACE_ACCESS_VIEW_NAME);
+        // A policy without the view admits the named workspaces and no more.
+        if (expr !== NAMED_WORKSPACES_PREDICATE) {
+          expect(expr).toContain(WORKSPACE_ACCESS_VIEW_NAME);
+        }
         expect(expr).not.toContain("stella_workspace_is_authorized");
       }
     }

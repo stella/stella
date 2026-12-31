@@ -632,7 +632,10 @@ export const searchDocumentPreviewPassages = p.pgTable(
         foreignColumns: [workspaces.id, workspaces.organizationId],
       })
       .onDelete("cascade"),
-    ...wsOrganizationReadOnlyPolicies("search_document_preview_passages"),
+    ...wsOrganizationReadOnlyPolicies(
+      "search_document_preview_passages",
+      "organizationFirst",
+    ),
     ...entityFeaturePolicies(
       table,
       new Map([
@@ -797,6 +800,7 @@ export const workspaceSearchDocumentPreviewPassages = p.pgTable(
       .onDelete("cascade"),
     ...wsOrganizationReadOnlyPolicies(
       "workspace_search_document_preview_passages",
+      "organizationFirst",
     ),
   ],
 );

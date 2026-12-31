@@ -338,7 +338,10 @@ export const legalListVerificationReadReceipts = p.pgTable(
         ],
       ]),
     ),
-    ...wsOrganizationUserPolicies("legal_list_verification_read_receipts"),
+    ...wsOrganizationUserPolicies(
+      "legal_list_verification_read_receipts",
+      "flat",
+    ),
   ],
 );
 
