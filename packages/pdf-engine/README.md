@@ -2,8 +2,10 @@
 
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
 needs another Darkline operation. Keep all Wasm modules on the same revision.
-The native CLI in the API image is a published build without the local patches:
-update it only to a version whose page text equals the reader's. The reader embeds fonts and character maps. Darkline
+The API uses the native CLI for rendering and page information. Read text through
+the same isolated Darkline Wasm worker in every environment. The published CLI
+can substitute ActualText for drawn glyphs, which changes selection offsets.
+The reader embeds fonts and character maps. Darkline
 uses DejaVu Sans for missing standard-font outlines, preserving the original
 font and metrics for glyphs that already have outlines. Page assembly,
 previews, raster exports, model labels, metadata, invoices, text markup and
