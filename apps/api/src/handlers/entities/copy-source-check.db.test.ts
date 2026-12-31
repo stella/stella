@@ -2032,6 +2032,8 @@ test.each([
               entityId: targetEntityId,
               fieldId: expect.any(String),
             },
+        droppedColumns: [],
+        droppedFiles: { count: 0, files: [] },
       };
       expect(overlapping).toEqual(expected);
       expect(await first).toEqual(overlapping);

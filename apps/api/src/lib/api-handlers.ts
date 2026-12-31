@@ -2179,6 +2179,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.attachments ? { attachments: error.attachments } : {}),
   ...(error.unsavedText ? { unsavedText: error.unsavedText } : {}),
   ...(error.taskLinks ? { taskLinks: error.taskLinks } : {}),
+  ...(error.droppedColumns ? { droppedColumns: error.droppedColumns } : {}),
   ...(error.endingText ? { endingText: error.endingText } : {}),
   ...(error.providerRefusals
     ? { providerRefusals: error.providerRefusals }

@@ -295,6 +295,7 @@ const assertReturnedAllowlist = (returned: unknown): void => {
           "confirmation",
           "contactUrl",
           "creditLimit",
+          "droppedColumns",
           "endingText",
           "error",
           "hint",

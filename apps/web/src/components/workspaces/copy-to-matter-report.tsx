@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useShowMoreLabel } from "@/components/capped-items";
@@ -8,7 +9,10 @@ import type {
   CopyToMatterFailure,
   MoveMode,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
-import { TransferFailures } from "@/components/workspaces/copy-to-matter-failures";
+import {
+  TransferFailures,
+  useLeftOutNotice,
+} from "@/components/workspaces/copy-to-matter-failures";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -18,6 +22,8 @@ type TransferReport = {
   /** How many items were transferred or refused. */
   settledCount: number;
   failures: readonly CopyToMatterFailure[];
+  /** What each transferred item left out. */
+  leftOut: readonly TransferLeftOut[];
   firstError: unknown;
   /** The dialog already names a single item. */
   named: boolean;
@@ -28,11 +34,13 @@ export const useReportTransfer = () => {
   const t = useTranslations();
   const navigate = useNavigate();
   const showMoreLabel = useShowMoreLabel();
+  const leftOutNotice = useLeftOutNotice();
   return ({
     action,
     targetWorkspaceId,
     settledCount,
     failures,
+    leftOut,
     firstError,
     named,
   }: TransferReport): "partial" | "refused" | "transferred" => {
@@ -67,9 +75,13 @@ export const useReportTransfer = () => {
         );
       },
     };
+    // A move asked about it before.
+    const leftOutDescription =
+      action === "copy" ? leftOutNotice(leftOut) : undefined;
     if (failures.length === 0) {
       stellaToast.add({
         title: successTitle,
+        description: leftOutDescription,
         type: "success",
         action: goToMatterAction,
         timeout: 10_000,
@@ -83,7 +95,12 @@ export const useReportTransfer = () => {
           : t("workspaces.copyToMatter.notMovedCount", {
               count: failures.length,
             }),
-      description: failureDescription,
+      description: (
+        <>
+          {failureDescription}
+          {leftOutDescription}
+        </>
+      ),
       type: "warning",
       action: goToMatterAction,
       timeout: 0,

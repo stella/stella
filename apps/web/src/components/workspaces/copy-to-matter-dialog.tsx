@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
+import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import {
@@ -29,12 +30,14 @@ import {
   type CopyToMatterEntity,
   type CopyToMatterFailure,
   getCopyToMatterRootEntities,
-  type LinkedItem,
+  itemWithLosses,
   type MoveMode,
+  NO_LOSSES,
+  type TransferItem,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { useTransferRefusalReason } from "@/components/workspaces/copy-to-matter-failures";
+import { TransferLossesConfirmation } from "@/components/workspaces/copy-to-matter-losses";
 import { useReportTransfer } from "@/components/workspaces/copy-to-matter-report";
-import { TaskLinksConfirmation } from "@/components/workspaces/copy-to-matter-task-links";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -58,14 +61,14 @@ type CopyToMatterDialogProps = {
 
 type TransferIntent = {
   workspaceId: string;
-  items: (CopyToMatterEntity | LinkedItem)[];
+  items: TransferItem[];
   action: MoveMode;
   destination: MatterTarget;
 };
 
-/** The items a move left in place until the person accepts losing their links. */
-type TaskLinksQuestion = {
-  items: LinkedItem[];
+/** The items a move left in place until the person accepts what they lose. */
+type LossesQuestion = {
+  items: TransferItem[];
   destination: MatterTarget;
   /** Whether other items of the selection have already moved. */
   othersMoved: boolean;
@@ -233,7 +236,7 @@ const useSubmittedTransfers = (
 
 type RequestTransferOptions = {
   workspaceId: string;
-  item: TransferIntent["items"][number];
+  item: TransferItem;
   action: MoveMode;
   target: { workspaceId: string; parentId: string | null };
   targetEntityId: SafeId<"entity"> | undefined;
@@ -247,6 +250,7 @@ const requestTransfer = async ({
   targetEntityId,
 }: RequestTransferOptions) =>
   await Result.tryPromise(async () => {
+    const { taskLinks, droppedColumns } = item.losses;
     const entitiesApi = api.entities({
       workspaceId: toSafeId<"workspace">(workspaceId),
     });
@@ -258,11 +262,12 @@ const requestTransfer = async ({
         : null,
       deleteSource: action === "move",
       targetEntityId,
-      ...("confirmedTaskLinks" in item && {
-        confirmedTaskLinks: item.confirmedTaskLinks,
+      ...(taskLinks > 0 && { confirmedTaskLinks: taskLinks }),
+      ...(droppedColumns !== null && {
+        confirmedDroppedColumns: droppedColumns.confirmation,
       }),
     });
-    return { data, error };
+    return error ? { data: null, error } : { data, error: null };
   });
 
 const CopyToMatterForm = ({
@@ -288,7 +293,7 @@ const CopyToMatterForm = ({
         }
       : null,
   );
-  const [question, setQuestion] = useState<TaskLinksQuestion | null>(null);
+  const [question, setQuestion] = useState<LossesQuestion | null>(null);
   const resolveTarget = useResolveMatterTarget();
   const targetIdFor = useCopyTargetIds();
   const refusalReason = useTransferRefusalReason();
@@ -314,7 +319,7 @@ const CopyToMatterForm = ({
     const resolved = await resolveTarget(destination);
     if (Result.isError(resolved)) {
       notifyUserError(resolved.error, t("errors.actionFailed"));
-      return { outcome: "refused" as const, moved, linked: null };
+      return { outcome: "refused" as const, moved, waiting: null };
     }
     const { workspaceId: targetWorkspaceId, parentId: targetParentId } =
       resolved.value;
@@ -330,12 +335,14 @@ const CopyToMatterForm = ({
     }
 
     const failures: CopyToMatterFailure[] = [];
-    const linkedItems: LinkedItem[] = [];
+    const lossyItems: TransferItem[] = [];
     const unanswered: CopyToMatterFailure[] = [];
+    const leftOut: TransferLeftOut[] = [];
     let firstError: unknown;
-    let firstLinkedError: unknown;
+    let firstLossyError: unknown;
     for (const item of items) {
       const { entityId, entityName } = item;
+      const failed = (reason: string) => ({ entityId, entityName, reason });
       // One at a time: a partial failure leaves a deterministic prefix
       // transferred, and the run goes on to report every item that stayed.
       const result = await requestTransfer({
@@ -348,33 +355,28 @@ const CopyToMatterForm = ({
 
       if (Result.isError(result)) {
         firstError ??= result.error;
-        failures.push({
-          entityId,
-          entityName,
-          reason: t("errors.actionFailed"),
-        });
+        failures.push(failed(t("errors.actionFailed")));
         continue;
       }
-      const { error } = result.value;
-      const taskLinks =
-        error?.value && error.value.code !== API_VALIDATION_ERROR_CODE
-          ? error.value.taskLinks
-          : undefined;
+      const { data, error } = result.value;
       if (error) {
-        const failure = {
-          entityId,
-          entityName,
-          reason: refusalReason(error.value),
-        };
-        if (taskLinks) {
-          firstLinkedError ??= toAPIError(error);
-          linkedItems.push({ ...item, confirmedTaskLinks: taskLinks.count });
-          unanswered.push(failure);
-        } else {
+        const failure = failed(refusalReason(error.value));
+        const lossyItem =
+          error.value && error.value.code !== API_VALIDATION_ERROR_CODE
+            ? itemWithLosses(item, error.value)
+            : null;
+        if (lossyItem === null) {
           firstError ??= toAPIError(error);
           failures.push(failure);
+        } else {
+          firstLossyError ??= toAPIError(error);
+          lossyItems.push(lossyItem);
+          unanswered.push(failure);
         }
-      } else if (action === "move") {
+        continue;
+      }
+      leftOut.push(data);
+      if (action === "move") {
         moved.push(entityId);
       }
     }
@@ -391,27 +393,29 @@ const CopyToMatterForm = ({
     const outcome = report({
       action,
       targetWorkspaceId,
-      settledCount: items.length - linkedItems.length,
+      settledCount: items.length - lossyItems.length,
       failures,
+      leftOut,
       firstError,
       named: singleEntity !== undefined,
     });
-    const linked =
-      linkedItems.length > 0
+    const waiting =
+      lossyItems.length > 0
         ? {
-            question: { items: linkedItems, destination: resolvedDestination },
+            question: { items: lossyItems, destination: resolvedDestination },
             unanswered: {
               action,
               targetWorkspaceId,
-              settledCount: linkedItems.length,
+              settledCount: lossyItems.length,
               failures: unanswered,
-              firstError: firstLinkedError,
+              leftOut: [],
+              firstError: firstLossyError,
               // Shown once this dialog is gone, so nothing else names the item.
               named: false,
             },
           }
         : null;
-    return { outcome, moved, linked };
+    return { outcome, moved, waiting };
   };
 
   const transfer = useResourceMutation({
@@ -435,17 +439,17 @@ const CopyToMatterForm = ({
       return;
     }
     await flight.run(async () => {
-      const { outcome, linked } = await transfer.mutateAsync(intent);
+      const { outcome, waiting } = await transfer.mutateAsync(intent);
       if (!isMounted()) {
-        if (linked !== null) {
+        if (waiting !== null) {
           // With the dialog gone nobody can be asked.
-          report(linked.unanswered);
+          report(waiting.unanswered);
         }
         return;
       }
       const anyMoved = othersMoved || outcome === "transferred";
-      if (linked !== null) {
-        setQuestion({ ...linked.question, othersMoved: anyMoved });
+      if (waiting !== null) {
+        setQuestion({ ...waiting.question, othersMoved: anyMoved });
       } else if (anyMoved) {
         onOpenChange(false);
       }
@@ -458,7 +462,10 @@ const CopyToMatterForm = ({
     await send(
       {
         workspaceId: sourceWorkspaceId,
-        items: transferEntities,
+        items: transferEntities.map((entity) => ({
+          ...entity,
+          losses: NO_LOSSES,
+        })),
         action: mode,
         destination: target,
       },
@@ -557,7 +564,7 @@ const CopyToMatterForm = ({
         />
       </DialogFooter>
       {question !== null && (
-        <TaskLinksConfirmation
+        <TransferLossesConfirmation
           items={question.items}
           named={singleEntity !== undefined}
           onCancel={() => {
@@ -579,7 +586,7 @@ const CopyToMatterForm = ({
                 },
                 othersMoved,
               ),
-              "copy-to-matter-dialog.confirm-task-links",
+              "copy-to-matter-dialog.confirm-losses",
             );
           }}
         />

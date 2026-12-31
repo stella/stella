@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { TransferLeftOut } from "@stll/api-contract/handler-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -11,6 +13,11 @@ const copying = Promise.withResolvers<Response>();
 const transfers: unknown[] = [];
 const lostReplies = { remaining: 0 };
 const reads: string[] = [];
+const NOTHING_LEFT_OUT: TransferLeftOut = {
+  droppedColumns: [],
+  droppedFiles: { count: 0, files: [] },
+};
+let leftOut = NOTHING_LEFT_OUT;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -27,6 +34,7 @@ globalThis.fetch = Object.assign(
       return Response.json({
         entityId: "copy-id",
         field: { fieldId: "fresh-field" },
+        ...leftOut,
       });
     }
     if (path.endsWith("/workspaces")) {
@@ -64,6 +72,8 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { stellaToast } = await import("@stll/ui/toast");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -133,9 +143,11 @@ const surface = (activeOrganizationId: string) => (
       }}
     >
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <TooltipProvider>
-          <Source />
-        </TooltipProvider>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <TooltipProvider>
+            <Source />
+          </TooltipProvider>
+        </FormattingProvider>
       </IntlProvider>
     </AuthenticatedUserProvider>
   </QueryClientProvider>
@@ -165,7 +177,11 @@ test("returning to an organization starts a fresh transfer even while its previo
   await click(screen.getByText(messages.common.next));
   await act(async () => {
     copying.resolve(
-      Response.json({ entityId: "copy-id", field: { fieldId: "copy-field" } }),
+      Response.json({
+        entityId: "copy-id",
+        field: { fieldId: "copy-field" },
+        ...NOTHING_LEFT_OUT,
+      }),
     );
     await copying.promise;
   });
@@ -214,4 +230,29 @@ test("copying again after a lost reply names the same copy, and a finished copy 
   await click(copyButton());
   await waitFor(() => expect(transfers).toHaveLength(sent + 3));
   expect(transfers.at(-1)).not.toEqual(lost);
+});
+
+test("a copy says which values it could not take along", async () => {
+  openSource("field-1");
+  leftOut = {
+    ...NOTHING_LEFT_OUT,
+    droppedColumns: [{ columnName: "Judge", documents: 1 }],
+  };
+  const add = spyOn(stellaToast, "add").mockReturnValue("copied");
+  try {
+    render(surface("fourth"));
+    await click(screen.getByText(messages.common.next));
+    await click(copyButton());
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    const { description } =
+      add.mock.lastCall?.[0] ?? panic("No notification was shown");
+    const { container } = render(<div>{description}</div>);
+    expect(container.textContent).toContain("Judge");
+    expect(container.textContent).toContain(
+      messages.workspaces.copyToMatter.originalKeepsEverything,
+    );
+  } finally {
+    add.mockRestore();
+    leftOut = NOTHING_LEFT_OUT;
+  }
 });

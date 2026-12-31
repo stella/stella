@@ -16,6 +16,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   documentProcessingRuns,
   entities,
+  entityLinks,
   entityVersions,
   fields,
   properties,
@@ -37,6 +38,7 @@ import {
   enqueueEntitySearchRepairs,
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
+import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -269,6 +271,8 @@ type TransferOptions = {
   /** The value whose copy the answer names. */
   sourceFieldId?: SafeId<"field"> | undefined;
   move?: boolean;
+  /** What the person already agreed to lose. */
+  agreed?: { confirmedDroppedColumns?: string; confirmedTaskLinks?: number };
   wrapDb?: (safeDb: SafeDb) => SafeDb;
 };
 
@@ -279,6 +283,7 @@ const transfer = async ({
   into,
   sourceFieldId,
   move = false,
+  agreed = {},
   wrapDb = (safeDb) => safeDb,
 }: TransferOptions) => {
   queued.runs.length = 0;
@@ -297,6 +302,7 @@ const transfer = async ({
         targetParentId: into ?? null,
         deleteSource: move,
         sourceFieldId,
+        ...agreed,
       },
       request: new Request("https://api.example.test/v1/entities"),
       route:
@@ -353,6 +359,7 @@ type ColumnCase = {
   source: { column: Column; content: FieldContent }[];
   target: Column[];
   arrives: { column: string; content: FieldContent }[];
+  leftOut?: string[];
 };
 
 const COLUMN_CASES: ColumnCase[] = [
@@ -365,6 +372,26 @@ const COLUMN_CASES: ColumnCase[] = [
     ],
     target: [plain("Court", "text"), plain("Hearing", "date")],
     arrives: [{ column: "Court", content: written("Brno") }],
+    leftOut: ["Judge", "Hearing"],
+  },
+  {
+    rule: "of two columns of one name the second has no place",
+    source: [
+      { column: plain("Note", "text"), content: written("First") },
+      { column: plain("Note", "text"), content: written("Second") },
+    ],
+    target: [plain("Note", "text")],
+    arrives: [{ column: "Note", content: written("First") }],
+    leftOut: ["Note"],
+  },
+  {
+    rule: "an empty column of one name does not take the place of the other",
+    source: [
+      { column: plain("Note", "text"), content: written("") },
+      { column: plain("Note", "text"), content: written("Second") },
+    ],
+    target: [plain("Note", "text")],
+    arrives: [{ column: "Note", content: written("Second") }],
   },
   {
     rule: "the document type finds its column under another name",
@@ -383,6 +410,7 @@ const COLUMN_CASES: ColumnCase[] = [
     source: [{ column: documentType("Document Type"), content: chosen("NDA") }],
     target: [list("Status")],
     arrives: [],
+    leftOut: ["Document Type"],
   },
   {
     rule: "the document type does not land in a list of the same name filled by hand",
@@ -391,6 +419,7 @@ const COLUMN_CASES: ColumnCase[] = [
     ],
     target: [{ ...list("Type de document"), tool: BY_HAND }],
     arrives: [],
+    leftOut: ["Type de document"],
   },
   {
     rule: "of two document type columns only the marked one is copied",
@@ -400,35 +429,48 @@ const COLUMN_CASES: ColumnCase[] = [
     ],
     target: [documentType("Type de document"), list("Document Type")],
     arrives: [{ column: "Type de document", content: chosen("NDA") }],
+    leftOut: ["Document Type"],
   },
 ];
 
 describe("the values of a document copied into another matter", () => {
-  test.each(COLUMN_CASES)("$rule", async ({ source, target, arrives }) => {
-    const from = await newMatter(source.map(({ column }) => column));
-    const to = await newMatter(target);
-    const entityId = await newItem({
-      workspaceId: from.workspaceId,
-      values: source.map(({ content }, index) => ({
-        propertyId:
-          from.columnsOfItsOwn[index] ?? panic("A value has no column"),
-        content,
-      })),
-    });
+  test.each(COLUMN_CASES)(
+    "$rule",
+    async ({ source, target, arrives, leftOut = [] }) => {
+      const from = await newMatter(source.map(({ column }) => column));
+      const to = await newMatter(target);
+      const entityId = await newItem({
+        workspaceId: from.workspaceId,
+        values: source.map(({ content }, index) => ({
+          propertyId:
+            from.columnsOfItsOwn[index] ?? panic("A value has no column"),
+          content,
+        })),
+      });
 
-    expect(
-      await transfer({ from: from.workspaceId, to: to.workspaceId, entityId }),
-    ).toEqual({
-      entityId: expect.any(String),
-      entityIds: [expect.any(String)],
-      field: null,
-    });
+      expect(
+        await transfer({
+          from: from.workspaceId,
+          to: to.workspaceId,
+          entityId,
+        }),
+      ).toEqual({
+        entityId: expect.any(String),
+        entityIds: [expect.any(String)],
+        field: null,
+        droppedColumns: leftOut.map((columnName) => ({
+          columnName,
+          documents: 1,
+        })),
+        droppedFiles: { count: 0, files: [] },
+      });
 
-    expect(await valuesIn(to.workspaceId)).toEqual(
-      arrives.map((value) => ({ id: expect.any(String), ...value })),
-    );
-    expect(await valuesIn(from.workspaceId)).toHaveLength(source.length);
-  });
+      expect(await valuesIn(to.workspaceId)).toEqual(
+        arrives.map((value) => ({ id: expect.any(String), ...value })),
+      );
+      expect(await valuesIn(from.workspaceId)).toHaveLength(source.length);
+    },
+  );
 });
 
 describe("the files of a document copied into another matter", () => {
@@ -474,6 +516,17 @@ describe("the files of a document copied into another matter", () => {
         sourceFieldId: sourceField?.id,
         entityId: copy?.id,
         fieldId: value?.id,
+      },
+      droppedColumns: [],
+      droppedFiles: {
+        count: 1,
+        files: [
+          {
+            columnName: "Attachment",
+            documentName: "Agreement",
+            fileName: "Agreement",
+          },
+        ],
       },
     });
 
@@ -635,6 +688,410 @@ describe("the files of a document copied into another matter", () => {
         sourceWorkspaceId: from.workspaceId,
       },
     ]);
+  });
+});
+
+/** Everything a move could take from a matter, its stored files included. */
+const holdingsOf = async (workspaceId: SafeId<"workspace">) => ({
+  items: await database
+    .select()
+    .from(entities)
+    .where(eq(entities.workspaceId, workspaceId))
+    .orderBy(entities.id),
+  versions: await database
+    .select()
+    .from(entityVersions)
+    .where(eq(entityVersions.workspaceId, workspaceId))
+    .orderBy(entityVersions.id),
+  values: await database
+    .select()
+    .from(fields)
+    .where(eq(fields.workspaceId, workspaceId))
+    .orderBy(fields.id),
+  links: await database
+    .select()
+    .from(entityLinks)
+    .where(eq(entityLinks.workspaceId, workspaceId))
+    .orderBy(entityLinks.id),
+  files: [...store.objects]
+    .filter(([key]) => key.includes(workspaceId))
+    .map(([key, { bytes }]) => [key, new TextDecoder().decode(bytes)]),
+});
+
+const NOTHING = { items: [], versions: [], values: [], links: [], files: [] };
+
+/** The answer to a move that waits for the person's word on its columns. */
+const asksAbout = (columns: { columnName: string; documents: number }[]) => ({
+  code: 409,
+  response: {
+    // The code an app without the question already explains.
+    code: "entity_transfer_unavailable",
+    retryable: false,
+    message: expect.stringContaining("Nothing was moved."),
+    droppedColumns: {
+      type: "values",
+      confirmation: expect.any(String),
+      columns,
+    },
+  },
+});
+
+/** The word a refused move asks for, as its hint gives it to a program. */
+const confirmationOf = (answer: unknown) => {
+  const [, confirmation = panic("The answer asks for no confirmation")] =
+    /confirmedDroppedColumns: \\"([0-9a-f]{64})\\"/u.exec(
+      JSON.stringify(answer),
+    ) ?? [];
+  return confirmation;
+};
+
+/** Two matters, one document with a value the other matter has no column for. */
+const matterWithJudge = async () => {
+  const from = await newMatter([
+    plain("Court", "text"),
+    plain("Judge", "text"),
+  ]);
+  const to = await newMatter([plain("Court", "text")]);
+  const [court = panic("No column"), judge = panic("No column")] =
+    from.columnsOfItsOwn;
+  const [courtThere = panic("No column")] = to.columnsOfItsOwn;
+  const agreement = storedFile(from.workspaceId, {
+    bytes: "agreement",
+    mimeType: PDF_MIME_TYPE,
+  });
+  const entityId = await newItem({
+    workspaceId: from.workspaceId,
+    values: [
+      { propertyId: from.documentColumn, content: agreement },
+      { propertyId: court, content: written("Brno") },
+      { propertyId: judge, content: written("Novotná") },
+    ],
+  });
+  const move = async (agreed: TransferOptions["agreed"] = {}) =>
+    await transfer({
+      from: from.workspaceId,
+      to: to.workspaceId,
+      entityId,
+      move: true,
+      agreed,
+    });
+  return { from, to, entityId, court, judge, courtThere, move };
+};
+
+describe("a move that has no place for something", () => {
+  test("asks about the values first, and takes the document once the person agrees", async () => {
+    const { from, to, move } = await matterWithJudge();
+    const before = await holdingsOf(from.workspaceId);
+
+    const refused = await move();
+    expect(refused).toMatchObject(
+      asksAbout([{ columnName: "Judge", documents: 1 }]),
+    );
+    expect(await holdingsOf(from.workspaceId)).toEqual(before);
+    expect(await holdingsOf(to.workspaceId)).toEqual(NOTHING);
+
+    expect(
+      await move({ confirmedDroppedColumns: confirmationOf(refused) }),
+    ).toMatchObject({
+      entityId: expect.any(String),
+      droppedColumns: [{ columnName: "Judge", documents: 1 }],
+    });
+    expect(await holdingsOf(from.workspaceId)).toEqual(NOTHING);
+    expect(
+      (await valuesIn(to.workspaceId)).map(({ column }) => column).toSorted(),
+    ).toEqual(["Court", DOCUMENTS]);
+  });
+
+  test("tells an assistant what would go and what to repeat the move with", async () => {
+    const { from, move } = await matterWithJudge();
+    const seen = mapHandlerResult({
+      id: "entities.copy",
+      result: await move(),
+    });
+    expect(seen).toMatchObject({
+      status: "error",
+      error: {
+        code: "conflict",
+        message: expect.stringContaining('"Judge"'),
+        retryable: false,
+      },
+    });
+    await move({ confirmedDroppedColumns: confirmationOf(seen) });
+    expect(await holdingsOf(from.workspaceId)).toEqual(NOTHING);
+  });
+
+  test.each([
+    {
+      change: "another column gets a value",
+      act: async ({
+        from,
+        entityId,
+      }: Awaited<ReturnType<typeof matterWithJudge>>) => {
+        const id = createSafeId<"property">();
+        await database.insert(properties).values({
+          ...plain("Clerk", "text"),
+          id,
+          workspaceId: from.workspaceId,
+          status: "fresh",
+        });
+        const [version = panic("No version")] = await database
+          .select({ id: entityVersions.id })
+          .from(entityVersions)
+          .where(eq(entityVersions.entityId, entityId));
+        await database.insert(fields).values({
+          id: createSafeId<"field">(),
+          workspaceId: from.workspaceId,
+          propertyId: id,
+          entityVersionId: version.id,
+          content: written("Dvořák"),
+        });
+      },
+    },
+    {
+      change: "the column is renamed",
+      act: async ({ judge }: Awaited<ReturnType<typeof matterWithJudge>>) => {
+        await database
+          .update(properties)
+          .set({ name: "Presiding judge" })
+          .where(eq(properties.id, judge));
+      },
+    },
+    {
+      change: "a column of the other matter goes",
+      act: async ({
+        courtThere,
+      }: Awaited<ReturnType<typeof matterWithJudge>>) => {
+        await database.delete(properties).where(eq(properties.id, courtThere));
+      },
+    },
+    {
+      change: "one column goes as another comes, so the number stays the same",
+      act: async ({
+        to,
+        courtThere,
+      }: Awaited<ReturnType<typeof matterWithJudge>>) => {
+        await database.delete(properties).where(eq(properties.id, courtThere));
+        await database.insert(properties).values({
+          ...plain("Judge", "text"),
+          id: createSafeId<"property">(),
+          workspaceId: to.workspaceId,
+          status: "fresh",
+        });
+      },
+    },
+  ])("asks again when $change after the question", async ({ act }) => {
+    const matters = await matterWithJudge();
+    const confirmedDroppedColumns = confirmationOf(await matters.move());
+    await act(matters);
+    const before = await holdingsOf(matters.from.workspaceId);
+
+    const again = await matters.move({ confirmedDroppedColumns });
+
+    expect(confirmationOf(again)).not.toBe(confirmedDroppedColumns);
+    expect(await holdingsOf(matters.from.workspaceId)).toEqual(before);
+    expect(await holdingsOf(matters.to.workspaceId)).toEqual(NOTHING);
+  });
+
+  test("starts over when a column of the other matter goes while the files are copied", async () => {
+    const { from, to, courtThere, move } = await matterWithJudge();
+    const confirmedDroppedColumns = confirmationOf(await move());
+    const before = await holdingsOf(from.workspaceId);
+    const hold = store.holdNext({
+      method: "COPY",
+      keyIncludes: to.workspaceId,
+    });
+    const moving = move({ confirmedDroppedColumns });
+    try {
+      await Promise.race([
+        hold.reached,
+        moving.then(() => panic("The move ended before its files were copied")),
+      ]);
+      await database.delete(properties).where(eq(properties.id, courtThere));
+    } finally {
+      hold.release();
+    }
+
+    expect(await moving).toMatchObject({
+      code: 409,
+      response: { code: "entity_transfer_source_changed", retryable: true },
+    });
+    expect(await holdingsOf(from.workspaceId)).toEqual(before);
+    expect(await holdingsOf(to.workspaceId)).toEqual(NOTHING);
+    // The next try names what is missing now.
+    expect(await move({ confirmedDroppedColumns })).toMatchObject(
+      asksAbout([
+        { columnName: "Court", documents: 1 },
+        { columnName: "Judge", documents: 1 },
+      ]),
+    );
+  });
+
+  test("never takes a file without a column, whatever the person agrees to", async () => {
+    const from = await newMatter([
+      plain("Attachment", "file"),
+      plain("Judge", "text"),
+    ]);
+    const to = await newMatter([plain("Annex", "file")]);
+    const [attachment = panic("No column"), judge = panic("No column")] =
+      from.columnsOfItsOwn;
+    const file = (bytes: string) =>
+      storedFile(from.workspaceId, { bytes, mimeType: PDF_MIME_TYPE });
+    const entityId = await newItem({
+      workspaceId: from.workspaceId,
+      values: [
+        { propertyId: from.documentColumn, content: file("agreement") },
+        { propertyId: attachment, content: file("annex") },
+        { propertyId: judge, content: written("Novotná") },
+      ],
+    });
+    const before = await holdingsOf(from.workspaceId);
+    expect(new Set(before.files.map(([, bytes]) => bytes))).toEqual(
+      new Set(["agreement", "annex"]),
+    );
+
+    for (const agreed of [{}, { confirmedDroppedColumns: "a".repeat(64) }]) {
+      expect(
+        await transfer({
+          from: from.workspaceId,
+          to: to.workspaceId,
+          entityId,
+          move: true,
+          agreed,
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: {
+          code: "entity_transfer_unavailable",
+          message: expect.stringContaining('"Attachment" of "Agreement"'),
+          droppedColumns: {
+            type: "files",
+            count: 1,
+            files: [
+              {
+                columnName: "Attachment",
+                documentName: "Agreement",
+                fileName: "Agreement",
+              },
+            ],
+          },
+        },
+      });
+    }
+    expect(await holdingsOf(from.workspaceId)).toEqual(before);
+    expect(await holdingsOf(to.workspaceId)).toEqual(NOTHING);
+    expect(requested("DELETE")).toEqual([]);
+  });
+
+  test("counts the documents of a folder, and a value only an earlier version holds", async () => {
+    const from = await newMatter([
+      plain("Judge", "text"),
+      plain("Note", "text"),
+    ]);
+    const to = await newMatter();
+    const [judge = panic("No column"), note = panic("No column")] =
+      from.columnsOfItsOwn;
+    const folderId = await newItem({
+      workspaceId: from.workspaceId,
+      kind: "folder",
+      name: "Contracts",
+    });
+    const inFolder = async (value: string) =>
+      await newItem({
+        workspaceId: from.workspaceId,
+        parentId: folderId,
+        values: [
+          { propertyId: judge, content: written(value) },
+          { propertyId: note, content: written("") },
+        ],
+      });
+    await inFolder("Novotná");
+    const revised = await inFolder("Dvořák");
+    const laterVersion = createSafeId<"entityVersion">();
+    await database.insert(entityVersions).values({
+      id: laterVersion,
+      entityId: revised,
+      workspaceId: from.workspaceId,
+      versionNumber: 2,
+    });
+    await database
+      .update(entities)
+      .set({ currentVersionId: laterVersion })
+      .where(eq(entities.id, revised));
+
+    expect(
+      await transfer({
+        from: from.workspaceId,
+        to: to.workspaceId,
+        entityId: folderId,
+        move: true,
+      }),
+    ).toMatchObject(asksAbout([{ columnName: "Judge", documents: 2 }]));
+    expect(await itemsIn(from.workspaceId)).toHaveLength(3);
+  });
+
+  test("asks nothing about columns that hold no value", async () => {
+    const from = await newMatter([
+      plain("Judge", "text"),
+      { ...list("Kind"), tool: BY_HAND },
+      plain("Hearing", "text"),
+    ]);
+    const to = await newMatter();
+    const contents: FieldContent[] = [
+      written(""),
+      { type: "single-select", version: 1, value: null },
+      { type: "error", version: 1 },
+    ];
+    const entityId = await newItem({
+      workspaceId: from.workspaceId,
+      values: from.columnsOfItsOwn.map((propertyId, index) => ({
+        propertyId,
+        content: contents[index] ?? panic("A column has no value"),
+      })),
+    });
+
+    expect(
+      await transfer({
+        from: from.workspaceId,
+        to: to.workspaceId,
+        entityId,
+        move: true,
+      }),
+    ).toMatchObject({ entityId: expect.any(String), droppedColumns: [] });
+  });
+
+  test("asks once for the task links and the values together", async () => {
+    const { from, to, entityId, move } = await matterWithJudge();
+    const other = await newItem({ workspaceId: from.workspaceId });
+    await database.insert(entityLinks).values({
+      workspaceId: from.workspaceId,
+      sourceEntityId: other,
+      targetEntityId: entityId,
+    });
+
+    const refused = await move();
+    expect(refused).toMatchObject({
+      ...asksAbout([{ columnName: "Judge", documents: 1 }]),
+      response: {
+        taskLinks: { count: 1 },
+        hint: expect.stringContaining("confirmedTaskLinks: 1"),
+      },
+    });
+    const confirmedDroppedColumns = confirmationOf(refused);
+    // One answer does not stand for the other.
+    const onlyLinks = await move({ confirmedTaskLinks: 1 });
+    expect(onlyLinks).toMatchObject(
+      asksAbout([{ columnName: "Judge", documents: 1 }]),
+    );
+    expect(onlyLinks).not.toHaveProperty("response.taskLinks");
+    expect(await move({ confirmedDroppedColumns })).toMatchObject({
+      response: { code: "entity_transfer_drops_task_links" },
+    });
+    expect(await itemsIn(to.workspaceId)).toEqual([]);
+
+    expect(
+      await move({ confirmedDroppedColumns, confirmedTaskLinks: 1 }),
+    ).toHaveProperty("entityId");
+    expect(await itemsIn(from.workspaceId)).toHaveLength(1);
   });
 });
 

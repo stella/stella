@@ -8835,6 +8835,30 @@ export const lockListColumnProperty = async ({
       .for("key share")
   ).at(0);
 
+/** Keeps the columns a transfer writes into until its values are stored. */
+export const lockTransferTargetColumns = async ({
+  tx,
+  workspaceId,
+  propertyIds,
+}: {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  propertyIds: readonly SafeId<"property">[];
+}) => {
+  await tx
+    .select({ id: properties.id })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        inArray(properties.id, [...propertyIds]),
+      ),
+    )
+    .orderBy(asc(properties.id))
+    .limit(propertyIds.length)
+    .for("key share");
+};
+
 /** Capture the values a list edit will replace after competing edits commit. */
 export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>
   (

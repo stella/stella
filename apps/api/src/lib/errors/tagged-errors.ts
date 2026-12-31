@@ -129,6 +129,8 @@ type HandlerErrorBaseProps<
   unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   /** The task links a move would remove (`HandlerErrorTaskLinks`). */
   taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  /** What a move has no place for (`HandlerErrorDroppedColumns`). */
+  droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
   /** The saved text a deletion would end (`EndingText`). */
   endingText?: SafeErrorBody["endingText"] | undefined;
   /** Why AI providers turned down a save (`SafeErrorBody`). */
@@ -178,6 +180,7 @@ export class HandlerError<
   declare attachments?: HandlerErrorAttachment[] | undefined;
   declare unsavedText?: SafeErrorBody["unsavedText"] | undefined;
   declare taskLinks?: SafeErrorBody["taskLinks"] | undefined;
+  declare droppedColumns?: SafeErrorBody["droppedColumns"] | undefined;
   declare endingText?: SafeErrorBody["endingText"] | undefined;
   declare providerRefusals?: SafeErrorBody["providerRefusals"] | undefined;
   declare creditLimit?: SafeErrorBody["creditLimit"] | undefined;
@@ -207,6 +210,7 @@ export class HandlerError<
     this.attachments = props.attachments;
     this.unsavedText = props.unsavedText;
     this.taskLinks = props.taskLinks;
+    this.droppedColumns = props.droppedColumns;
     this.endingText = props.endingText;
     this.providerRefusals = props.providerRefusals;
     this.creditLimit = props.creditLimit;
