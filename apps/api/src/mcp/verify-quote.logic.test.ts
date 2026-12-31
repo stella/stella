@@ -47,6 +47,77 @@ describe("quotation verification", () => {
     expect(run("Žalovaný ne splnil povinnost.", "ne").verified).toBe(true);
     expect(run("Soud ne-rozhodl.", "ne").verified).toBe(true);
   });
+  test("the same letters with other gaps are named as such and never verified", () => {
+    for (const [stored, quoted] of [
+      ["Žalovaný nesplnil povinnost.", "ne splnil"],
+      ["Žalovaný ne splnil povinnost.", "nesplnil"],
+      ["Přišel na pomoc včas.", "napomoc"],
+      ["Obžalovaný jepovinný zaplatit.", "je povinný"],
+      [
+        "Obžalovaný jepovinný zaplatit „škodu“ – ihned.",
+        'je povinný zaplatit "škodu" - ihned',
+      ],
+      [
+        "Soud jepovinný. Dále nic. Vše nesplnil dnes.",
+        "je povinný … ne splnil",
+      ],
+    ] as const) {
+      const result = run(stored, quoted);
+      expect(result).toMatchObject({
+        status: "fuzzy",
+        verified: false,
+        onlyGapsDiffer: true,
+      });
+      for (const segment of result.segments) {
+        const passage =
+          "closest" in segment ? (segment.closest?.text ?? "") : "";
+        expect(stored).toContain(passage);
+        expect(passage).not.toBe(segment.text);
+        expect(normalizeQuote(passage).text.replaceAll(" ", "")).toBe(
+          segment.text.replaceAll(" ", ""),
+        );
+      }
+    }
+    for (const [stored, quoted] of [
+      ["Obžalovaný nejepovinný zaplatit.", "je povinný"],
+      ["Celkem 1 23 Kč.", "12 3 Kč"],
+      ["Celkem 1 000 Kč.", "1000 Kč"],
+      ["Podle § 5 a nic.", "§ 5a nic"],
+      ["Podle a\u0301 5 nic.", "a\u03015 nic"],
+      ["Podle art. 505^9 k.p.c.", "art. 5059 k.p.c."],
+      ["Soud nesplnil. Vše jepovinný.", "je povinný … ne splnil"],
+    ] as const) {
+      const result = run(stored, quoted);
+      expect(result.verified).toBe(false);
+      expect(result).not.toHaveProperty("onlyGapsDiffer");
+    }
+  });
+  test("any text with letter gaps added or removed is exact or named as gaps only", async () => {
+    await assertProperty(
+      "a quote with other letter gaps keeps its letters",
+      fc.property(
+        fc.array(
+          fc.constantFrom("soud", "je", "povinný", "ne", "splnil", "😀"),
+          {
+            minLength: 1,
+            maxLength: 12,
+          },
+        ),
+        fc.array(fc.boolean(), { minLength: 12, maxLength: 12 }),
+        (words, gaps) => {
+          const stored = `Úvod: ${words.join(" ")}.`;
+          const quoted = words
+            .map((word, index) => `${word}${gaps[index] === true ? " " : ""}`)
+            .join("")
+            .trim();
+          const result = run(stored, quoted);
+          expect(result.status === "exact" || "onlyGapsDiffer" in result).toBe(
+            true,
+          );
+        },
+      ),
+    );
+  });
   test("a raised index is quoted with a caret or a raised sign, never as plain digits", () => {
     const text = "Zgodnie z art. 505^9 k.p.c. sąd oddala.";
     for (const quote of [
@@ -89,6 +160,7 @@ describe("quotation verification", () => {
     ).join(" ");
     expect(quoteInputWithinBudget(many)).toBe(true);
     expect(quoteInputWithinBudget(`${many} 505⁹`)).toBe(false);
+    expect(quoteInputWithinBudget(many.replaceAll("⁹", "⁹a"))).toBe(true);
     const printed = "Podle art. 505⁹ a plochy 20 m².";
     const result = run(printed, "505^9 a plochy 20 m²");
     expect(result.status).toBe("exact");
