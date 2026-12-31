@@ -4,12 +4,14 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { captureDefinitions } from "../apps/web/e2e/marketing/captures";
+import { repositoryGitEnv } from "../packages/scripts/src/git-tracked-paths";
 import {
   compareRenderedScreenshots,
   computeVerdicts,
+  isKnownCommit,
   judgeEntry,
   manualVerificationMatches,
   recordingArtifactsHash,
@@ -98,6 +100,76 @@ describe("marketing recording freshness", () => {
       reasons: [],
       status: "FRESH",
     });
+  });
+
+  test("reports a recording as stale when its commit is unavailable and nobody verified it", () => {
+    const recordedAtCommit = "1".repeat(40);
+    const verdict = judgeEntry({
+      captureId: definition.captureId,
+      dpr: definition.dpr,
+      recordedAtCommit,
+      theme: "light",
+      viewport: definition.viewport,
+      watchedPaths: definition.watchedPaths,
+    });
+
+    expect(verdict).toMatchObject({
+      basis: null,
+      reasons: [`recorded-at commit ${recordedAtCommit} is unknown here`],
+      status: "STALE",
+    });
+  });
+
+  test("does not download a commit a partial clone lacks", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "recorded-commit-"));
+    const source = path.join(root, "source");
+    const clone = path.join(root, "clone");
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf-8",
+        env: repositoryGitEnv(),
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    const commit = (message: string) => {
+      git(
+        source,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "--allow-empty",
+        "-m",
+        message,
+      );
+      return git(source, "rev-parse", "HEAD");
+    };
+    try {
+      git(root, "init", "--quiet", "-b", "main", source);
+      git(source, "config", "uploadpack.allowFilter", "true");
+      git(source, "config", "uploadpack.allowAnySHA1InWant", "true");
+      const present = commit("present");
+      git(
+        root,
+        "clone",
+        "--quiet",
+        "--filter=blob:none",
+        pathToFileURL(source).href,
+        clone,
+      );
+      const absent = commit("absent");
+
+      expect(isKnownCommit(present, clone)).toBe(true);
+      expect(isKnownCommit(absent, clone)).toBe(false);
+      // The clone could have fetched it: the answer above is a choice.
+      expect(git(clone, "rev-parse", "--verify", `${absent}^{commit}`)).toBe(
+        absent,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("does not let source verification hide capture-contract drift", () => {
