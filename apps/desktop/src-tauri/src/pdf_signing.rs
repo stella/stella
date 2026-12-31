@@ -309,6 +309,16 @@ pub struct DialogListing {
   state_message_key: Option<&'static str>,
   identities: Vec<DialogIdentity>,
   driver_notices: Vec<DriverNotice>,
+  card_scan: CardScanOutcome,
+}
+
+/// How the last card scan went, which `state` does not tell while another
+/// certificate can sign.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum CardScanOutcome {
+  Read,
+  Failed,
 }
 
 impl DialogListing {
@@ -323,6 +333,10 @@ impl DialogListing {
         .map(|offered| offered.iter().map(DialogIdentity::from).collect())
         .unwrap_or_default(),
       driver_notices: listing.driver_notices.clone(),
+      card_scan: match listing.token_failure {
+        None => CardScanOutcome::Read,
+        Some(_) => CardScanOutcome::Failed,
+      },
     }
   }
 }
@@ -373,7 +387,22 @@ struct CardScan {
   tokens: Vec<TokenIdentity>,
   notices: Vec<DriverNotice>,
   /// The dialog code for cards that could not be listed, if they could not.
+  /// `tokens` is then what the last scan that worked found.
   failure: Option<&'static str>,
+}
+
+impl CardScan {
+  /// A scan that failed says nothing about the cards, so the certificates
+  /// `last` found stay offered; signing asks the card itself.
+  fn or_tokens_of(self, last: CardScan) -> Self {
+    match self.failure {
+      None => self,
+      Some(_) => Self {
+        tokens: last.tokens,
+        ..self
+      },
+    }
+  }
 }
 
 /// The open dialog's last card scan, with the flow that took it: set when
@@ -474,11 +503,14 @@ async fn refreshed_listing(
 }
 
 /// The store and the cards, both read anew; the scan is returned to be
-/// kept for the refreshes and the signature that follow.
+/// kept for the refreshes and the signature that follow. `last_scan` is asked
+/// only once the cards were scanned, so it answers with the newest one kept.
 async fn rescanned_listing(
   sources: &impl CertificateSources,
+  last_scan: impl FnOnce() -> CardScan,
 ) -> (OfferedListing, CardScan) {
-  let (store, cards) = tokio::join!(sources.store(), scan_cards(sources));
+  let (store, scanned) = tokio::join!(sources.store(), scan_cards(sources));
+  let cards = scanned.or_tokens_of(last_scan());
   let last_used = sources.last_used();
   (merge_listing(store, &cards, last_used.as_deref()), cards)
 }
@@ -494,7 +526,7 @@ pub async fn rescan_dialog_listing() -> DialogListing {
   // The scan belongs to the flow that asked for it; it is dropped if that
   // flow ends while the helper runs.
   let flow = card_scan_flow();
-  let (listing, cards) = rescanned_listing(&InstalledSources).await;
+  let (listing, cards) = rescanned_listing(&InstalledSources, current_card_scan).await;
   if let Some(flow) = flow {
     remember_card_scan(flow, cards);
   }
@@ -883,7 +915,7 @@ pub async fn redeem_and_sign(
 
   // The cards are scanned once here; the dialog's refresh re-reads only the
   // store, and its Rescan button scans the cards again.
-  let (listing, cards) = rescanned_listing(&InstalledSources).await;
+  let (listing, cards) = rescanned_listing(&InstalledSources, CardScan::default).await;
   let (state, state_message_key) = listing.state();
   let OfferedListing {
     identities,
@@ -2075,6 +2107,7 @@ mod tests {
   struct CountingSources {
     store: Vec<SigningIdentity>,
     cards: Vec<TokenIdentity>,
+    card_failure: Option<fn() -> HelperFailure>,
     last_used: Option<String>,
     store_reads: std::sync::atomic::AtomicUsize,
     card_scans: std::sync::atomic::AtomicUsize,
@@ -2094,6 +2127,7 @@ mod tests {
         .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
       Ok(TokenScan {
         identities: self.cards.clone(),
+        failure: self.card_failure.map(|failure| failure()),
         ..TokenScan::default()
       })
     }
@@ -2157,14 +2191,55 @@ mod tests {
       ..CountingSources::default()
     };
 
-    let (listing, cards) = rescanned_listing(&sources).await;
+    let last = || CardScan {
+      tokens: vec![token_identity(DOCUMENT, "/vendor.dylib")],
+      ..CardScan::default()
+    };
 
+    let (listing, cards) = rescanned_listing(&sources, last).await;
+
+    // The card that left the reader since is no longer offered.
     assert_eq!(sources.card_scans(), 1);
     assert_eq!(cards.tokens.len(), 1);
     assert_eq!(
       offered_ids(&listing),
       vec![identity(SIGNING).id.as_str(), identity(EMAIL).id.as_str()]
     );
+  }
+
+  #[tokio::test]
+  async fn a_failed_rescan_says_so_and_keeps_the_cards_found_before() {
+    let failures: [fn() -> HelperFailure; 2] = [
+      || HelperFailure::TimedOut,
+      || HelperFailure::Failed("no answer".to_string()),
+    ];
+    for failure in failures {
+      let sources = CountingSources {
+        store: vec![identity(SIGNING)],
+        card_failure: Some(failure),
+        ..CountingSources::default()
+      };
+      let last = || CardScan {
+        tokens: vec![token_identity(EMAIL, "/vendor.dylib")],
+        ..CardScan::default()
+      };
+      let expected = vec![identity(SIGNING).id, identity(EMAIL).id];
+
+      let (listing, cards) = rescanned_listing(&sources, last).await;
+
+      assert_eq!(offered_ids(&listing), expected);
+      let json = serde_json::to_value(DialogListing::of(&listing)).unwrap();
+      assert_eq!(json["state"], "ready");
+      assert_eq!(json["cardScan"], "failed");
+      // The refreshes and the signature that follow still have the card.
+      let refreshed = refreshed_listing(&sources, &cards).await;
+      assert_eq!(offered_ids(&refreshed), expected);
+      assert!(
+        chosen_identity(&sources, &cards, &identity(EMAIL).id)
+          .await
+          .is_ok()
+      );
+    }
   }
 
   #[tokio::test]
@@ -2189,7 +2264,7 @@ mod tests {
         last_used,
         ..CountingSources::default()
       };
-      let (rescanned, cards) = rescanned_listing(&sources).await;
+      let (rescanned, cards) = rescanned_listing(&sources, CardScan::default).await;
       assert_eq!(offered_ids(&rescanned), expected);
       let refreshed = refreshed_listing(&sources, &cards).await;
       assert_eq!(offered_ids(&refreshed), expected);
@@ -2235,6 +2310,7 @@ mod tests {
     assert_eq!(json["stateMessageKey"], serde_json::Value::Null);
     assert_eq!(json["identities"][0]["id"], identity(SIGNING).id.as_str());
     assert_eq!(json["driverNotices"], serde_json::json!([]));
+    assert_eq!(json["cardScan"], "read");
 
     // Cards that could not be scanned, with nothing else to sign with, read
     // as a failure rather than as no certificate.

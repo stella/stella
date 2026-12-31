@@ -48,7 +48,10 @@ test.each([false, true])(
     const extra = kept ? `<w:p>${customXmlChange(12, "Kept")}</w:p>` : "";
     const bytes = new Uint8Array(await minimalDocx(joined + extra)).buffer;
     const initial = await FolioDocxReviewer.fromBuffer(bytes);
-    expect(() => initial.rejectAll()).toThrow(JOIN);
+    expect(initial.rejectAll()).toMatchObject({
+      resolved: 3,
+      skipped: kept ? [{ id: 12, reason: "unsupported" }] : [],
+    });
     const result = await resolveScannedTrackedChanges(
       testScannedFile({ mimeType: DOCX_MIME_TYPE, bytes }),
       "reject",
@@ -265,14 +268,14 @@ test("a disposition that refuses after the comparison deadline is not reported",
   }
 });
 
-test("individual rejection restores a moved sentence once at its original place", async () => {
+test("rejection restores a moved sentence once at its original place", async () => {
   const stamp = 'w:author="Reviewer" w:date="2026-03-04T05:00:01Z"';
   const move = `<w:p><w:moveFromRangeStart w:id="14" w:name="move1" ${stamp}/><w:moveFrom w:id="15" ${stamp}><w:r><w:t>Moved.</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id="14"/></w:p>
  <w:p><w:r><w:t>Between.</w:t></w:r></w:p>
  <w:p><w:moveToRangeStart w:id="16" w:name="move1" ${stamp}/><w:moveTo w:id="17" ${stamp}><w:r><w:t>Moved.</w:t></w:r></w:moveTo><w:moveToRangeEnd w:id="16"/></w:p>`;
   const bytes = new Uint8Array(await minimalDocx(joined + move)).buffer;
   const initial = await FolioDocxReviewer.fromBuffer(bytes);
-  expect(() => initial.rejectAll()).toThrow(JOIN);
+  expect(initial.rejectAll()).toMatchObject({ resolved: 5, skipped: [] });
   const result = await resolveScannedTrackedChanges(
     testScannedFile({ mimeType: DOCX_MIME_TYPE, bytes }),
     "reject",

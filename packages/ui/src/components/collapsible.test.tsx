@@ -50,7 +50,7 @@ describe("Collapsible", () => {
     )?.[0];
     expect(trigger).toContain("relative");
     for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
-      expect(trigger).toContain(reach);
+      expect(trigger).toContain(Bun.escapeHTML(reach));
     }
   });
 

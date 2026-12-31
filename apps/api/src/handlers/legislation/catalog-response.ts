@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/legal-resolve";
 import {
   claimFields,
+  EXCLUSIVE_END_DESCRIPTION,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
@@ -44,6 +45,16 @@ const DATE_BYTES = 32;
 export const LEGISLATION_DOCUMENT_TYPE_BUCKET_LIMIT =
   LIMITS.legislationDocumentTypeBucketLimit;
 
+const exclusiveEndFields = {
+  claimCutoff: v.optional(
+    v.pipe(boundedString(DATE_BYTES), v.description(EXCLUSIVE_END_DESCRIPTION)),
+  ),
+  versionValidTo: v.pipe(
+    nullableBoundedString(DATE_BYTES),
+    v.description(EXCLUSIVE_END_DESCRIPTION),
+  ),
+};
+
 const identityFields = {
   id: resourceIdSchema("legislationDocument"),
   eli: boundedString(textBytes.eli),
@@ -64,8 +75,7 @@ const shelfItemSchema = v.object({
 const listItemSchema = v.object({
   ...shelfItemSchema.entries,
   effectiveDate: nullableBoundedString(textBytes.effectiveDate),
-  claimCutoff: v.optional(boundedString(DATE_BYTES)),
-  versionValidTo: nullableBoundedString(DATE_BYTES),
+  ...exclusiveEndFields,
   sourceUrl: nullableBoundedString(textBytes.sourceUrl),
   documentUrl: nullableBoundedString(textBytes.sourceUrl),
   citedBy: statuteCitedBySchema,
@@ -113,8 +123,7 @@ const resolvedStatuteSchema = v.object({
   ...identityFields,
   status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: nullableBoundedString(DATE_BYTES),
-  claimCutoff: v.optional(boundedString(DATE_BYTES)),
-  versionValidTo: nullableBoundedString(DATE_BYTES),
+  ...exclusiveEndFields,
   expressionKind: v.picklist(LEGISLATION_EXPRESSION_KINDS),
   windowDisposition: v.picklist(LEGISLATION_WINDOW_DISPOSITIONS),
   windowDispositionBasis: v.union([

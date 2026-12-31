@@ -412,7 +412,7 @@ const MisheardForms = ({
   return (
     <section
       aria-label={t("misheard.title", { word: custom.word })}
-      className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
+      className="bg-muted-subtle flex flex-col gap-2 rounded-lg border p-3"
       id={id}
     >
       <p className="text-sm font-medium">

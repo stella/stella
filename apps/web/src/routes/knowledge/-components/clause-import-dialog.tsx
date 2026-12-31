@@ -149,7 +149,7 @@ export const ClauseImportDialog = ({
           </div>
 
           {result && (
-            <div className="bg-muted/30 rounded-lg border p-3 text-sm">
+            <div className="bg-muted-subtle rounded-lg border p-3 text-sm">
               <p>
                 {t("clauses.importResult", {
                   created: result.created,

@@ -18,12 +18,15 @@ import {
 type OverviewTimeReadProps<TData> = {
   /** Whose hours: the card keeps their room while they load. */
   kind: Exclude<OverviewTimeKind, "none">;
+  /** How many the team is, for as many rows while its hours load. */
+  people?: number | undefined;
   view: QueryView<TData, unknown>;
   children: (data: TData) => ReactNode;
 };
 
 export const OverviewTimeRead = <TData,>({
   kind,
+  people,
   view,
   children,
 }: OverviewTimeReadProps<TData>) => {
@@ -52,7 +55,7 @@ export const OverviewTimeRead = <TData,>({
           className="flex flex-1 flex-col"
           role="status"
         >
-          <OverviewTimeListPending kind={kind} />
+          <OverviewTimeListPending kind={kind} people={people} />
         </div>
       );
     case "error":

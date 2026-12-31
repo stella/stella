@@ -90,9 +90,16 @@ export const stellaAuthorizedWorkspaces = p
  * constant-size; when it misses, the planner-visible set lookup can run as a
  * semi-join or hashed subplan once per statement instead of invoking a SQL
  * function for every candidate row.
+ *
+ * Postgres keeps a policy as it was written and the schema is compared with
+ * that text, so a table names the wording its migration used; a new table
+ * takes the default.
  */
-const workspaceAccessCheck = (workspaceId: SQL) => sql`CASE
-  WHEN ${workspaceId} = ANY(
+const workspaceAccessCheck = (
+  workspaceId: SQL,
+  wording: "case" | "caseWithoutAlias" | "or" = "case",
+) => {
+  const named = sql`${workspaceId} = ANY(
     COALESCE(
       NULLIF(
         (SELECT pg_catalog.current_setting(
@@ -102,13 +109,26 @@ const workspaceAccessCheck = (workspaceId: SQL) => sql`CASE
       )::uuid[],
       ARRAY[]::uuid[]
     )
-  )
+  )`;
+  const alias = sql.raw(wording === "caseWithoutAlias" ? "" : "aw");
+  const column = sql.raw(
+    wording === "caseWithoutAlias"
+      ? "authorized_workspace_id"
+      : "aw.authorized_workspace_id",
+  );
+  const namedOr =
+    wording === "or"
+      ? (authorized: SQL) => sql`(${named} OR ${authorized})`
+      : (authorized: SQL) => sql`CASE
+  WHEN ${named}
   THEN true
-  ELSE ${workspaceId} IN (
-    SELECT aw.authorized_workspace_id
-    FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)} aw
-  )
+  ELSE ${authorized}
 END`;
+  return namedOr(sql`${workspaceId} IN (
+    SELECT ${column}
+    FROM public.${sql.raw(WORKSPACE_ACCESS_VIEW_NAME)} ${alias}
+  )`);
+};
 
 export const workspaceCheck = workspaceAccessCheck(sql`workspace_id`);
 
@@ -613,7 +633,17 @@ const templateChatThreadScopeCheck = sql`(
 // some search maintenance reads via the RLS-bypassing root connection
 // and filters explicitly, but any stella-role reader is still held to
 // the thread's own visibility.
-const chatDerivedThreadScopeCheck = (threadIdSql: SQL) => sql`(
+const chatThreadEmbeddedDataCheck = workspaceArrayCheck(
+  sql`ct.data_workspace_ids`,
+);
+
+const chatDerivedThreadScopeCheck = (
+  threadIdSql: SQL,
+  embeddedDataCheck = sql`(
+    cardinality(ct.data_workspace_ids) = 0
+    OR ${chatThreadEmbeddedDataCheck}
+  )`,
+) => sql`(
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = ${threadIdSql}
@@ -624,10 +654,7 @@ const chatDerivedThreadScopeCheck = (threadIdSql: SQL) => sql`(
         '${sql.raw(SETTING_ORGANIZATION_ID)}', true
       ))
       AND (ct.workspace_id IS NULL OR ${workspaceAccessCheck(sql`ct.workspace_id`)})
-      AND (
-        cardinality(ct.data_workspace_ids) = 0
-        OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
-      )
+      AND ${embeddedDataCheck}
   )
 )`;
 
@@ -705,31 +732,50 @@ type EntityFeaturePolicyOptions = {
   references?: ReadonlyMap<p.AnyPgColumn, EntityReferenceClassification>;
 };
 
-export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) => [
+const workspaceRowPolicies = (
+  check: SQL,
+  entityAccess: EntityFeaturePolicyOptions | undefined,
+) => [
   ...(entityAccess === undefined
     ? []
     : entityFeaturePolicies(entityAccess.columns, entityAccess.references)),
   p.pgPolicy("workspace_select", {
     for: "select",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
   p.pgPolicy("workspace_insert", {
     for: "insert",
     to: stella,
-    withCheck: workspaceCheck,
+    withCheck: check,
   }),
   p.pgPolicy("workspace_update", {
     for: "update",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
   p.pgPolicy("workspace_delete", {
     for: "delete",
     to: stella,
-    using: workspaceCheck,
+    using: check,
   }),
 ];
+
+export const wsPolicies = (entityAccess?: EntityFeaturePolicyOptions) =>
+  workspaceRowPolicies(workspaceCheck, entityAccess);
+
+/**
+ * Workspace policies for a table whose rows are reached only through a
+ * workspace the transaction names in `app.workspace_ids`; membership alone
+ * does not reach them. A caller in membership mode names the workspace first.
+ */
+export const namedWorkspacePolicies = (
+  entityAccess?: EntityFeaturePolicyOptions,
+) =>
+  workspaceRowPolicies(
+    sql`workspace_id = ANY((SELECT current_setting('${sql.raw(SETTING_WORKSPACE_IDS)}', true))::uuid[])`,
+    entityAccess,
+  );
 
 const commentAuthorCheck = sql`author_id =
   (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))`;
@@ -900,6 +946,22 @@ const workspaceOrganizationCheck = sql`(
   ${workspaceCheck} AND ${organizationCheck}
 )`;
 
+/**
+ * The same workspace-and-organization rule in the words other migrations
+ * gave it, as `workspaceAccessCheck` explains.
+ */
+const WORKSPACE_ORGANIZATION_WORDINGS = {
+  case: workspaceOrganizationCheck,
+  or: sql`(
+  ${workspaceAccessCheck(sql`workspace_id`, "or")} AND ${organizationCheck}
+)`,
+  organizationFirst: sql`(
+  ${organizationCheck} AND ${workspaceCheck}
+)`,
+} as const;
+type WorkspaceOrganizationWording =
+  keyof typeof WORKSPACE_ORGANIZATION_WORDINGS;
+
 /** Lets a worker write a table through the owner connection. */
 export const ownerPolicy = (table: string) => {
   const isOwner = sql.raw(
@@ -922,31 +984,35 @@ export const ownerPolicy = (table: string) => {
 export const wsOrganizationPolicies = (
   tableName: string,
   entityAccess?: EntityFeaturePolicyOptions,
-) => [
-  ...(entityAccess === undefined
-    ? []
-    : entityFeaturePolicies(entityAccess.columns, entityAccess.references)),
-  p.pgPolicy(`${tableName}_workspace_select`, {
-    for: "select",
-    to: stella,
-    using: workspaceOrganizationCheck,
-  }),
-  p.pgPolicy(`${tableName}_workspace_insert`, {
-    for: "insert",
-    to: stella,
-    withCheck: workspaceOrganizationCheck,
-  }),
-  p.pgPolicy(`${tableName}_workspace_update`, {
-    for: "update",
-    to: stella,
-    using: workspaceOrganizationCheck,
-  }),
-  p.pgPolicy(`${tableName}_workspace_delete`, {
-    for: "delete",
-    to: stella,
-    using: workspaceOrganizationCheck,
-  }),
-];
+  wording: WorkspaceOrganizationWording = "case",
+) => {
+  const check = WORKSPACE_ORGANIZATION_WORDINGS[wording];
+  return [
+    ...(entityAccess === undefined
+      ? []
+      : entityFeaturePolicies(entityAccess.columns, entityAccess.references)),
+    p.pgPolicy(`${tableName}_workspace_select`, {
+      for: "select",
+      to: stella,
+      using: check,
+    }),
+    p.pgPolicy(`${tableName}_workspace_insert`, {
+      for: "insert",
+      to: stella,
+      withCheck: check,
+    }),
+    p.pgPolicy(`${tableName}_workspace_update`, {
+      for: "update",
+      to: stella,
+      using: check,
+    }),
+    p.pgPolicy(`${tableName}_workspace_delete`, {
+      for: "delete",
+      to: stella,
+      using: check,
+    }),
+  ];
+};
 
 /**
  * Workspace policies for a table whose organization_id was added after rows
@@ -983,42 +1049,59 @@ export const wsRecordedOrganizationPolicies = () => {
   ];
 };
 
-const wsOrganizationUserCheck = sql`(
+/** One rule in two wordings, as `workspaceAccessCheck` explains. */
+const WORKSPACE_ORGANIZATION_USER_WORDINGS = {
+  nested: sql`(
   ${userCheck} AND ${workspaceOrganizationCheck}
-)`;
+)`,
+  flat: sql`(
+  ${userCheck}
+  AND ${workspaceAccessCheck(sql`workspace_id`, "caseWithoutAlias")}
+  AND ${organizationCheck}
+)`,
+} as const;
 
 /**
  * Workspace-and-organization rows that belong to one user: a timekeeper's own
  * decisions, never another member's, even through the `stella` role.
  */
-export const wsOrganizationUserPolicies = (tableName: string) => [
-  p.pgPolicy(`${tableName}_user_select`, {
-    for: "select",
-    to: stella,
-    using: wsOrganizationUserCheck,
-  }),
-  p.pgPolicy(`${tableName}_user_insert`, {
-    for: "insert",
-    to: stella,
-    withCheck: wsOrganizationUserCheck,
-  }),
-  p.pgPolicy(`${tableName}_user_update`, {
-    for: "update",
-    to: stella,
-    using: wsOrganizationUserCheck,
-  }),
-  p.pgPolicy(`${tableName}_user_delete`, {
-    for: "delete",
-    to: stella,
-    using: wsOrganizationUserCheck,
-  }),
-];
+export const wsOrganizationUserPolicies = (
+  tableName: string,
+  wording: keyof typeof WORKSPACE_ORGANIZATION_USER_WORDINGS = "nested",
+) => {
+  const check = WORKSPACE_ORGANIZATION_USER_WORDINGS[wording];
+  return [
+    p.pgPolicy(`${tableName}_user_select`, {
+      for: "select",
+      to: stella,
+      using: check,
+    }),
+    p.pgPolicy(`${tableName}_user_insert`, {
+      for: "insert",
+      to: stella,
+      withCheck: check,
+    }),
+    p.pgPolicy(`${tableName}_user_update`, {
+      for: "update",
+      to: stella,
+      using: check,
+    }),
+    p.pgPolicy(`${tableName}_user_delete`, {
+      for: "delete",
+      to: stella,
+      using: check,
+    }),
+  ];
+};
 
-const wsOrganizationSelectPolicy = (tableName: string) =>
+const wsOrganizationSelectPolicy = (
+  tableName: string,
+  wording: WorkspaceOrganizationWording = "case",
+) =>
   p.pgPolicy(`${tableName}_workspace_select`, {
     for: "select",
     to: stella,
-    using: workspaceOrganizationCheck,
+    using: WORKSPACE_ORGANIZATION_WORDINGS[wording],
   });
 
 /**
@@ -1047,8 +1130,11 @@ const wsOrganizationImmutableWritePolicies = (tableName: string) => [
  * write policies keep the rows immutable even if a future permissive policy is
  * added accidentally.
  */
-export const wsOrganizationReadOnlyPolicies = (tableName: string) => [
-  wsOrganizationSelectPolicy(tableName),
+export const wsOrganizationReadOnlyPolicies = (
+  tableName: string,
+  wording?: WorkspaceOrganizationWording,
+) => [
+  wsOrganizationSelectPolicy(tableName, wording),
   p.pgPolicy(`${tableName}_no_insert`, {
     as: "restrictive",
     for: "insert",
@@ -1332,6 +1418,12 @@ export const userPolicies = () => [
 
 const userOrganizationCheck = sql`(${userCheck} AND ${organizationCheck})`;
 
+/** One rule in two wordings, as `workspaceAccessCheck` explains. */
+const USER_ORGANIZATION_WORDINGS = {
+  userFirst: userOrganizationCheck,
+  organizationFirst: sql`(${organizationCheck} AND ${userCheck})`,
+} as const;
+
 /**
  * Rows addressed to one person about one organization's activity.
  *
@@ -1342,29 +1434,34 @@ const userOrganizationCheck = sql`(${userCheck} AND ${organizationCheck})`;
  * UPDATE policy re-checks on write as well, so a row cannot be moved between
  * recipients or firms.
  */
-export const userOrganizationPolicies = () => [
-  p.pgPolicy("user_select", {
-    for: "select",
-    to: stella,
-    using: userOrganizationCheck,
-  }),
-  p.pgPolicy("user_insert", {
-    for: "insert",
-    to: stella,
-    withCheck: userOrganizationCheck,
-  }),
-  p.pgPolicy("user_update", {
-    for: "update",
-    to: stella,
-    using: userOrganizationCheck,
-    withCheck: userOrganizationCheck,
-  }),
-  p.pgPolicy("user_delete", {
-    for: "delete",
-    to: stella,
-    using: userOrganizationCheck,
-  }),
-];
+export const userOrganizationPolicies = (
+  wording: keyof typeof USER_ORGANIZATION_WORDINGS = "userFirst",
+) => {
+  const check = USER_ORGANIZATION_WORDINGS[wording];
+  return [
+    p.pgPolicy("user_select", {
+      for: "select",
+      to: stella,
+      using: check,
+    }),
+    p.pgPolicy("user_insert", {
+      for: "insert",
+      to: stella,
+      withCheck: check,
+    }),
+    p.pgPolicy("user_update", {
+      for: "update",
+      to: stella,
+      using: check,
+      withCheck: check,
+    }),
+    p.pgPolicy("user_delete", {
+      for: "delete",
+      to: stella,
+      using: check,
+    }),
+  ];
+};
 
 /**
  * A library item's usage counts. The request role reads the organization's
@@ -3353,6 +3450,7 @@ export const chatThreadPreviewPassagePolicies = () => [
     to: stella,
     using: chatDerivedThreadScopeCheck(
       sql`chat_thread_search_preview_passages.thread_id`,
+      chatThreadEmbeddedDataCheck,
     ),
   }),
   p.pgPolicy("chat_thread_preview_passage_no_insert", {

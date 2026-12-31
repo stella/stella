@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import { PdfSources } from "@stll/pdf-engine/editor";
 import type { PageEditor } from "@stll/pdf-engine/editor";
 import type { CleanedScanImage } from "@stll/scan-engine/types";
@@ -8,45 +6,9 @@ import { ClientOperationError } from "@/lib/errors/client";
 
 import { placeCleanScan } from "./clean-scan-placement";
 import type {
-  NormalizedCrop,
   PagePlanEntry,
   PageTransformRequest,
 } from "./page-editor-protocol";
-
-const sourceCrop = (
-  crop: NormalizedCrop,
-  rotation: PagePlanEntry["rotation"],
-) => {
-  switch (rotation) {
-    case 0:
-      return crop;
-    case 90:
-      return {
-        x: 1 - crop.y - crop.height,
-        y: crop.x,
-        width: crop.height,
-        height: crop.width,
-      };
-    case 180:
-      return {
-        x: 1 - crop.x - crop.width,
-        y: 1 - crop.y - crop.height,
-        width: crop.width,
-        height: crop.height,
-      };
-    case 270:
-      return {
-        x: crop.y,
-        y: 1 - crop.x - crop.width,
-        width: crop.height,
-        height: crop.width,
-      };
-    default: {
-      rotation satisfies never;
-      return panic(`Unhandled rotation: ${String(rotation)}`);
-    }
-  }
-};
 
 /**
  * Binary scans hold only 0 and 255, so they pack to one bit per pixel; PDF
@@ -78,7 +40,7 @@ const appendPage = (
   plan: PagePlanEntry,
   embedded: Map<CleanedScanImage, number>,
 ) => {
-  const box = plan.crop && sourceCrop(plan.crop, plan.rotation);
+  const box = plan.crop;
   const crop = box
     ? Float64Array.of(box.x, box.y, box.width, box.height)
     : new Float64Array();

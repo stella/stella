@@ -73,9 +73,9 @@ export const docxEditorHostKey = ({
  * release drops both, and there is no second structure to keep in step.
  */
 export type DocxEditorSlotBindings = {
+  onWheelZoom?: ((deltaY: number, fitZoom: number) => void) | undefined;
   onResetZoom?: (() => void) | undefined;
   onZoom?: ((direction: "in" | "out") => void) | undefined;
-  onBlockedUnlock?: (() => void) | undefined;
   onClose: () => void;
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;

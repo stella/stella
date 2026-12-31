@@ -108,13 +108,16 @@ const SKELETON_ROW_KEYS = ["a", "b", "c"];
  * says.
  */
 export const DetailSectionSkeleton = ({
+  className,
   rowCount,
   title,
 }: {
+  className?: string | undefined;
   rowCount: 2 | 3;
   title: PendingTextKey | null;
 }) => (
   <DetailSection
+    className={className}
     title={
       title === null ? (
         <FaceLabelPending className="w-28" />

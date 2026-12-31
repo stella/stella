@@ -1,8 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { api } from "@/lib/api";
 
@@ -91,14 +92,20 @@ const {
   GUIDE_REVERSE_BLOCKED_ATTRIBUTE,
 } = await import("@/features/guides/guide-anchor");
 const { GUIDE_ANCHORS } = await import("@/features/guides/guide-anchors");
+const { resolveActionCapabilities } =
+  await import("@/lib/organization/feature-access/action-capabilities.logic");
+const { ActionCapabilitiesProvider } =
+  await import("@/lib/organization/feature-access/capability-actions");
 const { PlaybookEditor } = await import("./playbook-editor");
 
-const detail = (): PlaybookDetailData => ({
+const detail = (
+  positions: PlaybookDetailData["positions"]["items"] = [],
+): PlaybookDetailData => ({
   id: toSafeId<"playbookDefinition">(PLAYBOOK_ID),
   name: "Saved playbook",
   description: "Saved description",
   scope: null,
-  positions: { version: 3, items: [] },
+  positions: { version: 3, items: positions },
   status: "draft",
   approvedAt: null,
   createdAt: "2026-10-08T08:00:00.000Z",
@@ -112,8 +119,17 @@ const detail = (): PlaybookDetailData => ({
 const mountPage = async ({
   edited = true,
   creating = false,
-}: { edited?: boolean; creating?: boolean } = {}) => {
-  stored = detail();
+  chat = true,
+  positions = [],
+}: {
+  edited?: boolean;
+  creating?: boolean;
+  /** Whether a chat can start. */
+  chat?: boolean | "unknown";
+  positions?: PlaybookDetailData["positions"]["items"];
+} = {}) => {
+  const checked: string[] = [];
+  stored = detail(positions);
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
@@ -122,7 +138,7 @@ const mountPage = async ({
   client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(
     playbookDetailOptions(ORGANIZATION_ID, PLAYBOOK_ID).queryKey,
-    detail(),
+    detail(positions),
   );
   client.setQueryData(documentTypesOptions(ORGANIZATION_ID).queryKey, {
     items: [],
@@ -147,6 +163,9 @@ const mountPage = async ({
             type: "page",
             onBack: toList,
             onSaved: toList,
+            onCheck: (name) => {
+              checked.push(name);
+            },
             tourAnchors: {
               back: (dirty) => ({
                 ...guideAnchor(GUIDE_ANCHORS.playbooksBack),
@@ -176,7 +195,18 @@ const mountPage = async ({
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
         <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
+          <ActionCapabilitiesProvider
+            value={resolveActionCapabilities({
+              role: "member",
+              ai: chat === "unknown" ? undefined : chat,
+              deepl: false,
+              ocr: undefined,
+              desktop: "none",
+              settings: undefined,
+            })}
+          >
+            <RouterProvider router={router} />
+          </ActionCapabilitiesProvider>
         </QueryClientProvider>
       </FormattingProvider>
     </IntlProvider>,
@@ -195,7 +225,7 @@ const mountPage = async ({
       });
     });
   }
-  return { view, client };
+  return { view, client, checked };
 };
 
 afterEach(() => {
@@ -237,7 +267,7 @@ test("a refused creation leaves the same editable draft and selection", async ()
   creation = pending;
   const { view, client } = await mountPage({ creating: true });
   const name = view.getByLabelText(messages.common.name);
-  if (!(name instanceof HTMLInputElement)) {
+  if (!(name instanceof HTMLTextAreaElement)) {
     throw new TypeError("Expected name input");
   }
   const button = view.getByRole("button", { name: messages.common.save });
@@ -328,5 +358,157 @@ test("saving an edited playbook goes back to the list without asking", async () 
   });
   await waitFor(() => expect(view.getByText(LIST_TEXT)).toBeDefined());
   expect(view.queryAllByRole("alertdialog")).toHaveLength(0);
+  client.clear();
+});
+
+test("Save opens every invalid position and scrolls to the first", async () => {
+  const gradedPosition = (
+    sourceId: string,
+    issue: string,
+  ): PlaybookDetailData["positions"]["items"][number] => ({
+    mode: "graded",
+    sourceId,
+    issue,
+    severity: "medium",
+    standard: {
+      source: "tiers",
+      tiers: {
+        acceptable: { rules: [] },
+        fallback: { entries: [] },
+        notAcceptable: { rules: [] },
+      },
+    },
+    ask: { mode: "auto" },
+    enabled: true,
+  });
+  const first = gradedPosition(
+    "00000000-0000-4000-8000-000000000601",
+    "First position",
+  );
+  const second = gradedPosition(
+    "00000000-0000-4000-8000-000000000602",
+    "Second position",
+  );
+  const { view, client } = await mountPage({
+    edited: false,
+    positions: [first, second],
+  });
+  await rename(view, "Edited playbook");
+  const scrollContainer =
+    view.container.querySelector<HTMLElement>(".overflow-y-auto");
+  if (!scrollContainer) {
+    throw new Error("expected the playbook scroll container");
+  }
+  let scrolled = false;
+  scrollContainer.scrollTo = () => {
+    scrolled = true;
+  };
+  const firstPosition = view.container.querySelector<HTMLElement>(
+    `[data-position-id="${first.sourceId}"]`,
+  );
+  if (!firstPosition) {
+    throw new Error("expected both positions");
+  }
+  const queryPosition = jest.spyOn(scrollContainer, "querySelector");
+  scrollContainer.getBoundingClientRect = () => new DOMRect(0, 100, 640, 700);
+
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() =>
+    expect(view.queryAllByRole("alert").length === 2).toBe(true),
+  );
+  await waitFor(() => expect(scrolled).toBe(true));
+  expect(queryPosition).toHaveBeenCalledWith(
+    `[data-position-id="${CSS.escape(first.sourceId)}"]`,
+  );
+  expect(firstPosition.textContent).toContain("First position");
+  expect(
+    view.container.querySelector(`[data-position-id="${second.sourceId}"]`)
+      ?.textContent,
+  ).toContain("Second position");
+  expect(stored?.positions.items).toHaveLength(2);
+  client.clear();
+});
+
+const CHECK = messages.knowledge.playbooks.checkDocument;
+const SAVE = messages.common.save;
+type PageView = Awaited<ReturnType<typeof mountPage>>["view"];
+const rename = async (view: PageView, name: string) => {
+  await act(async () => {
+    fireEvent.change(view.getByLabelText(messages.common.name), {
+      target: { value: name },
+    });
+  });
+};
+
+test("a document is checked against the saved rules only: unsaved changes put Save in its place", async () => {
+  const { view, checked } = await mountPage({ edited: false });
+  expect(view.queryByRole("button", { name: SAVE })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: CHECK }), { detail: 1 });
+  expect(checked).toEqual(["Saved playbook"]);
+  await rename(view, "Edited playbook");
+  expect(view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("Save that turns into the check keeps the focus and takes no second press of a double click", async () => {
+  const { view, checked } = await mountPage();
+  const save = view.getByRole("button", { name: SAVE });
+  save.focus();
+  await rename(view, detail().name);
+  const check = view.getByRole("button", { name: CHECK });
+  expect(document.activeElement === check).toBe(true);
+  fireEvent.click(check, { detail: 2 });
+  expect(checked).toEqual([]);
+  // A press of the keyboard counts no clicks.
+  fireEvent.click(check, { detail: 0 });
+  expect(checked).toEqual([detail().name]);
+});
+
+test("the main button never leaves its place empty", async () => {
+  const unknown = await mountPage({ edited: false, chat: "unknown" });
+  const waiting = unknown.view.getByRole("button", { name: CHECK });
+  expect(isDisabledControl(waiting)).toBe(true);
+  cleanup();
+  const without = await mountPage({ edited: false, chat: false });
+  expect(without.view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(without.view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("a new playbook has nothing to check against yet", async () => {
+  const { view } = await mountPage({ creating: true, edited: false });
+  expect(view.queryByRole("button", { name: CHECK })).toBeNull();
+  expect(view.queryByRole("button", { name: SAVE })).not.toBeNull();
+});
+
+test("Rename from the playbook menu focuses the name and updates the page title", async () => {
+  const { view, client } = await mountPage({ edited: false });
+  expect(
+    view.getByRole("heading", {
+      level: 1,
+      name: /^Saved playbook$/u,
+    }),
+  ).toBeDefined();
+  const actions = view.getAllByRole("button", {
+    name: messages.common.actions,
+  })[0];
+  if (!actions) {
+    throw new Error("expected playbook actions");
+  }
+  fireEvent.click(actions);
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const field = view.getByLabelText(messages.common.name);
+  await waitFor(() =>
+    expect(field.ownerDocument.activeElement === field).toBe(true),
+  );
+  fireEvent.change(field, { target: { value: "Commercial agreement" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(view.getByRole("heading", { level: 1 }).textContent).toContain(
+    "Commercial agreement",
+  );
   client.clear();
 });

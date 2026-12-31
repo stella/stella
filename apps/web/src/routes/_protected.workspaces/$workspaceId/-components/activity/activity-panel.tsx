@@ -80,6 +80,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { PersonMentionLabel } from "@/components/person-mention-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
+import { UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -429,6 +430,16 @@ const ActivityAdvancedFilters = ({
           >
             <ComboboxInput
               id="matter-activity-actor"
+              startAddon={
+                selectedActor && (
+                  <UserIdentityAvatar
+                    className="text-3xs size-4"
+                    image={selectedActor.image}
+                    name={selectedActor.name}
+                    deleted={selectedActor.deletedAt !== null}
+                  />
+                )
+              }
               placeholder={t("common.all")}
               showClear
               size="sm"
@@ -439,10 +450,14 @@ const ActivityAdvancedFilters = ({
               <ComboboxList>
                 {actors.map((actor) => (
                   <ComboboxItem key={actor.id} value={actor}>
-                    <BidiText>
-                      {actor.name ??
-                        t("workspaces.overview.activity.list.actor")}
-                    </BidiText>
+                    <PersonMentionLabel
+                      mention={{
+                        ...actor,
+                        name:
+                          actor.name ??
+                          t("workspaces.overview.activity.list.actor"),
+                      }}
+                    />
                   </ComboboxItem>
                 ))}
               </ComboboxList>
@@ -896,7 +911,7 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <time
-      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
+      className="bg-muted-subtle text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
       dateTime={activityAt}
     >
       {format.dateTime(timestamp, { dateStyle: "long" })}
@@ -943,7 +958,7 @@ const RunActivityItem = ({
     onClick={() => onSelectGroup(toSingleActivityGroup(item))}
     variant="plain"
   >
-    <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
+    <span className="hover:bg-muted-subtle flex min-h-11 w-full items-center rounded-md px-2">
       <ActivityTriplet group={toSingleActivityGroup(item)} />
     </span>
   </Button>
@@ -970,7 +985,7 @@ const ActivityItemRow = ({
         onClick={() => onSelectGroup(group)}
         variant="plain"
       >
-        <span className="hover:bg-muted/40 -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
+        <span className="hover:bg-muted-subtle -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
           <ActivityTriplet detail="provenance" group={group} />
         </span>
       </Button>
@@ -1107,7 +1122,16 @@ export const ActivityDetailsSheet = ({
       ? [
           {
             label: t("workspaces.overview.activity.details.approvedBy"),
-            value: <BidiText as="span">{item.approval.user.name}</BidiText>,
+            value: (
+              <PersonMentionLabel
+                mention={{
+                  ...item.approval.user,
+                  name:
+                    item.approval.user.name ??
+                    t("workspaces.overview.activity.deletedUser"),
+                }}
+              />
+            ),
           },
         ]
       : []),

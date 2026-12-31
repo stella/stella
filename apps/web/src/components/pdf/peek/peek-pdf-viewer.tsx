@@ -598,7 +598,7 @@ const PeekDocxViewer = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const editorRef = useRef<DocxEditorRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wheelRef = useDocxWheelZoom(editorRef);
   const searchHighlightFrameRef = useRef<number | null>(null);
   const searchResultCacheRef = useRef<DocxSearchResultCache | null>(null);
   const { containerRef: fitZoomRef, fitZoom: targetZoom } = useDocxFitZoom({
@@ -610,7 +610,10 @@ const PeekDocxViewer = ({
   });
   // Stable ref callback so React doesn't detach/re-attach the fit-zoom
   // ResizeObserver every render.
-  const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
+  const composedContainerRef = useComposedRefs<HTMLDivElement>(
+    wheelRef,
+    fitZoomRef,
+  );
   const menu = useDocxSelectionMenu({
     fieldId,
     getDocument: () =>
@@ -732,7 +735,6 @@ const PeekDocxViewer = ({
   useLayoutSyncEffect(() => {
     editorRef.current?.setZoom(targetZoom);
   }, [targetZoom]);
-  useDocxWheelZoom(containerRef, editorRef);
 
   useExternalSyncEffect(() => {
     if (!printActionsRef) {
@@ -786,6 +788,7 @@ const PeekDocxViewer = ({
         autoOpenReviewSidebar={false}
         className="folio-docx-preview folio-peek h-full"
         documentBuffer={buffer}
+        enableWheelZoom={false}
         initialZoom={targetZoom}
         loadingIndicator={null}
         onError={noteEditorError}

@@ -15,6 +15,7 @@ import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { buildLineDiffSegments, diffSegmentsToText } from "@/api/lib/text-diff";
 import { noMatter } from "@/api/lib/usage/usage-attribution";
@@ -33,6 +34,7 @@ type SummarizeVersionChangeOptions = {
   safeDb: SafeDb;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
+  budget?: RequestBudget | undefined;
 };
 
 /**
@@ -52,12 +54,22 @@ export const summarizeVersionChange = async ({
   safeDb,
   userId,
   workspaceId,
+  budget,
 }: SummarizeVersionChangeOptions): Promise<
   Result<OwnedResult<{ summary: string }> | null, HandlerError>
 > => {
   const segments = buildLineDiffSegments(prevText, currentText);
   if (segments.length === 0) {
     return Result.ok(null);
+  }
+
+  let deadlineMs: number | undefined;
+  if (budget !== undefined) {
+    const remaining = budget.remaining();
+    if (Result.isError(remaining)) {
+      return Result.err(remaining.error);
+    }
+    deadlineMs = remaining.value;
   }
 
   const aiAnalytics = createTanStackAIAnalyticsCallbacks({
@@ -89,16 +101,19 @@ export const summarizeVersionChange = async ({
         organizationId,
         admission,
         aiAnalytics,
+        abortSignal: budget?.signal,
+        deadlineMs,
       }).then(({ summary, execution }) => ({
         summary,
         ranOn: ranOnOf(execution),
       })),
     catch: (cause) => {
       aiAnalytics.captureError(cause);
-      return aiHandlerError(cause, {
+      const error = aiHandlerError(cause, {
         status: 500,
         message: "Failed to summarize version changes",
       });
+      return budget ? budget.explain(error) : error;
     },
   });
 };

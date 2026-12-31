@@ -111,7 +111,7 @@ const MiniMonth = ({
 
   return (
     <Button onClick={onClick} variant="plain">
-      <span className="hover:bg-accent/40 flex w-full flex-col rounded-lg px-2 pt-1.5 pb-2">
+      <span className="hover:bg-muted-subtle flex w-full flex-col rounded-lg px-2 pt-1.5 pb-2">
         <span
           className={cn(
             "mb-1.5 text-sm font-semibold",

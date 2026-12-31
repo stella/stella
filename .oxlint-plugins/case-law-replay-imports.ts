@@ -6,6 +6,9 @@ import { parseSync, Visitor } from "oxc-parser";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
+const ASSET_EXTENSION =
+  /\.(?:json|md|wasm|node|txt|css|ttf|docx|woff2|otf|typ|icc|png|svg|pem)$/u;
+
 const REPLAY_ENTRYPOINTS = [
   "apps/api/src/handlers/case-law/ingestion/pipeline.ts",
   "apps/api/src/handlers/case-law/ingestion/replay.ts",
@@ -176,7 +179,7 @@ export const valueImportClosure = ({
         if (
           isPathInside(root, resolved) &&
           !workspace.split("/").includes("node_modules") &&
-          !/\.(?:json|png|wasm)$/u.test(workspace)
+          !ASSET_EXTENSION.test(workspace)
         ) {
           pending.push(workspace);
         }
@@ -190,11 +193,7 @@ export const valueImportClosure = ({
       if (base === null) {
         continue;
       }
-      if (
-        /\.(?:json|md|wasm|node|txt|css|ttf|docx|woff2|otf|typ|icc|png|svg|pem)$/u.test(
-          base,
-        )
-      ) {
+      if (ASSET_EXTENSION.test(base)) {
         if (!existsSync(base)) {
           panic(
             `${label} asset import ${specifier} from ${relative} cannot be resolved`,

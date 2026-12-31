@@ -65,6 +65,7 @@ export type EntitiesPageKey = {
 
 export type EntitiesWindowKey = Omit<EntitiesPageKey, "page" | "pageSize"> &
   EntitiesFindKey & {
+    entityIds?: string[];
     limit?: number;
     // Off by default: the assignees join is extra work every other window
     // caller skips. Only the kanban assignee sub-group's window request
@@ -164,6 +165,7 @@ export const entitiesKeys = {
     excludedKinds,
     previewableForAi,
     includeAssignees,
+    entityIds,
     find,
   }: EntitiesWindowKey) => {
     const normalizedFieldMode = fieldMode ?? "visible";
@@ -176,6 +178,7 @@ export const entitiesKeys = {
         sorts,
         ...(search?.trim() && { search: search.trim() }),
         ...(normalizedFind && { find: normalizedFind }),
+        ...(entityIds && { entityIds: entityIds.toSorted() }),
         limit: limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
         fieldMode: normalizedFieldMode,
         fieldIds:

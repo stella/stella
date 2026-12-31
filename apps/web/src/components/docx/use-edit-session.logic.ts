@@ -244,7 +244,11 @@ export const activeDraft = (state: EditSessionState) =>
   state.status === "editing" ? state.draft : null;
 
 export type EditSessionErrorReason =
-  "authRequired" | "permissionDenied" | "downloadFailed" | "unknown";
+  | "authRequired"
+  | "permissionDenied"
+  | "downloadFailed"
+  | "olderVersion"
+  | "unknown";
 
 type EditSessionErrorSource = "open" | "download" | "finalize";
 

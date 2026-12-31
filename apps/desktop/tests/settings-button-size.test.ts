@@ -14,7 +14,7 @@ const ROOT = path.resolve(import.meta.dir, "../../..");
 const ALLOWED_SIZES = new Set(["icon", "inline"]);
 
 /** Windows of their own that mainview also renders, drawn compact. */
-const OWN_WINDOWS = new Set(["DictationNoticeApp.tsx"]);
+const OWN_WINDOWS = new Set(["CertificateRow.tsx", "DictationNoticeApp.tsx"]);
 
 type SizedButton = { file: string; line: number; size: string };
 

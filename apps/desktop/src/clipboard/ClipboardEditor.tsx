@@ -660,12 +660,19 @@ const editorLayout = (picture: boolean, name: ReactNode) =>
         headerName: name,
         bodyName: null,
         headerHeight: "h-12",
-        bodySpacing: "gap-2 pt-1 after:h-1",
+        footerHeight: "h-10",
+        group: { className: "max-w-44 min-w-0", variant: "text" } as const,
+        bodySpacing: "gap-3 pt-2 after:h-0",
       }
     : {
         headerName: null,
         bodyName: name,
         headerHeight: "h-14",
+        footerHeight: "",
+        group: {
+          className: "h-10 w-44 min-w-0 rounded-xl",
+          variant: "field",
+        } as const,
         bodySpacing: "gap-3 pt-5 after:h-2",
       };
 
@@ -1242,7 +1249,11 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       </Label>
       <Input
         id={nameFieldId}
-        className="h-10 min-w-0 flex-1 rounded-xl"
+        className={
+          item.type === "image"
+            ? "min-w-0 flex-1"
+            : "h-10 min-w-0 flex-1 rounded-xl"
+        }
         // On a picture, a press beside the name is a press on the picture.
         data-clip-text-field={item.type === "image" ? undefined : ""}
         data-clipboard-editor-name=""
@@ -1366,7 +1377,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             <>
               {/* A long clip shows a read-only preview: a note, no toolbar. */}
               {longClipSize === null ? (
-                <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
+                <div className="bg-muted flex shrink-0 items-center gap-1 rounded-2xl p-1">
                   {toolbarItems.map(({ command, icon: Icon, label }) => (
                     <Button
                       aria-label={label}
@@ -1411,7 +1422,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
               pending={groupCreationPending}
             />
           ) : (
-            <div className="flex shrink-0 items-center gap-3">
+            <div
+              className={cn(
+                "flex shrink-0 items-center gap-3",
+                layout.footerHeight,
+              )}
+            >
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <Label
                   className="shrink-0 text-xs font-normal"
@@ -1442,7 +1458,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
                   value={state.groupId ?? ""}
                 >
                   <SelectTrigger
-                    className="h-10 w-44 min-w-0 rounded-xl"
+                    {...layout.group}
                     ref={(node) => {
                       if (node && returnToGroup.current) {
                         returnToGroup.current = false;

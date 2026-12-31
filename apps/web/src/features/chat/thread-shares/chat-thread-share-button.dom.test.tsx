@@ -92,7 +92,7 @@ describe("ChatThreadShareButton", () => {
     expect(button.querySelector("[data-thread-share-indicator]")).toBeNull();
   });
 
-  test("renders an icon-only Shared button with active indicator when actively shared", () => {
+  test("names shared access in the header without a presence marker", () => {
     const view = renderButton({
       access: { type: "owner", sharing: "shared" },
     });
@@ -104,9 +104,7 @@ describe("ChatThreadShareButton", () => {
     expect(button.getAttribute("aria-label")).toBe(
       enMessages.chat.share.shared,
     );
-    expect(button.textContent.trim()).toBe("");
-    expect(
-      button.querySelector("[data-thread-share-indicator]"),
-    ).not.toBeNull();
+    expect(button.textContent.trim()).toBe(enMessages.chat.share.shared);
+    expect(button.querySelector("[data-thread-share-indicator]")).toBeNull();
   });
 });

@@ -20,6 +20,7 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -542,9 +543,13 @@ const CopyNotice = (props: CopyNoticeProps) => {
                     <div className="text-foreground text-sm font-medium wrap-anywhere">
                       {t("folio.unsavedCopyEarlier", { time })}
                       {!copy.isMainFile && (
-                        <BidiText className="text-muted-foreground block text-xs font-normal">
-                          {copy.fileName}
-                        </BidiText>
+                        <span className="text-muted-foreground flex items-center gap-1 text-xs font-normal">
+                          <DocumentIcon
+                            className="size-4"
+                            fileName={copy.fileName}
+                          />
+                          <BidiText>{copy.fileName}</BidiText>
+                        </span>
                       )}
                     </div>
                   ),

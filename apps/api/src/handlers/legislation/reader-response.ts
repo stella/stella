@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
   claimFields,
+  EXCLUSIVE_END_DESCRIPTION,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
@@ -95,9 +96,17 @@ const labelFields = {
   ]),
 };
 const windowFields = {
-  claimCutoff: v.optional(boundedString(readerTextBytes.versionValidTo)),
+  claimCutoff: v.optional(
+    v.pipe(
+      boundedString(readerTextBytes.versionValidTo),
+      v.description(EXCLUSIVE_END_DESCRIPTION),
+    ),
+  ),
   versionValidFrom: nullableBoundedString(readerTextBytes.versionValidFrom),
-  versionValidTo: nullableBoundedString(readerTextBytes.versionValidTo),
+  versionValidTo: v.pipe(
+    nullableBoundedString(readerTextBytes.versionValidTo),
+    v.description(EXCLUSIVE_END_DESCRIPTION),
+  ),
   ...labelFields,
 };
 const amendmentEffectResponseSchema = v.variant("type", [

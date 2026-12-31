@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -12,12 +13,16 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
+import { cn } from "@stll/ui/utils";
 
+import { RefusalNote } from "@/components/workspaces/properties/composer-primitives";
 import {
   hasOptionSeparator,
   splitOptionValues,
 } from "@/components/workspaces/properties/inline-option-editor.logic";
+import type { MissingOption } from "@/components/workspaces/properties/inline-option-editor.logic";
 import { SelectFallback } from "@/components/workspaces/properties/select-fallback";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
 import {
@@ -27,7 +32,10 @@ import {
   resolveOptionColor,
 } from "@/components/workspaces/property-utils";
 import type { PropertyOptionColor } from "@/lib/api-contract";
+import { columnsUsingOption } from "@/lib/errors/api";
 import type { SelectPropertyOption } from "@/lib/types";
+
+const NONE_MISSING: readonly MissingOption[] = [];
 
 type InlineOptionEditorProps = {
   options: SelectPropertyOption[];
@@ -42,6 +50,10 @@ type InlineOptionEditorProps = {
    * question is itself the answer.
    */
   onFallbackChange?: ((next: string | null) => void) | undefined;
+  /** The options a refused save has to keep, each marked in its place. */
+  missing?: readonly MissingOption[];
+  /** Gives a renamed option its name back, or a removed one its place. */
+  onRestore?: (entry: MissingOption) => void;
 };
 
 export const InlineOptionEditor = ({
@@ -51,6 +63,8 @@ export const InlineOptionEditor = ({
   replaceOptionAt,
   fallback,
   onFallbackChange,
+  missing = NONE_MISSING,
+  onRestore,
 }: InlineOptionEditorProps) => {
   const t = useTranslations();
   const [draft, setDraft] = useState("");
@@ -122,15 +136,35 @@ export const InlineOptionEditor = ({
     removeOptionAt(index);
   };
 
+  const restoreRemoved = (entry: MissingOption) => {
+    const rowId = allocateRowId();
+    setRowIds((current) => current.toSpliced(entry.index, 0, rowId));
+    onRestore?.(entry);
+  };
+
+  const removedBefore = (index: number) =>
+    missing.flatMap((entry) =>
+      entry.type === "removed" && entry.index === index
+        ? [
+            <RemovedOptionRow
+              columns={entry.columns}
+              key={`removed-${entry.option.value}`}
+              onRestore={() => restoreRemoved(entry)}
+              option={entry.option}
+            />,
+          ]
+        : [],
+    );
+
   return (
-    <div className="bg-muted/64 flex flex-col gap-2 rounded-lg border p-3">
+    <div className="bg-muted flex flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-center gap-1.5">
         <span className="text-muted-foreground text-2xs font-medium">
           {t("workspaces.properties.optionsLabel")}
         </span>
       </div>
 
-      {options.length > 0 && (
+      {(options.length > 0 || missing.length > 0) && (
         <ul className="flex flex-col gap-1">
           {options.map((option, index) => {
             const rowId = rowIds.at(index);
@@ -138,22 +172,35 @@ export const InlineOptionEditor = ({
               return panic("Missing inline option editor row identity");
             }
 
+            const renamed = missing.find(
+              (entry) => entry.type === "renamed" && entry.index === index,
+            );
+
             return (
-              <OptionRow
-                key={rowId}
-                onPickColor={(color) =>
-                  replaceOptionAt(index, { ...option, color })
-                }
-                onRemove={() => removeAt(index)}
-                onRename={(next) => renameAt(index, next)}
-                option={option}
-              />
+              <Fragment key={rowId}>
+                {removedBefore(index)}
+                <OptionRow
+                  onPickColor={(color) =>
+                    replaceOptionAt(index, { ...option, color })
+                  }
+                  onRemove={() => removeAt(index)}
+                  onRename={(next) => renameAt(index, next)}
+                  onRestoreName={() => {
+                    if (renamed) {
+                      onRestore?.(renamed);
+                    }
+                  }}
+                  option={option}
+                  renamedFrom={renamed}
+                />
+              </Fragment>
             );
           })}
+          {removedBefore(options.length)}
         </ul>
       )}
 
-      <div className="hover:bg-muted/40 flex items-center gap-1.5 rounded-md border border-dashed py-1 ps-1 pe-1.5 text-sm">
+      <div className="hover:bg-muted-subtle flex items-center gap-1.5 rounded-md border border-dashed py-1 ps-1 pe-1.5 text-sm">
         <Button
           aria-label={t("workspaces.properties.addOption")}
           className="text-foreground-label size-6 shrink-0"
@@ -207,11 +254,81 @@ export const InlineOptionEditor = ({
   );
 };
 
+type OptionInUseNoteProps = {
+  id: string;
+  columns: readonly string[];
+  children: ReactNode;
+};
+
+const OptionInUseNote = ({ id, columns, children }: OptionInUseNoteProps) => {
+  const t = useTranslations();
+  return (
+    <div className="w-full ps-1">
+      <RefusalNote
+        id={id}
+        message={t(
+          "workspaces.properties.optionInUse",
+          columnsUsingOption(columns),
+        )}
+      >
+        {children}
+      </RefusalNote>
+    </div>
+  );
+};
+
+type RemovedOptionRowProps = {
+  option: SelectPropertyOption;
+  columns: readonly string[];
+  onRestore: () => void;
+};
+
+const RemovedOptionRow = ({
+  option,
+  columns,
+  onRestore,
+}: RemovedOptionRowProps) => {
+  const t = useTranslations();
+  const nameId = useId();
+  const noteId = useId();
+  return (
+    <li className="bg-card border-destructive/36 flex flex-wrap items-center gap-2 rounded-md border py-1 ps-1 pe-1.5 text-sm">
+      <span className="flex size-8 shrink-0 items-center justify-center sm:size-7">
+        <span
+          className="size-4 rounded-sm"
+          style={{ backgroundColor: resolveOptionColor(option.color).color }}
+        />
+      </span>
+      <TruncatedText
+        className="text-muted-foreground me-7 min-w-0 flex-1"
+        id={nameId}
+      >
+        {option.value}
+      </TruncatedText>
+      <OptionInUseNote columns={columns} id={noteId}>
+        <Button
+          aria-describedby={`${nameId} ${noteId}`}
+          data-in-use
+          onClick={onRestore}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {t("workspaces.properties.optionInUseRestore")}
+        </Button>
+      </OptionInUseNote>
+    </li>
+  );
+};
+
 type OptionRowProps = {
   option: SelectPropertyOption;
   onPickColor: (color: PropertyOptionColor) => void;
   onRemove: () => void;
   onRename: (next: string) => void;
+  onRestoreName: () => void;
+  /** Set while the option has to keep the name it had. */
+  renamedFrom: MissingOption | undefined;
 };
 
 const OptionRow = ({
@@ -219,13 +336,21 @@ const OptionRow = ({
   onPickColor,
   onRemove,
   onRename,
+  onRestoreName,
+  renamedFrom,
 }: OptionRowProps) => {
   const t = useTranslations();
+  const noteId = useId();
   const [draft, setDraft] = useState(option.value);
   const selectedColor = optionColorOf(option.color);
 
   return (
-    <li className="bg-card group flex items-center gap-2 rounded-md border py-1 ps-1 pe-1.5 text-sm">
+    <li
+      className={cn(
+        "bg-card group flex flex-wrap items-center gap-2 rounded-md border py-1 ps-1 pe-1.5 text-sm",
+        renamedFrom && "border-destructive/36",
+      )}
+    >
       <Popover modal>
         <PopoverTrigger
           aria-label={t("workspaces.properties.selectColor")}
@@ -263,8 +388,13 @@ const OptionRow = ({
       </Popover>
       <Input
         aria-label={t("workspaces.properties.optionsLabel")}
-        className="flex-1"
+        className="min-w-0 flex-1"
         dir={contentDir(draft)}
+        {...(renamedFrom && {
+          "aria-describedby": noteId,
+          "aria-invalid": true,
+          "data-in-use": true,
+        })}
         onBlur={() => onRename(draft.trim())}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
@@ -287,6 +417,22 @@ const OptionRow = ({
       >
         <XIcon className="size-3" />
       </Button>
+      {renamedFrom?.type === "renamed" && (
+        <OptionInUseNote columns={renamedFrom.columns} id={noteId}>
+          <Button
+            aria-describedby={noteId}
+            onClick={() => {
+              setDraft(renamedFrom.name);
+              onRestoreName();
+            }}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            {t("workspaces.properties.optionInUseRestoreName")}
+          </Button>
+        </OptionInUseNote>
+      )}
     </li>
   );
 };

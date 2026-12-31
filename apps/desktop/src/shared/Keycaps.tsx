@@ -28,8 +28,12 @@ const SIZE_CLASSES = {
   sm: "min-w-6 h-6 px-1.5 text-xs rounded-md",
 } as const satisfies Record<NonNullable<KeycapsProps["size"]>, string>;
 
+/** Not `dir="auto"`: "Ctrl الأيمن" starts with a Latin letter. */
+const ARABIC_LETTER = /\p{Script=Arabic}/u;
+
 /** Keyboard keys as keycaps, in reading order. Keys keep source order in
- *  right-to-left layouts: a shortcut is pressed, not read. */
+ *  right-to-left layouts: a shortcut is pressed, not read. A label made of
+ *  words ("⌘ الأيمن") still reads in its own direction. */
 export const Keycaps = ({ caps, className, size = "sm" }: KeycapsProps) => (
   <span className={cn("inline-flex gap-1", className)} dir="ltr">
     {caps.map((cap) => (
@@ -39,6 +43,7 @@ export const Keycaps = ({ caps, className, size = "sm" }: KeycapsProps) => (
           SIZE_CLASSES[size],
           STATE_CLASSES[cap.state ?? "idle"],
         )}
+        dir={ARABIC_LETTER.test(cap.label) ? "rtl" : "ltr"}
         key={cap.id}
       >
         {cap.label}

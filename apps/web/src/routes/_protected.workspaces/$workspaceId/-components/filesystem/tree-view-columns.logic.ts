@@ -111,10 +111,9 @@ const NAME_PREFERRED_WIDTH = "20rem";
 const COLUMN_GAP_REM = 1;
 /** Both inline paddings of a row: `px-2` in the tree's grid classes. */
 const ROW_PADDING_REM = 1;
-const ACTIONS_COL_REM = 2;
-
-/** The trailing actions track `buildGridTemplate` ends every template with. */
-const ACTIONS_COL_RE = / 2rem$/u;
+/** Duplicate and the menu each use icon-xs, up to 1.75rem per button. */
+const ACTIONS_COL_REM = 2 * 1.75;
+const ACTIONS_TRACK = `${ACTIONS_COL_REM}rem`;
 
 /**
  * The tree's grid: Name (a stored width, or a flexible track), each extra
@@ -137,7 +136,7 @@ export const buildGridTemplate = (
   listWidth = 0,
 ): string => {
   if (filesCompact(listWidth)) {
-    return "minmax(0px, 1fr) 2rem";
+    return `minmax(0px, 1fr) ${ACTIONS_TRACK}`;
   }
   const extraTracks = extraColumns.map(({ id }) => {
     const stored = widths[id];
@@ -164,7 +163,7 @@ export const buildGridTemplate = (
   return [
     nameTrack,
     ...extraTracks.map(({ track }) => track),
-    `${ACTIONS_COL_REM}rem`,
+    ACTIONS_TRACK,
   ].join(" ");
 };
 
@@ -176,7 +175,7 @@ export const filesystemRowContentStyle = (gridTemplate: string) =>
   ({
     gridColumn: "1 / -2",
     display: "grid",
-    gridTemplateColumns: gridTemplate.replace(ACTIONS_COL_RE, ""),
+    gridTemplateColumns: gridTemplate.slice(0, -ACTIONS_TRACK.length - 1),
     alignItems: "center",
     alignSelf: "stretch",
     columnGap: `${COLUMN_GAP_REM}rem`,

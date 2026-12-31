@@ -9,15 +9,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "@stll/ui/dialog";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 
 import { framePart } from "@/components/frame-part";
@@ -64,6 +55,7 @@ import type { DownloadVariant } from "@/components/inspector/file-download-servi
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { OlderVersionNotice } from "@/components/inspector/older-version-notice";
 import {
   PdfSignRequiredDialog,
   usePdfSignFlow,
@@ -71,6 +63,7 @@ import {
 import { useIsPdfAddressed } from "@/components/inspector/pdf-sign-selection";
 import { resolvePdfSignTarget } from "@/components/inspector/pdf-signing.logic";
 import { PlaybookFacet } from "@/components/inspector/playbook-facet";
+import { useIsCurrentVersion } from "@/components/inspector/shown-version";
 import PdfViewer, { PDFSuspenseFallback } from "@/components/pdf/pdf-viewer";
 import { PdfLoadingShell } from "@/components/pdf/pdf-viewer.pending";
 import { DefaultErrorComponent } from "@/components/route-components";
@@ -98,6 +91,7 @@ import {
   fieldFileOptions,
 } from "@/lib/workspaces/queries/entity-versions";
 import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
+import { usePageOrganizerOpen } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-page-organizer-open";
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
@@ -127,6 +121,16 @@ const OfficeFileViewer = framePart(
   },
   "inline",
   () => <DocxLoadingShell />,
+);
+
+const PdfContentEditSession = framePart(
+  async () => {
+    const m =
+      await import("./-components/document/pdf-content/pdf-content-edit-session");
+    return { default: m.PdfContentEditSession };
+  },
+  "inline",
+  () => <PDFSuspenseFallback />,
 );
 
 const PDFPageOrganizer = framePart(
@@ -282,7 +286,7 @@ function DocumentRoute({
       editorPdfSignFlow={editorPdfSignFlow}
       entityId={entityId}
       initialFieldId={initialFieldId}
-      key={initialFieldId}
+      key={`${workspaceId}:${entityId}:${initialFieldId}`}
       viewId={viewId}
       workspaceId={workspaceId}
     />
@@ -307,6 +311,11 @@ function RouteComponentInner({
   const panel = routeApi.useSearch({ select: (s) => s.panel });
   const t = useTranslations();
   const canUpdateEntity = usePermissions({ entity: ["update"] });
+  const isCurrentVersion = useIsCurrentVersion({
+    workspaceId,
+    entityId,
+    fieldId,
+  });
   const canCreateEntity = usePermissions({ entity: ["create"] });
   useSyncJustifications({ workspaceId, entityIds: [entityId] });
   const hasPages = useWorkspaceStore((s) => s.pdfPageCount > 0);
@@ -442,35 +451,22 @@ function RouteComponentInner({
       ),
     onSavedField: setActiveFieldId,
   });
-  const [docxLatestVersionDialogOpen, setDocxLatestVersionDialogOpen] =
-    useState(false);
-
   // What the hosted editor tells this pane. Stable for the route's lifetime:
   // the registry rewrites a claim only when something in it actually changed,
   // and a claim rewritten every render would churn the host on every keystroke.
-  const handleDocxBlockedUnlock = useLatestCallback(() => {
-    setDocxLatestVersionDialogOpen(true);
-  });
   const docxEditorBindings = useMemo(
     () =>
       ({
         actionsRef: docxActionsRef,
-        onBlockedUnlock: handleDocxBlockedUnlock,
         onClose: handleDocxClose,
         onSaved: handleDocxSaved,
         onUnlockedChange: setDocxUnlocked,
       }) satisfies DocxEditorSlotBindings,
-    [
-      docxActionsRef,
-      handleDocxBlockedUnlock,
-      handleDocxClose,
-      handleDocxSaved,
-      setDocxUnlocked,
-    ],
+    [docxActionsRef, handleDocxClose, handleDocxSaved, setDocxUnlocked],
   );
   // Exit the organizer and reveal the upload receipt in one navigation.
   // Closing on the old field first lets a later version refresh choose the target.
-  const openSavedPdfField = (savedFieldId: string) => {
+  const openSavedPdfField = (savedFieldId: string, savedPage?: number) => {
     useInspectorTabsStore.getState().replaceFileFieldId(fieldId, savedFieldId);
     detached(
       navigate({
@@ -479,19 +475,19 @@ function RouteComponentInner({
           ...previous,
           field: savedFieldId,
           pdfMode: undefined,
-          pdfPage: undefined,
+          pdfPage: savedPage,
         }),
       }),
       "document.navigate",
     );
   };
-  const setIsPDFPageOrganizerOpen = (open: boolean) => {
+  const setPdfMode = (mode: typeof pdfMode) => {
     detached(
       navigate({
         replace: true,
         search: (previous) => ({
           ...previous,
-          pdfMode: open ? "organize" : undefined,
+          pdfMode: mode,
         }),
       }),
       "document.navigate",
@@ -555,8 +551,11 @@ function RouteComponentInner({
     activeFileField?.content.type === "file" ? activeFileField.content : null;
   const activeFile = activeFileContent ?? resolvedVersionFile;
   const activeMimeType = activeFile?.mimeType;
-  const isPDFPageOrganizerOpen =
-    pdfMode === "organize" && activeMimeType === PDF_MIME_TYPE;
+  const isPDFPageOrganizerOpen = usePageOrganizerOpen({
+    fieldId,
+    isAskedFor: pdfMode === "organize" && activeMimeType === PDF_MIME_TYPE,
+    isCurrentVersion,
+  });
   const activePdfFileId = activeFileContent?.pdfFileId ?? null;
   const activeFileLabel = activeFile?.fileName ?? fieldId;
   const isDocxFile = activeMimeType === DOCX_MIME_TYPE;
@@ -578,6 +577,7 @@ function RouteComponentInner({
     isCurrentVersion: activeFileField !== undefined,
     workspaceId,
   });
+  const isEditingPdf = pdfMode === "edit" || isPDFPageOrganizerOpen;
   const downloadRenditions = getEntityFileDownloadRenditions({
     entityData: entity,
     fieldId,
@@ -708,7 +708,7 @@ function RouteComponentInner({
 
   useExternalSyncEffect(() => {
     if (
-      isPDFPageOrganizerOpen ||
+      isEditingPdf ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
     ) {
@@ -758,7 +758,7 @@ function RouteComponentInner({
     docxUnlocked,
     fieldId,
     isLeavingDocx,
-    isPDFPageOrganizerOpen,
+    isEditingPdf,
     latestFileFieldForProperty,
     navigate,
   ]);
@@ -809,26 +809,6 @@ function RouteComponentInner({
               />
             </>
           )}
-          <Dialog
-            onOpenChange={setDocxLatestVersionDialogOpen}
-            open={docxLatestVersionDialogOpen}
-          >
-            <DialogPopup>
-              <DialogHeader>
-                <DialogTitle>
-                  {t("fileDetail.editLatestVersionTitle")}
-                </DialogTitle>
-                <DialogDescription>
-                  {t("fileDetail.editLatestVersionDescription")}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <DialogClose render={<Button variant="outline" />}>
-                  {t("common.close")}
-                </DialogClose>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
         </>
       }
     >
@@ -843,7 +823,7 @@ function RouteComponentInner({
       {hasPages &&
         !usesEmbeddedDocumentToolbar &&
         !showsReviewPane &&
-        !isPDFPageOrganizerOpen && (
+        !isEditingPdf && (
           <DocumentToolbarRow>
             <PdfViewerControls
               currentPage={pageNumber}
@@ -861,9 +841,12 @@ function RouteComponentInner({
               }
               fieldId={fieldId}
               file={activeFile}
+              onEditContent={
+                pdfSignTarget !== null ? () => setPdfMode("edit") : undefined
+              }
               onEditPages={
-                activeMimeType === PDF_MIME_TYPE
-                  ? () => setIsPDFPageOrganizerOpen(true)
+                activeMimeType === PDF_MIME_TYPE && isCurrentVersion
+                  ? () => setPdfMode("organize")
                   : undefined
               }
               pdfSignTarget={pdfSignTarget}
@@ -871,6 +854,12 @@ function RouteComponentInner({
             />
           </DocumentToolbarRow>
         )}
+      <OlderVersionNotice
+        entityId={entityId}
+        fieldId={fieldId}
+        filePropertyId={filePropertyId}
+        workspaceId={workspaceId}
+      />
       <div
         className={DOCUMENT_SHEET_SLOT_CLASS}
         data-slot={DOCUMENT_SHEET_SLOT}
@@ -886,6 +875,29 @@ function RouteComponentInner({
                 fileFieldId={fieldId}
                 workspaceId={workspaceId}
               />
+            );
+          }
+
+          if (pdfMode === "edit") {
+            return (
+              <RecoverableViewerBoundary
+                key={fieldId}
+                onDownload={() => downloadActiveFile()}
+                pending={<PDFSuspenseFallback />}
+                surface="document-pdf"
+              >
+                <PdfContentEditSession
+                  currentSource={
+                    pdfSignTarget === null
+                      ? null
+                      : { ...pdfSignTarget, versionId: entity.currentVersionId }
+                  }
+                  canUpdateEntity={canUpdateEntity}
+                  initialPage={pageNumber}
+                  onClose={() => setPdfMode(undefined)}
+                  onSaved={openSavedPdfField}
+                />
+              </RecoverableViewerBoundary>
             );
           }
 
@@ -1086,7 +1098,7 @@ function RouteComponentInner({
                     entityId={entityId}
                     fieldId={fieldId}
                     fileName={activeFileLabel}
-                    onClose={() => setIsPDFPageOrganizerOpen(false)}
+                    onClose={() => setPdfMode(undefined)}
                     pdfSign={
                       pdfSignTarget === null
                         ? null

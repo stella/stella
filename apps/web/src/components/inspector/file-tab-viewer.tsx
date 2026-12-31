@@ -33,14 +33,21 @@ import {
 import { InspectorRestoreHold } from "@/components/inspector/inspector-restore-hold";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import type { LegalFilePdfView } from "@/components/inspector/legal-file-pdf-view";
+import {
+  isClickIntoText,
+  useLockedEditAttemptStore,
+} from "@/components/inspector/locked-edit-attempt";
 import { MarkdownFileViewer } from "@/components/inspector/markdown-file-viewer";
+import { OlderVersionNotice } from "@/components/inspector/older-version-notice";
 import { PlainTextFileViewer } from "@/components/inspector/plain-text-file-viewer";
+import { useIsCurrentVersion } from "@/components/inspector/shown-version";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import type { DocxEditorBindings } from "@/components/inspector/use-docx-editor-bindings";
 import type { EmailAttachmentSelection } from "@/components/inspector/use-email-attachment-selection";
 import type { FileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import type { MarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
+import { isOfficeEditIntentKey } from "@/components/office/office-edit-intent";
 import {
   PeekPdfControls,
   PeekPdfViewer,
@@ -320,7 +327,7 @@ type FileTabViewerProps = {
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   isEditingNativeDocx: boolean;
   isZoomOverlayVisible: boolean;
@@ -378,6 +385,7 @@ type DocxFilePreviewProps = Pick<
   | "tab"
 > & {
   scaleOffset: FileTabDisplayState["scaleOffset"];
+  onWheelZoom: (deltaY: number, fitZoom: number) => void;
   onResetZoom: (() => void) | undefined;
   onZoom: ((direction: "in" | "out") => void) | undefined;
 };
@@ -391,10 +399,11 @@ const DocxFilePreview = ({
   scaleOffset,
   tab,
   onResetZoom,
+  onWheelZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
-  const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
+  const bindings = { ...docxEditor.bindings, onResetZoom, onWheelZoom, onZoom };
   const docxDocument = {
     entityId: tab.entityId,
     fileFieldId: tab.id,
@@ -437,6 +446,68 @@ const DocxFilePreview = ({
   );
 };
 
+/** Text already typed over a version that has become older stays editable. */
+const MarkdownTabViewer = ({
+  canUpdateEntity,
+  markdown,
+  tab,
+}: Pick<FileTabViewerProps, "canUpdateEntity" | "markdown" | "tab">) => {
+  const isCurrentVersion = useIsCurrentVersion({
+    workspaceId: tab.workspaceId,
+    entityId: tab.entityId,
+    fieldId: tab.id,
+  });
+  const isLocked = !isCurrentVersion && !markdown.isDirty;
+  const report = useLockedEditAttemptStore((state) => state.report);
+  const reportAttempt = () => {
+    if (isLocked) {
+      report(tab.id);
+    }
+  };
+  return (
+    <div
+      className="contents"
+      onClickCapture={({ target }) => {
+        if (isClickIntoText(target)) {
+          reportAttempt();
+        }
+      }}
+      onKeyDownCapture={({ nativeEvent }) => {
+        if (isOfficeEditIntentKey(nativeEvent)) {
+          reportAttempt();
+        }
+      }}
+      onPasteCapture={reportAttempt}
+      role="presentation"
+    >
+      <MarkdownFileViewer
+        draft={markdown}
+        readOnly={!canUpdateEntity || isLocked}
+        tabId={tab.id}
+      />
+    </div>
+  );
+};
+
+/** What the file on screen is, said above it. */
+const FileTabNotices = ({
+  entity,
+  tab,
+}: Pick<FileTabViewerProps, "entity" | "tab">) => (
+  <>
+    <EmailFilingNotice
+      refusal={entity.query.data?.emailFilingRefusal}
+      fieldId={tab.id}
+    />
+    <OlderVersionNotice
+      entityId={tab.entityId}
+      fieldId={tab.id}
+      filePropertyId={entity.filePropertyId}
+      workspaceId={tab.workspaceId}
+    />
+  </>
+);
+
 const FileTabViewerComponent = ({
   canUpdateEntity,
   closeAll,
@@ -472,9 +543,10 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const refusal = entity.query.data?.emailFilingRefusal;
-  const handlePdfWheelZoom = (deltaY: number) =>
-    handleWheelZoom(tab.id, deltaY);
+  const handleTabWheelZoom = useLatestCallback(
+    (deltaY: number, docxFit?: number) =>
+      handleWheelZoom(tab.id, deltaY, docxFit),
+  );
   const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
   const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
     handleZoom(tab.id, direction),
@@ -499,7 +571,7 @@ const FileTabViewerComponent = ({
       colorMode: pdfColorMode,
       onColorModeChange: onPdfColorModeChange,
     }),
-    onWheelZoom: handlePdfWheelZoom,
+    onWheelZoom: handleTabWheelZoom,
     scaleOffset,
   };
 
@@ -609,10 +681,10 @@ const FileTabViewerComponent = ({
         );
       case "markdown":
         return (
-          <MarkdownFileViewer
-            draft={markdown}
-            readOnly={!canUpdateEntity}
-            tabId={tab.id}
+          <MarkdownTabViewer
+            canUpdateEntity={canUpdateEntity}
+            markdown={markdown}
+            tab={tab}
           />
         );
       case "text":
@@ -649,6 +721,7 @@ const FileTabViewerComponent = ({
             isEditingNativeDocx={isEditingNativeDocx}
             scaleOffset={scaleOffset}
             tab={tab}
+            onWheelZoom={handleTabWheelZoom}
             onResetZoom={isZoomOverlayVisible ? handleReset : undefined}
             onZoom={isZoomOverlayVisible ? handleZoomDirection : undefined}
           />
@@ -669,7 +742,7 @@ const FileTabViewerComponent = ({
             onDownload={handleDownload}
             onError={onViewerError}
             onPeekNavigate={closeAll}
-            onWheelZoom={handlePdfWheelZoom}
+            onWheelZoom={handleTabWheelZoom}
             pdfPageOverlay={overlay}
             scaleOffset={scaleOffset}
             timingSurface="inspector"
@@ -714,7 +787,7 @@ const FileTabViewerComponent = ({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <EmailFilingNotice refusal={refusal} fieldId={tab.id} />
+        <FileTabNotices entity={entity} tab={tab} />
         {tab.justificationFieldId && !isEmailDisplay && !isMarkdownDisplay && (
           <Suspense
             fallback={

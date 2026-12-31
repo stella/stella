@@ -150,7 +150,12 @@ test(
     await expect(name).toHaveValue(RENAMED, ready);
 
     await page
-      .getByRole("button", { name: "Version history", exact: true })
+      .getByRole("heading", { name: RENAMED, exact: true })
+      .locator("..")
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Version history", exact: true })
       .click(ready);
     const history = page.getByRole("dialog", { name: "Version history" });
     await expect(history).toContainText(`Version 1 · ${STARTER}`, ready);

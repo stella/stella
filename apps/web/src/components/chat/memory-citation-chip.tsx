@@ -66,7 +66,7 @@ const ReadableMemoryChip = ({
   // The label is the answer's own words: it wraps with them, never cut.
   const pill = (
     <InlinePill
-      className={cn(interactive && "hover:bg-accent/80")}
+      className={cn(interactive && "hover:bg-muted")}
       leadingIcon={<BrainIcon className={CHIP_ICON_CLASS.text} />}
     >
       {children}

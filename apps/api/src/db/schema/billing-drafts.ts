@@ -31,7 +31,7 @@ export const billingDraftUserSettings = p.pgTable(
   },
   (table) => [
     p.primaryKey({ columns: [table.organizationId, table.userId] }),
-    ...userOrganizationPolicies(),
+    ...userOrganizationPolicies("organizationFirst"),
     ...accountErasureUserOwnerPolicies("billing_draft_user_settings"),
   ],
 );

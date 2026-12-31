@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
-import { InputFace } from "@stll/ui/control-face";
-import { SearchIcon } from "@stll/ui/icons";
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { InlineSkeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
@@ -109,11 +108,11 @@ export const MembersPending = framePendingView(() => {
           <MembersToolbarFace
             invite={<InviteMemberTriggerFace />}
             search={
-              <InputFace icon={<SearchIcon />}>
+              <SearchFieldFace>
                 {q ?? (
                   <PendingText id="common.searchMembers" barClassName="w-14" />
                 )}
-              </InputFace>
+              </SearchFieldFace>
             }
           />
         }

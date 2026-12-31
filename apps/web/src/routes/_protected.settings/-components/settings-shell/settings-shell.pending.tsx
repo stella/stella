@@ -1,7 +1,11 @@
 import { createContext, use } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
+import {
+  ButtonFace,
+  FaceLabelPending,
+  SearchFieldFace,
+} from "@stll/ui/control-face";
 import { ChevronDownIcon, SearchIcon } from "@stll/ui/icons";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -69,7 +73,7 @@ export const SettingsShellLayout = ({
 }: SettingsShellLayoutProps) => (
   <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
     <div className="shrink-0 border-b p-3 md:hidden">{mobileMenu}</div>
-    <div className="bg-muted/30 hidden w-60 shrink-0 border-e md:block">
+    <div className="bg-muted-subtle hidden w-60 shrink-0 border-e md:block">
       {nav}
     </div>
     {children}
@@ -186,9 +190,9 @@ const SettingsShellPending = ({
     nav={
       <div className="h-full overflow-hidden">
         <div className={SETTINGS_NAV_SEARCH_CLASS}>
-          <InputFace icon={<SearchIcon />}>
+          <SearchFieldFace>
             <PendingText barClassName="w-28" id="settings.menu.search" />
-          </InputFace>
+          </SearchFieldFace>
         </div>
         <SettingsNavPending area={area} />
       </div>

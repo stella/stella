@@ -778,7 +778,7 @@ export const agentSkillLawMemberSettings = p.pgTable(
       "agent_skill_law_member_settings_running_check",
       sql`(${t.runningRunId} IS NULL) = (${t.runningUntil} IS NULL) AND (${t.runningRunId} IS NULL OR ${t.answer} = 'agreed')`,
     ),
-    ...userOrganizationPolicies(),
+    ...userOrganizationPolicies("organizationFirst"),
     // The worker reads who agreed and marks the run; account deletion erases.
     p.pgPolicy("agent_skill_law_member_settings_owner", {
       for: "all",

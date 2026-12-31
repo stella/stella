@@ -42,7 +42,7 @@ export const PromptSuggestions = ({
               onClick={() => onSelect(prompt)}
               variant="plain"
             >
-              <span className="group-hover:bg-muted/50 flex w-full gap-3 py-3 text-start">
+              <span className="group-hover:bg-muted-subtle flex w-full gap-3 py-3 text-start">
                 {prompt.type === "skill" && (
                   <SkillMark
                     className="mt-0.5"

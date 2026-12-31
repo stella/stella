@@ -37,6 +37,41 @@
   max-height: 54px;
 }
 
+/* The window has room for two whole lines above a status line. */
+[data-slot="dictation-speech"]:has([data-slot="dictation-status"])
+  .dictation-preview-text {
+  max-height: 36px;
+}
+
+[data-slot="dictation-speech"] p:has(kbd) {
+  line-height: 24px;
+}
+
+[data-slot="dictation-status"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: color-mix(in srgb, var(--dictation-text) 68%, transparent);
+  font-size: 12px;
+}
+
+[data-slot="dictation-status"] p {
+  white-space: nowrap;
+}
+
+.dictation-preview-text + [data-slot="dictation-status"] {
+  margin-top: 8px;
+  border-top: 0.5px solid var(--dictation-edge);
+  padding-top: 7px;
+}
+
+[data-slot="dictation-speech"] kbd {
+  background: var(--dictation-menu-hover);
+  border-color: var(--dictation-edge);
+  color: var(--dictation-text);
+}
+
 [data-slot="dictation-capsule"] {
   display: flex;
   align-items: center;
@@ -62,9 +97,30 @@
   cursor: grabbing;
 }
 
-[data-slot="dictation-capsule"] > :first-child {
+[data-slot="dictation-app"] {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 30px;
   height: 30px;
+}
+
+[data-slot="dictation-app"] > * {
+  width: 100%;
+  height: 100%;
+}
+
+[data-slot="dictation-grip"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline: -1px -7px;
+  opacity: 0.55;
+}
+
+[data-slot="dictation-capsule"]:has([data-action="finish"]) {
+  gap: 8px;
+  padding-inline-end: 8px;
 }
 
 [data-slot="dictation-wave"] {
@@ -82,25 +138,7 @@
   gap: 4px;
 }
 
-[data-slot="dictation-capsule"]:is(
-    :hover[data-outside="false"],
-    :focus-within
-  ):has([data-slot="dictation-buttons"])
-  [data-slot="dictation-no-sound"] {
-  font-size: 0;
-  gap: 0;
-}
-
-[data-slot="dictation-capsule"]:is(
-    :hover[data-outside="false"],
-    :focus-within
-  ):has([data-slot="dictation-buttons"])
-  [data-slot="dictation-no-sound"]
-  button {
-  font-size: 13px;
-}
-
-[data-slot="dictation-no-sound"] button,
+[data-slot="dictation-capsule"] [data-microphone-trigger],
 [data-slot="microphone-menu"] button {
   display: flex;
   align-items: center;
@@ -142,24 +180,59 @@
   text-wrap: balance;
 }
 
+[data-slot="dictation-middle"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-items: center;
+}
+
+[data-slot="dictation-reading"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+[data-slot="dictation-middle"] > * {
+  grid-area: 1 / 1;
+}
+
 [data-slot="dictation-buttons"] {
-  display: none;
-  flex: none;
-  margin-inline: -4px -7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  visibility: hidden;
+}
+
+/* The name takes all the width that pause and discard leave. */
+[data-slot="dictation-buttons"] [data-microphone-trigger] {
+  flex: 1;
+  justify-content: flex-start;
+  margin-inline: 4px;
 }
 
 [data-slot="dictation-capsule"]:is(:hover[data-outside="false"], :focus-within)
   [data-slot="dictation-buttons"] {
-  display: flex;
+  visibility: visible;
 }
 
-[data-slot="dictation-buttons"] button {
+[data-slot="dictation-capsule"]:is(:hover[data-outside="false"], :focus-within)
+  [data-slot="dictation-middle"]:has([data-slot="dictation-buttons"])
+  [data-slot="dictation-reading"] {
+  visibility: hidden;
+}
+
+[data-slot="dictation-capsule"] button[data-action] {
   display: grid;
+  flex: none;
   place-items: center;
   width: 30px;
   height: 36px;
 }
 
-[data-slot="dictation-buttons"] button:last-child {
+[data-slot="dictation-capsule"] button[data-action="finish"] {
   color: var(--dictation-finish);
 }

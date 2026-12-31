@@ -216,15 +216,20 @@ const loadedPage = async (
 const loadingView = async (
   tab: LibraryTab,
   createGranted: Record<LibraryKind, boolean> = ALL_GRANTED,
+  kinds: readonly LibraryKind[] = SHOWN,
 ) =>
   await withProviders(() => (
     <IntelligenceLibraryPendingView
       canCreate={creatableLibraryKinds(SHOWN, createGranted).length > 0}
-      kinds={SHOWN}
+      kinds={kinds}
       sort={DEFAULT_LIBRARY_SORT}
       tab={tab}
     />
   ));
+
+/** A kind's group while loading: All draws only its first one. */
+const loadingGroup = async (kind: LibraryKind) =>
+  await loadingView("all", ALL_GRANTED, [kind]);
 
 const toolbarRow = (root: ParentNode): Element => {
   const row = root.querySelector('[data-slot="intelligence-library-toolbar"]');
@@ -358,12 +363,13 @@ describe("the library's loading view and loaded page share one layout", () => {
     expect(loading).toEqual(loaded);
   });
 
-  test("All draws a headed group per shown kind, in the library's order", async () => {
+  test("All draws a headed group per shown kind, and the first one while loading", async () => {
     const loaded = groups(await loadedPage("all"));
     await act(async () => cleanup());
     const loading = groups(await loadingView("all"));
     expect(loaded).toEqual(SHOWN.map((kind) => ({ kind, header: true })));
-    expect(loading).toEqual(loaded);
+    // How long the first group is only the data says: the rest arrive with it.
+    expect(loading).toEqual(loaded.slice(0, 1));
   });
 
   test("only the loading view marks the groups' stack busy", async () => {
@@ -557,7 +563,11 @@ describe("a row's use over the last 90 days", () => {
   test("the loading rows hold its place in the same kinds' rows", async () => {
     const loaded = kindsWithUsage(await loadedPage("all"));
     await act(async () => cleanup());
-    const loading = kindsWithUsage(await loadingView("all"));
+    const loading: ReturnType<typeof kindsWithUsage> = [];
+    for (const kind of SHOWN) {
+      loading.push(...kindsWithUsage(await loadingGroup(kind)));
+      await act(async () => cleanup());
+    }
     expect(loaded).toEqual(SHOWN.filter((kind) => kind !== "clauses"));
     expect(loading).toEqual(loaded);
   });
@@ -672,16 +682,20 @@ describe("who last changed a row's item", () => {
   });
 
   test("the loading rows end with the same places, sized alike", async () => {
-    const shapes = (root: ParentNode) =>
-      SHOWN.map((kind) => ({
-        kind,
-        ends: [
-          ...new Set(rowEnds(root, kind).map((ends) => JSON.stringify(ends))),
-        ],
-      }));
-    const loaded = shapes(await loadedPage("all"));
+    const shape = (root: ParentNode, kind: LibraryKind) => ({
+      kind,
+      ends: [
+        ...new Set(rowEnds(root, kind).map((ends) => JSON.stringify(ends))),
+      ],
+    });
+    const loadedRoot = await loadedPage("all");
+    const loaded = SHOWN.map((kind) => shape(loadedRoot, kind));
     await act(async () => cleanup());
-    const loading = shapes(await loadingView("all"));
+    const loading: typeof loaded = [];
+    for (const kind of SHOWN) {
+      loading.push(shape(await loadingGroup(kind), kind));
+      await act(async () => cleanup());
+    }
     // Every row of a kind ends alike, in both phases.
     expect(loaded.map(({ ends }) => ends.length)).toEqual(SHOWN.map(() => 1));
     expect(loading).toEqual(loaded);

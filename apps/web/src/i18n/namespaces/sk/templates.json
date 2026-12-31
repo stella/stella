@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Ukladá sa rozhodnutie z kontroly…",
     "barLabel": "Revízia návrhov",
     "blockedCollaboration": "Zdieľaná úprava sa ešte otvára. Skúste to o chvíľu znova.",
+    "blockedOlderVersion": "Toto je staršia verzia. Upravovať možno len aktuálnu verziu.",
     "blockedOpening": "Dokument sa ešte otvára. Skúste to o chvíľu znova.",
     "blockedReadOnly": "Tento zdieľaný dokument je otvorený len na čítanie.",
     "change": {

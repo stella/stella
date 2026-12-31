@@ -4,7 +4,8 @@ import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import {
-  lastDayBefore,
+  closingDayOf,
+  lastCoveredDay,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
 import { maxOf, minOf } from "@stll/collections";
@@ -36,11 +37,11 @@ export const mergeHistory = (
 
 /**
  * Both bounds of a version, with the publisher's stated limit where given. An
- * ended window closes on its last day; one that never applied has no such day,
- * so its end is shown as stored.
+ * ended window closes on its last covered day, whatever its disposition;
+ * `closingDayOf` says what an empty or reversed one shows.
  */
 export const windowLabel = (
-  { versionValidFrom, windowDisposition, windowEnd }: ProvisionVersion,
+  version: ProvisionVersion,
   {
     date,
     t,
@@ -51,24 +52,27 @@ export const windowLabel = (
         | "timelineOpenStart"
         | "timelineOpenEnd"
         | "timelineEndNotStated"
+        | "timelineForceUnknownFrom"
         | "timelineStatedUntil"
         | "timelineWordingStatedUntil",
-      values?: { date: string; from?: string },
+      values?: { date?: string; from?: string },
     ) => string;
   },
 ): string => {
+  const { versionValidFrom, windowEnd } = version;
   const from = versionValidFrom === null ? null : date(versionValidFrom);
   const start = from ?? t("timelineOpenStart");
   switch (windowEnd.type) {
     case "ended": {
-      const end =
-        windowDisposition === "effective"
-          ? lastDayBefore(windowEnd.on)
-          : windowEnd.on;
-      return `${start} – ${date(end)}`;
+      const end = closingDayOf({ ...version, on: windowEnd.on });
+      return `${start} – ${end === null ? t("timelineEndNotStated") : date(end)}`;
     }
     case "stated-until": {
-      const until = date(windowEnd.on);
+      const lastDay = lastCoveredDay({ versionValidFrom, on: windowEnd.on });
+      if (lastDay === null) {
+        return t("timelineForceUnknownFrom", { from: start });
+      }
+      const until = date(lastDay);
       return from === null
         ? t("timelineStatedUntil", { date: until })
         : t("timelineWordingStatedUntil", { from, date: until });
@@ -135,8 +139,9 @@ const drawnEnd = (
 ): string | number => {
   switch (end.type) {
     case "ended":
-    case "stated-until":
       return end.on;
+    case "stated-until":
+      return new Date(end.on) > start ? end.on : start.getTime() + stub;
     case "open":
       return edge;
     case "not-stated":
@@ -148,8 +153,9 @@ const drawnEnd = (
 
 /**
  * Where the chart draws a version. An open bound is clipped to the visible
- * domain; an end the source does not state is a stub at the start, so the bar
- * never spans days the version may not have applied on.
+ * domain; an end the source does not state, or a stated limit that leaves no
+ * day, is a stub at the start, so the bar never spans days the version may not
+ * have applied on.
  */
 export const timelineWindows = (items: ProvisionVersion[], today: string) => {
   const bounds = items

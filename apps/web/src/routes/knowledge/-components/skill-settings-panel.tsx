@@ -4,10 +4,16 @@ import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { SettingsRow, SettingsSection } from "@stll/ui/settings";
+import {
+  SettingsRow,
+  settingsRowIds,
+  SettingsSection,
+} from "@stll/ui/settings";
 import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
+import { Switch } from "@stll/ui/switch";
 import { cn } from "@stll/ui/utils";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
@@ -80,6 +86,8 @@ export const SkillSettingsPanel = ({
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const tSettings = useTranslations("knowledge.agentSkills.settingsPage");
+  const switchId = "skill-enabled";
+  const ids = settingsRowIds(switchId);
   const pendingShare =
     scope === "private" &&
     skill.draft !== null &&
@@ -107,33 +115,40 @@ export const SkillSettingsPanel = ({
         data-slot="skill-settings"
       >
         <SettingsSection>
-          <SettingsRow title={t("common.name")}>
+          <SettingsRow control="field" title={t("common.name")}>
             <div className="w-full sm:w-72">{name}</div>
           </SettingsRow>
-          <SettingsRow title={tSettings("icon")}>
+          <SettingsRow control="value" title={tSettings("icon")}>
             {canEditIcon ? (
-              <SkillIconPicker
-                icon={icon}
-                onPick={onChangeIcon}
-                skill={skill}
-              />
+              <div className="-me-3">
+                <SkillIconPicker
+                  icon={icon}
+                  onPick={onChangeIcon}
+                  skill={skill}
+                />
+              </div>
             ) : (
               <SkillMark icon={icon} size={32} />
             )}
           </SettingsRow>
           <SettingsRow
-            description={
-              canEditContent ? t("knowledge.skills.commandHelp") : undefined
-            }
+            control="field"
             footer={
               commandError !== null && (
                 <p className="text-destructive text-xs">{commandError}</p>
               )
             }
             title={
-              canEditContent
-                ? tSettings("command")
-                : t("knowledge.skills.commandName")
+              canEditContent ? (
+                <DottedDetail
+                  title={tSettings("command")}
+                  detail={t("knowledge.skills.commandHelp")}
+                >
+                  {tSettings("command")}
+                </DottedDetail>
+              ) : (
+                t("knowledge.skills.commandName")
+              )
             }
           >
             {canEditContent ? (
@@ -149,8 +164,15 @@ export const SkillSettingsPanel = ({
             )}
           </SettingsRow>
           <SettingsRow
-            description={t(SKILL_INVOCATION_HELP[invocation])}
-            title={t("common.whenToUse")}
+            control="field"
+            title={
+              <DottedDetail
+                title={t("common.whenToUse")}
+                detail={t(SKILL_INVOCATION_HELP[invocation])}
+              >
+                {t("common.whenToUse")}
+              </DottedDetail>
+            }
           >
             {canEditContent ? (
               <SkillInvocationSelect
@@ -164,12 +186,17 @@ export const SkillSettingsPanel = ({
           </SettingsRow>
         </SettingsSection>
         <SettingsSection>
-          {audience && (
+          {(audience || skill.publication === "published") && (
             <SettingsRow
+              control="value"
               title={tSettings("who")}
               description={pendingShare ? draftReason : undefined}
             >
-              <span className="text-sm">{audience}</span>
+              {audience && <span className="text-sm">{audience}</span>}
+              {skill.publication === "published" &&
+                (scope === "team" || canEditContent) &&
+                !pendingShare &&
+                sharing}
               {pendingShare && (
                 <Button
                   variant="outline"
@@ -183,6 +210,7 @@ export const SkillSettingsPanel = ({
             </SettingsRow>
           )}
           <SettingsRow
+            control="value"
             description={
               canEditContent ? tSkills("availabilityFixedHelp") : undefined
             }
@@ -193,32 +221,24 @@ export const SkillSettingsPanel = ({
               boundWorkspaceId={boundWorkspaceId}
             />
           </SettingsRow>
-        </SettingsSection>
-        {skill.publication === "published" &&
-          (scope === "team" || canEditContent) &&
-          !pendingShare &&
-          sharing}
-        <SettingsSection>
-          <SettingsRow
-            description={tSettings("downloadBody")}
-            title={t("common.download")}
-          >
+          <SettingsRow control="value" title={tSettings("downloadBody")}>
             <SkillExportMenu skillId={skillId} state={state} />
           </SettingsRow>
           {onToggleEnabled !== null && (
             <SettingsRow
-              description={tSettings(enabled ? "onBody" : "offBody")}
-              title={tSettings(enabled ? "on" : "off")}
+              id={switchId}
+              interaction="label"
+              control="value"
+              title={tSettings("useInChat")}
             >
-              <Button
+              <Switch
+                id={ids.control}
+                aria-labelledby={ids.label}
+                checked={enabled}
                 disabled={saving}
                 disabledReason={t("common.saving")}
-                onClick={onToggleEnabled}
-                size="sm"
-                variant="outline"
-              >
-                {tSettings(enabled ? "switchOff" : "switchOn")}
-              </Button>
+                onCheckedChange={onToggleEnabled}
+              />
             </SettingsRow>
           )}
         </SettingsSection>

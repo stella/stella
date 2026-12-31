@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
           submodules: true
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
       - name: Install dependencies
@@ -94,7 +94,7 @@ jobs:
           persist-credentials: false
           submodules: true
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
       - name: Install dependencies

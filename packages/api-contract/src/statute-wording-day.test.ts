@@ -1,8 +1,21 @@
 import { expect, test } from "bun:test";
 
-import { wordingDayOf } from "./statute-version";
+import { lastCoveredDay, wordingDayOf } from "./statute-version";
 
 const DAY = "2026-12-22";
+
+test.each([
+  ["2024-01-01", "2025-01-01", "2024-12-31"],
+  ["2024-02-29", "2024-03-01", "2024-02-29"],
+  ["1953-06-30", "1953-06-30", null],
+  ["1953-06-30", "1953-06-29", null],
+  [null, "1953-06-30", "1953-06-29"],
+])(
+  "a version from %s that ends before %s last covers %s",
+  (versionValidFrom, on, lastDay) => {
+    expect(lastCoveredDay({ versionValidFrom, on })).toBe(lastDay);
+  },
+);
 
 test.each([
   ["an open version", "2020-01-01", null, DAY],

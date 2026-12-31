@@ -16,6 +16,10 @@ import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  interfaceLanguageFallback,
+  type SupportedLang,
+} from "@/api/lib/locale";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { noMatter } from "@/api/lib/usage/usage-attribution";
@@ -205,6 +209,7 @@ type ColumnPromptDraft = {
 
 type BuildSuggestPromptUserMessageOptions = ColumnPromptDraft & {
   context: SuggestPromptContext;
+  interfaceLanguage?: SupportedLang | null | undefined;
 };
 
 export const buildSuggestPromptUserMessage = ({
@@ -212,6 +217,7 @@ export const buildSuggestPromptUserMessage = ({
   contentType,
   currentPrompt,
   instruction,
+  interfaceLanguage,
   name,
   options,
 }: BuildSuggestPromptUserMessageOptions): string => {
@@ -223,12 +229,20 @@ export const buildSuggestPromptUserMessage = ({
   if (options && options.length > 0) {
     lines.push(`Allowed options: ${options.join(", ")}`);
   }
-  if (currentPrompt && currentPrompt.length > 0) {
+  const hasDraft = currentPrompt !== undefined && currentPrompt.length > 0;
+  if (hasDraft) {
     lines.push(`Current draft (refine, don't replace): ${currentPrompt}`);
-    lines.push("Output language: Match the current draft's language.");
-  } else {
-    lines.push("Output language: Match the column name's language.");
   }
+  const subject = hasDraft ? "current draft" : "column name";
+  const fallback = interfaceLanguageFallback({
+    locale: interfaceLanguage,
+    subject,
+  });
+  lines.push(
+    [`Output language: Match the ${subject}'s language.`, fallback]
+      .filter((part) => part !== null)
+      .join(" "),
+  );
   lines.push(`Requested adjustment: ${instruction}`);
   lines.push(closingLine(context));
   return lines.join("\n");
@@ -323,6 +337,8 @@ type SuggestColumnPromptOptions = {
   completion: ReturnType<ColumnPromptCompletionDeps>;
   draft: ColumnPromptDraft;
   context: SuggestPromptContext;
+  /** The reader's interface language; null when the request names none. */
+  interfaceLanguage: SupportedLang | null;
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   userId: SafeId<"user">;
@@ -343,6 +359,7 @@ export const suggestColumnPrompt = async ({
   abortSignal,
   context,
   draft,
+  interfaceLanguage,
   orgAIConfig,
   orgAIConfigStatus,
   managedAIResidency,
@@ -419,6 +436,7 @@ export const suggestColumnPrompt = async ({
                 currentPrompt: draft.currentPrompt?.trim() || undefined,
                 instruction,
                 context,
+                interfaceLanguage,
               }),
             },
           ],

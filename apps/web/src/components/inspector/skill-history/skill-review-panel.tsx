@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -7,7 +8,7 @@ import { SKILL_PROPOSAL_COMMENTS_MAX } from "@stll/api-contract/agent-skills";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
-import { AiActionIcon, GitPullRequestIcon } from "@stll/ui/icons";
+import { AiActionIcon, PencilLineIcon } from "@stll/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
@@ -41,12 +42,13 @@ type ShownReview = Pick<
   | "openNote"
   | "openProposal"
   | "openProposalId"
+  | "groups"
   | "proposals"
   | "proposeFromNotes"
   | "suggestImprovements"
 > & {
   actions: Pick<SkillBodyReview["actions"], "drafting">;
-  views: Pick<SkillBodyReview["views"], "comments">;
+  views: Pick<SkillBodyReview["views"], "comments" | "proposals">;
 };
 
 /**
@@ -80,15 +82,44 @@ type SkillReviewMenuProps = {
   /** Too little room for the words: the count stays, a reader hears both. */
   compact: boolean;
   review: ShownReview;
+  /** In the page header the actions menu opens reviews when none await a decision. */
+  page?: {
+    more: RefObject<HTMLButtonElement | null>;
+    open: boolean;
+    setOpen: (next: boolean) => void;
+  };
 };
 
 /** Proposed changes and notes of a skill, counted while they are open. */
-export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
+export const SkillReviewMenu = ({
+  compact,
+  review,
+  page,
+}: SkillReviewMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = page?.open ?? localOpen;
+  const setOpen = page?.setOpen ?? setLocalOpen;
   const { leave, onOpenChangeComplete } = useLeavingFor(open, () =>
     setOpen(false),
+  );
+  const inMenu = page !== undefined && review.openCount === 0;
+  const trigger = (
+    <Button
+      size="sm"
+      variant={review.openProposalId === null ? "ghost" : "outline"}
+    >
+      <PencilLineIcon className="size-3.5" />
+      <span className={cn(compact && "sr-only")}>
+        {t("skillHistory.proposals")}
+      </span>
+      {review.openCount > 0 && (
+        <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">
+          {format.number(review.openCount)}
+        </span>
+      )}
+    </Button>
   );
   return (
     <Popover
@@ -96,25 +127,13 @@ export const SkillReviewMenu = ({ compact, review }: SkillReviewMenuProps) => {
       onOpenChangeComplete={onOpenChangeComplete}
       open={open}
     >
-      <PopoverTrigger
-        render={
-          <Button
-            size="sm"
-            variant={review.openProposalId === null ? "ghost" : "outline"}
-          >
-            <GitPullRequestIcon className="size-3.5" />
-            <span className={cn(compact && "sr-only")}>
-              {t("skillHistory.proposals")}
-            </span>
-            {review.openCount > 0 && (
-              <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">
-                {format.number(review.openCount)}
-              </span>
-            )}
-          </Button>
-        }
-      />
-      <PopoverContent align="end" className="w-96" padding="none">
+      {!inMenu && <PopoverTrigger render={trigger} />}
+      <PopoverContent
+        align="end"
+        anchor={inMenu ? page.more : undefined}
+        className="w-96"
+        padding="none"
+      >
         <SkillReviewPanel onLeave={leave} review={review} surface="popover" />
       </PopoverContent>
     </Popover>
@@ -190,51 +209,64 @@ const SkillReviewPanel = ({
             review.openProposal(proposalId);
           }}
           openProposalId={review.openProposalId}
-          proposals={proposals}
+          groups={review.groups}
         />
       )}
-      {review.canManage && (
-        <section className={cn(proposals.length > 0 && "border-t")}>
-          <Heading className="mx-3 mt-3" level={3} tone="muted" variant="note">
-            {t("common.notes")}
-          </Heading>
-          {review.views.comments.type === "items" ? null : (
-            <div className="px-3 py-2">
-              <QueryViewFeedback view={review.views.comments} />
-            </div>
-          )}
-          {review.views.comments.type === "items" && notes.length === 0 && (
-            <p className="text-muted-foreground px-3 py-2 text-xs">
-              {t("skillHistory.notesEmpty")}
-            </p>
-          )}
-          {isPicking && review.canPropose && (
-            <p className="text-muted-foreground px-3 pt-1 text-xs">
-              {t("skillHistory.noteLimit", {
-                limit: format.number(SKILL_PROPOSAL_COMMENTS_MAX),
-                open: format.number(candidates.length),
-                selected: format.number(chosen.length),
-              })}
-            </p>
-          )}
-          <SkillNoteList
-            actions={review.noteActions}
-            notes={notes}
-            onOpen={(note) => onLeave(() => review.openNote(note))}
-            picker={
-              isPicking && review.canPropose
-                ? {
-                    canPick: ({ id }) =>
-                      chosenIds.has(id) ||
-                      chosen.length < SKILL_PROPOSAL_COMMENTS_MAX,
-                    isPicked: ({ id }) => chosenIds.has(id),
-                    onPick: pick,
-                  }
-                : null
-            }
-          />
-        </section>
+      {review.views.proposals.type !== "items" ? (
+        <div className="px-3 py-2">
+          <QueryViewFeedback view={review.views.proposals} />
+        </div>
+      ) : (
+        proposals.length === 0 &&
+        notes.length === 0 && (
+          <p className="text-muted-foreground px-3 py-2 text-sm">
+            {t("skillHistory.noProposals")}
+          </p>
+        )
       )}
+      {review.canManage &&
+        (notes.length > 0 || review.views.comments.type !== "items") && (
+          <section className={cn(proposals.length > 0 && "border-t")}>
+            <Heading
+              className="mx-3 mt-3"
+              level={3}
+              tone="muted"
+              variant="note"
+            >
+              {t("common.notes")}
+            </Heading>
+            {review.views.comments.type === "items" ? null : (
+              <div className="px-3 py-2">
+                <QueryViewFeedback view={review.views.comments} />
+              </div>
+            )}
+            {isPicking && review.canPropose && (
+              <p className="text-muted-foreground px-3 pt-1 text-xs">
+                {t("skillHistory.noteLimit", {
+                  limit: format.number(SKILL_PROPOSAL_COMMENTS_MAX),
+                  open: format.number(candidates.length),
+                  selected: format.number(chosen.length),
+                })}
+              </p>
+            )}
+            <SkillNoteList
+              actions={review.noteActions}
+              notes={notes}
+              onOpen={(note) => onLeave(() => review.openNote(note))}
+              picker={
+                isPicking && review.canPropose
+                  ? {
+                      canPick: ({ id }) =>
+                        chosenIds.has(id) ||
+                        chosen.length < SKILL_PROPOSAL_COMMENTS_MAX,
+                      isPicked: ({ id }) => chosenIds.has(id),
+                      onPick: pick,
+                    }
+                  : null
+              }
+            />
+          </section>
+        )}
     </>
   );
   const preparing = t("skillHistory.proposalBeingPrepared");

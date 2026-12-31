@@ -2,6 +2,7 @@ import { Suspense, use, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -11,6 +12,7 @@ import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
 } from "@stll/api-contract/chat-send-intent";
+import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
 /**
  * FileChatOverlay
  *
@@ -47,6 +49,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
   ACTIVE_LEGAL_RUN_ON,
@@ -147,6 +150,7 @@ import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.l
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
@@ -205,6 +209,7 @@ import {
 import {
   type ChatThreadId,
   type ChatThreadRef,
+  chatThreadRoute,
   getChatThreadKey,
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -1069,7 +1074,35 @@ const OpenFileChatOverlay = ({
     threadRef,
     workspaceId,
   });
-  const [panelOpen, setPanelOpen] = useState(false);
+  const router = useRouter();
+  const mobile = useIsMobile();
+  const mainRoute = chatThreadRoute(threadRef);
+  const mainPath = router.buildLocation(mainRoute).pathname;
+  const inMain = useLocation({
+    select: ({ pathname }) => activeFile !== undefined && pathname === mainPath,
+  });
+  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
+  // Open on the first answer, but leave the document clear when the same
+  // conversation is already visible beside it. Manual toggles last until
+  // the conversation changes presentation.
+  const autoOpen = hasThreadContent && !inMain;
+  const [panelOpen, setPanelOpen] = useKeyedState(autoOpen, autoOpen);
+  const moveToMain = async (fieldId: string) => {
+    await router.navigate(mainRoute);
+    if (router.state.location.pathname !== mainPath) {
+      return;
+    }
+    // Full view reserves Preview for the main pane until navigation commits.
+    const inspector = useInspectorTabsStore.getState();
+    const tab = inspector.tabs.find((item) => item.id === fieldId);
+    if (tab?.type !== "pdf" || tab.entityId !== activeFile?.entityId) {
+      return;
+    }
+    inspector.openFile({ ...tab, metadataLane: "closed", facet: "preview" });
+    if (mobile) {
+      inspector.setMinimized(true);
+    }
+  };
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
     getCreateDocumentDraftPersistence(activeDraft.toolCallId).status ===
@@ -1178,6 +1211,7 @@ const OpenFileChatOverlay = ({
     activeFile,
     activeLegal,
     docxEditSafety,
+    workspaceId,
   });
 
   const { handleAskUserEditingChange, lastMessageId, suggestedPrompts } =
@@ -1641,7 +1675,6 @@ const OpenFileChatOverlay = ({
   ]);
 
   const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
   // composer, opens the thread, and is acknowledged so a later mount does not
@@ -1672,19 +1705,6 @@ const OpenFileChatOverlay = ({
       setPanelOpen(true);
     }
   }
-  // Auto-open the thread panel as soon as the first message lands so users see
-  // streaming without having to click the chevron. Adjust-state-during-render on
-  // the hasThreadContent transition (not every render) so the user can still
-  // minimise the panel afterwards while content is present.
-  // Seeded false (not hasThreadContent) so mounting with an already-hydrated
-  // thread counts as a transition and auto-opens, matching the former effect.
-  const [prevHasThreadContent, setPrevHasThreadContent] = useState(false);
-  if (hasThreadContent !== prevHasThreadContent) {
-    setPrevHasThreadContent(hasThreadContent);
-    if (hasThreadContent) {
-      setPanelOpen(true);
-    }
-  }
   // Escape collapses the open thread card (typically pressed while the
   // composer is focused). Window-level listener gated on `panelOpen`,
   // same idiom as the AI-suggestions surface's panel; the card reopens
@@ -1702,7 +1722,7 @@ const OpenFileChatOverlay = ({
     return () => {
       window.removeEventListener("keydown", handler);
     };
-  }, [panelOpen]);
+  }, [panelOpen, setPanelOpen]);
   // The handoff's editor writes wait for the composer's editor and then
   // acknowledge the draft.
   useExternalSyncEffect(() => {
@@ -2206,7 +2226,18 @@ const OpenFileChatOverlay = ({
         {panelOpen && hasThreadContent && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
-            persistedThread={data.threadExists ? threadRef : null}
+            persistedThread={data.threadExists && !inMain ? threadRef : null}
+            onMoveToMain={(event) => {
+              if (
+                activeFileFieldId === undefined ||
+                event.defaultPrevented ||
+                !isPlainPrimaryClick(event)
+              ) {
+                return;
+              }
+              event.preventDefault();
+              detached(moveToMain(activeFileFieldId), "file-chat.move-to-main");
+            }}
             scrollRef={threadScrollRef}
             titleSlot={
               <FileChatTitleSlot

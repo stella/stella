@@ -1,340 +1,340 @@
 {
   "assets": [
     {
-      "bytes": 255396,
+      "bytes": 336600,
       "contentType": "image/jpeg",
       "path": "media/products/story-agent-dark-poster.jpg",
-      "sha256": "224dcbc5714bc9861e59b930070d65f959eeaee9cfd47a29cda68d42ea5f8408"
+      "sha256": "56906034c0a1d8abbd444c2ffa4164bcbba102e8df78e90f7f7b13f8ab6360d5"
     },
     {
-      "bytes": 416408,
+      "bytes": 333116,
       "contentType": "video/mp4",
       "path": "media/products/story-agent-dark.mp4",
-      "sha256": "a2bf2b3044ed13e6f9c9630c64708a26d123989eb6c02642e69b94787dc2535a"
+      "sha256": "3430ee340342628b6a5dabaff6be6dcd2d896242282f315b26f25694b359741a"
     },
     {
-      "bytes": 265012,
+      "bytes": 366246,
       "contentType": "image/jpeg",
       "path": "media/products/story-agent-hero-dark-poster.jpg",
-      "sha256": "91de95fb092fb9ebc8ae6c792763f2b3e9e173b7447d7c64381a0ba72c44a01c"
+      "sha256": "90cfa9ec3a2b84383ef2f90891d730c759f684750461f9c9686f3ad4405990a4"
     },
     {
-      "bytes": 466185,
+      "bytes": 353582,
       "contentType": "video/mp4",
       "path": "media/products/story-agent-hero-dark.mp4",
-      "sha256": "04aaeac374f8e01a8c0c93b082b62c38261988869c26d3c60583f1e037403531"
+      "sha256": "6e784c038e72bcd786ca2790d074a4de7179f7be59d415ccee4c8e369b6caa75"
     },
     {
-      "bytes": 277590,
+      "bytes": 369506,
       "contentType": "image/jpeg",
       "path": "media/products/story-agent-hero-poster.jpg",
-      "sha256": "7ad94a6dc1abc3fee157e31e845bc0ff194ad0f0bc49b5a6986f883c7008ee30"
+      "sha256": "b764dbb336472a789d49ad685ec766a24d07b82ae6369f06bc354050a9790be3"
     },
     {
-      "bytes": 468663,
+      "bytes": 349771,
       "contentType": "video/mp4",
       "path": "media/products/story-agent-hero.mp4",
-      "sha256": "f0c4c53c0bc18cd27e6bef02ae2f985949ec74982dd603261a9b2576c212737e"
+      "sha256": "3cc4c6a2aba783b576b92f8c91037cd3ee7840ebc8b7f51c4e2a8440c69794b1"
     },
     {
-      "bytes": 273476,
+      "bytes": 340388,
       "contentType": "image/jpeg",
       "path": "media/products/story-agent-poster.jpg",
-      "sha256": "b034ee3db71c329338fe58783aa4a3d455b7142968431a04280903a32024f4e4"
+      "sha256": "896aef2410c9f17446e62c5acd4ce868adece80bfa28865bb1f216ebe264005c"
     },
     {
-      "bytes": 472678,
+      "bytes": 342884,
       "contentType": "video/mp4",
       "path": "media/products/story-agent.mp4",
-      "sha256": "99d0ce40374d33204a943cb27480ecdb114f8a15719ca3b8ecb88727aa9a037b"
+      "sha256": "a3a496c0afdb59f0c6aa9614acdc729b86b085c689a4fa5fbe6734189c5fb380"
     },
     {
-      "bytes": 208760,
+      "bytes": 298007,
       "contentType": "image/jpeg",
       "path": "media/products/story-cli-dark-poster.jpg",
-      "sha256": "dd7b8d2a4e2645a3020c2d2e4b951667f0f26dff1ec55ce98fcb250870874cc7"
+      "sha256": "3588041c6a0e3ed02796b1d2a3643de1045f6910c0ba44fd89c3dad8ff0ca8c4"
     },
     {
-      "bytes": 253331,
+      "bytes": 153548,
       "contentType": "video/mp4",
       "path": "media/products/story-cli-dark.mp4",
-      "sha256": "7f9eae109c1376b56df90ca9b3bf83b607efc54894728e71dbaaa8fdc24eae86"
+      "sha256": "c72c49d5d6fe5f4bc38627be40c9d6472697604cce1391a6c5204e68d1012b9c"
     },
     {
-      "bytes": 224860,
+      "bytes": 315634,
       "contentType": "image/jpeg",
       "path": "media/products/story-cli-hero-dark-poster.jpg",
-      "sha256": "22bdee98d5f3225ae637dd809047a172afbce0e1a0c0afe48e542e136627c779"
+      "sha256": "aa47950e31ac98d846a2dfffc42f5a1a920aeff6c8bedb497cc8632477e92535"
     },
     {
-      "bytes": 218473,
+      "bytes": 167423,
       "contentType": "video/mp4",
       "path": "media/products/story-cli-hero-dark.mp4",
-      "sha256": "73d0f6db63998ee443b1cbc25555b576d005002761a816f340bd39453981f67e"
+      "sha256": "9c32b9d1973bf4b9628950f43bb6ae751a0859af83405b78d1f0546167e2c58c"
     },
     {
-      "bytes": 243410,
+      "bytes": 320731,
       "contentType": "image/jpeg",
       "path": "media/products/story-cli-hero-poster.jpg",
-      "sha256": "4ec948fa9ea9785370798d3f526ace3007a551da9dcf027990aabce81537f084"
+      "sha256": "9854a7797194850a34f997257d97bee9bbca1ccb0b8f92fac0ea6620cb3f4202"
     },
     {
-      "bytes": 276288,
+      "bytes": 164475,
       "contentType": "video/mp4",
       "path": "media/products/story-cli-hero.mp4",
-      "sha256": "14d5f0926c71f5fd51e4db46e0ec28b37009aca65cf58f5e5a17212a919b2ed0"
+      "sha256": "3056173f541edad14503598f6286a333c8060ebd04c1a32c1563c42922d350c2"
     },
     {
-      "bytes": 227750,
+      "bytes": 301990,
       "contentType": "image/jpeg",
       "path": "media/products/story-cli-poster.jpg",
-      "sha256": "fab2f47538c563c199cc1cc361014a73f7fdfb29fc0da7a28b93cb002dd0a514"
+      "sha256": "ed4c39ea9ab4afa2e0c1e1d2bab541114b7cc24545c78b7e406b7bba951035f4"
     },
     {
-      "bytes": 185199,
+      "bytes": 152270,
       "contentType": "video/mp4",
       "path": "media/products/story-cli.mp4",
-      "sha256": "7f5f92e7d78710a5c91f8ce4980a969b3be4d8ae03d3f279db82dfd8cf8a4793"
+      "sha256": "22a07706db0b5ac33df8381312b355401bd421e1cf1d1076f4bf6fd72bd38239"
     },
     {
-      "bytes": 372350,
+      "bytes": 372510,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-dark-poster.jpg",
-      "sha256": "94b935bea2eb9f83226b45774d58ed2ea3e42d760d28a37138732b1cb4e83e1d"
+      "sha256": "c69a9c741a354078ec31615a3c942515a3e82eb59cc3bf2e289433ad69bc2650"
     },
     {
-      "bytes": 1824550,
+      "bytes": 2308122,
       "contentType": "video/mp4",
       "path": "media/products/story-editor-dark.mp4",
-      "sha256": "a4b64716154afb884dfa40473c941fbcdd906cdb5718bc56c4ca451067d62bef"
+      "sha256": "9d2da4ff5f7c33bb35a3260b887cac01a7fe044c3963a4bb960653acb1485f78"
     },
     {
-      "bytes": 390571,
+      "bytes": 424117,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-hero-dark-poster.jpg",
-      "sha256": "faf4880163d98a05ae59aff2655f6ec39258bb6c297e3f3b633f974ff5efd25a"
+      "sha256": "db85ec591c76a8f98d9337c35ae484cd850298573cd7f2fd82a24c9afc02490c"
     },
     {
-      "bytes": 1909672,
+      "bytes": 2414793,
       "contentType": "video/mp4",
       "path": "media/products/story-editor-hero-dark.mp4",
-      "sha256": "be833ea0df9e2b9b9116cd99104d76dba7e66051adbc73803fffe28f11304d33"
+      "sha256": "2a03449bf786f8fb84385a08f59b60aebf10ff5c81f6696d4642036c9d43603d"
     },
     {
-      "bytes": 384726,
+      "bytes": 424143,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-hero-poster.jpg",
-      "sha256": "50079c22440c801d606fae0d6435ea8670850c8e8b8e3b96f92b97c14d340f39"
+      "sha256": "a9a9a803671c2441a29241624b40b3f50b34784bd878f080f766b8fd03f336cf"
     },
     {
-      "bytes": 1891889,
+      "bytes": 1934832,
       "contentType": "video/mp4",
       "path": "media/products/story-editor-hero.mp4",
-      "sha256": "9dffb2d3b5ea558c6873177d44a08c8c13ff4ef153e687a7f91b10a30e576155"
+      "sha256": "5c5840a348ff2bd99b0919b6d0fdf8bb651a80b8463437306197ff95ca9da40e"
     },
     {
-      "bytes": 420383,
+      "bytes": 484780,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-portrait-dark-poster.jpg",
-      "sha256": "932c7dd6988628e83e6076f6678eaf30e938979d3dc1d02bbf36d2d6f3e77866"
+      "sha256": "8928f98a4ed68bd51b243a579f2570c8dc6446cb936436bc2beb4dfee2d41ea9"
     },
     {
-      "bytes": 2219931,
+      "bytes": 3070473,
       "contentType": "video/mp4",
       "path": "media/products/story-editor-portrait-dark.mp4",
-      "sha256": "6ff48aafc707d04c6290225d429a3be5055bc28784258f061f6ff665114fa404"
+      "sha256": "311294719646d3d515e34f95cec03825b938b7b7b2dcdd42c13c0e32b80a0631"
     },
     {
-      "bytes": 395763,
+      "bytes": 481556,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-portrait-poster.jpg",
-      "sha256": "37f938e55a211c74122448183d3f896289703db51cc589b92ca24a5447d45665"
+      "sha256": "5752c5b4bd1571a79a9a9ab4035addc068a2053d7157d3c72c8650bbbcba18a7"
     },
     {
-      "bytes": 2291139,
+      "bytes": 3119172,
       "contentType": "video/mp4",
       "path": "media/products/story-editor-portrait.mp4",
-      "sha256": "94a71902286fe58732cf1d5b1f15479bfb3798307d72479b7ae045aaa60e0c25"
+      "sha256": "faa14bf6a2e29085cfcc5e6a4172893bcef0367848e063d12f36eb092470cc19"
     },
     {
-      "bytes": 367663,
+      "bytes": 372481,
       "contentType": "image/jpeg",
       "path": "media/products/story-editor-poster.jpg",
-      "sha256": "c88e71133752194f2a13846fbefff36bc314462a693638fb3da4417c455bb628"
+      "sha256": "ef47021c4d3571648ad661fb9c1a85fe8d6de0d27cd54825032dfb8eaeea0b5a"
     },
     {
-      "bytes": 1756407,
+      "bytes": 2061708,
       "contentType": "video/mp4",
       "path": "media/products/story-editor.mp4",
-      "sha256": "a64a7376842e9dd4374ff609d53bfdb9c8f4d3be7ef742d9844d0f5b2dc8ac7a"
+      "sha256": "d628a1c165eebddfb0d90a6664ab7e1e405077872bdc8953df3cdb5f162a9b0e"
     },
     {
-      "bytes": 337346,
+      "bytes": 305575,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-citation-dark-poster.jpg",
-      "sha256": "9655a0f0dc2369f64b6aa5a2549523fd59492cfe7d8c3ebb44af1b5753736d53"
+      "sha256": "83af8d8838b8770520e5d849274c54d57ded71733dafca705fa5c91695438e32"
     },
     {
-      "bytes": 650367,
+      "bytes": 241572,
       "contentType": "video/mp4",
       "path": "media/products/story-review-citation-dark.mp4",
-      "sha256": "04c7cab9df7fd4c5c039663def5c4bd6a99e0883ec64ab2a020dc1f41caf73c8"
+      "sha256": "07c6722a6839764323f0a2fbe2bd6f6159f2fb0182be375d69c4ec9aa0f8ea32"
     },
     {
-      "bytes": 337119,
+      "bytes": 310716,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-citation-poster.jpg",
-      "sha256": "ef4e53285fcffa4b43b4219fea40b5dfadc1d2a1bda4b13cecb6fc8fd474d95e"
+      "sha256": "ae5c58d93c861e96ac392ec967936fffddef71e271ce5f2c75907d97cc7339cb"
     },
     {
-      "bytes": 554233,
+      "bytes": 245892,
       "contentType": "video/mp4",
       "path": "media/products/story-review-citation.mp4",
-      "sha256": "bd9b370622b33bd2ed2206ab9b8ec033201cf762b0a4d30c8a0390c12ed12a1e"
+      "sha256": "f226c61bb1feb1c2f316c02f8a2269c7f4db45c60246511b6db5533b41708d67"
     },
     {
-      "bytes": 350406,
+      "bytes": 338615,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-dark-poster.jpg",
-      "sha256": "43217db4dd456c74b8401cb5a72edd1508ddaf9ab203143c71298606ec98492c"
+      "sha256": "89308fb430b51aef28cbc82b05dbeca6744748487286ebf4198e78a2c01d94ee"
     },
     {
-      "bytes": 196040,
+      "bytes": 173294,
       "contentType": "video/mp4",
       "path": "media/products/story-review-dark.mp4",
-      "sha256": "8e3222f77eba151f6ed1a1fc128577755d5e2574d129b75d8a6b3a16c02ad62e"
+      "sha256": "49abe0de0837b68f351c4d66c9062779e35e84c14cc96442f956962875407645"
     },
     {
-      "bytes": 371617,
+      "bytes": 368251,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-hero-dark-poster.jpg",
-      "sha256": "abddc1325a3834d3a35189f1f9741ddd9334e83d179d91b227217a2dc49723a5"
+      "sha256": "6fca428c38439e3c62aecd0134a61873f2c58d02b3b5d3621de726dec2139fc9"
     },
     {
-      "bytes": 213176,
+      "bytes": 187075,
       "contentType": "video/mp4",
       "path": "media/products/story-review-hero-dark.mp4",
-      "sha256": "1bf6c865eaed6a1d02b205f6edeaccd803b12352dc0fe6e9bc3314007fd58892"
+      "sha256": "391684a671651cb57a220654b53b80b1ebecffe9080829b8dc0c87c588633ec2"
     },
     {
-      "bytes": 371529,
+      "bytes": 373911,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-hero-poster.jpg",
-      "sha256": "595af2341b4597d4c9ef989160ff015fb9acb44a0e1c79c1c2d40d09ed94f5ef"
+      "sha256": "713d132d3cd9b9a2200ee9e1c8b9a6c1e240340cc28c4ca675577768abfecb81"
     },
     {
-      "bytes": 197114,
+      "bytes": 189159,
       "contentType": "video/mp4",
       "path": "media/products/story-review-hero.mp4",
-      "sha256": "a86accfaa7ce32a683391eff584a65f5086a124b67d3822090fdaf7c419e0346"
+      "sha256": "1a54cc4bfc7c87efe35a31aca315f2b50d0baede3a80c9156b1a00cafa6313c7"
     },
     {
-      "bytes": 372348,
+      "bytes": 343933,
       "contentType": "image/jpeg",
       "path": "media/products/story-review-poster.jpg",
-      "sha256": "b3f3b094ea9287e213324e6d4d6f186f4c3fdeae886d2d4cdd5f9f8b5a45411c"
+      "sha256": "352d49273be7385765ad9f9c81213a13c11cabd17fc08533fd85bbcd3e93c5d8"
     },
     {
-      "bytes": 422741,
+      "bytes": 174648,
       "contentType": "video/mp4",
       "path": "media/products/story-review.mp4",
-      "sha256": "7dd0301559e37a21b0475e8017cf5dd2e4824a98539ff9d67d57db92d424607c"
+      "sha256": "bfe73861e3399b9ad937197dcf484290a00e83a298bbc29ac7ed6940ec10ac2e"
     },
     {
-      "bytes": 168390,
+      "bytes": 180968,
       "contentType": "image/jpeg",
       "path": "media/products/story-template-fill-dark-poster.jpg",
-      "sha256": "b20470273e7e270488dcfb19c371cca5e7cfeca534a7850d8c1342c7b80c20e3"
+      "sha256": "b8a42c11a7a2c0d8c8397f49f610bc279a57b729c3858b143c914d01b1f498c3"
     },
     {
-      "bytes": 366506,
+      "bytes": 416241,
       "contentType": "video/mp4",
       "path": "media/products/story-template-fill-dark.mp4",
-      "sha256": "2415c8822cef348ea996b177d938ab4e1c1ff7b43e6654d4ee7b39a8c9e85da0"
+      "sha256": "6463119f1ff8c497d9db5402a236413052dcdfc4c2526263f45d8ad738f8ea4f"
     },
     {
-      "bytes": 189909,
+      "bytes": 188491,
       "contentType": "image/jpeg",
       "path": "media/products/story-template-fill-poster.jpg",
-      "sha256": "a2a2cdb26fa20a3f2a681b1e720233a65f8941fa2d7e920153ca40ff348ca3e0"
+      "sha256": "2fce18e6dd358de70b6202a3374334ff17379af0900230cd960861194b45616f"
     },
     {
-      "bytes": 307626,
+      "bytes": 282918,
       "contentType": "video/mp4",
       "path": "media/products/story-template-fill.mp4",
-      "sha256": "b3a7950a7147af8bca74599bd05e98577c3820b1d4f362564543970d99f205bb"
+      "sha256": "83e8ec146bc9ec22eff6550c6ac8bb92f2fc5719598a1323bb9f52dee643c553"
     },
     {
-      "bytes": 297777,
+      "bytes": 351564,
       "contentType": "image/jpeg",
       "path": "media/products/story-templates-dark-poster.jpg",
-      "sha256": "fb30fd5ca1d578b97b63a7fc62d4fac706a7c02d0409a5263d64029f20b4e70b"
+      "sha256": "a1e34d6819154c88b8999dad8008558fe7241f1a81dad1cf218b525733a09bcf"
     },
     {
-      "bytes": 778514,
+      "bytes": 708138,
       "contentType": "video/mp4",
       "path": "media/products/story-templates-dark.mp4",
-      "sha256": "2035408e7e4ab9b76e9c47d7e9f4d31e9211efc54d2f4c65815d736009d552fb"
+      "sha256": "b3de9e80688848bd7f9c03a5b93927c0d99fd6ee078dfb15eaaf905152c6dce4"
     },
     {
-      "bytes": 307596,
+      "bytes": 366074,
       "contentType": "image/jpeg",
       "path": "media/products/story-templates-poster.jpg",
-      "sha256": "be945b49274a0ab20a31634f576b932e83f8d67df0f962d912d1adeea4f93c20"
+      "sha256": "2d9ce08b5953ec94f1ca6db9dcf2416b26022c6d652487d36a879ddcb6663a5d"
     },
     {
-      "bytes": 698812,
+      "bytes": 730037,
       "contentType": "video/mp4",
       "path": "media/products/story-templates.mp4",
-      "sha256": "9e1fd4273544a0f02283002c2afedaf46ab42678d08f4f1a731c7f3490fe34ee"
+      "sha256": "f766ef83abd4e64ad6c9515a1d17aaedcbc53415963922af4a62049de738ceee"
     },
     {
-      "bytes": 310623,
+      "bytes": 338122,
       "contentType": "image/jpeg",
       "path": "media/products/story-workspace-dark-poster.jpg",
-      "sha256": "6c4bf4c282dfdce9b9a7c9961951a0e304c5f171e1a487ea98dc47372d0a35a8"
+      "sha256": "f43a078a82f9bcbfc3ed858d346d91c4b4085f9c5e0e47ada5903615a021196d"
     },
     {
-      "bytes": 278228,
+      "bytes": 172427,
       "contentType": "video/mp4",
       "path": "media/products/story-workspace-dark.mp4",
-      "sha256": "68cc50c8e35d40de614dd0c0d18b7abee1accc5a6d67073033596df7a22727c2"
+      "sha256": "c480c0cce1c56ffa05ded6579c54d94fec25e01a49ee2bb2f17108c87cbc8dd0"
     },
     {
-      "bytes": 311243,
+      "bytes": 365483,
       "contentType": "image/jpeg",
       "path": "media/products/story-workspace-hero-dark-poster.jpg",
-      "sha256": "b5c05e407b4001a2259f5b0dd0b6acdc4df796b234c46bf94f9eec65ebda215d"
+      "sha256": "25c93be9c0a0808ddafbc02c0547f37187b6073e349d3af27e3d8008e554ea66"
     },
     {
-      "bytes": 186253,
+      "bytes": 186847,
       "contentType": "video/mp4",
       "path": "media/products/story-workspace-hero-dark.mp4",
-      "sha256": "1fa7f0dad376718b2ba91667629191dbd977dc1debd98a98ac67bb4e22ee7cd3"
+      "sha256": "161732568af801d6b9911d818a8b6faa90f3a446ac7daf8819277a741b87aeea"
     },
     {
-      "bytes": 336783,
+      "bytes": 370888,
       "contentType": "image/jpeg",
       "path": "media/products/story-workspace-hero-poster.jpg",
-      "sha256": "db8a4b7dc21b8de5ac646567558183ddd6b79103cc2c717768ca12af19fb238c"
+      "sha256": "2d30362aaf3a28240d6f6e4e837a07acc23b83a5a0aef0768d890472118d54c9"
     },
     {
-      "bytes": 319197,
+      "bytes": 185724,
       "contentType": "video/mp4",
       "path": "media/products/story-workspace-hero.mp4",
-      "sha256": "f56b62414d83236bce6e0aedcd04d767bacb2e247484283670fc989dd1d4a296"
+      "sha256": "215a1d1e50d3f0a2fd528c2cd5de25eb18fe2efc15b60b255a65716704ed51f5"
     },
     {
-      "bytes": 304394,
+      "bytes": 343731,
       "contentType": "image/jpeg",
       "path": "media/products/story-workspace-poster.jpg",
-      "sha256": "aaf4c6514744d38fc72436ed4de70506419d9d2e12f196bb8a9626c70cb6ef97"
+      "sha256": "35748b44474aaba97f16185a3046ca226695c5fbd31fb569c8a9ba6b37ffea82"
     },
     {
-      "bytes": 180297,
+      "bytes": 171158,
       "contentType": "video/mp4",
       "path": "media/products/story-workspace.mp4",
-      "sha256": "084b885ecfb93b9f36bb81c087671c3ce8b740c1f99d4f06d06e26d96d06dd35"
+      "sha256": "9e2cfd2c53a36768534ec21fa71ed9a2ac49a51141009df5373a64f8c6d288e3"
     }
   ],
   "baseUrl": "https://downloads.stll.app/landing/product-media/v1",
@@ -396,142 +396,142 @@
   ],
   "recordings": [
     {
-      "artifactsHash": "8f56ab75428299e3d615a81dfba575437ca430e8ec3cd4f58aed0d04a4361923",
+      "artifactsHash": "d9c6c8636d9df2f01a139dcbe46eb595913891a6e142faacf6432f8bf922e480",
       "captureId": "agent",
       "theme": "dark"
     },
     {
-      "artifactsHash": "2bf87914a026f9902cf7bdc258f9104f65d981ac1e7874414dc0ea654e0c641c",
+      "artifactsHash": "6291b7d77f0342f6142779db81ca48bf3decf938cc6f69998de4645b02a2f080",
       "captureId": "agent",
       "theme": "light"
     },
     {
-      "artifactsHash": "0003c5f95bbf6e6d5ef11366a560c78bff6677a651c7488df49de3d371839034",
+      "artifactsHash": "f5420464f4ca4667459ae226506066b189f8efa0cabbdb58bf7fd865fc0219e5",
       "captureId": "agent-hero",
       "theme": "dark"
     },
     {
-      "artifactsHash": "27a416bccca42c3c9118daffda93942df5e7661ad8010bdb47f4e0db061e5f73",
+      "artifactsHash": "2d273a16a214dfa90177c0cf73c0a3480bc594d0fdea57f04d89ae507aa25a27",
       "captureId": "agent-hero",
       "theme": "light"
     },
     {
-      "artifactsHash": "9970b7bbc3b9decd9c7533fbbce3e60ac5e4c008560f9365b5aaa2fe74e64f1f",
+      "artifactsHash": "370b91adff47553595fb1136a57f8edc97d8a628cce239afb90997d53ed125b8",
       "captureId": "cli",
       "theme": "dark"
     },
     {
-      "artifactsHash": "2c48d16460b713dcdfb58b28f546c078b2bc1e78a54e60d1eb8eb65a6a3fc200",
+      "artifactsHash": "ab5bff7b0c82d81cc0605c78fabd9e796e3f018fbcfc5ea37e0c0d6e40fef4e2",
       "captureId": "cli",
       "theme": "light"
     },
     {
-      "artifactsHash": "841c0f66ac7f36366f9a7932c43bf002219cb9e8c327031891c8620f27ba12b4",
+      "artifactsHash": "6046b5a5a5a7d3024d1f2bfc176a2821d8d23011e428beddade50883eec97d38",
       "captureId": "cli-hero",
       "theme": "dark"
     },
     {
-      "artifactsHash": "6b7556a4b86e9e7ee527479111b0c8671c9b3022d58cb98ed2866e81e97dda57",
+      "artifactsHash": "b9f333cac9e62f20c36261c69abc71deb3fa965b244a66e99de297febcc99a42",
       "captureId": "cli-hero",
       "theme": "light"
     },
     {
-      "artifactsHash": "b93c61b1c8e4cf8aac4316a7d5962f91ad54979c482ee8f4ad132a3c355455d7",
+      "artifactsHash": "4cc15e8d3b5b5939b401262b7732a2baf18dd2149b1221c475d2d25937a08001",
       "captureId": "editor",
       "theme": "dark"
     },
     {
-      "artifactsHash": "a73663ae6fc4e06c6348d0ba9988fd4fdbdf026342849e4355fb3d7f28f0b88b",
+      "artifactsHash": "478e48cf9fcb2065ba9efafa5860b37031fa2551f894ec4d822380feee0bb70e",
       "captureId": "editor",
       "theme": "light"
     },
     {
-      "artifactsHash": "6cb3d8b87eac11bc7f789fbfa9f745496823ae71f53db05d4c531c651161cbb4",
+      "artifactsHash": "75507ef47bb306d224f2d7579cf7cb68105c56b4f2966f6e199412c2f4735708",
       "captureId": "editor-hero",
       "theme": "dark"
     },
     {
-      "artifactsHash": "421e9d44dbdf26db61386ccb596b4983c33caf82278fa509e45f4dc411cf0bd2",
+      "artifactsHash": "123a77fac97da387ff5bf39b92fbd1a4c37862b135c744d3c6a2170da805d256",
       "captureId": "editor-hero",
       "theme": "light"
     },
     {
-      "artifactsHash": "c0d8b1d8e0b7755986aaefeff063b3b96f52fc810be246ebf9f35360fb473e2b",
+      "artifactsHash": "0a76bffa40d4820c9775e516aab183347d898bcb55b5125b9199703f92822d14",
       "captureId": "editor-portrait",
       "theme": "dark"
     },
     {
-      "artifactsHash": "e215e2753af636b64588fe28785c1d3f805f40120bd39388290d9a51e04943f6",
+      "artifactsHash": "0abdf7e77e2d290631934a50b542776776d6c59fb680facb40bd0b3e184dd83b",
       "captureId": "editor-portrait",
       "theme": "light"
     },
     {
-      "artifactsHash": "876ef124e06ec83281a790dfc6d424b7ab9bfd463ca8c51542c7d46f60a160bb",
+      "artifactsHash": "90b76cf968ee6bd483aec7c12dd8989765746208f1e64c966a4666a06b715434",
       "captureId": "review",
       "theme": "dark"
     },
     {
-      "artifactsHash": "2036d5aed4af4ffafec6a6373f38964c7f7eb6b9e684db0d45a8038040433fef",
+      "artifactsHash": "2247cbf42166e8e348879f6cd69292a9d54ee4501ca5e3535e551419c18ee155",
       "captureId": "review",
       "theme": "light"
     },
     {
-      "artifactsHash": "be40a6f150f73073a901f4bec07d90138daf79af87ec9624ed9c966d0e1656ca",
+      "artifactsHash": "b57ab09d0cc0552acb165dde73eaa1c122a8a63f0bb37d7ab78e4b2946221523",
       "captureId": "review-citation",
       "theme": "dark"
     },
     {
-      "artifactsHash": "8d5224dfcd00e767390ebe643d2b6aedcd8803994be03dc351d58a6a3faf569f",
+      "artifactsHash": "0ad72005ba48e68eb539d69000b117f1597271d5ec2bec4f3552779e1485db9f",
       "captureId": "review-citation",
       "theme": "light"
     },
     {
-      "artifactsHash": "d6adf3b06a9698b7abe7b2958e764c2f101586de667b31fa3853a59a3b72a54e",
+      "artifactsHash": "be097e50fb35c984e1fae8521ea1d9a9598cf392d2795663133ede2b8b8b2b16",
       "captureId": "review-hero",
       "theme": "dark"
     },
     {
-      "artifactsHash": "37c7ea04cf749b272ec6055cc2d1c0ce03c23e20c81bf239f29d15a1b2cec133",
+      "artifactsHash": "35c63040485eee96e944d777b9f80d6a14bd10ed82f1d60002496d017afd94a5",
       "captureId": "review-hero",
       "theme": "light"
     },
     {
-      "artifactsHash": "4ecee485ce98d10b7251a30add807057ac101d3253b9163830ee01465852b868",
+      "artifactsHash": "619f69d9567adc2b44b8d8fb4aea3f50d548387180036a48eab1090583c6596f",
       "captureId": "template-fill",
       "theme": "dark"
     },
     {
-      "artifactsHash": "c041de7be2a13dcdeea32efa826797eefda08f98897a1501f336275be2d3d6a2",
+      "artifactsHash": "5236551aade28144e78ab65590de45538b554743f830412d083416ed64b406ff",
       "captureId": "template-fill",
       "theme": "light"
     },
     {
-      "artifactsHash": "0a30d91fb4602a4035da8984c2ed413f1f8f273f531c6af334cff9cbf5ac0725",
+      "artifactsHash": "e26a4dcd32f1d180d2373c0dadd5c99fbaac6c10548e3b7e99aacb9babe14720",
       "captureId": "templates",
       "theme": "dark"
     },
     {
-      "artifactsHash": "368c6775b963b14081e4ff7f6544c9294cd6a5c0a4509b892c24ba2fae29fa27",
+      "artifactsHash": "b8e2f4216eea37ba1c228220136108dd1d67d63f23129372f5dabb4f7cf6926e",
       "captureId": "templates",
       "theme": "light"
     },
     {
-      "artifactsHash": "d4d9522ddd8c22447b20d43d21cd991147844658ddd8188bf5e0a1bba767a997",
+      "artifactsHash": "a26345b759fe0a63a26c10a39ce0a95ef58d71610f985e1cae9f57ae95c061ba",
       "captureId": "workspace",
       "theme": "dark"
     },
     {
-      "artifactsHash": "e16ad597f3e1415603e3a282fcbf2d7fb1bab4b211a7048dca0e4236153efb4c",
+      "artifactsHash": "13d9ccbd478737b6a507f93ea55651caea8bd40d7b28ab8abd08507f5f15a084",
       "captureId": "workspace",
       "theme": "light"
     },
     {
-      "artifactsHash": "99ca42d8176a48da46f4640563067b0c984f97445ec6fbbeb521a88b3f610407",
+      "artifactsHash": "14d8cb43d4dffbd99628f7f7f136d74ea3c45f451ca95e5d05251b33ae98f5a1",
       "captureId": "workspace-hero",
       "theme": "dark"
     },
     {
-      "artifactsHash": "c68ef1a32cc3c4e249caa7f234a4b675498313c51c4d8ba0e73f989c1c53e0c4",
+      "artifactsHash": "5b274b20bdce0dd7a1e3d4dccdef63da755d3ef4b060c71f7e9d58a1dadb8e1a",
       "captureId": "workspace-hero",
       "theme": "light"
     }

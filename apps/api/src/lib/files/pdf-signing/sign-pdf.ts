@@ -4,6 +4,7 @@ import { Result, TaggedError } from "better-result";
  * including the date and stamp, must be replayed from the prepared session. */
 
 import { pushEach } from "@stll/collections";
+import { rawBytesCarrySignature } from "@stll/pdf-engine/signatures";
 import { createSha256, sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -14,7 +15,6 @@ import {
   createSignatureField,
   openSigningEditor,
 } from "@/api/lib/files/darkline-page-editor";
-import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 import { addArchivalTimestamp } from "@/api/lib/files/pdf-signing/archival-timestamp";
 import type { PdfSigningSignatureAlgorithm } from "@/api/lib/files/pdf-signing/certificate";
 import {

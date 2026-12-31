@@ -169,6 +169,11 @@ const PROBES = {
     read: parsedField("CASE_LAW_EU_COMPLETION_KILL_SWITCH"),
     expected: FLAG_VALUES,
   },
+  STELLA_DOCX_PARSER_IN_PROCESS: {
+    writes: ["0", "1"],
+    read: (reader) => reader(),
+    expected: [false, true],
+  },
   CASE_LAW_EU_COMPLETION_MAX_ROWS: {
     writes: ["7", "42"],
     read: parsedField("CASE_LAW_EU_COMPLETION_MAX_ROWS"),

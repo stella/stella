@@ -72,7 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
-import { lastDayBefore } from "@stll/api-contract/statute-version";
+import {
+  closingDayOf,
+  lastCoveredDay,
+} from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -267,6 +270,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { headOf } from "@/api/lib/chat/text-head";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
@@ -299,6 +303,7 @@ import { describeTextGaps } from "@/api/lib/legal-search/statute-text-gaps";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type { LegislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   promptJson,
@@ -1728,6 +1733,7 @@ const activeSkillDocumentedReads = (
 type StoredAnswerSectionsOptions = {
   messages: Parameters<typeof readChatRevisionContextChanges>[0]["messages"];
   promptTarget: ChatPromptTarget;
+  refRegistry: ChatRefRegistry;
   thread: Parameters<typeof readDeliveredFiles>[0];
 };
 
@@ -1735,6 +1741,7 @@ type StoredAnswerSectionsOptions = {
 const storedAnswerSections = async ({
   messages,
   promptTarget,
+  refRegistry,
   thread,
 }: StoredAnswerSectionsOptions): Promise<
   Result<PromptSection[], SafeDbError>
@@ -1744,10 +1751,24 @@ const storedAnswerSections = async ({
     const revisionChanges = yield* Result.await(
       readChatRevisionContextChanges({ messages, threadId, safeDb }),
     );
+    // Before the excerpts are cut, while every link is still whole.
+    const withRefs = (text: string) =>
+      refRegistry.hydrateAssistantTextRefs(
+        rewriteWorkspaceUrlsToMentions({
+          appBaseUrl: getAppBaseUrl(),
+          refRegistry,
+          text,
+        }),
+      );
+    const acceptedEdits = revisionChanges.map((change) => ({
+      ...change,
+      before: withRefs(change.before),
+      after: withRefs(change.after),
+    }));
     return Result.ok([
       yield* Result.await(deliveredFilesSection(promptTarget, thread)),
       promptSection("acceptedEdits", (maxChars) =>
-        buildChatRevisionNoteSection(revisionChanges, maxChars),
+        buildChatRevisionNoteSection(acceptedEdits, maxChars),
       ),
     ]);
   });
@@ -1949,6 +1970,7 @@ export const buildChatSystemPromptParts = async ({
         storedAnswerSections({
           messages,
           promptTarget,
+          refRegistry,
           thread: { caseLawDb, safeDb, threadId },
         }),
       )),
@@ -3906,6 +3928,11 @@ const UNDATED_WINDOW_ENDS = {
   string
 >;
 
+const describeLastDay = (lastDay: string | null): string =>
+  lastDay === null
+    ? "This wording has ended; its last day is not recorded."
+    : `This wording applies until: ${lastDay}`;
+
 /**
  * What the open version's stored dates mean. Only an eligible version's
  * window is a period the wording applied in; any other window is reported as
@@ -3937,10 +3964,23 @@ const describeStatuteWindow = ({
     expressionKind,
     windowDisposition,
   });
+  const closes =
+    end.type === "ended"
+      ? closingDayOf({
+          expressionKind,
+          windowDisposition,
+          versionValidFrom,
+          on: end.on,
+        })
+      : null;
   if (end.type === "stated-until") {
+    const from = versionValidFrom ?? "unknown";
+    const lastDay = lastCoveredDay({ versionValidFrom, on: end.on });
     return [
       ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
-      `From ${versionValidFrom ?? "unknown"}, stated until ${end.on}. Force unknown from then on.`,
+      lastDay === null
+        ? `Force unknown from ${from} on; no last day is stated.`
+        : `From ${from}, stated until ${lastDay}. Force unknown from ${end.on} on.`,
     ];
   }
   return eligible
@@ -3951,14 +3991,14 @@ const describeStatuteWindow = ({
           ? `This wording applies from: ${versionValidFrom}`
           : "This wording's start date is not recorded.",
         end.type === "ended"
-          ? `This wording applies until: ${lastDayBefore(end.on)}`
+          ? describeLastDay(closes)
           : "This wording has no recorded end date.",
       ]
     : [
         // An effective window of a kind that cannot apply is a promulgated
         // text; every other disposition names itself.
         INELIGIBLE_WINDOW_LINES[windowDisposition],
-        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${end.type === "ended" ? end.on : UNDATED_WINDOW_ENDS[end.type]}.`,
+        `The publisher states this window: ${versionValidFrom ?? "no start"} to ${closes ?? UNDATED_WINDOW_ENDS[end.type === "ended" ? "not-stated" : end.type]}.`,
       ];
 };
 

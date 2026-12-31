@@ -142,6 +142,15 @@ describe("run playbook handler", () => {
       message: "The columns in this matter use another name of the type.",
       hint: "Give the document type its former name back.",
     },
+    property_option_in_use: {
+      ok: false,
+      status: 409,
+      code: "property_option_in_use",
+      optionsInUse: [{ option: "Lease", columns: ["Rent"] }],
+      retryable: false,
+      message: "The condition of a column uses the option.",
+      hint: "Add the new option beside the old one first.",
+    },
     properties_limit_reached: {
       ok: false,
       status: 400,

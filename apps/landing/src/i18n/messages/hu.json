@@ -4,6 +4,45 @@
     "light": "Világos",
     "toggle": "Téma váltása"
   },
+  "apps": {
+    "agreement": "Szállítási szerződés",
+    "chatgptBody": "Keressen a bírói gyakorlatban a szerződés értesítési kikötéséhez kapcsolódó határozatokat, és olvassa el őket.",
+    "claudeBody": "Tekintse át a közelgő határidőket, és keresse meg az egyes feladatokhoz szükséges dokumentumokat.",
+    "close": "Bezárás",
+    "codeBody": "Keressen hatósági útmutatókat, és csoportosítsa őket a kibocsátó hatóság szerint.",
+    "codePrompt": "Keress útmutatót a munkavállalói iratok megőrzéséhez.",
+    "codexBody": "Ugyanazzal a lekérdezéssel több dokumentumban is megkeresheti a szokatlan feltételeket.",
+    "codexPrompt": "Sorold fel az Atlas projekt azon szerződéseit, amelyekben a felmondási idő meghaladja a 30 napot.",
+    "connect": "{app} csatlakoztatása",
+    "consent": "Hozzájárulás kérése · kedd",
+    "copilotBody": "Próbáljon meg értesítést írni a szállítónak az ügyhöz tartozó sablon és a cégjegyzék adatai alapján.",
+    "copilotPrompt": "Írj értesítést a szállítónak a sablonunk alapján. Használd a bejegyzett székhely címét.",
+    "copilotSetup": "A Copilot Studio beállítása",
+    "days": "45 nap",
+    "deadlines": "Milyen határidők vannak ezen a héten az Atlas projektben?",
+    "desktopBody": "Használja ChatGPT- vagy Claude-előfizetését a stella alkalmazásban. A használat a meglévő keretébe számít bele.",
+    "desktopSetup": "A stella desktop alkalmazásban nyissa meg a Beállítások → AI → AI-előfizetések részt. Válassza a ChatGPT vagy a Claude Code lehetőséget, majd kövesse a bejelentkezési útmutatót.",
+    "distribution": "Forgalmazási szerződés",
+    "explore": "A CLI és az MCP bemutatása",
+    "grouped": "Hatóság szerint csoportosítva",
+    "how": "A csatlakoztatás lépései",
+    "inside": "AI a stella alkalmazásban",
+    "intro": "Használja előfizetését a stella desktop alkalmazásban, vagy kapcsolja össze a stella alkalmazást kedvenc AI-eszközével. Az ügy iratai, határidői és sablonjai mellett a bírói gyakorlatra, a jogszabályokra és a cégadatokra is támaszkodhat.",
+    "next": "Következő alkalmazás",
+    "outside": "stella az Ön AI-eszközeiben",
+    "permissions": "A stella alkalmazásban kapott jogosultságai keretein belül Ön dönti el, mit oszt meg az egyes alkalmazásokkal. A példák szemléltető jellegűek.",
+    "previous": "Előző alkalmazás",
+    "register": "Cégjegyzék",
+    "related": "Kapcsolódó határozatok",
+    "reply": "A szállító válaszának áttekintése · péntek",
+    "rulings": "Keress határozatokat a szállítási szerződésünk értesítési kikötéséről.",
+    "signIn": "Bejelentkezés",
+    "signedIn": "Bejelentkezve",
+    "sources": "A források linkjeivel",
+    "subscriptions": "AI-előfizetések",
+    "template": "Értesítési sablon",
+    "title": "A stella és az Ön AI-eszközei."
+  },
   "askAi": {
     "copy": "Prompt másolása",
     "label": "Kérdezze az AI-t a stella alkalmazásról"
@@ -44,7 +83,7 @@
     "title": "Állítsa munkába az AI-t minden ügyben."
   },
   "home": {
-    "ctaTitle": "Vezesse be az AI-t a jogi munkájába."
+    "ctaTitle": "Kezdje egyetlen üggyel."
   },
   "mcpProof": {
     "contextBody": "Vigye a jóváhagyott ügyeket és jogi adatokat a Claude-ba vagy bármely MCP-kompatibilis kliensbe.",

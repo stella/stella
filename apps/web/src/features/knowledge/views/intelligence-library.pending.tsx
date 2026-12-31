@@ -234,7 +234,10 @@ export const IntelligenceLibraryPendingView = ({
   sort: LibrarySort;
   tab: LibraryTab;
 }) => {
-  const shownKinds = kinds.filter((kind) => tab === "all" || tab === kind);
+  // How many rows a group has only the data says, so the groups under the first
+  // arrive with the page.
+  const shownKinds =
+    tab === "all" ? kinds.slice(0, 1) : kinds.filter((kind) => tab === kind);
   const rowCount = tab === "all" ? ALL_TAB_GROUP_PREVIEW : TAB_PENDING_ROWS;
   const tabs: { key: string; label: ReactNode }[] = [
     {

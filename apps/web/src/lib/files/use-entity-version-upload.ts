@@ -61,6 +61,7 @@ const refreshEntityVersions = async (
 type SendEntityVersionOptions = EntityVersionUploadTarget & {
   file: File;
   expectedPropertyId?: string | undefined;
+  expectedCurrentVersionId?: string | undefined;
   /** Aborts the upload together with the surface that needs its answer. */
   signal?: AbortSignal | undefined;
 };
@@ -78,6 +79,7 @@ export const useSendEntityVersion = () => {
     workspaceId,
     entityId,
     expectedPropertyId,
+    expectedCurrentVersionId,
     file,
     signal,
   }: SendEntityVersionOptions): Promise<EntityVersionUploadResult> => {
@@ -94,6 +96,7 @@ export const useSendEntityVersion = () => {
       workspaceId,
       entityId,
       expectedPropertyId,
+      expectedCurrentVersionId,
       file,
       signal:
         signal === undefined

@@ -4,6 +4,45 @@
     "light": "Šviesus",
     "toggle": "Keisti temą"
   },
+  "apps": {
+    "agreement": "Tiekimo sutartis",
+    "chatgptBody": "Raskite teismų praktikos dėl sutarties sąlygos apie pranešimus ir perskaitykite sprendimus.",
+    "claudeBody": "Patikrinkite artėjančius terminus ir raskite kiekvienam iš jų reikalingus dokumentus.",
+    "close": "Uždaryti",
+    "codeBody": "Ieškokite priežiūros institucijų gairių ir grupuokite jas pagal paskelbusią instituciją.",
+    "codePrompt": "Rask darbuotojų dokumentų saugojimo gaires.",
+    "codexBody": "Kartokite tą pačią užklausą, kad dokumentų rinkinyje rastumėte neįprastų sąlygų.",
+    "codexPrompt": "Išvardyk projekto „Atlas“ sutartis, kuriose įspėjimo terminas ilgesnis nei 30 dienų.",
+    "connect": "Prijungti {app}",
+    "consent": "Išsiųsti prašymą duoti sutikimą · antr.",
+    "copilotBody": "Pabandykite parengti pranešimą tiekėjui pagal bylos šabloną ir įmonių registro įrašą.",
+    "copilotPrompt": "Parenk pranešimą tiekėjui pagal mūsų šabloną ir nurodyk registruotos buveinės adresą.",
+    "copilotSetup": "Copilot Studio sąranka",
+    "days": "45 dienos",
+    "deadlines": "Kokie projekto „Atlas“ terminai sueina šią savaitę?",
+    "desktopBody": "Naudokite savo ChatGPT arba Claude prenumeratą programoje stella. Naudojimas įskaičiuojamas į turimą planą.",
+    "desktopSetup": "Kompiuteryje atverkite programą stella ir pasirinkite Nustatymai → DI → DI prenumeratos. Pasirinkite ChatGPT arba Claude Code ir vykdykite prisijungimo nurodymus.",
+    "distribution": "Platinimo sutartis",
+    "explore": "Daugiau apie CLI ir MCP",
+    "grouped": "Sugrupuota pagal instituciją",
+    "how": "Kaip prijungti",
+    "inside": "DI programoje stella",
+    "intro": "Naudokite savo prenumeratą kompiuterinėje programoje stella arba prijunkite programą stella prie DI įrankio. Greta bylos failų, terminų ir šablonų matysite teismų praktiką, įstatymus ir įmonių duomenis.",
+    "next": "Kita programa",
+    "outside": "stella Jūsų DI programose",
+    "permissions": "Pagal savo prieigos teises programoje stella pasirenkate, kuo dalytis su kiekviena programa. Pavyzdžiai skirti iliustruoti.",
+    "previous": "Ankstesnė programa",
+    "register": "Įmonių registras",
+    "related": "Susiję teismų sprendimai",
+    "reply": "Peržiūrėti tiekėjo atsakymą · penkt.",
+    "rulings": "Rask teismų sprendimų dėl mūsų tiekimo sutarties sąlygos apie pranešimus.",
+    "signIn": "Prisijungti",
+    "signedIn": "Prisijungta",
+    "sources": "Pridėtos nuorodos į šaltinius",
+    "subscriptions": "DI prenumeratos",
+    "template": "Pranešimo šablonas",
+    "title": "Naudokite savo DI su programa stella."
+  },
   "askAi": {
     "copy": "Kopijuoti užklausą",
     "label": "Klauskite DI apie programą stella"
@@ -44,7 +83,7 @@
     "title": "Pasitelkite DI kiekvienoje byloje."
   },
   "home": {
-    "ctaTitle": "Įtraukite DI į savo teisinę praktiką."
+    "ctaTitle": "Pradėkite nuo vienos bylos."
   },
   "mcpProof": {
     "contextBody": "Perkelkite patvirtintas bylas ir teisinius duomenis į Claude ar bet kurį su MCP suderinamą klientą.",

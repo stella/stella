@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { afterEach, expect, expectTypeOf, mock, spyOn, test } from "bun:test";
 
+import { LIMITS } from "@/api/lib/limits";
 import {
   type LogRecord,
   resetLogSinkForTesting,
@@ -218,4 +219,61 @@ test("deadline aborts with a typed reason but holds the slot until run settles",
     throw new Error("expected proof");
   }
   expect(() => assertWorkAdmission(settledProof)).toThrow("outlived");
+});
+
+test("existing pools stay outside the DOCX child-worker budget and notifyIdleChildAvailable wakes queued waiters", async () => {
+  const admission = createWorkAdmission({ readRssBytes: () => 0 });
+  let releaseIdleHolder: (() => void) | null = null;
+  let holderBusy = true;
+
+  // Existing pools (pdf-render, document-mask, chat-script) do not draw from
+  // childWorkerBudget in 1a, so they keep their full concurrency unchanged.
+  const pdf = await admission.admit({
+    pool: "pdf-render",
+    kind: "pdf",
+    run: async () => {
+      expect(admission.childWorkerStats().bytesInFlight).toBe(0);
+      return "pdf";
+    },
+  });
+  expect(pdf.isOk()).toBe(true);
+
+  const first = await admission.acquireChildRss({
+    bytes: LIMITS.childWorkerRssBudgetBytes,
+    maxWaitMs: 5000,
+  });
+  expect(first.isOk()).toBe(true);
+  if (first.isOk()) {
+    releaseIdleHolder = first.value;
+  }
+
+  admission.registerIdleChildEvictor(() => {
+    if (holderBusy || releaseIdleHolder === null) {
+      return false;
+    }
+    const release = releaseIdleHolder;
+    releaseIdleHolder = null;
+    release();
+    return true;
+  });
+
+  // Second full-budget child queues while first is busy.
+  const secondPromise = admission.acquireChildRss({
+    bytes: LIMITS.childWorkerRssBudgetBytes,
+    maxWaitMs: 5000,
+  });
+  await Promise.resolve();
+  expect(admission.childWorkerStats().queued).toBe(1);
+
+  // The moment first becomes idle, notifyIdleChildAvailable evicts it and
+  // unblocks the waiter immediately.
+  holderBusy = false;
+  admission.notifyIdleChildAvailable();
+
+  const second = await secondPromise;
+  expect(second.isOk()).toBe(true);
+  if (second.isOk()) {
+    second.value();
+  }
+  expect(admission.childWorkerStats().bytesInFlight).toBe(0);
 });

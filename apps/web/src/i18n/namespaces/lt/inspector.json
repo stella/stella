@@ -868,7 +868,7 @@
         "otherPoints": "Kiti punktai",
         "partiesFailed": "Nepavyko perskaityti šalių iš dokumento.",
         "place": "{at, number} iš {total, number}",
-        "playbookHint": "Punktai, kuriuos visada norite matyti sutartyje",
+        "playbookHint": "Punktai, kuriuos visada norite matyti dokumente",
         "points": "{count, plural, one {# punktas} few {# punktai} many {# punkto} other {# punktų}}",
         "pointsFirst": "Pirmiausia parodyti punktus",
         "pointsLabel": "Ko reikalauja peržiūros vadovas",

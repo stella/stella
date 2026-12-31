@@ -75,7 +75,7 @@ export const PaymentRetryBanner = ({
   }
   return (
     <div
-      className="bg-muted/40 text-muted-foreground border-b px-4 py-2 text-sm"
+      className="bg-muted-subtle text-muted-foreground border-b px-4 py-2 text-sm"
       role="status"
     >
       {t("common.paymentRetryNotice", {

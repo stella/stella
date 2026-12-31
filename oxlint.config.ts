@@ -2507,6 +2507,7 @@ const config = {
     "./.oxlint-plugins/require-loader-prefetch.ts",
     "./.oxlint-plugins/query-invalidation-scope.ts",
     "./.oxlint-plugins/require-matter-affordance.ts",
+    "./.oxlint-plugins/require-identity-visual.ts",
     "./.oxlint-plugins/require-matter-option-label.ts",
     "./.oxlint-plugins/no-raw-route-query-client.ts",
     "./.oxlint-plugins/no-discarded-toast-error.ts",
@@ -3471,6 +3472,15 @@ const config = {
                 reason:
                   "Menu buttons style the label span their callers render as children.",
                 utilities: ["[&>span:last-child]:truncate"],
+              },
+              {
+                path: "packages/ui/src/components/textarea.tsx",
+                reason:
+                  "The browser draws a field's prompt; an empty composer keeps it on one line.",
+                utilities: [
+                  "placeholder-shown:truncate",
+                  "placeholder:truncate",
+                ],
               },
               {
                 path: "packages/ui/src/components/tooltip.tsx",
@@ -6339,6 +6349,8 @@ const config = {
           {
             allowedFiles: [
               "apps/web/src/hooks/use-unsaved-work.ts",
+              // The owner's part on the boot path.
+              "apps/web/src/hooks/asked-on-close.ts",
               // Guards nothing: it hears whether the browser asked, on the
               // boot path, which leaves the guard itself out.
               "apps/web/src/lib/account/document-load.ts",
@@ -6423,6 +6435,7 @@ const config = {
         "no-direct-error-toast/no-direct-error-toast": "error",
         "no-rendered-error-translation/no-rendered-error-translation": "error",
         "no-raw-router-invalidation/no-raw-router-invalidation": "error",
+        "require-identity-visual/require-identity-visual": "error",
         "require-matter-affordance/require-matter-affordance": "error",
         "require-matter-option-label/require-matter-option-label": "error",
         "security-guards/no-unsanitized-href": "error",
@@ -6790,6 +6803,14 @@ const config = {
       ],
       rules: {
         "require-matter-affordance/require-matter-affordance": "error",
+      },
+    },
+    {
+      files: [
+        ".oxlint-plugins/__fixtures__/require-identity-visual.fixture.tsx",
+      ],
+      rules: {
+        "require-identity-visual/require-identity-visual": "error",
       },
     },
     {

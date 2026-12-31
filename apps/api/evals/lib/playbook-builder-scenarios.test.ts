@@ -1104,6 +1104,8 @@ describe("the draft fixture", () => {
             `<w:r><w:t xml:space="preserve"> of receipt.</w:t></w:r></w:p>`,
         ),
       ),
+      undefined,
+      "interactive",
     );
     expect(converted).toContain(
       `Payable within ${change?.[0] ?? ""} of receipt.`,
@@ -1131,6 +1133,8 @@ describe("the draft fixture's comment", () => {
             "<w:p><w:r><w:t>We cannot accept this.</w:t></w:r></w:p></w:comment>",
         ),
       ),
+      undefined,
+      "interactive",
     );
     expect(converted).toContain(comment?.[0] ?? "");
     expect(converted).not.toContain("We cannot accept this.");

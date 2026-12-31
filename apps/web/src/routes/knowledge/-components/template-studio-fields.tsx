@@ -1408,7 +1408,7 @@ export const FieldFace = ({
                 {t("templates.aiAdaptHint")}
               </p>
               <AIPromptInput
-                className="bg-muted/40 focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
+                className="bg-muted-subtle focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
                 mentionExtension={fieldMention}
                 onChange={(value) => onUpdate({ aiPrompt: value || undefined })}
                 placeholder={t(
@@ -1424,7 +1424,7 @@ export const FieldFace = ({
           {valueSource === "ai" ? (
             <>
               <AIPromptInput
-                className="bg-muted/40 focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
+                className="bg-muted-subtle focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
                 mentionExtension={fieldMention}
                 onChange={(value) => onUpdate({ aiPrompt: value })}
                 placeholder={t("templates.studio.aiPromptPlaceholder")}
@@ -1769,7 +1769,7 @@ const ClauseSlotEditor = ({
           />
         }
       >
-        <span className="hover:bg-muted/60 text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
+        <span className="hover:bg-muted text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
           <TruncatedText
             className="text-xs whitespace-pre"
             dir="auto"
@@ -1840,7 +1840,7 @@ const FieldPathEditor = ({
           />
         }
       >
-        <span className="hover:bg-muted/60 text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
+        <span className="hover:bg-muted text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
           <TruncatedText
             className="text-xs whitespace-pre"
             hint={false}

@@ -225,6 +225,7 @@ type WorkReply = {
 const saveReplies: (
   "lost" | "gateway" | "unreadable" | "in-progress" | "refused" | WorkReply
 )[] = [];
+let activityReads = 0;
 const originalFetch = globalThis.fetch;
 const requests: Record<string, unknown>[] = [];
 const requestKeys: (string | null)[] = [];
@@ -232,6 +233,9 @@ globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path.endsWith("/ai-activity")) {
+      activityReads += 1;
+    }
     if (
       request.method === "GET" &&
       path.endsWith(`/client-invoices/${CLIENT_ID}/prefill`)
@@ -333,6 +337,7 @@ afterEach(async () => {
   }
   clients.length = 0;
   requests.length = 0;
+  activityReads = 0;
   requestKeys.length = 0;
   saveReplies.length = 0;
   served = data;
@@ -581,6 +586,47 @@ const chooseKoruna = async () => {
   });
   await screen.findByRole("heading", { name: LATER_NAME });
 };
+
+test("restoring a whole matter restores its month and total without selecting AI activity for a single matter", async () => {
+  await mount();
+  const copy = messages.billing.invoiceComposer;
+  const checkbox = await screen.findByRole("checkbox", {
+    name: messages.billing.clientComposer.includeMatter.replace(
+      "{matterName}",
+      () => LATER_NAME,
+    ),
+  });
+  const toggle = async () => {
+    await act(async () => {
+      fireEvent.click(checkbox);
+    });
+  };
+  expectSubtotal(LATER_NAME, 12_300);
+  await toggle();
+  expectSubtotal(FIRST_NAME, 12_000);
+  expectSubtotal(LATER_NAME, 0);
+  await toggle();
+  expectSubtotal(FIRST_NAME, 12_300);
+  expectSubtotal(LATER_NAME, 12_300);
+  expect(screen.queryByRole("switch", { name: copy.aiNote.title })).toBeNull();
+  await click(copy.continueToDetails);
+  expect(screen.getByText("Jan 1, 2025")).toBeDefined();
+  await click(copy.continueToIssue);
+  expect(screen.queryByRole("switch", { name: copy.aiNote.title })).toBeNull();
+  await click(copy.saveDraft);
+  await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(requests).toHaveLength(1);
+  expect(requests.at(0)).toMatchObject({
+    taxableSupplyDate: "2025-01-01",
+    expectedTotalAmount: 24_600,
+    matters: [
+      { workspaceId: FIRST_MATTER_ID, timeEntryIds: [FIRST_ENTRY_ID] },
+      { workspaceId: LATER_MATTER_ID, timeEntryIds: [LATER_ENTRY_ID] },
+    ],
+  });
+  expect(requests.at(0)).not.toHaveProperty("notes");
+  expect(activityReads).toBe(0);
+});
 
 test("work in two currencies bills only the chosen currency's matters", async () => {
   served = mixedCurrencyData;

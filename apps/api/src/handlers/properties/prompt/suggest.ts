@@ -10,6 +10,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
+import { extractKnownUiLocale } from "@/api/lib/locale";
 import {
   type ColumnPromptCompletionDeps,
   suggestColumnPrompt,
@@ -109,6 +110,7 @@ export const createSuggestPrompt = (
           instruction: body.instruction,
         },
         context: { kind: "workspace", workspaceId },
+        interfaceLanguage: extractKnownUiLocale(request),
         organizationId: session.activeOrganizationId,
         userId: user.id,
         orgAIConfig,

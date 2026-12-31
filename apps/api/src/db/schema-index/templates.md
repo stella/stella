@@ -150,91 +150,91 @@ search_document_preview_passages.content                                   text 
 search_document_preview_passages.tsv                                       tsvector            not null     templates.ts:601
 ```
 
-## contact_search_documents · `contactSearchDocuments` · templates.ts:645 · rls
+## contact_search_documents · `contactSearchDocuments` · templates.ts:648 · rls
 
 ```text
-contact_search_documents.contact_id          safeUuid            pk,fk,not null    templates.ts:648
-contact_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:651
-contact_search_documents.contact_type        text                not null          templates.ts:654
-contact_search_documents.title               text                default,not null  templates.ts:659
-contact_search_documents.searchable_text     text                default,not null  templates.ts:660
-contact_search_documents.preview_generation  uuid                null              templates.ts:661
-contact_search_documents.tsv                 tsvector            null              templates.ts:662
-contact_search_documents.updated_at          timestamptz         default,not null  templates.ts:663
+contact_search_documents.contact_id          safeUuid            pk,fk,not null    templates.ts:651
+contact_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:654
+contact_search_documents.contact_type        text                not null          templates.ts:657
+contact_search_documents.title               text                default,not null  templates.ts:662
+contact_search_documents.searchable_text     text                default,not null  templates.ts:663
+contact_search_documents.preview_generation  uuid                null              templates.ts:664
+contact_search_documents.tsv                 tsvector            null              templates.ts:665
+contact_search_documents.updated_at          timestamptz         default,not null  templates.ts:666
 ```
 
-## contact_search_document_preview_passages · `contactSearchDocumentPreviewPassages` · templates.ts:678
+## contact_search_document_preview_passages · `contactSearchDocumentPreviewPassages` · templates.ts:681
 
 ```text
-contact_search_document_preview_passages.contact_id       safeUuid            fk,not null  templates.ts:681
-contact_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:686
-contact_search_document_preview_passages.generation       uuid                not null     templates.ts:687
-contact_search_document_preview_passages.ordinal          integer             not null     templates.ts:688
-contact_search_document_preview_passages.content          text                not null     templates.ts:689
-contact_search_document_preview_passages.tsv              tsvector            not null     templates.ts:690
+contact_search_document_preview_passages.contact_id       safeUuid            fk,not null  templates.ts:684
+contact_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:689
+contact_search_document_preview_passages.generation       uuid                not null     templates.ts:690
+contact_search_document_preview_passages.ordinal          integer             not null     templates.ts:691
+contact_search_document_preview_passages.content          text                not null     templates.ts:692
+contact_search_document_preview_passages.tsv              tsvector            not null     templates.ts:693
 ```
 
-## workspace_search_documents · `workspaceSearchDocuments` · templates.ts:717
+## workspace_search_documents · `workspaceSearchDocuments` · templates.ts:720
 
 ```text
-workspace_search_documents.workspace_id        safeWorkspaceId     pk,fk,not null    templates.ts:720
-workspace_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:723
-workspace_search_documents.title               text                default,not null  templates.ts:726
-workspace_search_documents.searchable_text     text                default,not null  templates.ts:727
-workspace_search_documents.preview_generation  uuid                null              templates.ts:728
-workspace_search_documents.tsv                 tsvector            null              templates.ts:729
-workspace_search_documents.updated_at          timestamptz         default,not null  templates.ts:730
+workspace_search_documents.workspace_id        safeWorkspaceId     pk,fk,not null    templates.ts:723
+workspace_search_documents.organization_id     safeOrganizationId  fk,not null       templates.ts:726
+workspace_search_documents.title               text                default,not null  templates.ts:729
+workspace_search_documents.searchable_text     text                default,not null  templates.ts:730
+workspace_search_documents.preview_generation  uuid                null              templates.ts:731
+workspace_search_documents.tsv                 tsvector            null              templates.ts:732
+workspace_search_documents.updated_at          timestamptz         default,not null  templates.ts:733
 ```
 
-## workspace_search_document_preview_passages · `workspaceSearchDocumentPreviewPassages` · templates.ts:753
+## workspace_search_document_preview_passages · `workspaceSearchDocumentPreviewPassages` · templates.ts:756
 
 ```text
-workspace_search_document_preview_passages.workspace_id     safeWorkspaceId     fk,not null  templates.ts:756
-workspace_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:761
-workspace_search_document_preview_passages.generation       uuid                not null     templates.ts:762
-workspace_search_document_preview_passages.ordinal          integer             not null     templates.ts:763
-workspace_search_document_preview_passages.content          text                not null     templates.ts:764
-workspace_search_document_preview_passages.tsv              tsvector            not null     templates.ts:765
+workspace_search_document_preview_passages.workspace_id     safeWorkspaceId     fk,not null  templates.ts:759
+workspace_search_document_preview_passages.organization_id  safeOrganizationId  fk,not null  templates.ts:764
+workspace_search_document_preview_passages.generation       uuid                not null     templates.ts:765
+workspace_search_document_preview_passages.ordinal          integer             not null     templates.ts:766
+workspace_search_document_preview_passages.content          text                not null     templates.ts:767
+workspace_search_document_preview_passages.tsv              tsvector            not null     templates.ts:768
 ```
 
-## search_projection_repair_queue · `searchProjectionRepairQueue` · templates.ts:824 · rls
+## search_projection_repair_queue · `searchProjectionRepairQueue` · templates.ts:828 · rls
 
 The durable record that a search projection is behind its source.
 
 ```text
-search_projection_repair_queue.kind             text                not null          templates.ts:827
-search_projection_repair_queue.source_id        uuid                not null          templates.ts:834  Deliberately without a foreign key: a mark whose source is gone is not an error to prevent but work to discard, and the drain discards it on its next pass.
-search_projection_repair_queue.organization_id  safeOrganizationId  fk,not null       templates.ts:841  Unlike the storage-cleanup outboxes in schema/entities.ts, this queue holds no object keys: the drain only rewrites and deletes database rows.
-search_projection_repair_queue.revision         uuid                not null          templates.ts:842
-search_projection_repair_queue.enqueued_at      timestamptz         default,not null  templates.ts:843
-search_projection_repair_queue.attempts         integer             default,not null  templates.ts:844
-search_projection_repair_queue.next_attempt_at  timestamptz         default,not null  templates.ts:845
+search_projection_repair_queue.kind             text                not null          templates.ts:831
+search_projection_repair_queue.source_id        uuid                not null          templates.ts:838  Deliberately without a foreign key: a mark whose source is gone is not an error to prevent but work to discard, and the drain discards it on its next pass.
+search_projection_repair_queue.organization_id  safeOrganizationId  fk,not null       templates.ts:845  Unlike the storage-cleanup outboxes in schema/entities.ts, this queue holds no object keys: the drain only rewrites and deletes database rows.
+search_projection_repair_queue.revision         uuid                not null          templates.ts:846
+search_projection_repair_queue.enqueued_at      timestamptz         default,not null  templates.ts:847
+search_projection_repair_queue.attempts         integer             default,not null  templates.ts:848
+search_projection_repair_queue.next_attempt_at  timestamptz         default,not null  templates.ts:849
 ```
 
-## extracted_content · `extractedContent` · templates.ts:889
+## extracted_content · `extractedContent` · templates.ts:893
 
 ```text
-extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:892
-extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:893
-extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:894
-extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:895
-extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:900
-extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:902  Immutable source identity; null only for pre-provenance rows.
-extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:905
-extracted_content.source_file_id                            uuid                null              templates.ts:909
-extracted_content.source_sha256_hex                         varchar             null              templates.ts:910
-extracted_content.ocr_run_id                                safeUuid            null              templates.ts:912  OCR-only derivative identity; null for native extraction rows.
-extracted_content.ocr_processor_version                     integer             null              templates.ts:913
-extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:915  Encrypted versioned page geometry used by viewers and regeneration.
-extracted_content.ocr_payload_iv                            bytea               null              templates.ts:916
-extracted_content.ciphertext                                bytea               not null          templates.ts:917
-extracted_content.iv                                        bytea               not null          templates.ts:918
-extracted_content.char_count                                integer             not null          templates.ts:919
-extracted_content.language                                  varchar             null              templates.ts:920
-extracted_content.citations_outcome                         text                default,not null  templates.ts:922  Closed citation-indexing outcome for this extraction.
-extracted_content.citations_basis                           text                null              templates.ts:930  What the outcome was read from: the extraction, the grammars and the countries.
-extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:931
-extracted_content.unread_pages                              integer             array,null        templates.ts:936  1-based pages of a PDF whose text is missing here; empty when every page was read.
-extracted_content.unread_pages_extracted_at                 timestamptz         null              templates.ts:938  The `extractedAt` of the text the unread pages belong to.
-extracted_content.unread_pages_reader_version               integer             null              templates.ts:940  The native reader version that found the unread pages.
+extracted_content.{...entityFeatureGateColumns()}           spread                                templates.ts:896
+extracted_content.{...entityFeatureWorkspaceGateColumns()}  spread                                templates.ts:897
+extracted_content.entity_id                                 safeUuid            pk,fk,not null    templates.ts:898
+extracted_content.organization_id                           safeOrganizationId  fk,not null       templates.ts:899
+extracted_content.workspace_id                              safeWorkspaceId     fk,not null       templates.ts:904
+extracted_content.source_entity_version_id                  safeUuid            fk,null           templates.ts:906  Immutable source identity; null only for pre-provenance rows.
+extracted_content.source_field_id                           safeUuid            fk,null           templates.ts:909
+extracted_content.source_file_id                            uuid                null              templates.ts:913
+extracted_content.source_sha256_hex                         varchar             null              templates.ts:914
+extracted_content.ocr_run_id                                safeUuid            null              templates.ts:916  OCR-only derivative identity; null for native extraction rows.
+extracted_content.ocr_processor_version                     integer             null              templates.ts:917
+extracted_content.ocr_payload_ciphertext                    bytea               null              templates.ts:919  Encrypted versioned page geometry used by viewers and regeneration.
+extracted_content.ocr_payload_iv                            bytea               null              templates.ts:920
+extracted_content.ciphertext                                bytea               not null          templates.ts:921
+extracted_content.iv                                        bytea               not null          templates.ts:922
+extracted_content.char_count                                integer             not null          templates.ts:923
+extracted_content.language                                  varchar             null              templates.ts:924
+extracted_content.citations_outcome                         text                default,not null  templates.ts:926  Closed citation-indexing outcome for this extraction.
+extracted_content.citations_basis                           text                null              templates.ts:934  What the outcome was read from: the extraction, the grammars and the countries.
+extracted_content.extracted_at                              timestamptz         default,not null  templates.ts:935
+extracted_content.unread_pages                              integer             array,null        templates.ts:940  1-based pages of a PDF whose text is missing here; empty when every page was read.
+extracted_content.unread_pages_extracted_at                 timestamptz         null              templates.ts:942  The `extractedAt` of the text the unread pages belong to.
+extracted_content.unread_pages_reader_version               integer             null              templates.ts:944  The native reader version that found the unread pages.
 ```

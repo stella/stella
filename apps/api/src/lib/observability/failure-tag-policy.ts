@@ -280,6 +280,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentStructureMissingError: "tagged_failure",
   AIExecutionRecordMissingError: "tagged_failure",
   DocumentPackageError: "request_invalid",
+  DocumentParserLimitError: "publisher_resource_limit",
   DocumentPropertiesParseError: "tagged_failure",
   DocumentRunReconcileError: "tagged_failure",
   DocumentTelemetryObserverError: "tagged_failure",

@@ -59,6 +59,7 @@ export const READER_TEMPLATE_KEYS = [
   "statutes.provisionEffectiveFrom",
   "statutes.wordingStatedUntil",
   "statutes.statedUntil",
+  "statutes.forceUnknownFrom",
   "statutes.provisionPartTextUnavailable",
   "statutes.textGap.page",
   "legalReader.annotations.openWithQuote",

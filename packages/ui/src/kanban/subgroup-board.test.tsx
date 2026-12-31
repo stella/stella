@@ -180,7 +180,7 @@ describe("KanbanSubgroupBoard", () => {
     expect(toggle).toContain(KANBAN_CHROME_ROW_HEIGHT);
     expect(toggle).toContain("relative");
     for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
-      expect(toggle).toContain(reach);
+      expect(toggle).toContain(Bun.escapeHTML(reach));
     }
   });
 

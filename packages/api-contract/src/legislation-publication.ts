@@ -6,7 +6,7 @@ import {
 
 /** Publisher evidence is independent of public search admission. */
 const CLAIM_CUTOFF_ALLOWED = {
-  AUT: false,
+  AUT: true,
   BRA: false,
   ESP: false,
   COE: false,

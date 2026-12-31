@@ -19,13 +19,23 @@ const CLEANUP_RECORD_EXTENSION = ".json";
 const CLEANUP_TEMP_EXTENSION = ".tmp";
 
 export const E2E_CLEANUP_TARGET_TYPE = {
+  CLAUSE: "clause",
   CONTACT: "contact",
+  TEMPLATE: "template",
   WORKSPACE: "workspace",
 } as const;
 
 const cleanupTargetSchema = v.variant("type", [
   v.object({
+    type: v.literal(E2E_CLEANUP_TARGET_TYPE.CLAUSE),
+    id: v.pipe(v.string(), v.uuid()),
+  }),
+  v.object({
     type: v.literal(E2E_CLEANUP_TARGET_TYPE.CONTACT),
+    id: v.pipe(v.string(), v.uuid()),
+  }),
+  v.object({
+    type: v.literal(E2E_CLEANUP_TARGET_TYPE.TEMPLATE),
     id: v.pipe(v.string(), v.uuid()),
   }),
   v.object({

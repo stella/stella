@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Prüfentscheidung wird gespeichert…",
     "barLabel": "Vorschlagsprüfung",
     "blockedCollaboration": "Die gemeinsame Bearbeitungssitzung wird noch geöffnet. Versuchen Sie es gleich noch einmal.",
+    "blockedOlderVersion": "Dies ist eine ältere Version. Nur die aktuelle Version lässt sich bearbeiten.",
     "blockedOpening": "Das Dokument wird noch geöffnet. Versuchen Sie es gleich noch einmal.",
     "blockedReadOnly": "Dieses geteilte Dokument ist nur zum Lesen geöffnet.",
     "change": {

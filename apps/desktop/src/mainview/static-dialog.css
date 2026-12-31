@@ -17,6 +17,16 @@
 @source "../../../../packages/ui/src/components/button.tsx";
 @source "../../../../packages/ui/src/components/heading.tsx";
 
+/* Only signing mounts the certificate row: its menu and tooltip. */
+@source "./CertificateRow.tsx";
+@source "../../../../packages/ui/src/components/menu.tsx";
+@source "../../../../packages/ui/src/components/tooltip.tsx";
+@source "../../../../packages/ui/src/components/truncated-text-face.tsx";
+@source "../../../../packages/ui/src/lib/field-trigger.ts";
+@source "../../../../packages/ui/src/lib/overlay-layer.ts";
+@source "../../../../packages/ui/src/lib/overlay-motion.ts";
+@source "../../../../packages/ui/src/lib/positioner-sizing.ts";
+
 .dialog.switch-account {
   @apply px-6 pt-11 pb-10;
 }
@@ -111,36 +121,7 @@ body {
 }
 
 .more {
-  @apply mb-5;
-}
-
-/* The shared chevron in place of the browser's triangle. */
-.more summary::-webkit-details-marker {
-  display: none;
-}
-
-.more summary::before {
-  @apply size-4 shrink-0 bg-current transition-transform duration-150 motion-reduce:transition-none;
-  content: "";
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-html[dir="rtl"] .more summary::before {
-  @apply -scale-x-100;
-}
-
-.more[open] summary::before,
-html[dir="rtl"] .more[open] summary::before {
-  @apply scale-x-100 rotate-90;
-}
-
-.more summary {
-  @apply text-muted-foreground hover:text-foreground focus-visible:ring-ring/24 flex w-fit cursor-pointer list-none items-center gap-1 rounded-md text-sm outline-none focus-visible:ring-[3px];
-}
-
-.more-content {
-  @apply mt-3 grid justify-items-start gap-2.5;
+  @apply mb-5 grid justify-items-start gap-2.5;
 }
 
 .more-note {
@@ -164,8 +145,28 @@ html[dir="rtl"] .value {
   @apply text-right;
 }
 
-.picker {
-  @apply mb-5 block;
+.certificate {
+  @apply mb-5;
+}
+
+/* Always on the page, so a screen reader hears its words change. It lines up
+ * with the field above it or, without one, with the centred status. */
+.search-note {
+  @apply text-muted-foreground -mt-3 mb-5 text-start text-xs;
+}
+
+.status + .search-note {
+  @apply text-center;
+}
+
+.search-note[data-tone="warning"] {
+  @apply text-warning-foreground;
+}
+
+/* While the field itself says it, the words are only spoken. */
+.search-note:empty,
+.search-note[data-field="true"] {
+  @apply sr-only;
 }
 
 .token-prompt,
@@ -203,34 +204,8 @@ html[dir="rtl"] .value {
   @apply flex-1;
 }
 
-select,
 input {
-  @apply border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/24 mt-1 h-8 w-full rounded-lg border px-2.5 text-sm outline-none focus-visible:ring-[3px];
-}
-
-.select {
-  @apply relative block;
-}
-
-.select select {
-  @apply appearance-none truncate pe-9;
-}
-
-/* The certificate reads as large as the file it signs. */
-.select-large select {
-  @apply mt-1.5 h-12 rounded-xl px-4 text-base font-medium;
-}
-
-/* The shared select's own arrows (`chevrons-up-down`), in the muted colour. */
-.select::after {
-  @apply bg-muted-foreground pointer-events-none absolute end-3 bottom-2 size-4;
-  content: "";
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5M7 9l5-5 5 5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-.select-large::after {
-  @apply bottom-4;
+  @apply border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring-soft mt-1 h-8 w-full rounded-lg border px-2.5 text-sm outline-none focus-visible:ring-[3px];
 }
 
 input {

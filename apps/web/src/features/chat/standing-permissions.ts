@@ -11,21 +11,26 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 /** The member's standing permissions; asks for them only while `read`, and
- *  otherwise answers from what the app has already loaded. */
+ *  otherwise answers from what the app has already loaded. A page whose loader
+ *  has just read them passes a `staleTime`, so it does not ask a second time. */
 export const useStandingPermissions = ({
   read,
+  staleTime = 0,
 }: {
   read: boolean;
+  staleTime?: number;
 }): StandingPermissions => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const owner = { activeOrganizationId, userId };
   const programsQuery = useQuery({
     ...agentPermissionsOptions(owner),
     enabled: read,
+    staleTime,
   });
   const stepsQuery = useQuery({
     ...standingToolGrantsOptions(owner),
     enabled: read,
+    staleTime,
   });
   const programs = queryView(programsQuery);
   const steps = queryView(stepsQuery);

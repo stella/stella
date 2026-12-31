@@ -3,11 +3,17 @@ import { panic } from "better-result";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import { isTypefaceRules, TYPEFACE_RULES_ENV } from "./typefaces-at-hand";
+
 const PAGES_DIRECTORY = path.resolve(import.meta.dirname, "../../src/mainview");
 
 /** The import targets of a module the dev server has compiled, and the scripts
  *  of a page. The server writes each as an absolute path. */
 const REQUESTED = /(?:from\s*|import\s*\(?\s*|src=)["'](\/[^"']+)["']/gu;
+
+/** The stylesheets of a page. The server leaves their address as written and
+ *  compiles them as `?direct`, apart from the same file imported by a script. */
+const STYLESHEET = /<link\s[^>]*href="([^"]+\.css)"/gu;
 
 const SERVER_ANSWER_MS = 120_000;
 const REQUESTS_AT_ONCE = 8;
@@ -18,6 +24,12 @@ const requestEverything = async (origin: string, pages: readonly string[]) => {
   const asked = new Set(pages);
   const refused: string[] = [];
   const waiting = [...asked];
+  const ask = (target: string | undefined) => {
+    if (target !== undefined && !asked.has(target)) {
+      asked.add(target);
+      waiting.push(target);
+    }
+  };
   const request = async (address: string) => {
     const response = await fetch(new URL(address, origin), {
       headers: { accept: address.endsWith(".html") ? "text/html" : "*/*" },
@@ -28,11 +40,16 @@ const requestEverything = async (origin: string, pages: readonly string[]) => {
       refused.push(address);
       return;
     }
+    if (isTypefaceRules(address)) {
+      process.env[TYPEFACE_RULES_ENV] = body;
+    }
     for (const [, written] of body.matchAll(REQUESTED)) {
-      const target = written?.replaceAll("&amp;", "&");
-      if (target !== undefined && !asked.has(target)) {
-        asked.add(target);
-        waiting.push(target);
+      ask(written?.replaceAll("&amp;", "&"));
+    }
+    if (address.endsWith(".html")) {
+      for (const [, written = ""] of body.matchAll(STYLESHEET)) {
+        const { pathname } = new URL(written, new URL(address, origin));
+        ask(`${pathname}?direct`);
       }
     }
   };
@@ -67,9 +84,11 @@ const globalSetup = async (config: FullConfig) => {
     before = answer.asked;
     ({ refused } = answer);
   }
-  panic(
-    `The desktop dev server is not ready; it refuses: ${refused.join(", ")}`,
-  );
+  if (refused.length > 0) {
+    panic(
+      `The desktop dev server is not ready; it refuses: ${refused.join(", ")}`,
+    );
+  }
 };
 
 export default globalSetup;

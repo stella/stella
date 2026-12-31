@@ -685,6 +685,23 @@ const withSharedPartialCloneCheckout = (step: Step): Step => {
     ),
   };
 };
+// A full-history checkout through the shared action starts from the stored copy
+// of main; a merge base that predates it lacks only this input.
+const withStoredCheckoutCopy = (step: Step): Step => {
+  if (
+    usesOf(step) !== "stella/.github/actions/partial-clone-checkout@<pinned>"
+  ) {
+    return step;
+  }
+  const inputs = v.parse(
+    v.looseObject({ with: v.optional(v.record(v.string(), v.unknown())) }),
+    step,
+  ).with;
+  if (inputs?.["fetch-depth"] !== 0 || inputs["stored-copy"] !== undefined) {
+    return step;
+  }
+  return { ...step, with: { ...inputs, "stored-copy": "true" } };
+};
 const ownedInstallFlags = '["--frozen-lockfile","--ignore-scripts"]';
 const scopedInstallActions = new Set([CI_INSTALL_ACTION]);
 const derivedInstallTimeout = (job: Record<string, unknown>) => {
@@ -1976,6 +1993,7 @@ test("each CI check leg preserves merge-base setup, supply-chain protection and 
       .map(withTaskResultCacheSetup)
       .map(withPrDepthCheckoutRef)
       .map(withSharedPartialCloneCheckout)
+      .map(withStoredCheckoutCopy)
       .map((step) => withInstallCache(step, base))
       .map((step) => {
         if (

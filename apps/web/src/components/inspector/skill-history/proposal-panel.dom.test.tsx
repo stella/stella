@@ -42,7 +42,8 @@ const lawChange = {
   lawSignalId: toSafeId<"signal">("01990000-0000-7000-8000-000000000204"),
 } satisfies Proposal;
 
-const showReview = (proposal: Proposal, isAuthor = false) => {
+const showReview = (proposal: Proposal, isAuthor = false, canSend = true) => {
+  const statuses: string[] = [];
   const submitted: SkillProposalDecision[] = [];
   let takenOver = 0;
   const ui = render(
@@ -60,7 +61,10 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
             submitted.push(decision);
           }}
           onDelete={async () => "done"}
-          onSubmitForReview={noop}
+          canSend={canSend}
+          onChangeStatus={(status) => {
+            statuses.push(status);
+          }}
           onSummaryChange={noop}
           proposal={proposal}
         />
@@ -71,7 +75,7 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
     .getAllByRole("button")
     .map((button) => button.getAttribute("aria-label") ?? button.textContent)
     .filter((name) => name !== messages.skillHistory.backToCurrent);
-  return { ui, decisions, submitted, takeOvers: () => takenOver };
+  return { ui, decisions, submitted, statuses, takeOvers: () => takenOver };
 };
 
 test.each([
@@ -115,7 +119,7 @@ test.each([null, "2024-01-01"])(
 test("a reviewer may reject a superseded law change but cannot overwrite newer edits", () => {
   const { ui, decisions } = showReview({ ...lawChange, baseIsCurrent: false });
   expect(decisions).toEqual(["Reject"]);
-  expect(ui.getByText(messages.common.outOfDate)).toBeDefined();
+  expect(ui.getByText(messages.skillHistory.changedMeanwhile)).toBeDefined();
 });
 
 const { writtenInCloudInstead } = messages.skillHistory;
@@ -221,4 +225,44 @@ test.each([
       messages.skillHistory.takeOverDraftChangedDescription,
     ),
   ).toBe(takeOver === "draft_changed");
+});
+
+test("a private draft can go straight into the skill without waiting for another editor", () => {
+  const { ui, takeOvers } = showReview(
+    { ...ordinary, status: "draft", takeOver: "available" },
+    true,
+    false,
+  );
+  expect(
+    ui.queryByRole("button", { name: messages.skillHistory.submitForReview }),
+  ).toBeNull();
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+  expect(takeOvers()).toBe(1);
+});
+
+test("a sole editor can withdraw a submitted change and put it into the draft", () => {
+  const authoring = { ...ordinary, takeOver: "available" } as const;
+  const initial = showReview({ ...authoring, status: "draft" }, true);
+  fireEvent.click(
+    initial.ui.getByRole("button", {
+      name: messages.skillHistory.submitForReview,
+    }),
+  );
+  expect(initial.statuses).toEqual(["proposed"]);
+  initial.ui.unmount();
+  const sent = showReview({ ...authoring, status: "proposed" }, true);
+  fireEvent.click(
+    sent.ui.getByRole("button", {
+      name: messages.skillHistory.withdrawProposal,
+    }),
+  );
+  expect(sent.statuses).toEqual(["draft"]);
+  sent.ui.unmount();
+  const again = showReview({ ...authoring, status: "draft" }, true);
+  fireEvent.click(
+    again.ui.getByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+  expect(again.takeOvers()).toBe(1);
 });

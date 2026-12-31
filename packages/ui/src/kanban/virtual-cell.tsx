@@ -36,7 +36,7 @@ const KANBAN_CELL_ACCENT_ACTIVE_RING_ALPHA = 55;
 
 /** The neutral resting surface, in one place: a pinned action repaints it
  *  over an opaque base, and the two must read as one surface. */
-const KANBAN_CELL_SURFACE_CLASS = "bg-muted/20";
+const KANBAN_CELL_SURFACE_CLASS = "bg-muted-subtle";
 /** A caller's own surface (an explicit colour, or the accent wash), published
  *  so a pinned action can repaint that one instead. */
 const KANBAN_CELL_SURFACE_VAR = "--kanban-cell-surface" as const;

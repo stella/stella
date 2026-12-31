@@ -23,6 +23,7 @@ import type {
   CaptureViewport,
   RecordingManifestEntry,
 } from "../apps/web/e2e/marketing/captures";
+import { offlineGitIn } from "../packages/scripts/src/git-objects";
 import {
   readProductMediaManifestSync,
   recordingArtifactPaths,
@@ -193,14 +194,18 @@ export const manualVerificationMatches = ({
   );
 };
 
-const isKnownCommit = (commit: string): boolean => {
-  try {
-    git(["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]);
-    return true;
-  } catch {
-    return false;
-  }
-};
+/**
+ * Whether this clone holds the commit. A recording names a commit of its own
+ * branch, which a squash merge leaves out of main; a partial clone would
+ * download that commit's whole history to answer.
+ */
+export const isKnownCommit = (commit: string, repository: string): boolean =>
+  offlineGitIn(repository)([
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${commit}^{commit}`,
+  ]).type === "ok";
 
 // Committed history only: releases run on committed trees, and diffing against
 // the working tree would flag the in-flight commit that updates the manifest
@@ -274,7 +279,7 @@ export const judgeEntry = (
     reasons.push(
       "manual verification does not match the watched source tree or recording artifacts",
     );
-  } else if (!isKnownCommit(entry.recordedAtCommit)) {
+  } else if (!isKnownCommit(entry.recordedAtCommit, ROOT_DIR)) {
     reasons.push(
       `recorded-at commit ${entry.recordedAtCommit} is unknown here`,
     );

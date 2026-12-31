@@ -135,6 +135,7 @@ export const envBaseServerSchema = {
   STELLA_VERSION: v.optional(v.string()),
   STELLA_COMMIT_SHA: v.optional(v.string()),
   STELLA_WORKER_DIR: v.optional(v.string()),
+  STELLA_DOCX_PARSER_IN_PROCESS: v.optional(v.string()),
   STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV: v.optional(v.string()),
   SKIP_MIGRATION_CHECK: v.optional(v.pipe(v.string(), v.parseBoolean())),
   INGESTION_USER_AGENT: v.optional(v.string()),

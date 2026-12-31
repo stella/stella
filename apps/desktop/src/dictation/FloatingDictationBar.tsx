@@ -11,7 +11,12 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
-import { AppWindowIcon, CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import {
+  AppWindowIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  GripVerticalIcon,
+} from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
@@ -19,6 +24,12 @@ import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
 import { microphoneChoice } from "../mainview/dictation-microphone";
 import { useMicrophones } from "../mainview/use-microphones";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
+import {
+  chunkText,
+  InlineKeycap,
+  KEY_SENTINEL,
+  renderKeyPlaceholder,
+} from "./DictationKeycap";
 import type { PreviewSnapshot } from "./DictationPreviewApp";
 import { DotScope } from "./DotScope";
 import { STAGE_LABELS } from "./preview-stages";
@@ -79,6 +90,7 @@ export const FloatingDictationBar = ({
   const t = useTranslations();
   const previous = useRef<{ x: number; y: number } | null>(null);
   const interactive = stage === "locked" && id !== null;
+  const controls = interactive && !menuOpen;
   const listening = stage === "listening" || stage === "locked";
   const warning = noSoundDevice !== null && !paused && id !== null && listening;
   // Once the native window ignores clicks, the webview may never receive
@@ -103,8 +115,8 @@ export const FloatingDictationBar = ({
     onRegions({ id, regions, dragging: previous.current !== null });
   });
 
-  // Hover changes the capsule width without a React render. The viewport
-  // can also move both surfaces without changing either one's dimensions.
+  // A warning's text changes the capsule width, and the viewport can move both
+  // surfaces without changing either one's dimensions.
   useLayoutSyncEffect(() => {
     if (!acceptsPointer || !capsule.current) {
       return undefined;
@@ -137,6 +149,28 @@ export const FloatingDictationBar = ({
     reportRegions();
   });
 
+  const warningText =
+    switchFailure === "microphone"
+      ? "dictation.preview.switchFailed"
+      : "dictation.preview.noSound";
+  // On hover the name stays on the side where the sentence has it, so pause
+  // and discard do not come under a pointer that was on its way to it.
+  const nameEndsWarning = String(t.raw(warningText)).endsWith("</device>");
+  const microphone = warning ? (
+    <Button
+      aria-label={noSoundDevice}
+      data-microphone-trigger=""
+      aria-controls={menuOpen ? "microphone-menu" : undefined}
+      aria-expanded={menuOpen}
+      variant="plain"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => microphones.menu(id, !menuOpen)}
+    >
+      <TruncatedText dir="auto">{noSoundDevice}</TruncatedText>
+      <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0" />
+    </Button>
+  ) : null;
+
   return (
     <>
       {menuOpen && warning ? (
@@ -157,7 +191,7 @@ export const FloatingDictationBar = ({
           data-interactive={acceptsPointer}
           data-outside={outside}
           onPointerEnter={() => setOutside(false)}
-          data-draggable={interactive && !menuOpen}
+          data-draggable={controls}
           onPointerDown={containedEventHandler(beginDrag)}
           onPointerMove={({ currentTarget, pointerId, screenX, screenY }) => {
             if (outside) {
@@ -186,89 +220,102 @@ export const FloatingDictationBar = ({
             }
           }}
         >
-          {icon === null ? (
-            <AppWindowIcon aria-hidden="true" className="size-6 shrink-0" />
-          ) : (
-            <ClipboardSourceIcon iconDataUrl={icon} kind="app" size="card" />
-          )}
+          {interactive ? (
+            <GripVerticalIcon aria-hidden="true" data-slot="dictation-grip" />
+          ) : null}
+          <span data-slot="dictation-app">
+            {icon === null ? (
+              <AppWindowIcon aria-hidden="true" />
+            ) : (
+              <ClipboardSourceIcon iconDataUrl={icon} kind="app" size="card" />
+            )}
+          </span>
           {listening ? (
             <span className="sr-only">
               {paused ? t("dictation.preview.paused") : t(STAGE_LABELS[stage])}
             </span>
           ) : null}
-          <DotScope
-            variant="capsule"
-            muted={paused || noSoundDevice !== null || !listening}
-            loudnessRef={loudnessRef}
-          />
-          {warning ? (
-            <span data-slot="dictation-no-sound">
-              {t.rich(
-                switchFailure === "microphone"
-                  ? "dictation.preview.switchFailed"
-                  : "dictation.preview.noSound",
-                {
-                  device: () => (
-                    <Button
-                      aria-label={noSoundDevice}
-                      data-microphone-trigger=""
-                      aria-controls={menuOpen ? "microphone-menu" : undefined}
-                      aria-expanded={menuOpen}
-                      variant="plain"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => microphones.menu(id, !menuOpen)}
-                    >
-                      <TruncatedText dir="auto">{noSoundDevice}</TruncatedText>
-                      <ChevronDownIcon
-                        aria-hidden="true"
-                        className="size-3 shrink-0"
-                      />
-                    </Button>
-                  ),
-                },
+          {/* Pause and discard take the place of the dots, or of the warning,
+              so the bar keeps its width and Finish never moves away from the
+              pointer. */}
+          <div data-slot="dictation-middle">
+            <div data-slot="dictation-reading">
+              {warning && interactive ? null : (
+                <DotScope
+                  variant="capsule"
+                  muted={paused || noSoundDevice !== null || !listening}
+                  loudnessRef={loudnessRef}
+                />
               )}
-            </span>
-          ) : null}
-          {interactive && !menuOpen ? (
-            <div data-slot="dictation-buttons">
-              {(
-                [paused ? "resume" : "pause", "discard", "finish"] as const
-              ).map((action) => {
-                const label = t(`dictation.preview.${action}`);
-                return (
-                  <Button
-                    aria-label={label}
-                    key={action}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={({ detail }) => {
-                      if (detail <= 1) {
-                        control(id, action);
-                      }
-                    }}
-                    tooltip={label}
-                    variant="plain"
-                  >
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 24 24"
-                      width="16"
-                      height="16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      {GLYPHS[action]}
-                    </svg>
-                  </Button>
-                );
-              })}
+              {warning ? (
+                <span data-slot="dictation-no-sound">
+                  {t.rich(warningText, { device: () => microphone })}
+                </span>
+              ) : null}
             </div>
+            {controls ? (
+              <div data-slot="dictation-buttons">
+                {nameEndsWarning ? null : microphone}
+                {([paused ? "resume" : "pause", "discard"] as const).map(
+                  (action) => (
+                    <BarButton
+                      action={action}
+                      control={control}
+                      id={id}
+                      key={action}
+                    />
+                  ),
+                )}
+                {nameEndsWarning ? microphone : null}
+              </div>
+            ) : null}
+          </div>
+          {interactive ? (
+            <BarButton action="finish" id={id} control={control} />
           ) : null}
         </section>
       )}
     </>
+  );
+};
+
+const BarButton = ({
+  action,
+  control,
+  id,
+}: Pick<FloatingDictationBarProps, "control"> & {
+  action: Action;
+  id: number;
+}) => {
+  const t = useTranslations("dictation.preview");
+  const label = t(action);
+  return (
+    <Button
+      aria-label={label}
+      data-action={action}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={({ detail }) => {
+        if (detail <= 1) {
+          control(id, action);
+        }
+      }}
+      tooltip={label}
+      variant="plain"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {GLYPHS[action]}
+      </svg>
+    </Button>
   );
 };
 
@@ -345,16 +392,30 @@ const GLYPHS = {
 } satisfies Record<Action, React.ReactNode>;
 
 const PreviewMessage = ({
-  snapshot: { stage, text, cancel, finishKey, skipKey, switchFailure },
+  snapshot: {
+    stage,
+    text,
+    cancel,
+    cloudWaiting,
+    finishKey,
+    skipKey,
+    switchFailure,
+  },
   warning,
 }: Pick<FloatingDictationBarProps, "snapshot"> & { warning: boolean }) => {
   const t = useTranslations("dictation.preview");
   const translate = useTranslations();
   if (cancel === "pressAgain") {
     return (
-      <p data-slot="dictation-speech">
-        {stage === "locked" ? t("discardAgain") : t("cancelAgain")}
-      </p>
+      <div data-slot="dictation-speech">
+        <p>
+          {stage === "locked"
+            ? t("discardAgain")
+            : t.rich("cancelAgain", {
+                key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+              })}
+        </p>
+      </div>
     );
   }
   if (warning && switchFailure === "lidClosed") {
@@ -367,26 +428,45 @@ const PreviewMessage = ({
   if (stage === "tapHint" && finishKey !== null) {
     return (
       <div data-slot="dictation-speech">
-        <p>{t("tapHint", { key: finishKey })}</p>
-        <p>{translate("tray.dictationHint", { key: finishKey })}</p>
+        <p>
+          {t.rich("tapHint", {
+            key: () => <InlineKeycap label={finishKey} />,
+          })}
+        </p>
+        <p>
+          {renderKeyPlaceholder(
+            translate("tray.dictationHint", { key: KEY_SENTINEL }),
+            finishKey,
+          )}
+        </p>
       </div>
     );
   }
   const busy = stage === "finishing" || stage === "cleaningUp";
-  if (stage === "hidden" || (!text && !busy)) {
+  if (stage === "hidden" || (!text && !busy && !cloudWaiting)) {
     return null;
+  }
+  let status: string | null = null;
+  if (cloudWaiting) {
+    status = t("waiting");
+  } else if (busy) {
+    status = translate(STAGE_LABELS[stage]);
   }
   return (
     <div data-slot="dictation-speech">
-      {busy ? (
-        <p>
-          {translate(STAGE_LABELS[stage])}{" "}
-          {stage === "cleaningUp" && skipKey === "taken"
-            ? t("cleaningUpHint")
-            : null}
-        </p>
-      ) : null}
       {text ? <SpeechText key={text} text={text} /> : null}
+      {status === null ? null : (
+        <div data-slot="dictation-status">
+          <p>{status}</p>
+          {stage === "cleaningUp" && skipKey === "taken" && !cloudWaiting ? (
+            <p>
+              {t.rich("skipHint", {
+                key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+              })}
+            </p>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 };

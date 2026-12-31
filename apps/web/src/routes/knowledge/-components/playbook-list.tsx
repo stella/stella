@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { CHAT_FILE_INPUT_ACCEPT } from "@stll/api-contract/chat-file-types";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import {
@@ -15,16 +14,9 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { openFilePicker } from "@stll/ui/file-picker";
-import { MessageSquareIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
-import {
-  takeChatFiles,
-  useChatFileRefusalNotice,
-} from "@/components/chat/chat-files";
-import { useOpenChatInInspector } from "@/components/chat/use-request-chat-about";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { startChatThread } from "@/features/chat/chat-started-here";
@@ -47,10 +39,13 @@ import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PlaybookListItem } from "@/lib/knowledge/playbook-types";
-import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import {
+  CheckDocumentButton,
+  useCheckDocument,
+} from "@/routes/knowledge/-components/check-document";
 
 type PlaybookListProps = {
   playbooks: PlaybookListItem[];
@@ -61,30 +56,6 @@ type PlaybookListProps = {
   starterIntent?: string | undefined;
   /** Drops the chosen playbook from the page's query once it is settled. */
   onStarterIntentSettled?: (() => void) | undefined;
-};
-
-const CheckContractButton = ({ onCheck }: { onCheck: () => void }) => {
-  const t = useTranslations();
-  const phone = useIsMobile();
-  const label = t("knowledge.playbooks.checkContract");
-  return (
-    <CapabilityAction action={{ capability: "chat" }} surface="control">
-      {(capabilityProps) => (
-        <Button
-          aria-label={phone ? label : undefined}
-          onClick={onCheck}
-          size={phone ? "icon-sm" : "xs"}
-          title={phone ? label : undefined}
-          type="button"
-          variant="outline"
-          {...capabilityProps}
-        >
-          {/* A phone's row has room for the name and a small button. */}
-          {phone ? <MessageSquareIcon /> : label}
-        </Button>
-      )}
-    </CapabilityAction>
-  );
 };
 
 /** The organization's playbooks: the shared page with the member's starters,
@@ -115,9 +86,7 @@ export const PlaybookList = ({
   );
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(organizationId);
-  const openChat = useOpenChatInInspector();
-  const warnRefusedFiles = useChatFileRefusalNotice();
-  const canChat = usePermissions({ chat: ["create"] });
+  const checkDocument = useCheckDocument();
   const navigate = useNavigate();
 
   const isMobile = useIsMobile();
@@ -143,25 +112,6 @@ export const PlaybookList = ({
       "playbook-list.build-with-ai",
     );
   };
-
-  // The contract first: the request reads "the attached contract", so no chat
-  // opens for a file it cannot take.
-  const check = ({ name }: { name: string }) =>
-    openFilePicker({
-      accept: CHAT_FILE_INPUT_ACCEPT,
-      onPick: (files) => {
-        const { attachments, refusals } = takeChatFiles({ current: [], files });
-        warnRefusedFiles(refusals);
-        if (attachments.length === 0) {
-          return;
-        }
-        openChat({
-          attachments,
-          contextMatterIds: [],
-          text: t("knowledge.playbooks.checkFirstWords", { name }),
-        });
-      },
-    });
 
   const create = useMutation({
     mutationFn: playbookActions.createFromStarter,
@@ -271,11 +221,18 @@ export const PlaybookList = ({
             : undefined,
           buildWithAi: canCreate ? buildWithAi : undefined,
           open: onSelect,
-          renderCheck: canChat
-            ? (playbook) => (
-                <CheckContractButton onCheck={() => check(playbook)} />
-              )
-            : undefined,
+          // A phone's row has no room for it beside the name: there the opened
+          // playbook has it.
+          renderCheck:
+            checkDocument !== null && !isMobile
+              ? ({ name }) => (
+                  <CheckDocumentButton
+                    onCheck={() => checkDocument(name)}
+                    size="xs"
+                    variant="outline"
+                  />
+                )
+              : undefined,
         }}
         source={{
           starters: {

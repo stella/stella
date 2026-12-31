@@ -101,7 +101,7 @@ const SingleCourtGroup = ({ group, options }: SingleCourtGroupProps) => {
             const checked = options.selected === value;
             return (
               <li key={value}>
-                <label className="hover:bg-muted/60 has-[:focus-visible]:ring-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-sm py-1.5 ps-1 pe-1 text-xs has-[:focus-visible]:ring-2">
+                <label className="hover:bg-muted has-[:focus-visible]:ring-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-sm py-1.5 ps-1 pe-1 text-xs has-[:focus-visible]:ring-2">
                   <input
                     type="radio"
                     name={`court-${panelId}`}
@@ -199,7 +199,7 @@ const MultipleCourtGroup = ({
             <li key={value}>
               <label
                 id={`${labelId}-${index}`}
-                className="hover:bg-muted/60 has-[:focus-visible]:ring-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-sm text-sm has-[:focus-visible]:ring-2"
+                className="hover:bg-muted has-[:focus-visible]:ring-ring flex min-h-11 cursor-pointer items-center gap-2 rounded-sm text-sm has-[:focus-visible]:ring-2"
               >
                 <Checkbox
                   aria-labelledby={`${labelId}-${index}`}

@@ -1,6 +1,6 @@
-import type { ReactElement } from "react";
+import type { MouseEvent, ReactElement } from "react";
 
-import { shouldRequestEditFromMouseDown } from "./docx-browser-editor.logic";
+import { isClickIntoText } from "@/components/inspector/locked-edit-attempt";
 
 type DocxEditSurfaceProps = {
   children: ReactElement;
@@ -16,24 +16,30 @@ export const DocxEditSurface = ({
   canUnlock,
   isEditing,
   onEditAttempt,
-}: DocxEditSurfaceProps) => (
-  <div
-    className="contents"
-    onMouseDownCapture={({ currentTarget, target }) => {
-      if (!(target instanceof Element) || !currentTarget.contains(target)) {
-        return;
-      }
-      if (
-        shouldRequestEditFromMouseDown({
-          canUnlock,
-          isEditing,
-          isToolbarTarget: target.closest('[role="toolbar"]') !== null,
-        })
-      ) {
-        onEditAttempt();
-      }
-    }}
-  >
-    {children}
-  </div>
-);
+}: DocxEditSurfaceProps) => {
+  // Toolbar commands act on a locked document without opening an edit.
+  const isAttempt = ({ currentTarget, target }: MouseEvent<HTMLElement>) =>
+    !isEditing &&
+    target instanceof Element &&
+    currentTarget.contains(target) &&
+    target.closest('[role="toolbar"]') === null;
+  return (
+    <div
+      className="contents"
+      // What says why a locked text takes no edit appears above it: only once
+      // the button is up, so the text never moves under a selection.
+      onClickCapture={(event) => {
+        if (!canUnlock && isAttempt(event) && isClickIntoText(event.target)) {
+          onEditAttempt();
+        }
+      }}
+      onMouseDownCapture={(event) => {
+        if (canUnlock && isAttempt(event)) {
+          onEditAttempt();
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+};

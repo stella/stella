@@ -18,6 +18,8 @@ const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
+const { useLockedEditAttemptStore } =
+  await import("@/components/inspector/locked-edit-attempt");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -29,6 +31,9 @@ type OpeningOptions = Parameters<typeof useDocxEditOpening>[0];
 type Shown = Pick<OpeningOptions, "documentLoad"> & {
   room: "none" | "readOnly" | "writable";
   state: OpeningOptions["editSession"]["state"];
+  version?: "current" | "older";
+  /** The page opened with its edit asked for, outside a room. */
+  isAskedFor?: boolean;
 };
 
 /** A document shared in a room, whose own document is on screen. */
@@ -68,13 +73,20 @@ const openDocument = (
     },
   };
   const pendingEditRequestRef = { current: false };
+  const sessions: string[] = [];
   const { result, rerender } = renderHook(
-    ({ documentLoad, room, state }: Shown) =>
+    ({
+      documentLoad,
+      room,
+      state,
+      version = "current",
+      isAskedFor = false,
+    }: Shown) =>
       useDocxEditOpening({
-        canUnlock: true,
+        canUnlock: version === "current",
         collaboration: {
           canEditCollaboratively: room === "writable",
-          collaborationEnabled: true,
+          collaborationEnabled: !isAskedFor,
           isCollaborativeEditing: room !== "none",
           requestCollaboration: () => panic("Unexpected request for a room"),
         },
@@ -82,13 +94,16 @@ const openDocument = (
         documentLoad,
         editorRef,
         editSession: {
-          open: () => panic("Unexpected session of this tab"),
+          open: () => {
+            sessions.push("open");
+            return panic("Unexpected session of this tab");
+          },
           resetError: () => undefined,
           state,
         },
         fieldId: "field-1",
-        isEditing: false,
-        onBlockedUnlock: undefined,
+        isEditing: isAskedFor,
+        isOlderVersion: version === "older",
         onClose: () => undefined,
         pendingEditRequestRef,
         previewFile: {
@@ -109,7 +124,10 @@ const openDocument = (
     },
   );
   return {
+    sessions,
     isUnlocked: () => result.current.isUnlocked,
+    /** A click into the text, a key or a paste while it is locked. */
+    attempt: () => act(() => result.current.handleLockedEditAttempt()),
     request: async () => await result.current.requestEditMode(),
     /** Asks, and lets the wait look at the editor more than once. */
     requestAndWait: async () => {
@@ -196,4 +214,35 @@ test("a request to edit says that another tab took the session", async () => {
     type: "blocked",
     reason: "released",
   });
+});
+
+test("an older version opens no edit, whoever asks", async () => {
+  // The bench panics when a session or a room is asked for.
+  const opened = openDocument({
+    documentLoad: "shown",
+    room: "none",
+    state: { status: "idle" },
+    version: "older",
+  });
+  opened.attempt();
+  // The line above the document answers it.
+  expect(useLockedEditAttemptStore.getState().attempts).toEqual({
+    "field-1": 1,
+  });
+  expect(opened.isUnlocked()).toBe(false);
+  expect(await opened.request()).toEqual({
+    type: "blocked",
+    reason: "olderVersion",
+  });
+});
+
+test("a link that asks for an edit of an older version starts none", () => {
+  const { sessions } = openDocument({
+    documentLoad: "shown",
+    room: "none",
+    state: { status: "idle" },
+    version: "older",
+    isAskedFor: true,
+  });
+  expect(sessions).toEqual([]);
 });

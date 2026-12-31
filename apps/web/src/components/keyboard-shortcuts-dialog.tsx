@@ -132,7 +132,7 @@ const ShortcutRow = ({
     <li
       className={cn(
         "group flex items-center justify-between gap-4 rounded-sm px-1 py-1",
-        isFlashing && "bg-accent/60",
+        isFlashing && "bg-muted",
       )}
     >
       <span className="text-foreground text-sm">{t(shortcut.labelKey)}</span>

@@ -256,6 +256,9 @@
     "scripts/ci-static-checks.test.ts": ["**"],
     "scripts/ci-store-save.test.ts": ["**"],
     "scripts/ci-windows-dry-run-result.test.ts": ["**"],
+    "scripts/ci/check-powershell-scripts.test.ts": [
+      "scripts/guard-rollouts/**"
+    ],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
     "scripts/cli-page-end.test.ts": ["**"],
@@ -592,6 +595,7 @@
     "scripts/render-web-build-args.test.sh": [
       "scripts/render-web-build-args.sh"
     ],
+    "scripts/repeat-changed-specs.test.ts": ["**"],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
     "scripts/request-wait-census.test.ts": [
       "apps/api/src/**",

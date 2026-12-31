@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId/$viewId/document",
-  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The document editor reads SharePoint access to show sync conflict and remote-ahead notices on linked documents. A PDF in the viewer reads once what the check for hidden text found in that file (one stored result, no file read). The preview replaces the signals badge with one shared personal Inbox count.",
+  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, the count alone); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The document editor reads SharePoint access to show sync conflict and remote-ahead notices on linked documents. A PDF in the viewer reads once what the check for hidden text found in that file (one stored result, no file read). The preview replaces the signals badge with one shared personal Inbox count. Document metadata reads one page of linked tasks for navigation back to the task.",
   "budget": {
     "depth": 9,
     "requests": [
@@ -33,6 +33,7 @@
       "GET /v1/properties/:id",
       "GET /v1/sharepoint/connection",
       "GET /v1/skills",
+      "GET /v1/tasks/:id/:id/links",
       "GET /v1/time-entries/approval-queue/count",
       "GET /v1/time-timers",
       "GET /v1/views/:id",
@@ -78,6 +79,7 @@
       "GET /v1/properties/:id": 1,
       "GET /v1/sharepoint/connection": 1,
       "GET /v1/skills": 1,
+      "GET /v1/tasks/:id/:id/links": 1,
       "GET /v1/time-entries/approval-queue/count": 1,
       "GET /v1/time-timers": 1,
       "GET /v1/views/:id": 1,

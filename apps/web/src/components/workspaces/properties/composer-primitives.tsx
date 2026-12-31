@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -90,7 +92,8 @@ type TypeChipsRowProps<TType extends string> = {
   contentType: TType;
   onContentTypeChange: (next: TType) => void;
   showSeparator?: boolean;
-  typeChanged: boolean;
+  /** What a changed format does, or why it cannot change. */
+  note?: ReactNode;
   manualChip?: ManualChipOption;
   action: ActionDescriptor;
 };
@@ -100,14 +103,14 @@ const CHIP_BASE_CLASS =
 const CHIP_ACTIVE_CLASS =
   "bg-foreground text-background border-foreground shadow-xs/5";
 const CHIP_IDLE_CLASS =
-  "text-muted-foreground hover:text-foreground hover:bg-muted/64 border-border";
+  "text-muted-foreground hover:text-foreground hover:bg-muted border-border";
 
 export const TypeChipsRow = <TType extends string>({
   chipDefs,
   contentType,
   onContentTypeChange,
   showSeparator = false,
-  typeChanged,
+  note,
   manualChip,
   action,
 }: TypeChipsRowProps<TType>) => {
@@ -174,15 +177,37 @@ export const TypeChipsRow = <TType extends string>({
           </>
         )}
       </div>
-      {typeChanged && (
-        <p className="text-warning-foreground text-2xs inline-flex items-center gap-1.5">
-          <AlertTriangleIcon className="size-3 shrink-0" />
-          {t("workspaces.properties.typeChangeWarning")}
-        </p>
-      )}
+      {note}
     </div>
   );
 };
+
+export const TypeChangeWarning = () => {
+  const t = useTranslations();
+  return (
+    <p className="text-warning-foreground text-2xs inline-flex items-center gap-1.5">
+      <AlertTriangleIcon className="size-3 shrink-0" />
+      {t("workspaces.properties.typeChangeWarning")}
+    </p>
+  );
+};
+
+type RefusalNoteProps = {
+  id: string;
+  message: string;
+  /** The one step that settles it. */
+  children: ReactNode;
+};
+
+/** Why a refused save cannot stand, beside what it concerns. */
+export const RefusalNote = ({ id, message, children }: RefusalNoteProps) => (
+  <div className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <p className="text-destructive-foreground min-w-0 text-xs" id={id}>
+      {message}
+    </p>
+    {children}
+  </div>
+);
 
 export type FileChip = { id: string; name: string };
 
@@ -269,7 +294,7 @@ const ReadingChip = ({ label, onRemove }: ReadingChipProps) => {
   const t = useTranslations();
 
   return (
-    <span className="bg-muted/64 group text-2xs inline-flex h-6 items-center gap-1 rounded-md px-2">
+    <span className="bg-muted group text-2xs inline-flex h-6 items-center gap-1 rounded-md px-2">
       <FileTextIcon className="size-3" />
       {label}
       {onRemove && (

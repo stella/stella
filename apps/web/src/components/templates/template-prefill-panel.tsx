@@ -10,7 +10,6 @@ import {
   AiActionIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  FileTextIcon,
   UploadIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -19,6 +18,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { MatterDocumentPicker } from "@/components/workspaces/matter-document-picker";
 import { resolveAppTimeZone } from "@/i18n/time-zone";
 import { api } from "@/lib/api";
@@ -152,7 +152,7 @@ export const TemplatePrefillPanel = ({
           onClick={() => setExpanded((prev) => !prev)}
           variant="plain"
         >
-          <span className="hover:bg-muted/50 flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
+          <span className="hover:bg-muted-subtle flex w-full items-center gap-2 rounded-lg px-3 py-2.5">
             {expanded ? (
               <ChevronDownIcon className="text-muted-foreground size-4 shrink-0" />
             ) : (
@@ -208,7 +208,11 @@ export const TemplatePrefillPanel = ({
               </Button>
             ) : (
               <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
+                <DocumentIcon
+                  className="size-4 shrink-0"
+                  fileName={file.name}
+                  mimeType={file.type}
+                />
                 <TruncatedText className="flex-1">{file.name}</TruncatedText>
                 <Button
                   aria-label={t("common.remove")}

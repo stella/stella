@@ -1,0 +1,6 @@
+{
+  "id": "psscriptanalyzer",
+  "type": "changed-lines",
+  "expiresAt": "2027-01-04T20:06:24.000Z",
+  "check": ["bun", "scripts/ci/check-powershell-scripts.ts"]
+}

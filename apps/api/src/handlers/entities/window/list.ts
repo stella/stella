@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
+import { inArray } from "drizzle-orm";
 
+import { entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -51,6 +53,9 @@ const readEntitiesWindow = createSafeHandler(
         sorts: arrayOrEmpty(body.sorts),
         ...(body.search !== undefined && { search: body.search }),
         find: body.find,
+        extraConditions: body.entityIds
+          ? [inArray(entities.id, body.entityIds)]
+          : [],
         cursor: cursorResult.value,
         limit: limit + 1,
         fieldMode: body.fieldMode ?? "visible",

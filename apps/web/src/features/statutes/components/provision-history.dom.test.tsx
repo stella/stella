@@ -19,8 +19,10 @@ const { QueryClient, QueryClientProvider } =
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { ineligibleExpressionLabelKey } =
   await import("@/features/statutes/statute-expression");
-const { EM_DASH, formatValidityDate, formatValidityRange } =
+const { EM_DASH, formatValidityDate } =
   await import("@/lib/statutes/statute-format");
+const { formatValidityRange } =
+  await import("@/lib/statutes/statute-validity-range");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { FormattingProvider, useFormatter } =
   await import("@/i18n/formatting-context");
@@ -161,7 +163,7 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
   const validityRange = (
     window: Pick<
       Parameters<typeof formatValidityRange>[0],
-      "validFrom" | "end"
+      "expression" | "validFrom" | "end"
     >,
   ) =>
     formatValidityRange({
@@ -171,6 +173,8 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
         open: t("statutes.openEnded"),
         "not-stated": t("statutes.endNotStated"),
         "stated-until": (date: string) => t("statutes.statedUntil", { date }),
+        "force-unknown": (from: string) =>
+          t("statutes.forceUnknownFrom", { from }),
       },
     });
   const versionLabel = (
@@ -188,6 +192,7 @@ const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {
     return t("statutes.ineligibleVersion", {
       label: t(ineligibleLabel),
       range: validityRange({
+        expression: version,
         validFrom: version.versionValidFrom,
         end: legislationWindowEnd(version),
       }),
@@ -247,7 +252,7 @@ test.each(
         );
         expect(view.getByRole("listitem").textContent).toBe(
           limited === newer
-            ? "from Jan 1, 2025, stated until Jan 1, 2030"
+            ? "from Jan 1, 2025, stated until Dec 31, 2029"
             : mainLabel(older),
         );
         view.unmount();

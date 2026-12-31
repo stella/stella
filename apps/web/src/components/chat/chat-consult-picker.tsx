@@ -387,6 +387,10 @@ export const ChatConsultPicker = ({
                       effectiveFolderId === folder.id ? "secondary" : "ghost"
                     }
                   >
+                    <EntityKindIcon
+                      className="size-3.5 shrink-0"
+                      kind="folder"
+                    />
                     <TruncatedText>{folder.name}</TruncatedText>
                   </Button>
                 ))}

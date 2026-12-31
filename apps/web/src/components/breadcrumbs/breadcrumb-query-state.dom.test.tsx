@@ -322,6 +322,10 @@ test.each([
     "/workspaces/matter/view/document?field=file&entity=document&pdfMode=organize",
     messages.common.editing,
   ],
+  [
+    "/workspaces/matter/view/document?field=file&entity=document&pdfMode=edit",
+    messages.common.editing,
+  ],
 ] as const)("only the last breadcrumb is current on %s", async (url, name) => {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },

@@ -65,7 +65,7 @@ export const SelectedClient = ({
   onClear: () => void;
   clearLabel: string;
 }) => (
-  <div className="bg-muted/40 flex items-center gap-2 rounded-lg border px-3 py-2">
+  <div className="bg-muted-subtle flex items-center gap-2 rounded-lg border px-3 py-2">
     <ContactMark name={client.displayName} type={client.type} />
     <TruncatedText
       className="text-sm font-medium"
@@ -366,7 +366,7 @@ const CreateMatterDialogBody = ({
         </Field>
 
         {possibleDuplicates.length > 0 && (
-          <section className="bg-muted/30 space-y-2 rounded-lg border px-3 py-3">
+          <section className="bg-muted-subtle space-y-2 rounded-lg border px-3 py-3">
             <Heading level={3} variant="label">
               {t("workspaces.possibleDuplicates")}
             </Heading>

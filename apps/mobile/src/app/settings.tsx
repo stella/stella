@@ -163,7 +163,7 @@ const SettingsScreen = () => {
         <View className="gap-2">
           <SettingsCard>
             <Button
-              className="active:bg-accent/60 min-h-[54px] w-full items-center justify-center rounded-none border-0 px-4"
+              className="active:bg-muted min-h-[54px] w-full items-center justify-center rounded-none border-0 px-4"
               disabled={pending}
               loading={pending}
               onPress={() => {

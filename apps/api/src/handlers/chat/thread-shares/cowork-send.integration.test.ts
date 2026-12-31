@@ -538,6 +538,37 @@ const sharedQuestion = async () => {
 
 const textOf = (content: unknown) => JSON.stringify(content);
 
+test("the owner continues a private conversation immediately after sharing it", async () => {
+  const { question, answer, threadId } = await sharedQuestion();
+  const owner = harnessOf(ids.userA1, [ids.wsA1, ids.wsA2]);
+  try {
+    const reply = "Počítá se od následujícího dne.";
+    owner.script(threadId, [
+      { finishReason: "stop", text: reply, type: "text" },
+    ]);
+    const sent = await owner.sendUnchecked(ask(owner, threadId, "A odkdy?"));
+    const stream =
+      sent instanceof Response
+        ? await sent.text()
+        : panic("Follow-up refused", sent);
+    await owner.awaitSettledTurns(threadId);
+    expect(stream).not.toContain("RUN_ERROR");
+    expect(stream).toContain(reply);
+    const stored = await storedOf(threadId);
+    expect(stored).toEqual([
+      question,
+      answer,
+      expect.objectContaining({ role: "user", userId: ids.userA1 }),
+      expect.objectContaining({ role: "assistant", userId: ids.userA1 }),
+    ]);
+    const saved = await owner.lastAssistant(threadId);
+    expect(saved.metadata?.turnOutcome).toEqual({ type: "completed" });
+    expect(textOf(saved.parts)).toContain(reply);
+  } finally {
+    await owner.close();
+  }
+});
+
 describe("rewriting a thread shared to co-work", () => {
   test("a co-worker edits the owner's question: it runs as them, the owner stays its author, and the question and answer it replaced are kept with the editor", async () => {
     const { answer, question, threadId } = await sharedQuestion();

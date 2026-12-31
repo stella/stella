@@ -136,7 +136,7 @@ export const InspectorRailTab = ({
       TOOLBAR_ROW_HEIGHT,
       active
         ? "bg-accent text-accent-foreground"
-        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+        : "text-muted-foreground hover:bg-muted-subtle hover:text-foreground",
       className,
     )}
     data-active={active ? "" : undefined}

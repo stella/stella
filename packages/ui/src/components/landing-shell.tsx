@@ -5,6 +5,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { ComposerFrame } from "./composer-frame";
+import { COMPOSER_STATUS_ROW_CLASS } from "./composer-tokens";
+import { ButtonFace, SplitButtonFace } from "./control-face";
 import { Heading } from "./heading";
 import { ScrollArea } from "./scroll-area";
 import { Skeleton } from "./skeleton";
@@ -164,13 +166,13 @@ export const LandingGreeting = ({ icon, children }: LandingGreetingProps) => (
 
 /** A column's heading: an icon and a sentence-case label, as a link or a trigger. */
 export const LANDING_SECTION_HEADING_CLASS =
-  "text-foreground hover:bg-accent/50 focus-visible:ring-ring [&>svg]:text-muted-foreground flex items-center gap-2 rounded-md px-2 py-0.5 text-sm font-semibold outline-none focus-visible:ring-2";
+  "text-foreground hover:bg-muted-subtle focus-visible:ring-ring [&>svg]:text-muted-foreground flex items-center gap-2 rounded-md px-2 py-0.5 text-sm font-semibold outline-none focus-visible:ring-2";
 
 /** A row of a column, as a link or a button. Its text lines up with the
  *  heading's label; the icon slot under the heading icon stays empty unless
  *  the icon identifies the row (a matter's colour). */
 export const LANDING_ROW_CLASS =
-  "group hover:bg-accent/50 focus-visible:ring-ring rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2";
+  "group hover:bg-muted-subtle focus-visible:ring-ring rounded-md px-2 py-1.5 text-start outline-none focus-visible:ring-2";
 
 /** A row's box without its interaction: the inset `LANDING_ROW_CLASS` gives. */
 const LANDING_ROW_BOX_CLASS = "rounded-md px-2 py-1.5";
@@ -252,15 +254,30 @@ export const LandingSectionHeadingPending = ({
   </div>
 );
 
-/** Which box the hero holds: the chat composer, whose trailing controls sit
- *  on a 38px hit row, or the law entry box, whose single search button is
- *  the (+) trigger's 28px circle. */
+/** Which box the hero holds: the chat composer, whose improve control sets
+ *  its row's height, or the law entry box, whose single search button is the
+ *  (+) trigger's 28px circle. */
 export type LandingBox = "composer" | "search";
 
-const BOX_TRAILING_CONTROLS_CLASS = {
-  composer: "h-9.5",
-  search: "h-7",
-} as const satisfies Record<LandingBox, string>;
+/** What stands beside the round end, unseen: the control itself, so the row
+ *  is as tall as the loaded one, for a mouse and for a finger. */
+const BOX_ROW_STRUT = {
+  composer: (
+    <span className="invisible inline-flex">
+      <SplitButtonFace>{null}</SplitButtonFace>
+    </span>
+  ),
+  search: null,
+} as const satisfies Record<LandingBox, ReactNode>;
+
+/** The status row is as tall as the small buttons it holds. */
+const STATUS_ROW_STRUT = (
+  <span className="invisible inline-flex">
+    <ButtonFace size="icon-xs" variant="muted">
+      {null}
+    </ButtonFace>
+  </span>
+);
 
 /**
  * The hero's box before it mounts (the chat composer, the law entry box),
@@ -280,15 +297,15 @@ export const LandingBoxPending = ({ box }: { box: LandingBox }) => (
         </div>
       }
       trailing={
-        <span
-          className={cn("flex items-center", BOX_TRAILING_CONTROLS_CLASS[box])}
-        >
+        <span className="flex items-center">
+          {BOX_ROW_STRUT[box]}
           <Skeleton className="size-7 rounded-full" />
         </span>
       }
     />
-    <div className="mt-1.5 flex h-6 items-center justify-between gap-2 px-1">
+    <div className={COMPOSER_STATUS_ROW_CLASS}>
       <Skeleton className="h-4 w-32" />
+      {STATUS_ROW_STRUT}
       <Skeleton className="h-4 w-24" />
     </div>
   </div>

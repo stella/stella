@@ -82,7 +82,7 @@ describe("statute expression notice", () => {
 
     expect(markup).toContain(CAUTION);
     expect(markup).toContain(
-      "Dates stated by the publisher: Jan 1, 2015 – Jul 1, 2019",
+      "Dates stated by the publisher: Jan 1, 2015 – Jun 30, 2019",
     );
   });
 

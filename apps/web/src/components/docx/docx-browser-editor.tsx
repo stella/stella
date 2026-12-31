@@ -35,7 +35,6 @@ import "@stll/folio-react/editor.css";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
-import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
 import { DocxEditorAiOverlay } from "@/components/docx/docx-editor-ai-overlay";
 import { DocxFindBar } from "@/components/docx/docx-find-bar";
 import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
@@ -134,11 +133,13 @@ type DocxBrowserEditorBaseProps = {
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   canUnlock: boolean;
-  onBlockedUnlock?: (() => void) | undefined;
+  /** Read, not edited: `canUnlock` is false then, and this is why. */
+  isOlderVersion: boolean;
   onUnlockedChange?: ((isUnlocked: boolean) => void) | undefined;
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   collaboration?: DocxEditorCollaboration | undefined;
+  onWheelZoom?: ((deltaY: number, fitZoom: number) => void) | undefined;
   scaleOffset?: number | undefined;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   actionsKey?: string | undefined;
@@ -354,7 +355,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     isEditing = true,
     onClose,
-    onBlockedUnlock,
+    isOlderVersion,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
     scaleOffset = 0,
@@ -367,10 +368,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
-  const { composedContainerRef, find, targetZoom, zoomMode } =
+  const { composedContainerRef, find, targetZoom, zoomProps } =
     useDocxEditorViewport({
       containerRef,
       editorRef,
+      onWheelZoom: props.onWheelZoom,
       scaleOffset,
       surface,
     });
@@ -435,7 +437,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     editSession,
     fieldId,
     isEditing,
-    onBlockedUnlock,
+    isOlderVersion,
     onClose,
     pendingEditRequestRef,
     previewFile,
@@ -445,7 +447,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
-  useDocxWheelZoom(containerRef, editorRef);
   const editorHandle = useComposedRefs<DocxEditorRef>(
     attachEditor,
     editSession.record.attachEditor,
@@ -632,9 +633,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
                 keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
                 className="folio-docx-preview folio-peek h-full"
                 documentBuffer={editorBuffer}
-                initialZoom={
-                  zoomMode === "fit-width" ? "fit-width" : targetZoom
-                }
+                {...zoomProps}
                 readOnly={shapesAllowed === false}
                 mode={canEdit ? editorMode : "viewing"}
                 onModeChange={handleEditorModeChange}

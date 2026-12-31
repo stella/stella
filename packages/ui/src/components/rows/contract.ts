@@ -272,7 +272,7 @@ type RowsGridColumn = {
 
 /** A section whose rows each turn on two or three things side by side (a
  *  notification on each channel). The column labels show once, over the
- *  rows; a disabled column says why beside them. */
+ *  rows; a disabled column's label opens its reason. */
 type RowsGridProps = {
   title?: string | undefined;
   description?: string | undefined;
@@ -282,6 +282,16 @@ type RowsGridProps = {
   /** One muted line under the surface. */
   footnote?: string | undefined;
   children: React.ReactNode;
+};
+
+/** A grid section before its data: the labels it already knows. */
+type RowsGridSkeletonProps = {
+  columns: readonly { key: string; label: RowLabel }[];
+  rows: readonly {
+    key: string;
+    title: RowLabel;
+    description?: RowLabel | undefined;
+  }[];
 };
 
 /** One row of a grid section: one box per column, in column order. */
@@ -323,6 +333,7 @@ export type {
   RowsEmptyProps,
   RowsGridColumn,
   RowsGridProps,
+  RowsGridSkeletonProps,
   RowsPanelProps,
   RowsSectionProps,
   RowsSkeletonProps,

@@ -20,6 +20,7 @@ import { renderMultiDragPreview } from "@/components/drag-preview";
 import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useTabDrafts } from "@/components/inspector/tab-drafts";
 import { UserIdentity } from "@/components/user-avatar";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
@@ -109,8 +110,12 @@ export const KanbanCard = ({
 }: KanbanCardProps) => {
   const t = useTranslations();
   const name = getEntityName(entity);
-  const taskName = useTaskDisplayName(entity.name);
   const isTask = entity.kind === "task";
+  const draftName = useTabDrafts((drafts) =>
+    isTask ? drafts[entity.entityId]?.name?.text : undefined,
+  );
+  const title = draftName ?? entity.name;
+  const taskName = useTaskDisplayName(title);
   const dragName = isTask ? taskName.label : name;
   const file = getFirstFile(entity);
   const isActivePeek = useInspectorTabsStore((s) => {
@@ -230,7 +235,7 @@ export const KanbanCard = ({
       />
     ) : (
       <TruncatedText className="whitespace-pre">
-        {isTask ? <TaskName name={entity.name} /> : name}
+        {isTask ? <TaskName name={title} /> : name}
       </TruncatedText>
     );
 
@@ -464,7 +469,7 @@ const KanbanEntityMetadataBadges = ({
   return (
     <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-xs leading-none">
       {status && (
-        <span className="bg-muted/60 flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
+        <span className="bg-muted flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
           {StatusIcon && (
             <StatusIcon
               className={cn(
@@ -477,7 +482,7 @@ const KanbanEntityMetadataBadges = ({
         </span>
       )}
       {priority && priority !== "none" && (
-        <span className="bg-muted/60 flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
+        <span className="bg-muted flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
           {PriorityIcon && (
             <PriorityIcon
               className={cn(
@@ -490,7 +495,7 @@ const KanbanEntityMetadataBadges = ({
         </span>
       )}
       {dueDate && (
-        <span className="bg-muted/60 flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
+        <span className="bg-muted flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5">
           <CalendarIcon className="size-3 shrink-0" />
           <TruncatedText>
             {format.dateTime(

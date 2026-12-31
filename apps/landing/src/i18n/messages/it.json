@@ -4,6 +4,45 @@
     "light": "Chiaro",
     "toggle": "Cambia tema"
   },
+  "apps": {
+    "agreement": "Contratto di fornitura",
+    "chatgptBody": "Cerca la giurisprudenza sulla clausola relativa alle comunicazioni nel tuo contratto e leggi le sentenze.",
+    "claudeBody": "Controlla le prossime scadenze e trova i documenti necessari per ciascuna.",
+    "close": "Chiudi",
+    "codeBody": "Cerca le linee guida delle autorità di vigilanza e raggruppa i risultati per autorità emanante.",
+    "codePrompt": "Cerca linee guida sulla conservazione dei fascicoli del personale.",
+    "codexBody": "Riutilizza la stessa ricerca per individuare clausole insolite in più documenti.",
+    "codexPrompt": "Elenca i contratti di Atlas con un preavviso superiore a 30 giorni.",
+    "connect": "Collega {app}",
+    "consent": "Inviare la richiesta di consenso · mar",
+    "copilotBody": "Prepara una comunicazione al fornitore con un modello della pratica e i dati del registro delle imprese.",
+    "copilotPrompt": "Scrivi una comunicazione al fornitore usando il nostro modello e l’indirizzo della sede legale.",
+    "copilotSetup": "Configura Copilot Studio",
+    "days": "45 giorni",
+    "deadlines": "Quali sono le scadenze di questa settimana per il progetto Atlas?",
+    "desktopBody": "Usa il tuo abbonamento a ChatGPT o Claude in stella. I consumi rientrano nei limiti del tuo piano attuale.",
+    "desktopSetup": "Apri stella desktop e vai su Impostazioni → AI → Abbonamenti AI. Scegli ChatGPT o Claude Code e segui le istruzioni per accedere.",
+    "distribution": "Contratto di distribuzione",
+    "explore": "Esplora CLI e MCP",
+    "grouped": "Risultati raggruppati per autorità",
+    "how": "Come collegarsi",
+    "inside": "L’AI in stella",
+    "intro": "Usa il tuo abbonamento in stella desktop o collega stella alla tua app di AI. Consulta file, scadenze e modelli della pratica insieme a giurisprudenza, leggi e dati del registro delle imprese.",
+    "next": "App successiva",
+    "outside": "stella nelle tue app di AI",
+    "permissions": "Scegli cosa condividere con ogni app nei limiti delle tue autorizzazioni in stella. Gli esempi sono illustrativi.",
+    "previous": "App precedente",
+    "register": "Registro delle imprese",
+    "related": "Sentenze correlate",
+    "reply": "Esaminare la risposta del fornitore · ven",
+    "rulings": "Cerca sentenze sulla clausola relativa alle comunicazioni nel nostro contratto di fornitura.",
+    "signIn": "Accedi",
+    "signedIn": "Accesso effettuato",
+    "sources": "Link alle fonti inclusi",
+    "subscriptions": "Abbonamenti AI",
+    "template": "Modello di comunicazione",
+    "title": "Usa la tua AI con stella."
+  },
   "askAi": {
     "copy": "Copia prompt",
     "label": "Chiedi all’AI di stella"
@@ -44,7 +83,7 @@
     "title": "Metti l’AI al lavoro su ogni pratica."
   },
   "home": {
-    "ctaTitle": "Introduci l’AI nel tuo studio."
+    "ctaTitle": "Inizia con una pratica."
   },
   "mcpProof": {
     "contextBody": "Collega le pratiche approvate e i dati giuridici a Claude o a qualsiasi client compatibile con MCP.",

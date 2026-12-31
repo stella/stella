@@ -512,7 +512,7 @@ jobs:
       # the workflow revision; the copy is removed before it can enter the build
       # context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -758,7 +758,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
 
@@ -1054,7 +1054,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
 

@@ -161,7 +161,7 @@ const Textarea = ({
           !composer &&
             !unstyled &&
             !inline &&
-            "border-input bg-background text-foreground ring-ring/24 has-focus-visible:border-ring has-aria-invalid:border-destructive/36 has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 dark:bg-input/32 dark:has-aria-invalid:ring-destructive/24 not-has-disabled:has-not-focus-visible:not-has-aria-invalid:before:shadow-edge relative inline-grid w-full rounded-lg border text-base shadow-xs/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] has-focus-visible:ring-[3px] has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none sm:text-sm",
+            "border-input bg-background text-foreground ring-ring-soft has-focus-visible:border-ring has-aria-invalid:border-destructive/36 has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 dark:bg-input/32 dark:has-aria-invalid:ring-destructive/24 not-has-disabled:has-not-focus-visible:not-has-aria-invalid:before:shadow-edge relative inline-grid w-full rounded-lg border text-base shadow-xs/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] has-focus-visible:ring-[3px] has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none sm:text-sm",
           className,
         ) || undefined
       }
@@ -183,6 +183,7 @@ const Textarea = ({
               // The page balances its last lines (`text-pretty`), which in a
               // field ends lines early and moves words while someone types.
               "text-wrap",
+              composer && COMPOSER_PROMPT_CLASS,
               fieldSizing === "content"
                 ? "field-sizing-content"
                 : "field-sizing-fixed resize-none",
@@ -215,6 +216,13 @@ const Textarea = ({
     </span>
   );
 };
+
+/**
+ * An empty composer is one line: a prompt too long for a phone ends in "…"
+ * instead of making the box taller. The field cuts it, the prompt draws the
+ * dots, so both carry the class.
+ */
+const COMPOSER_PROMPT_CLASS = "placeholder-shown:truncate placeholder:truncate";
 
 /** Each size's block padding, as the variables the padding and cap read. */
 const TEXTAREA_SIZE_CLASS_NAMES = {

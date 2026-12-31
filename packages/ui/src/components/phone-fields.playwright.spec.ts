@@ -87,6 +87,10 @@ test.describe("on a coarse pointer at a phone's width", () => {
       Math.abs(middle(search.element) - middle(search.outer)),
     ).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
 
+    // Its loading face is as tall, so the page stays when the field arrives.
+    const face = await page.getByTestId("page-search-face").boundingBox();
+    expect(face?.height).toBe(height(search.outer));
+
     // A bare field whose caller sized its wrapper: the text box fills it.
     const bare = await page.getByTestId("unstyled-input").evaluate((input) => {
       const wrapper = input.parentElement;
@@ -100,6 +104,20 @@ test.describe("on a coarse pointer at a phone's width", () => {
     });
     expect(bare.inner).toBe(42);
     expect(bare.input).toBe(bare.inner);
+  });
+
+  test("an empty composer stays one line, and grows with what is typed", async ({
+    page,
+  }) => {
+    await openFixture(page);
+    const long = page.getByTestId("long-prompt");
+    const line = (await page.getByTestId("short-prompt").boundingBox())?.height;
+    expect(line).toBeGreaterThan(0);
+    expect((await long.boundingBox())?.height).toBe(line);
+    await long.fill(
+      "What is typed wraps onto as many lines as it needs in this box",
+    );
+    expect((await long.boundingBox())?.height).toBeGreaterThan(line ?? 0);
   });
 
   test("a toolbar's search keeps the row's control height and its gutters", async ({

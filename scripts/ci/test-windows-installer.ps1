@@ -2,6 +2,8 @@
 # from a local folder, so no release has to exist; nothing else is changed.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+# Progress goes to the log, not into what a function returns.
+$InformationPreference = 'Continue'
 $env:NO_COLOR = '1'
 $temporary = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
 $work = Join-Path $temporary ('stella-installer-' + [guid]::NewGuid().ToString('N'))
@@ -10,7 +12,7 @@ $version = '12.0.0'
 $failures = [System.Collections.Generic.List[string]]::new()
 
 function Check([string]$Name, [bool]$Passed) {
-    Write-Host "  $(if ($Passed) { 'ok  ' } else { 'FAIL' })  $Name"
+    Write-Information "  $(if ($Passed) { 'ok  ' } else { 'FAIL' })  $Name"
     if (-not $Passed) { $failures.Add("${shell}: $case`: $Name") }
 }
 
@@ -19,7 +21,7 @@ function Get-StoredPath {
     try { [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } finally { $key.Dispose() }
 }
 
-function Set-Release([string]$Content, [string]$Checksum) {
+function Publish-Release([string]$Content, [string]$Checksum) {
     $binary = Join-Path $source 'stella-windows-x64.exe'
     [System.IO.File]::WriteAllText($binary, $Content)
     if (-not $Checksum) { $Checksum = (Get-FileHash -Algorithm SHA256 $binary).Hash.ToLowerInvariant() }
@@ -35,7 +37,7 @@ function Invoke-Installer([string]$HomeDir) {
     $output = & $shell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -LiteralPath '$installer' | Invoke-Expression" 2>&1
     $code = $LASTEXITCODE
     $text = ($output | ForEach-Object { "$_" }) -join "`n"
-    Write-Host ($text -replace '(?m)^', '    | ')
+    Write-Information ($text -replace '(?m)^', '    | ')
     # Error views wrap at the console width.
     @{ Code = $code; Text = $text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', '' }
 }
@@ -93,18 +95,18 @@ try {
         $pathBefore = Get-StoredPath
 
         $case = 'first install'
-        Write-Host "${shell}: $case"
-        Set-Release 'first release'
+        Write-Information "${shell}: $case"
+        Publish-Release 'first release'
         Test-Installed $homeDir 'first release' (Invoke-Installer $homeDir)
 
         $case = 'install over an existing file'
-        Write-Host "${shell}: $case"
-        Set-Release 'second release'
+        Write-Information "${shell}: $case"
+        Publish-Release 'second release'
         Test-Installed $homeDir 'second release' (Invoke-Installer $homeDir)
 
         $case = 'wrong checksum'
-        Write-Host "${shell}: $case"
-        Set-Release 'altered file' ('0' * 64)
+        Write-Information "${shell}: $case"
+        Publish-Release 'altered file' ('0' * 64)
         $result = Invoke-Installer $homeDir
         Check 'exit code is not 0' ($result.Code -ne 0)
         Check 'the message names the checksum' ($result.Text.Contains('Checksummismatch;installationrefused.'))

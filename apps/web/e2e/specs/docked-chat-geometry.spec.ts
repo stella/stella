@@ -71,7 +71,8 @@ const routePath = (host: DockedChatHost, world: DockedChatWorld): string => {
     workspaceId: world.workspace.id,
     viewId: world.workspace.viewId,
     contactId: world.contactId,
-    threadId: "019a0000-0000-7000-8000-000000000001",
+    // The file card stays collapsed when its own thread occupies the main view.
+    threadId: "019a0000-0000-7000-8000-000000000003",
     code: "abcdmnp239",
     registry: "companies-house",
     companyId: "12345678",
@@ -226,10 +227,7 @@ const expectSkillReaderGeometry = async (
     '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
   );
   const input = viewer.getByRole("textbox", {
-    name: messages.knowledge.agentSkills.fileInstruction.replace(
-      "{name}",
-      "SKILL.md",
-    ),
+    name: messages.knowledge.agentSkills.skillInstruction,
   });
   await expect(input).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,

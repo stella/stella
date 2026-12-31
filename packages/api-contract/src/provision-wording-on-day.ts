@@ -2,7 +2,11 @@ import * as v from "valibot";
 
 import { WORDING_UNDETERMINED_REASONS } from "@stll/legal-ast/provision-wording";
 
-import { STATED_UNTIL, type StatedUntil } from "./legislation-expression";
+import {
+  EXCLUSIVE_END_DESCRIPTION,
+  STATED_UNTIL,
+  type StatedUntil,
+} from "./legislation-expression";
 
 const anchorSchema = v.pipe(v.string(), v.maxLength(1024));
 /**
@@ -11,10 +15,19 @@ const anchorSchema = v.pipe(v.string(), v.maxLength(1024));
  */
 export const boundedDaySchema = v.pipe(v.string(), v.maxLength(10));
 
-export const statedUntilSchema = v.strictObject({
-  type: v.literal(STATED_UNTIL),
-  on: boundedDaySchema,
-}) satisfies v.GenericSchema<StatedUntil>;
+/** The stored end of a version's window, null while nothing ends it. */
+export const exclusiveEndSchema = v.pipe(
+  v.nullable(v.string()),
+  v.description(EXCLUSIVE_END_DESCRIPTION),
+);
+
+export const statedUntilSchema = v.pipe(
+  v.strictObject({
+    type: v.literal(STATED_UNTIL),
+    on: boundedDaySchema,
+  }),
+  v.description(EXCLUSIVE_END_DESCRIPTION),
+) satisfies v.GenericSchema<StatedUntil>;
 
 const wordingTypeSchema = v.picklist(["until", "from"]);
 

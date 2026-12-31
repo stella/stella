@@ -93,6 +93,8 @@ always names its parts.
 Red, green and amber carry a meaning (failed, done, careful) and are the status
 tokens. They never mark a person or a matter. Someone may pick them for the
 options of a list, where a value such as "High risk" means exactly that.
+Marks people draw on their own pictures are part of the picture, so the
+picker also offers any colour there.
 
 ### Brand Colours (Reference)
 
@@ -447,6 +449,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPicker`, `EntityActionsButton`, `SortableHead`, `SortableHeadFace`, `TableCell`, `TableCellFace`, `TableHead` `align`: `center`, `end`, `start`
 - `ColorPicker`, `EntityActionsButton` `side`: `bottom`, `left`, `right`, `top`
 - `ColorPickerContent` `presentation`: `inline`, `popover`
+- `ColorPickerContent` `size`: `default`, `sm`
 - `ComboboxTrigger` `variant`: `field`, `plain`, `row`
 - `CommandItem` `size`: `default`, `row`
 - `CopyFeedback` `labelWidth`: `shown`, `widest`
@@ -468,6 +471,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DialogContent`, `DialogPopup` `size`: `default`, `lg`, `sm`, `xl`
 - `DialogTitle`, `PopoverTitle` `size`: `default`, `sm`
 - `DocumentMark` `kind`: `asicE`, `asicS`, `bdoc`, `cades`, `cadesDetached`, `csv`, `dataBox`, `eAkta`, `epub`, `et3`, `excel`, `fatturaPA`, `isdoc`, `isdocx`, `markdown`, `mbox`, `numbers`, `ofd`, `openDocumentSheet`, `openDocumentText`, `pages`, `pdf`, `powerpoint`, `pst`, `rtf`, `uyap`, `webArchive`, `word`, `wordPerfect`, `works`, `xades`, `xadesZep`, `xml`, `zep`, `zip`
+- `DottedDetail` `reach`: `line`, `words`
 - `DropdownMenuCheckboxItem`, `MenuCheckboxItem` `variant`: `default`, `switch`
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`

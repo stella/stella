@@ -14,9 +14,18 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, fileSchema } from "@/api/lib/custom-schema";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
   type CreatedTemplate,
@@ -41,6 +50,7 @@ type CreateTemplateFromStylesProps = {
     styleSource: File;
   };
   recordAuditEvent: AuditRecorder;
+  budget: RequestBudget;
 };
 
 const createTemplateFromStylesHandler = async function* ({
@@ -49,6 +59,7 @@ const createTemplateFromStylesHandler = async function* ({
   userId,
   body: { name, styleSource },
   recordAuditEvent,
+  budget,
 }: CreateTemplateFromStylesProps): SafeHandlerGenerator<CreatedTemplate> {
   if (
     styleSource.type !== DOCX_MIME_TYPE &&
@@ -72,6 +83,7 @@ const createTemplateFromStylesHandler = async function* ({
 
   // Folio reads only sanitized style resources, then creates a fresh package.
   // Source text, relationships, media, comments, and revisions are excluded.
+  const remainingMs = yield* budget.remaining();
   const buffer = yield* Result.await(
     Result.tryPromise({
       try: async () =>
@@ -79,13 +91,18 @@ const createTemplateFromStylesHandler = async function* ({
           type: "style-source",
           file: scanned,
           name,
+          signal: budget.signal,
+          deadlineAtMs: performance.now() + remainingMs,
         }),
       catch: (cause) =>
-        new HandlerError({
-          status: 400,
-          message: "Could not extract styles from the DOCX file.",
-          cause,
-        }),
+        docxParserRefusalHandlerError(cause) ??
+        budget.explain(
+          new HandlerError({
+            status: 400,
+            message: "Could not extract styles from the DOCX file.",
+            cause,
+          }),
+        ),
     }),
   );
 
@@ -99,15 +116,24 @@ const createTemplateFromStylesHandler = async function* ({
     }),
   );
 
-  return yield* createStoredTemplate({
-    safeDb,
-    organizationId,
-    userId,
-    file,
-    name,
-    fileName,
-    recordAuditEvent,
-  });
+  return Result.ok(
+    yield* Result.await(
+      budget.store(
+        async () =>
+          await Result.gen(async function* () {
+            return yield* createStoredTemplate({
+              safeDb,
+              organizationId,
+              userId,
+              file,
+              name,
+              fileName,
+              recordAuditEvent,
+            });
+          }),
+      ),
+    ),
+  );
 };
 
 const config = {
@@ -149,17 +175,23 @@ const config = {
     },
   },
   body: createTemplateFromStylesBodySchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 const createTemplateFromStyles = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+  async function* ({ request, safeDb, session, user, body, recordAuditEvent }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     return yield* createTemplateFromStylesHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       userId: user.id,
       body,
       recordAuditEvent,
+      budget,
     });
   },
 );

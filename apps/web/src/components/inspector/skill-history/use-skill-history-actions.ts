@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -8,7 +8,11 @@ import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { SKILL_PROPOSAL_ANSWER_WAIT_MS } from "@stll/api-contract/agent-skills";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
-import { useLatestCallback } from "@stll/ui/effects";
+import {
+  useIsMounted,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { api } from "@/lib/api";
@@ -243,17 +247,6 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     );
   };
 
-  const deleteProposal = async (
-    proposalId: string,
-  ): Promise<DestructiveConfirmOutcome> => {
-    const response = await skill
-      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .delete();
-    unwrapApiResponse(response);
-    invalidateProposals();
-    return "done";
-  };
-
   const [baseConflictProposalId, setBaseConflictProposalId] = useState<
     string | null
   >(null);
@@ -329,7 +322,6 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     proposeFromNotes,
     suggestImprovements,
     deleteComment,
-    deleteProposal,
     reviewProposal,
     saveProposalBody: proposalBody.save,
     saveProposalSummary: proposalSummary.save,
@@ -658,5 +650,66 @@ const useDraftedProposals = ({
               await draftImprovements({ payload, replay }),
           }),
       ),
+  };
+};
+
+/** The review can close while its delete request is in flight. */
+export const useDeleteProposal = ({
+  organizationId,
+  skillId,
+  userId,
+}: SkillHistoryActionsOptions) => {
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
+  const queryClient = useQueryClient();
+  // Removing an observed query recreates it while the router closes the review.
+  const isMounted = useIsMounted();
+  const forgetDeleted = useRef<(() => void) | null>(null);
+  useMountEffect(() => () => forgetDeleted.current?.());
+
+  const deleteProposal = resourceMutation({
+    mutation: "deleteSkillProposal",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (proposalId: string) =>
+      unwrapApiResponse(
+        await skill
+          .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+          .delete(),
+      ),
+  });
+  const remove = async (
+    proposalId: string,
+  ): Promise<DestructiveConfirmOutcome> => {
+    await deleteProposal(proposalId);
+    const forget = () => {
+      queryClient.removeQueries({
+        queryKey: knowledgeKeys.skills.proposal(
+          organizationId,
+          userId,
+          skillId,
+          proposalId,
+        ),
+        exact: true,
+      });
+    };
+    if (isMounted()) {
+      forgetDeleted.current = forget;
+    } else {
+      forget();
+    }
+    return "done";
+  };
+
+  const [deleting, setDeleting] = useState(false);
+  return {
+    deleting,
+    deleteProposal: async (proposalId: string) => {
+      setDeleting(true);
+      return await remove(proposalId).finally(() => {
+        if (isMounted() && !forgetDeleted.current) {
+          setDeleting(false);
+        }
+      });
+    },
   };
 };

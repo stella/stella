@@ -73,6 +73,7 @@ const entityAnswer = () =>
     kind: "document",
     name: "original.md",
     currentVersionId: toSafeId<"entityVersion">("their-version"),
+    currentVersionNumber: 1,
     currentVersionCreatedAt: "2026-01-01T00:00:00.000Z",
     currentVersionReference: null,
     extractionFileFieldId: null,

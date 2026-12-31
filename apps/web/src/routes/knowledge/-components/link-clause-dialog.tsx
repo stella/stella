@@ -439,7 +439,7 @@ export const LinkClauseDialog = ({
                         "flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm",
                         selectedClauseId === clause.id
                           ? "bg-muted"
-                          : "hover:bg-muted/50",
+                          : "hover:bg-muted-subtle",
                       )}
                     >
                       <TextQuoteIcon className="text-muted-foreground size-4 shrink-0" />

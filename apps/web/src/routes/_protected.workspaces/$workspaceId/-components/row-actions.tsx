@@ -53,6 +53,7 @@ import { cn } from "@stll/ui/utils";
 
 import { buildEntityMentionOption } from "@/components/chat-mention-helpers";
 import { useRequestChatAbout } from "@/components/chat/use-request-chat-about";
+import { DocumentIcon } from "@/components/document-icon";
 import { DownloadRenditionMenuItems } from "@/components/inspector/download-rendition-menu";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import {
@@ -172,6 +173,8 @@ import {
   requestManualOcr,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr";
 import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
+
+import { ROW_ACTIONS_BUTTON_SIZE } from "./row-actions.logic";
 
 export type VirtualAnchor = {
   getBoundingClientRect: () => DOMRect;
@@ -410,6 +413,9 @@ const useSharepointRowActions = ({
   };
 };
 
+const useCanRename = (entity: WorkspaceEntity) =>
+  usePermissions({ entity: ["update"] }) && !entity.readOnly;
+
 export const RowActions = ({
   selectionActions,
   duplicatePresentation = "menu-only",
@@ -437,6 +443,7 @@ export const RowActions = ({
   const requestChatAbout = useRequestChatAbout(workspaceId);
   const retryCell = useRetryCell(toSafeId<"workspace">(workspaceId));
   const canCreateEntity = usePermissions({ entity: ["create"] });
+  const canRename = useCanRename(entity);
   const [copyToMatterOpen, setCopyToMatterOpen] = useState(false);
   const [copyToMatterEntities, setCopyToMatterEntities] = useState<
     CopyToMatterEntity[]
@@ -1126,7 +1133,7 @@ export const RowActions = ({
             )}
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
-            render={<Button size="icon-xs" variant="ghost" />}
+            render={<Button size={ROW_ACTIONS_BUTTON_SIZE} variant="ghost" />}
             tabIndex={triggerTabIndex}
           />
         }
@@ -1153,7 +1160,7 @@ export const RowActions = ({
           )}
           isBulk={isBulk}
           onOpen={offer(sections, "preview", resolvedOnOpen)}
-          onRename={offer(sections, "rename", onRename)}
+          onRename={offer(sections, "rename", canRename ? onRename : undefined)}
           onUploadVersion={handleUploadVersionSelect}
           uploadVersionPending={uploadVersion.isPending}
         />
@@ -1526,7 +1533,11 @@ export const RowOcrMenuActions = ({
                     }
                     {...capabilityProps}
                   >
-                    <ScanTextIcon />
+                    <DocumentIcon
+                      className="size-4"
+                      fileName={source.fileName}
+                      mimeType={source.mimeType}
+                    />
                     <TruncatedText
                       className="max-w-64"
                       render={<BidiText as="span" />}
@@ -1923,7 +1934,11 @@ const RowFileOperationsMenu = ({
               exportableOcrSources.map((source) => (
                 <MenuSub key={source.fieldId}>
                   <MenuSubTrigger>
-                    <ScanTextIcon />
+                    <DocumentIcon
+                      className="size-4"
+                      fileName={source.fileName}
+                      mimeType={source.mimeType}
+                    />
                     <TruncatedText
                       className="max-w-64"
                       render={<BidiText as="span" />}

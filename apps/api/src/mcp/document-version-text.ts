@@ -8,9 +8,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ReadableShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { createFileKey } from "@/api/lib/file-key";
 import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
+import { isDocumentParserLimitError } from "@/api/lib/file-scan/docx-parser-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { describeMissingText } from "@/api/lib/search/missing-text";
@@ -31,8 +33,12 @@ type ReadDocxVersionMarkdownOptions = {
 
 type DocxVersionMarkdown =
   | { kind: "markdown"; text: string }
-  /** It could not be produced for this call; a later one may succeed. */
-  | { kind: "unavailable" };
+  /**
+   * It could not be produced for this call. `retryable: true` for transient
+   * failures (busy worker, timeout, I/O); `retryable: false` when the document
+   * exceeds hard parser memory or output-size ceilings.
+   */
+  | { kind: "unavailable"; retryable: boolean };
 
 /**
  * One version's Word file as Markdown. The caller has checked that the member
@@ -57,6 +63,9 @@ export const readDocxVersionMarkdown = async ({
     recordReadWork("cacheHits");
     return { kind: "markdown", text: cached };
   }
+  const deadlineAtMs =
+    performance.now() +
+    requestBoundedTimeoutMs(LIMITS.docxMarkdownConversionTimeoutMs);
   const markdown = await Result.tryPromise({
     try: async () =>
       await withTimeout(
@@ -72,16 +81,25 @@ export const readDocxVersionMarkdown = async ({
               mimeType: DOCX_MIME_TYPE,
               signal,
             }),
+            undefined,
+            "interactive",
+            { signal, deadlineAtMs },
           ),
         {
           label: "read_content_across_matters:docx-to-markdown",
-          timeoutMs: LIMITS.docxMarkdownConversionTimeoutMs,
+          timeoutMs: requestBoundedTimeoutMs(
+            LIMITS.docxMarkdownConversionTimeoutMs,
+          ),
         },
       ),
     catch: (cause) => cause,
   });
   if (Result.isError(markdown)) {
-    return { kind: "unavailable" };
+    const err = markdown.error;
+    const isPermanentLimit =
+      isDocumentParserLimitError(err) &&
+      (err.reason === "memory" || err.reason === "size");
+    return { kind: "unavailable", retryable: !isPermanentLimit };
   }
   docxWindowTextCache.set(cacheKey, markdown.value);
   return { kind: "markdown", text: markdown.value };
@@ -162,7 +180,7 @@ export const readEarlierVersionText = async ({
       workspaceId,
     });
     return markdown.kind === "unavailable"
-      ? { type: "unreadable", retryable: true }
+      ? { type: "unreadable", retryable: markdown.retryable }
       : { type: "text", text: markdown.text, missingText: null };
   }
 
@@ -206,7 +224,7 @@ export const readEarlierVersionText = async ({
           ),
         {
           label: "read_content_across_matters:earlier-version",
-          timeoutMs: LIMITS.extractionTimeoutMs,
+          timeoutMs: requestBoundedTimeoutMs(LIMITS.extractionTimeoutMs),
         },
       ),
     catch: (cause) => cause,

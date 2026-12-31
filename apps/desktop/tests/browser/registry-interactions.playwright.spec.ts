@@ -177,7 +177,7 @@ test.beforeEach(async ({ baseURL, page }) => {
       await route.abort("blockedbyclient");
       return;
     }
-    await route.continue();
+    await route.fallback();
   });
   await page.routeWebSocket("**/*", async (socket) => {
     if (new URL(socket.url()).origin !== allowedWebSocket.origin) {

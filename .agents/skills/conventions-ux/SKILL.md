@@ -43,6 +43,8 @@ rather than raw colour values.
   careful. People choose from the palette too, with no
   free colour field; the options of a list also offer red, amber and green,
   which stella never assigns by itself.
+  Marks people draw on their own pictures are part of the picture, so the
+  picker also offers any colour there.
   [test: scripts/sky-palette.test.ts]
 - **Keep colour off the leading edge** of cards, boxes and rows in every
   state, including warnings. A stripe can look like a second status.
@@ -342,6 +344,12 @@ transitions (loading, success, error) should feel continuous, not jarring; when
 in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
+
+- Sharing names access. Use a person with a plus to invite and a group with
+  the localized shared label when others have access. Keep the accessible
+  name on narrow screens. Never cover the glyph with a dot. A presence dot
+  belongs at the bottom end of an avatar and requires a live presence signal.
+  [test: apps/web/src/features/chat/thread-shares/chat-thread-share-button.dom.test.tsx]
 
 - Skills as a kind (the Skills tab, a menu entry that opens them) are
   `SkillIcon`, the graduation cap. One particular skill is drawn with

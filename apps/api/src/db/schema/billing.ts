@@ -381,8 +381,7 @@ const TIME_TIMER_ADMIN_ROLE_SQL_VALUES = ORGANIZATION_MANAGEMENT_ROLES.map(
 );
 
 const timerOrganizationAdminCheck = (
-  tableName:
-    "time_timers" | "time_timer_confirmations" | "time_entry_timer_states",
+  tableName: "time_timers" | "time_timer_confirmations",
 ) => sql`(
   ${sql.identifier(tableName)}."organization_id" = (SELECT current_setting('app.organization_id', true))
   AND EXISTS (
@@ -1560,7 +1559,7 @@ export const invoiceLines = p.pgTable(
       sql`length(${table.description}) between 1 and 10000`,
     ),
     ...reviewResetOwnerPolicies("invoice_lines"),
-    ...wsOrganizationPolicies("invoice_lines", { columns: table }),
+    ...wsOrganizationPolicies("invoice_lines", { columns: table }, "or"),
   ],
 );
 
@@ -1967,10 +1966,15 @@ const TIMER_SIGNAL_VISIBILITY_CHECK = sql`(
   )
 )`;
 const TIMER_SIGNAL_WRITER_CHECK = sql`(
-  ${TIMER_SIGNAL_MEMBER_CHECK}
-  AND (
-    "time_entry_timer_states"."user_id" = (SELECT current_setting('app.user_id', true))
-    OR ${timerOrganizationAdminCheck("time_entry_timer_states")}
+  "time_entry_timer_states"."organization_id" = (SELECT current_setting('app.organization_id', true))
+  AND EXISTS (
+    SELECT 1 FROM ${member}
+    WHERE ${member.organizationId} = "time_entry_timer_states"."organization_id"
+      AND ${member.userId} = (SELECT current_setting('app.user_id', true))
+      AND (
+        "time_entry_timer_states"."user_id" = ${member.userId}
+        OR ${member.role} IN (${sql.join(TIME_TIMER_ADMIN_ROLE_SQL_VALUES, sql`, `)})
+      )
   )
 )`;
 const TIMER_SIGNAL_PROVENANCE_CHECK = sql`EXISTS (
@@ -2070,7 +2074,7 @@ export const desktopTimeEntryBatches = p.pgTable(
       "desktop_time_entry_batches_status_check",
       sql`(${table.status} = 'committed' AND ${table.requestFingerprint} IS NOT NULL AND ${table.result} IS NOT NULL) OR (${table.status} = 'cancelled' AND ${table.requestFingerprint} IS NULL AND ${table.result} IS NULL)`,
     ),
-    ...userOrganizationPolicies(),
+    ...userOrganizationPolicies("organizationFirst"),
     ...reviewResetOwnerPolicies("desktop_time_entry_batches"),
   ],
 );
