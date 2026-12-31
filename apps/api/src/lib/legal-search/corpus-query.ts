@@ -190,12 +190,14 @@ export type CorpusQueryWord = CorpusQueryToken & {
 };
 
 /** The typed pieces each joined word was read from, in order. */
-const printedPieces = (
-  joined: readonly string[],
+const printedPieces = <Joined>(
+  joined: readonly Joined[],
+  spellingOf: (item: Joined) => string,
   pieces: readonly string[],
-): string[][] => {
+): { item: Joined; group: string[] }[] => {
   let next = 0;
-  return joined.map((word) => {
+  return joined.map((item) => {
+    const word = spellingOf(item);
     const group: string[] = [];
     let spelled = "";
     while (next < pieces.length && spelled !== word) {
@@ -204,7 +206,7 @@ const printedPieces = (
       spelled = normalizeUnicode(spelled + piece, "NFC");
       next += 1;
     }
-    return group;
+    return { item, group };
   });
 };
 
@@ -232,21 +234,23 @@ export const readCorpusQueryWords = (raw: string): CorpusQueryWord[] => {
   let offset = 0;
   const wordsOf = ({ type, value }: CorpusQueryToken) =>
     type === "phrase" ? value.replaceAll(" ", "") : value;
-  const groups = printedPieces(primary.tokens.map(wordsOf), typed.map(wordsOf));
-  return primary.tokens.map((token, index): CorpusQueryWord => {
-    const group = groups[index] ?? [];
-    const phrase = typed[offset]?.value ?? token.value;
-    offset += group.length;
-    if (token.type === "term") {
-      return group.length > 1 ? { ...token, printed: group.join(" ") } : token;
-    }
-    return phrase === token.value
-      ? token
-      : {
-          ...token,
-          printed: `"${spellPieces(printedPieces(token.value.split(" "), phrase.split(" ")))}"`,
-        };
-  });
+  return printedPieces(primary.tokens, wordsOf, typed.map(wordsOf)).map(
+    ({ item: token, group }): CorpusQueryWord => {
+      const phrase = typed[offset]?.value ?? token.value;
+      offset += group.length;
+      if (token.type === "term") {
+        return group.length > 1
+          ? { ...token, printed: group.join(" ") }
+          : token;
+      }
+      return phrase === token.value
+        ? token
+        : {
+            ...token,
+            printed: `"${spellPieces(printedPieces(token.value.split(" "), (word) => word, phrase.split(" ")).map(({ group: letters }) => letters))}"`,
+          };
+    },
+  );
 };
 
 /**
