@@ -1,3 +1,4 @@
+// The automatic level is adapted from Hex (MIT, see NOTICE).
 export const SILENT_DBFS = -120;
 
 export type AutoLevel = {
