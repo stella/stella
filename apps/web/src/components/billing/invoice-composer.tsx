@@ -903,7 +903,9 @@ export const InvoiceComposer = ({
             blockers={prefill.issueBlockers}
             clientId={prefill.clientId}
             onDetails={
-              note.editing || submit.isPending ? undefined : () => goTo("details")
+              note.editing || submit.isPending
+                ? undefined
+                : () => goTo("details")
             }
             buyerName={prefill.buyer.buyerName}
             dueDate={dueDate}
