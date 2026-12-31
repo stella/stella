@@ -599,13 +599,14 @@ function ProfilePageBody() {
                   label={t("common.typeWordsToConfirm", {
                     words: deletionPhrase.replaceAll(" ", "\u00A0"),
                   })}
-                  onValueChange={(typed) =>
-                    // The phrase is a sentence, so a full stop after it is
-                    // no mistake.
+                  onValueChange={(value) => {
+                    // Copied out of the label it brings its hard spaces, and
+                    // a full stop after a sentence is no mistake.
+                    const typed = value.replaceAll("\u00A0", " ");
                     deleteAccountConfirmation.onValueChange(
                       typed === `${deletionPhrase}.` ? deletionPhrase : typed,
-                    )
-                  }
+                    );
+                  }}
                   phrase="in-label"
                   value={deleteAccountConfirmation.value}
                 />

@@ -374,11 +374,22 @@ test("deleting an account requires the full confirmation phrase", async () => {
   expect(isDisabledControl(send)).toBe(false);
   fireEvent.change(field, { target: { value: "" } });
   expect(isDisabledControl(send)).toBe(true);
-  // A sentence typed or pasted with its full stop counts too.
-  fireEvent.change(field, {
-    target: { value: `${account.deleteAccountConfirmationPhrase}.` },
-  });
-  expect(isDisabledControl(send)).toBe(false);
+  // A sentence typed or pasted with its full stop counts too, and so does one
+  // copied out of the label with its hard spaces.
+  const fromLabel = account.deleteAccountConfirmationPhrase.replaceAll(
+    " ",
+    "\u00A0",
+  );
+  for (const value of [
+    `${account.deleteAccountConfirmationPhrase}.`,
+    fromLabel,
+    `${fromLabel}.`,
+  ]) {
+    fireEvent.change(field, { target: { value: "" } });
+    expect(isDisabledControl(send)).toBe(true);
+    fireEvent.change(field, { target: { value } });
+    expect(isDisabledControl(send)).toBe(false);
+  }
 
   fireEvent.click(send);
   const code = await view.findByRole("textbox", { name: account.enterOtp });
