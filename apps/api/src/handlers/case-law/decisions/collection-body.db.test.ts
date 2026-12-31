@@ -71,6 +71,8 @@ const { readDecisionHandler } = await import("./get");
 const { projectDecisionReader, readDecisionSuccessResponseSchema } =
   await import("./read-response");
 const { readDecisionReaderSource } = await import("./reader");
+const { czNsSbirkaRecordedPage } =
+  await import("@/api/tests/helpers/case-law-enrolled-fixtures");
 
 const sourceId = createSafeId<"caseLawSource">();
 const collectionSourceId = createSafeId<"caseLawSource">();
@@ -1236,4 +1238,60 @@ test("a host without text keeps its field over a late collection headnote", asyn
       shown,
     );
   }
+});
+
+test("a legacy attachment without document_part serves the exact pre-split body byte for byte", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const postId = "14085";
+  const recordedDetail = czNsSbirkaRecordedPage(postId);
+  const rawEnvelope = encodeSourceRawEnvelope({
+    listing: JSON.stringify({ postId }),
+    detail: recordedDetail,
+  });
+  const rawKey = rawDocumentPayloadKey(
+    { family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId, documentId: id },
+    sha256Hex(rawEnvelope),
+  );
+  store.put(
+    envBase.S3_BUCKET,
+    rawKey,
+    rawEnvelope,
+    SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  );
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    sourceDocumentId: `legacy-sbirka-${postId}`,
+    caseNumber: "16 Co 468/2003",
+    court: "Městský soud v Praze",
+    country: "CZE",
+    language: "cs",
+    fulltext: "",
+  });
+  await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+    sourceId: collectionSourceId,
+    sourceDocumentId: postId,
+    hostDecisionId: id,
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    sourceUrl: `https://sbirka.nsoud.cz/sbirka/${postId}/`,
+    sourceHash: sha256Hex(rawEnvelope),
+    sourceRawS3Key: rawKey,
+    sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    documentPart: null,
+    observedAt: new Date(observedAt),
+    observationOrder: 99n,
+  });
+  const result = await readApi(id);
+  expect(result.bodySource.textSource).toBe("collection");
+  const ast = parseDocumentAst(result.documentAst);
+  if (ast === null) {
+    panic("Expected parsed collection AST");
+  }
+  expect(ast.blocks).toHaveLength(7);
+  expect(ast.blocks.find(({ anchorId }) => anchorId === "p-6")?.plainText).toBe(
+    "Z odůvodnění:",
+  );
+  expect(sha256Hex(JSON.stringify(ast.blocks))).toBe(
+    "5266240cd6b0695f1cffbdbb07e44107a4c9efe41aff56379dcaae2d11403972",
+  );
 });

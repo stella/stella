@@ -245,6 +245,16 @@ const wholly = (
 
 const CENTRED_STYLE = /text-align:\s*center/iu;
 const COLLECTION_REASONS_HEADING_RE = /^z\s+(?:odůvodnění|odôvodnenia)\s*:?$/iu;
+const BODY_INLINE_OPTIONS = {
+  scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+} as const;
+const LEGACY_CONTAINER_TAGS = new Set([
+  "div",
+  "section",
+  "blockquote",
+  "ul",
+  "ol",
+]);
 
 type InlineMark =
   | { type: "bold" }
@@ -374,6 +384,96 @@ const readTableCell = (
   };
 };
 
+const readTableRows = (
+  $: cheerio.CheerioAPI,
+  element: cheerio.Cheerio<AnyNode>,
+  marks: readonly InlineMark[],
+): TableCell[][] => {
+  const rows: TableCell[][] = [];
+  for (const row of ownTableRows(element).toArray()) {
+    const cells = $(row).children("td, th").toArray();
+    if (cells.length === 0) {
+      continue;
+    }
+    rows.push(cells.map((cell) => readTableCell($, cell, marks)));
+  }
+  return rows;
+};
+
+type WalkOptions = {
+  inCell: boolean;
+  initialMarks: readonly InlineMark[];
+  legacyRead?: boolean | undefined;
+};
+
+type WalkState = {
+  readonly $: cheerio.CheerioAPI;
+  readonly inCell: boolean;
+  readonly legacyRead: boolean;
+  readonly drafts: BlockDraft[];
+  groupCounter: number;
+  currentGroup: number;
+  buffer: Inline[];
+  spacer: ReturnType<typeof createFractionSpacer>;
+};
+
+const bumpWalkGroup = (state: WalkState): void => {
+  state.groupCounter += 1;
+  state.currentGroup = state.groupCounter;
+};
+
+const pushLegacyWalkDraft = (state: WalkState, inlines: Inline[]): void => {
+  state.drafts.push({
+    type: "paragraph",
+    role: undefined,
+    inlines,
+    sourceGroup: state.currentGroup,
+  });
+  bumpWalkGroup(state);
+};
+
+const flushWalkBuffer = (
+  state: WalkState,
+  role: ParagraphRole | undefined,
+  asHeading: boolean,
+): void => {
+  if (state.buffer.length === 0) {
+    return;
+  }
+  const { buffer: inlines } = state;
+  state.buffer = [];
+  state.spacer = createFractionSpacer();
+  if (asHeading) {
+    state.drafts.push({
+      type: "heading",
+      role: "section-heading",
+      inlines,
+      sourceGroup: state.currentGroup,
+    });
+    return;
+  }
+  if (!state.inCell && !state.legacyRead) {
+    const plain = collapse(
+      normalizeInlineLine(collapseHtmlWhitespace(inlines)).plainText,
+    );
+    if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
+      state.drafts.push({
+        type: "heading",
+        role: "section-heading",
+        inlines,
+        sourceGroup: state.currentGroup,
+      });
+      return;
+    }
+  }
+  state.drafts.push({
+    type: "paragraph",
+    role,
+    inlines,
+    sourceGroup: state.currentGroup,
+  });
+};
+
 /**
  * One walk for blocks at any depth — in body markup, inside inline wrappers,
  * and inside table cells (including nested tables):
@@ -390,62 +490,121 @@ const readTableCell = (
 const walkBlocks = (
   $: cheerio.CheerioAPI,
   root: cheerio.Cheerio<AnyNode>,
-  options: { inCell: boolean; initialMarks: readonly InlineMark[] },
+  options: WalkOptions,
 ): BlockDraft[] => {
-  const drafts: BlockDraft[] = [];
-  let groupCounter = 1;
-  let currentGroup = groupCounter;
-  let buffer: Inline[] = [];
-  let spacer = createFractionSpacer();
-
-  const bumpGroup = (): void => {
-    groupCounter += 1;
-    currentGroup = groupCounter;
+  const state: WalkState = {
+    $,
+    inCell: options.inCell,
+    legacyRead: options.legacyRead === true,
+    drafts: [],
+    groupCounter: 1,
+    currentGroup: 1,
+    buffer: [],
+    spacer: createFractionSpacer(),
   };
 
-  const flush = (role: ParagraphRole | undefined, asHeading: boolean): void => {
-    if (buffer.length === 0) {
+  const visitChildren = (nodes: readonly AnyNode[], ctx: WalkContext): void => {
+    for (const child of nodes) {
+      visit(child, ctx);
+    }
+  };
+
+  const visitTable = (
+    element: cheerio.Cheerio<AnyNode>,
+    ctx: WalkContext,
+  ): void => {
+    flushWalkBuffer(state, ctx.paragraphRole, false);
+    bumpWalkGroup(state);
+    if (state.legacyRead) {
+      for (const row of ownTableRows(element).toArray()) {
+        for (const cell of $(row).children("td, th").toArray()) {
+          pushLegacyWalkDraft(
+            state,
+            walkInlines($, $(cell), BODY_INLINE_OPTIONS),
+          );
+        }
+      }
       return;
     }
-    const inlines = buffer;
-    buffer = [];
-    spacer = createFractionSpacer();
-    if (asHeading) {
-      drafts.push({
-        type: "heading",
-        role: "section-heading",
-        inlines,
-        sourceGroup: currentGroup,
+    const captionCtx: WalkContext = {
+      ...ctx,
+      paragraphRole: undefined,
+      preserveLineBreaks: false,
+    };
+    for (const caption of element.children("caption").toArray()) {
+      visitChildren(caption.children, captionCtx);
+      flushWalkBuffer(state, undefined, false);
+      bumpWalkGroup(state);
+    }
+    const rows = readTableRows($, element, ctx.marks);
+    if (
+      rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))
+    ) {
+      state.drafts.push({
+        type: "table",
+        rows,
+        sourceGroup: state.currentGroup,
       });
-      return;
     }
-    if (!options.inCell) {
-      const plain = collapse(
-        normalizeInlineLine(collapseHtmlWhitespace(inlines)).plainText,
-      );
-      if (COLLECTION_REASONS_HEADING_RE.test(plain)) {
-        drafts.push({
-          type: "heading",
-          role: "section-heading",
-          inlines,
-          sourceGroup: currentGroup,
+    bumpWalkGroup(state);
+  };
+
+  const visitBlockElement = (
+    node: Element,
+    tag: string,
+    element: cheerio.Cheerio<AnyNode>,
+    ctx: WalkContext,
+  ): void => {
+    flushWalkBuffer(state, ctx.paragraphRole, false);
+    bumpWalkGroup(state);
+    if (
+      tag === "p" &&
+      !ctx.inCell &&
+      (state.legacyRead || !hasBlockDescendant(node))
+    ) {
+      if (
+        CENTRED_STYLE.test(element.attr("style") ?? "") &&
+        wholly(element, "strong, b")
+      ) {
+        visitChildren(node.children, {
+          ...ctx,
+          paragraphRole: undefined,
+          preserveLineBreaks: true,
         });
+        flushWalkBuffer(state, undefined, true);
+        bumpWalkGroup(state);
         return;
       }
+      const role: ParagraphRole | undefined = wholly(element, "em, i")
+        ? "apparatus"
+        : undefined;
+      visitChildren(node.children, {
+        ...ctx,
+        paragraphRole: role,
+        preserveLineBreaks: state.legacyRead,
+      });
+      flushWalkBuffer(state, role, false);
+      bumpWalkGroup(state);
+      return;
     }
-    drafts.push({
-      type: "paragraph",
-      role,
-      inlines,
-      sourceGroup: currentGroup,
+    visitChildren(node.children, {
+      ...ctx,
+      paragraphRole: undefined,
+      preserveLineBreaks: false,
     });
+    flushWalkBuffer(state, undefined, false);
+    bumpWalkGroup(state);
   };
 
   const visit = (node: AnyNode, ctx: WalkContext): void => {
     if (isText(node)) {
+      if (state.legacyRead && !ctx.preserveLineBreaks) {
+        pushLegacyWalkDraft(state, [{ type: "text", text: node.data }]);
+        return;
+      }
       if (node.data !== "") {
-        spacer.follow(node.data);
-        appendMarkedInline(buffer, ctx.marks, {
+        state.spacer.follow(node.data);
+        appendMarkedInline(state.buffer, ctx.marks, {
           type: "text",
           text: node.data,
         });
@@ -460,127 +619,64 @@ const walkBlocks = (
       return;
     }
     if (tag === "hr") {
-      flush(ctx.paragraphRole, false);
-      bumpGroup();
+      flushWalkBuffer(state, ctx.paragraphRole, false);
+      bumpWalkGroup(state);
       return;
     }
     if (tag === "br") {
       if (ctx.preserveLineBreaks) {
-        appendMarkedInline(buffer, ctx.marks, { type: "line-break" });
-        spacer.follow("\n");
+        appendMarkedInline(state.buffer, ctx.marks, { type: "line-break" });
+        state.spacer.follow("\n");
       } else {
-        flush(ctx.paragraphRole, false);
+        flushWalkBuffer(state, ctx.paragraphRole, false);
       }
       return;
     }
     const element = $(node);
     if (tag === "table" && !ctx.inCell) {
-      flush(ctx.paragraphRole, false);
-      bumpGroup();
-      const captionCtx: WalkContext = {
-        ...ctx,
-        paragraphRole: undefined,
-        preserveLineBreaks: false,
-      };
-      for (const caption of element.children("caption").toArray()) {
-        for (const child of caption.children) {
-          visit(child, captionCtx);
-        }
-        flush(undefined, false);
-        bumpGroup();
-      }
-      const rows: TableCell[][] = [];
-      for (const row of ownTableRows(element).toArray()) {
-        const cells = $(row).children("td, th").toArray();
-        if (cells.length === 0) {
-          continue;
-        }
-        rows.push(cells.map((cell) => readTableCell($, cell, ctx.marks)));
-      }
-      if (
-        rows.some((row) => row.some((cell) => collapse(cell.plainText) !== ""))
-      ) {
-        drafts.push({ type: "table", rows, sourceGroup: currentGroup });
-      }
-      bumpGroup();
+      visitTable(element, ctx);
+      return;
+    }
+    if (
+      state.legacyRead &&
+      !ctx.preserveLineBreaks &&
+      tag !== "p" &&
+      !LEGACY_CONTAINER_TAGS.has(tag)
+    ) {
+      pushLegacyWalkDraft(state, walkInlines($, element, BODY_INLINE_OPTIONS));
       return;
     }
     if (isHtmlBlock(node)) {
-      flush(ctx.paragraphRole, false);
-      bumpGroup();
-      if (tag === "p" && !ctx.inCell && !hasBlockDescendant(node)) {
-        if (
-          CENTRED_STYLE.test(element.attr("style") ?? "") &&
-          wholly(element, "strong, b")
-        ) {
-          const headingCtx: WalkContext = {
-            ...ctx,
-            paragraphRole: undefined,
-            preserveLineBreaks: true,
-          };
-          for (const child of node.children) {
-            visit(child, headingCtx);
-          }
-          flush(undefined, true);
-          bumpGroup();
-          return;
-        }
-        const role: ParagraphRole | undefined = wholly(element, "em, i")
-          ? "apparatus"
-          : undefined;
-        const pCtx: WalkContext = {
-          ...ctx,
-          paragraphRole: role,
-          preserveLineBreaks: false,
-        };
-        for (const child of node.children) {
-          visit(child, pCtx);
-        }
-        flush(role, false);
-        bumpGroup();
-        return;
-      }
-      const blockCtx: WalkContext = {
-        ...ctx,
-        paragraphRole: undefined,
-        preserveLineBreaks: false,
-      };
-      for (const child of node.children) {
-        visit(child, blockCtx);
-      }
-      flush(undefined, false);
-      bumpGroup();
+      visitBlockElement(node, tag, element, ctx);
       return;
     }
-
     if (tag !== "sup") {
-      const gap = spacer.gapBefore(node);
+      const gap = state.spacer.gapBefore(node);
       if (gap !== "") {
-        spacer.follow(gap);
-        appendMarkedInline(buffer, ctx.marks, { type: "text", text: gap });
+        state.spacer.follow(gap);
+        appendMarkedInline(state.buffer, ctx.marks, {
+          type: "text",
+          text: gap,
+        });
       }
     }
     const addedMark = inlineMarkOf(tag, element);
-    const childCtx =
+    visitChildren(
+      node.children,
       addedMark === undefined
         ? ctx
-        : { ...ctx, marks: [...ctx.marks, addedMark] };
-    for (const child of node.children) {
-      visit(child, childCtx);
-    }
+        : { ...ctx, marks: [...ctx.marks, addedMark] },
+    );
   };
 
-  const rootCtx: WalkContext = {
+  visitChildren(root.contents().toArray(), {
     inCell: options.inCell,
     marks: options.initialMarks,
     paragraphRole: undefined,
     preserveLineBreaks: false,
-  };
-  for (const node of root.contents().toArray()) {
-    visit(node, rootCtx);
-  }
-  flush(undefined, false);
-  return drafts;
+  });
+  flushWalkBuffer(state, undefined, false);
+  return state.drafts;
 };
 
 /**
@@ -761,6 +857,14 @@ const reportEdition = (
     : undefined;
 };
 
+export type CzNsSbirkaParseOptions = {
+  /**
+   * Preserves the pre-split block layout exclusively for read-time fallback on
+   * attachments stored without a `document_part` snapshot until backfilled.
+   */
+  readonly legacyRead?: boolean | undefined;
+};
+
 /**
  * The collection's text of one entry as a document, or a typed failure when
  * nothing in it survived. Text retention is the pipeline's to validate,
@@ -769,6 +873,7 @@ const reportEdition = (
 export const parseCzNsSbirkaText = (
   textHtml: string,
   identity: CzNsSbirkaDocumentIdentity,
+  options?: CzNsSbirkaParseOptions,
 ): Result<CzNsSbirkaParsedDocument, CzNsSbirkaParseError> => {
   const $ = load(`<body>${textHtml}</body>`);
   const body = $("body");
@@ -782,7 +887,11 @@ export const parseCzNsSbirkaText = (
     },
   });
   heading.remove();
-  const drafts = walkBlocks($, body, { inCell: false, initialMarks: [] });
+  const drafts = walkBlocks($, body, {
+    inCell: false,
+    initialMarks: [],
+    legacyRead: options?.legacyRead,
+  });
   if (
     !drafts.some((draft) =>
       draft.type === "table"
