@@ -7961,8 +7961,9 @@ mod tests {
       tr.add(1, speech(2, 2 * SECOND), Speech::Sustained);
       let (result, mock, _) = tr.finish_tallied();
       assert_eq!(result, Ok(format!("{text} Ahoj").trim().to_string()));
-      assert_eq!(mock.calls.len(), 3, "{text}");
-      assert_eq!(mock.calls[2].1, Some("cs"), "{text}");
+      // An empty stretch is also asked again to fill its gap, without a hint.
+      let hinted = mock.calls.iter().filter(|call| call.1 == Some("cs"));
+      assert_eq!(hinted.count(), 1, "{text}");
     }
   }
 
