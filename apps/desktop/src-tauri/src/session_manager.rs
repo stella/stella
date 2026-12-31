@@ -2871,7 +2871,8 @@ impl SessionManager {
     let Some(owner) = &self.account_owner else {
       return false;
     };
-    if !Path::new(path).starts_with(self.edit_root.join(owner.as_str())) {
+    if !crate::app_data::lies_in(Path::new(path), &self.edit_root.join(owner.as_str()))
+    {
       return false;
     }
     match tokio::fs::remove_dir_all(path).await {
@@ -3874,6 +3875,31 @@ mod tests {
       EditorState::Missing
     );
     std::fs::remove_dir_all(sandbox).unwrap();
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn a_folder_stored_by_its_link_is_cleaned_up() {
+    let dir = crate::harness_archive::tests::TempDir::new();
+    let real = dir.path().join("real");
+    let linked = dir.path().join("linked");
+    let mut manager = test_manager();
+    let owner = AccountOwner::fixture("account");
+    manager.edit_root = real.join("editing");
+    manager.account_owner = Some(owner.clone());
+    let folder = Path::new("editing").join(owner.as_str()).join("closed");
+    let other = Path::new("elsewhere").join("kept");
+    for folder in [&folder, &other] {
+      crate::local_store::create_private_dir(&real.join(folder)).unwrap();
+    }
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+
+    let stored = |folder: &Path| linked.join(folder).to_string_lossy().into_owned();
+    assert!(manager.try_remove_cleanup_path(&stored(&folder)).await);
+    assert!(!manager.try_remove_cleanup_path(&stored(&other)).await);
+
+    assert!(!real.join(&folder).exists());
+    assert!(real.join(&other).exists());
   }
 
   fn missing_copy_manager() -> (SessionManager, PathBuf, PathBuf) {

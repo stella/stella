@@ -245,7 +245,7 @@ fn retire_copy(
       destination,
       landed_sha,
     } => {
-      if !source.starts_with(edit_root) {
+      if !crate::app_data::lies_in(source, edit_root) {
         return Err("document copy is outside the editing directory".into());
       }
       if editor_state != EditorState::Closed {
@@ -854,5 +854,37 @@ mod tests {
     }
     assert!(io.tokens.borrow().is_empty());
     std::fs::remove_dir_all(sandbox).unwrap();
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_copy_stored_by_a_linked_folder_is_in_the_editing_directory() {
+    let dir = crate::harness_archive::tests::TempDir::new();
+    let real = dir.path().join("real");
+    let linked = dir.path().join("linked");
+    local_store::create_private_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+    let retired = |folder: &str| {
+      retire_copy(
+        &CopyRetirement::Pending {
+          source: linked.join(folder).join("lease.docx"),
+          destination: dir.path().join("recovery/lease.docx"),
+          landed_sha: None,
+        },
+        EditorState::Attached,
+        &real.join("editing"),
+        &UploadsInFlight::default(),
+        &Io {
+          tokens: RefCell::default(),
+          fault: Fault::None,
+        },
+      )
+    };
+
+    assert!(matches!(
+      retired("editing"),
+      Ok(CopyRetirement::Pending { .. })
+    ));
+    assert!(retired("elsewhere").is_err());
   }
 }

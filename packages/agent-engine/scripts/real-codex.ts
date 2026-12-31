@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -9,7 +9,10 @@ import path from "node:path";
  * nothing but 127.0.0.1.
  */
 
-export const codexOnPath = Bun.which("codex");
+const named = Bun.which("codex");
+
+/** By its real path, as the desktop app starts it. */
+export const codexOnPath = named === null ? null : realpathSync(named);
 
 /**
  * The CLIs CI installed for this run (`scripts/ci-harness-clis.sh`), each as
