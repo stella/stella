@@ -1292,6 +1292,15 @@ const formerTypeNameMessage = (
     : undefined;
 };
 
+/** A refusal that names what stands in the way: a type, an option, a column. */
+const namingRefusalMessage = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): string | undefined =>
+  playbookTypeMessage(code, details) ??
+  optionsInUseMessage(code, details) ??
+  formerTypeNameMessage(code, details);
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -1332,14 +1341,9 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
   }
-  const matterRefusal =
-    playbookTypeMessage(code, details) ?? optionsInUseMessage(code, details);
-  if (matterRefusal !== undefined) {
-    return matterRefusal;
-  }
-  const formerTypeName = formerTypeNameMessage(code, details);
-  if (formerTypeName !== undefined) {
-    return formerTypeName;
+  const namingRefusal = namingRefusalMessage(code, details);
+  if (namingRefusal !== undefined) {
+    return namingRefusal;
   }
   const creditLimit =
     code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
