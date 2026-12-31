@@ -637,7 +637,7 @@
       "high": "Kõrge",
       "low": "Madal",
       "medium": "Keskmine",
-      "none": "Puudub",
+      "none": "Prioriteedita",
       "urgent": "Kiire"
     },
     "queue": {

@@ -8533,7 +8533,7 @@
   "tasks.priorityValues.high": "High",
   "tasks.priorityValues.low": "Low",
   "tasks.priorityValues.medium": "Medium",
-  "tasks.priorityValues.none": "None",
+  "tasks.priorityValues.none": "No priority",
   "tasks.priorityValues.urgent": "Urgent",
   "tasks.queue.atRisk": "At risk",
   "tasks.queue.completed": "Completed",

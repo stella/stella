@@ -637,7 +637,7 @@
       "high": "Aukštas",
       "low": "Žemas",
       "medium": "Vidutinis",
-      "none": "Nėra",
+      "none": "Be prioriteto",
       "urgent": "Skubu"
     },
     "queue": {

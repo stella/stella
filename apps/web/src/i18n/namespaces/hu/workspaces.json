@@ -637,7 +637,7 @@
       "high": "Magas",
       "low": "Alacsony",
       "medium": "Közepes",
-      "none": "Nincs",
+      "none": "Nincs prioritás",
       "urgent": "Sürgős"
     },
     "queue": {

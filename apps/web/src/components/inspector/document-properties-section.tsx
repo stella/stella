@@ -17,6 +17,7 @@ import { Input } from "@stll/ui/input";
 import {
   MetadataFold,
   type MetadataFoldState,
+  MetadataGrid,
   MetadataRow,
 } from "@/components/inspector/metadata-section";
 import type { UnusualFileProperty } from "@/components/inspector/unusual-file-properties.logic";
@@ -251,27 +252,29 @@ const DocumentPropertiesList = ({
 
   return (
     <div className="flex flex-col px-2 pb-2">
-      {rows.map((property) => (
-        <MetadataRow
-          key={property.key}
-          label={t(PROPERTY_LABEL_KEYS[property.key])}
-          marked={unusual.some(({ key }) => key === property.key)}
-        >
-          {property.kind === "editable" ? (
-            <EditablePropertyValue
-              // A draft belongs to one file and never follows to the next.
-              key={fileFieldId}
-              fileFieldId={fileFieldId}
-              label={t(PROPERTY_LABEL_KEYS[property.key])}
-              propertyKey={property.key}
-              value={property.value}
-              workspaceId={workspaceId}
-            />
-          ) : (
-            renderValue(property.value)
-          )}
-        </MetadataRow>
-      ))}
+      <MetadataGrid>
+        {rows.map((property) => (
+          <MetadataRow
+            key={property.key}
+            label={t(PROPERTY_LABEL_KEYS[property.key])}
+            marked={unusual.some(({ key }) => key === property.key)}
+          >
+            {property.kind === "editable" ? (
+              <EditablePropertyValue
+                // A draft belongs to one file and never follows to the next.
+                key={fileFieldId}
+                fileFieldId={fileFieldId}
+                label={t(PROPERTY_LABEL_KEYS[property.key])}
+                propertyKey={property.key}
+                value={property.value}
+                workspaceId={workspaceId}
+              />
+            ) : (
+              renderValue(property.value)
+            )}
+          </MetadataRow>
+        ))}
+      </MetadataGrid>
     </div>
   );
 };
