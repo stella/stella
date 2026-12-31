@@ -18,8 +18,8 @@
  *
  * A mark in an unclear place leaves the quotation open. So does `”`, `"` or
  * `''` where it may be an inch, a second or part of a symbol: after a digit,
- * `]` or `*`, and after a letter when the quotation holds no sentence end and a small
- * letter goes on behind it (`Winkel α” gleich`).
+ * `]` or `*`, and after a letter that stands alone when the quotation holds no
+ * sentence end and a small letter goes on behind it (`Winkel α” gleich`).
  *
  * Known limits, where the common reading is taken: a mark between two letters
  * (`Gesetz'Auszug`) or after s, x or z before a space is an apostrophe; `“`
@@ -61,35 +61,40 @@ const MARKS = new Map<string, MarkRule>([
 const MARK_RUN_RE = new RegExp(`(?:${[...MARKS.keys()].join("|")})+`, "gu");
 const MARK_RE = new RegExp([...MARKS.keys()].join("|"), "gu");
 
-const LETTER_RE = /^\p{L}$/u;
+const LETTER_RE = /\p{L}$/u;
 const STARTS_WITH_LETTER_RE = /^\p{L}/u;
 /**
  * A German genitive or plural of a word ending in these takes a bare
  * apostrophe. The rule holds for every source: other languages rarely print a
  * single mark there, and one that opens a quotation is told by what follows.
  */
-const GERMAN_APOSTROPHE_ENDING_RE = /^[sxz]$/iu;
-const OPENING_PLACE_RE = /^[\s([{\p{Pd}]?$/u;
+const GERMAN_APOSTROPHE_ENDING_RE = /[sxz]$/iu;
+const OPENING_PLACE_RE = /(?:^|[\s([{\p{Pd}])$/u;
 /** `*` stands for the letters of a name the court left out (`„F*“`). */
-const CLOSING_PLACE_RE = /^[\p{L}\p{N}*.,;!?)\]…]$/u;
+const CLOSING_PLACE_RE = /[\p{L}\p{N}*.,;!?)\]…]$/u;
 /** After a digit, `]` or `*`, a unit-like mark may be an inch or a second. */
-const UNIT_PLACE_RE = /^[\p{N}*\]]$/u;
+const UNIT_PLACE_RE = /[\p{N}*\]]$/u;
+/**
+ * A Latin or Greek letter that is a word of its own may be a symbol, and the
+ * mark behind it part of that symbol. `\u00b5` is the micro sign.
+ */
+const LONE_LETTER_RE =
+  /(?:^|[^\p{L}\p{M}\p{N}\p{Pd}’'])(?:(?=\p{L})[\p{Script=Latin}\p{Script=Greek}]|\u00b5)$/u;
 const BEHIND_AN_END_RE = /^(?:$|[\s.,;:!?)\]}…])/u;
 const SENTENCE_END_RE = /[.!?…]/u;
 const GOES_ON_RE = /^\s+\p{Ll}/u;
 /** An ellipsis stands behind an end as well as at the start of a quotation. */
 const ELLIPSIS_RE = /^(?:…|\.\.\.)/u;
 
-const charBefore = (text: string, start: number): string =>
-  Array.from(text.slice(Math.max(0, start - 2), start)).at(-1) ?? "";
-
+/** Characters read before a mark: a letter and what stands before it. */
+const LOOKBEHIND = 4;
 /** Characters read behind a mark: a few spaces and the next letter. */
 const LOOKAHEAD = 8;
 
 type MarkPlace = "opens" | "closes" | "unclear";
 
 type MarkContext = {
-  /** The character before the mark; empty at the start. */
+  /** The text before the mark, up to `LOOKBEHIND`; empty at the start. */
   readonly before: string;
   /** The text behind the mark, up to `LOOKAHEAD`. */
   readonly behind: string;
@@ -121,7 +126,7 @@ const mayBeUnit = (
   { holdsSentenceEnd }: Opener,
 ): boolean =>
   UNIT_PLACE_RE.test(before) ||
-  (LETTER_RE.test(before) && !holdsSentenceEnd && GOES_ON_RE.test(behind));
+  (LONE_LETTER_RE.test(before) && !holdsSentenceEnd && GOES_ON_RE.test(behind));
 
 /**
  * Whether a text holds a quotation mark outside a properly nested pair. Only a
@@ -140,7 +145,7 @@ const hasOpenQuotationMark = (text: string): boolean => {
     }
     textStart = index + run.length;
     const behind = text.slice(textStart, textStart + LOOKAHEAD);
-    let before = charBefore(text, index);
+    let before = text.slice(Math.max(0, index - LOOKBEHIND), index);
 
     for (const { 0: mark, index: position } of run.matchAll(MARK_RE)) {
       const rule = MARKS.get(mark) ?? panic("Quotation mark without a rule");

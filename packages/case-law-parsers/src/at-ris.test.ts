@@ -1126,13 +1126,31 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ],
       [
         'tab: balanced straight "word" inside own paragraph keeps 1..3',
-        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Im Satz ein "Wort".'),
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
         [1, 2, 3],
       ],
       [
-        "tab: a straight mark that may be a unit sign inside a sentence keeps prior names",
-        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p('3<tab/>Mit "Wort" im Satz.'),
+        "tab: a straight mark behind a letter that stands alone keeps prior names",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('3<tab/>Mit "Winkel α" gleich 5.'),
         [1, 2],
+      ],
+      [
+        "tab: a quoted wording inside a sentence keeps every name",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('3<tab/>Die Folge "höchstens bis zu 10 Tage" in § 2 bleibt.') +
+          p("4<tab/>Vier."),
+        [1, 2, 3, 4],
+      ],
+      [
+        "bracket: a quoted wording inside a sentence keeps every name",
+        p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('[3] Die Folge "höchstens bis zu 10 Tage" in § 2 bleibt.') +
+          p("[4] Vier."),
+        [1, 2, 3, 4],
       ],
       [
         "bracket: odd straight-sign quotation keeps prior names",

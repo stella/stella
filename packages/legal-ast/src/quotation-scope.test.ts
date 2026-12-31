@@ -257,7 +257,7 @@ describe("quotation scope", () => {
     ['"', '"'],
     [",,", "''"],
   ])(
-    "a mark that may be a second or a symbol ends no unfinished sentence that goes on: %s %s",
+    "a mark behind a letter that stands alone ends no unfinished sentence that goes on: %s %s",
     (open, close) => {
       const read = (quoted: string, behind: string) =>
         leavesOpen(`Es heißt ${open}${quoted}${close}${behind}`);
@@ -273,6 +273,23 @@ describe("quotation scope", () => {
       }
       // A sentence end before the quotation says nothing about it.
       expect(leavesOpen(`Kurz. ${open}Winkel α${close} gleich`)).toBe(true);
+      for (const letter of ["α", "Ω", "c", "C", "é", "µ"]) {
+        expect(read(letter, " gleich")).toBe(true);
+        expect(read(`Winkel (${letter}`, " gleich")).toBe(true);
+      }
+      // The end of a word, of a number with its unit, or another script.
+      for (const word of [
+        "Wort",
+        "Typ-S",
+        "geht’s",
+        "it's",
+        "Abs 2a",
+        "höchstens bis zu 10 Tage",
+        "Winkel αβ",
+        "слово в",
+      ]) {
+        expect(read(word, " im Satz")).toBe(false);
+      }
     },
   );
 
