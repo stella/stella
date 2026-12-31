@@ -1,0 +1,68 @@
+[
+  {
+    "rule": "stll/no-raw-easing",
+    "file": "packages/ui/src/components/brand-opening.css",
+    "count": 3,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-easing",
+    "file": "packages/ui/src/components/setup-stage.css",
+    "count": 1,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "apps/desktop/src/dictation/floating-dictation.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "apps/desktop/src/mainview/index.css",
+    "count": 18,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "apps/web/src/features/guides/guide-popover.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/no-raw-shadow",
+    "file": "packages/markdown-editor/src/markdown-hybrid-editor.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "apps/desktop/src/dictation/floating-dictation.css",
+    "count": 2,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "apps/extension/src/entrypoints/popup/style.css",
+    "count": 7,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/decision-reader/src/reader.css",
+    "count": 3,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/mcp-apps/src/shared/style.css",
+    "count": 1,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  },
+  {
+    "rule": "stll/text-scale",
+    "file": "packages/ui/src/components/fixtures/inline-rename.fixture.css",
+    "count": 1,
+    "reason": "Legacy CSS value predating UI style ownership adoption."
+  }
+]

@@ -262,7 +262,7 @@ describe("affected code-check planning", () => {
   test.each([
     ["apps/web/src/styles/app.css", ["apps/web"]],
     ["packages/ui/src/styles/theme.css", ["packages/ui"]],
-    [".stylelintrc.json", []],
+    ["stylelint.config.mjs", []],
     [".gitignore", []],
     ["scripts/stylelint.test.ts", []],
     ["package.json", []],

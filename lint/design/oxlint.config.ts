@@ -9,6 +9,7 @@ import {
   SHADCN_LINT_SETTINGS,
   SIZE_LINT_UNMEASURED,
   sizeLintPolicyOverrides,
+  UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS,
 } from "../../scripts/design-lint-policy.ts";
 import type { LintConfig } from "../../scripts/lint-config.ts";
 import shadcn from "../../scripts/oxlint-presets/shadcn.mjs";
@@ -31,6 +32,9 @@ export default {
   ignorePatterns: repository.ignorePatterns,
   jsPlugins: [
     ...SHADCN_LINT_JS_PLUGINS,
+    ...UI_STYLE_OWNERSHIP_BACKLOG_JS_PLUGINS.map(
+      (plugin) => `../../${plugin.slice(2)}`,
+    ),
     ...repository.jsPlugins
       .filter(isDesignLintLocalPlugin)
       .map((plugin) => `../../${plugin.slice(2)}`),

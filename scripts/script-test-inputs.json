@@ -407,6 +407,7 @@
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/legislation-window-readers.test.ts": ["**"],
+    "scripts/lint-astro-templates.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
@@ -683,6 +684,7 @@
     "scripts/typecheck-command-probe.test.ts": ["**"],
     "scripts/typescript-compiler-api-imports.test.ts": ["**"],
     "scripts/ui-playground-selection.test.ts": ["**"],
+    "scripts/ui-style-ownership.test.ts": ["**"],
     "scripts/undeclared-api-client-writes.test.ts": ["**"],
     "scripts/unsignalled-skip.test.ts": ["**"],
     "scripts/upload-release-assets.test.ts": [

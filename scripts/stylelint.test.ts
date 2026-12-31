@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import stylelint from "stylelint";
 
+import stylelintConfig from "../stylelint.config.mjs";
+
 const configFile = fileURLToPath(
-  new URL("../.stylelintrc.json", import.meta.url),
+  new URL("../stylelint.config.mjs", import.meta.url),
 );
 const repositoryRoot = path.dirname(configFile);
 
@@ -152,6 +153,17 @@ describe("CSS correctness guard", () => {
       "rule-selector-property-disallowed-list",
       "@keyframes shift { 0%, 40% { inset-inline-start: 0; } 100% { inset-inline-start: 1rem; } }",
     ],
+    // UI style ownership (@stll/oxlint-plugin/stylelint-ui-styles).
+    ["stll/no-raw-backdrop-filter", ".sample { backdrop-filter: blur(8px); }"],
+    [
+      "stll/no-raw-shadow",
+      ".sample { box-shadow: 0 2px 8px color-mix(in srgb, var(--color-black) 10%, transparent); }",
+    ],
+    ["stll/text-scale", ".sample { font-size: 13px; }"],
+    [
+      "stll/no-raw-easing",
+      ".sample { transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }",
+    ],
   ])("rejects %s through the production config", async (rule, code) => {
     const result = await lintCss(code);
     expect(result.errored).toBe(true);
@@ -170,7 +182,8 @@ describe("CSS correctness guard", () => {
         @apply flex;
         color: var(--color-brand);
         color: color-mix(in oklch, var(--color-brand), transparent 20%);
-        box-shadow: 0 1px 2px color-mix(in srgb, var(--color-black) 8%, transparent);
+        background: color-mix(in srgb, var(--color-black) 8%, transparent);
+        box-shadow: var(--shadow-sm);
         padding-inline: 1rem;
         max-height: calc(100dvh - 3rem);
         min-height: 100svh;
@@ -207,9 +220,8 @@ describe("CSS correctness guard", () => {
   });
 
   test("the colour rules are off in exactly the theme stylesheets", () => {
-    const config: unknown = JSON.parse(readFileSync(configFile, "utf-8"));
-    expect(config).toMatchObject({
-      overrides: [
+    expect(stylelintConfig).toMatchObject({
+      overrides: expect.arrayContaining([
         {
           files: THEME_STYLESHEETS.map(({ file }) => file),
           rules: Object.fromEntries(COLOUR_RULES.map((rule) => [rule, null])),
@@ -217,8 +229,28 @@ describe("CSS correctness guard", () => {
         expect.objectContaining({
           files: ["packages/decision-reader/**/*.css"],
         }),
-      ],
+      ]),
     });
+  });
+
+  test("UI style owner stylesheets may define their owned raw values", async () => {
+    const blur = await lintCss(
+      ".sample { backdrop-filter: blur(8px); }",
+      "packages/ui/src/styles/soft-surface.css",
+    );
+    expect(blur.results.flatMap((entry) => entry.warnings)).toEqual([]);
+
+    const shadow = await lintCss(
+      ".sample { box-shadow: 0 1px 2px color-mix(in srgb, var(--color-black) 8%, transparent); }",
+      "packages/ui/src/styles/shadows.css",
+    );
+    expect(shadow.results.flatMap((entry) => entry.warnings)).toEqual([]);
+
+    const easing = await lintCss(
+      ".sample { transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }",
+      "packages/ui/src/styles/motion-theme.css",
+    );
+    expect(easing.results.flatMap((entry) => entry.warnings)).toEqual([]);
   });
 
   test.each(THEME_STYLESHEETS)(

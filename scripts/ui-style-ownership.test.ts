@@ -1,0 +1,106 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  UI_STYLE_OWNERSHIP_JS_PLUGINS,
+  UI_STYLE_OWNERSHIP_RULES,
+} from "./design-lint-policy.ts";
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+
+const OWNER_STUBS = [
+  "packages/ui/src/components/loader.tsx",
+  "packages/ui/src/components/button-classes.ts",
+  "packages/ui/src/components/button.native-classes.ts",
+  "packages/ui/src/components/control-face.tsx",
+  "packages/ui/src/components/list.tsx",
+  "packages/ui/src/components/table-shell.tsx",
+  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-day-cell.tsx",
+] as const;
+
+const lintSample = (relativePath: string, source: string) => {
+  const root = mkdtempSync(path.join(tmpdir(), "ui-style-rule-"));
+  try {
+    for (const ownerPath of OWNER_STUBS) {
+      if (ownerPath === relativePath) {
+        continue;
+      }
+      const stub = path.join(root, ownerPath);
+      mkdirSync(path.dirname(stub), { recursive: true });
+      writeFileSync(stub, "export {};\n");
+    }
+    const filePath = path.join(root, relativePath);
+    mkdirSync(path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, source);
+    const configPath = path.join(root, "oxlint.config.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        categories: { correctness: "off" },
+        jsPlugins: UI_STYLE_OWNERSHIP_JS_PLUGINS.map((plugin) =>
+          path.resolve(REPO_ROOT, plugin),
+        ),
+        rules: UI_STYLE_OWNERSHIP_RULES,
+      }),
+    );
+    const result = Bun.spawnSync(
+      ["bun", "lint", "--no-script", "-c", configPath, relativePath],
+      { cwd: root },
+    );
+    return {
+      status: result.exitCode,
+      output: `${result.stdout.toString()}${result.stderr.toString()}`,
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+describe("UI style ownership Oxlint rules", () => {
+  test.each([
+    [
+      "no-raw-backdrop-filter",
+      'export const A = () => <div className="backdrop-blur-md" />;\n',
+    ],
+    [
+      "no-raw-shadow",
+      'export const A = () => <div className="shadow-[0_4px_12px_black]" />;\n',
+    ],
+    [
+      "text-scale",
+      'export const A = () => <span className="text-[13px]" />;\n',
+    ],
+    [
+      "no-raw-easing",
+      'export const A = () => <div className="ease-[cubic-bezier(0.22,1,0.36,1)]" />;\n',
+    ],
+    [
+      "no-adhoc-loader",
+      'export const A = () => <span className="animate-spin" />;\n',
+    ],
+    [
+      "no-thinned-neutral",
+      'export const A = () => <div className="bg-muted/40" />;\n',
+    ],
+  ])("rejects %s outside owner files", (ruleName, source) => {
+    const res = lintSample("apps/web/src/sample.tsx", source);
+    expect(res.status).toBe(1);
+    expect(res.output).toContain(ruleName);
+  });
+
+  test("allows accepted owner files for no-adhoc-loader and no-thinned-neutral", () => {
+    const loader = lintSample(
+      "packages/ui/src/components/loader.tsx",
+      'export const Loader = () => <span className="animate-spin" />;\n',
+    );
+    expect(loader.status).toBe(0);
+
+    const button = lintSample(
+      "packages/ui/src/components/button-classes.ts",
+      'export const cls = "active:bg-secondary/80";\n',
+    );
+    expect(button.status).toBe(0);
+  });
+});

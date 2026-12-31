@@ -99,6 +99,12 @@ test("a diagnostic code maps to its tracked rule for both plugin kinds", () => {
     ["shadcn(no-restyle)", "shadcn/no-restyle"],
     ["shadcn(no-arbitrary-values)", "shadcn/no-arbitrary-values"],
     [
+      "no-raw-backdrop-filter(no-raw-backdrop-filter)",
+      "no-raw-backdrop-filter/no-raw-backdrop-filter",
+    ],
+    ["no-raw-shadow(no-raw-shadow)", "no-raw-shadow/no-raw-shadow"],
+    ["text-scale(text-scale)", "text-scale/text-scale"],
+    [
       "no-raw-overflow-scroll(no-raw-overflow-scroll)",
       "no-raw-overflow-scroll/no-raw-overflow-scroll",
     ],
@@ -122,6 +128,9 @@ test("a diagnostic code maps to its tracked rule for both plugin kinds", () => {
   ]);
   expect([...DESIGN_LINT_TRACKED_PLUGINS]).toEqual([
     "shadcn",
+    "no-raw-backdrop-filter",
+    "no-raw-shadow",
+    "text-scale",
     "no-raw-overflow-scroll",
     "no-raw-context-menu",
     "no-direct-status-set",

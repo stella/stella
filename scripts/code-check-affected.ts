@@ -362,9 +362,15 @@ const rootChecksForPath = (
   const rootChecks: RootCheck[] = [];
   if (
     file.endsWith(".css") ||
-    file === ".stylelintrc.json" ||
+    file.endsWith(".astro") ||
+    file === "stylelint.config.mjs" ||
     file === ".gitignore" ||
     file === "scripts/stylelint.test.ts" ||
+    file === "scripts/lint-css.ts" ||
+    file === "scripts/stylelint-baseline.json" ||
+    file === "scripts/lint-astro-templates.ts" ||
+    file === "scripts/lint-astro-templates.test.ts" ||
+    file === "scripts/astro-template-baseline.json" ||
     DEPENDENCY_CACHE_INPUTS.some((input) => matchesTurboInput(file, input))
   ) {
     rootChecks.push(ROOT_CHECKS.css);
