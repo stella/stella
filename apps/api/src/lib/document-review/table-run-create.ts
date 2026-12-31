@@ -24,7 +24,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { NEUTRAL_PERSPECTIVE } from "@/api/lib/document-review/contract";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
@@ -36,7 +36,7 @@ import type {
   PinnedPlaybook,
 } from "@/api/lib/document-review/run-contract";
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
-import { LIMITS } from "@/api/lib/limits";
+import { readClassifiedTypeNames } from "@/api/lib/document-types/read-types";
 import { isTakenByDocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import type { DocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
@@ -108,35 +108,18 @@ type ReadTakenTypeNamesOptions = {
   docTypeGate: DocTypeGate;
 };
 
-/** The type names the matter's documents have that the gate takes, as they are
- *  spelled there: which names mean one type is decided in one place, not in
- *  the query. */
+/** The type names in the matter that the gate takes, as they are stored. */
 const readTakenTypeNames = async ({
   tx,
   workspaceId,
   docTypeGate,
 }: ReadTakenTypeNamesOptions): Promise<string[]> => {
-  const read = await readBounded(
-    tx
-      .selectDistinct({ name: gateValue })
-      .from(gate)
-      .innerJoin(entities, eq(entities.currentVersionId, gate.entityVersionId))
-      .where(
-        and(
-          eq(gate.workspaceId, workspaceId),
-          eq(gate.propertyId, docTypeGate.propertyId),
-        ),
-      ),
-    LIMITS.entitiesCount,
-  );
-  if (read.type === "overflow") {
-    return panic("A matter has more type names than documents", {
-      cap: read.cap,
-    });
-  }
-  return read.rows.flatMap(({ name }) =>
-    name !== null && isTakenByDocTypeGate(docTypeGate, name) ? [name] : [],
-  );
+  const names = await readClassifiedTypeNames({
+    tx,
+    workspaceId,
+    classifierId: docTypeGate.propertyId,
+  });
+  return names.filter((name) => isTakenByDocTypeGate(docTypeGate, name));
 };
 
 const loadTargetDocuments = async ({

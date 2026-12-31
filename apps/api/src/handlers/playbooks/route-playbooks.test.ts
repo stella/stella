@@ -8,7 +8,7 @@ import type { PlaybookScope } from "@/api/lib/workflow/playbook-positions";
 import { playbookScopeSchema } from "@/api/lib/workflow/playbook-positions";
 import {
   classifierParticipatedInPlan,
-  filterPlaybooksByPresentLabels,
+  filterPlaybooksByPresentTypes,
   playbookTrigger,
   selectRoutablePlaybooks,
   withPinnedScopes,
@@ -60,6 +60,12 @@ describe("playbookTrigger", () => {
 
 // ── Routing selection: only onClassified playbooks route ───────────────
 const playbook = (id: string, scope: PlaybookScope | null) => ({ id, scope });
+
+const typeCalled = (
+  key: string,
+  label: string,
+  formerNames: readonly string[] = [],
+) => ({ id: key, key, label, formerNames });
 
 describe("selectRoutablePlaybooks", () => {
   test("keeps onClassified, drops manual and absent-trigger", () => {
@@ -126,19 +132,19 @@ describe("withPinnedScopes", () => {
     expect(pinned.at(0)?.scope).toEqual({ documentTypeKey: "nda" });
     // And that pinned scope is what applicability then reads: the matter
     // holds NDAs, not leases, so the playbook applies.
-    const labelByKey = new Map([["nda", "NDA"]]);
+    const types = [typeCalled("nda", "NDA")];
     expect(
-      filterPlaybooksByPresentLabels({
+      filterPlaybooksByPresentTypes({
         playbooks: pinned,
-        labelByKey,
-        presentLabels: new Set(["NDA"]),
+        types,
+        presentNames: ["NDA"],
       }).map((p) => p.id),
     ).toEqual([edited.id]);
     expect(
-      filterPlaybooksByPresentLabels({
+      filterPlaybooksByPresentTypes({
         playbooks: pinned,
-        labelByKey,
-        presentLabels: new Set(["Lease"]),
+        types,
+        presentNames: ["Lease"],
       }),
     ).toHaveLength(0);
   });
@@ -160,54 +166,57 @@ describe("withPinnedScopes", () => {
   });
 });
 
-describe("filterPlaybooksByPresentLabels", () => {
-  const labelByKey = new Map([["nda", "NDA"]]);
+describe("filterPlaybooksByPresentTypes", () => {
+  const types = [typeCalled("nda", "NDA", ["Secrecy"])];
 
-  test("keeps a workspace-wide playbook regardless of present labels", () => {
+  test("keeps a workspace-wide playbook regardless of present types", () => {
     const wide = playbook("pb_wide", { trigger: "onClassified" });
-    const result = filterPlaybooksByPresentLabels({
+    const result = filterPlaybooksByPresentTypes({
       playbooks: [wide],
-      labelByKey,
-      presentLabels: new Set(),
+      types,
+      presentNames: [],
     });
     expect(result.map((p) => p.id)).toEqual(["pb_wide"]);
   });
 
-  test("keeps a scoped playbook when its label is present", () => {
-    const scoped = playbook("pb_nda", {
-      trigger: "onClassified",
-      documentTypeKey: "nda",
-    });
-    const result = filterPlaybooksByPresentLabels({
-      playbooks: [scoped],
-      labelByKey,
-      presentLabels: new Set(["NDA"]),
-    });
-    expect(result.map((p) => p.id)).toEqual(["pb_nda"]);
-  });
+  test.each(["NDA", "Secrecy", "nda"])(
+    "keeps a scoped playbook when its type is present as %s",
+    (name) => {
+      const scoped = playbook("pb_nda", {
+        trigger: "onClassified",
+        documentTypeKey: "nda",
+      });
+      const result = filterPlaybooksByPresentTypes({
+        playbooks: [scoped],
+        types,
+        presentNames: [name],
+      });
+      expect(result.map((p) => p.id)).toEqual(["pb_nda"]);
+    },
+  );
 
-  test("drops a scoped playbook whose label is absent from the workspace", () => {
+  test("drops a scoped playbook whose type is absent from the workspace", () => {
     const scoped = playbook("pb_nda", {
       trigger: "onClassified",
       documentTypeKey: "nda",
     });
-    const result = filterPlaybooksByPresentLabels({
+    const result = filterPlaybooksByPresentTypes({
       playbooks: [scoped],
-      labelByKey,
-      presentLabels: new Set(["MSA"]),
+      types,
+      presentNames: ["MSA"],
     });
     expect(result).toHaveLength(0);
   });
 
-  test("drops a scoped playbook whose key has no known label", () => {
+  test("drops a scoped playbook whose key has no known type", () => {
     const scoped = playbook("pb_unknown", {
       trigger: "onClassified",
       documentTypeKey: "unknown",
     });
-    const result = filterPlaybooksByPresentLabels({
+    const result = filterPlaybooksByPresentTypes({
       playbooks: [scoped],
-      labelByKey,
-      presentLabels: new Set(["NDA"]),
+      types,
+      presentNames: ["NDA"],
     });
     expect(result).toHaveLength(0);
   });
@@ -220,14 +229,11 @@ describe("filterPlaybooksByPresentLabels", () => {
     ];
     const args = {
       playbooks,
-      labelByKey: new Map([
-        ["nda", "NDA"],
-        ["msa", "MSA"],
-      ]),
-      presentLabels: new Set(["NDA"]),
+      types: [typeCalled("nda", "NDA"), typeCalled("msa", "MSA")],
+      presentNames: ["NDA"],
     };
-    const first = filterPlaybooksByPresentLabels(args).map((p) => p.id);
-    const second = filterPlaybooksByPresentLabels(args).map((p) => p.id);
+    const first = filterPlaybooksByPresentTypes(args).map((p) => p.id);
+    const second = filterPlaybooksByPresentTypes(args).map((p) => p.id);
     expect(first).toEqual(["pb_wide", "pb_nda"]);
     expect(second).toEqual(first);
   });

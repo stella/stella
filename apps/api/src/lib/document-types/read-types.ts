@@ -1,11 +1,44 @@
 import { panic } from "better-result";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
-import { documentTypes } from "@/api/db/schema";
+import { documentTypes, fields } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
+
+type ReadClassifiedTypeNamesOptions = {
+  tx: Pick<Transaction, "selectDistinct">;
+  workspaceId: SafeId<"workspace">;
+  classifierId: SafeId<"property">;
+};
+
+/** The type names the matter's documents were given, as they are stored. Which
+ *  of them mean one type is for `type-names.ts` to say, not for a query. */
+export const readClassifiedTypeNames = async ({
+  tx,
+  workspaceId,
+  classifierId,
+}: ReadClassifiedTypeNamesOptions): Promise<string[]> => {
+  const name = sql<string | null>`nullif(${fields.content}->>'value', '')`;
+  const read = await readBounded(
+    tx
+      .selectDistinct({ name })
+      .from(fields)
+      .where(
+        and(
+          eq(fields.workspaceId, workspaceId),
+          eq(fields.propertyId, classifierId),
+        ),
+      ),
+    LIMITS.entitiesCount,
+  );
+  return read.type === "overflow"
+    ? panic("A matter has more type names than it may have documents", {
+        cap: read.cap,
+      })
+    : read.rows.flatMap((row) => (row.name === null ? [] : [row.name]));
+};
 
 /** Every document type of the organization with the names it has and had, in
  *  display order. */

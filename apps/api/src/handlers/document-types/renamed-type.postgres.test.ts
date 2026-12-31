@@ -182,6 +182,38 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test.each(["Lease", "LEASE", "Tenancy"])(
+      "the run of every matching playbook includes a renamed type's when its document is called %s",
+      async (typeName) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await matter.addDocument("Secrecy", "NDA");
+          await matter.rename("lease", "Tenancy");
+          await matter.addDocument("Office", typeName);
+
+          expect(await matter.runAll()).toEqual({
+            playbooksRun: 2,
+            runPropertyCount: 4,
+            documentRunCount: 2,
+            refusals: [],
+          });
+          expect(await matter.answered()).toEqual(["Office", "Secrecy"]);
+        });
+      },
+    );
+
+    test("the run of every matching playbook leaves out a type no document has under any name", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Secrecy", "NDA");
+        await matter.addDocument("Letter", "Leasehold");
+        await matter.rename("lease", "Tenancy");
+
+        expect(await matter.runAll()).toMatchObject({
+          playbooksRun: 1,
+          documentRunCount: 1,
+        });
+      });
+    });
+
     test("a playbook starts under the former name while the matter offers no other", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");
