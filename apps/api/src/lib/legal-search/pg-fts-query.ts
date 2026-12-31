@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -72,7 +73,7 @@ export const buildPgFtsSearchSql = ({
         termMatches: sql`ARRAY[${sql.join(held, sql`, `)}]::boolean[]`,
       };
     });
-    const [primary] = candidates;
+    const last = candidates.at(-1) ?? panic("Missing primary search reading");
     const clauses =
       match === "any" && predicates.size > 0
         ? [...predicates.values()]
@@ -83,7 +84,7 @@ export const buildPgFtsSearchSql = ({
         : sql`(${sql.join(clauses, sql` || `)})`;
     const coverage =
       candidates.length === 1
-        ? primary.coverage
+        ? last.coverage
         : sql`greatest(${sql.join(
             candidates.map((candidate) => candidate.coverage),
             sql`, `,
@@ -91,7 +92,7 @@ export const buildPgFtsSearchSql = ({
     // A row reports one complete reading. Break ties in the same order as
     // the predicate, before considering the next spelling.
     const selectReading = (
-      value: (candidate: typeof primary, index: number) => SQL,
+      value: (candidate: typeof last, index: number) => SQL,
     ) =>
       sqlCaseFragment({
         branches: candidates.slice(0, -1).map((candidate, index) => {
@@ -101,10 +102,7 @@ export const buildPgFtsSearchSql = ({
               : sql`${refs.vector} @@ ${candidate.predicate}`;
           return sql`WHEN ${matches} THEN ${value(candidate, index)}`;
         }),
-        fallback: value(
-          candidates[candidates.length - 1],
-          candidates.length - 1,
-        ),
+        fallback: value(last, candidates.length - 1),
       });
     const readingIndex = selectReading((_, index) => sql`${index}::int`);
     const termMatches = selectReading((candidate) => candidate.termMatches);
