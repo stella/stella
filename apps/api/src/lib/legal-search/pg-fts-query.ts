@@ -19,6 +19,8 @@ type PgFtsSearchSql = {
    * holds it: a `boolean[]` the caller reads matched and missing words from.
    */
   termMatches: SQL;
+  /** Index of the reading whose words termMatches describes. */
+  readingIndex: SQL;
   headlineQuery: SQL;
   predicate: SQL;
   rank: SQL;
@@ -41,67 +43,85 @@ export const buildPgFtsSearchSql = ({
     ...new Set(configs.flatMap((config) => config.languages)),
   ];
 
-  const { folded, tokens, alternatives: readings } = readCorpusFreeText(query);
-  const terms = [...new Set(tokens.map(({ value }) => value))];
-  const printedTerms = new Set(
-    readings.flatMap((reading) => reading.tokens.map(({ value }) => value)),
-  );
-  for (const term of terms) {
-    printedTerms.delete(term);
-  }
-  const alternatives =
-    match === "any"
-      ? [...printedTerms]
-      : readings.map((reading) => reading.folded);
+  const { readings } = readCorpusFreeText(query);
   const branches = configs.flatMap((config) => {
     const options = {
       regconfig: sql`${config.regconfig}::regconfig`,
       useUnaccent: config.useUnaccent,
     };
-    const termQueries = terms.map((term) =>
-      buildPlainSearchTsQuery(term, options),
-    );
-    const primary =
-      match === "any" && termQueries.length > 0
-        ? sql`(${sql.join(termQueries, sql` || `)})`
-        : buildPlainSearchTsQuery(folded, options);
+    const predicates = new Map<string, SQL>();
+    const candidates = readings.map(({ tokens, folded }) => {
+      const termQueries = [...new Set(tokens.map(({ value }) => value))].map(
+        (term) => {
+          const predicate =
+            predicates.get(term) ?? buildPlainSearchTsQuery(term, options);
+          predicates.set(term, predicate);
+          return predicate;
+        },
+      );
+      const held = termQueries.map((term) => sql`(${refs.vector} @@ ${term})`);
+      return {
+        predicate: buildPlainSearchTsQuery(folded, options),
+        coverage:
+          held.length === 0
+            ? sql`0`
+            : sql`(${sql.join(
+                held.map((hit) => sql`CASE WHEN ${hit} THEN 1 ELSE 0 END`),
+                sql` + `,
+              )})`,
+        termMatches: sql`ARRAY[${sql.join(held, sql`, `)}]::boolean[]`,
+      };
+    });
+    const [primary] = candidates;
+    const clauses =
+      match === "any" && predicates.size > 0
+        ? [...predicates.values()]
+        : candidates.map((candidate) => candidate.predicate);
     const tsQuery =
-      alternatives.length === 0
-        ? primary
-        : sql`(${sql.join([primary, ...alternatives.map((value) => buildPlainSearchTsQuery(value, options))], sql` || `)})`;
+      clauses.length === 1
+        ? clauses[0]
+        : sql`(${sql.join(clauses, sql` || `)})`;
     const coverage =
-      termQueries.length === 0
-        ? sql`0`
-        : sql`(${sql.join(
-            termQueries.map(
-              (termQuery) =>
-                sql`CASE WHEN ${refs.vector} @@ ${termQuery} THEN 1 ELSE 0 END`,
-            ),
-            sql` + `,
-          )})`;
-
-    const termMatches =
-      termQueries.length === 0
-        ? sql`ARRAY[]::boolean[]`
-        : sql`ARRAY[${sql.join(
-            termQueries.map(
-              (termQuery) => sql`(${refs.vector} @@ ${termQuery})`,
-            ),
+      candidates.length === 1
+        ? primary.coverage
+        : sql`greatest(${sql.join(
+            candidates.map((candidate) => candidate.coverage),
             sql`, `,
-          )}]::boolean[]`;
-
+          )})`;
+    // A row reports one complete reading. Break ties in the same order as
+    // the predicate, before considering the next spelling.
+    const selectReading = (
+      value: (candidate: typeof primary, index: number) => SQL,
+    ) =>
+      sqlCaseFragment({
+        branches: candidates.slice(0, -1).map((candidate, index) => {
+          const matches =
+            match === "any"
+              ? sql`${candidate.coverage} = ${coverage}`
+              : sql`${refs.vector} @@ ${candidate.predicate}`;
+          return sql`WHEN ${matches} THEN ${value(candidate, index)}`;
+        }),
+        fallback: value(
+          candidates[candidates.length - 1],
+          candidates.length - 1,
+        ),
+      });
+    const readingIndex = selectReading((_, index) => sql`${index}::int`);
+    const termMatches = selectReading((candidate) => candidate.termMatches);
     return [
       {
         condition: buildConfigCondition(config, knownLanguages, refs),
         tsQuery,
         coverage,
         termMatches,
+        readingIndex,
       },
       {
         condition: buildStoredRegconfigCompatibilityCondition(config, refs),
         tsQuery,
         coverage,
         termMatches,
+        readingIndex,
       },
     ];
   });
@@ -122,6 +142,16 @@ export const buildPgFtsSearchSql = ({
       ),
       fallback: sql`ARRAY[]::boolean[]`,
     })})`,
+    readingIndex:
+      readings.length === 1
+        ? sql`0`
+        : sql`(${sqlCaseFragment({
+            branches: branches.map(
+              ({ condition, readingIndex }) =>
+                sql`WHEN ${condition} THEN ${readingIndex}`,
+            ),
+            fallback: sql`0`,
+          })})`,
     headlineQuery: sql`(${sqlCaseFragment({
       branches: branches.map(
         ({ condition, tsQuery }) => sql`WHEN ${condition} THEN ${tsQuery}`,

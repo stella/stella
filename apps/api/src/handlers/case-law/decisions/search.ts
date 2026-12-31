@@ -318,6 +318,7 @@ import {
   type CorpusTermExpander,
   formatCorpusQueryTokens,
   partitionCorpusFunctionWords,
+  readCorpusFreeText,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -1358,6 +1359,7 @@ export const caseLawSearchPlan = ({
       m.sort_key,
       m.citation_count,
       m.citation_authority,
+      ${ftsSearch.readingIndex} AS term_reading,
       ${match === "any" ? ftsSearch.termMatches : sql`NULL::boolean[]`} AS term_matches,
       d.created_at
     FROM matched m
@@ -1581,7 +1583,7 @@ type PresentPostgresSearchPageOptions = {
   sort: SearchSort;
   relaxed: boolean;
   /** The words the search required, as `queryUsed` holds them. */
-  queryTerms: readonly CorpusQueryToken[];
+  queryReadings: ReturnType<typeof readCorpusFreeText>["readings"];
   hasMore: boolean;
   /** Decisions a reference named: nothing was read of the words they hold. */
   namedIds: ReadonlySet<string>;
@@ -1655,7 +1657,7 @@ const presentPostgresSearchPage = async ({
   decisionTypeResultRaw,
   sourceResultRaw,
   languageResultRaw,
-  queryTerms,
+  queryReadings,
 }: PresentPostgresSearchPageOptions) => {
   const countResult = arrayOrEmpty(countResultRaw);
   const describedFacets = describedFacetsOf(body, isFirstPage);
@@ -1679,6 +1681,11 @@ const presentPostgresSearchPage = async ({
     const caseNumberType = primaryReferenceTypeFromStored(
       row["case_number_type"],
     );
+    const reading = row["term_reading"];
+    const queryTerms =
+      typeof reading === "number" && queryReadings[reading]
+        ? queryReadings[reading].tokens
+        : panic("Search row has no matching query reading");
     const wordsHeld = () =>
       namedIds.has(String(row["decision_id"]))
         ? NO_HIT_TERMS
@@ -2114,7 +2121,7 @@ export const searchPostgresDecisions = async (
     isFirstPage,
     sort,
     relaxed,
-    queryTerms: tokenizeCorpusFreeText(interpretation.queryUsed),
+    queryReadings: readCorpusFreeText(interpretation.queryUsed).readings,
     hasMore,
     namedIds: shownByName,
     resultRows,

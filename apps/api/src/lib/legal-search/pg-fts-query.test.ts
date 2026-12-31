@@ -126,3 +126,20 @@ test("the full text predicate also accepts the printed phrase", () => {
     expect(params).toContain(match === "all" ? '"xyzq"' : "xyzq");
   }
 });
+
+test("coverage and per-word reporting evaluate the printed reading too", () => {
+  const dialect = new PgDialect();
+  const search = buildPgFtsSearchSql({
+    configs,
+    match: "any",
+    query: "x y z q",
+    refs,
+  });
+  for (const statement of [search.coverage, search.termMatches]) {
+    const { params } = dialect.sqlToQuery(statement);
+    expect(params).toContain("xyzq");
+    for (const letter of "xyzq") {
+      expect(params).toContain(letter);
+    }
+  }
+});

@@ -1481,7 +1481,12 @@ test("indexing and pasted search normalize hard spaces before folding", () => {
   const inlines: Inline[] = [{ type: "text", text: printed }];
   const block = { inlines, plainText: projectPlainText(inlines) };
   const indexed = corpusBlockTextProjection([block], "index")(block);
-  expect(indexed).toBe("Návrhsezamítá");
+  expect(indexed).toBe("N á v r h s e z a m í t á");
+  const published = { inlines, plainText: "Návrhsezamítá" };
+  expect(corpusBlockTextProjection([published], "index")(published)).toBe(
+    published.plainText,
+  );
+  expect(corpusFreeTextClause(printed)).toContain('"Návrhsezamítá"');
   expect(tokenizeCorpusFreeText(printed)).toEqual(
     tokenizeCorpusFreeText(indexed),
   );
@@ -1503,4 +1508,35 @@ test("a pasted phrase searches both stored spacing revisions", () => {
   const clause = corpusFreeTextClause('"Súd j e p o v i n n ý rozhodnúť"');
   expect(clause).toContain('"Súd jepovinný rozhodnúť"');
   expect(clause).toContain('"Súd j e p o v i n n ý rozhodnúť"');
+});
+
+const tenTerms = "alfa beta gama delta epsilon zeta eta theta iota kappa";
+
+test("spacing readings spend each shared term once", () => {
+  const clause = corpusFreeTextClause(`${tenTerms}  x y z q`);
+  expect(clause).toContain('"x" AND "y" AND "z" AND "q"');
+  expect(clause).toContain('"xyzq"');
+  expect(clause?.match(/"[^"]+"/gu)).toHaveLength(15);
+});
+
+test("printed terms win when an additional reading would exceed the budget", () => {
+  const twentyTerms = `${tenTerms} lambda mu nu xi omicron pi rho sigma tau upsilon`;
+  for (const match of ["all", "any"] as const) {
+    expect(corpusFreeTextClause(`${twentyTerms}  x y z q`, { match })).toBe(
+      corpusFreeTextClause(`${twentyTerms} x, y, z, q`, { match }),
+    );
+  }
+});
+
+test("shared terms leave room for the published reading", () => {
+  const clause = corpusFreeTextClause(`${tenTerms} o s v o b o d i l`);
+  expect(clause).toContain('"osvobodil"');
+  expect(clause).toContain('"o" AND "s"');
+});
+
+test("published reading uses available stems", () => {
+  const joined = corpusFreeTextClause("jepovinný", { stemming: SK_STEMMING });
+  expect(
+    corpusFreeTextClause("j e p o v i n n ý", { stemming: SK_STEMMING }),
+  ).toContain(joined ?? panic("Expected joined stems"));
 });

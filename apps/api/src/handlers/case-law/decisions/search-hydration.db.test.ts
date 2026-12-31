@@ -4057,3 +4057,46 @@ test.each([
     }
   },
 );
+
+test("Postgres reports the matching spacing reading for strict and relaxed hits", async () => {
+  const db = drizzle({ client });
+  const decision = eq(caseLawSearchDocuments.decisionId, czechId);
+  const [prior] = await db
+    .select()
+    .from(caseLawSearchDocuments)
+    .where(decision);
+  if (!prior) {
+    panic("Expected an indexed decision");
+  }
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await db
+      .update(caseLawSearchDocuments)
+      .set({
+        searchableText: "x, y, z, q",
+        tsv: sql`to_tsvector('simple', 'x, y, z, q')`,
+      })
+      .where(decision);
+    const search = async (query: string) => {
+      const result = await searchPostgresDecisions(
+        { country: "CZE", query, limit: 2 },
+        caseLawDb,
+      );
+      if (!("hits" in result)) {
+        panic("Expected a successful search");
+      }
+      return result.hits.find(
+        ({ decisionId }) => decisionId === String(czechId),
+      );
+    };
+    const strict = await search("x y z q");
+    const relaxed = await search("chybějící  x y z q");
+    expect([strict, relaxed]).toMatchObject([
+      { matchedTerms: ["x", "y", "z", "q"], missingTerms: [] },
+      { matchedTerms: ["x", "y", "z", "q"], missingTerms: ["chybějící"] },
+    ]);
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db.update(caseLawSearchDocuments).set(prior).where(decision);
+  }
+});
