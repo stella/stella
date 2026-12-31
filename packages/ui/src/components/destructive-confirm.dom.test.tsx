@@ -74,6 +74,27 @@ describe("DestructiveConfirm", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  test("stops listening to the window once it is closed", async () => {
+    const added = spyOn(window, "addEventListener");
+    const removed = spyOn(window, "removeEventListener");
+    const listeners = () => {
+      const left = new Set(
+        added.mock.calls.flatMap(([type, listener]) =>
+          type === "resize" ? [listener] : [],
+        ),
+      );
+      for (const [, listener] of removed.mock.calls) {
+        left.delete(listener);
+      }
+      return left.size;
+    };
+    await openDialog(async () => await Promise.resolve("done" as const));
+    expect(listeners()).toBeGreaterThan(0);
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(listeners()).toBe(0);
+  });
+
   test("runs once for two presses, and closes only when it settles", async () => {
     const write = Promise.withResolvers<DestructiveConfirmOutcome>();
     const onConfirm = mock(async () => await write.promise);
