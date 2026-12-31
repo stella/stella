@@ -12,6 +12,7 @@ import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import {
+  countLeftOutChatContent,
   exportAccountFiles,
   exportAccountRows,
 } from "@/api/lib/account-export/pages";
@@ -62,6 +63,7 @@ export type ArchivePublisher = (archive: {
 export type AccountExportArchiveDeps = {
   rows: typeof exportAccountRows;
   files: typeof exportAccountFiles;
+  leftOut: typeof countLeftOutChatContent;
   openObject: typeof openS3ObjectStreamIfPresent;
   publish: ArchivePublisher;
 };
@@ -69,6 +71,7 @@ export type AccountExportArchiveDeps = {
 const archiveDeps = {
   rows: exportAccountRows,
   files: exportAccountFiles,
+  leftOut: countLeftOutChatContent,
   openObject: openS3ObjectStreamIfPresent,
   publish: putTemporaryS3Object,
 } satisfies AccountExportArchiveDeps;
@@ -224,12 +227,14 @@ export const buildAccountExportArchive = async ({
       path: "user_files.json",
       data: encoder.encode(`[${userFileRecords.join(",")}]`),
     };
-    // The archive writer consumes each entry before requesting the next: these
-    // counts describe rows written, rather than a separate drifting census.
+    const leftOut = await deps.leftOut({ db, userId, signal });
+    // The archive writer consumes each entry before requesting the next: the
+    // table counts describe rows written, rather than a separate drifting
+    // census. What was left out has no row to count, so it is read once here.
     yield {
       path: "manifest.json",
       data: encoder.encode(
-        JSON.stringify({ schemaVersion: 1, generatedAt, tables }),
+        JSON.stringify({ schemaVersion: 1, generatedAt, tables, leftOut }),
       ),
     };
   };

@@ -27,11 +27,16 @@ const PERSONAL_CHAT_ROLE_POLICY = {
 } as const satisfies Record<ChatMessageRole, "export" | "exclude">;
 
 // Generated titles and matter references can contain data belonging to others.
+// A chat made as a copy takes its title over, whoever typed it.
 export const toPersonalChatThreadResponse = (
   row: typeof chatThreads.$inferSelect,
 ) => ({
   id: row.id,
-  title: row.titleSource === CHAT_TITLE_SOURCE.USER ? row.title : null,
+  title:
+    row.titleSource === CHAT_TITLE_SOURCE.USER &&
+    row.forkedFromMessageId === null
+      ? row.title
+      : null,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
