@@ -124,6 +124,7 @@ import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/m
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   createDocxBrakeTickBudget,
+  DOCX_BRAKE_ADAPTER_KEYS,
   type DocxBrakeTickBudget,
   type ReconciliationDocxBrakeScope,
   withReconciliationDocxBrakeScope,
@@ -2181,9 +2182,33 @@ const failListedItem = async (
   if (signal.aborted || holdsOnRefusal(options, error)) {
     throw error;
   }
-  // DOCX worker busy / tick budget reached is transient capacity, not a fault
-  // of the decision: defer without spending an attempt or widening backoff.
-  if (WorkRefusal.is(error) && error.pool === "docx-light") {
+  // Real DOCX worker busy / tick budget reached is transient capacity, not a
+  // fault of the decision: ensure an untracked item is recorded as owed
+  // (insert-only, zero attempts spent; existing rows stay untouched), mark the
+  // tick busy so no further publisher downloads run, and defer.
+  // An "aborted" refusal from ITEM_FETCH_TIMEOUT_MS (shutdown signal not
+  // aborted) falls through to normal parking with attempts + 1 and backoff.
+  if (
+    WorkRefusal.is(error) &&
+    error.pool === "docx-light" &&
+    error.reason === "busy"
+  ) {
+    options.docxBrakeTickBudget.busy = true;
+    if (failureDisposition !== "hold") {
+      await beforeReconciliationMark(options.lease, options.turn);
+      await options.lease.fencedDb(
+        async (tx) =>
+          await recordOwedReconciliationItems(tx, {
+            sourceId: options.sourceId,
+            slice,
+            items: [{ identityKey: item.identityKey, payload: item.payload }],
+            now: options.now,
+            listingObservedAt: options.listingObservedAt ?? options.now,
+            revisionOf: options.reconciliation.revisionOf,
+            revisionCompatibility: options.reconciliation.revisionCompatibility,
+          }),
+      );
+    }
     summary.deferred += 1;
     return;
   }
@@ -3862,6 +3887,9 @@ type RecheckTextlessHeldOptions = Pick<
   turn: ReconciliationTurn;
 };
 
+const isDocxBrakeTickExhausted = (budget: DocxBrakeTickBudget): boolean =>
+  budget.busy || budget.used >= budget.max;
+
 const recheckTextlessHeldRows = async ({
   admitOwedBatch,
   adapterKey,
@@ -3927,7 +3955,7 @@ const recheckTextlessHeldRows = async ({
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
-    if (docxBrakeTickBudget.used >= docxBrakeTickBudget.max) {
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
       untried = rows.slice(index);
       summary.deferred += untried.length;
       break;
@@ -4413,7 +4441,7 @@ const runParkedRetryBatch = async ({
   const docxBrakeTickBudget = createDocxBrakeTickBudget();
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
-    if (docxBrakeTickBudget.used >= docxBrakeTickBudget.max) {
+    if (isDocxBrakeTickExhausted(docxBrakeTickBudget)) {
       summary.deferred += outstanding.length - index;
       break;
     }
@@ -4567,6 +4595,38 @@ const runParkedRetryBatch = async ({
  * Revision-aware sources verify the current listing before resolving a held
  * identity or rebuilding a decision. Other sources use the queued payload.
  */
+const lastReportedBrakeHeldTotal = new Map<SafeId<"caseLawSource">, number>();
+
+const reportDocxBrakeHeldCensus = async ({
+  scopedDb,
+  sourceId,
+  adapterKey,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  adapterKey: string;
+}): Promise<void> => {
+  if (!DOCX_BRAKE_ADAPTER_KEYS.has(adapterKey)) {
+    return;
+  }
+  const heldByBrake = await countParserBrakeHeldByReason(scopedDb, sourceId);
+  const total = Object.values(heldByBrake).reduce(
+    (sum, entry) => sum + entry.count,
+    0,
+  );
+  const previous = lastReportedBrakeHeldTotal.get(sourceId) ?? 0;
+  lastReportedBrakeHeldTotal.set(sourceId, total);
+  if (total === 0) {
+    return;
+  }
+  const fields = { sourceId, adapterKey, total, byReason: heldByBrake };
+  if (total > previous) {
+    logger.warn("case_law.reconciliation.parser_brake_held", fields);
+  } else {
+    logger.info("case_law.reconciliation.parser_brake_held", fields);
+  }
+};
+
 const retryParkedItems = async (
   options: RetryParkedOptions,
 ): Promise<Result<ReconciliationUnitSummary, unknown>> => {
@@ -4594,19 +4654,7 @@ const retryParkedItems = async (
     onlySlice: resumed?.slice,
     publicationOnly: adapterKey === ADAPTER_KEYS.CZ_US,
   });
-  const heldByBrake = await countParserBrakeHeldByReason(scopedDb, sourceId);
-  const heldByBrakeTotal = Object.values(heldByBrake).reduce(
-    (sum, entry) => sum + entry.count,
-    0,
-  );
-  if (heldByBrakeTotal > 0) {
-    logger.warn("case_law.reconciliation.parser_brake_held", {
-      sourceId,
-      adapterKey,
-      total: heldByBrakeTotal,
-      byReason: heldByBrake,
-    });
-  }
+  await reportDocxBrakeHeldCensus({ scopedDb, sourceId, adapterKey });
   turn.progress();
   summary.keyable = due.length;
   // The runner deadline reserves one whole listing. Pick the oldest due

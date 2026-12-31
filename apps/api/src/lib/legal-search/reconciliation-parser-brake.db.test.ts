@@ -40,11 +40,13 @@ import {
 import {
   beginReconciliationParserBrakeAttempt,
   countParserBrakeHeldByReason,
+  countReconciliationItems,
   deferParkedSliceRetries,
   finishReconciliationParserBrakeAttempt,
   isHeldByParserBrake,
   notHeldByParserBrake,
   parkReconciliationItem,
+  recordOwedReconciliationItems,
   refreshTrackedReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
@@ -230,6 +232,8 @@ test("timeout and crash stay due below 3 tries, then hold after 3rd try; busy ro
       sourceId,
       leaseToken: LEASE_TOKEN,
       identityKey,
+      parserVersion: DOCX_PARSER_BRAKE_VERSION,
+      sha256: sha,
       outcome: { type: "rollback" },
       previous: busyBegin.previous,
     });
@@ -258,6 +262,8 @@ test("timeout and crash stay due below 3 tries, then hold after 3rd try; busy ro
         sourceId,
         leaseToken: LEASE_TOKEN,
         identityKey,
+        parserVersion: DOCX_PARSER_BRAKE_VERSION,
+        sha256: sha,
         outcome: { type: "failed", reason: PARSER_BRAKE_REASON.TIMEOUT },
         previous: began.previous,
       });
@@ -574,23 +580,34 @@ test("25-per-tick cap stops after 25 attempts and dry-run replay writes nothing"
 
 test("EXPLAIN of due-read query uses the open-due index cleanly with the brake predicate", async () => {
   const sourceId = await createSource("explain-due");
-  const plan = await client.query<{ "QUERY PLAN": string }>(
-    `EXPLAIN SELECT id, slice, identity_key, payload, payload_hash, attempts, last_error
-     FROM case_law_reconciliation_items
-     WHERE source_id = $1
-       AND status IN ('owed', 'parked')
-       AND next_attempt_at <= $2
-       AND (
-         parser_brake_version IS NULL
-         OR parser_brake_version <> $3
-         OR (parser_brake_reason IN ('docx-brake:memory', 'docx-brake:size') AND parser_brake_attempts < 1)
-         OR (parser_brake_reason IN ('docx-brake:timeout', 'docx-brake:crash', 'started') AND parser_brake_attempts < 3)
-       )
-     ORDER BY next_attempt_at, id
-     LIMIT 50`,
-    [sourceId, "2026-06-01T00:00:00.000Z", DOCX_PARSER_BRAKE_VERSION],
-  );
-  expect(plan.rows.length).toBeGreaterThan(0);
+  await client.exec("BEGIN; SET LOCAL enable_seqscan = off;");
+  try {
+    const plan = await client.query<{ "QUERY PLAN": string }>(
+      `EXPLAIN SELECT id, slice, identity_key, payload, payload_hash, attempts, last_error
+       FROM case_law_reconciliation_items
+       WHERE source_id = $1
+         AND status IN ('owed', 'parked')
+         AND next_attempt_at <= $2
+         AND NOT COALESCE(
+           parser_brake_version = $3
+           AND (
+             (parser_brake_reason = 'started' AND parser_brake_attempts >= 3)
+             OR (parser_brake_reason = 'docx-brake:memory' AND parser_brake_attempts >= 1)
+             OR (parser_brake_reason = 'docx-brake:size' AND parser_brake_attempts >= 1)
+             OR (parser_brake_reason = 'docx-brake:timeout' AND parser_brake_attempts >= 3)
+             OR (parser_brake_reason = 'docx-brake:crash' AND parser_brake_attempts >= 3)
+           ),
+           FALSE
+         )
+       ORDER BY next_attempt_at, id
+       LIMIT 50`,
+      [sourceId, "2026-06-01T00:00:00.000Z", DOCX_PARSER_BRAKE_VERSION],
+    );
+    const planText = plan.rows.map((r) => r["QUERY PLAN"]).join("\n");
+    expect(planText).toContain("case_law_reconciliation_items_open_due_idx");
+  } finally {
+    await client.exec("ROLLBACK;");
+  }
 });
 
 test("isHeldByParserBrake and notHeldByParserBrake partition every possible row state", async () => {
@@ -870,4 +887,54 @@ test("three network errors hold nothing and orderly abort rolls back started att
   const afterAbort = await readRow(sourceId, identityKey);
   expect(afterAbort?.parserBrakeReason).toBeNull();
   expect(afterAbort?.parserBrakeAttempts).toBeNull();
+});
+
+test("untracked new decision meeting busy is recorded as owed (0 attempts), keeps slice incomplete, and is taken on next tick", async () => {
+  const sourceId = await createSource("untracked-busy-owed");
+  const identityKey = docKey("doc-new-busy-1");
+  const t0 = new Date("2026-06-01T00:00:00.000Z");
+
+  // Simulate failListedItem's insert-only owed recording when an untracked new
+  // decision meets WorkRefusal(docx-light).
+  const inserted = await scopedDb(
+    async (tx) =>
+      await recordOwedReconciliationItems(tx, {
+        sourceId,
+        slice: "2026",
+        items: [{ identityKey, payload: { id: "doc-new-busy-1" } }],
+        now: t0,
+        listingObservedAt: t0,
+        revisionOf: (p) => p,
+      }),
+  );
+  expect(inserted).toBe(1);
+
+  // Slice is NOT complete while the owed row exists, and attempts stays 0.
+  const counts = await countReconciliationItems(scopedDb, sourceId);
+  expect(counts).toEqual({ owed: 1, parked: 0, terminal: 0 });
+  const row = await readRow(sourceId, identityKey);
+  expect(row?.attempts).toBe(0);
+  expect(row?.parserBrakeReason).toBeNull();
+
+  // Next tick picks it up immediately.
+  const due = await selectDueReconciliationItems(scopedDb, {
+    sourceId,
+    now: new Date(t0.getTime() + 1000),
+    limit: 50,
+  });
+  expect(due.map((r) => r.identityKey)).toEqual([identityKey]);
+
+  // Repeating insert-only owed recording on an already-tracked row is a no-op.
+  const second = await scopedDb(
+    async (tx) =>
+      await recordOwedReconciliationItems(tx, {
+        sourceId,
+        slice: "2026",
+        items: [{ identityKey, payload: { id: "doc-new-busy-1" } }],
+        now: new Date(t0.getTime() + 2000),
+        listingObservedAt: new Date(t0.getTime() + 2000),
+        revisionOf: (p) => p,
+      }),
+  );
+  expect(second).toBe(0);
 });

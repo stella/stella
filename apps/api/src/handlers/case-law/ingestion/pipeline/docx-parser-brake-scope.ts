@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { parseDocx } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -26,14 +27,22 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { WorkRefusal } from "@/api/lib/load/work-admission";
 
+/** Court adapters whose document reader parses DOCX files through the brake. */
+export const DOCX_BRAKE_ADAPTER_KEYS: ReadonlySet<string> = new Set([
+  ADAPTER_KEYS.HU_BHGY,
+  ADAPTER_KEYS.CZ_UOHS,
+]);
+
 export type DocxBrakeTickBudget = {
   used: number;
   readonly max: number;
+  /** Set when a real `WorkRefusal(busy)` occurs so the batch stops downloading further items in this tick. */
+  busy: boolean;
 };
 
 export const createDocxBrakeTickBudget = (
   max: number = DOCX_BRAKE_MAX_ATTEMPTS_PER_TICK,
-): DocxBrakeTickBudget => ({ used: 0, max });
+): DocxBrakeTickBudget => ({ used: 0, max, busy: false });
 
 export type ReconciliationDocxBrakeScope = {
   readonly db: ScopedDb;

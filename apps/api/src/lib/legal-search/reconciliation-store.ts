@@ -1958,16 +1958,16 @@ export const finishReconciliationParserBrakeAttempt = async (
     sourceId,
     leaseToken,
     identityKey,
-    parserVersion = DOCX_PARSER_BRAKE_VERSION,
-    sha256 = "",
+    parserVersion,
+    sha256,
     outcome,
     previous,
   }: {
     sourceId: SafeId<"caseLawSource">;
     leaseToken: SafeId<"caseLawSourceIngestionLease">;
     identityKey: string;
-    parserVersion?: string | undefined;
-    sha256?: string | undefined;
+    parserVersion: string;
+    sha256: string;
     outcome: FinishParserBrakeOutcome;
     previous: ParserBrakeState | null;
   },

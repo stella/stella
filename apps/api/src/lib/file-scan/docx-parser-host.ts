@@ -314,7 +314,11 @@ const classifyWorkerFailure = ({
 }): DocxHostError => {
   if (callerCancelled) {
     recordOutcome(op, "cancelled", durationMs);
-    if (SubprocessError.is(error) || WorkRefusal.is(error)) {
+    if (
+      WorkRefusal.is(error) ||
+      (SubprocessError.is(error) &&
+        error.termination?.reason === SUBPROCESS_TERMINATION_REASON.cancelled)
+    ) {
       return error;
     }
     return new SubprocessError({
