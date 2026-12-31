@@ -22,14 +22,13 @@ import {
   SERVICE_SCHEMA_MAX_SIZE,
 } from "@/api/lib/provider-safe-json-schema";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
-import { isStandardSchemaInput } from "@/api/lib/tanstack-ai-schema";
 
 // External MCP tools arrive with a raw JSON Schema `inputSchema` straight from
 // the upstream server (see `toServerTools` in @tanstack/ai-mcp). Providers such
 // as Gemini reject schemas that carry keywords outside their OpenAPI-3.0
 // subset, so project each one into the portable subset before it backs schema
-// validation and the live `mcp` source. Actual Standard Schema wrappers are
-// first-party tools already projected at their own seam and are left untouched.
+// validation and the live `mcp` source. None passes as it is, whatever keys it
+// carries.
 const isPlainJsonSchema = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -64,11 +63,17 @@ const toChatToolSchema = (
   nullUnionStrategy: NullUnionStrategy,
   room: SchemaRoom,
 ): ChatToolSchema => {
-  if (schema === undefined || isStandardSchemaInput(schema)) {
+  if (schema === undefined) {
     return { status: "ready", schema };
   }
 
-  const projection = projectWithin(schema, { nullUnionStrategy }, room);
+  // The service checks its own patterns; here they only tell the model what a
+  // text has to look like.
+  const projection = projectWithin(
+    schema,
+    { nullUnionStrategy, patternStrategy: "describe" },
+    room,
+  );
   if (projection.status === "too-large") {
     return projection;
   }

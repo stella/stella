@@ -191,12 +191,16 @@ export type ProviderSafeJsonSchemaProjection = {
 export type NullUnionStrategy = "json-schema" | "openapi";
 type EnumValueStrategy = "json-schema" | "string-only";
 export type ValueConstraintStrategy = "preserve" | "omit";
+/** "describe" says a field's `pattern` in its description instead of leaving it
+ *  as a rule that whoever reads the schema would run. */
+type PatternStrategy = "preserve" | "describe";
 export type ProviderJsonSchemaPurpose =
   "structured-output" | "mock-structured-output" | "tool";
 
 export type ProviderSafeJsonSchemaProjectionOptions = {
   enumValueStrategy?: EnumValueStrategy;
   nullUnionStrategy?: NullUnionStrategy;
+  patternStrategy?: PatternStrategy;
   valueConstraintStrategy?: ValueConstraintStrategy;
 };
 
@@ -423,6 +427,7 @@ type ProjectionContext = {
   dropped: string[];
   enumValueStrategy: EnumValueStrategy;
   nullUnionStrategy: NullUnionStrategy;
+  patternStrategy: PatternStrategy;
   valueConstraintStrategy: ValueConstraintStrategy;
 };
 
@@ -1305,6 +1310,13 @@ const filterProviderSafeKeywords = ({
       }
       continue;
     }
+    if (key === "pattern" && context.patternStrategy === "describe") {
+      context.dropped.push(joinPath(path, key));
+      if (typeof value === "string") {
+        constraintDescriptions.push(`Pattern (regular expression): ${value}`);
+      }
+      continue;
+    }
     if (!ALLOWED_KEYWORDS.has(key)) {
       context.dropped.push(joinPath(path, key));
       continue;
@@ -1418,6 +1430,7 @@ export const projectBoundedJsonSchema = (
       options.enumValueStrategy ??
       (nullUnionStrategy === "openapi" ? "string-only" : "json-schema"),
     nullUnionStrategy,
+    patternStrategy: options.patternStrategy ?? "preserve",
     valueConstraintStrategy: options.valueConstraintStrategy ?? "preserve",
   };
   const projected = projectNode({
