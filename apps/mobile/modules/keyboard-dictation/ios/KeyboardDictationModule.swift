@@ -16,17 +16,8 @@ public class KeyboardDictationModule: Module {
       session.endPractice()
       self?.stopObservingInputMode()
     }
-    Function("keyboardAdded") { () -> Bool? in
-      guard let identifier = Bundle.main.bundleIdentifier,
-            let list = UserDefaults.standard.stringArray(forKey: "AppleKeyboards"),
-            !list.isEmpty else { return nil }
-      return list.contains(identifier + ".keyboard")
-    }
-    Function("startPractice") { (rules: ChunkRulesRecord, seconds: Int) in
-      session.start(
-        warmSeconds: 0, handoffJobId: nil, rules: rules.rules, practiceSeconds: seconds
-      ) == .started
-    }
+    Function("keyboardAdded", Self.keyboardAdded)
+    Function("startPractice", Self.startPractice)
     Function("endPractice") { session.endPractice() }
 
     OnCreate { [self] in
@@ -47,10 +38,7 @@ public class KeyboardDictationModule: Module {
     }
     Function("setMicrophone") { (microphone: String) in session.setMicrophone(microphone) }
 
-    Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord, handoffJobId: String?) in
-      session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
-        .rawValue
-    }
+    Function("start", Self.start)
     Function("end") { session.end() }
     Function("status") { session.status() }
 
@@ -69,12 +57,34 @@ public class KeyboardDictationModule: Module {
     Function("stopCapture") { (jobId: String) in session.stopCapture(jobId: jobId) }
     Function("cancelCapture") { (jobId: String) in session.cancelCapture(jobId: jobId) }
     Function("takeCaptures") { session.takeCaptures() }
-    Function("deliver") { (jobId: String, outcome: String, text: String?) -> Bool in
-      guard let outcome = KeyboardOutcome(rawValue: outcome) else {
-        return false
-      }
-      return session.deliver(jobId: jobId, outcome: outcome, text: text)
+    Function("deliver", Self.deliver)
+  }
+
+  private static func keyboardAdded() -> Bool? {
+    guard let identifier = Bundle.main.bundleIdentifier,
+          let list = UserDefaults.standard.stringArray(forKey: "AppleKeyboards"),
+          !list.isEmpty else { return nil }
+    return list.contains(identifier + ".keyboard")
+  }
+
+  private static func startPractice(rules: ChunkRulesRecord, seconds: Int) -> Bool {
+    session.start(
+      warmSeconds: 0, handoffJobId: nil, rules: rules.rules, practiceSeconds: seconds
+    ) == .started
+  }
+
+  private static func start(warmSeconds: Int, rules: ChunkRulesRecord,
+                            handoffJobId: String?) -> String
+  {
+    session.start(warmSeconds: warmSeconds, handoffJobId: handoffJobId, rules: rules.rules)
+      .rawValue
+  }
+
+  private static func deliver(jobId: String, outcome: String, text: String?) -> Bool {
+    guard let outcome = KeyboardOutcome(rawValue: outcome) else {
+      return false
     }
+    return session.deliver(jobId: jobId, outcome: outcome, text: text)
   }
 
   private var inputModeObserver: NSObjectProtocol?

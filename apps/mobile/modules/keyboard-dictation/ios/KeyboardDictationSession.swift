@@ -150,7 +150,9 @@ final class KeyboardDictationSession {
       store?.clearInsertion()
       guard practiceUntil != 0 else { return }
       practiceUntil = 0
-      if practiceOnly || (audioState.phase == .ready && warmUntil <= KeyboardDictationBridge.now()) {
+      if practiceOnly ||
+        (audioState.phase == .ready && warmUntil <= KeyboardDictationBridge.now())
+      {
         endSession()
       } else {
         publish(notify: true)
@@ -214,39 +216,6 @@ final class KeyboardDictationSession {
 
   func cancelCapture(jobId: String) -> Bool {
     queue.sync { dropCapture(jobId: jobId) }
-  }
-
-  func status() -> [String: Any] {
-    queue.sync {
-      let audio = audioState
-      var value: [String: Any] = [
-        "active": active,
-        "phase": audio.phase.rawValue,
-        "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
-        "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
-      ]
-      value["language"] = store?.read(String.self, KeyboardDictationBridge.languageKey)
-      value["layout"] = store?.read(String.self, KeyboardDictationBridge.layoutKey)
-        ?? KeyboardLayoutChoice.fallback.rawValue
-      if let selectedModelId = store?.selectedCloudModelId {
-        value["selectedModelId"] = selectedModelId
-      }
-      if active {
-        value["warmUntil"] = readyUntil
-      }
-      value["audioLevel"] = audio.level
-      value["failedStartJobId"] = failedStartJobId
-      if let jobId = currentJob {
-        value["jobId"] = jobId
-      }
-      if let receipt = store?.read(KeyboardInsertion.self, KeyboardDictationBridge.insertionKey) {
-        value["inserted"] = ["jobId": receipt.jobId, "at": receipt.at] as [String: Any]
-      }
-      if let seen = store?.read(Int64.self, KeyboardDictationBridge.keyboardSeenKey) {
-        value["keyboardSeenAt"] = seen
-      }
-      return value
-    }
   }
 
   // MARK: - On the queue
@@ -335,6 +304,41 @@ final class KeyboardDictationSession {
     timer.setEventHandler { [weak self] in self?.tick() }
     timer.resume()
     self.timer = timer
+  }
+}
+
+extension KeyboardDictationSession {
+  func status() -> [String: Any] {
+    queue.sync {
+      let audio = audioState
+      var value: [String: Any] = [
+        "active": active,
+        "phase": audio.phase.rawValue,
+        "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
+        "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
+      ]
+      value["language"] = store?.read(String.self, KeyboardDictationBridge.languageKey)
+      value["layout"] = store?.read(String.self, KeyboardDictationBridge.layoutKey)
+        ?? KeyboardLayoutChoice.fallback.rawValue
+      if let selectedModelId = store?.selectedCloudModelId {
+        value["selectedModelId"] = selectedModelId
+      }
+      if active {
+        value["warmUntil"] = readyUntil
+      }
+      value["audioLevel"] = audio.level
+      value["failedStartJobId"] = failedStartJobId
+      if let jobId = currentJob {
+        value["jobId"] = jobId
+      }
+      if let receipt = store?.read(KeyboardInsertion.self, KeyboardDictationBridge.insertionKey) {
+        value["inserted"] = ["jobId": receipt.jobId, "at": receipt.insertedAt] as [String: Any]
+      }
+      if let seen = store?.read(Int64.self, KeyboardDictationBridge.keyboardSeenKey) {
+        value["keyboardSeenAt"] = seen
+      }
+      return value
+    }
   }
 }
 

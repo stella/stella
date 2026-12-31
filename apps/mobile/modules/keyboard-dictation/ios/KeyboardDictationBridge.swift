@@ -14,7 +14,12 @@ import Security
 
 struct KeyboardInsertion: Codable {
   let jobId: String
-  let at: Int64
+  let insertedAt: Int64
+
+  private enum CodingKeys: String, CodingKey {
+    case jobId
+    case insertedAt = "at"
+  }
 }
 
 enum KeyboardDictationBridge {

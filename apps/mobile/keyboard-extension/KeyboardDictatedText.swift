@@ -104,7 +104,7 @@ extension KeyboardViewController {
     let inserted = keys.field.takesWords && runsOn && opensWord ? " \(text)" : text
     proxy.insertText(inserted)
     store.write(
-      KeyboardInsertion(jobId: jobId, at: KeyboardDictationBridge.now()),
+      KeyboardInsertion(jobId: jobId, insertedAt: KeyboardDictationBridge.now()),
       KeyboardDictationBridge.insertionKey
     )
     KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
