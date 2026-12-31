@@ -10,9 +10,11 @@ import {
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { DETAIL_IDENTITY } from "@stll/case-law-ingestion-core/item-build-failure";
 import { isExclusivePublisherGate } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
+import { isRtf } from "@stll/case-law-parsers/rtf-reader";
 import { compareCodeUnit } from "@stll/collation";
 
 import {
@@ -2518,10 +2520,9 @@ const requestIdentity = ({ method, url, body }: PageRequest) => [
 ];
 
 async function* refusedDocuments(key: AdapterKey, fixture: CheckedPageFixture) {
-  const { requests, result, transport } = await expectListingDecisions(
-    key,
-    fixture,
-  );
+  const good = await expectListingDecisions(key, fixture);
+  const { requests, result, transport } = good;
+  await changeIdentity(key, fixture, good);
   const refused = new Set<number>();
   for (const [position, request] of requests.entries()) {
     resetPublisherGateFixtures();
@@ -2564,6 +2565,116 @@ async function* refusedDocuments(key: AdapterKey, fixture: CheckedPageFixture) {
   );
 }
 
+const documentsById = (successful: unknown) =>
+  new Map(
+    [...decisionRows(successful)].flatMap((row) => {
+      const id = row["sourceDocumentId"];
+      return typeof id === "string" && row["isListingOnly"] !== true
+        ? [[id, row] as const]
+        : [];
+    }),
+  );
+
+const untypedListings = (successful: unknown, changed: unknown) => {
+  const documents = documentsById(successful);
+  const violations: string[] = [];
+  for (const row of decisionRows(changed)) {
+    const id = row["sourceDocumentId"];
+    if (
+      row["isListingOnly"] !== true ||
+      typeof id !== "string" ||
+      !documents.has(id)
+    ) {
+      continue;
+    }
+    const failure = row["identityFailure"];
+    if (
+      !isRecord(failure) ||
+      !Object.values(DETAIL_IDENTITY).some(
+        (reason) => failure["reason"] === reason,
+      )
+    ) {
+      violations.push(id);
+    }
+  }
+  return violations;
+};
+
+test("a metadata note alone cannot explain a document becoming a listing", () => {
+  const document = { sourceDocumentId: "one", fulltext: "Decision" };
+  const listing = {
+    sourceDocumentId: "one",
+    isListingOnly: true,
+    metadata: { unprovenIdentity: DETAIL_IDENTITY.MISMATCH },
+  };
+  expect(untypedListings(document, listing)).toEqual(["one"]);
+  expect(untypedListings(listing, listing)).toEqual([]);
+});
+
+const changeIdentity = async (
+  key: AdapterKey,
+  fixture: CheckedPageFixture,
+  { result, transport }: Awaited<ReturnType<typeof expectListingDecisions>>,
+) => {
+  const identities = new Set<string>();
+  for (const row of documentsById(result).values()) {
+    for (const id of [row["caseNumber"], row["ecli"]]) {
+      if (typeof id === "string" && id.length > 0) {
+        identities.add(id);
+      }
+    }
+  }
+  resetPublisherGateFixtures();
+  resetCzNssSessionForTests();
+  let replacements = 0;
+  const changed = await withTestFetch(
+    transport,
+    async () =>
+      await withTestFetchInterceptor(async (input, init, delegate) => {
+        const served = fixture.prerequisite?.(pageRequestOf(input, init));
+        if (served) {
+          return served;
+        }
+        const response = await delegate(input, init);
+        if (!response.ok || !response.body) {
+          return response;
+        }
+        const bytes = Buffer.from(await response.bytes());
+        // DOCX is a ZIP. Content types on the wire need not describe the payload.
+        const signature = bytes.toString("latin1", 0, 5);
+        if (
+          signature === "%PDF-" ||
+          signature.startsWith("PK\x03\x04") ||
+          isRtf(bytes)
+        ) {
+          return new Response(bytes, response);
+        }
+        const encoding =
+          bytes[1] === 0 || (bytes[0] === 0xff && bytes[1] === 0xfe)
+            ? "utf16le"
+            : "utf-8";
+        const text = bytes.toString(encoding);
+        let body = text;
+        for (const id of identities) {
+          // Preserve the local format and change a digit without changing the length.
+          const other = id.replace(/\d(?=\D*$)/u, (digit) =>
+            digit === "8" ? "7" : "8",
+          );
+          body = body.replaceAll(id, () => other);
+        }
+        if (body === text) {
+          return new Response(bytes, response);
+        }
+        replacements++;
+        return new Response(Buffer.from(body, encoding), response);
+      }, fixture.run),
+  );
+  if (replacements > 0) {
+    expect(untypedListings(result, changed), key).toEqual([]);
+  }
+  return replacements;
+};
+
 const textFields = (row: Record<string, unknown>) => {
   const ast = row["documentAst"];
   return [
@@ -2575,21 +2686,15 @@ const textFields = (row: Record<string, unknown>) => {
 
 const unmarkedText = (value: unknown, successful: unknown) => {
   // A later refusal may preserve a document already read, but only its exact text for the same decision.
-  const documents = new Map(
-    [...decisionRows(successful)]
-      .filter(
-        (row) =>
-          typeof row["sourceDocumentId"] === "string" &&
-          row["isListingOnly"] !== true,
-      )
-      .map((row) => [row["sourceDocumentId"], new Map(textFields(row))]),
-  );
+  const documents = documentsById(successful);
   const violations: string[] = [];
   for (const row of decisionRows(value)) {
     if (row["isListingOnly"] === true) {
       continue;
     }
-    const document = documents.get(row["sourceDocumentId"]);
+    const id = row["sourceDocumentId"];
+    const previous = typeof id === "string" ? documents.get(id) : undefined;
+    const document = previous && new Map(textFields(previous));
     for (const [field, content] of textFields(row)) {
       if (
         (typeof content === "string" || Array.isArray(content)) &&
@@ -2694,6 +2799,14 @@ for (const [key, fixtures] of standInCasesBySource) {
           `${key} / 0 refused positions (document in listing)`,
         ).toBeTruthy();
         continue;
+      }
+      // The recorded listings and the enrolled XML describe different decisions.
+      // Also exercise the matching pair so the identity change actually reaches a document.
+      if (key in AT_RIS_SOURCES) {
+        const good = await expectListingDecisions(key, fixture);
+        expect(await changeIdentity(key, fixture, good), key).toBeGreaterThan(
+          0,
+        );
       }
       const crawlFixture = fixture.forbidden ?? fixture;
       for await (const { value, message, successful } of refusedDocuments(
