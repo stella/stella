@@ -18,7 +18,8 @@ type UseSuggestedFollowupPromptsOptions = {
   approvalPendingMessageId: string | null;
   error: Error | undefined;
   isGenerating: boolean;
-  messages: readonly ChatMessage[];
+  /** Only the owner can request suggestions for this thread. */
+  messages: readonly ChatMessage[] | undefined;
   threadRef: ChatThreadRef;
   turnAbandoned: boolean;
 };
@@ -38,7 +39,7 @@ export const useSuggestedFollowupPrompts = ({
   threadRef,
   turnAbandoned,
 }: UseSuggestedFollowupPromptsOptions) => {
-  const lastMessage = messages.at(-1);
+  const lastMessage = messages?.at(-1);
   const [editingAskUserToolCallIds, setEditingAskUserToolCallIds] = useState<
     ReadonlySet<string>
   >(() => new Set<string>());

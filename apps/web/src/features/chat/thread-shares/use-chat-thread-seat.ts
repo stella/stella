@@ -27,9 +27,9 @@ import { queryView } from "@/lib/query-view.logic";
  * The thread page's one split by seat. Each slot takes the control of the
  * seats it belongs to and nothing for the others, so a control no seat may
  * use is absent rather than disabled:
- * - `ownerOnly`: the thread's settings (sharing, model and run target, moving
+ * - `ownerOnly`: the thread's settings (sharing, model and run target, follow-ups, moving
  *   it, its recap, rewriting its history);
- * - `writerOnly`: what sends into it (composer, queue, follow-ups, files),
+ * - `writerOnly`: what sends into it (composer, queue, files),
  *   for its owner and its co-workers;
  * - `viewOnly`: what stands in for those for a viewer.
  */
