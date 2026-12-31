@@ -34,4 +34,4 @@ export const TOUCH_TARGET_BEHIND_CLASS = `${TOUCH_TARGET_CLASS} pointer-coarse:a
  * not meet the letters. Its neighbours leave it 8px on each side.
  */
 export const TOUCH_TARGET_LINE_CLASS =
-  "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2";
+  "pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2.5 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2";
