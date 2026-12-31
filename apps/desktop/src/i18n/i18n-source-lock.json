@@ -1051,6 +1051,8 @@
   "dictation.notice.checkBodyPc": "Check microphone access in Windows Settings, then try again.",
   "dictation.notice.chooseMicrophone": "Choose microphone…",
   "dictation.notice.chooseModel": "Choose model…",
+  "dictation.notice.cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted.",
+  "dictation.notice.cloudPartialTitle": "The end of your dictation is missing",
   "dictation.notice.dismiss": "Dismiss",
   "dictation.notice.inputDevice": "Input: {device}",
   "dictation.notice.instructionBody": "The text was typed without it: AI cleanup was off, unavailable or did not take it.",
@@ -1733,7 +1735,5 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization",
-  "dictation.notice.cloudPartialTitle": "The end of your dictation is missing",
-  "dictation.notice.cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted."
+  "tray.updatesManaged": "Updates managed by your organization"
 }

@@ -267,7 +267,7 @@ pub enum CloudOutcome {
   /// first 401/403 refresh.
   Away,
   /// `NO`: not allowed or unavailable after one refresh, invalid request, or
-  /// session 120 s request budget exhausted.
+  /// cancelled.
   No,
 }
 

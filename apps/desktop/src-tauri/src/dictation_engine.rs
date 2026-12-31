@@ -1863,7 +1863,7 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>, generation: Option<u6
     &mut insertion_trace,
     &mut moved,
     None,
-    || {},
+    || false,
   ) {
     Ok(_typed) => {
       tracing::info!(method = ?insertion_trace.method, "dictation retype: inserted")
@@ -1946,10 +1946,12 @@ struct Target<'a> {
 /// Keeps history and remembers the last dictation exactly once on every
 /// non-cancelled, non-password-field exit from delivery: before sending when
 /// text is sent, or when sending cannot start (`ShortcutHeld`, `FocusChanged`,
-/// `FocusUnconfirmed`). A cancelled dictation or password field never writes.
+/// `FocusUnconfirmed`). A cancelled dictation or password field before writing
+/// never writes; if focus moves or enters a password field while history is
+/// being written, nothing is sent and the single history entry stays.
 fn deliver_with<T>(
   in_password_field: impl FnOnce() -> bool,
-  run_type: impl FnOnce(&mut dyn FnMut()) -> Result<Option<T>, Failure>,
+  run_type: impl FnOnce(&mut dyn FnMut() -> bool) -> Result<Option<T>, Failure>,
   keep_history: impl FnOnce() -> Option<String>,
   remember_last: impl FnOnce(String),
 ) -> (Result<Option<T>, Failure>, bool) {
@@ -1964,13 +1966,41 @@ fn deliver_with<T>(
     {
       kept_in_history = true;
       remember_last(history_id);
+      return true;
     }
+    false
   };
   let typed = run_type(&mut save);
   if !matches!(typed, Ok(None) | Err(Failure::PasswordField)) {
     save();
   }
   (typed, kept_in_history)
+}
+
+/// Checks whether the focused field still allows insertion for `pressed`:
+/// refuses password fields, moved focus, and unconfirmed focus.
+fn check_focus_with(
+  pressed: Option<&FocusTarget>,
+  read_focus: impl FnOnce() -> (Option<FocusTarget>, Duration),
+  in_password_field: impl FnOnce(Option<&FocusTarget>) -> bool,
+  focus_read: &mut Option<Duration>,
+  moved: &mut Option<dictation_focus::Moved>,
+) -> Result<Option<FocusTarget>, Failure> {
+  let (current, read) = read_focus();
+  *focus_read = Some(focus_read.map_or(read, |prev| prev + read));
+  if in_password_field(current.as_ref()) {
+    return Err(Failure::PasswordField);
+  }
+  if let (Some(pressed), Some(now)) = (pressed, current.as_ref()) {
+    *moved = dictation_focus::moved(pressed, now);
+  }
+  // Transcription and cleanup take a moment; text goes only to the app the
+  // speaker pressed the shortcut in.
+  match dictation_focus::insertion(pressed, current.as_ref()) {
+    Insertion::Allowed => Ok(current),
+    Insertion::FocusMoved => Err(Failure::FocusChanged),
+    Insertion::FocusUnconfirmed => Err(Failure::FocusUnconfirmed),
+  }
 }
 
 /// Types the dictation into the app pressed in, and returns the text that
@@ -1987,7 +2017,7 @@ fn type_into_focus(
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
   clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
-  on_ready_to_send: impl FnOnce(),
+  on_ready_to_send: impl FnOnce() -> bool,
 ) -> Result<Option<String>, Failure> {
   let Target { focus, joining } = target;
   let typed = type_checked(
@@ -2010,16 +2040,17 @@ fn type_into_focus(
     .map(|strokes| strokes.map(|strokes| dictation_continuation::typed_text(&strokes)))
 }
 
-fn type_checked_with<P, R>(
+fn type_checked_with<F, P, R>(
   wait_for_modifiers: impl FnOnce() -> bool,
-  prepare: impl FnOnce() -> Result<P, Failure>,
+  mut check_focus: impl FnMut() -> Result<F, Failure>,
+  prepare: impl FnOnce(F) -> P,
   clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
-  on_ready_to_send: impl FnOnce(),
+  on_ready_to_send: impl FnOnce() -> bool,
   send: impl FnOnce(P) -> Result<R, Failure>,
 ) -> Result<Option<R>, Failure> {
   // A modifier still held down would turn typed text into shortcuts.
   let prepared = if wait_for_modifiers() {
-    prepare()
+    check_focus().map(prepare)
   } else {
     Err(Failure::ShortcutHeld)
   };
@@ -2032,7 +2063,10 @@ fn type_checked_with<P, R>(
   }
   match prepared {
     Ok(prepared) => {
-      on_ready_to_send();
+      // Writing the history can take a moment in which the focus may move.
+      if on_ready_to_send() {
+        check_focus()?;
+      }
       send(prepared).map(Some)
     }
     Err(failure) => Err(failure),
@@ -2051,29 +2085,29 @@ fn type_checked(
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
   clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
-  on_ready_to_send: impl FnOnce(),
+  on_ready_to_send: impl FnOnce() -> bool,
 ) -> Result<Option<Vec<Stroke>>, Failure> {
   let Target { focus, joining } = target;
+  let InsertionTrace {
+    focus_read,
+    method,
+    paste_replaced_refused,
+  } = insertion_trace;
   type_checked_with(
     dictation_input::wait_for_released_modifiers,
+    // The modifier wait and the history write can each let a password field or
+    // another app take focus, so the field is checked through one path before
+    // preparing and again right before sending when history was written.
     || {
-      // The wait above can let a password field take focus in the same window,
-      // so the field is checked again just before anything is typed.
-      let (current, read) = dictation_trace::timed(|| dictation_focus::current(app));
-      insertion_trace.focus_read = Some(read);
-      if dictation_focus::in_password_field(current.as_ref()) {
-        return Err(Failure::PasswordField);
-      }
-      if let (Some(pressed), Some(now)) = (focus, current.as_ref()) {
-        *moved = dictation_focus::moved(pressed, now);
-      }
-      // Transcription and cleanup take a moment; text goes only to the app the
-      // speaker pressed the shortcut in.
-      match dictation_focus::insertion(focus, current.as_ref()) {
-        Insertion::Allowed => {}
-        Insertion::FocusMoved => return Err(Failure::FocusChanged),
-        Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
-      }
+      check_focus_with(
+        focus,
+        || dictation_trace::timed(|| dictation_focus::current(app)),
+        dictation_focus::in_password_field,
+        focus_read,
+        moved,
+      )
+    },
+    |current| {
       // An unidentified press never enables formatting. A client identified
       // only at delivery can still require remote pacing or terminal shortcuts.
       let class = match focus {
@@ -2092,7 +2126,7 @@ fn type_checked(
         joining,
         current.as_ref(),
       );
-      Ok((current, class, strokes))
+      (current, class, strokes)
     },
     clear_cancel,
     on_ready_to_send,
@@ -2106,8 +2140,8 @@ fn type_checked(
         class,
         insert_text,
         &strokes,
-        &mut insertion_trace.method,
-        &mut insertion_trace.paste_replaced_refused,
+        method,
+        paste_replaced_refused,
       )?;
       Ok(strokes)
     },
@@ -7382,7 +7416,8 @@ mod tests {
             state.cancel_active();
             true
           },
-          || Ok("secret dictation".to_string()),
+          || Ok(()),
+          |()| "secret dictation".to_string(),
           Some(clear_cancel),
           on_ready_to_send,
           |text| {
@@ -7432,7 +7467,8 @@ mod tests {
       |on_ready_to_send| {
         type_checked_with(
           || true,
-          || Ok("kept text".to_string()),
+          || Ok(()),
+          |()| "kept text".to_string(),
           Some(clear_cancel2),
           on_ready_to_send,
           |_text: String| {
@@ -7685,6 +7721,7 @@ mod tests {
                 Exit::PasswordAfterModifiers => Err(Failure::PasswordField),
                 _ => Ok(()),
               },
+              |()| (),
               Some(ClearActiveCancelOnDrop {
                 state: &state,
                 cancelled: Arc::clone(&flag),
@@ -7806,5 +7843,207 @@ mod tests {
       assert_eq!(*events.borrow(), expected);
       assert_eq!(cue_seen.get(), sounded.then_some(Cue::Stop));
     }
+  }
+
+  #[test]
+  fn password_field_after_history_write_blocks_send_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let in_password = std::cell::Cell::new(false);
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| in_password.get(),
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        // A password field takes focus while history is being written.
+        in_password.set(true);
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Err(Failure::PasswordField));
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 0, "nothing may be sent into a password field");
+    assert_eq!(history_writes.get(), 1, "history entry must stay once");
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn focus_moved_after_history_write_blocks_send_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let other_app = FocusTarget::for_tests("com.apple.Safari", 20, Some(2));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let current_focus = std::cell::RefCell::new(Some(pressed.clone()));
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (current_focus.borrow().clone(), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        // Focus moves to another app while history is being written.
+        *current_focus.borrow_mut() = Some(other_app.clone());
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Err(Failure::FocusChanged));
+    assert_eq!(moved, Some(dictation_focus::Moved::App));
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 0, "nothing may be sent after focus moved");
+    assert_eq!(history_writes.get(), 1, "history entry must stay once");
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn ordinary_delivery_rechecks_focus_sends_once_and_keeps_one_entry() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let history_writes = std::cell::Cell::new(0usize);
+    let last_writes = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || {
+        history_writes.set(history_writes.get() + 1);
+        Some("hist-1".to_string())
+      },
+      |_id| last_writes.set(last_writes.get() + 1),
+    );
+
+    assert_eq!(typed, Ok(Some("typed")));
+    assert_eq!(moved, None);
+    assert!(kept_in_history);
+    assert_eq!(sends.get(), 1);
+    assert_eq!(history_writes.get(), 1);
+    assert_eq!(last_writes.get(), 1);
+    assert_eq!(looks.get(), 2);
+  }
+
+  #[test]
+  fn history_off_checks_focus_only_once() {
+    let pressed = FocusTarget::for_tests("com.apple.TextEdit", 10, Some(1));
+    let mut focus_read = None;
+    let mut moved = None;
+    let looks = std::cell::Cell::new(0usize);
+    let sends = std::cell::Cell::new(0usize);
+
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || {
+            looks.set(looks.get() + 1);
+            check_focus_with(
+              Some(&pressed),
+              || (Some(pressed.clone()), Duration::from_millis(2)),
+              |_| false,
+              &mut focus_read,
+              &mut moved,
+            )
+          },
+          |current| current,
+          None,
+          on_ready_to_send,
+          |_prepared| {
+            sends.set(sends.get() + 1);
+            Ok("typed")
+          },
+        )
+      },
+      || None,
+      |_id| panic!("remember_last must not run when history is off"),
+    );
+
+    assert_eq!(typed, Ok(Some("typed")));
+    assert!(!kept_in_history);
+    assert_eq!(sends.get(), 1);
+    assert_eq!(
+      looks.get(),
+      1,
+      "second look must not run when nothing was written"
+    );
   }
 }
