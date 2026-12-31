@@ -240,3 +240,126 @@ for (const width of WIDTHS) {
     });
   });
 }
+test("a draft note waits on the text tab with its typed words", async ({
+  page,
+  request,
+}) => {
+  const { id } = v.parse(
+    createdSkillSchema,
+    await apiPost(request, "/skills", {
+      name: "Notice period",
+      scope: "private",
+      description: "Checks deadlines.",
+      body: "Termination",
+    }),
+  );
+  const path = `/skills/${id}`;
+  try {
+    const { copyVersion } = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `${path}?state=draft`,
+    );
+    await apiPost(request, `${path}/publish`, {
+      expectedCopyVersion: copyVersion,
+    });
+    await page.goto(`/knowledge/tools/skills/${id}?view=text`, {
+      waitUntil: "commit",
+    });
+    const passage = page
+      .getByLabel("Markdown source")
+      .getByText("Termination", { exact: true });
+    await expect(passage).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    const box = await stableBoundingBox(page, passage);
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 72, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Note", exact: true }).click();
+    const input = page.getByPlaceholder("What is wrong here?");
+    await input.fill("Check the date");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await expect(input).toBeHidden();
+    await page.getByRole("tab", { name: "Edit" }).click();
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue("Check the date");
+  } finally {
+    await page.goto("about:blank");
+    await apiDelete(request, path);
+  }
+});
+
+test("a note opened from Settings reveals its passage far down the text", async ({
+  page,
+  request,
+}) => {
+  const passage = "Check the final notice period";
+  const body = [
+    ...Array.from(
+      { length: 80 },
+      (_, index) => `Clause ${index + 1}. Read the rent adjustments.`,
+    ),
+    passage,
+    "End of instructions.",
+  ].join("\n\n");
+  const { id } = v.parse(
+    createdSkillSchema,
+    await apiPost(request, "/skills", {
+      name: "Lease review",
+      scope: "private",
+      description: "Checks deadlines.",
+      body,
+    }),
+  );
+  const path = `/skills/${id}`;
+  try {
+    const { copyVersion } = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `${path}?state=draft`,
+    );
+    await apiPost(request, `${path}/publish`, {
+      expectedCopyVersion: copyVersion,
+    });
+    const revisions = await apiGet<
+      ApiOk<"v1/skills/:skillId/revisions", "get">
+    >(request, `${path}/revisions`);
+    const { id: revisionId } = v.parse(
+      createdSkillSchema,
+      revisions.items.at(0),
+    );
+    const revision = await apiGet<
+      ApiOk<"v1/skills/:skillId/revisions/:revisionId", "get">
+    >(request, `${path}/revisions/${revisionId}`);
+    const rangeStart = revision.body.indexOf(passage);
+    expect(rangeStart).toBeGreaterThan(0);
+    await apiPost(request, `${path}/comments`, {
+      revisionId,
+      rangeStart,
+      rangeEnd: rangeStart + passage.length,
+      body: "Is notice required?",
+    });
+    await page.goto(`/knowledge/tools/skills/${id}?view=settings`, {
+      waitUntil: "commit",
+    });
+    await page
+      .locator('[data-slot="skill-header-controls"]')
+      .getByRole("button", { name: "Actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Proposals" }).click();
+    await page.getByRole("button", { name: passage }).click();
+    await expect(
+      page.getByRole("tab", { name: "Edit", selected: true }),
+    ).toBeVisible();
+    const note = page.getByRole("group", { name: "Note", exact: true });
+    await expect(note).toBeInViewport();
+    await expect(note).toContainText("Is notice required?");
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await expect(note).toBeHidden();
+    await page.getByRole("tab", { name: "Edit" }).click();
+    await expect(note).toBeInViewport();
+  } finally {
+    await page.goto("about:blank");
+    await apiDelete(request, path);
+  }
+});

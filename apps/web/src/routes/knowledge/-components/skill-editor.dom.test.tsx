@@ -335,6 +335,7 @@ type MountOptions = {
   resourceConflict?: boolean;
   /** SKILL.md as a move saves it, with the links rewritten. */
   movedBody?: string;
+  holdTakeOver?: Promise<undefined>;
   holdDelete?: Promise<undefined>;
   holdMove?: Promise<undefined>;
   body?: string;
@@ -462,6 +463,7 @@ const mount = ({
   descriptionResponse,
   resourceConflict = false,
   movedBody,
+  holdTakeOver,
   holdDelete,
   holdMove,
   body: storedBody = "Instructions",
@@ -865,6 +867,7 @@ const mount = ({
             }
             const instructions = instructionsIn(body, proposal);
             if ("body" in instructions) {
+              await holdTakeOver;
               current = { ...written(current), ...instructions };
             }
             if (
@@ -4236,6 +4239,64 @@ test("deleting a proposal refreshes the list and forgets the detail until its li
   await screen.findByText(messages.errors.apiCodes.skillProposalNotFound);
   expect(reads(detail)).toHaveLength(2);
   expect(screen.queryByDisplayValue(proposalFromNotes.body)).toBeNull();
+});
+
+test("taking over a proposal leaves a later tab selection alone", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?proposalId=${proposalFromNotes.id}`],
+  });
+  const reply = Promise.withResolvers<undefined>();
+  const { patches } = mountWithEditor({
+    history,
+    proposal: proposalFromNotes,
+    holdTakeOver: reply.promise,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.skillHistory.takeOver }),
+  );
+  await waitFor(() => expect(patches).toHaveLength(1));
+  await openSettings();
+  reply.resolve(undefined);
+  await waitFor(() => expect(history.location.search).toBe("?view=settings"));
+  expect(
+    screen.getByRole("tab", { name: messages.common.settings, selected: true }),
+  ).toBeTruthy();
+});
+
+test("Back from a proposal returns to the tab where it was opened", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=settings`],
+  });
+  const { client } = mountWithEditor({ history, proposal: proposalFromNotes });
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+  act(() => {
+    client.setQueryData(
+      knowledgeKeys.skills.proposals(
+        user.activeOrganizationId,
+        user.id,
+        SKILL_ID,
+      ),
+      { items: [proposalFromNotes], nextCursor: null },
+    );
+  });
+  await openReview();
+  fireEvent.click(await screen.findByText(proposalFromNotes.summary));
+  await screen.findByRole("button", { name: messages.skillHistory.takeOver });
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("tab", {
+    name: messages.common.settings,
+    selected: true,
+  });
+});
+
+test("the skill name labels its tabs", async () => {
+  mount({ opensText: false });
+  await screen.findByRole("tablist", { name: "Clause review" });
 });
 
 test("taking a proposal over shows the draft with its text and publishes nothing", async () => {

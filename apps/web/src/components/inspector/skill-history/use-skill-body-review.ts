@@ -1,9 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import { useAIKeyGate } from "@/components/require-ai-key";
@@ -31,12 +30,7 @@ import {
   proposalGroups,
 } from "./skill-history.logic";
 import type { SkillNoteActions } from "./skill-note-list";
-import {
-  findPassage,
-  isOpenNote,
-  placeNotes,
-  type SkillNote,
-} from "./skill-notes.logic";
+import { isOpenNote, placeNotes, type SkillNote } from "./skill-notes.logic";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
 
 /**
@@ -60,8 +54,8 @@ const rowsOf = <TRow>(
 type UseSkillBodyReviewOptions = {
   /** The instructions on screen, which the notes are placed in. */
   body: string;
-  /** Brings on screen the text, or the proposal, the review turns to. */
-  onShow?: ((shown: BodyMode["type"]) => void) | undefined;
+  onShowText?: () => void;
+  textVisible?: boolean;
   /** Puts the given text in place of the live body. */
   onRestoreBody: (editorMarkdown: string) => void;
   proposalNavigation?: SkillProposalNavigation | undefined;
@@ -114,7 +108,8 @@ const noteWrites = ({
  */
 export const useSkillBodyReview = ({
   body,
-  onShow,
+  onShowText,
+  textVisible = true,
   onRestoreBody,
   proposalNavigation,
   skillId,
@@ -145,7 +140,11 @@ export const useSkillBodyReview = ({
   const [openNoteId, setOpenNoteId] = useState<SkillNote["id"] | null>(null);
   const show = (next: BodyMode) => {
     setOpenNoteId(null);
-    onShow?.(next.type);
+    if (next.type === "live" && onShowText) {
+      setLocalMode(next);
+      onShowText();
+      return;
+    }
     setMode(next);
   };
   const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
@@ -193,22 +192,6 @@ export const useSkillBodyReview = ({
   const visibleRevisions = canManage ? rowsOf(revisionsView) : NO_ROWS;
   const notes = placeNotes(commentRows, body);
 
-  // The editor reads its text once it stands, so a note opened from another
-  // view waits for it.
-  const editor = useRef<MarkdownHybridEditorHandle>(null);
-  const awaited = useRef<string | null>(null);
-  const revealAwaited = () => {
-    const passage = awaited.current;
-    if (editor.current === null || passage === null) {
-      return;
-    }
-    awaited.current = null;
-    const match = findPassage(editor.current.currentMarkdown(), passage);
-    if (match.type === "once") {
-      editor.current.revealRange(match);
-    }
-  };
-
   const authorName = createMemberNameLookup({
     members:
       organizationView.type === "items"
@@ -236,7 +219,7 @@ export const useSkillBodyReview = ({
     isProposable,
     /** The published instructions differ from the ones in the draft. */
     draftInstructions: hasDraftInstructions(detail.data),
-    editor,
+    textVisible,
     // Every published body records a revision: the newest is what notes are
     // written on.
     latestRevisionId: visibleRevisions.at(0)?.id ?? null,
@@ -274,17 +257,14 @@ export const useSkillBodyReview = ({
         compareRevisionId: revisionId,
       }),
     /** Goes to a note's passage, or to the proposal it was written on. */
-    openNote: ({ anchorText, id, proposalId }: SkillNote) => {
+    openNote: ({ id, proposalId }: SkillNote) => {
       if (proposalId !== null) {
         show({ type: "proposal", proposalId });
         return;
       }
-      awaited.current = anchorText;
       show(LIVE_MODE);
       setOpenNoteId(id);
-      revealAwaited();
     },
-    onEditorReady: revealAwaited,
     openProposal: (proposalId: string) =>
       show({ type: "proposal", proposalId }),
     propose: async () => {

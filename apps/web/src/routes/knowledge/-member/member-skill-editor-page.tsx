@@ -3,7 +3,10 @@ import { useRef } from "react";
 import { getRouteApi, useRouter } from "@tanstack/react-router";
 
 import { detached } from "@/lib/detached";
-import { skillFileSearch } from "@/lib/knowledge/skill-file-address";
+import {
+  skillFileSearch,
+  skillPageView,
+} from "@/lib/knowledge/skill-file-address";
 import { SkillEditor } from "@/routes/knowledge/-components/skill-editor";
 import { SkillLawSuggestions } from "@/routes/knowledge/-member/skill-law-suggestions";
 
@@ -126,13 +129,22 @@ export function MemberSkillEditorPage({
           select: (id) => {
             detached(
               navigate({
-                replace: true,
-                // A proposal changes the instructions, so it opens over them.
-                search: ({
-                  file: _file,
-                  proposalId: _previous,
-                  ...search
-                }) => ({ ...search, view: "text", proposalId: id }),
+                replace:
+                  id === undefined ||
+                  skillPageView({ view, file, fullScreen, proposalId }) ===
+                    "text",
+                search: (current) => {
+                  if (id !== undefined) {
+                    const { file: _file, ...search } = current;
+                    return { ...search, view: "text", proposalId: id };
+                  }
+                  // A delayed decision may finish after another tab or proposal has opened.
+                  if (current.proposalId !== proposalId) {
+                    return current;
+                  }
+                  const { proposalId: _previous, ...search } = current;
+                  return { ...search, view: skillPageView(current) };
+                },
               }),
               "skill-history.select-proposal",
             );

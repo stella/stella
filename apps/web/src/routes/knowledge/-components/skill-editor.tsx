@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import {
@@ -768,6 +768,7 @@ export function SkillEditor({
   });
   const filled = isFilled(resolvedTab, fullScreen);
   const direction = useI18nStore((store) => getLangDir(selectLang(store)));
+  const titleId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const [naming, setNaming] = useState(false);
   const selectView = (next: SkillEditorTab) => {
@@ -1524,18 +1525,21 @@ export function SkillEditor({
   };
 
   const review = useSkillBodyReview({
+    textVisible: resolvedTab === "text",
     body: bodyContent,
     onRestoreBody: (markdown) =>
       instructions.replace(toStoredMarkdown(markdown, bodyContent)),
-    onShow: (shown) => {
+    onShowText: () => {
       if (
-        shown === "proposal" ||
-        proposalNavigation?.proposalId !== undefined
+        (openPath !== undefined ||
+          proposalNavigation?.proposalId !== undefined) &&
+        fileNavigation
       ) {
-        return;
-      }
-      if (openPath !== undefined && fileNavigation) {
-        fileNavigation.select(undefined, { replace: false });
+        fileNavigation.select(undefined, {
+          replace:
+            proposalNavigation?.proposalId !== undefined &&
+            resolvedTab === "text",
+        });
       } else {
         selectView("text");
       }
@@ -1665,7 +1669,10 @@ export function SkillEditor({
               />
             </div>
           }
-          tools={<SkillPageTools listRef={listRef} views={views} />}
+          titleId={titleId}
+          tools={
+            <SkillPageTools titleId={titleId} listRef={listRef} views={views} />
+          }
           detailsOpen={resolvedTab === "text"}
           filled={filled}
           onOpen={openFromOverview}

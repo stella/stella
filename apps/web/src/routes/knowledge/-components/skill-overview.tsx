@@ -60,6 +60,7 @@ type OverviewPanelProps = {
 };
 
 type SkillOverviewProps = OverviewPanelProps & {
+  titleId: string;
   tools: ReactNode;
   description: string;
   descriptionField: ReactElement | null;
@@ -107,6 +108,7 @@ const CITATIONS = {
 /** What a skill is before anyone reads its text: what it does, whether it is
  *  good, and who has it. */
 export const SkillOverview = ({
+  titleId,
   tools,
   description,
   descriptionField,
@@ -122,6 +124,7 @@ export const SkillOverview = ({
       <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
         <div className="flex flex-col gap-2">
           <Heading
+            id={titleId}
             data-slot={SKILL_TITLE_SLOT}
             level={1}
             tabIndex={-1}

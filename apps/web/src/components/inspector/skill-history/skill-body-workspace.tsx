@@ -101,6 +101,7 @@ export const SkillBodyWorkspace = ({
   const renderLiveEditor = (baseline: string | undefined) => (
     <SkillNoteEditor
       key={editorKey}
+      visible={review.textVisible}
       comments={compareRevisionId === null ? review.comments : NO_COMMENTS}
       editor={{
         allowsImageSource: isSafeMarkdownPreviewImageSrc,
@@ -113,10 +114,8 @@ export const SkillBodyWorkspace = ({
         onOpenLink: openIsolatedWindow,
         onReady: () => {
           setEditorStands(true);
-          review.onEditorReady();
         },
         readOnly: !canManage || !isProposable,
-        ref: review.editor,
       }}
       onSave={actions.addComment}
       publishedRevisionId={latestRevisionId}
