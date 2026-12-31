@@ -9,8 +9,8 @@ import {
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { askBeforeLosingWaitingChange } from "@/hooks/asked-on-close";
 import { isTypedTextHeld } from "@/hooks/typed-text";
-import { askBeforeLosingWaitingChange } from "@/hooks/use-unsaved-work";
 import {
   documentPresentationSnapshot,
   restoreHydratedDocumentPresentation,
