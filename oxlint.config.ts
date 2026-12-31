@@ -3454,15 +3454,6 @@ const config = {
             // still fails.
             allowedFiles: [
               {
-                path: "apps/web/src/routes/law/-law-home/law-entry-box.tsx",
-                reason:
-                  "The browser draws a text field's placeholder; the field stays one line until something is typed.",
-                utilities: [
-                  "[&_textarea:placeholder-shown]:truncate",
-                  "[&_textarea]:placeholder:truncate",
-                ],
-              },
-              {
                 path: "packages/ui/src/components/select.tsx",
                 reason:
                   "Base UI's Select.Value renders the chosen label itself; the open list shows it in full.",
@@ -3479,6 +3470,15 @@ const config = {
                 reason:
                   "Menu buttons style the label span their callers render as children.",
                 utilities: ["[&>span:last-child]:truncate"],
+              },
+              {
+                path: "packages/ui/src/components/textarea.tsx",
+                reason:
+                  "The browser draws a field's prompt; an empty composer keeps it on one line.",
+                utilities: [
+                  "placeholder-shown:truncate",
+                  "placeholder:truncate",
+                ],
               },
               {
                 path: "packages/ui/src/components/tooltip.tsx",

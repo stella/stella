@@ -74,9 +74,6 @@ export const LawEntryBox = ({
               aria-label={searchLabel}
               autoComplete="off"
               appearance="composer"
-              // An empty box is one line: a prompt too long for a phone is cut
-              // short instead of making the box taller than what stood here.
-              className="[&_textarea]:placeholder:truncate [&_textarea:placeholder-shown]:truncate"
               dir={contentDir(query)}
               maxLength={maxLength}
               onChange={(event) => onQueryChange(event.currentTarget.value)}

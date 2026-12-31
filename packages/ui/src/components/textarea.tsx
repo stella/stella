@@ -183,6 +183,7 @@ const Textarea = ({
               // The page balances its last lines (`text-pretty`), which in a
               // field ends lines early and moves words while someone types.
               "text-wrap",
+              composer && COMPOSER_PROMPT_CLASS,
               fieldSizing === "content"
                 ? "field-sizing-content"
                 : "field-sizing-fixed resize-none",
@@ -215,6 +216,13 @@ const Textarea = ({
     </span>
   );
 };
+
+/**
+ * An empty composer is one line: a prompt too long for a phone ends in "…"
+ * instead of making the box taller. The field cuts it, the prompt draws the
+ * dots, so both carry the class.
+ */
+const COMPOSER_PROMPT_CLASS = "placeholder-shown:truncate placeholder:truncate";
 
 /** Each size's block padding, as the variables the padding and cap read. */
 const TEXTAREA_SIZE_CLASS_NAMES = {
