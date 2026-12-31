@@ -15,6 +15,7 @@ import {
   CHIP_LINE_CLEARANCE_CLASS,
   CHIP_PILL_CLASS,
   CHIP_PILL_MAX_WIDTH_CLASS,
+  CHIP_SKILL_MAX_WIDTH_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
   CHIP_WRAP_HEIGHT_CLASS,
 } from "@/components/chip-scale";
@@ -60,6 +61,8 @@ type InlinePillProps = {
    * label inside. Mention chips set this; anonymized values do not.
    */
   truncate?: boolean;
+  /** Whose name a truncating pill holds: a skill's gets a longer bound. */
+  labelKind?: "reference" | "skill" | undefined;
   href?: string | null | undefined;
   onActivate?: MouseEventHandler<HTMLElement> | undefined;
   /**
@@ -91,12 +94,21 @@ const TONE_INTERACTIVE: Record<InlinePillTone, string> = {
 // for wrapping pills); row-scale pills centre vertically inside control rows.
 const BASE = "inline-flex items-center";
 
+const labelMaxWidthClass = (
+  size: ChipScale,
+  labelKind: InlinePillProps["labelKind"],
+) =>
+  labelKind === "skill" && size === "text"
+    ? CHIP_SKILL_MAX_WIDTH_CLASS.text
+    : CHIP_PILL_MAX_WIDTH_CLASS[size];
+
 export const InlinePill = ({
   tone = "accent",
   size = "text",
   leadingIcon,
   tooltip,
   truncate = false,
+  labelKind,
   href,
   onActivate,
   ariaLabel,
@@ -141,6 +153,7 @@ export const InlinePill = ({
     </>
   );
 
+  const maxWidthClass = labelMaxWidthClass(size, labelKind);
   const sharedClass = cn(
     BASE,
     alignClass,
@@ -149,7 +162,7 @@ export const InlinePill = ({
     // The line bound keeps a long label inside a narrow composer or bubble;
     // the 1ch it leaves free holds the space and caret after the chip, which
     // would otherwise wrap onto a line of their own.
-    truncate && !renderAsButton && CHIP_PILL_MAX_WIDTH_CLASS[size],
+    truncate && !renderAsButton && maxWidthClass,
     renderAsButton && "max-w-full",
     href === undefined && renderAsButton && TONE_INTERACTIVE[tone],
     href !== undefined &&
@@ -163,7 +176,7 @@ export const InlinePill = ({
     "inline-flex max-w-full min-w-0",
     alignClass,
     CHIP_LINE_CLEARANCE_CLASS,
-    truncate && CHIP_PILL_MAX_WIDTH_CLASS[size],
+    truncate && maxWidthClass,
     // Annotation-only pills (no click handler) signal "this is
     // informational, hover to see more" rather than "click to
     // activate". `cursor-help` is the standard cue.

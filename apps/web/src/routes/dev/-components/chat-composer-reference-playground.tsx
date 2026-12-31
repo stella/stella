@@ -7,8 +7,10 @@ import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
+import { Message, MessageContent } from "@/components/ai-elements/message";
 import {
   CHAT_SEND_KEPT,
   ChatEditorProvider,
@@ -106,6 +108,20 @@ const InlineScaleSamples = ({ dir }: { dir: "ltr" | "rtl" }) => (
 );
 const SHORT_LABEL = "Plná moc.docx";
 const SHORT_SKILL_LABEL = "pravni-vyklad";
+const REPLY_SKILL_LABEL = "Navrhnout odpověď";
+// 41 characters: as long as a skill's own name gets.
+const LONG_SKILL_LABEL = "Posouzení nabídek ve veřejné zakázce 2026";
+
+const skillDoc = (label: string) =>
+  ({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: pastedTextChipContent({ source: "skill", label, text: label }),
+      },
+    ],
+  }) satisfies JSONContent;
 // An unbreakable run, as a pasted link or file path arrives.
 const LONG_TOKEN = `https://example.test/spis/${"0123456789".repeat(8)}`;
 const DRAFT_POINTS = Array.from(
@@ -167,19 +183,9 @@ const DOCS = {
       },
     ],
   },
-  "short-skill": {
-    type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: pastedTextChipContent({
-          source: "skill",
-          label: SHORT_SKILL_LABEL,
-          text: SHORT_SKILL_LABEL,
-        }),
-      },
-    ],
-  },
+  "short-skill": skillDoc(SHORT_SKILL_LABEL),
+  "reply-skill": skillDoc(REPLY_SKILL_LABEL),
+  "long-skill": skillDoc(LONG_SKILL_LABEL),
   empty: { type: "doc", content: [{ type: "paragraph" }] },
   "compact-long": mentionDoc(
     "00000000-0000-4000-8000-000000000701",
@@ -214,7 +220,9 @@ const DOCS = {
   | keyof typeof composerReferenceVariants
   | "empty"
   | "pasted-reference-hints"
-  | "short-skill",
+  | "short-skill"
+  | "reply-skill"
+  | "long-skill",
   JSONContent
 >;
 
@@ -339,6 +347,39 @@ export const ChatComposerReferencePlayground = () => {
           data-playground-section="chat-composer-reference:short-skill"
         >
           <DraftComposer state="short-skill" variant="compact" />
+        </section>
+        <section
+          className="w-full max-w-160"
+          data-playground-section="chat-composer-reference:reply-skill"
+        >
+          <DraftComposer state="reply-skill" variant="compact" />
+        </section>
+        <section
+          className="w-full max-w-160"
+          data-playground-section="chat-composer-reference:long-skill"
+        >
+          <DraftComposer state="long-skill" variant="compact" />
+        </section>
+        {/* A sent bubble hugs its text, so a message that is only a skill is
+            as wide as the skill's name. */}
+        <section
+          className="w-full max-w-160"
+          data-playground-section="sent-skill"
+        >
+          <Message from="user">
+            <MessageContent>
+              <p>
+                <InlinePill
+                  href="/knowledge/skills"
+                  labelKind="skill"
+                  leadingIcon={<SkillMark icon="cap" size={16} />}
+                  truncate
+                >
+                  {LONG_SKILL_LABEL}
+                </InlinePill>
+              </p>
+            </MessageContent>
+          </Message>
         </section>
         <section
           className="w-75"
