@@ -3372,7 +3372,7 @@ mod tests {
       let _ = transcription.pause(at);
       transcription.resume(sec as usize);
     }
-    let _ = transcription.finish();
+    let (_result, _cloud) = transcription.finish();
 
     let mut times = all_requests.lock().unwrap().clone();
     times.sort();
@@ -4692,7 +4692,7 @@ mod tests {
   }
 
   #[test]
-  fn cross_resume_repaired_span_stays_left_neighbour_for_next_gap() {
+  fn post_resume_gap_after_cross_resume_repair_leaves_out_pre_resume_span() {
     let mut transcription = Transcription::new(
       Scripted::new([Some("before first"), Some("middle second")]),
       Destination::Local,
@@ -4900,7 +4900,10 @@ mod tests {
     }
     impl Transcribe for FlakyThenOk {
       fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
-        self.replies.pop_front().unwrap_or(CloudOutcome::Text("ok".into()))
+        self
+          .replies
+          .pop_front()
+          .unwrap_or(CloudOutcome::Text("ok".into()))
       }
       fn local(&mut self, _samples: &[f32]) -> Option<String> {
         panic!("cloud-only dictation")

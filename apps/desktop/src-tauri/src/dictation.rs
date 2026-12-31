@@ -694,6 +694,15 @@ impl DictationState {
     self.update(|inner| inner.active_cancelled = Some(cancelled));
   }
 
+  pub(crate) fn remember_last_state(&self, last: LastDictation) -> bool {
+    self.update(|inner| inner.last.replace(last).is_none())
+  }
+
+  #[cfg(test)]
+  pub(crate) fn last_for_test(&self) -> Option<LastDictation> {
+    self.update(|inner| inner.last.clone())
+  }
+
   pub(crate) fn clear_active_cancelled(
     &self,
     cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -1505,9 +1514,7 @@ pub fn learn_from_edits(app: &AppHandle) -> LearnFromEditsState {
 /// Remembers a dictation clipboard history just kept, for typing it again;
 /// the tray offers that once there is one.
 pub fn remember_last(app: &AppHandle, last: LastDictation) {
-  let first = app
-    .state::<DictationState>()
-    .update(|inner| inner.last.replace(last).is_none());
+  let first = app.state::<DictationState>().remember_last_state(last);
   if first {
     crate::activity::refresh_tray(app);
   }

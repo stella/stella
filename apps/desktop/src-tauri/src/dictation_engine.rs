@@ -492,27 +492,34 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
     let wait = active
       .as_ref()
       .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
-    match commands.recv_timeout(wait) {
-      Ok(Command::Key(id, action, account)) => {
-        active = match active.take() {
-          Some(current) if current.id == id => act(app, current, action, &mut worker),
-          None if action == Action::UnrecordedTap => {
-            dictation_preview::show_hint(app, id);
-            None
-          }
-          None if action == Action::Start => press(app, id, account, &mut worker),
-          Some(current) if action == Action::Start => {
-            // The key's gesture is the one source of what the key did: a
-            // dictation it no longer knows goes.
-            tracing::warn!("dictation started while another was recording");
-            end_recording(app, &mut Some(current), &mut worker, RecordingEnd::Cancel);
-            press(app, id, account, &mut worker)
-          }
-          // An action for a dictation that already ended.
-          other => other,
-        };
-      }
-      Ok(Command::SwitchMicrophone(id, device)) => {
+    if !step_engine_event(
+      commands.recv_timeout(wait),
+      &mut active,
+      &mut worker,
+      |active| active.id,
+      |worker, active, end| match end {
+        RecordingEnd::Complete(ending) => complete(app, active, worker, ending),
+        RecordingEnd::Cancel => cancel(app, active, worker),
+      },
+      |_worker, id| dictation::ended_without_key(app, id),
+      |worker, active, id, action, account| match active.take() {
+        Some(current) if current.id == id => act(app, current, action, worker),
+        None if action == Action::UnrecordedTap => {
+          dictation_preview::show_hint(app, id);
+          None
+        }
+        None if action == Action::Start => press(app, id, account, worker),
+        Some(current) if action == Action::Start => {
+          // The key's gesture is the one source of what the key did: a
+          // dictation it no longer knows goes.
+          tracing::warn!("dictation started while another was recording");
+          end_recording(app, &mut Some(current), worker, RecordingEnd::Cancel);
+          press(app, id, account, worker)
+        }
+        // An action for a dictation that already ended.
+        other => other,
+      },
+      |_worker, active, id, device| {
         if let Some(recording) = active.as_ref().filter(|recording| {
           recording.id == id
             && matches!(recording.capture.keying, Keying::Held | Keying::Locked)
@@ -525,33 +532,109 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
             Err(dictation_preview::SwitchFailure::Microphone),
           );
         }
-      }
-      Ok(Command::Retype { focus, generation }) => {
+      },
+      |_worker, active, focus, generation| {
         // A dictation recording now has the keyboard to itself.
         if active.is_none() {
           retype(app, focus.as_ref(), generation);
         }
-      }
-      Ok(Command::Discard) => {
-        end_recording(app, &mut active, &mut worker, RecordingEnd::Cancel);
-      }
-      Err(RecvTimeoutError::Timeout) => {
-        active = match active.take() {
-          Some(current) => tick(app, current, &mut worker),
-          None => {
-            worker.slot.unload();
-            None
-          }
-        };
-      }
-      Err(RecvTimeoutError::Disconnected) => break,
+      },
+      |worker, active| match active.take() {
+        Some(current) => tick(app, current, worker),
+        None => {
+          worker.slot.unload();
+          None
+        }
+      },
+    ) {
+      break;
     }
   }
-  // Dictation was turned off with the key still down: nothing is kept.
-  end_recording(app, &mut active, &mut worker, RecordingEnd::Cancel);
   // A load still running for a cancelled dictation ends too: dictation
   // turned on again waits for it.
   worker.workers.kill();
+}
+
+/// Processes one command or timeout event for the engine loop, routing
+/// `Command::Discard` and `RecvTimeoutError::Disconnected` through
+/// `end_recording_with`. Returns `false` when the command channel closed.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "engine event dispatch shares one testable loop step without a one-off trait"
+)]
+fn step_engine_event<A, C>(
+  event: Result<Command, RecvTimeoutError>,
+  active: &mut Option<A>,
+  ctx: &mut C,
+  id_of: impl Fn(&A) -> DictationId,
+  run_end: impl FnOnce(&mut C, A, RecordingEnd),
+  ended_without_key: impl FnOnce(&mut C, DictationId),
+  on_key: impl FnOnce(
+    &mut C,
+    &mut Option<A>,
+    DictationId,
+    Action,
+    Option<crate::dictation_ai::Binding>,
+  ) -> Option<A>,
+  on_switch: impl FnOnce(&mut C, &mut Option<A>, DictationId, Option<String>),
+  on_retype: impl FnOnce(&mut C, &mut Option<A>, Option<FocusTarget>, Option<u64>),
+  on_timeout: impl FnOnce(&mut C, &mut Option<A>) -> Option<A>,
+) -> bool {
+  match event {
+    Ok(Command::Key(id, action, account)) => {
+      *active = on_key(ctx, active, id, action, account);
+      true
+    }
+    Ok(Command::SwitchMicrophone(id, device)) => {
+      on_switch(ctx, active, id, device);
+      true
+    }
+    Ok(Command::Retype { focus, generation }) => {
+      on_retype(ctx, active, focus, generation);
+      true
+    }
+    Ok(Command::Discard) => {
+      let mut ctx_ref = Some(ctx);
+      let Some(active_val) = active.take() else {
+        return true;
+      };
+      let id = id_of(&active_val);
+      if let Some(c) = ctx_ref.take() {
+        run_end(c, active_val, RecordingEnd::Cancel);
+        ended_without_key(c, id);
+      }
+      true
+    }
+    Err(RecvTimeoutError::Timeout) => {
+      *active = on_timeout(ctx, active);
+      true
+    }
+    Err(RecvTimeoutError::Disconnected) => {
+      // Dictation was turned off with the key still down: nothing is kept.
+      if let Some(active_val) = active.take() {
+        let id = id_of(&active_val);
+        run_end(ctx, active_val, RecordingEnd::Cancel);
+        ended_without_key(ctx, id);
+      }
+      false
+    }
+  }
+}
+
+/// Maps key actions that end an active recording to their [`RecordingEnd`].
+const fn action_recording_end(action: Action) -> Option<RecordingEnd> {
+  match action {
+    Action::Finish => Some(RecordingEnd::Complete(Ending::Key)),
+    Action::Cancel | Action::Discard | Action::SingleTap => Some(RecordingEnd::Cancel),
+    Action::Start
+    | Action::UnrecordedTap
+    | Action::Confirm
+    | Action::Lock
+    | Action::Pause
+    | Action::Resume
+    | Action::AskCancel
+    | Action::KeepRecording => None,
+  }
 }
 
 /// Starts dictation `id`; `None` when it cannot record, and then the key's
@@ -666,19 +749,11 @@ fn act(
       dictation_preview::keep_recording(app);
       Some(active)
     }
-    Action::Finish => {
-      end_recording(
-        app,
-        &mut Some(active),
-        worker,
-        RecordingEnd::Complete(Ending::Key),
-      );
-      None
-    }
-    // Escape, a tap or a shortcut on the key: nothing is transcribed.
-    Action::Cancel | Action::Discard | Action::SingleTap => {
+    Action::Finish | Action::Cancel | Action::Discard | Action::SingleTap => {
       let id = active.id;
-      end_recording(app, &mut Some(active), worker, RecordingEnd::Cancel);
+      let end =
+        action_recording_end(action).expect("ending key actions map to a RecordingEnd");
+      end_recording(app, &mut Some(active), worker, end);
       if action == Action::SingleTap {
         dictation_preview::show_hint(app, id);
       }
@@ -783,8 +858,7 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
   }
   let device = capture.recorder.device_now();
   let mut moved = None;
-  let mut cloud_partial = false;
-  let outcome = match finish(
+  let finish_result = finish(
     app,
     capture,
     Delivery {
@@ -797,13 +871,42 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
     },
     worker,
     &mut moved,
-  ) {
+  );
+  let outcome = apply_complete_outcome(
+    ending,
+    finish_result,
+    |failed| dictation::report_input_failure(app, failed, device.clone()),
+    |failed, retype_generation| {
+      dictation::report_input_failure_with_retype(
+        app,
+        failed,
+        device.clone(),
+        retype_generation,
+      )
+    },
+    || crate::dictation_notice::on_cloud_partial(app),
+    || crate::dictation_notice::on_length_limit(app),
+  );
+  dictation::set_phase(app, Phase::Idle);
+  end(app, &trace, outcome, moved);
+}
+
+fn apply_complete_outcome(
+  ending: Ending,
+  finish_result: Result<Delivered, DeliveryFailure>,
+  on_cut_short: impl FnOnce(Failed),
+  on_failure: impl FnOnce(Failed, Option<u64>),
+  on_cloud_partial: impl FnOnce(),
+  on_length_limit: impl FnOnce(),
+) -> Outcome {
+  let mut cloud_partial = false;
+  let outcome = match finish_result {
     Ok(Delivered::Inserted { method, cut_short }) => {
       if let Some(failed) = cut_short {
-        dictation::report_input_failure(app, failed, device);
+        on_cut_short(failed);
         if failed.failure == Failure::CloudTranscription {
           cloud_partial = true;
-          crate::dictation_notice::on_cloud_partial(app);
+          on_cloud_partial();
         }
       }
       match method {
@@ -818,22 +921,16 @@ fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: E
       failed,
       retype_generation,
     }) => {
-      dictation::report_input_failure_with_retype(
-        app,
-        failed,
-        device,
-        retype_generation,
-      );
+      on_failure(failed, retype_generation);
       Outcome::Failed(failed)
     }
   };
   // Told after the text, which matters more; a lost microphone is told by
   // its own failure.
   if show_length_limit_notice(ending, outcome, cloud_partial) {
-    crate::dictation_notice::on_length_limit(app);
+    on_length_limit();
   }
-  dictation::set_phase(app, Phase::Idle);
-  end(app, &trace, outcome, moved);
+  outcome
 }
 
 /// Logs the hold: how long, how much audio, how many stretches were cut
@@ -961,46 +1058,27 @@ fn show_length_limit_notice(
 }
 
 /// Keeps `active_cancelled` registered through transcription, AI cleanup,
-/// and `wait_for_released_modifiers()` until right before the first key or
-/// paste (or any early return).
+/// and `wait_for_released_modifiers()` until right before keeping history or
+/// sending the first key or paste (or any early return).
 struct ClearActiveCancelOnDrop<'a> {
-  app: &'a AppHandle,
+  state: &'a dictation::DictationState,
   cancelled: Arc<AtomicBool>,
 }
 
 impl Drop for ClearActiveCancelOnDrop<'_> {
   fn drop(&mut self) {
-    dictation::clear_active_cancelled(self.app, &self.cancelled);
+    self.state.clear_active_cancelled(&self.cancelled);
   }
 }
 
 impl ClearActiveCancelOnDrop<'_> {
-  /// Clears the registration right before the first key or paste and reports
-  /// whether cancellation was requested up to that moment.
+  /// Clears the registration right before keeping history or sending the first
+  /// key or paste and reports whether cancellation was requested up to that moment.
   fn into_cancelled(self) -> bool {
     let cancelled = Arc::clone(&self.cancelled);
     drop(self);
     cancelled.load(Ordering::SeqCst)
   }
-}
-
-/// Runs the pre-send wait and clears+checks cancellation right before `send`.
-#[cfg(test)]
-fn run_before_send_for_test<T>(
-  state: &dictation::DictationState,
-  cancelled: &Arc<AtomicBool>,
-  wait_for_modifiers: impl FnOnce() -> bool,
-  send: impl FnOnce() -> T,
-) -> Result<Option<T>, Failure> {
-  if !wait_for_modifiers() {
-    state.clear_active_cancelled(cancelled);
-    return Err(Failure::ShortcutHeld);
-  }
-  state.clear_active_cancelled(cancelled);
-  if cancelled.load(Ordering::SeqCst) {
-    return Ok(None);
-  }
-  Ok(Some(send()))
 }
 
 /// Logs how the dictation ended; whatever the end, the preview goes.
@@ -1083,9 +1161,7 @@ impl Capture {
   }
 
   fn recorded_duration(&self) -> Duration {
-    Duration::from_secs_f64(
-      self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
-    )
+    Duration::from_secs_f64(self.recorded as f64 / f64::from(self.recorder.rate.max(1)))
   }
 
   /// Whether a hands-free dictation's last words were a stop phrase and
@@ -1310,8 +1386,9 @@ fn finish(
   }
   // Keep `active_cancelled` registered through transcription, AI cleanup, and
   // `wait_for_released_modifiers()` until right before the first key or paste.
+  let dictation_state = app.state::<dictation::DictationState>();
   let clear_cancel = ClearActiveCancelOnDrop {
-    app,
+    state: dictation_state.inner(),
     cancelled: Arc::clone(&cancelled),
   };
   let rest = segmenter.finish();
@@ -1588,40 +1665,34 @@ fn deliver(
   clear_cancel: ClearActiveCancelOnDrop<'_>,
 ) -> (Result<bool, Failed>, InsertionTrace, bool, Option<u64>) {
   let Target { focus, joining } = target;
-  // Focus may have moved to a password field meanwhile: such text is
-  // neither kept nor typed.
-  if dictation_focus::in_password_field(dictation_focus::current(app).as_ref()) {
-    return (
-      Err(Failure::PasswordField.into()),
-      InsertionTrace::default(),
-      false,
-      None,
-    );
-  }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
   let plain = dictation_cleanup::typed_text(text, cleaned);
-  // Kept before typing, so a dictation that cannot be typed is not lost.
-  let kept = clipboard::keep_dictation(app, &plain, identifier);
-  let kept_in_history = kept.is_some();
-  if let Some(history_id) = kept {
-    dictation::remember_last(
-      app,
-      LastDictation {
-        source: LastSource::History(history_id),
-        transcript: text.to_string(),
-        cleaned: cleaned.map(<[Segment]>::to_vec),
-      },
-    );
-  }
   let mut insertion_trace = InsertionTrace::default();
-  let typed = type_into_focus(
-    app,
-    text,
-    cleaned,
-    Target { focus, joining },
-    &mut insertion_trace,
-    moved,
-    Some(clear_cancel),
+  let (typed, kept_in_history) = deliver_with(
+    || dictation_focus::in_password_field(dictation_focus::current(app).as_ref()),
+    |on_ready_to_send| {
+      type_into_focus(
+        app,
+        text,
+        cleaned,
+        Target { focus, joining },
+        &mut insertion_trace,
+        moved,
+        Some(clear_cancel),
+        on_ready_to_send,
+      )
+    },
+    || clipboard::keep_dictation(app, &plain, identifier),
+    |history_id| {
+      dictation::remember_last(
+        app,
+        LastDictation {
+          source: LastSource::History(history_id),
+          transcript: text.to_string(),
+          cleaned: cleaned.map(<[Segment]>::to_vec),
+        },
+      );
+    },
   );
   let retype_generation = if !kept_in_history
     && !cancelled.load(Ordering::SeqCst)
@@ -1687,6 +1758,7 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>, generation: Option<u6
     &mut insertion_trace,
     &mut moved,
     None,
+    || {},
   ) {
     Ok(_typed) => {
       tracing::info!(method = ?insertion_trace.method, "dictation retype: inserted")
@@ -1766,8 +1838,40 @@ struct Target<'a> {
   joining: &'a dictation_continuation::Joining<'a>,
 }
 
+/// Keeps history and remembers the last dictation only once `run_type` has
+/// passed the final cancellation check right before sending. If sending then
+/// fails, history and last dictation are already written.
+fn deliver_with<T>(
+  in_password_field: impl FnOnce() -> bool,
+  run_type: impl FnOnce(&mut dyn FnMut()) -> Result<Option<T>, Failure>,
+  keep_history: impl FnOnce() -> Option<String>,
+  remember_last: impl FnOnce(String),
+) -> (Result<Option<T>, Failure>, bool) {
+  // Focus may have moved to a password field meanwhile: such text is
+  // neither kept nor typed.
+  if in_password_field() {
+    return (Err(Failure::PasswordField), false);
+  }
+  let mut kept_in_history = false;
+  let mut keep = Some((keep_history, remember_last));
+  let mut on_ready_to_send = || {
+    if let Some((keep_history, remember_last)) = keep.take()
+      && let Some(history_id) = keep_history()
+    {
+      kept_in_history = true;
+      remember_last(history_id);
+    }
+  };
+  let typed = run_type(&mut on_ready_to_send);
+  (typed, kept_in_history)
+}
+
 /// Types the dictation into the app pressed in, and returns the text that
 /// went in, or `Ok(None)` if cancelled right before the first key or paste.
+#[expect(
+  clippy::too_many_arguments,
+  reason = "threads the post-cancel-check hook directly without a wrapper struct"
+)]
 fn type_into_focus(
   app: &AppHandle,
   text: &str,
@@ -1776,6 +1880,7 @@ fn type_into_focus(
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
   clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce(),
 ) -> Result<Option<String>, Failure> {
   let Target { focus, joining } = target;
   let typed = type_checked(
@@ -1786,6 +1891,7 @@ fn type_into_focus(
     insertion_trace,
     moved,
     clear_cancel,
+    on_ready_to_send,
   );
   match &typed {
     Ok(Some(strokes)) => {
@@ -1797,6 +1903,33 @@ fn type_into_focus(
     .map(|strokes| strokes.map(|strokes| dictation_continuation::typed_text(&strokes)))
 }
 
+fn type_checked_with<P, R>(
+  wait_for_modifiers: impl FnOnce() -> bool,
+  prepare: impl FnOnce() -> Result<P, Failure>,
+  clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce(),
+  send: impl FnOnce(P) -> Result<R, Failure>,
+) -> Result<Option<R>, Failure> {
+  // A modifier still held down would turn typed text into shortcuts.
+  if !wait_for_modifiers() {
+    return Err(Failure::ShortcutHeld);
+  }
+  let prepared = prepare()?;
+  // Last cancellation check right before keeping history or sending the first
+  // key or paste; once cleared, typing is never interrupted in the middle.
+  if let Some(cancel) = clear_cancel
+    && cancel.into_cancelled()
+  {
+    return Ok(None);
+  }
+  on_ready_to_send();
+  send(prepared).map(Some)
+}
+
+#[expect(
+  clippy::too_many_arguments,
+  reason = "threads the post-cancel-check hook directly without a wrapper struct"
+)]
 fn type_checked(
   app: &AppHandle,
   text: &str,
@@ -1805,67 +1938,67 @@ fn type_checked(
   insertion_trace: &mut InsertionTrace,
   moved: &mut Option<dictation_focus::Moved>,
   clear_cancel: Option<ClearActiveCancelOnDrop<'_>>,
+  on_ready_to_send: impl FnOnce(),
 ) -> Result<Option<Vec<Stroke>>, Failure> {
   let Target { focus, joining } = target;
-  // A modifier still held down would turn typed text into shortcuts.
-  if !dictation_input::wait_for_released_modifiers() {
-    return Err(Failure::ShortcutHeld);
-  }
-  // The wait above can let a password field take focus in the same window,
-  // so the field is checked again just before anything is typed.
-  let (current, read) = dictation_trace::timed(|| dictation_focus::current(app));
-  insertion_trace.focus_read = Some(read);
-  if dictation_focus::in_password_field(current.as_ref()) {
-    return Err(Failure::PasswordField);
-  }
-  if let (Some(pressed), Some(now)) = (focus, current.as_ref()) {
-    *moved = dictation_focus::moved(pressed, now);
-  }
-  // Transcription and cleanup take a moment; text goes only to the app the
-  // speaker pressed the shortcut in.
-  match dictation_focus::insertion(focus, current.as_ref()) {
-    Insertion::Allowed => {}
-    Insertion::FocusMoved => return Err(Failure::FocusChanged),
-    Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
-  }
-  // An unidentified press never enables formatting. A client identified
-  // only at delivery can still require remote pacing or terminal shortcuts.
-  let class = match focus {
-    Some(target) => AppClass::of(target.identifier.as_deref()),
-    None => match AppClass::of(
-      current
-        .as_ref()
-        .and_then(|target| target.identifier.as_deref()),
-    ) {
-      class @ (AppClass::Remote | AppClass::Terminal) => class,
-      _ => AppClass::Other,
+  type_checked_with(
+    dictation_input::wait_for_released_modifiers,
+    || {
+      // The wait above can let a password field take focus in the same window,
+      // so the field is checked again just before anything is typed.
+      let (current, read) = dictation_trace::timed(|| dictation_focus::current(app));
+      insertion_trace.focus_read = Some(read);
+      if dictation_focus::in_password_field(current.as_ref()) {
+        return Err(Failure::PasswordField);
+      }
+      if let (Some(pressed), Some(now)) = (focus, current.as_ref()) {
+        *moved = dictation_focus::moved(pressed, now);
+      }
+      // Transcription and cleanup take a moment; text goes only to the app the
+      // speaker pressed the shortcut in.
+      match dictation_focus::insertion(focus, current.as_ref()) {
+        Insertion::Allowed => {}
+        Insertion::FocusMoved => return Err(Failure::FocusChanged),
+        Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
+      }
+      // An unidentified press never enables formatting. A client identified
+      // only at delivery can still require remote pacing or terminal shortcuts.
+      let class = match focus {
+        Some(target) => AppClass::of(target.identifier.as_deref()),
+        None => match AppClass::of(
+          current
+            .as_ref()
+            .and_then(|target| target.identifier.as_deref()),
+        ) {
+          class @ (AppClass::Remote | AppClass::Terminal) => class,
+          _ => AppClass::Other,
+        },
+      };
+      let strokes = dictation_continuation::join(
+        dictation_cleanup::strokes(text, cleaned, class),
+        joining,
+        current.as_ref(),
+      );
+      Ok((current, class, strokes))
     },
-  };
-  let strokes = dictation_continuation::join(
-    dictation_cleanup::strokes(text, cleaned, class),
-    joining,
-    current.as_ref(),
-  );
-  let insert_text = dictation::insert_text(app);
-  // Last cancellation check right before the first key or paste; once cleared,
-  // typing is never interrupted in the middle.
-  if let Some(cancel) = clear_cancel
-    && cancel.into_cancelled()
-  {
-    return Ok(None);
-  }
-  // The field changes now: a watch of the dictation before ends unlearned.
-  crate::dictation_edits::stop();
-  crate::dictation_paste::delivery::send(
-    app,
-    current.as_ref(),
-    class,
-    insert_text,
-    &strokes,
-    &mut insertion_trace.method,
-    &mut insertion_trace.paste_replaced_refused,
-  )?;
-  Ok(Some(strokes))
+    clear_cancel,
+    on_ready_to_send,
+    |(current, class, strokes)| {
+      let insert_text = dictation::insert_text(app);
+      // The field changes now: a watch of the dictation before ends unlearned.
+      crate::dictation_edits::stop();
+      crate::dictation_paste::delivery::send(
+        app,
+        current.as_ref(),
+        class,
+        insert_text,
+        &strokes,
+        &mut insertion_trace.method,
+        &mut insertion_trace.paste_replaced_refused,
+      )?;
+      Ok(strokes)
+    },
+  )
 }
 
 /// How one stretch becomes text: stella AI for this dictation, or the
@@ -6973,12 +7106,12 @@ mod tests {
 
       let mut active = Some(first_id);
       let end_time = Duration::from_millis(200) + MINIMUM_HOLD;
-      let recording_end = match case {
+      let event = match case {
         Case::KeyCancel => {
           let actions = gesture.as_mut().unwrap().handle(Input::Escape, end_time);
           assert!(actions.contains(&Action::Cancel), "{name}");
           current = None;
-          RecordingEnd::Cancel
+          Ok(Command::Key(first_id, Action::Cancel, None))
         }
         Case::NormalKey => {
           let g = gesture.as_mut().unwrap();
@@ -6990,40 +7123,91 @@ mod tests {
             "{name}"
           );
           current = None;
-          RecordingEnd::Complete(Ending::Key)
+          Ok(Command::Key(first_id, Action::Finish, None))
         }
         Case::DictationOff => {
-          // Turning dictation off tears down the key listener first.
+          // Turning dictation off tears down the key listener first, then closes the channel.
           gesture = None;
           current = None;
-          RecordingEnd::Cancel
+          Err(RecvTimeoutError::Disconnected)
         }
         Case::SignOut | Case::Quit => {
           state.cancel_active();
           assert!(flag.load(Ordering::SeqCst), "{name}");
-          assert!(matches!(rx.try_recv(), Ok(Command::Discard)), "{name}");
-          RecordingEnd::Cancel
+          Ok(
+            rx.try_recv()
+              .expect("cancel_active must queue Command::Discard"),
+          )
         }
-        Case::LengthLimit => RecordingEnd::Complete(Ending::Capture(CaptureEnd::Full)),
-        Case::FinalCloudFailure => RecordingEnd::Complete(Ending::CloudFailed),
-        Case::MicrophoneGone => {
-          RecordingEnd::Complete(Ending::Capture(CaptureEnd::Lost))
-        }
-        Case::StopPhrase => RecordingEnd::Complete(Ending::StopPhrase),
+        Case::LengthLimit
+        | Case::FinalCloudFailure
+        | Case::MicrophoneGone
+        | Case::StopPhrase => Err(RecvTimeoutError::Timeout),
       };
 
-      end_recording_with(
+      let mut ctx = (&mut gesture, &mut current);
+      let _keep_running = step_engine_event(
+        event,
         &mut active,
-        recording_end,
+        &mut ctx,
         |id| *id,
-        |_id, _end| {},
-        |id| {
-          if current == Some(id)
+        |_ctx, _id, _end| {},
+        |(gesture, current), id| {
+          if **current == Some(id)
             && let Some(g) = gesture.as_mut()
           {
-            current = None;
+            **current = None;
             let _ = g.handle(Input::Ended, end_time);
           }
+        },
+        |(gesture, current), active, id, action, _account| {
+          if active.is_some_and(|cur| cur == id)
+            && let Some(end) = action_recording_end(action)
+          {
+            end_recording_with(
+              active,
+              end,
+              |id| *id,
+              |_, _| {},
+              |id| {
+                if **current == Some(id)
+                  && let Some(g) = gesture.as_mut()
+                {
+                  **current = None;
+                  let _ = g.handle(Input::Ended, end_time);
+                }
+              },
+            );
+          }
+          active.take()
+        },
+        |_, _, _, _| {},
+        |_, _, _, _| {},
+        |(gesture, current), active| {
+          let ending = match case {
+            Case::LengthLimit => Some(Ending::Capture(CaptureEnd::Full)),
+            Case::FinalCloudFailure => Some(Ending::CloudFailed),
+            Case::MicrophoneGone => Some(Ending::Capture(CaptureEnd::Lost)),
+            Case::StopPhrase => Some(Ending::StopPhrase),
+            _ => None,
+          };
+          if let Some(ending) = ending {
+            end_recording_with(
+              active,
+              RecordingEnd::Complete(ending),
+              |id| *id,
+              |_, _| {},
+              |id| {
+                if **current == Some(id)
+                  && let Some(g) = gesture.as_mut()
+                {
+                  **current = None;
+                  let _ = g.handle(Input::Ended, end_time);
+                }
+              },
+            );
+          }
+          active.take()
         },
       );
       assert!(active.is_none(), "{name}: active must be cleared");
@@ -7055,76 +7239,168 @@ mod tests {
   }
 
   #[test]
-  fn cancel_during_modifier_wait_skips_send_and_clears_before_typing() {
+  fn cancel_during_modifier_wait_leaves_history_and_last_dictation_empty() {
     let state = dictation::tests::state(true);
     let cancelled = Arc::new(AtomicBool::new(false));
     state.register_active_cancelled(Arc::clone(&cancelled));
 
+    let mut history: Vec<String> = Vec::new();
     let mut sent = false;
-    let result = run_before_send_for_test(
-      &state,
-      &cancelled,
-      || {
-        // Sign-out arrives while waiting for modifiers to be released.
-        state.cancel_active();
-        true
+    let clear_cancel = ClearActiveCancelOnDrop {
+      state: &state,
+      cancelled: Arc::clone(&cancelled),
+    };
+    let (typed, kept_in_history) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || {
+            // Sign-out arrives while waiting for modifiers to be released.
+            state.cancel_active();
+            true
+          },
+          || Ok("secret dictation".to_string()),
+          Some(clear_cancel),
+          on_ready_to_send,
+          |text| {
+            sent = true;
+            Ok(text)
+          },
+        )
       },
       || {
-        sent = true;
+        history.push("secret dictation".to_string());
+        Some("hist-1".to_string())
+      },
+      |history_id| {
+        let _ = state.remember_last_state(LastDictation {
+          source: LastSource::History(history_id),
+          transcript: "secret dictation".to_string(),
+          cleaned: None,
+        });
       },
     );
-    assert_eq!(result, Ok(None));
+    assert_eq!(typed, Ok(None));
+    assert!(!kept_in_history);
     assert!(
       !sent,
       "sign-out during modifier wait must not type or paste"
     );
+    assert!(
+      history.is_empty(),
+      "cancelled dictation must not be written to clipboard history"
+    );
+    assert!(
+      state.last_for_test().is_none(),
+      "cancelled dictation must not be written to last_dictation"
+    );
 
-    // Once sending starts, the flag is already cleared so a mid-typing cancel
-    // does not set it or interrupt typing.
+    // When not cancelled, history and last_dictation are written right before
+    // send, so a send failure still keeps the text, and a mid-send cancel
+    // cannot interrupt sending because ClearActiveCancelOnDrop already cleared.
     let cancelled2 = Arc::new(AtomicBool::new(false));
     state.register_active_cancelled(Arc::clone(&cancelled2));
-    let mut sent2 = false;
-    let result2 = run_before_send_for_test(
-      &state,
-      &cancelled2,
-      || true,
+    let clear_cancel2 = ClearActiveCancelOnDrop {
+      state: &state,
+      cancelled: Arc::clone(&cancelled2),
+    };
+    let (typed2, kept_in_history2) = deliver_with(
+      || false,
+      |on_ready_to_send| {
+        type_checked_with(
+          || true,
+          || Ok("kept text".to_string()),
+          Some(clear_cancel2),
+          on_ready_to_send,
+          |_text: String| {
+            state.cancel_active();
+            Err::<String, _>(Failure::PasteUnread)
+          },
+        )
+      },
       || {
-        state.cancel_active();
-        sent2 = true;
+        history.push("kept text".to_string());
+        Some("hist-2".to_string())
+      },
+      |history_id| {
+        let _ = state.remember_last_state(LastDictation {
+          source: LastSource::History(history_id),
+          transcript: "kept text".to_string(),
+          cleaned: None,
+        });
       },
     );
-    assert_eq!(result2, Ok(Some(())));
-    assert!(sent2);
-    assert!(!cancelled2.load(Ordering::SeqCst));
+    assert_eq!(typed2, Err(Failure::PasteUnread));
+    assert!(kept_in_history2);
+    assert_eq!(history, vec!["kept text".to_string()]);
+    assert_eq!(
+      state.last_for_test().map(|last| last.transcript),
+      Some("kept text".to_string())
+    );
+    assert!(
+      !cancelled2.load(Ordering::SeqCst),
+      "ClearActiveCancelOnDrop must clear before sending starts"
+    );
   }
 
   #[test]
   fn length_limit_notice_skipped_on_cloud_partial_or_cancelled() {
-    assert!(show_length_limit_notice(
+    let run = |ending, finish_result| {
+      let mut cloud_partial_notified = false;
+      let mut length_limit_notified = false;
+      let outcome = apply_complete_outcome(
+        ending,
+        finish_result,
+        |_| {},
+        |_, _| {},
+        || cloud_partial_notified = true,
+        || length_limit_notified = true,
+      );
+      (outcome, cloud_partial_notified, length_limit_notified)
+    };
+
+    // Normal length-limit completion shows length-limit notice.
+    let (outcome, partial, limit) = run(
       Ending::Capture(CaptureEnd::Full),
-      Outcome::Typed,
-      false,
-    ));
-    assert!(!show_length_limit_notice(
+      Ok(Delivered::Inserted {
+        method: Method::Typed(crate::dictation_trace::TypingReason::Preference),
+        cut_short: None,
+      }),
+    );
+    assert_eq!(outcome, Outcome::Typed);
+    assert!(!partial);
+    assert!(limit);
+
+    // Length limit together with cloud partial shows only cloud-partial notice.
+    let (outcome, partial, limit) = run(
       Ending::Capture(CaptureEnd::Full),
-      Outcome::Typed,
-      true,
-    ));
-    assert!(!show_length_limit_notice(
+      Ok(Delivered::Inserted {
+        method: Method::Typed(crate::dictation_trace::TypingReason::Preference),
+        cut_short: Some(Failure::CloudTranscription.into()),
+      }),
+    );
+    assert_eq!(outcome, Outcome::Typed);
+    assert!(partial);
+    assert!(!limit);
+
+    // Cancelled dictation shows no length-limit notice.
+    let (outcome, partial, limit) =
+      run(Ending::Capture(CaptureEnd::Full), Ok(Delivered::Cancelled));
+    assert_eq!(outcome, Outcome::Cancelled);
+    assert!(!partial);
+    assert!(!limit);
+
+    // PasteUnread failure shows no length-limit notice.
+    let (outcome, partial, limit) = run(
       Ending::Capture(CaptureEnd::Full),
-      Outcome::Pasted,
-      true,
-    ));
-    assert!(!show_length_limit_notice(
-      Ending::Capture(CaptureEnd::Full),
-      Outcome::Cancelled,
-      false,
-    ));
-    assert!(!show_length_limit_notice(
-      Ending::Capture(CaptureEnd::Full),
-      Outcome::Failed(Failure::PasteUnread.into()),
-      false,
-    ));
+      Err(DeliveryFailure {
+        failed: Failure::PasteUnread.into(),
+        retype_generation: None,
+      }),
+    );
+    assert_eq!(outcome, Outcome::Failed(Failure::PasteUnread.into()));
+    assert!(!partial);
+    assert!(!limit);
   }
 
   #[test]

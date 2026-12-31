@@ -1076,66 +1076,109 @@ impl CloudSession {
     // The first HTTP request in `transcribe()` already reserved its slot in
     // `Transcription::upload_front`; every extra WAV piece and model-refusal
     // retry takes a fresh slot asynchronously before sending.
-    let first_slot_taken = Cell::new(true);
-    let wait_budget = Cell::new(*slot_wait);
-    let take_slot = || {
-      let first_slot_taken = &first_slot_taken;
-      let wait_budget = &wait_budget;
-      async move {
-        if first_slot_taken.replace(false) {
-          return Ok(());
-        }
-        let started = tokio::time::Instant::now();
-        let outcome = crate::dictation_live::CloudBudget::shared()
-          .wait_and_take(0, wait_budget.get(), cancelled)
-          .await;
-        wait_budget.set(wait_budget.get().saturating_sub(started.elapsed()));
-        match outcome {
-          crate::dictation_live::SlotWait::Taken => Ok(()),
-          crate::dictation_live::SlotWait::Cancelled => Err(STOPPED.to_string()),
-          crate::dictation_live::SlotWait::TimedOut => Err(RETRY_LATER.to_string()),
-        }
-      }
-    };
+    let shared_budget = crate::dictation_live::CloudBudget::shared();
+    let slot_waiter = ExtraSlotWaiter::new(&shared_budget, *slot_wait, cancelled);
     let active_budget = Cell::new(*budget);
-    let text = upload_with_slots(
-      pieces,
-      || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
-      &take_slot,
-      |piece| {
-        let take_retry_slot = &take_slot;
-        let refused_model = &refused_model;
-        let active_budget = &active_budget;
-        send_replacing(
-          piece,
-          &model,
-          &may_read_again,
-          &replacement,
-          move |piece, model| async move {
-            send_timed(active_budget, || {
-              send_piece(app, binding, piece, &model, language, words)
-            })
-            .await
-          },
-          move || {
-            replace_for_retry(
-              active_budget,
-              move || replacing(app, stored, refused_model),
-              take_retry_slot,
-              move || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
-            )
-          },
-        )
-      },
-    )
-    .await;
+    let text = slot_waiter
+      .upload_pieces(
+        pieces,
+        || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
+        |piece| {
+          let slot_waiter = &slot_waiter;
+          let refused_model = &refused_model;
+          let active_budget = &active_budget;
+          send_replacing(
+            piece,
+            &model,
+            &may_read_again,
+            &replacement,
+            move |piece, model| async move {
+              send_timed(active_budget, || {
+                send_piece(app, binding, piece, &model, language, words)
+              })
+              .await
+            },
+            move || {
+              replace_for_retry(
+                active_budget,
+                move || replacing(app, stored, refused_model),
+                move || slot_waiter.take_slot(),
+                move || {
+                  dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst)
+                },
+              )
+            },
+          )
+        },
+      )
+      .await;
     *budget = active_budget.get();
-    *slot_wait = wait_budget.get();
+    *slot_wait = slot_waiter.remaining();
     self.read_again |= !may_read_again.get();
     if let Some((choice, offered)) = replacement.into_inner() {
       self.adopt(&choice, &offered)?;
     }
     text
+  }
+}
+
+/// Shared slot-wait budget for extra WAV pieces and model-refusal retries
+/// within one [`CloudSession::transcribe`] call.
+struct ExtraSlotWaiter<'a> {
+  cloud_budget: &'a crate::dictation_live::CloudBudget,
+  cancelled: &'a AtomicBool,
+  first_slot_taken: Cell<bool>,
+  wait_budget: Cell<Duration>,
+}
+
+impl<'a> ExtraSlotWaiter<'a> {
+  const fn new(
+    cloud_budget: &'a crate::dictation_live::CloudBudget,
+    slot_wait: Duration,
+    cancelled: &'a AtomicBool,
+  ) -> Self {
+    Self {
+      cloud_budget,
+      cancelled,
+      first_slot_taken: Cell::new(true),
+      wait_budget: Cell::new(slot_wait),
+    }
+  }
+
+  fn remaining(&self) -> Duration {
+    self.wait_budget.get()
+  }
+
+  async fn take_slot(&self) -> Result<(), String> {
+    if self.first_slot_taken.replace(false) {
+      return Ok(());
+    }
+    let started = tokio::time::Instant::now();
+    let outcome = self
+      .cloud_budget
+      .wait_and_take(0, self.wait_budget.get(), self.cancelled)
+      .await;
+    self
+      .wait_budget
+      .set(self.wait_budget.get().saturating_sub(started.elapsed()));
+    match outcome {
+      crate::dictation_live::SlotWait::Taken => Ok(()),
+      crate::dictation_live::SlotWait::Cancelled => Err(STOPPED.to_string()),
+      crate::dictation_live::SlotWait::TimedOut => Err(RETRY_LATER.to_string()),
+    }
+  }
+
+  async fn upload_pieces<F, Fut>(
+    &self,
+    pieces: Vec<Vec<u8>>,
+    allowed: impl Fn() -> bool,
+    send_piece: F,
+  ) -> Result<String, String>
+  where
+    F: FnMut(Vec<u8>) -> Fut,
+    Fut: Future<Output = Result<String, String>>,
+  {
+    upload_with_slots(pieces, allowed, || self.take_slot(), send_piece).await
   }
 }
 
@@ -2827,7 +2870,13 @@ mod tests {
     // 1. HTTP status classification (read_chunk_answer / read_bounded path).
     let status_cases: &[(&str, StatusCode, &[u8], bool, bool)] = &[
       // (name, status, body, passing_before_refresh, passing_after_refresh)
-      ("429_rate_limit", StatusCode::TOO_MANY_REQUESTS, b"", true, true),
+      (
+        "429_rate_limit",
+        StatusCode::TOO_MANY_REQUESTS,
+        b"",
+        true,
+        true,
+      ),
       ("503_busy", StatusCode::SERVICE_UNAVAILABLE, b"", true, true),
       (
         "503_model_unavailable",
@@ -2836,18 +2885,72 @@ mod tests {
         false,
         false,
       ),
-      ("500_internal", StatusCode::INTERNAL_SERVER_ERROR, b"", true, true),
+      (
+        "500_internal",
+        StatusCode::INTERNAL_SERVER_ERROR,
+        b"",
+        true,
+        true,
+      ),
       ("502_bad_gateway", StatusCode::BAD_GATEWAY, b"", true, true),
-      ("504_gateway_timeout", StatusCode::GATEWAY_TIMEOUT, b"", true, true),
-      ("408_request_timeout", StatusCode::REQUEST_TIMEOUT, b"", true, true),
-      ("401_unauthorized", StatusCode::UNAUTHORIZED, b"", true, false),
+      (
+        "504_gateway_timeout",
+        StatusCode::GATEWAY_TIMEOUT,
+        b"",
+        true,
+        true,
+      ),
+      (
+        "408_request_timeout",
+        StatusCode::REQUEST_TIMEOUT,
+        b"",
+        true,
+        true,
+      ),
+      (
+        "401_unauthorized",
+        StatusCode::UNAUTHORIZED,
+        b"",
+        true,
+        false,
+      ),
       ("403_forbidden", StatusCode::FORBIDDEN, b"", true, false),
-      ("400_bad_request", StatusCode::BAD_REQUEST, b"", false, false),
+      (
+        "400_bad_request",
+        StatusCode::BAD_REQUEST,
+        b"",
+        false,
+        false,
+      ),
       ("404_not_found", StatusCode::NOT_FOUND, b"", false, false),
-      ("405_method_not_allowed", StatusCode::METHOD_NOT_ALLOWED, b"", false, false),
-      ("413_payload_too_large", StatusCode::PAYLOAD_TOO_LARGE, b"", false, false),
-      ("415_unsupported_media", StatusCode::UNSUPPORTED_MEDIA_TYPE, b"", false, false),
-      ("422_unprocessable", StatusCode::UNPROCESSABLE_ENTITY, b"", false, false),
+      (
+        "405_method_not_allowed",
+        StatusCode::METHOD_NOT_ALLOWED,
+        b"",
+        false,
+        false,
+      ),
+      (
+        "413_payload_too_large",
+        StatusCode::PAYLOAD_TOO_LARGE,
+        b"",
+        false,
+        false,
+      ),
+      (
+        "415_unsupported_media",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        b"",
+        false,
+        false,
+      ),
+      (
+        "422_unprocessable",
+        StatusCode::UNPROCESSABLE_ENTITY,
+        b"",
+        false,
+        false,
+      ),
     ];
 
     for &(name, status, body, expected_first, expected_second) in status_cases {
@@ -2889,19 +2992,51 @@ mod tests {
       ("model_withdrawn", MODEL_WITHDRAWN, false),
       ("model_unreadable", MODEL_UNREADABLE, false),
       ("stopped_or_cancelled", STOPPED, false),
-      ("audio_too_large", "dictation audio is larger than stella AI accepts", false),
+      (
+        "audio_too_large",
+        "dictation audio is larger than stella AI accepts",
+        false,
+      ),
       ("unreplaced_model_refused", MODEL_REFUSED, false),
     ];
     for &(name, err, expected_passing) in direct_cases {
       let mut auth_refreshed = false;
-      let outcome = classify_transcribe_error(err.to_string(), &mut auth_refreshed, || {
-        panic!("{name}: unexpected sign-in refresh");
-      });
+      let outcome =
+        classify_transcribe_error(err.to_string(), &mut auth_refreshed, || {
+          panic!("{name}: unexpected sign-in refresh");
+        });
       assert_eq!(
         matches!(outcome, CloudError::RetryLater),
         expected_passing,
         "{name}: classification mismatch ({outcome:?})"
       );
     }
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn send_within_extra_piece_respects_remaining_slot_wait_budget() {
+    let budget = crate::dictation_live::CloudBudget::with_clock(|| Duration::ZERO);
+    // Server Retry-After is 10 s, longer than the 2 s left in `slot_wait`.
+    budget.note_retry_after(Duration::from_secs(10));
+    let cancelled = AtomicBool::new(false);
+    let waiter = ExtraSlotWaiter::new(&budget, Duration::from_secs(2), &cancelled);
+    let result = tokio::time::timeout(
+      Duration::from_secs(5),
+      waiter.upload_pieces(
+        vec![vec![1], vec![2]],
+        || true,
+        |piece| async move {
+          if piece == vec![1] {
+            Ok("first".to_string())
+          } else {
+            panic!("second piece must time out waiting for slot within 2 s")
+          }
+        },
+      ),
+    )
+    .await
+    .expect("extra piece must bound its slot wait to the remaining 2 s, not 60 s");
+    assert_eq!(result, Err(RETRY_LATER.to_string()));
+    assert_eq!(waiter.remaining(), Duration::ZERO);
   }
 }
