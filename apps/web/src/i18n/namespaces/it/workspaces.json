@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Questo passaggio è troppo lungo per essere contrassegnato. Selezionane uno più breve."
       },
       "backToPeek": "Torna all’anteprima",
+      "contentEditor": {
+        "arrow": "Disegna una freccia",
+        "edit": "Modifica PDF",
+        "editText": "Modifica testo",
+        "ellipse": "Disegna un’ellisse",
+        "failed": "Impossibile applicare la modifica. Prova con un’altra selezione o un testo più breve.",
+        "image": "Inserisci immagine",
+        "images": "Trascina un’immagine per spostarla o fai clic per sostituirla",
+        "ink": "Disegna a mano libera",
+        "line": "Disegna una linea",
+        "rectangle": "Disegna un rettangolo",
+        "text": "Aggiungi testo"
+      },
       "evidence": "Motivazione",
       "hiddenText": {
         "heading": "Testo nascosto",

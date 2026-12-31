@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Este pasaje es demasiado largo para marcarlo. Selecciona uno más corto."
       },
       "backToPeek": "Volver a la vista previa",
+      "contentEditor": {
+        "arrow": "Dibujar una flecha",
+        "edit": "Editar PDF",
+        "editText": "Editar texto",
+        "ellipse": "Dibujar una elipse",
+        "failed": "No se pudo aplicar el cambio. Prueba con otra selección o con un texto más corto.",
+        "image": "Insertar imagen",
+        "images": "Arrastra una imagen para moverla o haz clic para sustituirla",
+        "ink": "Dibujar a mano alzada",
+        "line": "Dibujar una línea",
+        "rectangle": "Dibujar un rectángulo",
+        "text": "Añadir texto"
+      },
       "evidence": "Justificación",
       "hiddenText": {
         "heading": "Texto oculto",

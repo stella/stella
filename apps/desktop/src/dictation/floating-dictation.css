@@ -37,6 +37,16 @@
   max-height: 54px;
 }
 
+[data-slot="dictation-speech"] p:has(kbd) {
+  line-height: 24px;
+}
+
+[data-slot="dictation-speech"] kbd {
+  background: var(--dictation-menu-hover);
+  border-color: var(--dictation-edge);
+  color: var(--dictation-text);
+}
+
 [data-slot="dictation-capsule"] {
   display: flex;
   align-items: center;

@@ -144,6 +144,37 @@ describe("page transformation plans", () => {
     expect(crop.height).toBeCloseTo(150);
   });
 
+  test("crops a rotated page relative to the visible intersection of inherited boxes", () => {
+    const bytes = pdfObjects([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 600] /CropBox [-100 100 300 800] >>",
+      "<< /Type /Page /Parent 2 0 R /Resources <<>> >>",
+    ]);
+    const [output] = transformPagePlan({
+      sources: [{ id: "s", bytes: toArrayBuffer(bytes) }],
+      pages: [
+        {
+          id: "p",
+          sourceId: "s",
+          sourcePageIndex: 0,
+          rotation: 90,
+          crop: { x: 0.1, y: 0.2, width: 0.7, height: 0.6 },
+        },
+      ],
+      outputs: [["p"]],
+    });
+    if (!output) {
+      throw new Error("Expected one transformed output");
+    }
+    using pdf = new PdfDocument(output);
+    const crop = pageGeometry(pdf, 0);
+    expect(crop.rotation).toBe(90);
+    expect(crop.x).toBeCloseTo(60);
+    expect(crop.y).toBeCloseTo(150);
+    expect(crop.width).toBeCloseTo(180);
+    expect(crop.height).toBeCloseTo(350);
+  });
+
   test.each([
     { rotation: 90 as const, x: 0.2, y: 0.1, width: 0.6, height: 0.7 },
     { rotation: 180 as const, x: 0.2, y: 0.2, width: 0.7, height: 0.6 },

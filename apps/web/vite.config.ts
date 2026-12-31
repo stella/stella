@@ -362,6 +362,24 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     logCapPlugin(),
     versionManifestPlugin(),
     stellaLogoPlugin(),
+    {
+      name: "pdf-font-notices",
+      generateBundle() {
+        const fonts = new URL(
+          "../../packages/pdf-engine/fonts/",
+          import.meta.url,
+        );
+        for (const name of readdirSync(fonts)) {
+          if (name.endsWith("-LICENSE.txt")) {
+            this.emitFile({
+              type: "asset",
+              fileName: `fonts/${name}`,
+              source: readFileSync(new URL(name, fonts)),
+            });
+          }
+        }
+      },
+    },
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
     serverOnlyBuildGuard(),

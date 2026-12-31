@@ -12,6 +12,13 @@ describe("runtime asset contracts", () => {
       new Worker(new URL("./classic.js", import.meta.url));
       new Worker(new URL("./common.cts", import.meta.url));
       new SharedWorker(new URL("@/workers/shared.mts", import.meta.url));
+      new Worker(
+        new URL(
+          "../../../../../../workers/pdf-content-worker.ts",
+          import.meta.url,
+        ),
+        { type: "module" },
+      );
       import worker from "./default?worker";
       import inlineWorker from "./inline?worker&inline";
       import workerUrl from "@/workers/url?worker&url";
@@ -22,6 +29,7 @@ describe("runtime asset contracts", () => {
       "./classic.js",
       "./common.cts",
       "@/workers/shared.mts",
+      "../../../../../../workers/pdf-content-worker.ts",
       "./default",
       "./inline",
       "@/workers/url",

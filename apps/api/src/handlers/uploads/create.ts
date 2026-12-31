@@ -52,6 +52,7 @@ const entityCreatePresignBodySchema = v.object({
 const entityVersionPresignBodySchema = v.object({
   purpose: v.literal("entity_version"),
   expectedPropertyId: v.optional(resourceIdSchema("property")),
+  expectedCurrentVersionId: v.optional(resourceIdSchema("entityVersion")),
   entityId: resourceIdSchema("entity"),
   ...documentUploadFileFields,
 });
@@ -165,6 +166,7 @@ const presignUpload = createSafeHandler(
     if (purposeBody.purpose === "entity_version") {
       const validation = yield* validateEntityVersion({
         safeDb,
+        expectedCurrentVersionId: purposeBody.expectedCurrentVersionId,
         workspaceId,
         entityId: purposeBody.entityId,
       });

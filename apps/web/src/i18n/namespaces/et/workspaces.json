@@ -1469,6 +1469,19 @@
         "refusedTooLong": "See lõik on märkimiseks liiga pikk. Valige lühem."
       },
       "backToPeek": "Tagasi sirvimisrežiimi",
+      "contentEditor": {
+        "arrow": "Joonista nool",
+        "edit": "Muuda PDF-i",
+        "editText": "Muuda teksti",
+        "ellipse": "Joonista ellips",
+        "failed": "Muudatust ei saanud rakendada. Proovi teist valikut või lühemat teksti.",
+        "image": "Lisa pilt",
+        "images": "Pildi teisaldamiseks lohista seda, asendamiseks klõpsa sellel",
+        "ink": "Joonista vabakäeliselt",
+        "line": "Joonista joon",
+        "rectangle": "Joonista ristkülik",
+        "text": "Lisa tekst"
+      },
       "evidence": "Põhjendus",
       "hiddenText": {
         "heading": "Peidetud tekst",

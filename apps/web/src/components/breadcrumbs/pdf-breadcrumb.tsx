@@ -108,7 +108,7 @@ export const PdfBreadcrumb = () => {
     canRenameDocumentCrumb({
       entityId,
       canUpdateEntity,
-      isLastCrumb: pdfMode !== "organize",
+      isLastCrumb: pdfMode === undefined,
     });
 
   return (
@@ -152,7 +152,7 @@ export const PdfBreadcrumb = () => {
 
           const crumbLink = (
             <TrailLink
-              isParent={pdfMode === "organize"}
+              isParent={pdfMode !== undefined}
               className="hover:text-foreground max-w-64 min-w-0"
               params={{ workspaceId, viewId }}
               onDoubleClick={(event) => {
@@ -199,7 +199,7 @@ export const PdfBreadcrumb = () => {
             unsaved arrangement, so the caret waits until that ends. */}
         {rename.state.mode !== "edit" &&
         pendingName === null &&
-        pdfMode !== "organize" &&
+        pdfMode === undefined &&
         entityId.length > 0 ? (
           <DocumentSwitcher
             entityId={entityId}
@@ -214,7 +214,7 @@ export const PdfBreadcrumb = () => {
           header={DOCX_EDITOR_SLOT.main}
         />
       </BreadcrumbItem>
-      {pdfMode === "organize" && (
+      {pdfMode !== undefined && (
         <>
           <BreadcrumbSeparator className="shrink-0" />
           <BreadcrumbItem className="shrink-0">

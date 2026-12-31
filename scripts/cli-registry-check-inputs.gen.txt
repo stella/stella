@@ -250,6 +250,7 @@ packages/pdf-engine/letters-shown.ts
 packages/pdf-engine/lines.ts
 packages/pdf-engine/page-editor.ts
 packages/pdf-engine/png-pixels.ts
+packages/pdf-engine/signatures.ts
 packages/permissions/src/index.ts
 packages/permissions/src/role-grants.ts
 packages/png-encode/src/index.ts

@@ -18,7 +18,7 @@ const SOURCE_EXTENSIONS = [
 ] as const;
 const SOURCE_EXTENSION_PATTERN = /\.(?:[cm]?[jt]sx?)$/u;
 const DIRECT_WORKER_PATTERN =
-  /new\s+(?:Shared)?Worker\s*\(\s*new URL\(\s*["']([^"']+\.(?:[cm]?[jt]sx?))["']\s*,\s*import\.meta\.url\s*\)/gu;
+  /new\s+(?:Shared)?Worker\s*\(\s*new URL\(\s*["']([^"']+\.(?:[cm]?[jt]sx?))["']\s*,\s*import\.meta\.url\s*(?:,\s*)?\)/gu;
 const WORKER_URL_IMPORT_PATTERN =
   /from\s*["']([^"'?]+)\?(?:shared)?worker(?:&(?:inline|url))?["']/gu;
 const URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/iu;
