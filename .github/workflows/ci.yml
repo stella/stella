@@ -1065,7 +1065,7 @@ jobs:
             echo "required=$required" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          required=false
+          required=true
           number="$PR_NUMBER"
           if [[ "$EVENT_NAME" == "merge_group" ]]; then
             if [[ ! "$MERGE_GROUP_HEAD_REF" =~ /pr-([0-9]+)-[0-9a-f]+$ ]]; then
