@@ -225,7 +225,7 @@ esac
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-}, 30_000);
+}, 35_000);
 
 // Checkouts other than the network retry helper, which is pinned to the
 // workflow's own revision and holds only scripts/retry.sh and, where Bun runs

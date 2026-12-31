@@ -425,7 +425,7 @@ for (const taskName of ["typecheck", "//#typecheck:repo"] as const) {
         await server.stop(true);
         rmSync(directory, { recursive: true, force: true });
       }
-    }, 30_000);
+    }, 35_000);
   }
 }
 
@@ -537,5 +537,5 @@ for (const fixture of [
         rmSync(externalDirectory, { recursive: true, force: true });
       }
     }
-  }, 30_000);
+  }, 35_000);
 }

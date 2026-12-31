@@ -28,7 +28,6 @@ import {
   readMigrationBaseSnapshot,
   readMigrationChanges,
 } from "./check-migration-order";
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 const migrationDirectory = (name: string) => `apps/api/drizzle/${name}`;
 const FILE_NAME = "20260801120000_existing";
@@ -1339,5 +1338,5 @@ const exerciseMigrationCli = async () => {
 test(
   "the migration CLI rejects bad new dependencies and accepts an aliased base edit",
   exerciseMigrationCli,
-  1400 * HOSTED_SCAN_FACTOR,
+  35_000,
 );

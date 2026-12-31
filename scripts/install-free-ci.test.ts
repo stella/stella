@@ -25,7 +25,6 @@ import {
   installFreeInvocations,
   lexShell,
 } from "./install-free-ci";
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 import { submodulePaths } from "./submodule-paths";
 import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
@@ -2030,25 +2029,21 @@ test("preserved staging proof commands resolve to their built-in import closure"
 });
 
 // timeout: follows the install-free import graph across all workflows.
-test(
-  "every workflow's install-free Bun commands load only built-ins",
-  () => {
-    const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
-      .filter((name) => /\.ya?ml$/u.test(name))
-      .map((name) => `.github/workflows/${name}`);
-    expect(workflows).toContain(CI_WORKFLOW);
-    const problems = workflows.flatMap((workflow) =>
-      installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
-        (invocation) =>
-          invocation.classification.type === "unclassified" &&
-          NO_FETCH_COMMAND.test(invocation.command)
-            ? []
-            : invocationProblems(REPO_ROOT, invocation).map(
-                (problem) => `${workflow}: ${problem}`,
-              ),
-      ),
-    );
-    expect(problems).toEqual([]);
-  },
-  2000 * HOSTED_SCAN_FACTOR,
-);
+test("every workflow's install-free Bun commands load only built-ins", () => {
+  const workflows = readdirSync(path.join(REPO_ROOT, ".github/workflows"))
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .map((name) => `.github/workflows/${name}`);
+  expect(workflows).toContain(CI_WORKFLOW);
+  const problems = workflows.flatMap((workflow) =>
+    installFreeInvocations({ root: REPO_ROOT, workflow }).flatMap(
+      (invocation) =>
+        invocation.classification.type === "unclassified" &&
+        NO_FETCH_COMMAND.test(invocation.command)
+          ? []
+          : invocationProblems(REPO_ROOT, invocation).map(
+              (problem) => `${workflow}: ${problem}`,
+            ),
+    ),
+  );
+  expect(problems).toEqual([]);
+}, 35_000);

@@ -2019,7 +2019,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
         run: |
-          bun test scripts/check-parser-versions.test.ts
+          bun test --timeout 35000 scripts/check-parser-versions.test.ts
           bun scripts/check-parser-versions.ts
 
       # The Markdown checks and the dated waiver guard share this install.
@@ -2741,7 +2741,7 @@ jobs:
           : "${base:?source-fingerprint-guard could not resolve the comparison base}"
           # The nightly's own test file: it runs the check against
           # RATCHET_BASE_REF, and its unit cases pin the evolution rules.
-          RATCHET_BASE_REF="$base" bun test scripts/source-fingerprint-baseline.test.ts
+          RATCHET_BASE_REF="$base" bun test --timeout 35000 scripts/source-fingerprint-baseline.test.ts
 
       - name: Typecheck-cost baseline guard
         continue-on-error: ${{ github.event_name == 'merge_group' }}
@@ -2752,7 +2752,7 @@ jobs:
         # so a broken guard cannot pass silently.
         run: |
           bun scripts/typecheck-baseline.ts --self-test
-          bun test scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
+          bun test --timeout 35000 scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
           bun scripts/typecheck-baseline.ts --check-delta "$RUNNER_TEMP/typecheck-base.json"
 
   # Ends a failed merge group from a job that checks nothing out. It starts
@@ -3149,7 +3149,7 @@ jobs:
         # and an npm, Yarn or pnpm lockfile skips it entirely. Needs no
         # dependency install.
         run: |
-          bun test scripts/check-standalone-lockfiles.test.ts
+          bun test --timeout 35000 scripts/check-standalone-lockfiles.test.ts
           bun scripts/check-standalone-lockfiles.ts
 
       - name: Standalone negated shell statement guard
@@ -3161,7 +3161,7 @@ jobs:
         # Also rejects pipes into readers that can exit early (`grep -q`,
         # `head`), which pipefail can fail after the match was found.
         run: |
-          bun test scripts/check-standalone-negated-shell.test.ts
+          bun test --timeout 35000 scripts/check-standalone-negated-shell.test.ts
           bun scripts/check-standalone-negated-shell.ts
 
       - name: Tauri package alignment
@@ -3178,7 +3178,7 @@ jobs:
             required=$(bun scripts/check-tauri-package-alignment.ts --requires-check "${files[@]}")
           fi
           if [[ "$required" == true ]]; then
-            bun test scripts/check-tauri-package-alignment.test.ts
+            bun test --timeout 35000 scripts/check-tauri-package-alignment.test.ts
             bun scripts/check-tauri-package-alignment.ts
           fi
 
@@ -3188,7 +3188,7 @@ jobs:
           CI_CHECK_INPUTS: tracked-tree+generated-inputs
         id: static_check_009
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Tauri counterpart autofix tests')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_009 != 'true') }}
-        run: bun test scripts/fix-tauri-package-alignment.test.ts scripts/tauri-autofix-workflow.test.ts
+        run: bun test --timeout 35000 scripts/fix-tauri-package-alignment.test.ts scripts/tauri-autofix-workflow.test.ts
 
       - name: Lockfile release-age guard
         id: lockfile_ages
@@ -3206,7 +3206,7 @@ jobs:
           CI_CHECK_CONTEXT: "Reads registry publish times, current date and base lockfile additions."
           BASE_SHA: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: |
-          bun test scripts/check-lockfile-release-ages.test.ts
+          bun test --timeout 35000 scripts/check-lockfile-release-ages.test.ts
           bun scripts/check-lockfile-release-ages.ts --base "$BASE_SHA"
 
       - *checks_turbo_cache
@@ -3256,7 +3256,7 @@ jobs:
         # wall-clock cap stops a working check on a loaded runner.
         timeout-minutes: 5
         run: |
-          bun test scripts/network-baseline-coverage.test.ts &&
+          bun test --timeout 35000 scripts/network-baseline-coverage.test.ts &&
           bun scripts/network-baseline-scope.ts validate apps/web/e2e/network-baseline.json --route-tree apps/web/src/routeTree.gen.ts --context apps/web/e2e/.network-baseline-context.json
 
       - name: Restore route network baseline
@@ -4907,7 +4907,7 @@ jobs:
 
       - name: Test migration safety rules and historical findings
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: bun test scripts/check-migration-safety.test.ts scripts/check-migration-index-builds.test.ts apps/api/scripts/migration-roles.test.ts
+        run: bun test --timeout 35000 scripts/check-migration-safety.test.ts scripts/check-migration-index-builds.test.ts apps/api/scripts/migration-roles.test.ts
 
       - name: Check migration coverage
         timeout-minutes: 5

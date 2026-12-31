@@ -37,6 +37,7 @@ import {
   generatorsForFiles,
   orderGenerators,
 } from "./generated-files";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const WORKFLOW_URL = new URL(
@@ -1225,7 +1226,9 @@ test("type-aware autofix fixtures require a successful dependency install", asyn
   expect(step.condition).toContain(
     "needs.ci-plan.outputs.package_checks_required == 'true'",
   );
-  expect(step.run).toContain("bun test scripts/autofix-type-aware.test.ts");
+  expect(step.run).toContain(
+    `bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/autofix-type-aware.test.ts`,
+  );
   const invariants = named("Test CI workflow invariants").run;
   expect(invariants).not.toContain("scripts/autofix-type-aware.test.ts");
   expect(invariants).not.toContain(

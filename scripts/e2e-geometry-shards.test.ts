@@ -362,4 +362,4 @@ test.describe("explicit suite overrides", () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+}, 35_000);

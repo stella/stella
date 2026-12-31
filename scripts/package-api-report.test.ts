@@ -35,7 +35,7 @@ import { selectReportPackages } from "./package-api-report-write";
 
 // timeout: each case type-checks fixture packages and their published
 // declarations, 5 to 12 seconds on a loaded CI runner.
-setDefaultTimeout(30_000);
+setDefaultTimeout(35_000);
 
 const roots: string[] = [];
 afterEach(() => {

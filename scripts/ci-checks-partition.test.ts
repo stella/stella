@@ -927,7 +927,7 @@ const withoutTestTimeout = (step: Step): Step => {
   return {
     ...step,
     run: run.replaceAll(
-      /^(\s*bun (?:test|scripts\/run-unlisted-script-tests\.ts)) --timeout(?:=| )\d+\b/gmu,
+      /^(\s*(?:[A-Z_]+=\S+ )*bun (?:test|scripts\/run-unlisted-script-tests\.ts)) --timeout(?:=| )\d+\b/gmu,
       "$1",
     ),
   };
@@ -1795,7 +1795,7 @@ test("CI legs normalize only the complete canonical cancellation tail and its pe
 });
 
 test("the store cache save supervisor runs exactly once in the rest leg", () => {
-  const command = "bun test scripts/ci-store-save.test.ts";
+  const command = `bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/ci-store-save.test.ts`;
   const owners = partitions.flatMap(({ steps }, index) =>
     steps
       .filter((step) =>
@@ -2787,6 +2787,79 @@ test("implicit nested parallel tests cannot omit their contention timeout", () =
       },
     ]),
   );
+});
+
+// Limits a script test step states because its own work needs another one.
+const OWN_SCRIPT_TEST_LIMITS: Readonly<Record<string, number>> = {
+  "scripts/capability-shard-merge.test.ts": 400_000,
+  "scripts/check-playwright-config-scope.test.ts": 5000,
+  "scripts/ci-plan.test.ts": 50_000,
+  "scripts/cli-contract-derived.test.ts": 300_000,
+  "scripts/cli-runtime-pack.test.ts": 240_000,
+};
+
+const ROOT_TEST =
+  /(?<=^|[\s"'])(?:\.\/)?((?:scripts|\.oxlint-plugins)\/[^\s"']*)/u;
+
+/** `bun test` commands naming a script or lint test without the right limit. */
+const scriptTestsWithoutLimit = (file: string, text: string): string[] =>
+  text
+    .replaceAll(/^\s*#.*$/gmu, "")
+    .replaceAll(/\\\n\s*/gu, " ")
+    .split("\n")
+    .flatMap((line) => [...line.matchAll(/\bbun test\b([^&|;]*)/gu)])
+    .flatMap(([command, testArguments = ""]) => {
+      const named = ROOT_TEST.exec(testArguments)?.[1];
+      if (named === undefined) {
+        return [];
+      }
+      const limit = /\s--timeout[= ](\d+)(?=\s|$)/u.exec(testArguments)?.[1];
+      const expected = OWN_SCRIPT_TEST_LIMITS[named] ?? SCRIPT_TEST_TIMEOUT_MS;
+      return Number(limit) === expected
+        ? []
+        : [`${file}: ${command.trim()} (expected --timeout ${expected})`];
+    });
+
+test("every CI step that names a script or lint test states its limit", () => {
+  const files = [
+    ...new Bun.Glob(
+      ".github/{ci-checks,workflows,actions}/**/*.{yml,yaml}",
+    ).scanSync({ cwd: repository, dot: true }),
+  ].toSorted();
+  expect(files).toContain(".github/ci-checks/ci-checks-policy.yml");
+  expect(files).toContain(".github/workflows/nightly-test.yml");
+  const texts = files.map((file) => ({
+    file,
+    text: readFileSync(new URL(`../${file}`, import.meta.url), "utf-8"),
+  }));
+  expect(
+    texts.flatMap(({ file, text }) => scriptTestsWithoutLimit(file, text)),
+  ).toEqual([]);
+  // Strip the limits, and the same files are reported.
+  for (const { file, text } of texts) {
+    const stripped = text.replaceAll(
+      /(\bbun test) --timeout[= ]\d+(?= (?:\.\/)?scripts\/)/gu,
+      "$1",
+    );
+    expect(scriptTestsWithoutLimit(file, stripped).length > 0, file).toBe(
+      stripped !== text,
+    );
+  }
+});
+
+test.each([
+  ["bun test scripts/a.test.ts", 1],
+  ["bun test --timeout 5000 scripts/a.test.ts", 1],
+  ["bun test ./.oxlint-plugins/__tests__/a.test.ts", 1],
+  ["bun test \\\n  scripts/a.test.ts", 1],
+  ["bun test packages/a.test.ts scripts/a.test.ts", 1],
+  ["bun scripts/a.ts && bun test scripts/a.test.ts", 1],
+  [`bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/a.test.ts`, 0],
+  ["bun test --timeout 50000 scripts/ci-plan.test.ts", 0],
+  ["bun test packages/agent-engine/scripts/a.test.ts", 0],
+  ["# bun test scripts/a.test.ts", 0],
+])("%s: %d without the right limit", (command, count) => {
+  expect(scriptTestsWithoutLimit("step.yml", command)).toHaveLength(count);
 });
 
 const expectContinuation = (steps: readonly Step[], leg: string) => {

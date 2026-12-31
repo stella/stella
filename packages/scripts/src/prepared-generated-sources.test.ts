@@ -163,7 +163,7 @@ test("every prepared output has required identity and byte coverage", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, 35_000);
 
 test("CLI runtime preparation preserves verified modules and generates npm catalog shards", () => {
   const { root, manifest, write } = fixture();

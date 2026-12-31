@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 // timeout: matrix tests run several isolated subprocess scenarios serially.
-setDefaultTimeout(20_000);
+setDefaultTimeout(35_000);
 
 const HELPER = path.resolve(import.meta.dir, "gh-retry.sh");
 const FAKE_GH = `#!/usr/bin/env python3

@@ -408,7 +408,7 @@ test("the local base cache follows the measuring checkout and never replaces a h
     expect((await check()).code).toBe(1);
     expect(files()).toHaveLength(3);
   });
-}, 30_000);
+}, 35_000);
 
 test.concurrent(
   "a metric increase fails even with a forged committed budget",
@@ -542,7 +542,7 @@ test("per-file shrink-only metrics follow Git-detected file moves", async () => 
       "edits below Git's similarity threshold are treated as a deletion plus an addition",
     );
   });
-}, 30_000);
+}, 35_000);
 
 test.concurrent(
   "the measured base overrides stale headroom and explicit merge-group bases",
@@ -639,7 +639,7 @@ test.each([
       { branch, mutableOrigin: true },
     );
   },
-  30_000,
+  35_000,
 );
 
 test.concurrent(
@@ -1697,7 +1697,7 @@ test("untracked files cannot increase file, duplication, directory or dependency
     expect(staged.code, staged.output).toBe(1);
     expect(staged.output).toContain("as-casts: 6 -> 16");
   });
-}, 25_000);
+}, 35_000);
 
 test.concurrent(
   "malformed ledger and dependency schemas fail in both measurement roles",
