@@ -1,7 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { GitPullRequestIcon, PlusIcon } from "@stll/ui/icons";
+import { PencilLineIcon, PlusIcon } from "@stll/ui/icons";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -31,7 +31,7 @@ export const useSkillReviewActions = (
   const actions: EntityAction[] = [];
   if (onOpenReview !== null) {
     actions.push({
-      icon: <GitPullRequestIcon />,
+      icon: <PencilLineIcon />,
       label: [
         t("skillHistory.proposals"),
         ...(openCount === 0 ? [] : [format.number(openCount)]),

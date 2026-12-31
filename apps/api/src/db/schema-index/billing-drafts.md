@@ -4,7 +4,7 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## billing_draft_user_settings · `billingDraftUserSettings` · billing-drafts.ts:18 · rls
+## billing_draft_user_settings · `billingDraftUserSettings` · billing-drafts.ts:18
 
 ```text
 billing_draft_user_settings.organization_id  safeOrganizationId  fk,not null       billing-drafts.ts:21

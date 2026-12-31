@@ -15,6 +15,7 @@ const endLabels = {
   "not-stated": NOT_STATED,
   "stated-until": (date: string, from: string | null) =>
     from === null ? `uvedeno do ${date}` : `od ${from}, uvedeno do ${date}`,
+  "force-unknown": (from: string) => `není známo, zda je od ${from} účinné`,
 };
 
 const endOn = (versionValidTo: string | null) =>
@@ -102,13 +103,61 @@ describe("an end the source does not state", () => {
   });
 });
 
-test("a stated limit is printed on its day", () => {
-  const end = legislationWindowEnd({
+test.each([
+  ["2027-01-01", "2026-12-31"],
+  ["2024-03-01", "2024-02-29"],
+  ["2025-03-01", "2025-02-28"],
+])(
+  "a claim that ends before %s is printed on its last day",
+  (claimCutoff, lastDay) => {
+    const end = legislationWindowEnd({
+      versionValidTo: null,
+      claimCutoff,
+      windowDispositionBasis: null,
+    });
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end }),
+    ).toBe(`od ${day("2024-01-01")}, uvedeno do ${day(lastDay)}`);
+    expect(formatValidityRange({ ...LABELS, validFrom: null, end })).toBe(
+      `uvedeno do ${day(lastDay)}`,
+    );
+    expect(range("2024-01-01", claimCutoff)).toBe(
+      `${day("2024-01-01")} – ${day(lastDay)}`,
+    );
+  },
+);
+
+test("a claim that ends on or before the start leaves force unknown from the start", () => {
+  const claimUntil = (claimCutoff: string) =>
+    legislationWindowEnd({
+      versionValidTo: null,
+      claimCutoff,
+      windowDispositionBasis: null,
+    });
+  for (const claimCutoff of ["2017-01-01", "2016-12-31", "2010-05-05"]) {
+    const end = claimUntil(claimCutoff);
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2017-01-01", end }),
+    ).toBe(`není známo, zda je od ${day("2017-01-01")} účinné`);
+  }
+  expect(
+    formatValidityRange({
+      ...LABELS,
+      validFrom: "2017-01-01",
+      end: claimUntil("2017-01-02"),
+    }),
+  ).toBe(`od ${day("2017-01-01")}, uvedeno do ${day("2017-01-01")}`);
+});
+
+test("a day that is no date is printed as a dash", () => {
+  const claimed = legislationWindowEnd({
     versionValidTo: null,
-    claimCutoff: "2024-03-01",
+    claimCutoff: "2024-02-30",
     windowDispositionBasis: null,
   });
-  expect(formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end })).toBe(
-    `od ${day("2024-01-01")}, uvedeno do ${day("2024-03-01")}`,
-  );
+  for (const end of [endOn("2024-02-30"), claimed]) {
+    expect(
+      formatValidityRange({ ...LABELS, validFrom: "2024-01-01", end }),
+    ).toContain("—");
+  }
 });

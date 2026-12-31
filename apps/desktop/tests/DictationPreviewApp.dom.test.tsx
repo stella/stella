@@ -33,7 +33,7 @@ afterAll(async () => {
 });
 
 const CLEANING_UP = defaultMessages.transcribe.cleaned.running;
-const SKIP_HINT = "Press Esc to type the text as heard.";
+const SKIP_HINT = "Esc Skip";
 
 const CHANGED_EVENT = "dictation-preview-changed";
 

@@ -3474,6 +3474,15 @@ const config = {
                 utilities: ["[&>span:last-child]:truncate"],
               },
               {
+                path: "packages/ui/src/components/textarea.tsx",
+                reason:
+                  "The browser draws a field's prompt; an empty composer keeps it on one line.",
+                utilities: [
+                  "placeholder-shown:truncate",
+                  "placeholder:truncate",
+                ],
+              },
+              {
                 path: "packages/ui/src/components/tooltip.tsx",
                 reason:
                   "The viewport cuts the outgoing content to one line while the popup morphs to the incoming content's size.",

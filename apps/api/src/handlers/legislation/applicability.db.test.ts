@@ -143,6 +143,24 @@ const claimDays = [-1, 0, 1].flatMap((offset) =>
   }),
 );
 
+/** Acts kept as one undated text: the limit is their only stated day. */
+const undatedClaims = [-1, 0, 1].map((offset) => {
+  const eli = `CZ/2008/${String(730 + offset)}`;
+  const claimCutoff = daysFromToday(offset);
+  return {
+    eli,
+    id: version({
+      eli,
+      kind: "unversioned",
+      from: null,
+      to: null,
+      claimCutoff,
+    }),
+    claimCutoff,
+    inForce: offset > 0,
+  } as const;
+});
+
 // --- The two dated canaries ------------------------------------------------
 //
 // A Work whose publisher states two zero-length windows, stored reversed:
@@ -1646,6 +1664,19 @@ test("the shelf never announces open wording with a cutoff", async () => {
     ),
   ).toEqual([]);
 });
+
+test.each(undatedClaims)(
+  "an undated act is listed in force only before its limit ($eli)",
+  async ({ eli, id, claimCutoff, inForce }) => {
+    const status = inForce ? "current" : "unknown";
+    expect(await readEli(eli)).toMatchObject({ id, status, claimCutoff });
+    for (const validity of ["in-force", "unknown"] as const) {
+      expect((await listed({ validity })).some((item) => item.id === id)).toBe(
+        validity === (inForce ? "in-force" : "unknown"),
+      );
+    }
+  },
+);
 
 test.each(claimDays)(
   "today governs status and the requested day governs validity for $eli",

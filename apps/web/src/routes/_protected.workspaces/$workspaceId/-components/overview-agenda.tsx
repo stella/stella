@@ -18,7 +18,6 @@ import {
   List,
   ListGroup,
   ListGroupAction,
-  ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
 } from "@stll/ui/list-shell";
@@ -42,6 +41,8 @@ import { detached } from "@/lib/detached";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
+
+import { OverviewGroupHeader } from "./overview-view.pending";
 
 type AgendaTask = {
   updatedAt: string;
@@ -109,7 +110,7 @@ export const OverviewAgenda = ({
       label={t("tasks.newTask")}
       render={<ListGroup />}
     >
-      <ListGroupHeader>
+      <OverviewGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("workspaces.overview.upcomingTasks")}
@@ -146,7 +147,7 @@ export const OverviewAgenda = ({
             </Button>
           )}
         </ListGroupAction>
-      </ListGroupHeader>
+      </OverviewGroupHeader>
       <List>
         {tasks.length === 0 && (
           <ListEmpty>{t("workspaces.overview.noUpcomingTasks")}</ListEmpty>

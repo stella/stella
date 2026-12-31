@@ -44,7 +44,7 @@ type NativeRead = { type: "open" } | { message: string; type: "failed" };
 
 /** Renders the editor over a native side whose reads follow `native.read`. */
 const renderEditor = async (
-  native: { read: NativeRead },
+  native: { read: NativeRead; picture?: boolean },
   reactStrictMode = false,
 ) => {
   const reports: unknown[] = [];
@@ -55,7 +55,25 @@ const renderEditor = async (
           // oxlint-disable-next-line prefer-promise-reject-errors -- a native command rejects with a plain string
           await Promise.reject(native.read.message);
         }
+        if (native.picture) {
+          return {
+            ...CONTEXT,
+            item: {
+              ...CONTEXT.item,
+              type: "image",
+              width: 800,
+              height: 450,
+              byteSize: 1234,
+            },
+          };
+        }
         return CONTEXT;
+      }
+      if (
+        command === "clipboard_get_image" ||
+        command === "clipboard_get_image_preview"
+      ) {
+        return await new Promise(() => {});
       }
       if (command === "desktop_report_error") {
         reports.push(payload);
@@ -150,4 +168,25 @@ test("the error screen still answers a clip that cannot be read when it opens", 
   });
 
   await findByText(loadError);
+});
+
+test("the loading picture names the ink choices and starts with red selected", async () => {
+  const view = await renderEditor({ read: { type: "open" }, picture: true });
+  const labels = defaultMessages.clipboard;
+  const palette = await view.findByRole("group", { name: labels.markupColor });
+  expect(palette.matches(":disabled")).toBe(true);
+  for (const name of [
+    labels.markupRed,
+    labels.markupBlue,
+    labels.markupYellow,
+    labels.markupBlack,
+    labels.markupWhite,
+    labels.customColor,
+  ]) {
+    const button = view.getByRole("button", { name });
+    expect(palette.contains(button)).toBe(true);
+    expect(button.getAttribute("aria-pressed")).toBe(
+      String(name === labels.markupRed),
+    );
+  }
 });

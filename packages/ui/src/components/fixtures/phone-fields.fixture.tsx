@@ -14,8 +14,10 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "../combobox";
+import { SearchFieldFace } from "../control-face";
 import { Input } from "../input";
 import { SearchField } from "../search-field";
+import { Textarea } from "../textarea";
 import "./phone-fields.fixture.css";
 
 const MATTERS = ["Lease review", "Share purchase"];
@@ -39,6 +41,10 @@ const Fixture = () => {
           placeholder="Search…"
           value={pageQuery}
         />
+        {/* What stands in the search field's place while the page loads. */}
+        <span className="flex" data-testid="page-search-face">
+          <SearchFieldFace>Search…</SearchFieldFace>
+        </span>
         <Combobox items={MATTERS}>
           <ComboboxInput
             aria-label="Matter"
@@ -65,6 +71,19 @@ const Fixture = () => {
           data-testid="unstyled-input"
           unstyled
         />
+        {/* An empty composer is one line, however long its prompt. */}
+        {["Search", "Case number, act number, ECLI or keywords, in one box"].map(
+          (prompt, index) => (
+            <Textarea
+              appearance="composer"
+              aria-label={prompt}
+              data-testid={index === 0 ? "short-prompt" : "long-prompt"}
+              key={prompt}
+              placeholder={prompt}
+              rows={1}
+            />
+          ),
+        )}
       </section>
       <div
         className={cn(

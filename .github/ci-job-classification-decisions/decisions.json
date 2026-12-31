@@ -979,6 +979,10 @@
     "kind": "ordinary",
     "qualifier": "Records synthetic render measurements on explicit invocation; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/repeat-changed-specs.yml/repeat": {
+    "kind": "ordinary",
+    "qualifier": "Repeats the browser specs a pull request adds or changes, report only, with read-only repository, package and artifact tokens; no publication or deployment."
+  },
   "candidate:.github/workflows/route-scale-nightly.yml/build": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."

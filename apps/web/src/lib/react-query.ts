@@ -363,6 +363,31 @@ export const settlePageParts = async (
   drawn.abort();
 };
 
+/**
+ * Asks for a page's later parts together with what it cannot do without, and
+ * gives them `settlePageParts`' time once that is here: replies that come one
+ * by one leave the parts their turn, and a part that hangs or fails never
+ * keeps the page closed.
+ */
+export const readPageWithParts = async ({
+  onPartsError,
+  page,
+  parts,
+}: {
+  onPartsError: (error: unknown) => void;
+  page: () => Promise<unknown>;
+  parts: () => Promise<unknown>;
+}): Promise<void> => {
+  const reading = Result.tryPromise({ try: parts, catch: (cause) => cause });
+  await page();
+  await settlePageParts(async () => {
+    const read = await reading;
+    if (Result.isError(read)) {
+      onPartsError(read.error);
+    }
+  }, onPartsError);
+};
+
 /** `prefetchRouteQuery` for a list read page by page. */
 export const prefetchRouteInfiniteQuery = async <
   TQueryFnData,

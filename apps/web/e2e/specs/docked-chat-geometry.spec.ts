@@ -227,10 +227,7 @@ const expectSkillReaderGeometry = async (
     '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
   );
   const input = viewer.getByRole("textbox", {
-    name: messages.knowledge.agentSkills.fileInstruction.replace(
-      "{name}",
-      "SKILL.md",
-    ),
+    name: messages.knowledge.agentSkills.skillInstruction,
   });
   await expect(input).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,

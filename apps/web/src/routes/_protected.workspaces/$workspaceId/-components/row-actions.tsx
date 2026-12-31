@@ -174,6 +174,8 @@ import {
 } from "@/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr";
 import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 
+import { ROW_ACTIONS_BUTTON_SIZE } from "./row-actions.logic";
+
 export type VirtualAnchor = {
   getBoundingClientRect: () => DOMRect;
 };
@@ -1131,7 +1133,7 @@ export const RowActions = ({
             )}
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
-            render={<Button size="icon-xs" variant="ghost" />}
+            render={<Button size={ROW_ACTIONS_BUTTON_SIZE} variant="ghost" />}
             tabIndex={triggerTabIndex}
           />
         }

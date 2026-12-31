@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { FaceLabelPending, FieldTriggerFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
+import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -19,6 +20,8 @@ export const OrganizationTimeZoneRow = ({
   children,
 }: {
   title?: ReactNode;
+  /** Said in place of the description, in the room the description takes, so
+   *  the rows under it stay put whichever is shown. */
   hint?: ReactNode;
   /** The picker, which names itself, or its face. */
   children: ReactNode;
@@ -26,15 +29,21 @@ export const OrganizationTimeZoneRow = ({
   <SettingsRow
     control="value"
     footer={
-      <div className="text-muted-foreground flex flex-col gap-1 text-xs">
-        <span>
-          {hint ?? (
-            <PendingText
-              barClassName="w-52 max-w-full"
-              id="settings.organization.timeZone.description"
-            />
+      <div className="text-muted-foreground grid text-xs">
+        <span
+          className={cn(
+            "col-start-1 row-start-1",
+            hint !== undefined && "invisible",
           )}
+        >
+          <PendingText
+            barClassName="w-52 max-w-full"
+            id="settings.organization.timeZone.description"
+          />
         </span>
+        {hint !== undefined && (
+          <span className="col-start-1 row-start-1">{hint}</span>
+        )}
       </div>
     }
     title={
@@ -54,7 +63,7 @@ export const OrganizationTimeZoneRow = ({
 export const OrganizationTimeZoneCardPending = () => (
   <OrganizationTimeZoneRow>
     <FieldTriggerFace>
-      <FaceLabelPending className="w-48" />
+      <FaceLabelPending className="w-40" />
     </FieldTriggerFace>
   </OrganizationTimeZoneRow>
 );

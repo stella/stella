@@ -2247,6 +2247,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_TEST_TEMPLATE_DATABASE",
   "STELLA_TEST_OMIT_ASSET",
   "STELLA_TEST_RELEASE_NUMBERS",
+  // The desktop browser suite's typeface rules, from its setup to its workers.
+  "STELLA_TEST_TYPEFACE_RULES",
   "STELLA_UPDATE_PLAN_CONTRACTS",
   "STORED_AGENT_TEST_CREDENTIAL",
   "STORED_AGENT_TEST_VALUE",

@@ -20,6 +20,7 @@ const executionProfile = resolveE2eExecutionProfile(
 
 const ROUTE_SMOKE_SPEC = /route-smoke\.spec\.ts$/u;
 const DOCKED_CHAT_GEOMETRY_SPEC = /docked-chat-geometry\.spec\.ts$/u;
+const STEADY_NAVIGATION_SPEC = /steady-navigation\.spec\.ts$/u;
 const HEAP_GROWTH_CANARY_SPEC = /heap-growth-canary\.spec\.ts$/u;
 
 export default defineConfig({
@@ -72,6 +73,7 @@ export default defineConfig({
         ROUTE_SMOKE_SPEC,
         HEAP_GROWTH_CANARY_SPEC,
         DOCKED_CHAT_GEOMETRY_SPEC,
+        STEADY_NAVIGATION_SPEC,
       ],
       use: { ...devices["Desktop Chrome"] },
     },
@@ -79,6 +81,13 @@ export default defineConfig({
       // CI shards this uniform-cost matrix independently from the general suite.
       name: "docked-chat-geometry",
       testMatch: DOCKED_CHAT_GEOMETRY_SPEC,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      // Every screen on every kind of device: CI shards it on its own too, so
+      // its many tests do not all land on the last shards.
+      name: "steady-navigation",
+      testMatch: STEADY_NAVIGATION_SPEC,
       use: { ...devices["Desktop Chrome"] },
     },
     {

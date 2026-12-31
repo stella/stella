@@ -139,6 +139,9 @@ export const DIFF_SCOPED_STEPS = {
   "changed-journeys.yml:select#Select the journeys": operational(
     "Selects journeys for a report; the nightly run covers all of them.",
   ),
+  "repeat-changed-specs.yml:repeat#Select the changed specs": operational(
+    "Selects specs to repeat for a report; the browser shards give the verdict.",
+  ),
   "release.yml:resolve#Verify release source": diffComplete(
     "Checks the provenance of the commits in the release range.",
   ),

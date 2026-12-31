@@ -22,6 +22,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
       provisionEffectiveFrom: messages["statutes.provisionEffectiveFrom"],
       wordingStatedUntil: messages["statutes.wordingStatedUntil"],
       statedUntil: messages["statutes.statedUntil"],
+      forceUnknownFrom: messages["statutes.forceUnknownFrom"],
       provisionPartTextUnavailable:
         messages["statutes.provisionPartTextUnavailable"],
       openWithQuote: messages["legalReader.annotations.openWithQuote"],
@@ -56,6 +57,7 @@ export const readerMessages = (hostLocale: string | undefined) => {
     provisionEffectiveFrom: (date) => t("provisionEffectiveFrom", { date }),
     wordingStatedUntil: (dates) => t("wordingStatedUntil", dates),
     statedUntil: (date) => t("statedUntil", { date }),
+    forceUnknownFrom: (from) => t("forceUnknownFrom", { from }),
     openWithQuote: (label, quote) => t("openWithQuote", { label, quote }),
     textGapPage: (page) => t("textGapPage", { page }),
     provisionPartTextUnavailable: (provisionLabel) =>

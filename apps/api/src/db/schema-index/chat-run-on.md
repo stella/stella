@@ -4,7 +4,7 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## chat_run_on_user_choices · `chatRunOnUserChoices` · chat-run-on.ts:20 · rls
+## chat_run_on_user_choices · `chatRunOnUserChoices` · chat-run-on.ts:20
 
 Where a member last chose to run their chats in one organization, which a new chat starts from (`readNewChatStart`).
 

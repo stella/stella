@@ -13,7 +13,8 @@ import {
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
 import { detached } from "@/lib/detached";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { APIError } from "@/lib/errors/api";
+import { describeUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { skillProposalOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -25,10 +26,14 @@ import {
   type SkillProposalDecision,
 } from "./skill-history.logic";
 import { useReadSkillAgain } from "./use-read-skill-again";
-import { useSkillHistoryActions } from "./use-skill-history-actions";
+import {
+  useDeleteProposal,
+  useSkillHistoryActions,
+} from "./use-skill-history-actions";
 import { useSkillText } from "./use-skill-text";
 
 type ProposalReviewProps = {
+  canSend: boolean;
   organizationId: string;
   skillId: string;
   proposalId: string;
@@ -47,6 +52,7 @@ type ProposalReviewProps = {
  * it. Mounted per proposal, so the summary draft and the editor start clean.
  */
 export const ProposalReview = ({
+  canSend,
   organizationId,
   skillId,
   proposalId,
@@ -61,9 +67,16 @@ export const ProposalReview = ({
   const editor = useRef<MarkdownHybridEditorHandle>(null);
   const { owner } = useSkillText(skillId);
   const readAgain = useReadSkillAgain(skillId);
-  const proposalQuery = useQuery(
-    skillProposalOptions(organizationId, userId, skillId, proposalId),
-  );
+  const { deleteProposal, deleting } = useDeleteProposal({
+    organizationId,
+    skillId,
+    userId,
+  });
+  // A live change may arrive before the DELETE response and the route change.
+  const proposalQuery = useQuery({
+    ...skillProposalOptions(organizationId, userId, skillId, proposalId),
+    enabled: !deleting,
+  });
   const proposalView = queryView(proposalQuery);
   useQueryViewError(proposalView, "ProposalReview:query");
   const proposal =
@@ -148,7 +161,17 @@ export const ProposalReview = ({
   if (proposalView.type === "error") {
     return (
       <>
-        <QueryViewFeedback view={proposalView} />
+        <QueryViewFeedback
+          message={
+            APIError.is(proposalView.error) && proposalView.error.status === 404
+              ? t("errors.apiCodes.skillProposalNotFound")
+              : (describeUserError(
+                  proposalView.error,
+                  t("skillHistory.proposalLoadFailed"),
+                ) ?? undefined)
+          }
+          view={proposalView}
+        />
         <Button onClick={() => onClose(null)} size="xs" variant="ghost">
           {t("skillHistory.backToCurrent")}
         </Button>
@@ -179,15 +202,16 @@ export const ProposalReview = ({
             onClose(null);
           }}
           onDelete={async () => {
-            const outcome = await actions.deleteProposal(proposalId);
+            const outcome = await deleteProposal(proposalId);
             if (outcome === "done" && isMounted()) {
               onClose(null);
             }
             return outcome;
           }}
-          onSubmitForReview={() => {
+          canSend={canSend}
+          onChangeStatus={(status) => {
             detached(
-              actions.setProposalStatus(proposalId, "proposed"),
+              actions.setProposalStatus(proposalId, status),
               "skill-history.submit-proposal",
             );
           }}

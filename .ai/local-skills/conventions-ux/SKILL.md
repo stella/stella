@@ -43,6 +43,8 @@ rather than raw colour values.
   careful. People choose from the palette too, with no
   free colour field; the options of a list also offer red, amber and green,
   which stella never assigns by itself.
+  Marks people draw on their own pictures are part of the picture, so the
+  picker also offers any colour there.
   [test: scripts/sky-palette.test.ts]
 - **Keep colour off the leading edge** of cards, boxes and rows in every
   state, including warnings. A stripe can look like a second status.

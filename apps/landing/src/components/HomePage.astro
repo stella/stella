@@ -1,7 +1,7 @@
 ---
-import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
 import Base from "../layouts/Base.astro";
 import LandingFooter from "./LandingFooter.astro";
+import HomeAiApps from "./HomeAiApps.astro";
 import HomeProductStory from "./HomeProductStory.astro";
 import { CliMcpPreview } from "./react/previews/CliMcpPreview";
 import { getChangelogReleases } from "../lib/changelog";
@@ -58,7 +58,7 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
       {/* pt compensates for the fixed overlay header (which no longer
           occupies layout space) plus a little extra air above the badge. */}
       <section
-        class="relative flex min-h-[34rem] flex-col pt-16 sm:min-h-[36rem] sm:pt-20 lg:min-h-[38rem]"
+        class="relative flex min-h-[34rem] flex-col pt-16 sm:min-h-[36rem] sm:pt-20"
       >
         {/* Extends past the hero so the gradient continues behind the scene
             below, resolving to the page background at its own bottom edge.
@@ -204,6 +204,7 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
       </section>
     </div>
 
+    <HomeAiApps />
     <HomeProductStory />
 
     {/* ——— Velocity strip: the last three feature releases ——— */}
@@ -211,7 +212,7 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
       <div class="mx-auto max-w-300">
         <p
           data-reveal
-          class="text-xs font-medium"
+          class="text-base font-medium sm:text-lg"
           style="color: var(--muted-foreground)"
         >
           {t("hero.badge")}
@@ -281,62 +282,74 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
         </a>
       </div>
     </section>
-
-    {/* ——— Final CTA ——— */}
-    <section class="px-6 pb-20 lg:pb-24">
-      <div
-        class="relative mx-auto max-w-300 overflow-hidden rounded-[2rem] p-8 sm:p-10 lg:p-12"
-        style="background: var(--card); border: 1px solid var(--border)"
-      >
-        <img
-          alt=""
-          class="pointer-events-none absolute inset-0 size-full dark:opacity-50"
-          src={flutedGlassImageUrl()}
-        />
-        <div
-          class="pointer-events-none absolute inset-0 dark:hidden"
-          style="background:
-            linear-gradient(180deg, color-mix(in srgb, var(--color-white) 20%, transparent), color-mix(in srgb, var(--color-white) 34%, transparent))"
-          aria-hidden="true"
-        >
-        </div>
-
-        <div class="relative z-10">
-          <div class="max-w-3xl">
-            <h2
-              data-reveal
-              class="text-3xl font-light tracking-tight leading-tight sm:text-4xl"
-            >
-              {t("home.ctaTitle")}
-            </h2>
-          </div>
-
-          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a
-              href="mailto:contact@stll.app"
-              data-reveal
-              style="--reveal-delay: 120ms; background: var(--background); border: 1px solid var(--border); color: var(--foreground)"
-              class="inline-flex h-11 items-center justify-center rounded-[0.85rem] px-5 text-sm font-medium transition-opacity hover:opacity-90 whitespace-nowrap"
-            >
-              {t("footer.contact")}
-            </a>
-            <a
-              href={appUrl}
-              data-reveal
-              style="--reveal-delay: 200ms; background: var(--primary); color: var(--primary-foreground)"
-              class="inline-flex h-11 items-center justify-center rounded-[0.85rem] px-5 text-sm font-medium transition-opacity hover:opacity-90 whitespace-nowrap"
-            >
-              {t("common.startFree")}
-            </a>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
-  <LandingFooter />
+  <LandingFooter>
+    <section class="closing" aria-labelledby="closing-title">
+      <h2 id="closing-title" data-reveal>{t("home.ctaTitle")}</h2>
+      <div class="closing-actions" data-reveal style="--reveal-delay: 120ms">
+        <a href={appUrl}>
+          {t("common.startFree")}
+          <span aria-hidden="true" class="rtl:-scale-x-100">→</span>
+        </a>
+        <a href="mailto:contact@stll.app">{t("footer.contact")}</a>
+      </div>
+    </section>
+  </LandingFooter>
 
   <style>
+    .closing {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      justify-items: center;
+      padding: clamp(4rem, 7vw, 7rem) 1.5rem clamp(3rem, 5vw, 5rem);
+      text-align: center;
+    }
+    #closing-title {
+      max-width: 24ch;
+      margin-block-end: 2rem;
+      font-size: clamp(2.5rem, 5vw, 5rem);
+      font-weight: 300;
+      letter-spacing: -0.045em;
+      line-height: 1.07;
+      text-wrap: balance;
+    }
+    .closing-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+    .closing-actions a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      min-height: 3rem;
+      padding: 0.625rem 1.375rem;
+      border: 1px solid var(--border);
+      border-radius: 0.85rem;
+      background: var(--background);
+      font-size: 1rem;
+      font-weight: 500;
+    }
+    .closing-actions a:first-child {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .closing-actions a:hover {
+      opacity: 0.86;
+    }
+    #gradient-bg {
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 6%,
+        rgb(0 0 0 / 12%) 29%,
+        rgb(0 0 0 / 68%) 60%,
+        black
+      );
+    }
     .hero-beta-dot {
       animation: hero-beta-pulse 4s var(--ease-out) infinite;
     }

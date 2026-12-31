@@ -10,6 +10,7 @@ import { Streamdown } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { MatterIcon } from "@stll/ui/matter-icon";
 
 import {
   mapMarkdownSelection,
@@ -305,6 +306,74 @@ test("maps across nested emphasis without reinterpreting partial markdown delimi
     selectedText: "bold nested text",
   });
 });
+
+test("maps a selection over a matter link that shows the letter of its matter", () => {
+  const source = "Look in [Nordwind](https://example.test/nordwind) first.";
+  const root = renderMarkdown(source);
+  const leaves = [...root.querySelectorAll("[data-src-start]")];
+  const [before, , after] = leaves;
+  const link = root.querySelector("[data-streamdown=link]");
+  const name = link?.firstChild;
+  if (!before || !link || !name || !after || leaves.length !== 3) {
+    panic("Markdown selection fixture must contain a link between two texts");
+  }
+  const icon = document.createElement("span");
+  // safe-html: static markup of our own icon in a detached test document.
+  icon.innerHTML = renderToStaticMarkup(
+    <MatterIcon matter={{ id: "nordwind", name: "Nordwind", color: null }} />,
+  );
+  link.prepend(icon);
+
+  const whole = document.createRange();
+  whole.setStart(before, 0);
+  whole.setEnd(after, after.childNodes.length);
+  expect(whole.toString()).toContain("NNordwind");
+  expect(mapMarkdownSelection({ root, source, range: whole })).toEqual({
+    status: "mapped",
+    start: 0,
+    end: source.length,
+    selectedText: "Look in Nordwind first.",
+  });
+
+  const inName = document.createRange();
+  inName.setStart(name, 4);
+  inName.setEnd(name, 8);
+  expect(mapMarkdownSelection({ root, source, range: inName })).toEqual({
+    status: "mapped",
+    start: source.indexOf("wind]"),
+    end: source.indexOf("](https"),
+    selectedText: "wind",
+  });
+});
+
+test.each([
+  "Before.\n\n```mermaid\ngraph TD; A[Offer]\n```\n\nAfter.",
+  "- Before.\n\n  ```mermaid\n  graph TD; A[Offer]\n  ```\n\n  After.",
+  "> Before.\n>\n> ```mermaid\n> graph TD; A[Offer]\n> ```\n>\n> After.",
+])(
+  "refuses a selection across a drawn diagram, whose source an edit would replace: %j",
+  (source) => {
+    const root = renderMarkdown(source);
+    const leaves = [...root.querySelectorAll("[data-src-start]")];
+    const [before, after] = leaves;
+    const block = root.querySelector('[data-streamdown="code-block"]');
+    if (!before || !after || leaves.length !== 2 || !block) {
+      panic("Markdown selection fixture must hold a diagram between two texts");
+    }
+    const diagram = document.createElement("div");
+    // safe-html: static drawing in a detached test document.
+    diagram.innerHTML = "<svg><text>Offer</text></svg>";
+    block.replaceWith(diagram);
+
+    const across = document.createRange();
+    across.setStart(before, 0);
+    across.setEnd(after, after.childNodes.length);
+    expect(across.toString()).toContain("Offer");
+    expect(mapMarkdownSelection({ root, source, range: across })).toEqual({
+      status: "unsupported",
+    });
+  },
+);
 
 test.each(["", "0,,1", "0,NaN", "0,-1", "0,1.5", "0,9007199254740992"])(
   "refuses malformed source offsets %s at the DOM boundary",

@@ -84,7 +84,7 @@ test(
       body: { expectedCopyVersion: patchedDraft.copyVersion },
     });
 
-    const openProposal = async () => {
+    const openWaitingProposal = async () => {
       await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
       // The open proposal carries the same title above its text.
       await page
@@ -97,7 +97,7 @@ test(
       waitUntil: "commit",
     });
     await openSkillText(page);
-    await openProposal();
+    await openWaitingProposal();
 
     // Update to current base before publishing. The proposal keeps its own
     // text, so the comparison now shows the newer edit it would take out.
@@ -134,7 +134,7 @@ test(
       },
     });
     await page.reload({ waitUntil: "commit" });
-    await openProposal();
+    await openWaitingProposal();
     await expect(instructions).toContainText(NEWER_EDIT, ready);
     await expect(updateBase).toHaveCount(0);
 

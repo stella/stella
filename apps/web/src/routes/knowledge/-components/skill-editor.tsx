@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import {
@@ -28,6 +28,7 @@ import {
 } from "@stll/skills/format";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useLatestCallback } from "@stll/ui/effects";
 import { EntityActionsButton } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -48,8 +49,8 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@stll/ui/popover";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import type { SkillIconName } from "@stll/ui/skill-icon";
+import { Tabs, TabsPanel } from "@stll/ui/tabs";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -110,6 +111,7 @@ import {
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
+import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isMarkdownFile } from "@/lib/consts";
@@ -123,6 +125,11 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
+import { skillPageView } from "@/lib/knowledge/skill-file-address";
+import {
+  type SkillEditorTab,
+  skillViewSchema,
+} from "@/lib/knowledge/skill-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
@@ -152,12 +159,10 @@ import { SkillOverview } from "./skill-overview";
 import { SkillPageConflict } from "./skill-page-conflict";
 import { SkillPageHeader } from "./skill-page-header";
 import {
-  SKILL_DESCRIPTION_CLASS,
   SKILL_EDITOR_CARD_CLASS,
   SKILL_EDITOR_COLUMN_CLASS,
   SKILL_TEXT_INSET_CLASS,
   SkillFileCardHeader,
-  SkillInstructionsTitle,
 } from "./skill-page-shape";
 import { SkillPageTools } from "./skill-page-tools";
 import { reserveReferencesPath } from "./skill-resource-path.logic";
@@ -200,40 +205,22 @@ type SelectedFile = {
   path: string;
 } | null;
 
-type SkillEditorTab = "configure" | "monitor" | "settings" | "tests";
-
-const isSkillEditorTab = (value: string): value is SkillEditorTab =>
-  value === "configure" ||
-  value === "monitor" ||
-  value === "settings" ||
-  value === "tests";
-
-const resolveSkillEditorTab = (
-  activeTab: SkillEditorTab,
-  canViewMonitor: boolean,
-): SkillEditorTab =>
-  (activeTab === "monitor" || activeTab === "tests") && !canViewMonitor
-    ? "configure"
-    : activeTab;
-
 /** The text alone can fill the page, so only its view offers it. */
 const fullScreenOf = (
   tab: SkillEditorTab,
   fullScreen: SkillFullScreen | undefined,
-) => (tab === "configure" ? fullScreen : undefined);
+) => (tab === "text" ? fullScreen : undefined);
 
 /** Only the instructions fill the page; the other views keep its frame. */
 const isFilled = (
   tab: SkillEditorTab,
   fullScreen: SkillFullScreen | undefined,
-) => tab === "configure" && fullScreen?.active === true;
+) => tab === "text" && fullScreen?.active === true;
 
 /** Which of the skill's files the page's address names. */
-export type SkillFileNavigation = {
+type SkillFileNavigation = {
   /** Undefined for the instructions. */
   path: string | undefined;
-  /** Where in the history the page is. */
-  place: string | undefined;
   select: (path: string | undefined, options: { replace: boolean }) => void;
 };
 
@@ -242,50 +229,6 @@ type SkillDraftView = { active: boolean; show: (draft: boolean) => void };
 
 const isActive = (view: SkillDraftView | undefined) => view?.active === true;
 
-/**
- * Whether the skill's text is open under the overview. The reader opens it, and
- * so does an address that moves to a file, a proposal or full screen; leaving
- * one of them keeps it open.
- */
-const useSkillTextOpen = (
-  fileNavigation: SkillFileNavigation | undefined,
-  proposalNavigation: SkillProposalNavigation | undefined,
-  filled: boolean,
-) => {
-  const named =
-    fileNavigation?.path ??
-    proposalNavigation?.proposalId ??
-    (filled ? "full-screen" : undefined);
-  const [textOpen, setTextOpen] = useState(named !== undefined);
-  const [lastNamed, setLastNamed] = useState(named);
-  if (lastNamed !== named) {
-    setLastNamed(named);
-    if (named !== undefined) {
-      setTextOpen(true);
-    }
-  }
-  return [textOpen, setTextOpen] as const;
-};
-
-/** The text shows once it is opened or fills the page. */
-const isTextShown = (filled: boolean, textOpen: boolean) => filled || textOpen;
-
-/** Where the row of tools stands: over the opened text, or over another view;
- *  null while the overview is alone or one file fills the page. */
-const toolsPlaceOf = (
-  tab: SkillEditorTab,
-  filled: boolean,
-  textOpen: boolean,
-) => {
-  if (filled) {
-    return null;
-  }
-  if (tab !== "configure") {
-    return "view";
-  }
-  return textOpen ? "text" : null;
-};
-
 type EditedSkillOverviewProps = Omit<
   ComponentProps<typeof SkillOverview>,
   | "boundClientId"
@@ -293,9 +236,7 @@ type EditedSkillOverviewProps = Omit<
   | "contentHash"
   | "editingText"
   | "enabled"
-  | "icon"
   | "name"
-  | "onChangeIcon"
   | "onUse"
   | "published"
   | "scope"
@@ -303,11 +244,10 @@ type EditedSkillOverviewProps = Omit<
 > & {
   editedBody: string;
   canEditContent: boolean;
-  canEditIcon: boolean;
   /** Whether the draft differs from what is published. */
   changed: boolean;
+  proposalOpen: boolean;
   filled: boolean;
-  onChangeIcon: (icon: SkillIconName) => void;
   onUse: (skill: SkillDetail) => void;
   /** Undefined until the skill is read. */
   skill: SkillDetail | undefined;
@@ -316,10 +256,9 @@ type EditedSkillOverviewProps = Omit<
 const EditedSkillOverview = ({
   editedBody,
   canEditContent,
-  canEditIcon,
   changed,
+  proposalOpen,
   filled,
-  onChangeIcon,
   onUse,
   skill,
   ...overview
@@ -327,10 +266,15 @@ const EditedSkillOverview = ({
   if (filled || skill === undefined) {
     return null;
   }
-  const { icon, name, publication, scope } = skill;
+  const { name, publication, scope } = skill;
   return (
     <SkillOverview
       {...overview}
+      descriptionField={
+        canEditContent && overview.detailsOpen
+          ? overview.descriptionField
+          : null
+      }
       boundClientId={skill.boundClientId}
       boundWorkspaceId={skill.boundWorkspaceId}
       contentHash={skill.contentHash}
@@ -338,20 +282,21 @@ const EditedSkillOverview = ({
         editedBody !== skill.body || overview.description !== skill.description
       }
       enabled={skill.enabled}
-      icon={icon}
       name={name}
-      onChangeIcon={canEditIcon ? onChangeIcon : null}
       onUse={() => onUse(skill)}
       published={publication === "published"}
       scope={scope}
       waitsForPublishing={
-        canEditContent && (publication === "unpublished" || changed)
+        proposalOpen ||
+        (canEditContent && (publication === "unpublished" || changed))
       }
     />
   );
 };
 
 type SkillEditorProps = {
+  view: SkillEditorTab | undefined;
+  onViewChange: (view: SkillEditorTab) => void;
   draftView?: SkillDraftView | undefined;
   fileNavigation?: SkillFileNavigation | undefined;
   fullScreen?: SkillFullScreen | undefined;
@@ -515,63 +460,6 @@ const isCommandConflict = (request: MetadataWrite, error: unknown) =>
   error.status === 409 &&
   !isVersionConflict(error);
 
-/**
- * The page's view. It belongs to one place in the history, so opening a file
- * or a proposal turns to its text, and Back returns to the view left there.
- * Only the text fills the page, so another view leaves full screen first and
- * belongs to the place that leads to.
- */
-const useSkillEditorTab = (
-  navigation: SkillFileNavigation | undefined,
-  fullScreen: SkillFullScreen | undefined,
-) => {
-  const place = navigation?.place;
-  const isFullScreen = fullScreen?.active === true;
-  const [view, setView] = useState<{
-    onMove: "follow" | "stay";
-    place: string | undefined;
-    tab: SkillEditorTab;
-  }>({ onMove: "stay", place, tab: "configure" });
-  const [lastPlace, setLastPlace] = useState(place);
-  if (lastPlace !== place) {
-    setLastPlace(place);
-    if (view.onMove === "follow") {
-      setView({ onMove: "stay", place, tab: view.tab });
-    }
-  }
-  return {
-    activeTab: view.place === place ? view.tab : "configure",
-    setActiveTab: (tab: SkillEditorTab) => {
-      if (isFullScreen && tab !== "configure") {
-        setView({ onMove: "follow", place, tab });
-        fullScreen.leave();
-        return;
-      }
-      setView({ onMove: "stay", place, tab });
-    },
-  };
-};
-
-type SkillRecordPanelProps = ComponentProps<typeof SkillBlindTests> & {
-  tab: SkillEditorTab;
-};
-
-/** How the skill did: its use so far, or the tests run on it. */
-const SkillRecordPanel = ({ tab, ...skill }: SkillRecordPanelProps) => {
-  if (tab === "monitor") {
-    return <SkillMonitorPanel skillId={skill.skillId} />;
-  }
-  return (
-    tab === "tests" && (
-      <ScrollArea axis="vertical" className="min-h-0 flex-1">
-        <div className="mx-auto w-full max-w-4xl px-6 py-5">
-          <SkillBlindTests {...skill} />
-        </div>
-      </ScrollArea>
-    )
-  );
-};
-
 type SkillTextGuardProps = { text: SkillText; work: SkillPageWork };
 
 const shownFile = (search: object) =>
@@ -649,7 +537,7 @@ const SkillTextGuard = ({
 type EnablingOffer = {
   canSwitchOn: boolean;
   enabled: boolean;
-  view: string;
+  view: SkillEditorTab;
 };
 
 /** The settings have a switch of their own. */
@@ -779,7 +667,37 @@ const renameFrom = (
   openSettings: () => void,
 ) => (editable && tab !== "settings" ? openSettings : null);
 
+type SkillViewsOptions = {
+  canEditContent: boolean;
+  canViewMonitor: boolean;
+  requested: SkillEditorTab;
+};
+const useSkillViews = ({
+  canEditContent,
+  canViewMonitor,
+  requested,
+}: SkillViewsOptions) => {
+  const t = useTranslations();
+  const labels = {
+    overview: t("workspaces.views.layouts.overview"),
+    text: canEditContent
+      ? t("common.edit")
+      : t("workspaces.properties.chipText"),
+    tests: canViewMonitor ? t("knowledge.agentSkills.blindTests.title") : null,
+    monitor: canViewMonitor ? t("knowledge.agentSkills.tabMonitor") : null,
+    settings: t("common.settings"),
+  } satisfies Record<SkillEditorTab, string | null>;
+  const views = skillViewSchema.options.flatMap((value) => {
+    const label = labels[value];
+    return label === null ? [] : [{ label, value }];
+  });
+  const resolvedTab = labels[requested] === null ? "overview" : requested;
+  return { views, resolvedTab };
+};
+
 export function SkillEditor({
+  view,
+  onViewChange,
   draftView,
   fileNavigation,
   fullScreen,
@@ -837,32 +755,34 @@ export function SkillEditor({
   const [recipients, setRecipients] = useState<
     ReturnType<typeof stageSkillAccess>
   >([]);
-  const { activeTab, setActiveTab } = useSkillEditorTab(
-    fileNavigation,
-    fullScreen,
-  );
   const canViewMonitor = access !== "none";
-  const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
+  const { views, resolvedTab } = useSkillViews({
+    canEditContent,
+    canViewMonitor,
+    requested: skillPageView({
+      view,
+      file: openPath,
+      proposalId: proposalNavigation?.proposalId,
+      fullScreen: fullScreen?.active,
+    }),
+  });
   const filled = isFilled(resolvedTab, fullScreen);
-  // Whether the settings were opened to change the skill's name.
+  const direction = useI18nStore((store) => getLangDir(selectLang(store)));
+  const titleId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const [naming, setNaming] = useState(false);
-  const [textOpen, setTextOpen] = useSkillTextOpen(
-    fileNavigation,
-    proposalNavigation,
-    filled,
-  );
-  const textShown = isTextShown(filled, textOpen);
-  const toolsPlace = toolsPlaceOf(resolvedTab, filled, textOpen);
-  const views: { label: string; value: SkillEditorTab }[] = [
-    { label: t("organization.aiConfig.configure"), value: "configure" },
-    ...(canViewMonitor
-      ? [
-          { label: tSkills("tabMonitor"), value: "monitor" as const },
-          { label: tSkills("blindTests.title"), value: "tests" as const },
-        ]
-      : []),
-    { label: t("common.settings"), value: "settings" },
-  ];
+  const selectView = (next: SkillEditorTab) => {
+    setNaming(false);
+    if (next !== resolvedTab) {
+      onViewChange(next);
+    }
+  };
+  const openFromOverview = (next: SkillEditorTab) => {
+    listRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)
+      ?.focus();
+    selectView(next);
+  };
   const {
     bases,
     dropAllText,
@@ -1605,14 +1525,23 @@ export function SkillEditor({
   };
 
   const review = useSkillBodyReview({
+    textVisible: resolvedTab === "text",
     body: bodyContent,
     onRestoreBody: (markdown) =>
       instructions.replace(toStoredMarkdown(markdown, bodyContent)),
-    onShow: (shown) => {
-      setActiveTab("configure");
-      setTextOpen(true);
-      if (shown === "live" && openPath !== undefined) {
-        fileNavigation?.select(undefined, { replace: false });
+    onShowText: () => {
+      if (
+        (openPath !== undefined ||
+          proposalNavigation?.proposalId !== undefined) &&
+        fileNavigation
+      ) {
+        fileNavigation.select(undefined, {
+          replace:
+            proposalNavigation?.proposalId !== undefined &&
+            resolvedTab === "text",
+        });
+      } else {
+        selectView("text");
       }
     },
     proposalNavigation,
@@ -1621,12 +1550,11 @@ export function SkillEditor({
   const editSharedFile = (path: string) => {
     const resource = resources.find((file) => file.path === path);
     if (resource) {
-      setActiveTab("configure");
-      setTextOpen(true);
       if (fileNavigation) {
         fileNavigation.select(path, { replace: false });
         return;
       }
+      selectView("text");
       selectFile({
         type: "resource",
         resourceId: resource.id,
@@ -1664,7 +1592,7 @@ export function SkillEditor({
       }
       onRename={renameFrom(canEditContent, resolvedTab, () => {
         setNaming(true);
-        setActiveTab("settings");
+        onViewChange("settings");
       })}
       onShow={(next) => draftView?.show(next === "draft")}
       review={review}
@@ -1674,24 +1602,6 @@ export function SkillEditor({
       typed={work}
     />
   );
-  const toolsAt = (place: "text" | "view") =>
-    place === toolsPlace &&
-    detail.data && (
-      <SkillPageTools
-        onPreview={() => tryInChat(detail.data)}
-        onSelectView={(next) => {
-          if (isSkillEditorTab(next)) {
-            setNaming(false);
-            setTextOpen(true);
-            setActiveTab(next);
-          }
-        }}
-        review={review}
-        view={resolvedTab}
-        views={views}
-      />
-    );
-
   if (missing !== null) {
     return <ToolEntryNotFound />;
   }
@@ -1722,101 +1632,139 @@ export function SkillEditor({
         <SkillTextGuard text={text} work={work} />
       )}
       {header}
-      {toolsAt("view")}
-
-      <SkillRecordPanel
-        organizationId={activeOrganizationId}
-        skillId={skillId}
-        tab={resolvedTab}
-        userId={userId}
-      />
-      {resolvedTab === "settings" && detail.data && (
-        <SkillSettingsPanel
-          sharing={
-            <SkillAccess
-              key={skillId}
-              skillId={skillId}
-              name={detail.data.name}
-              first={detail.data.scope === "private"}
-              changes={recipients}
-              setChanges={setRecipients}
-              edit={editSharedFile}
-            />
+      <Tabs
+        dir={direction}
+        className="min-h-0 flex-1 overflow-y-auto"
+        value={resolvedTab}
+        onValueChange={(value) => {
+          const target = views.find((item) => item.value === value);
+          if (target) {
+            selectView(target.value);
           }
-          boundClientId={detail.data.boundClientId}
-          boundWorkspaceId={detail.data.boundWorkspaceId}
+        }}
+      >
+        <EditedSkillOverview
           canEditContent={canEditContent}
-          canEditIcon={access !== "none"}
-          command={command}
-          commandError={commandError}
-          enabled={enabled}
-          icon={detail.data.icon}
-          skill={detail.data}
-          invocation={invocation}
-          name={
-            canEditContent ? (
-              <Input
-                aria-label={t("common.name")}
-                autoFocus={naming}
-                dir={contentDir(name)}
-                onBlur={() => commit("name")}
+          canViewRecord={canViewMonitor}
+          changed={changes !== null}
+          proposalOpen={review.openProposalId !== null}
+          editedBody={bodyContent}
+          description={description}
+          descriptionField={
+            <div className="text-muted-foreground flex text-base leading-relaxed sm:text-sm">
+              <Textarea
+                autoFocus
+                aria-label={t("common.description")}
+                // The field's own inset overhangs the line on both sides.
+                className="w-[calc(100%+0.5rem)] shrink-0"
+                dir={contentDir(description)}
+                onBlur={() => commit("description")}
                 onChange={(event) =>
-                  typeDetail("name", event.currentTarget.value)
+                  typeDetail("description", event.currentTarget.value)
                 }
-                value={name}
+                placeholder={t("common.description")}
+                rows={1}
+                value={description}
+                inline
               />
-            ) : (
-              <bdi>{name}</bdi>
-            )
+            </div>
           }
-          onChangeCommand={(next) => {
-            setCommandError(null);
-            typeDetail("command", next);
+          titleId={titleId}
+          tools={
+            <SkillPageTools titleId={titleId} listRef={listRef} views={views} />
+          }
+          detailsOpen={resolvedTab === "text"}
+          filled={filled}
+          onOpen={openFromOverview}
+          onEditCitation={(path) => {
+            fileNavigation?.select(
+              path === SKILL_FILE_NAME ? undefined : path,
+              { replace: false },
+            );
           }}
-          onChangeIcon={changeIcon}
-          onChangeInvocation={changeInvocation}
-          onCommitCommand={() => {
-            setCommandError(null);
-            commit("command");
-          }}
-          onToggleEnabled={canSwitchOn ? toggleEnabled : null}
-          saving={patchMetadata.isPending}
-          scope={detail.data.scope}
+          onToggleDetails={() => openFromOverview("text")}
+          onUse={tryInChat}
+          skill={detail.data}
           skillId={skillId}
-          state={state}
         />
-      )}
-      {resolvedTab === "configure" && (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <EditedSkillOverview
-            canEditContent={canEditContent}
-            canEditIcon={access !== "none"}
-            canViewRecord={canViewMonitor}
-            changed={changes !== null}
-            editedBody={bodyContent}
-            description={description}
-            detailsOpen={textOpen}
-            filled={filled}
-            onChangeIcon={changeIcon}
-            onOpen={setActiveTab}
-            onEditCitation={(path) => {
-              setTextOpen(true);
-              fileNavigation?.select(
-                path === SKILL_FILE_NAME ? undefined : path,
-                { replace: false },
-              );
-            }}
-            onToggleDetails={() => setTextOpen((open) => !open)}
-            onUse={tryInChat}
-            skill={detail.data}
-            skillId={skillId}
-          />
-          {toolsAt("text")}
+        {canViewMonitor && (
+          <>
+            <TabsPanel value="monitor">
+              <SkillMonitorPanel skillId={skillId} />
+            </TabsPanel>
+            <TabsPanel value="tests">
+              <div className={cn("mx-auto w-full", SKILL_EDITOR_COLUMN_CLASS)}>
+                <SkillBlindTests
+                  organizationId={activeOrganizationId}
+                  skillId={skillId}
+                  userId={userId}
+                />
+              </div>
+            </TabsPanel>
+          </>
+        )}
+        <TabsPanel value="settings">
+          {detail.data && (
+            <SkillSettingsPanel
+              sharing={
+                <SkillAccess
+                  key={skillId}
+                  skillId={skillId}
+                  name={detail.data.name}
+                  first={detail.data.scope === "private"}
+                  changes={recipients}
+                  setChanges={setRecipients}
+                  edit={editSharedFile}
+                />
+              }
+              boundClientId={detail.data.boundClientId}
+              boundWorkspaceId={detail.data.boundWorkspaceId}
+              canEditContent={canEditContent}
+              canEditIcon={access !== "none"}
+              command={command}
+              commandError={commandError}
+              enabled={enabled}
+              icon={detail.data.icon}
+              skill={detail.data}
+              invocation={invocation}
+              name={
+                canEditContent ? (
+                  <Input
+                    aria-label={t("common.name")}
+                    autoFocus={naming}
+                    dir={contentDir(name)}
+                    onBlur={() => commit("name")}
+                    onChange={(event) =>
+                      typeDetail("name", event.currentTarget.value)
+                    }
+                    value={name}
+                  />
+                ) : (
+                  <bdi>{name}</bdi>
+                )
+              }
+              onChangeCommand={(next) => {
+                setCommandError(null);
+                typeDetail("command", next);
+              }}
+              onChangeIcon={changeIcon}
+              onChangeInvocation={changeInvocation}
+              onCommitCommand={() => {
+                setCommandError(null);
+                commit("command");
+              }}
+              onToggleEnabled={canSwitchOn ? toggleEnabled : null}
+              saving={patchMetadata.isPending}
+              scope={detail.data.scope}
+              skillId={skillId}
+              state={state}
+            />
+          )}
+        </TabsPanel>
+        <TabsPanel value="text" keepMounted className="min-h-0">
           <div
-            hidden={!textShown}
             className={cn(
               "mx-auto flex w-full flex-col",
-              !textShown && "hidden",
               filled ? "h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
             )}
           >
@@ -1828,25 +1776,6 @@ export function SkillEditor({
               }
               filled={filled}
               bodyContent={bodyContent}
-              description={
-                <div className={SKILL_DESCRIPTION_CLASS}>
-                  <Textarea
-                    aria-label={t("common.description")}
-                    // The field's own inset overhangs the line on both sides.
-                    className="w-[calc(100%+0.5rem)] shrink-0"
-                    dir={contentDir(description)}
-                    onBlur={() => commit("description")}
-                    onChange={(event) =>
-                      typeDetail("description", event.currentTarget.value)
-                    }
-                    placeholder={t("common.description")}
-                    readOnly={!canEditContent}
-                    rows={1}
-                    value={description}
-                    inline
-                  />
-                </div>
-              }
               error={detail.error}
               hasData={detail.data !== undefined}
               editorKey={instructions.editorKey}
@@ -1885,7 +1814,12 @@ export function SkillEditor({
                     className="text-foreground me-auto text-sm font-medium"
                     data-slot="skill-editor-files"
                   >
-                    {t("chat.composerMenu.context")}
+                    <DottedDetail
+                      title={t("chat.composerMenu.context")}
+                      detail={tSkills("contextEmpty")}
+                    >
+                      {t("chat.composerMenu.context")}
+                    </DottedDetail>
                   </span>
                   {detail.data && (
                     <ContextDownloads
@@ -1915,103 +1849,97 @@ export function SkillEditor({
                     />
                   )}
                 </div>
-                <div className="p-2">
-                  {detail.data &&
-                    (fileNodes.length === 0 ? (
-                      <p className="text-muted-foreground px-2 py-3 text-xs">
-                        {tSkills("contextEmpty")}
-                      </p>
-                    ) : (
-                      <SkillFileTree
-                        access={access}
-                        expandedIds={expandedIds}
-                        createPending={createResource.isPending}
-                        deletePending={deleteResource.isPending}
-                        nodes={fileNodes}
-                        operations={{
-                          skillId,
-                          state,
-                          archive: download,
-                          downloading,
-                          selected: picked,
-                          toggle: (id) =>
-                            setPicked((previous) => {
-                              const next = new Set(previous);
-                              if (next.has(id)) {
-                                next.delete(id);
-                              } else {
-                                next.add(id);
-                              }
-                              return next;
-                            }),
-                          upload: handleUploadFiles,
-                          replace: (path, file) =>
-                            detached(
-                              handleUpload(file, { type: "replace", path }),
-                              "skill-editor.upload",
-                            ),
-                          move: (moves, folders) => {
-                            if (moves.length) {
-                              moveResources.mutate({ moves, folders });
+                <div className="p-2 empty:hidden">
+                  {detail.data && fileNodes.length > 0 && (
+                    <SkillFileTree
+                      access={access}
+                      expandedIds={expandedIds}
+                      createPending={createResource.isPending}
+                      deletePending={deleteResource.isPending}
+                      nodes={fileNodes}
+                      operations={{
+                        skillId,
+                        state,
+                        archive: download,
+                        downloading,
+                        selected: picked,
+                        toggle: (id) =>
+                          setPicked((previous) => {
+                            const next = new Set(previous);
+                            if (next.has(id)) {
+                              next.delete(id);
                             } else {
-                              finishMove(folders);
-                              selection.clearSelection();
+                              next.add(id);
                             }
-                          },
-                          replacing: replaceResource.isPending,
-                        }}
-                        onCancelFolderRename={onCancelFolderRename}
-                        onCancelRename={() => {
-                          setRenamingResourceId(null);
-                          setRenameValue("");
-                        }}
-                        onCreateFile={onCreateFile}
-                        onCreateFolder={createPendingFolder}
-                        onDeleteFiles={(paths, folders) => {
-                          if (paths.length) {
-                            deleteResource.mutate({ paths, folders });
+                            return next;
+                          }),
+                        upload: handleUploadFiles,
+                        replace: (path, file) =>
+                          detached(
+                            handleUpload(file, { type: "replace", path }),
+                            "skill-editor.upload",
+                          ),
+                        move: (moves, folders) => {
+                          if (moves.length) {
+                            moveResources.mutate({ moves, folders });
                           } else {
-                            removeFolders(folders);
+                            finishMove(folders);
                             selection.clearSelection();
                           }
-                        }}
-                        selection={selection}
-                        onSelect={selectFile}
-                        onStartFolderRename={(path) => {
-                          setRenamingResourceId(null);
-                          setRenamingFolderPath(path);
-                          setRenameValue(path.split("/").at(-1) ?? path);
-                        }}
-                        onStartRename={(entry) => {
-                          setRenamingFolderPath(null);
-                          setRenamingResourceId(entry.id);
-                          setRenameValue(entry.fileName);
-                        }}
-                        onToggleCollapsed={toggleCollapsed}
-                        renamePending={moveResources.isPending}
-                        renameValue={renameValue}
-                        renamingFolderPath={renamingFolderPath}
-                        renamingResourceId={renamingResourceId}
-                        resources={resources}
-                        changedFiles={changedFiles}
-                        selected={selected}
-                        setRenameValue={setRenameValue}
-                      />
-                    ))}
+                        },
+                        replacing: replaceResource.isPending,
+                      }}
+                      onCancelFolderRename={onCancelFolderRename}
+                      onCancelRename={() => {
+                        setRenamingResourceId(null);
+                        setRenameValue("");
+                      }}
+                      onCreateFile={onCreateFile}
+                      onCreateFolder={createPendingFolder}
+                      onDeleteFiles={(paths, folders) => {
+                        if (paths.length) {
+                          deleteResource.mutate({ paths, folders });
+                        } else {
+                          removeFolders(folders);
+                          selection.clearSelection();
+                        }
+                      }}
+                      selection={selection}
+                      onSelect={selectFile}
+                      onStartFolderRename={(path) => {
+                        setRenamingResourceId(null);
+                        setRenamingFolderPath(path);
+                        setRenameValue(path.split("/").at(-1) ?? path);
+                      }}
+                      onStartRename={(entry) => {
+                        setRenamingFolderPath(null);
+                        setRenamingResourceId(entry.id);
+                        setRenameValue(entry.fileName);
+                      }}
+                      onToggleCollapsed={toggleCollapsed}
+                      renamePending={moveResources.isPending}
+                      renameValue={renameValue}
+                      renamingFolderPath={renamingFolderPath}
+                      renamingResourceId={renamingResourceId}
+                      resources={resources}
+                      changedFiles={changedFiles}
+                      selected={selected}
+                      setRenameValue={setRenameValue}
+                    />
+                  )}
                   <DeletedSkillFiles files={changedFiles} />
                 </div>
               </FileDropZone>
             </div>
           </div>
-        </div>
-      )}
+        </TabsPanel>
+      </Tabs>
     </div>
   );
 }
 
 type SkillInstructionsCardProps = {
   bodyContent: string;
-  description: ReactNode;
   /** Changes when the instructions' editor has to start from the text anew. */
   editorKey: string;
   error: Error | null;
@@ -2038,7 +1966,6 @@ type SkillInstructionsCardProps = {
 
 function SkillInstructionsCard({
   bodyContent,
-  description,
   editorKey,
   error,
   expand,
@@ -2055,7 +1982,6 @@ function SkillInstructionsCard({
     if (openFile === undefined) {
       return (
         <SkillBodyWorkspace
-          description={description}
           editorKey={editorKey}
           key={`${skillId}:${state}`}
           liveMarkdown={toEditorMarkdown(bodyContent)}
@@ -2107,9 +2033,7 @@ function SkillInstructionsCard({
           {!filled && (
             <SkillFileCardHeader action={expand}>
               {openFile === undefined ? (
-                <SkillInstructionsTitle file={SKILL_FILE_NAME}>
-                  {t("flows.steps.instructions")}
-                </SkillInstructionsTitle>
+                t("flows.steps.instructions")
               ) : (
                 <TruncatedText>
                   <BidiText>{openFile.path}</BidiText>

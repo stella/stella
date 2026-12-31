@@ -51,6 +51,15 @@ export const declaredPolicies = () =>
     }));
   });
 
+/** Whether each schema table asks for row security; a policy turns it on. */
+export const declaredRowSecurity = (): Map<string, boolean> =>
+  new Map(
+    [...declaredTables()].map(([name, table]) => {
+      const { enableRLS, policies } = getTableConfig(table);
+      return [name, enableRLS || policies.length > 0];
+    }),
+  );
+
 /** Exported policies no table declares, such as one attached with `.link`. */
 export const unreadPolicies = (): string[] => {
   const read = new Set<PgPolicy>(

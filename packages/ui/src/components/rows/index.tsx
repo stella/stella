@@ -23,6 +23,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { DestructiveConfirmDialog } from "../destructive-confirm-dialog";
+import { DottedDetail } from "../dotted-detail";
 import { Input } from "../input";
 import { Kbd } from "../kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../menu";
@@ -63,9 +64,15 @@ import type {
   ToggleRowProps,
 } from "./contract";
 import {
+  GRID_COLUMN_LABEL_CLASS,
+  GRID_HEADER_CLASS,
+  GRID_ROW_CLASS,
+  GridCells,
   LinkRowFrame,
   ROW_BOX_CLASS,
+  ROW_DESCRIPTION_TEXT_CLASS,
   ROW_TEXT_CLASS,
+  ROW_TITLE_TEXT_CLASS,
   SectionFrame,
 } from "./frames";
 import { RowsPanel } from "./shell";
@@ -252,7 +259,7 @@ const RowText = ({
   >
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span
-        className="text-foreground min-w-0 text-sm font-medium text-pretty wrap-anywhere whitespace-pre-wrap"
+        className={cn("text-foreground min-w-0", ROW_TITLE_TEXT_CLASS)}
         data-slot="rows-title"
         dir="auto"
         id={titleId}
@@ -280,7 +287,7 @@ const RowText = ({
     </span>
     {(description !== undefined || help !== undefined) && (
       <span
-        className="text-muted-foreground text-desc text-pretty wrap-anywhere whitespace-pre-line"
+        className={ROW_DESCRIPTION_TEXT_CLASS}
         dir="auto"
         id={descriptionId}
       >
@@ -1036,24 +1043,15 @@ type GridColumns = {
   columns: readonly RowsGridColumn[];
   /** The id of each column's label, in column order. */
   labelIds: readonly string[];
-  /** The id of the line that says why a column cannot change. */
-  reasonId: string;
+  /** The ids of what says why a column cannot change, in column order. */
+  reasonIds: readonly string[];
 };
 
 const GridColumnsContext = createContext<GridColumns | null>(null);
 
-// The text takes what the boxes leave, so a phone keeps the boxes beside it.
-const GRID_LINE_CLASS =
-  "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--rows-inset-x)";
-
-const GridCells = ({ children }: { children: React.ReactNode }) => (
-  <span className="grid auto-cols-(--rows-grid-cell) grid-flow-col justify-items-center">
-    {children}
-  </span>
-);
-
 /** A section of rows that each turn on two or three things side by side. The
- *  column labels head the surface once; a disabled column says why there. */
+ *  column labels head the surface once; a disabled column's label opens its
+ *  reason, so the rows start at the same place with and without it. */
 const RowsGrid = ({
   children,
   columns,
@@ -1066,46 +1064,45 @@ const RowsGrid = ({
     () => ({
       columns,
       labelIds: columns.map((_column, index) => `${id}-column-${index}`),
-      reasonId: `${id}-disabled-reason`,
+      reasonIds: columns.map((_column, index) => `${id}-reason-${index}`),
     }),
     [columns, id],
   );
-  const { labelIds } = grid;
-  const reasons = columns.flatMap((column) =>
-    column.disabledReason === undefined ? [] : [column.disabledReason],
-  );
+  const { labelIds, reasonIds } = grid;
   return (
-    <RowsSection description={description} footnote={footnote} title={title}>
-      <li className={cn(GRID_LINE_CLASS, "py-2")} data-slot="rows-grid-header">
-        {/* Beside the labels, so the rows start at the same place with and
-            without a reason. */}
-        {reasons.length > 0 ? (
-          <span
-            className="text-muted-foreground text-xs leading-tight text-pretty"
-            id={grid.reasonId}
-          >
-            {reasons.join(" ")}
-          </span>
-        ) : (
-          <span aria-hidden="true" />
-        )}
+    <SectionFrame description={description} footnote={footnote} title={title}>
+      <li className={GRID_HEADER_CLASS} data-slot="rows-grid-header">
+        <span aria-hidden="true" />
         <GridCells>
           {columns.map((column, index) => (
             <span
-              className={cn(
-                "text-muted-foreground text-center text-xs leading-tight font-medium text-balance wrap-break-word",
-                column.disabledReason !== undefined && "opacity-64",
-              )}
+              className={GRID_COLUMN_LABEL_CLASS}
               id={labelIds[index]}
               key={column.label}
             >
-              {column.label}
+              {column.disabledReason === undefined ? (
+                column.label
+              ) : (
+                <DottedDetail
+                  detail={column.disabledReason}
+                  reach="line"
+                  title={column.label}
+                >
+                  {column.label}
+                </DottedDetail>
+              )}
             </span>
           ))}
         </GridCells>
+        {/* For the boxes, which name the reason without opening it. */}
+        {columns.map(({ disabledReason, label }, index) => (
+          <span hidden id={reasonIds[index]} key={label}>
+            {disabledReason}
+          </span>
+        ))}
       </li>
       <GridColumnsContext value={grid}>{children}</GridColumnsContext>
-    </RowsSection>
+    </SectionFrame>
   );
 };
 
@@ -1133,12 +1130,7 @@ const GridRow = ({
   const rowInactive = state.type === "disabled" || state.type === "pending";
   return (
     <RowItem slot="grid-row" state={state}>
-      <div
-        className={cn(
-          GRID_LINE_CLASS,
-          "min-h-(--rows-min-height) gap-y-2 py-(--rows-inset-y)",
-        )}
-      >
+      <div className={GRID_ROW_CLASS}>
         <RowText
           description={description}
           descriptionId={ids.description}
@@ -1151,9 +1143,11 @@ const GridRow = ({
             <Checkbox
               aria-describedby={describedBy([
                 description === undefined ? null : ids.description,
-                // A column that cannot change says why, once, beside the
-                // headers; each of its boxes points there.
-                column.disabledReason === undefined ? null : grid.reasonId,
+                // A column that cannot change says why, once, at its label;
+                // each of its boxes names it.
+                column.disabledReason === undefined
+                  ? null
+                  : (grid.reasonIds[index] ?? null),
               ])}
               aria-labelledby={`${ids.title} ${grid.labelIds[index] ?? ""}`}
               checked={checked[index] ?? false}

@@ -76,6 +76,18 @@ describe("SearchField sizes", () => {
     }
   });
 
+  test("the standalone field's loading face has no touch floor from sm up, as the live group has none", () => {
+    const face = classesOf(
+      renderToStaticMarkup(<SearchFieldFace>Search</SearchFieldFace>),
+      /class="([^"]*)"[^>]*data-slot="input-face"/u,
+    );
+    // The floor every text field's box brings, and what lifts it here: later
+    // in the sheet than either variant alone.
+    expect(face.has("pointer-coarse:min-h-11")).toBe(true);
+    expect(face.has("sm:pointer-coarse:min-h-0")).toBe(true);
+    expect(face.has("min-h-11")).toBe(true);
+  });
+
   test("its loading face draws the line the live group gives its input", () => {
     const live = [...groupClasses(field("sm"))]
       .filter((token) => token.startsWith("**:[input]:"))

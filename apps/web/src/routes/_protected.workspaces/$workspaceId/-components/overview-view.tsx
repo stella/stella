@@ -18,6 +18,7 @@ import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 import { overviewOptions } from "@/lib/workspaces/queries";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
+import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 import { ActivityPanel } from "@/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel";
 import {
   OVERVIEW_GRID_CLASS,
@@ -123,6 +124,8 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
     }),
   );
 
+  const teamView = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+
   const ownMinutes =
     timeSummaryView.type === "items"
       ? timeSummaryView.items.totalMinutes
@@ -156,6 +159,9 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
         </div>
         {timeBillingEnabled && canReviewTimeEntries && (
           <OverviewTeamTime
+            people={
+              teamView.type === "items" ? teamView.items.length : undefined
+            }
             view={teamTimeSummaryView}
             weekStart={weekStart}
             workspaceId={workspaceId}

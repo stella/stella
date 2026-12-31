@@ -19,7 +19,7 @@ import { detached } from "@/lib/detached";
 import { skillFileSearch } from "@/lib/knowledge/skill-file-address";
 
 type SkillFileSwitcherProps = {
-  currentPath: string;
+  currentPath: string | null;
   files: readonly SwitcherFile[];
   skillId: string;
 };

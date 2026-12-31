@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,6 +6,7 @@ import { Button } from "@stll/ui/button";
 import { CheckIcon, HistoryIcon } from "@stll/ui/icons";
 import {
   Menu,
+  MenuAnchor,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
@@ -31,9 +32,17 @@ type RevisionMenuProps = {
     | "revisions"
     | "revisionsPending"
   >;
-  /** What opens the history where its own button would repeat the page. */
-  trigger?: ReactElement | undefined;
-};
+} & (
+  | { trigger?: ReactElement; menu?: never }
+  | {
+      trigger?: never;
+      menu: {
+        anchor: RefObject<HTMLButtonElement | null>;
+        open: boolean;
+        onOpenChange: (open: boolean) => void;
+      };
+    }
+);
 
 /**
  * The body's revision history. Picking a revision diffs the live text against
@@ -51,6 +60,7 @@ export const RevisionMenu = ({
     revisionsPending,
   },
   trigger,
+  menu,
 }: RevisionMenuProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -59,23 +69,32 @@ export const RevisionMenu = ({
   }
 
   return (
-    <Menu>
-      <MenuTrigger
-        nativeButton
-        render={
-          trigger ?? (
-            <Button
-              size="xs"
-              variant={comparedRevisionId ? "outline" : "ghost"}
-            >
-              <HistoryIcon className="size-3.5" />
-              {t("common.history")}
-            </Button>
-          )
-        }
-      />
-      <MenuPopup align="start" className="max-h-80 w-80">
-        {trigger !== undefined && (
+    <Menu open={menu?.open} onOpenChange={menu?.onOpenChange}>
+      {menu ? (
+        <MenuAnchor />
+      ) : (
+        <MenuTrigger
+          nativeButton
+          render={
+            trigger ?? (
+              <Button
+                size="xs"
+                variant={comparedRevisionId ? "outline" : "ghost"}
+              >
+                <HistoryIcon className="size-3.5" />
+                {t("common.history")}
+              </Button>
+            )
+          }
+        />
+      )}
+      <MenuPopup
+        anchor={menu?.anchor}
+        finalFocus={menu?.anchor}
+        align={menu ? "end" : "start"}
+        className="max-h-80 w-80"
+      >
+        {(trigger !== undefined || menu !== undefined) && (
           <MenuGroup>
             <MenuGroupLabel>{t("common.history")}</MenuGroupLabel>
           </MenuGroup>

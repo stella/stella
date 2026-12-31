@@ -173,6 +173,41 @@ const readerWithComposedBroadUpdateCheck = (
     },
   );
 
+test.each([
+  [
+    "case",
+    "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw) END",
+  ],
+  [
+    "case_without_alias",
+    "CASE WHEN workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) THEN true ELSE workspace_id IN (SELECT authorized_workspace_id FROM public.stella_authorized_workspaces) END",
+  ],
+  [
+    "or",
+    "workspace_id = ANY(COALESCE(NULLIF((SELECT pg_catalog.current_setting('app.workspace_ids', true)), '')::uuid[], ARRAY[]::uuid[])) OR workspace_id IN (SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw)",
+  ],
+  [
+    "named",
+    "workspace_id = ANY((SELECT current_setting('app.workspace_ids', true))::uuid[])",
+  ],
+])("the %s wording proves a workspace scope only as written", (name, scope) => {
+  const ownWorkspace = (using: string) => {
+    const tableName = `fixture_${name}_entity_gate_reader`;
+    const reader = unscopedSelectPolicy(
+      tableName,
+      "scoped_select",
+      sql.raw(using),
+    );
+    return entityFeatureGateMetadata([schema.entities, reader]).find(
+      (descriptor) => descriptor.tableName === tableName,
+    )?.ownWorkspace;
+  };
+
+  expect(ownWorkspace(`(${scope})`)).toBe(true);
+  expect(ownWorkspace(`((${scope}) OR true)`)).toBe(false);
+  expect(ownWorkspace(`(${scope.replace("workspace_id", "id")})`)).toBe(false);
+});
+
 test("a broad permissive policy cannot prove an entity table's own workspace fence", () => {
   const reader = unscopedSelectPolicy(
     "fixture_broad_entity_gate_reader",

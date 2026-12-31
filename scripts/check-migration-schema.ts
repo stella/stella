@@ -21,6 +21,18 @@ import { readDrizzleSchemaConfig } from "./drizzle-config";
 const MISSING_MIGRATION_MESSAGE =
   "ERROR: Database schema changed without a migration file in apps/api/drizzle/.";
 
+/**
+ * Hold the USING and WITH CHECK texts of every schema policy to the migrated
+ * database, so this check leaves those two texts to them: the first compares
+ * the schema with the policy census, the second the census with a migrated
+ * Postgres. Every change under apps/api/src/db or apps/api/drizzle runs both:
+ * `API_ALL_RULES` in api-test-impact.ts selects the full suites.
+ */
+export const POLICY_TEXT_TESTS = [
+  "apps/api/src/tests/pglite-policies.db.test.ts",
+  "apps/api/src/lib/db/role-privilege-census.db.test.ts",
+] as const;
+
 const canonicalJson = (value: unknown): string => {
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
@@ -57,7 +69,13 @@ const generateSchemaSnapshot = async (root: string) => {
   // entity is self-contained, so sorting them keeps only semantic differences.
   // Arrays inside an entity (column lists) stay ordered: their order is DDL.
   return ddl
-    .map((entity) => canonicalJson(entity))
+    .map((entity) =>
+      canonicalJson(
+        entity.entityType === "policies"
+          ? { ...entity, using: null, withCheck: null }
+          : entity,
+      ),
+    )
     .toSorted()
     .join("\n");
 };
@@ -255,6 +273,16 @@ export const checkMigrationRequirement = async (
   root: string,
   baseRef: string,
 ) => {
+  const missingTests = POLICY_TEXT_TESTS.filter(
+    (file) => !existsSync(path.join(root, file)),
+  );
+  if (missingTests.length > 0) {
+    return {
+      status: "policy-text-test-missing",
+      message: `ERROR: ${missingTests.join(", ")} is missing. This check leaves policy texts to it; restore it, or compare the texts here again.`,
+    } as const;
+  }
+
   // Both the changed-file list and the baseline schema come from the merge
   // base: a base branch that moved on must not judge this branch's schema.
   const mergeBase = runGit(root, [
@@ -318,6 +346,10 @@ if (import.meta.main) {
     panic("Usage: bun scripts/check-migration-schema.ts <base-ref>");
   }
   const result = await checkMigrationRequirement(process.cwd(), baseRef);
+  if (result.status === "policy-text-test-missing") {
+    console.error(result.message);
+    process.exit(1);
+  }
   if (result.status === "migration-missing") {
     console.error(result.message);
     console.error(

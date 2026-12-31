@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,6 +12,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { selectApiTestImpact } from "./api-test-impact";
+import { POLICY_TEXT_TESTS } from "./check-migration-schema";
+import { changedPathsKeepFullSuite } from "./ci-postgres-test-plan";
 
 const fixtures: string[] = [];
 // Host git config (signed tags, hooks) must not change fixture repositories.
@@ -34,6 +39,10 @@ const createFixture = ({ linkModules = true } = {}) => {
   );
   writeFileSync(path.join(root, "apps/api/src/db/schema/one.ts"), table());
   writeFileSync(path.join(root, "apps/api/src/db/schema/two.ts"), "");
+  for (const file of POLICY_TEXT_TESTS) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), "");
+  }
   writeFileSync(path.join(root, ".gitignore"), "node_modules/\n");
   writeFileSync(
     path.join(root, "package.json"),
@@ -104,6 +113,112 @@ test("a table move with a changed column type fails", () => {
   expect(result.stderr.toString()).toContain(
     "ERROR: Database schema changed without a migration file in apps/api/drizzle/.",
   );
+});
+
+const policyTable = ({ column = "text", policy = "" } = {}) =>
+  `import { sql } from "drizzle-orm";
+import { pgPolicy, pgTable, ${column} } from "drizzle-orm/pg-core";
+export const items = pgTable("items", { value: ${column}("value") }, () => [${policy}]);
+`;
+const policySource = ({
+  as = "permissive",
+  command = "all",
+  name = "items_access",
+  role = "public",
+  text = "true",
+} = {}) =>
+  `pgPolicy("${name}", { as: "${as}", for: "${command}", to: "${role}", using: sql\`${text}\`, withCheck: sql\`${text}\` })`;
+
+const runGuardOnPolicyChange = (head: string) => {
+  const { root, git } = createFixture();
+  const schemaFile = path.join(root, "apps/api/src/db/schema/one.ts");
+  writeFileSync(schemaFile, policyTable({ policy: policySource() }));
+  git("commit", "-am", "add policy");
+  git("tag", "-f", "base");
+  writeFileSync(schemaFile, head);
+  git("commit", "-am", "change policy");
+  return runGuard(root);
+};
+
+test("only a policy's USING and WITH CHECK texts are left to the comparison with the migrations", () => {
+  const result = runGuardOnPolicyChange(
+    policyTable({ policy: policySource({ text: "value is not null" }) }),
+  );
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+});
+
+test.each([
+  { change: "removed policy", head: policyTable() },
+  {
+    change: "added policy",
+    head: policyTable({
+      policy: `${policySource()}, ${policySource({ name: "items_more" })}`,
+    }),
+  },
+  {
+    change: "renamed policy",
+    head: policyTable({ policy: policySource({ name: "items_other" }) }),
+  },
+  {
+    change: "changed role",
+    head: policyTable({ policy: policySource({ role: "current_user" }) }),
+  },
+  {
+    change: "changed command",
+    head: policyTable({ policy: policySource({ command: "update" }) }),
+  },
+  {
+    change: "restrictive policy",
+    head: policyTable({ policy: policySource({ as: "restrictive" }) }),
+  },
+  {
+    change: "changed column beside a changed policy text",
+    head: policyTable({
+      column: "integer",
+      policy: policySource({ text: "value is not null" }),
+    }),
+  },
+])("a $change without a migration fails", ({ head }) => {
+  const result = runGuardOnPolicyChange(head);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(
+    "ERROR: Database schema changed without a migration file in apps/api/drizzle/.",
+  );
+});
+
+test.each(POLICY_TEXT_TESTS)("the check fails without %s", (file) => {
+  const { root } = createFixture();
+  rmSync(path.join(root, file));
+  const result = runGuard(root);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(`ERROR: ${file} is missing`);
+});
+
+test("a schema or migration change runs every API and Postgres test, the policy texts' included", () => {
+  const root = path.resolve(import.meta.dir, "..");
+  for (const file of POLICY_TEXT_TESTS) {
+    expect(existsSync(path.join(root, file)), file).toBe(true);
+  }
+  for (const file of [
+    "apps/api/src/db/rls.ts",
+    "apps/api/src/db/schema/entities.ts",
+    "apps/api/drizzle/20261030000000_change/migration.sql",
+  ]) {
+    expect(selectApiTestImpact({ root, changed: [file] }).mode, file).toBe(
+      "all",
+    );
+    for (const event of ["pull_request", "merge_group"]) {
+      expect(
+        changedPathsKeepFullSuite({
+          event,
+          scopeUnknown: false,
+          changed: [file],
+          root,
+        }),
+        `${event} ${file}`,
+      ).toBe(true);
+    }
+  }
 });
 
 test("a column change with a migration folder passes", () => {

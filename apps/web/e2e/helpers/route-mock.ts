@@ -96,7 +96,7 @@ export const apiJson = <
   reply({ status: 200, json: body, ...(headers ? { headers } : {}) });
 
 type ErrorStatus =
-  400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 502 | 503;
+  400 | 401 | 403 | 404 | 409 | 412 | 413 | 422 | 429 | 500 | 502 | 503;
 
 /** An API failure in the API's error envelope. */
 export const apiError = (

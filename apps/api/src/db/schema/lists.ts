@@ -567,7 +567,6 @@ export const legalListItemSources = p.pgTable(
       for: "update",
       to: stella,
       using: workspaceCheck,
-      withCheck: workspaceCheck,
     }),
     p.pgPolicy("legal_list_item_sources_owner_access", {
       for: "all",

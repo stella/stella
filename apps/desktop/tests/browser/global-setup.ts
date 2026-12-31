@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import { isTypefaceRules, TYPEFACE_RULES_ENV } from "./typefaces-at-hand";
+
 const PAGES_DIRECTORY = path.resolve(import.meta.dirname, "../../src/mainview");
 
 /** The import targets of a module the dev server has compiled, and the scripts
@@ -37,6 +39,9 @@ const requestEverything = async (origin: string, pages: readonly string[]) => {
     if (!response.ok) {
       refused.push(address);
       return;
+    }
+    if (isTypefaceRules(address)) {
+      process.env[TYPEFACE_RULES_ENV] = body;
     }
     for (const [, written] of body.matchAll(REQUESTED)) {
       ask(written?.replaceAll("&amp;", "&"));

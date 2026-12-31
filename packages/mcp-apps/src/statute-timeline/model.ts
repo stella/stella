@@ -5,6 +5,7 @@ import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expres
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import {
   closingDayOf,
+  lastCoveredDay,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
 import { maxOf, minOf } from "@stll/collections";
@@ -51,9 +52,10 @@ export const windowLabel = (
         | "timelineOpenStart"
         | "timelineOpenEnd"
         | "timelineEndNotStated"
+        | "timelineForceUnknownFrom"
         | "timelineStatedUntil"
         | "timelineWordingStatedUntil",
-      values?: { date: string; from?: string },
+      values?: { date?: string; from?: string },
     ) => string;
   },
 ): string => {
@@ -66,7 +68,11 @@ export const windowLabel = (
       return `${start} – ${end === null ? t("timelineEndNotStated") : date(end)}`;
     }
     case "stated-until": {
-      const until = date(windowEnd.on);
+      const lastDay = lastCoveredDay({ versionValidFrom, on: windowEnd.on });
+      if (lastDay === null) {
+        return t("timelineForceUnknownFrom", { from: start });
+      }
+      const until = date(lastDay);
       return from === null
         ? t("timelineStatedUntil", { date: until })
         : t("timelineWordingStatedUntil", { from, date: until });
@@ -133,8 +139,9 @@ const drawnEnd = (
 ): string | number => {
   switch (end.type) {
     case "ended":
-    case "stated-until":
       return end.on;
+    case "stated-until":
+      return new Date(end.on) > start ? end.on : start.getTime() + stub;
     case "open":
       return edge;
     case "not-stated":
@@ -146,8 +153,9 @@ const drawnEnd = (
 
 /**
  * Where the chart draws a version. An open bound is clipped to the visible
- * domain; an end the source does not state is a stub at the start, so the bar
- * never spans days the version may not have applied on.
+ * domain; an end the source does not state, or a stated limit that leaves no
+ * day, is a stub at the start, so the bar never spans days the version may not
+ * have applied on.
  */
 export const timelineWindows = (items: ProvisionVersion[], today: string) => {
   const bounds = items

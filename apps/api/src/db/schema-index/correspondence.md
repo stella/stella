@@ -44,107 +44,107 @@ correspondence.created_at                       timestamptz         default,not 
 correspondence.updated_at                       timestamptz         default,not null  correspondence.ts:181
 ```
 
-## correspondence_sources · `correspondenceSources` · correspondence.ts:309 · rls
+## correspondence_sources · `correspondenceSources` · correspondence.ts:313 · rls
 
 Each uploaded file belongs to one record in its matter, across both channels.
 
 ```text
-correspondence_sources.{...entityFeatureGateColumns()}  spread                           correspondence.ts:312
-correspondence_sources.organization_id                  safeOrganizationId  fk,not null  correspondence.ts:313
-correspondence_sources.workspace_id                     safeWorkspaceId     fk,not null  correspondence.ts:314
-correspondence_sources.correspondence_id                safeUuid            fk,not null  correspondence.ts:315
-correspondence_sources.entity_id                        safeUuid            fk,not null  correspondence.ts:316
+correspondence_sources.{...entityFeatureGateColumns()}  spread                           correspondence.ts:316
+correspondence_sources.organization_id                  safeOrganizationId  fk,not null  correspondence.ts:317
+correspondence_sources.workspace_id                     safeWorkspaceId     fk,not null  correspondence.ts:318
+correspondence_sources.correspondence_id                safeUuid            fk,not null  correspondence.ts:319
+correspondence_sources.entity_id                        safeUuid            fk,not null  correspondence.ts:320
 ```
 
-## correspondence_coverings · `correspondenceCoverings` · correspondence.ts:395 · rls
+## correspondence_coverings · `correspondenceCoverings` · correspondence.ts:399 · rls
 
 What a forwarder sent with an original, filed as a record of its own and listed under that original.
 
 ```text
-correspondence_coverings.{...entityFeatureGateColumns()}  spread                              correspondence.ts:398
-correspondence_coverings.organization_id                  safeOrganizationId  fk,not null     correspondence.ts:399
-correspondence_coverings.workspace_id                     safeWorkspaceId     fk,not null     correspondence.ts:400
-correspondence_coverings.covering_id                      safeUuid            pk,fk,not null  correspondence.ts:403  The forwarder's own message, always a direct delivery, so an original, which is always an extracted one, is never a covering itself.
-correspondence_coverings.original_id                      safeUuid            fk,not null     correspondence.ts:405  The extracted original the message was sent with.
+correspondence_coverings.{...entityFeatureGateColumns()}  spread                              correspondence.ts:402
+correspondence_coverings.organization_id                  safeOrganizationId  fk,not null     correspondence.ts:403
+correspondence_coverings.workspace_id                     safeWorkspaceId     fk,not null     correspondence.ts:404
+correspondence_coverings.covering_id                      safeUuid            pk,fk,not null  correspondence.ts:407  The forwarder's own message, always a direct delivery, so an original, which is always an extracted one, is never a covering itself.
+correspondence_coverings.original_id                      safeUuid            fk,not null     correspondence.ts:409  The extracted original the message was sent with.
 ```
 
-## correspondence_filers · `correspondenceFilers` · correspondence.ts:448 · rls
+## correspondence_filers · `correspondenceFilers` · correspondence.ts:452 · rls
 
 ```text
-correspondence_filers.{...entityFeatureGateColumns()}  spread                                correspondence.ts:451
-correspondence_filers.id                               pUuid               pk,not null       correspondence.ts:452
-correspondence_filers.organization_id                  safeOrganizationId  fk,not null       correspondence.ts:453
-correspondence_filers.workspace_id                     safeWorkspaceId     fk,not null       correspondence.ts:454
-correspondence_filers.correspondence_id                safeUuid            fk,not null       correspondence.ts:455
-correspondence_filers.filed_by_user_id                 text                fk,null           correspondence.ts:456
-correspondence_filers.filed_by_allowed_sender_id       safeUuid            fk,null           correspondence.ts:459
-correspondence_filers.filed_by_display                 jsonb               null              correspondence.ts:462
-correspondence_filers.filed_at                         timestamptz         default,not null  correspondence.ts:464
+correspondence_filers.{...entityFeatureGateColumns()}  spread                                correspondence.ts:455
+correspondence_filers.id                               pUuid               pk,not null       correspondence.ts:456
+correspondence_filers.organization_id                  safeOrganizationId  fk,not null       correspondence.ts:457
+correspondence_filers.workspace_id                     safeWorkspaceId     fk,not null       correspondence.ts:458
+correspondence_filers.correspondence_id                safeUuid            fk,not null       correspondence.ts:459
+correspondence_filers.filed_by_user_id                 text                fk,null           correspondence.ts:460
+correspondence_filers.filed_by_allowed_sender_id       safeUuid            fk,null           correspondence.ts:463
+correspondence_filers.filed_by_display                 jsonb               null              correspondence.ts:466
+correspondence_filers.filed_at                         timestamptz         default,not null  correspondence.ts:468
 ```
 
-## correspondence_attachments · `correspondenceAttachments` · correspondence.ts:543 · rls
+## correspondence_attachments · `correspondenceAttachments` · correspondence.ts:551 · rls
 
 ```text
-correspondence_attachments.{...entityFeatureGateColumns()}  spread                                correspondence.ts:546
-correspondence_attachments.id                               pUuid               pk,not null       correspondence.ts:547
-correspondence_attachments.organization_id                  safeOrganizationId  fk,not null       correspondence.ts:548
-correspondence_attachments.workspace_id                     safeWorkspaceId     fk,not null       correspondence.ts:549
-correspondence_attachments.correspondence_id                safeUuid            fk,not null       correspondence.ts:550
-correspondence_attachments.entity_id                        safeUuid            fk,not null       correspondence.ts:551
-correspondence_attachments.ordinal                          integer             not null          correspondence.ts:552
-correspondence_attachments.filename                         text                not null          correspondence.ts:553
-correspondence_attachments.media_type                       text                not null          correspondence.ts:554
-correspondence_attachments.byte_size                        integer             not null          correspondence.ts:555
-correspondence_attachments.scan_verdict                     text                not null          correspondence.ts:556
-correspondence_attachments.created_at                       timestamptz         default,not null  correspondence.ts:559
+correspondence_attachments.{...entityFeatureGateColumns()}  spread                                correspondence.ts:554
+correspondence_attachments.id                               pUuid               pk,not null       correspondence.ts:555
+correspondence_attachments.organization_id                  safeOrganizationId  fk,not null       correspondence.ts:556
+correspondence_attachments.workspace_id                     safeWorkspaceId     fk,not null       correspondence.ts:557
+correspondence_attachments.correspondence_id                safeUuid            fk,not null       correspondence.ts:558
+correspondence_attachments.entity_id                        safeUuid            fk,not null       correspondence.ts:559
+correspondence_attachments.ordinal                          integer             not null          correspondence.ts:560
+correspondence_attachments.filename                         text                not null          correspondence.ts:561
+correspondence_attachments.media_type                       text                not null          correspondence.ts:562
+correspondence_attachments.byte_size                        integer             not null          correspondence.ts:563
+correspondence_attachments.scan_verdict                     text                not null          correspondence.ts:564
+correspondence_attachments.created_at                       timestamptz         default,not null  correspondence.ts:567
 ```
 
-## matter_inbound_addresses · `matterInboundAddresses` · correspondence.ts:615 · rls
+## matter_inbound_addresses · `matterInboundAddresses` · correspondence.ts:627 · rls
 
 ```text
-matter_inbound_addresses.id               pUuid               pk,not null       correspondence.ts:618
-matter_inbound_addresses.organization_id  safeOrganizationId  fk,not null       correspondence.ts:619
-matter_inbound_addresses.workspace_id     safeWorkspaceId     fk,not null       correspondence.ts:620
-matter_inbound_addresses.token            varchar             not null          correspondence.ts:621
-matter_inbound_addresses.created_by       text                fk,null           correspondence.ts:622
-matter_inbound_addresses.created_at       timestamptz         default,not null  correspondence.ts:625
-matter_inbound_addresses.revoked_at       timestamptz         null              correspondence.ts:626
-matter_inbound_addresses.revoked_by       text                fk,null           correspondence.ts:627
+matter_inbound_addresses.id               pUuid               pk,not null       correspondence.ts:630
+matter_inbound_addresses.organization_id  safeOrganizationId  fk,not null       correspondence.ts:631
+matter_inbound_addresses.workspace_id     safeWorkspaceId     fk,not null       correspondence.ts:632
+matter_inbound_addresses.token            varchar             not null          correspondence.ts:633
+matter_inbound_addresses.created_by       text                fk,null           correspondence.ts:634
+matter_inbound_addresses.created_at       timestamptz         default,not null  correspondence.ts:637
+matter_inbound_addresses.revoked_at       timestamptz         null              correspondence.ts:638
+matter_inbound_addresses.revoked_by       text                fk,null           correspondence.ts:639
 ```
 
-## correspondence_allowed_senders · `correspondenceAllowedSenders` · correspondence.ts:656 · rls
+## correspondence_allowed_senders · `correspondenceAllowedSenders` · correspondence.ts:672 · rls
 
 ```text
-correspondence_allowed_senders.id                   pUuid               pk,not null       correspondence.ts:659
-correspondence_allowed_senders.organization_id      safeOrganizationId  fk,not null       correspondence.ts:660
-correspondence_allowed_senders.address              text                not null          correspondence.ts:661
-correspondence_allowed_senders.kind                 text                not null          correspondence.ts:662
-correspondence_allowed_senders.scope                text                not null          correspondence.ts:663
-correspondence_allowed_senders.owner_user_id        text                fk,null           correspondence.ts:664
-correspondence_allowed_senders.approved_by          text                fk,null           correspondence.ts:667
-correspondence_allowed_senders.approved_by_display  jsonb               null              correspondence.ts:670
-correspondence_allowed_senders.approved_at          timestamptz         default,not null  correspondence.ts:673
-correspondence_allowed_senders.revoked_at           timestamptz         null              correspondence.ts:674
+correspondence_allowed_senders.id                   pUuid               pk,not null       correspondence.ts:675
+correspondence_allowed_senders.organization_id      safeOrganizationId  fk,not null       correspondence.ts:676
+correspondence_allowed_senders.address              text                not null          correspondence.ts:677
+correspondence_allowed_senders.kind                 text                not null          correspondence.ts:678
+correspondence_allowed_senders.scope                text                not null          correspondence.ts:679
+correspondence_allowed_senders.owner_user_id        text                fk,null           correspondence.ts:680
+correspondence_allowed_senders.approved_by          text                fk,null           correspondence.ts:683
+correspondence_allowed_senders.approved_by_display  jsonb               null              correspondence.ts:686
+correspondence_allowed_senders.approved_at          timestamptz         default,not null  correspondence.ts:689
+correspondence_allowed_senders.revoked_at           timestamptz         null              correspondence.ts:690
 ```
 
-## correspondence_allowed_sender_matters · `correspondenceAllowedSenderMatters` · correspondence.ts:744 · rls
+## correspondence_allowed_sender_matters · `correspondenceAllowedSenderMatters` · correspondence.ts:760 · rls
 
 ```text
-correspondence_allowed_sender_matters.id                 pUuid               pk,not null  correspondence.ts:747
-correspondence_allowed_sender_matters.organization_id    safeOrganizationId  fk,not null  correspondence.ts:748
-correspondence_allowed_sender_matters.workspace_id       safeWorkspaceId     fk,not null  correspondence.ts:749
-correspondence_allowed_sender_matters.allowed_sender_id  safeUuid            fk,not null  correspondence.ts:750
+correspondence_allowed_sender_matters.id                 pUuid               pk,not null  correspondence.ts:763
+correspondence_allowed_sender_matters.organization_id    safeOrganizationId  fk,not null  correspondence.ts:764
+correspondence_allowed_sender_matters.workspace_id       safeWorkspaceId     fk,not null  correspondence.ts:765
+correspondence_allowed_sender_matters.allowed_sender_id  safeUuid            fk,not null  correspondence.ts:766
 ```
 
-## correspondence_drop_logs · `correspondenceDropLogs` · correspondence.ts:784 · rls
+## correspondence_drop_logs · `correspondenceDropLogs` · correspondence.ts:802 · rls
 
 ```text
-correspondence_drop_logs.id               pUuid               pk,not null  correspondence.ts:787
-correspondence_drop_logs.organization_id  safeOrganizationId  fk,not null  correspondence.ts:788
-correspondence_drop_logs.workspace_id     safeWorkspaceId     fk,not null  correspondence.ts:789
-correspondence_drop_logs.sender_address   text                not null     correspondence.ts:790
-correspondence_drop_logs.reason           text                not null     correspondence.ts:791
-correspondence_drop_logs.attachment_name  text                null         correspondence.ts:796  The attachment that caused the refusal, only for a sender who may file into the matter; null where none did, or the sender is not known.
-correspondence_drop_logs.notice_key       text                null         correspondence.ts:801  Idempotency key of the notification that covers this row, so filing the email later can withdraw it; null where nobody may be told.
-correspondence_drop_logs.received_at      timestamptz         not null     correspondence.ts:802
+correspondence_drop_logs.id               pUuid               pk,not null  correspondence.ts:805
+correspondence_drop_logs.organization_id  safeOrganizationId  fk,not null  correspondence.ts:806
+correspondence_drop_logs.workspace_id     safeWorkspaceId     fk,not null  correspondence.ts:807
+correspondence_drop_logs.sender_address   text                not null     correspondence.ts:808
+correspondence_drop_logs.reason           text                not null     correspondence.ts:809
+correspondence_drop_logs.attachment_name  text                null         correspondence.ts:814  The attachment that caused the refusal, only for a sender who may file into the matter; null where none did, or the sender is not known.
+correspondence_drop_logs.notice_key       text                null         correspondence.ts:819  Idempotency key of the notification that covers this row, so filing the email later can withdraw it; null where nobody may be told.
+correspondence_drop_logs.received_at      timestamptz         not null     correspondence.ts:820
 ```
