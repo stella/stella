@@ -1,5 +1,5 @@
-import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { Suspense, use, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -85,6 +85,7 @@ import {
   SUGGEST_CHANGES_CALLER,
   type SuggestChangesCaller,
 } from "@/components/ai-suggestions/suggest-changes-queue";
+import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
 import { useRunDocumentCalls } from "@/components/ai-suggestions/use-run-document-calls";
 import {
   CHAT_SEND_KEPT,
@@ -637,64 +638,28 @@ const useFileChatDocxLifecycle = ({
   activeDraft,
   activeFile,
   docxEditorRef,
-  editorReady,
   hasDocxEditSurface,
-  setEditorReady,
 }: Pick<
   FileChatOverlayInnerProps,
   "activeDraft" | "activeFile" | "docxEditorRef"
 > & {
-  editorReady: boolean;
   hasDocxEditSurface: boolean;
-  setEditorReady: Dispatch<SetStateAction<boolean>>;
 }) => {
   const lastSentDocxEditSnapshotRef = useRef<FolioAIEditSnapshot | null>(null);
+  // One entity can hold several file fields, so the entity alone would not
+  // start a new wait for another of its files.
   const activeDocumentKey = activeFile
     ? `${activeFile.entityId}:${activeFile.fileFieldId ?? ""}`
     : activeDraft?.toolCallId;
-  const [readyForDocumentKey, setReadyForDocumentKey] =
-    useState(activeDocumentKey);
-  if (activeDocumentKey !== readyForDocumentKey) {
-    setReadyForDocumentKey(activeDocumentKey);
-    setEditorReady(false);
-  }
   useExternalSyncEffect(() => {
     lastSentDocxEditSnapshotRef.current = null;
     return undefined;
   }, [activeDocumentKey]);
-  useExternalSyncEffect(() => {
-    if (editorReady || !hasDocxEditSurface) {
-      return undefined;
-    }
-    const ensure = () =>
-      docxEditorRef?.current?.ensureEditorView({ focus: false });
-    ensure();
-    const probe = () => {
-      if (docxEditorRef?.current?.createAIEditSnapshot()) {
-        setEditorReady(true);
-        return true;
-      }
-      return false;
-    };
-    if (probe()) {
-      return undefined;
-    }
-    const id = window.setInterval(() => {
-      ensure();
-      if (probe()) {
-        window.clearInterval(id);
-      }
-    }, 80);
-    const fallbackTimer = window.setTimeout(() => {
-      window.clearInterval(id);
-      setEditorReady(true);
-    }, 3000);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(fallbackTimer);
-    };
-  }, [editorReady, hasDocxEditSurface, docxEditorRef, setEditorReady]);
-  return { lastSentDocxEditSnapshotRef };
+  const { editorReady, waitAgain } = useEditorReady({
+    documentKey: activeDocumentKey,
+    editorRef: hasDocxEditSurface ? docxEditorRef : undefined,
+  });
+  return { editorReady, lastSentDocxEditSnapshotRef, waitAgain };
 };
 
 type DocumentSendBlockOptions = {
@@ -808,23 +773,17 @@ const OpenFileChatOverlay = ({
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const queryClient = useQueryClient();
-  const capturePromptSubmitError = useCallback(
-    (error: unknown): void => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "FileChatOverlayInner:failure",
-        scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
-      });
-      notifyUserError(error, t("common.somethingWentWrong"));
-    },
-    [t],
-  );
+  const capturePromptSubmitError = (error: unknown): void => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "FileChatOverlayInner:failure",
+      scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
+    });
+    notifyUserError(error, t("common.somethingWentWrong"));
+  };
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const threadRef = useMemo(
-    () => getFileChatThreadRef(chatThreadId, workspaceId),
-    [chatThreadId, workspaceId],
-  );
+  const threadRef = getFileChatThreadRef(chatThreadId, workspaceId);
   const { insertPastedTextIntoThread } = useChatEditorManager();
   // Per-send anonymization now reads the shared per-thread store keyed by
   // `threadRef`, same as every other chat surface: the dock's shield
@@ -884,42 +843,13 @@ const OpenFileChatOverlay = ({
     });
     return state.type === "unavailable" ? null : state.selection;
   });
-  // Folio's PM view exists almost immediately after DocxBrowserEditor
-  // mounts but there is a sub-100ms window where the ref is set but
-  // `createAIEditSnapshot()` still returns null. Sending a message in
-  // that window means the model sees no editable blocks and replies
-  // with "editor is loading" instead of doing real work. Poll until
-  // the first non-null snapshot lands, then stop — once ready stays
-  // ready for the lifetime of the editor.
-  // Initialize from the ref so a transition-induced remount of an
-  // already-ready editor starts ready (without this, useTransition's
-  // Suspense swap unmounts + remounts this subtree with fresh state,
-  // and the poller racing with a second rerender can leave the gate
-  // stuck closed even though the underlying view is live).
-  // Reset readiness when the active file changes (the new doc has its
-  // own mount cycle). Done during render rather than in an effect: the
-  // editor now creates its hidden view synchronously inside
-  // `ensureEditorView`, so the probe below flips `editorReady` true in
-  // the same commit. A separate reset effect runs after that probe and
-  // would clobber it back to false (the `false -> true -> false` batch
-  // nets to the committed value, so React bails and the probe never
-  // re-runs), leaving the bar stuck on "loading" with no fallback armed.
-  // Key readiness to the specific document, not just the entity: one entity can
-  // hold several file fields, so an entity-only key would keep `editorReady`
-  // true when switching to another file/version on the same entity and skip the
-  // snapshot poll for the newly mounted editor.
-  // oxlint-disable-next-line react/refs -- mount-time seed of readiness from the imperative Folio editor instance so a transition-induced remount of an already-ready editor starts ready; the ref read runs once in the useState initializer
-  const [editorReady, setEditorReady] = useState(() =>
-    Boolean(docxEditorRef?.current?.createAIEditSnapshot()),
-  );
-  const { lastSentDocxEditSnapshotRef } = useFileChatDocxLifecycle({
-    activeDraft,
-    activeFile,
-    docxEditorRef,
-    editorReady,
-    hasDocxEditSurface,
-    setEditorReady,
-  });
+  const { editorReady, lastSentDocxEditSnapshotRef, waitAgain } =
+    useFileChatDocxLifecycle({
+      activeDraft,
+      activeFile,
+      docxEditorRef,
+      hasDocxEditSurface,
+    });
 
   // Subscribe to the inspector chip's pulse channel so the bar
   // glows when the user clicks the AI-suggestions facet.
@@ -1060,9 +990,9 @@ const OpenFileChatOverlay = ({
   // matter this file lives in" is the default context. A global file preview
   // (no workspace) starts empty and lets the user add context matters
   // explicitly.
-  const defaultContextMatterIds = useMemo(
-    () => defaultFileChatContextMatterIds(data.contextMatterIds, workspaceId),
-    [data.contextMatterIds, workspaceId],
+  const defaultContextMatterIds = defaultFileChatContextMatterIds(
+    data.contextMatterIds,
+    workspaceId,
   );
   const contextMatterIds = pickedContextMatterIds ?? defaultContextMatterIds;
   useLayoutSyncEffect(() => {
@@ -1319,7 +1249,7 @@ const OpenFileChatOverlay = ({
     }
 
     lastSentDocxEditSnapshotRef.current = null;
-    setEditorReady(false);
+    waitAgain();
     return false;
   });
 
@@ -2233,66 +2163,35 @@ const OpenFileChatOverlay = ({
           );
         }
       : null;
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
+  const chatMatters = { createDocumentMattersView };
   const waitingForDraft = use(WaitingForDocxDocument);
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation:
-        handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApprove: handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      handleRetryAfterAuthorNameSet: resendLatestMessage,
-      // Blocking would deny the pending question automatically.
-      waitsForDocument: waitingForDraft
-        ? isFolioAgentCommentMutationToolName
-        : undefined,
-    }),
-    [
-      waitingForDraft,
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation:
       handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      resendLatestMessage,
-    ],
-  );
+    handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
+    handleApprove: handleApproveWithDocxUnlock,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+    handleRetryAfterAuthorNameSet: resendLatestMessage,
+    // Blocking would deny the pending question automatically.
+    waitsForDocument: waitingForDraft
+      ? isFolioAgentCommentMutationToolName
+      : undefined,
+  };
   const runsOnComputer = composer.runTarget?.kind === "local";
   const nextTurnEditMode = docxEditModeOfNextTurn({
     runsOnComputer,
