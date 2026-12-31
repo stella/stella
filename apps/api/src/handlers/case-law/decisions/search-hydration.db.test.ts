@@ -1089,6 +1089,7 @@ test("a short strict page is topped up with new partial matches only, after the 
   // aggregate one.
   let scans = 0;
   let coverageRefuses = false;
+  const wordQueries: string[] = [];
   const engine = getCorpusIndexClient(manifest.cluster);
   const fakeEngine = installFakeCorpusEngine(engine, {
     scoredSearch: async () => {
@@ -1119,6 +1120,7 @@ test("a short strict page is topped up with new partial matches only, after the 
     },
     aggregate: async ({ aggs, query }) => {
       if ("term_coverage" in aggs) {
+        wordQueries.push(query);
         if (coverageRefuses) {
           return Result.err(new CorpusIndexError({ message: "over budget" }));
         }
@@ -1157,12 +1159,13 @@ test("a short strict page is topped up with new partial matches only, after the 
     },
   });
   resetPublicCaseLawConfigForTesting(caseLawDb);
-  const search = async (strict: boolean) => {
+  const search = async (strict: boolean, query = "promlčení nároku") => {
     scans = 0;
+    wordQueries.length = 0;
     const result = await searchCorpusIndexDecisions({
       body: {
         country: "CZE",
-        query: "promlčení nároku",
+        query,
         limit: 5,
         strict,
         // This page reads its description and its word counts.
@@ -1243,6 +1246,27 @@ test("a short strict page is topped up with new partial matches only, after the 
     expect(searchPageEnd(relaxedPageAnswer(strictOnly.result))).toBe(
       SEARCH_PAGE_END.COMPLETE,
     );
+
+    // A word typed in letters is one word of the page, asked for as the word
+    // and as its letters together.
+    const spaced = await search(false, "promlčení  x y z q");
+    expect(
+      spaced.result.hits.map(({ matchedTerms, missingTerms }) => ({
+        matchedTerms,
+        missingTerms,
+      })),
+    ).toEqual([
+      { matchedTerms: ["promlčení", "xyzq"], missingTerms: [] },
+      { matchedTerms: ["promlčení"], missingTerms: ["xyzq"] },
+    ]);
+    const letters = wordQueries.filter((query) => query.includes("xyzq"));
+    expect(letters.length).toBeGreaterThan(0);
+    for (const query of letters) {
+      // `z` is a Czech preposition, which no query asks for.
+      for (const letter of "xyq") {
+        expect(query).toContain(`"${letter}"`);
+      }
+    }
 
     // A top-up that cannot finish keeps the strict page and never calls it
     // complete, however the strict scan ended.
