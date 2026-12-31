@@ -1229,23 +1229,24 @@
       "title": "إعدادات لتطبيق"
     },
     "preview": {
-      "cancelAgain": "اضغط على Esc مرة أخرى لتجاهل هذا الإملاء.",
-      "cleaningUpHint": "اضغط على Esc لإدراج النص كما تم التعرّف عليه.",
+      "cancelAgain": "اضغط على <key>Esc</key> مرة أخرى لتجاهل هذا الإملاء.",
+      "cancelHint": "<key>Esc</key> إلغاء",
+      "cleaningUpHint": "اضغط على <key>Esc</key> لإدراج النص كما تم التعرّف عليه.",
       "discard": "تجاهل",
       "discardAgain": "اضغط مرة أخرى لتجاهل الإملاء",
       "finish": "إنهاء الإملاء",
+      "finishHint": "<key></key> إنهاء",
       "finishing": "جارٍ الإنهاء…",
       "label": "ما أمليته حتى الآن",
       "listFailed": "تعذّر تحميل قائمة الميكروفونات",
       "listening": "جارٍ الاستماع…",
       "locked": "جارٍ الاستماع دون ضغط مستمر…",
-      "lockedHint": "إنهاء: {key} · إلغاء: Esc",
       "noSound": "لا يصل صوت من <device></device>",
       "pause": "إيقاف الإملاء مؤقتًا",
       "paused": "الإملاء متوقف مؤقتًا",
       "resume": "استئناف الإملاء",
       "switchFailed": "تعذّر التبديل · <device></device>",
-      "tapHint": "اضغط على {key} مرتين للإملاء بدون ضغط مستمر"
+      "tapHint": "اضغط على <key></key> مرتين للإملاء بدون ضغط مستمر"
     },
     "removeFailed": "تعذّرت إزالة نموذج الكلام. حاول مرة أخرى.",
     "removeModel": "إزالة",

@@ -1229,23 +1229,24 @@
       "title": "Ustawienia dla aplikacji"
     },
     "preview": {
-      "cancelAgain": "Naciśnij ponownie Esc, aby odrzucić to dyktowanie.",
-      "cleaningUpHint": "Naciśnij Esc, aby wpisać tekst tak, jak został rozpoznany.",
+      "cancelAgain": "Naciśnij ponownie <key>Esc</key>, aby odrzucić to dyktowanie.",
+      "cancelHint": "<key>Esc</key> Anuluj",
+      "cleaningUpHint": "Naciśnij <key>Esc</key>, aby wpisać tekst tak, jak został rozpoznany.",
       "discard": "Odrzuć",
       "discardAgain": "Naciśnij ponownie, aby odrzucić",
       "finish": "Zakończ dyktowanie",
+      "finishHint": "<key></key> Zakończ",
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
       "listFailed": "Nie udało się wczytać mikrofonów",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Zakończ: {key} · Anuluj: Esc",
       "noSound": "Brak dźwięku z <device></device>",
       "pause": "Wstrzymaj dyktowanie",
       "paused": "Dyktowanie wstrzymane",
       "resume": "Wznów dyktowanie",
       "switchFailed": "Nie udało się przełączyć · <device></device>",
-      "tapHint": "Naciśnij dwa razy {key}, aby dyktować bez trzymania klawisza"
+      "tapHint": "Naciśnij dwa razy <key></key>, aby dyktować bez trzymania klawisza"
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",
     "removeModel": "Usuń",

@@ -1229,23 +1229,24 @@
       "title": "Rakenduse seaded"
     },
     "preview": {
-      "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
-      "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage Esc.",
+      "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti <key>Esc</key>.",
+      "cancelHint": "<key>Esc</key> Tühista",
+      "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage <key>Esc</key>.",
       "discard": "Loobu",
       "discardAgain": "Loobumiseks vajutage uuesti",
       "finish": "Lõpeta dikteerimine",
+      "finishHint": "<key></key> Lõpeta",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
       "listFailed": "Mikrofone ei saanud laadida",
       "listening": "Kuulan…",
       "locked": "Kuulan, käed vabad…",
-      "lockedHint": "Lõpeta: {key} · Tühista: Esc",
       "noSound": "Seadmest <device></device> ei tule heli",
       "pause": "Peata dikteerimine",
       "paused": "Dikteerimine on peatatud",
       "resume": "Jätka dikteerimist",
       "switchFailed": "Vahetamine nurjus · <device></device>",
-      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda {key}"
+      "tapHint": "Käed vabad dikteerimiseks vajutage kaks korda <key></key>"
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",

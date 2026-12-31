@@ -43,6 +43,8 @@ type Snapshot = {
   finishKey?: string;
   /** Absent: hidden, as before a long dictation's first cancel. */
   cancel?: "hidden" | "pressAgain";
+  /** Absent: false, as when stella AI answers normally. */
+  cloudWaiting?: boolean;
   /** Absent: not taken, as outside cleanup. */
   skipKey?: "notTaken" | "taken";
 };
@@ -60,6 +62,7 @@ const answered = (snapshot: Snapshot) => ({
   icon: null,
   id: null,
   noSoundDevice: null,
+  cloudWaiting: false,
   cancel: "hidden",
   skipKey: "notTaken",
   ...snapshot,
@@ -271,7 +274,10 @@ test("a hands-free dictation says how to finish before any text", async ({
   });
   await expect(card(page)).toBeVisible();
   await expect(card(page)).toContainText("Listening hands-free…");
-  await expect(card(page)).toContainText("Finish: fn · Cancel: Esc");
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toContainText("fn Finish");
+  await expect(footer).toContainText("Esc Cancel");
+  await expect(footer.locator("kbd")).toHaveText(["fn", "Esc"]);
 
   await answer(page, {
     stage: "finishing",
@@ -279,7 +285,221 @@ test("a hands-free dictation says how to finish before any text", async ({
     anchor: "top",
   });
   await expect(card(page)).toContainText("Finishing…");
-  await expect(card(page)).not.toContainText("Esc to cancel");
+  await expect(footer).toHaveCount(0);
+});
+
+test("the locked footer stays at the bottom and inside the window across empty, long, and crowded states", async ({
+  page,
+}) => {
+  const longText = [
+    ...Array.from(
+      { length: 12 },
+      () => "The parties agree that the term ends on 31 December.",
+    ),
+    "Last words.",
+  ].join(" ");
+
+  const measureFooter = async () =>
+    await page.evaluate(() => {
+      const section = document.querySelector("section");
+      const footer = section?.querySelector<HTMLElement>(
+        '[data-slot="dictation-footer"]',
+      );
+      const textBox = section?.querySelector<HTMLElement>(
+        ".dictation-preview-text",
+      );
+      if (!section || !footer || !textBox) {
+        return null;
+      }
+      const sectionRect = section.getBoundingClientRect();
+      const footerRect = footer.getBoundingClientRect();
+      const textRect = textBox.getBoundingClientRect();
+      const pairs = Array.from(
+        footer.querySelectorAll<HTMLElement>(":scope > div > span"),
+        (span) => {
+          const rect = span.getBoundingClientRect();
+          const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+          return {
+            height: rect.height,
+            kbdHeight: kbd?.height ?? 0,
+            left: rect.left,
+            right: rect.right,
+          };
+        },
+      );
+      const paragraph = textBox.querySelector("p");
+      let lastLineVisible = false;
+      if (paragraph?.lastChild) {
+        const range = document.createRange();
+        range.selectNodeContents(paragraph.lastChild);
+        const last = [...range.getClientRects()].at(-1);
+        if (last) {
+          lastLineVisible =
+            last.top >= textRect.top - 1 && last.bottom <= textRect.bottom + 1;
+        }
+      }
+      return {
+        sectionBottom: sectionRect.bottom,
+        footerTop: footerRect.top,
+        footerBottom: footerRect.bottom,
+        footerHeight: footerRect.height,
+        textBottom: textRect.bottom,
+        textHeight: textRect.height,
+        overflowing: textBox.dataset["overflowing"],
+        lastLineVisible,
+        pairs,
+      };
+    });
+
+  // 1. Empty text
+  await openPanel(page, "light", {
+    stage: "locked",
+    text: "",
+    anchor: "top",
+    finishKey: "fn",
+  });
+  await expect(page.locator('[data-slot="dictation-footer"]')).toBeVisible();
+  const empty = await measureFooter();
+  expect(empty).not.toBeNull();
+  expect(empty!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(empty!.footerBottom).toBeLessThanOrEqual(empty!.sectionBottom);
+  expect(empty!.footerTop).toBeGreaterThanOrEqual(empty!.textBottom - 0.5);
+  expect(empty!.pairs).toHaveLength(2);
+  for (const pair of empty!.pairs) {
+    expect(pair.height).toBeLessThanOrEqual(pair.kbdHeight + 2);
+  }
+
+  // 2. Long text: text gives way with top fade, footer keeps its height at the bottom
+  await answer(page, {
+    stage: "locked",
+    text: longText,
+    anchor: "top",
+    finishKey: "fn",
+  });
+  await expect(page.locator(".dictation-preview-text")).toHaveAttribute(
+    "data-overflowing",
+    "true",
+  );
+  const long = await measureFooter();
+  expect(long).not.toBeNull();
+  expect(long!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(long!.footerBottom).toBeLessThanOrEqual(long!.sectionBottom);
+  expect(long!.footerTop).toBeGreaterThanOrEqual(long!.textBottom - 0.5);
+  expect(
+    Math.abs(long!.footerHeight - empty!.footerHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(long!.lastLineVisible).toBe(true);
+
+  // 3. Everything at once: no-sound + waiting + long text + footer
+  await answer(page, {
+    stage: "locked",
+    text: longText,
+    anchor: "top",
+    finishKey: "fn",
+    noSoundDevice: "AirPods Pro 3",
+    cloudWaiting: true,
+  });
+  await expect(card(page)).toContainText("AirPods Pro 3");
+  await expect(card(page)).toContainText("Waiting for stella AI…");
+  const crowded = await measureFooter();
+  expect(crowded).not.toBeNull();
+  expect(crowded!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(crowded!.footerBottom).toBeLessThanOrEqual(crowded!.sectionBottom);
+  expect(crowded!.footerTop).toBeGreaterThanOrEqual(crowded!.textBottom - 0.5);
+  expect(
+    Math.abs(crowded!.footerHeight - empty!.footerHeight),
+  ).toBeLessThanOrEqual(1);
+  // At least one line of text (~19px) stays visible above the footer.
+  expect(crowded!.textHeight).toBeGreaterThanOrEqual(19);
+  expect(crowded!.lastLineVisible).toBe(true);
+});
+
+test("German with Ctrl+Win keeps each key and label together on one line", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "light",
+    {
+      stage: "locked",
+      text: "Der Käufer zahlt die Anzahlung innerhalb von zehn Tagen.",
+      anchor: "top",
+      finishKey: "Ctrl+Win",
+    },
+    "de",
+  );
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toBeVisible();
+  await expect(footer.locator("kbd")).toHaveText(["Ctrl+Win", "Esc"]);
+  const geometry = await footer.evaluate((el) => {
+    const footerRect = el.getBoundingClientRect();
+    const pairs = Array.from(
+      el.querySelectorAll<HTMLElement>(":scope > div > span"),
+      (span) => {
+        const rect = span.getBoundingClientRect();
+        const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+        return {
+          height: rect.height,
+          kbdHeight: kbd?.height ?? 0,
+          top: rect.top,
+          bottom: rect.bottom,
+          right: rect.right,
+        };
+      },
+    );
+    return { footerRight: footerRect.right, pairs };
+  });
+  expect(geometry.pairs).toHaveLength(2);
+  for (const pair of geometry.pairs) {
+    expect(pair.height).toBeLessThanOrEqual(pair.kbdHeight + 2);
+    expect(pair.right).toBeLessThanOrEqual(geometry.footerRight + 0.5);
+  }
+  // Both pairs sit on the same row.
+  expect(
+    Math.abs((geometry.pairs[0]?.top ?? 0) - (geometry.pairs[1]?.top ?? 0)),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("Arabic RTL orders the footer pairs right-to-left with key before label", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "light",
+    {
+      stage: "locked",
+      text: "",
+      anchor: "top",
+      finishKey: "fn",
+    },
+    "ar",
+  );
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toBeVisible();
+  await expect(footer).toHaveCSS("direction", "rtl");
+  const positions = await footer.evaluate((el) =>
+    Array.from(
+      el.querySelectorAll<HTMLElement>(":scope > div > span"),
+      (span) => {
+        const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+        const box = span.getBoundingClientRect();
+        return {
+          boxLeft: box.left,
+          boxRight: box.right,
+          kbdRight: kbd?.right ?? 0,
+        };
+      },
+    ),
+  );
+  expect(positions).toHaveLength(2);
+  // In RTL, the finish pair sits to the right of the cancel pair, and each keycap sits at the right edge of its pair.
+  expect(positions[0]!.boxLeft).toBeGreaterThan(positions[1]!.boxRight);
+  expect(
+    Math.abs(positions[0]!.boxRight - positions[0]!.kbdRight),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(positions[1]!.boxRight - positions[1]!.kbdRight),
+  ).toBeLessThanOrEqual(1);
 });
 
 for (const text of ["", "The hearing is on Thursday."]) {
@@ -496,6 +716,22 @@ test("the floating bar keeps its place through speech, silence and private field
     cancel: "pressAgain",
   });
   await expect(page.getByText(/Press Esc again/u)).toBeVisible();
+  await expect(page.locator('[data-slot="dictation-speech"] kbd')).toHaveText(
+    "Esc",
+  );
+  // The Esc keycap flows inline with "Press", not stacked on its own flex line.
+  expect(
+    await page.locator('[data-slot="dictation-speech"] p').evaluate((p) => {
+      const kbd = p.querySelector("kbd")?.getBoundingClientRect();
+      const range = document.createRange();
+      if (!kbd || !p.firstChild) {
+        return false;
+      }
+      range.selectNodeContents(p.firstChild);
+      const before = range.getBoundingClientRect();
+      return kbd.left >= before.right - 1 && Math.abs(kbd.top - before.top) < 8;
+    }),
+  ).toBe(true);
   await expect(page.getByText("private")).toHaveCount(0);
 });
 

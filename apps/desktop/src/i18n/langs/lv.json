@@ -1229,23 +1229,24 @@
       "title": "Lietotnes iestatījumi"
     },
     "preview": {
-      "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
-      "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
+      "cancelAgain": "Vēlreiz nospiediet <key>Esc</key>, lai atmestu šo diktātu.",
+      "cancelHint": "<key>Esc</key> Atcelt",
+      "cleaningUpHint": "Nospiediet <key>Esc</key>, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "discard": "Atmest",
       "discardAgain": "Lai atmestu, nospiediet vēlreiz",
       "finish": "Pabeigt diktēšanu",
+      "finishHint": "<key></key> Pabeigt",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listFailed": "Neizdevās ielādēt mikrofonu sarakstu",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Pabeigt: {key} · Atcelt: Esc",
       "noSound": "No ierīces <device></device> nenāk skaņa",
       "pause": "Apturēt diktēšanu",
       "paused": "Diktēšana apturēta",
       "resume": "Turpināt diktēšanu",
       "switchFailed": "Neizdevās pārslēgt · <device></device>",
-      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet <key></key>"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
