@@ -15,7 +15,7 @@ import {
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useDebouncedCallback } from "@stll/ui/effects";
@@ -375,15 +375,21 @@ export const DictationVocabularyCard = () => {
           })}
         </Button>
       )}
-      <DestructiveConfirm
+      <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.delete")}
+        confirmation={String(selected.size)}
         description={t(
           "settings.organization.dictation.deleteSelectedDescription",
         )}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
+        inputLabel={t("settings.organization.dictation.deleteSelectedInput", {
+          number: String(selected.size),
+        })}
+        loading={remove.isPending}
+        phrase="in-label"
         onConfirm={removeSelected}
         onOpenChange={setConfirmingDelete}
         open={confirmingDelete}

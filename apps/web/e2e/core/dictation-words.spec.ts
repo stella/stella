@@ -184,11 +184,17 @@ test(
     await page
       .getByRole("button", { name: "Remove 2 words", exact: true })
       .click(ready);
+    const question = page.getByRole("alertdialog", {
+      name: "Remove 2 words?",
+      exact: true,
+    });
+    await question
+      .getByRole("textbox", { name: "Type 2 to confirm" })
+      .fill("2", ready);
     await saved(
       "DELETE",
       async () =>
-        await page
-          .getByRole("alertdialog", { name: "Remove 2 words?", exact: true })
+        await question
           .getByRole("button", { name: "Delete", exact: true })
           .click(ready),
     );

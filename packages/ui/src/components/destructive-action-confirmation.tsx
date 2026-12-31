@@ -18,8 +18,8 @@ import { TruncatedText } from "./truncated-text";
 /**
  * What the person types, and so where they read it with its Copy beside it:
  * a name a person gave stands in the dialog's title, a fixed word or short
- * sentence of the app in the field's label. Nothing else is ever typed. Where
- * all there is to show is an address, an id or a code, ask with
+ * sentence of the app, or a count, in the field's label. Nothing else is ever
+ * typed. Where all there is to show is an address, an id or a code, ask with
  * `DestructiveConfirm`.
  */
 type ConfirmationPhrase = "in-title" | "in-label";

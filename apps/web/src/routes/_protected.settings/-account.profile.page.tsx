@@ -351,7 +351,7 @@ function ProfilePageBody() {
   const dialogTitle =
     dialogStep === "tasks"
       ? t("settings.account.deleteAccountTasksTitle")
-      : t("settings.account.deleteAccountTitle");
+      : t("settings.account.deleteAccount");
   const dialogDescription =
     dialogStep === "otp"
       ? t("settings.account.deleteAccountOtpDescription")
@@ -368,7 +368,7 @@ function ProfilePageBody() {
       return t("common.loadFailed");
     }
     if (!deleteAccountConfirmation.confirmed) {
-      return t("common.typeWordsToConfirm", { words: deletionPhrase });
+      return t("settings.account.deleteAccountConfirmationLabel");
     }
     return t("settings.account.checkTaskReassignments");
   };
@@ -438,8 +438,7 @@ function ProfilePageBody() {
           }
         }}
       >
-        {/* Every step has Cancel, so there is no second way out in the corner. */}
-        <DialogPopup showCloseButton={false}>
+        <DialogPopup>
           <DialogFormState
             dirty={otpCode !== "" || Object.keys(reassignments).length > 0}
             onDiscard={() => {
@@ -519,16 +518,14 @@ function ProfilePageBody() {
                   // The tasks to hand over come before the typing.
                   autoFocus={dialogStep === "confirm"}
                   confirmation={deletionPhrase}
-                  label={t("common.typeWordsToConfirm", {
-                    words: deletionPhrase,
-                  })}
-                  onValueChange={(typed) =>
-                    // The phrase is a sentence, so a full stop after it is
-                    // no mistake.
-                    deleteAccountConfirmation.onValueChange(
-                      typed === `${deletionPhrase}.` ? deletionPhrase : typed,
-                    )
+                  label={
+                    <>
+                      {t("settings.account.deleteAccountConfirmationLabel")}{" "}
+                      <br />
+                      {deletionPhrase}
+                    </>
                   }
+                  onValueChange={deleteAccountConfirmation.onValueChange}
                   phrase="in-label"
                   value={deleteAccountConfirmation.value}
                 />
