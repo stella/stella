@@ -118,7 +118,21 @@ describe("letter spacing across layout boundaries", () => {
     expect(projectedTexts).toEqual(["čím spáchal"]);
   });
 
-  test("keeps the word break between two wrapped spaced runs", async () => {
+  test("a line wrap inside a tracked word adds no word boundary", async () => {
+    const projectedTexts = await parseBuiltSkPdf((page) => {
+      page.drawText("Súd po preskúmaní veci P o t v", {
+        x: 72,
+        y: 700,
+        size: 10,
+      });
+      page.drawText("r d z u j e rozsudok.", { x: 72, y: 686, size: 10 });
+    });
+    expect(projectedTexts).toEqual([
+      "Súd po preskúmaní veci Potvrdzuje rozsudok.",
+    ]);
+  });
+
+  test("reads a wrap between tracked runs like a single printed space", async () => {
     const projectedTexts = await parseBuiltSkPdf((page) => {
       page.drawText(
         "Okresný súd v trestnej veci obvineného po vykonanom dokazovaní u z n á v a   s a   z a",
@@ -129,7 +143,12 @@ describe("letter spacing across layout boundaries", () => {
         { x: 72, y: 686, size: 10 },
       );
     });
-    expect(projectedTexts.at(0)).toContain("uznáva sa za vinného, že");
+    expect(projectedTexts.at(0)).toContain(
+      collapseSpacedLetters(
+        "u z n á v a   s a   z a v i n n é h o ,   ž e",
+        "cz-us-v53",
+      ),
+    );
   });
 
   test("preserves the word gap beside a digraph through projection", async () => {
@@ -234,7 +253,7 @@ describe("letter spacing across layout boundaries", () => {
     ).toBe("čím spáchal");
   });
 
-  test("keeps the parts of a two-line title separate", async () => {
+  test("uses a single space to read a tracked title across lines", async () => {
     const projectedTexts = await parseBuiltSkPdf((page) => {
       page.drawText("S Ú D", {
         x: 200,
@@ -250,7 +269,7 @@ describe("letter spacing across layout boundaries", () => {
       });
     });
     const title = projectedTexts.join(" ");
-    expect(title).toBe("S Ú D  S R");
+    expect(title).toBe(collapseSpacedLetters("S Ú D S R", "cz-us-v53"));
     expect(collapseSpacedLetters(title)).toBe(title);
   });
 

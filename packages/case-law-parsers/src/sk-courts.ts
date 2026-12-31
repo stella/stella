@@ -92,7 +92,7 @@ import {
   skTitleFormulaStart,
 } from "@stll/legal-ast/slovak-document-roles";
 import type { SkDocumentSection } from "@stll/legal-ast/slovak-document-roles";
-import { collapsePrintedSpacing, printedWordGap } from "@stll/text-normalize";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -577,27 +577,6 @@ const readerEndsParagraph = ({
   current.layout !== undefined &&
   join === LINE_JOIN.BREAK;
 
-type AppendWrappedLineOptions = { paragraph: PdfLine; line: PdfLine };
-
-const appendWrappedLine = ({
-  paragraph,
-  line,
-}: AppendWrappedLineOptions): void => {
-  // A wrap between two tracked runs parts words. A lone letter
-  // on either side can continue across the wrap (j / e).
-  const last = paragraph.segments.at(-1);
-  const first = line.segments.at(0);
-  if (last && first && printedWordGap(last.text, first.text) === "  ") {
-    paragraph.segments[paragraph.segments.length - 1] = {
-      ...last,
-      text: `${last.text} `,
-    };
-  }
-  paragraph.text += ` ${line.text}`;
-  pushEach(paragraph.segments, line.segments);
-  paragraph.pageIndex = line.pageIndex;
-};
-
 const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
   const merged: PdfLine[] = [];
   const continuations = sentenceContinuations(lines);
@@ -683,7 +662,10 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
         SK_CLOSING_RE.test(line.text) ||
         (inSignatures && SK_JUDGE_TITLE_RE.test(line.text));
     } else {
-      appendWrappedLine({ paragraph: prev, line });
+      // Tracking can continue within a word across a line break.
+      prev.text += ` ${line.text}`;
+      pushEach(prev.segments, line.segments);
+      prev.pageIndex = line.pageIndex;
     }
   }
 
@@ -813,9 +795,8 @@ const appendDecisionTitle = ({
 }: AppendDecisionTitleOptions): void => {
   const previous = blocks.at(-1);
   if (previous?.type === "heading" && previous.role === "decision-title") {
-    const gap = printedWordGap(previous.plainText, line.text);
-    previous.plainText += gap + line.text;
-    previous.inlines.push({ type: "text", text: gap });
+    previous.plainText += ` ${line.text}`;
+    previous.inlines.push({ type: "text", text: " " });
     pushEach(previous.inlines, line.inlines);
     return;
   }
