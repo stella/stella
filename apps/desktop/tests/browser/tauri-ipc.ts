@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
+import { keepTypefacesAtHand } from "./typefaces-at-hand";
+
 /** One native call the page made, plugin calls included. */
 export type TauriInvocation = {
   args: Record<string, unknown>;
@@ -154,7 +156,8 @@ const installInPage = (
 
 /**
  * Installs the Tauri IPC boundary (`__TAURI_INTERNALS__` and the event
- * plugin) before the page loads, answering commands with `handlers`.
+ * plugin) before the page loads, answering commands with `handlers`. The
+ * window's typefaces are at hand too, as in the app.
  */
 export const installTauriIpc = async <Arg>(
   page: Page,
@@ -166,6 +169,7 @@ export const installTauriIpc = async <Arg>(
     unhandled,
     windowLabel,
   } satisfies PageConfig;
+  await keepTypefacesAtHand(page.context());
   await page.addInitScript({
     content: `(${installInPage.toString()})(${handlers.toString()}, ${JSON.stringify(arg)}, ${JSON.stringify(config)});`,
   });

@@ -186,6 +186,17 @@ test("a window's typefaces are no part of loading its page", async ({
   await expectAskedAfterLoad(page, ".woff2");
 });
 
+test("a window has its typefaces at hand while the dev server is busy", async ({
+  page,
+}) => {
+  // Routes added later go first, so only what would reach the server waits.
+  await page.context().route(/\/packages\/brand\/src\/fonts\//u, () => {});
+  await watchTextFrames(page);
+  await openTakeoverDialog(page, "cs");
+  expect(await lettersWithoutAppFace(page)).toEqual([]);
+  expect(await reportedErrors(page)).toEqual([]);
+});
+
 // The text matters more than its typeface: it shows, and the fault is told.
 for (const fault of TYPEFACE_FAULTS) {
   test(`a small dialog shows its text when its typefaces are ${fault}`, async ({

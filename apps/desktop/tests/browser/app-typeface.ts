@@ -106,7 +106,7 @@ export const delayTypefaces = async (
 ) => {
   await page.route(isTypeface, async (route) => {
     await until();
-    await route.continue();
+    await route.fallback();
   });
 };
 
