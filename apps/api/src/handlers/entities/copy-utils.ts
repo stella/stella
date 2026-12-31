@@ -23,7 +23,7 @@ import {
   type RetainedRecoveryDraft,
   sameRecoveryDrafts,
 } from "@/api/handlers/entities/recovery-drafts/transfer";
-import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
+import { refuseTransferLosses } from "@/api/handlers/entities/transfer-losses-refusal";
 import { refuseUnsavedText } from "@/api/handlers/entities/unsaved-text-refusal";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -877,6 +877,12 @@ type CopyEntitiesProps = {
    */
   propertyIds?: ReadonlyMap<SafeId<"property">, SafeId<"property">> | undefined;
   /**
+   * Asks under the matters' locks whether `propertyIds` still holds. Holds the
+   * target columns until the copy is written.
+   */
+  validateColumns?:
+    ((tx: Transaction) => Promise<Result<void, HandlerError>>) | undefined;
+  /**
    * Whether the target rows are a new document (a copy) or the same
    * document in another matter (a move, whose source rows the caller
    * deletes in this transaction). Only a move mutates the source
@@ -1387,11 +1393,13 @@ const validateMoveSourceRows = async ({
     );
   }
   // A new link needs a key lock on both ends, which the source locks exclude.
-  const droppedLinks = await refuseDroppedTaskLinks({
+  // The columns were agreed before the files were copied, and are unchanged.
+  const losses = await refuseTransferLosses({
     ...documents,
     confirmedTaskLinks,
+    droppedValues: null,
   });
-  return droppedLinks === null ? Result.ok() : Result.err(droppedLinks);
+  return losses === null ? Result.ok() : Result.err(losses);
 };
 
 type ValidateCopyTargetOptions = {
@@ -1939,6 +1947,7 @@ export const copyEntities = async ({
   sourceEntities,
   sourceWorkspaceId: copySourceWorkspaceId,
   propertyIds,
+  validateColumns,
   targetRootEntityId,
   targetRootName,
   transfer,
@@ -1989,6 +1998,10 @@ export const copyEntities = async ({
   });
   if (Result.isError(targetValidated)) {
     return targetValidated;
+  }
+  const columnsValidated = await validateColumns?.(tx);
+  if (columnsValidated !== undefined && Result.isError(columnsValidated)) {
+    return columnsValidated;
   }
 
   const validated = validateCopySources({ sourceEntities, sourceEntityId });

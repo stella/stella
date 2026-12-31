@@ -134,6 +134,16 @@ type AddedRefusalFields = {
     currency: string;
   };
   taskLinks?: { count: number };
+  droppedColumns?:
+    | {
+        type: "values";
+        confirmation: string;
+        columns: { columnName: string; documents: number }[];
+      }
+    | ({ type: "files" } & {
+        count: number;
+        files: { columnName: string; documentName: string; fileName: string }[];
+      });
   unsavedText?: AddedUnsavedText;
   endingText?: {
     confirmation: string;
