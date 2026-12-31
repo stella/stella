@@ -317,14 +317,14 @@ describe("provision wording below decision paragraphs", () => {
 
   test("insets each expanded provision and leaves the legal sentence unboxed", async () => {
     const view = await renderDecision(true);
-    expect(view.getByText(HEADNOTE).closest(".bg-muted\\/30")).toBeNull();
+    expect(view.getByText(HEADNOTE).closest(".bg-muted-subtle")).toBeNull();
     const cards = view.container.querySelectorAll(
       '[data-slot="provision-card"]',
     );
     expect(cards).toHaveLength(3);
     for (const token of [
-      "bg-muted/30",
-      "border-border/50",
+      "bg-muted-subtle",
+      "border-border-subtle",
       "rounded-lg",
       "border",
     ]) {

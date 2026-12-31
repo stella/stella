@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Šis fragments ir pārāk garš, lai to iezīmētu. Atlasiet īsāku."
       },
       "backToPeek": "Atgriezties priekšskatījumā",
+      "contentEditor": {
+        "arrow": "Zīmēt bultiņu",
+        "edit": "Rediģēt PDF",
+        "editText": "Rediģēt tekstu",
+        "ellipse": "Zīmēt elipsi",
+        "failed": "Neizdevās lietot izmaiņas. Atlasiet citu apgabalu vai ievadiet īsāku tekstu.",
+        "image": "Ievietot attēlu",
+        "images": "Velciet attēlu, lai to pārvietotu, vai noklikšķiniet, lai to aizstātu",
+        "ink": "Zīmēt ar brīvu roku",
+        "line": "Zīmēt līniju",
+        "rectangle": "Zīmēt taisnstūri",
+        "text": "Pievienot tekstu"
+      },
       "evidence": "Pamatojums",
       "hiddenText": {
         "heading": "Slēpts teksts",

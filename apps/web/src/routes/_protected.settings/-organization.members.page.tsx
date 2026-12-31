@@ -289,7 +289,7 @@ export const MembersPage = () => {
                   />
                 </SettingsFoldTrigger>
                 <CollapsiblePanel>
-                  <ul className="divide-border/60 divide-y">
+                  <ul className="divide-border-subtle divide-y">
                     <SettingsRow
                       control="value"
                       title={t("common.role")}

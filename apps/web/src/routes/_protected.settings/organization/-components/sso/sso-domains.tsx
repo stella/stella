@@ -199,7 +199,7 @@ const DnsRecordInstructions = ({
   });
 
   return (
-    <section className="bg-muted/40 flex flex-col gap-3 rounded-lg p-4">
+    <section className="bg-muted-subtle flex flex-col gap-3 rounded-lg p-4">
       <p className="text-foreground text-sm">
         {t("settings.organization.sso.domains.dnsInstructions", {
           domain: domain.domain,

@@ -98,7 +98,7 @@ const withIntl = (node: ReactNode) => (
 const navRowCount = (container: HTMLElement) =>
   [
     ...container.querySelectorAll(
-      ".bg-muted\\/30 span, .bg-muted\\/30 .lucide-search",
+      ".bg-muted-subtle span, .bg-muted-subtle .lucide-search",
     ),
   ].filter(
     (element) =>

@@ -17,19 +17,19 @@ export const AnonymizationMatchStatus = ({
   switch (pipelineStatus) {
     case "error":
       return (
-        <div className="text-muted-foreground bg-muted/40 rounded-md px-3 py-2 text-xs">
+        <div className="text-muted-foreground bg-muted-subtle rounded-md px-3 py-2 text-xs">
           {t("inspector.anonymization.scanFailed")}
         </div>
       );
     case "no-text":
       return (
-        <div className="text-muted-foreground bg-muted/40 rounded-md px-3 py-2 text-xs">
+        <div className="text-muted-foreground bg-muted-subtle rounded-md px-3 py-2 text-xs">
           {t("inspector.anonymization.noText")}
         </div>
       );
     case "ready":
       return (
-        <div className="bg-muted/40 text-foreground rounded-md px-3 py-2 text-xs">
+        <div className="bg-muted-subtle text-foreground rounded-md px-3 py-2 text-xs">
           {t("inspector.anonymization.matchCount", {
             count: matchCount,
           })}
@@ -38,7 +38,7 @@ export const AnonymizationMatchStatus = ({
     case "idle":
     case "running":
       return (
-        <div className="text-muted-foreground bg-muted/40 rounded-md px-3 py-2 text-xs">
+        <div className="text-muted-foreground bg-muted-subtle rounded-md px-3 py-2 text-xs">
           {t("inspector.anonymization.detectingMatches")}
         </div>
       );

@@ -1569,6 +1569,7 @@ fn begin(
   };
   let mut transcription = Transcription::new(engines, destination, local_installed)
     .with_budget(crate::dictation_live::CloudBudget::shared())
+    .with_own_languages(language.automatic_languages.clone(), language.hint)
     .listening_for(stop_phrases.clone());
   if initial != destination {
     transcription.use_local_fallback();
@@ -2407,17 +2408,43 @@ impl Transcribe for Engines {
     samples: &[f32],
     limit: Option<Duration>,
   ) -> crate::dictation_live::CloudOutcome {
-    match self.cloud.transcribe(samples, limit) {
-      Ok(text) => crate::dictation_live::CloudOutcome::Text(text),
-      Err(dictation_cloud::CloudError::Busy) => {
+    match self.cloud_with_language(samples, limit, None) {
+      crate::dictation_live::CloudAnswer::Text { text, .. } => {
+        crate::dictation_live::CloudOutcome::Text(text)
+      }
+      crate::dictation_live::CloudAnswer::Busy => {
         crate::dictation_live::CloudOutcome::Busy
       }
-      Err(dictation_cloud::CloudError::Away) => {
+      crate::dictation_live::CloudAnswer::Away => {
         crate::dictation_live::CloudOutcome::Away
+      }
+      crate::dictation_live::CloudAnswer::No => crate::dictation_live::CloudOutcome::No,
+    }
+  }
+
+  fn cloud_with_language(
+    &mut self,
+    samples: &[f32],
+    limit: Option<Duration>,
+    language_override: Option<&'static str>,
+  ) -> crate::dictation_live::CloudAnswer {
+    match self
+      .cloud
+      .transcribe_with_language(samples, limit, language_override)
+    {
+      Ok(transcript) => crate::dictation_live::CloudAnswer::Text {
+        text: transcript.text,
+        detected_language: transcript.detected_language,
+      },
+      Err(dictation_cloud::CloudError::Busy) => {
+        crate::dictation_live::CloudAnswer::Busy
+      }
+      Err(dictation_cloud::CloudError::Away) => {
+        crate::dictation_live::CloudAnswer::Away
       }
       Err(dictation_cloud::CloudError::No(error)) => {
         tracing::info!(%error, "stella AI transcription failed");
-        crate::dictation_live::CloudOutcome::No
+        crate::dictation_live::CloudAnswer::No
       }
     }
   }
@@ -2459,7 +2486,13 @@ impl Transcribe for Engines {
   }
 
   fn cloud_waiting(&mut self, waiting: bool) {
-    dictation_preview::cloud_waiting(&self.preview.app, waiting, &self.cancelled);
+    if self.cancelled.load(Ordering::SeqCst) {
+      return;
+    }
+    // Waiting may open the card, so it asks about the focus as text does.
+    let PreviewFeed { app, focus } = &self.preview;
+    let on_password = waiting && focused_on_password(app, focus.as_ref());
+    dictation_preview::cloud_waiting(app, waiting, on_password, &self.cancelled);
   }
 }
 

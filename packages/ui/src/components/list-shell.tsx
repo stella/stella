@@ -254,7 +254,7 @@ const ListDayHeading = ({
 }: React.ComponentProps<"h2">) => (
   <h2
     className={cn(
-      "bg-muted/50 text-muted-foreground border-b px-4 py-2 text-xs font-normal tabular-nums",
+      "bg-muted-subtle text-muted-foreground border-b px-4 py-2 text-xs font-normal tabular-nums",
       className,
     )}
     data-slot="list-day-heading"

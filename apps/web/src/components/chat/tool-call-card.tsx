@@ -671,7 +671,7 @@ const ToolCallCardComponent = ({
       <Tooltip
         content={detail ?? errorMessage}
         render={
-          <div className="group/tool-step hover:bg-muted/35 focus-within:bg-muted/35 flex max-w-full items-center rounded-md" />
+          <div className="group/tool-step hover:bg-muted-subtle focus-within:bg-muted-subtle flex max-w-full items-center rounded-md" />
         }
       >
         {/* The row owns the hover tint; a plain button paints none of its

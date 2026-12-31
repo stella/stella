@@ -264,7 +264,7 @@ const KanbanGroupingSettingsFields = ({
 
   return (
     <div className="w-full space-y-1">
-      <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
+      <div className="hover:bg-muted flex min-h-11 items-center gap-3 rounded-lg px-2">
         <Columns3Icon className="text-muted-foreground size-4 shrink-0" />
         <span className="min-w-0 flex-1 text-sm">
           {t("workspaces.views.group")}
@@ -283,7 +283,7 @@ const KanbanGroupingSettingsFields = ({
           showLabel={false}
         />
       </div>
-      <div className="hover:bg-muted/60 flex min-h-11 items-center gap-3 rounded-lg px-2">
+      <div className="hover:bg-muted flex min-h-11 items-center gap-3 rounded-lg px-2">
         <Rows3Icon className="text-muted-foreground size-4 shrink-0" />
         <span className="min-w-0 flex-1 text-sm">
           {t("workspaces.views.subgroup")}

@@ -1387,7 +1387,7 @@ export const FilesystemRow = ({
     isSelected && "bg-accent",
   );
   const rowButtonCls =
-    "min-w-0 rounded-sm text-start outline-none focus-visible:bg-muted/70";
+    "min-w-0 rounded-sm text-start outline-none focus-visible:bg-muted";
 
   // Content area: Name + Type + extras (interactive, clickable)
   // gridColumn spans all content columns (excluding the actions column)

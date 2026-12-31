@@ -861,6 +861,31 @@ test("an unchanged month keeps the note the person edited", async () => {
   expect(await saveRemaining(client)).toHaveProperty("notes", editedNote);
 });
 
+test("undoing the last checkbox after a conflict keeps the edited note on the remaining work", async () => {
+  activity = twoMonths;
+  const client = await sendWithNote("edited");
+  expect(screen.getByText(editedNote)).toBeDefined();
+  const toggleRemaining = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: copy.include }));
+    });
+  };
+  await toggleRemaining();
+  expect(includeBoxes()).toEqual(["false"]);
+  expect(screen.queryByRole("switch", { name: noteName })).toBeNull();
+  await toggleRemaining();
+  await screen.findByRole("switch", { name: noteName });
+  expect(includeBoxes()).toEqual(["true"]);
+  expect(screen.queryByText(copy.aiNote.reviewAgain)).toBeNull();
+  expect(screen.getByText(editedNote)).toBeDefined();
+  expect(saves).toHaveLength(1);
+  expect(await saveRemaining(client)).toMatchObject({
+    notes: editedNote,
+    timeEntryIds: ["00000000-0000-4000-8000-000000000050"],
+    expectedTotalAmount: 20_000,
+  });
+});
+
 test("a suggested note for other months is replaced with the current suggestion for approval", async () => {
   activity = twoMonths;
   splitMonths = true;

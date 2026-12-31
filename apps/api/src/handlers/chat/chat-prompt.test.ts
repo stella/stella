@@ -602,6 +602,29 @@ describe("active statute prompt", () => {
     },
   );
 
+  test.each(["1953-06-30", "1953-06-29"])(
+    "names no last day for a wording from 1953-06-30 that ends before %s",
+    (versionValidTo) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: provision("par_1", 40),
+          maxChars: 5000,
+        }),
+        versionValidFrom: "1953-06-30",
+        versionValidTo,
+      });
+      expect(prompt).toContain("This wording applies from: 1953-06-30\n");
+      expect(prompt).toContain(
+        "This wording has ended; its last day is not recorded.",
+      );
+      expect(prompt).not.toContain("applies until");
+      expect(prompt).not.toContain("1953-06-29");
+    },
+  );
+
   test("limits a publisher statement without asserting the wording ended", () => {
     const selection = selectStatuteProvisions({
       annotatedAnchorIds: [],
@@ -636,20 +659,33 @@ describe("active statute prompt", () => {
         line: "dates for this wording are inconsistent",
       },
       { windowDisposition: "withdrawn", line: "no longer lists this wording" },
+      {
+        windowDisposition: "effective",
+        expressionKind: "promulgated",
+        line: "the text as first promulgated",
+      },
     ] as const;
-    for (const { windowDisposition, line } of labelled) {
-      const prompt = buildActiveStatutePrompt({
-        ...ACT,
-        fulltext: "",
-        selection,
-        versionValidTo: "2023-12-31",
-        windowDisposition,
-      });
-      expect(prompt).toContain(line);
-      expect(prompt).toContain(
-        "The publisher states this window: 2024-01-01 to 2023-12-31.",
-      );
-      expect(prompt).not.toContain("This wording applies from");
+    for (const { line, ...expression } of labelled) {
+      // Reversed, zero-length and ordinary: the end is given as the version's
+      // notice gives it, its last covered day where it has one.
+      for (const [versionValidTo, closes] of [
+        ["2023-12-31", "2023-12-31"],
+        ["2024-01-01", "2024-01-01"],
+        ["2025-01-01", "2024-12-31"],
+      ] as const) {
+        const prompt = buildActiveStatutePrompt({
+          ...ACT,
+          fulltext: "",
+          selection,
+          versionValidTo,
+          ...expression,
+        });
+        expect(prompt).toContain(line);
+        expect(prompt).toContain(
+          `The publisher states this window: 2024-01-01 to ${closes}.`,
+        );
+        expect(prompt).not.toContain("This wording applies from");
+      }
     }
 
     const undated = [

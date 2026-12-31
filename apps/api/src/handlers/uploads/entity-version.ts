@@ -56,7 +56,14 @@ import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object"
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
 import type { UploadFinalizeError } from "@/api/lib/uploads/runtime";
 
+const VERSION_CONFLICT = {
+  status: 409,
+  code: "version_conflict",
+  message: "Reload the latest document and start the upload again.",
+} as const;
+
 export type ValidateEntityVersionProps = {
+  expectedCurrentVersionId?: SafeId<"entityVersion"> | undefined;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
@@ -68,6 +75,7 @@ export type ValidateEntityVersionProps = {
  * @yields Safe database errors to the parent safe handler.
  */
 export const validateEntityVersion = async function* ({
+  expectedCurrentVersionId,
   safeDb,
   workspaceId,
   entityId,
@@ -92,6 +100,12 @@ export const validateEntityVersion = async function* ({
     return Result.err(
       new HandlerError({ status: 409, message: "Entity is read-only" }),
     );
+  }
+  if (
+    expectedCurrentVersionId !== undefined &&
+    expectedCurrentVersionId !== entity.currentVersionId
+  ) {
+    return Result.err(new HandlerError(VERSION_CONFLICT));
   }
   return Result.ok(entity.currentVersionId);
 };
@@ -133,9 +147,7 @@ const versionWriteRejection = (
   }
   if (status === "current-version-changed") {
     return finalizeErr({
-      status: 409,
-      code: "version_conflict",
-      message: "Reload the latest document and start the upload again.",
+      ...VERSION_CONFLICT,
       rejectReason: "current-version-changed",
     });
   }

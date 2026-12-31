@@ -13,7 +13,7 @@ import {
 
 /** The group's tray around its items. */
 export const TOGGLE_GROUP_CLASS_NAME =
-  "border-border/70 bg-muted/30 inline-flex w-fit shrink-0 items-center gap-0.5 rounded-lg border p-0.5 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch";
+  "border-border bg-muted-subtle inline-flex w-fit shrink-0 items-center gap-0.5 rounded-lg border p-0.5 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch";
 
 /** The chosen item: lifted onto the background, distinct from hover. */
 export const TOGGLE_GROUP_ITEM_CLASS_NAME =

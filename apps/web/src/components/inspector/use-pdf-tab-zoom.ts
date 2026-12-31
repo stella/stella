@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { getDocxWheelZoomScaleOffset } from "@/components/docx-preview-zoom";
 import {
   getPDFScaleOffset,
   getPDFWheelZoomScaleOffset,
@@ -36,10 +37,13 @@ export const usePdfTabZoom = () => {
     });
   };
 
-  const handleWheelZoom = (tabId: string, deltaY: number) => {
+  const handleWheelZoom = (tabId: string, deltaY: number, docxFit?: number) => {
     setScaleOffsets((prev) => {
       const current = prev.get(tabId) ?? 0;
-      const next = getPDFWheelZoomScaleOffset(current, deltaY);
+      const next =
+        docxFit === undefined
+          ? getPDFWheelZoomScaleOffset(current, deltaY)
+          : getDocxWheelZoomScaleOffset(current, deltaY, docxFit);
 
       if (next === current) {
         return prev;

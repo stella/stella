@@ -522,7 +522,7 @@ const AddSkillForm = () => {
           <CopyButton text={json} />
         </div>
         <pre
-          className="bg-muted/40 border-border overflow-x-auto rounded-md border p-3 font-mono text-xs"
+          className="bg-muted-subtle border-border overflow-x-auto rounded-md border p-3 font-mono text-xs"
           dir="ltr"
         >
           <bdi>{json}</bdi>

@@ -327,7 +327,7 @@ type FileTabViewerProps = {
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   isEditingNativeDocx: boolean;
   isZoomOverlayVisible: boolean;
@@ -385,6 +385,7 @@ type DocxFilePreviewProps = Pick<
   | "tab"
 > & {
   scaleOffset: FileTabDisplayState["scaleOffset"];
+  onWheelZoom: (deltaY: number, fitZoom: number) => void;
   onResetZoom: (() => void) | undefined;
   onZoom: ((direction: "in" | "out") => void) | undefined;
 };
@@ -398,10 +399,11 @@ const DocxFilePreview = ({
   scaleOffset,
   tab,
   onResetZoom,
+  onWheelZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
-  const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
+  const bindings = { ...docxEditor.bindings, onResetZoom, onWheelZoom, onZoom };
   const docxDocument = {
     entityId: tab.entityId,
     fileFieldId: tab.id,
@@ -541,8 +543,10 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const handlePdfWheelZoom = (deltaY: number) =>
-    handleWheelZoom(tab.id, deltaY);
+  const handleTabWheelZoom = useLatestCallback(
+    (deltaY: number, docxFit?: number) =>
+      handleWheelZoom(tab.id, deltaY, docxFit),
+  );
   const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
   const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
     handleZoom(tab.id, direction),
@@ -567,7 +571,7 @@ const FileTabViewerComponent = ({
       colorMode: pdfColorMode,
       onColorModeChange: onPdfColorModeChange,
     }),
-    onWheelZoom: handlePdfWheelZoom,
+    onWheelZoom: handleTabWheelZoom,
     scaleOffset,
   };
 
@@ -717,6 +721,7 @@ const FileTabViewerComponent = ({
             isEditingNativeDocx={isEditingNativeDocx}
             scaleOffset={scaleOffset}
             tab={tab}
+            onWheelZoom={handleTabWheelZoom}
             onResetZoom={isZoomOverlayVisible ? handleReset : undefined}
             onZoom={isZoomOverlayVisible ? handleZoomDirection : undefined}
           />
@@ -737,7 +742,7 @@ const FileTabViewerComponent = ({
             onDownload={handleDownload}
             onError={onViewerError}
             onPeekNavigate={closeAll}
-            onWheelZoom={handlePdfWheelZoom}
+            onWheelZoom={handleTabWheelZoom}
             pdfPageOverlay={overlay}
             scaleOffset={scaleOffset}
             timingSurface="inspector"

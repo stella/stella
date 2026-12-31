@@ -48,7 +48,7 @@ describe("Table", () => {
     const plain = renderToStaticMarkup(<TableHeader />);
 
     expect(sticky).toContain("sticky top-0");
-    expect(muted).toContain("bg-muted/50");
+    expect(muted).toContain("bg-muted-subtle");
     expect(plain).not.toContain("bg-muted");
   });
 

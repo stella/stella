@@ -1,18 +1,23 @@
 import { useTranslations } from "use-intl";
 
-import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationExpressionEligibility,
+  LegislationWindowEnd,
+} from "@stll/api-contract/legislation-expression";
 
 import { useFormatter } from "@/i18n/formatting-context";
-import {
-  EM_DASH,
-  formatStatedWindow,
-  formatValidityDate,
-  formatValidityRange,
-} from "@/lib/statutes/statute-format";
+import { EM_DASH, formatValidityDate } from "@/lib/statutes/statute-format";
+import { formatValidityRange } from "@/lib/statutes/statute-validity-range";
 
 type StatuteWindow = { validFrom: string | null; end: LegislationWindowEnd };
 
-/** The two ways a version's window is written, in the reader's language. */
+/** A window shown for a day it covers, or beside no version of its own. */
+const APPLICABLE = {
+  expressionKind: "consolidation",
+  windowDisposition: "effective",
+} as const satisfies LegislationExpressionEligibility;
+
+/** How a version's window is written, in the reader's language. */
 export const useStatuteWindowFormat = () => {
   const t = useTranslations();
   const format = useFormatter();
@@ -24,22 +29,28 @@ export const useStatuteWindowFormat = () => {
         : t("statutes.wordingStatedUntil", { from, date }),
     "not-stated": t("statutes.endNotStated"),
   };
+  const versionRange = (
+    expression: LegislationExpressionEligibility,
+    window: StatuteWindow,
+  ): string =>
+    formatValidityRange({ ...window, expression, endLabels, format });
+  const validityRange = (window: StatuteWindow): string =>
+    versionRange(APPLICABLE, window);
   return {
     wordingSince: (
       { validFrom, end }: StatuteWindow,
       startKnown = true,
     ): string => {
       if (end.type === "stated-until") {
-        return formatValidityRange({ validFrom, end, endLabels, format });
+        return validityRange({ validFrom, end });
       }
       const from = formatValidityDate(validFrom, format) ?? EM_DASH;
       return startKnown
         ? t("statutes.inForceSince", { date: from })
         : t("statutes.inForceSinceAtLeast", { date: from });
     },
-    validityRange: (window: StatuteWindow): string =>
-      formatValidityRange({ ...window, endLabels, format }),
-    statedWindow: (window: StatuteWindow): string =>
-      formatStatedWindow({ ...window, endLabels, format }),
+    validityRange,
+    /** The window of a version, the same in its label and its notice. */
+    versionRange,
   };
 };

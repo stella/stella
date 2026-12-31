@@ -260,7 +260,7 @@ const BlueprintGallerySheetBody = ({
             >
               <span
                 className={cn(
-                  "border-border hover:border-foreground/30 hover:bg-muted/40 flex items-start gap-3 rounded-lg border p-4 text-start",
+                  "border-border hover:border-foreground/30 hover:bg-muted-subtle flex items-start gap-3 rounded-lg border p-4 text-start",
                   cannotCreate && "opacity-60",
                 )}
               >

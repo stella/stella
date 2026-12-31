@@ -18,6 +18,7 @@ import {
   positiveIntegerSchema,
 } from "@stll/api-contract/domain-schemas";
 import {
+  EXCLUSIVE_END_NOTE,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
   legislationWindowEnd,
@@ -403,6 +404,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "No facets are returned; `total` is not counted, so page with nextCursor. " +
       "A hit is metadata only: pass its `eli` to read_statute for the " +
       "text, the outline of anchors and the consolidated versions. " +
+      `${EXCLUSIVE_END_NOTE} ` +
       "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     inputSchema: searchLegislationArgsSchema,
     inputNormalization: {
@@ -443,6 +445,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "provision holding the phrase, with anchor, headingPath, snippet; " +
       "nextCursor continues. " +
       "Barred AI use: `textWithheldReason` replaces text and snippets. " +
+      `${EXCLUSIVE_END_NOTE} ` +
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteArgsSchema,
     inputNormalization: { eli: ELI_NORMALIZATION },
@@ -467,16 +470,17 @@ const LEGISLATION_TOOL_DEFINITIONS = [
     },
     description:
       "Read statute provisions: items[] entries are { eli, anchor } with optional " +
-      "as_of and language, or consolidation_id from read_provision_history for an exact " +
-      "consolidation. consolidation_id and as_of are mutually exclusive. " +
-      "Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). " +
-      "Entries return in input order: found carries text and governingText " +
+      "as_of and language, or consolidation_id (from read_provision_history, " +
+      "never with as_of) for an exact consolidation. " +
+      "Anchors: read_statute's outline (par_1729, par_1729-odst_1). " +
+      "In input order: found carries text and governingText " +
       "(enclosing units' lead-in and closing wording; governingTextTruncated " +
       "if cut); invalid, not_found, " +
       "uncovered_date (no applicable consolidation or inconsistent publisher dates), " +
       "provision_not_found, text_withheld (AI use barred) and unavailable " +
       "(provision not checked) carry messages. " +
-      "Continue long text with nextTextCursor as text_cursor on that entry until null. " +
+      "Long text: pass nextTextCursor as that entry's text_cursor until null. " +
+      `${EXCLUSIVE_END_NOTE} ` +
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteProvisionsArgsSchema,
     // Each entry is answered on its own, so an ELI no spelling rescues is that
@@ -516,6 +520,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "nextTextCursor on its item; pass it back as text_cursor with the same " +
       "eli, anchor, and version-page cursor until it is null. Items carry " +
       "governingText as read_statute_provisions does. " +
+      `${EXCLUSIVE_END_NOTE} ` +
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readProvisionHistoryArgsSchema,
     inputNormalization: READ_PROVISION_HISTORY_INPUT_NORMALIZATION,

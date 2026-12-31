@@ -1366,7 +1366,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             <>
               {/* A long clip shows a read-only preview: a note, no toolbar. */}
               {longClipSize === null ? (
-                <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
+                <div className="bg-muted flex shrink-0 items-center gap-1 rounded-2xl p-1">
                   {toolbarItems.map(({ command, icon: Icon, label }) => (
                     <Button
                       aria-label={label}

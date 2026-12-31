@@ -19,6 +19,12 @@ import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
 import { microphoneChoice } from "../mainview/dictation-microphone";
 import { useMicrophones } from "../mainview/use-microphones";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
+import {
+  chunkText,
+  InlineKeycap,
+  KEY_SENTINEL,
+  renderKeyPlaceholder,
+} from "./DictationKeycap";
 import type { PreviewSnapshot } from "./DictationPreviewApp";
 import { DotScope } from "./DotScope";
 import { STAGE_LABELS } from "./preview-stages";
@@ -345,16 +351,30 @@ const GLYPHS = {
 } satisfies Record<Action, React.ReactNode>;
 
 const PreviewMessage = ({
-  snapshot: { stage, text, cancel, finishKey, skipKey, switchFailure },
+  snapshot: {
+    stage,
+    text,
+    cancel,
+    cloudWaiting,
+    finishKey,
+    skipKey,
+    switchFailure,
+  },
   warning,
 }: Pick<FloatingDictationBarProps, "snapshot"> & { warning: boolean }) => {
   const t = useTranslations("dictation.preview");
   const translate = useTranslations();
   if (cancel === "pressAgain") {
     return (
-      <p data-slot="dictation-speech">
-        {stage === "locked" ? t("discardAgain") : t("cancelAgain")}
-      </p>
+      <div data-slot="dictation-speech">
+        <p>
+          {stage === "locked"
+            ? t("discardAgain")
+            : t.rich("cancelAgain", {
+                key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+              })}
+        </p>
+      </div>
     );
   }
   if (warning && switchFailure === "lidClosed") {
@@ -367,22 +387,34 @@ const PreviewMessage = ({
   if (stage === "tapHint" && finishKey !== null) {
     return (
       <div data-slot="dictation-speech">
-        <p>{t("tapHint", { key: finishKey })}</p>
-        <p>{translate("tray.dictationHint", { key: finishKey })}</p>
+        <p>
+          {t.rich("tapHint", {
+            key: () => <InlineKeycap label={finishKey} />,
+          })}
+        </p>
+        <p>
+          {renderKeyPlaceholder(
+            translate("tray.dictationHint", { key: KEY_SENTINEL }),
+            finishKey,
+          )}
+        </p>
       </div>
     );
   }
   const busy = stage === "finishing" || stage === "cleaningUp";
-  if (stage === "hidden" || (!text && !busy)) {
+  if (stage === "hidden" || (!text && !busy && !cloudWaiting)) {
     return null;
   }
   return (
     <div data-slot="dictation-speech">
-      {busy ? (
+      {cloudWaiting ? <p className="opacity-70">{t("waiting")}</p> : null}
+      {busy && !cloudWaiting ? (
         <p>
           {translate(STAGE_LABELS[stage])}{" "}
           {stage === "cleaningUp" && skipKey === "taken"
-            ? t("cleaningUpHint")
+            ? t.rich("cleaningUpHint", {
+                key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+              })
             : null}
         </p>
       ) : null}

@@ -169,7 +169,7 @@ launch(
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:20",
+  "lib/billing/invoice-pdf/typst/worker.ts:19",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -193,7 +193,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:79",
+  "scripts/image-smoke-workers.ts:81",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -203,7 +203,7 @@ launch(
   "scripts/plan-decision-body-restoration.ts",
 );
 launch(
-  "lib/files/darkline.ts:60",
+  "lib/files/darkline.ts:31",
   "The PDF bridge invokes the pinned native Darkline executable, which loads no Bun modules",
   "lib/files/darkline.ts",
 );

@@ -12,41 +12,12 @@ import { DARKLINE_EXECUTABLE, spawnBinaryWorker } from "@/api/lib/subprocess";
 export const hasNativePdfWorker = () =>
   runtimeWorkerDir() === "/app/runtime/workers";
 
-const pageSchema = v.object({
-  schema: v.literal("reader.text/1"),
-  page: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  text: v.string(),
-});
-
 const invalidResponse = () =>
   new SubprocessError({
-    message: "Invalid PDF text worker response",
+    message: "Invalid PDF information response",
     exitCode: 0,
     termination: null,
   });
-
-/** Each record is one page. Empty pages carry meaning for automatic OCR. */
-export const parseDarklinePages = (output: Uint8Array) => {
-  const decoded = Result.try(() =>
-    new TextDecoder("utf-8", { fatal: true }).decode(output),
-  );
-  if (decoded.isErr()) {
-    return Result.err(invalidResponse());
-  }
-  const pages: string[] = [];
-  for (const line of decoded.value.trimEnd().split("\n")) {
-    const json = Result.try((): unknown => JSON.parse(line));
-    if (json.isErr()) {
-      return Result.err(invalidResponse());
-    }
-    const page = v.safeParse(pageSchema, json.value);
-    if (!page.success || page.output.page !== pages.length + 1) {
-      return Result.err(invalidResponse());
-    }
-    pages.push(page.output.text);
-  }
-  return Result.ok(pages);
-};
 
 type NativePdfOptions = Pick<
   Parameters<typeof spawnBinaryWorker>[0],
@@ -74,17 +45,6 @@ const runDarkline = async ({
       termination,
     }),
   );
-};
-
-export const readDarklinePages = async (options: NativePdfOptions) => {
-  const result = await runDarkline({
-    ...options,
-    args: ["text", "--json", "--ocr", "off"],
-    maxOutputBytes: 8 * 1024 * 1024,
-  });
-  return result.isErr()
-    ? Result.err(result.error)
-    : parseDarklinePages(result.value);
 };
 
 export const renderDarklinePage = async ({

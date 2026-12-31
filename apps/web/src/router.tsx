@@ -9,6 +9,7 @@ import {
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { askBeforeLosingWaitingChange } from "@/hooks/asked-on-close";
 import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
@@ -80,6 +81,7 @@ export function getRouter() {
     holdReloadWhileSaving(
       () => queryClient.isMutating() > 0 || isPageStoring(),
     );
+    askBeforeLosingWaitingChange(queryClient);
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {
       authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),

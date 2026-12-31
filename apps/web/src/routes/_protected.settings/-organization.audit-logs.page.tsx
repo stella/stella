@@ -741,7 +741,7 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
             />
           }
         >
-          <span className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
+          <span className="hover:bg-muted-subtle flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-foreground text-sm font-medium wrap-anywhere">
                 <AuditActionSentence log={latest} />

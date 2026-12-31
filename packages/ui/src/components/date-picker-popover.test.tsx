@@ -77,7 +77,7 @@ describe("DatePickerPopover trigger", () => {
     expect(inline).not.toContain("border-input");
     expect(field).toContain("border-input");
     for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
-      expect(triggerTag(field)).toContain(reach);
+      expect(triggerTag(field)).toContain(Bun.escapeHTML(reach));
     }
   });
 

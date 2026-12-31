@@ -102,6 +102,15 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES = [
 
 export const STATED_UNTIL = "stated-until" as const;
 
+/**
+ * What every raw end of a version says beside its value. It covers a window
+ * that ended and a source's claim that stops, so it asserts no repeal.
+ */
+export const EXCLUSIVE_END_DESCRIPTION = "exclusive: first day not covered";
+
+/** The same words for a tool's description, which reaches every model. */
+export const EXCLUSIVE_END_NOTE = `\`versionValidTo\`, \`windowEnd.on\` are ${EXCLUSIVE_END_DESCRIPTION}.`;
+
 /** The source vouches for the open wording only before this day. */
 export type StatedUntil = { type: typeof STATED_UNTIL; on: string };
 

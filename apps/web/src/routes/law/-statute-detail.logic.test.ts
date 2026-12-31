@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { LEGISLATION_WINDOW_DISPOSITIONS } from "@stll/api-contract/legislation-expression";
 import type {
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
@@ -228,6 +229,29 @@ test("quoted wording survives the statute head and structured data", () => {
   expect(JSON.parse(String(json))).toMatchObject({
     name: expect.stringContaining(title),
   });
+});
+
+test("only a withdrawn version asks search engines not to index its page", () => {
+  const indexed = LEGISLATION_WINDOW_DISPOSITIONS.map((windowDisposition) => {
+    const header = statute({ ...CURRENT, windowDisposition });
+    const head = createPublicStatuteHead({
+      document: null,
+      statute: header,
+      work: header,
+      versions: [version({ ...CURRENT, windowDisposition }, true)],
+      windowGap: null,
+    });
+    // A head that opts out of indexing names no canonical page; the robots
+    // tag itself is closed for every page while crawling is off, as in tests.
+    return [windowDisposition, head.links.length > 0];
+  });
+
+  expect(indexed).toEqual(
+    LEGISLATION_WINDOW_DISPOSITIONS.map((windowDisposition) => [
+      windowDisposition,
+      windowDisposition !== "withdrawn",
+    ]),
+  );
 });
 
 describe("the address a statute consolidation is canonical at", () => {

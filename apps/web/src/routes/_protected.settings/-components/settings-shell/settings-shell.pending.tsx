@@ -69,7 +69,7 @@ export const SettingsShellLayout = ({
 }: SettingsShellLayoutProps) => (
   <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
     <div className="shrink-0 border-b p-3 md:hidden">{mobileMenu}</div>
-    <div className="bg-muted/30 hidden w-60 shrink-0 border-e md:block">
+    <div className="bg-muted-subtle hidden w-60 shrink-0 border-e md:block">
       {nav}
     </div>
     {children}

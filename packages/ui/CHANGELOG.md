@@ -1,5 +1,41 @@
 # @stll/ui
 
+## 0.144.0
+
+### Minor Changes
+
+- [#13751](https://github.com/stella/stella/pull/13751) [`834b521`](https://github.com/stella/stella/commit/834b5219271dd73acd4488b30851f960a1525f8a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/shadows-theme.css` registers the shared shadow tokens (`shadow-float`, `shadow-popup`, `before:shadow-edge`, `inset-shadow-edge`) and `cn()` merges custom shadow utilities cleanly.
+
+- [#13697](https://github.com/stella/stella/pull/13697) [`d9e5630`](https://github.com/stella/stella/commit/d9e5630e3bf6f2c323999d45efb60b53f61d0550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DestructiveConfirmDialog` takes `children`, shown above the name field, and `disabledReason`, which keeps the action off and says why. When the action settles with `keep-open`, the focus goes to the name field. `nameCopyInTitle` is for a title that holds the whole name: it renders a Copy control right after the title, and the field no longer repeats the name. `notice` stands above the buttons. The native `Input` takes a `ref`.
+
+- [#13725](https://github.com/stella/stella/pull/13725) [`430b02a`](https://github.com/stella/stella/commit/430b02affc5e106450e88ace55f434327c64fe97) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/soft-surface.css` defines every see-through surface: `soft-surface`, `soft-band`, `soft-solid`, `soft-veil` and `soft-scrim`. It is solid where the browser cannot blur, on paper and when less transparency is asked for.
+
+- [#13686](https://github.com/stella/stella/pull/13686) [`650243c`](https://github.com/stella/stella/commit/650243c063ec97a5e9b1e19c8bdd838d6db06bd2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DisclosureChevron` marks content that expands in place: it points at the text's end while closed and down while open. `AccordionTrigger` uses it. An empty `ComposerFrame` no longer scrolls by a pixel.
+
+- [#13782](https://github.com/stella/stella/pull/13782) [`9b6da4a`](https://github.com/stella/stella/commit/9b6da4a625bbaee1335482c23ed925f7c8da3762) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/text-scale-theme.css` registers the shared text-size tokens (`text-2xs`, `text-3xs`, `text-desc`) once for both `@stll/ui/theme.css` and standalone Tailwind entries.
+
+- [#13780](https://github.com/stella/stella/pull/13780) [`3c4defa`](https://github.com/stella/stella/commit/3c4defa6fa80fa476c671267552cac197307fccf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional `interactive` prop to `SetupStage` so pointer clicks can reach an active practice scene without exposing the stage to assistive technology.
+
+- [#13697](https://github.com/stella/stella/pull/13697) [`d9e5630`](https://github.com/stella/stella/commit/d9e5630e3bf6f2c323999d45efb60b53f61d0550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The native `Button` takes `maxLabelScale`, how far a person's text size may grow its label. The native `SheetPopup` takes `enabled`, so that a sheet's own panel can make room for the keyboard.
+
+- [#13775](https://github.com/stella/stella/pull/13775) [`47cdbba`](https://github.com/stella/stella/commit/47cdbbae2bfc6e7b747db60b8787f80ed51ae43e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DialogProvider` takes `renderCopy`, the app's own Copy control. A confirmation that shows the text to type puts it beside that text, and a copy moves the focus to the field. `DestructiveConfirmDialog` opens with the focus in the field; on a touch screen, on the dialog.
+
+### Patch Changes
+
+- [#13768](https://github.com/stella/stella/pull/13768) [`5c2ca97`](https://github.com/stella/stella/commit/5c2ca97f438a9fb42f20b4ea6aaf5254e9825c8c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Register `@stll/ui` named text sizes (`text-2xs`, `text-3xs`, `text-desc`) in `cn()` and `Text` (React Native) so text sizes merge by name without conflicting with text colours.
+
+- [#13763](https://github.com/stella/stella/pull/13763) [`cc8aaa2`](https://github.com/stella/stella/commit/cc8aaa26150d9e1a49788a782c038eefe321f79b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `RowsGrid` shows why a column cannot change beside the column labels, so the rows start at the same place with and without a reason.
+
+- [#13582](https://github.com/stella/stella/pull/13582) [`12e10e0`](https://github.com/stella/stella/commit/12e10e09af549672ed3f9752bfc8743ac13ffc25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the theme tokens of the floating dictation bar: its fixed dark surface, its text and the waveform colours.
+
+- [#13718](https://github.com/stella/stella/pull/13718) [`db6c46b`](https://github.com/stella/stella/commit/db6c46b3c1b01891c8d238fa6a6de0aeff454705) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow DecisionBar to show Cancel while the main action is unavailable.
+
+- [#13727](https://github.com/stella/stella/pull/13727) [`901dcc8`](https://github.com/stella/stella/commit/901dcc88001300837a3e0bc98dcd488cec69fb3a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The native `Input` takes a `ref`, so a screen can focus the field.
+
+- [#13692](https://github.com/stella/stella/pull/13692) [`063ee9d`](https://github.com/stella/stella/commit/063ee9dcfdb8f6e3911c280383f887c714376fde) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Close the composer picker's menu once an option is chosen, and name the current choice to screen readers
+
+- [#13783](https://github.com/stella/stella/pull/13783) [`c9a7f7c`](https://github.com/stella/stella/commit/c9a7f7ca1fd199dfc74b71183060091e73661760) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The simple destructive confirmation starts on Cancel.
+
 ## 0.143.0
 
 ### Minor Changes

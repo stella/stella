@@ -10,7 +10,7 @@ import type {
 import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
 import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
-type StatedWindow = {
+type StatedWindow = LegislationExpressionEligibility & {
   versionValidFrom: string | null;
   versionValidTo: string | null;
   claimCutoff: string | null;
@@ -18,20 +18,20 @@ type StatedWindow = {
 };
 
 /** The dates a publisher stated for a version, never read as a period in force. */
-const StatedWindowText = ({ versionValidFrom, ...end }: StatedWindow) => {
+const StatedWindowText = ({ versionValidFrom, ...version }: StatedWindow) => {
   const t = useTranslations();
-  const { statedWindow } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
 
   return t("statutes.statedWindow", {
-    range: statedWindow({
+    range: versionRange(version, {
       validFrom: versionValidFrom,
-      end: legislationWindowEnd(end),
+      end: legislationWindowEnd(version),
     }),
   });
 };
 
 const NOTICE_CLASS =
-  "bg-muted/60 text-foreground mx-auto w-full max-w-prose rounded-md px-4 py-3 text-sm";
+  "bg-muted text-foreground mx-auto w-full max-w-prose rounded-md px-4 py-3 text-sm";
 
 /**
  * Shown over a version that cannot apply: what it is, and the dates its
@@ -43,7 +43,7 @@ const NOTICE_CLASS =
 export const StatuteIneligibleVersionNotice = ({
   version,
 }: {
-  version: LegislationExpressionEligibility & StatedWindow;
+  version: StatedWindow;
 }) => {
   const t = useTranslations();
   const label = ineligibleExpressionLabelKey(version);
@@ -64,8 +64,10 @@ export const StatuteIneligibleVersionNotice = ({
         <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
           <StatedWindowText
             claimCutoff={version.claimCutoff}
+            expressionKind={version.expressionKind}
             versionValidFrom={version.versionValidFrom}
             versionValidTo={version.versionValidTo}
+            windowDisposition={version.windowDisposition}
             windowDispositionBasis={version.windowDispositionBasis}
           />
         </p>
@@ -94,8 +96,10 @@ export const StatuteWindowGapNotice = ({
           <li key={version.id}>
             <StatedWindowText
               claimCutoff={version.claimCutoff}
+              expressionKind="consolidation"
               versionValidFrom={version.versionValidFrom}
               versionValidTo={version.versionValidTo}
+              windowDisposition="invalid-window"
               windowDispositionBasis={version.basis}
             />
           </li>

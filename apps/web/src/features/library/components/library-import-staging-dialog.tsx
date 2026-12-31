@@ -116,7 +116,7 @@ const StagingSkippedFiles = ({ names }: { names: readonly string[] }) => {
   }
   return (
     <div
-      className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs"
+      className="bg-muted-subtle flex flex-col gap-1 rounded-md border px-3 py-2 text-xs"
       role="status"
     >
       <span className="flex items-center gap-1.5 font-medium">
@@ -196,7 +196,7 @@ const StagingMetadataFields = ({
   const eliInputId = useId();
 
   return (
-    <div className="bg-muted/20 flex flex-col gap-3 rounded-md border p-3.5">
+    <div className="bg-muted-subtle flex flex-col gap-3 rounded-md border p-3.5">
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-xs font-medium">
           <LibraryIcon className="text-muted-foreground size-3.5" />

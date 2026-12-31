@@ -85,7 +85,7 @@ const TONE_BASE: Record<InlinePillTone, string> = {
 };
 
 const TONE_INTERACTIVE: Record<InlinePillTone, string> = {
-  accent: "hover:bg-accent/80",
+  accent: "hover:bg-muted-subtle",
   info: "hover:bg-info/20",
   success: "hover:bg-success/20",
 };

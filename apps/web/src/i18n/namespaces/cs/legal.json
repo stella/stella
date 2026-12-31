@@ -1489,8 +1489,8 @@
           "loadFailed": "Vzorová ustanovení se nenačetla."
         },
         "playbooks": {
-          "description": "Pozice, podle kterých se smlouvy kontrolují při revizi",
-          "empty": "Sepište své pozice k jednomu typu smlouvy a vytvořte playbook",
+          "description": "Pozice, podle kterých se dokumenty kontrolují",
+          "empty": "Sepište své pozice k jednomu typu dokumentu a vytvořte playbook",
           "emptyAction": "Nový playbook",
           "item": "Playbook",
           "loadFailed": "Playbooky se nenačetly."
@@ -1577,7 +1577,6 @@
     },
     "playbooks": {
       "addCheck": "Přidat přesné pravidlo",
-      "addExtractPosition": "Pouze extrakce",
       "addExtractPositionHint": "Zachytí hodnotu, bez hodnocení",
       "addGradedPosition": "Hodnocená pozice",
       "addGradedPositionHint": "Odstupňovaná pravidla s výsledkem",
@@ -1586,7 +1585,7 @@
       "addRule": "Pravidlo",
       "adoptAsIdeal": "Přijmout jako ideální znění",
       "all": "Všechny playbooky",
-      "allDescription": "Vaše vlastní pravidla pro čtení smluv. stella podle nich zkontroluje dokument a označí, co je potřeba změnit.",
+      "allDescription": "Vaše vlastní pravidla pro posuzování dokumentů. stella podle nich zkontroluje dokument a označí, v čem se od nich liší.",
       "approval": {
         "approve": "Schválit",
         "approveFailed": "Playbook se nepodařilo schválit",
@@ -1610,8 +1609,8 @@
         "title": "Napište si vlastní v chatu"
       },
       "check": "Použít přesné pravidlo místo AI",
-      "checkContract": "Zkontrolovat smlouvu",
-      "checkFirstWords": "Zkontroluj přiloženou smlouvu podle playbooku „{name}“.",
+      "checkDocument": "Zkontrolovat dokument",
+      "checkFirstWords": "Zkontroluj přiložený dokument podle playbooku „{name}“.",
       "checkHint": "Pro měřitelné podmínky, například: splatnost ≤ 30 dnů.",
       "checkKind": {
         "constraint": "Ověřit odpověď podle podmínky",
@@ -1626,16 +1625,16 @@
         "singleSelect": "Jednoduchý výběr",
         "text": "Volný text"
       },
-      "convertToExtract": "Pouze získávat odpověď",
       "convertToExtractDescription": "Odstraní se tím stupně hodnocení i samotné hodnocení této pozice. Tuto akci nelze vrátit zpět.",
-      "convertToExtractTitle": "Převést pouze na extrakci?",
+      "convertToExtractTitle": "Převést na pouhé zjištění údaje?",
       "convertToGraded": "Přidat pravidla hodnocení",
       "convertToRules": "Převést na pravidla",
       "createPlaybook": "Nový playbook",
       "created": "Playbook vytvořen",
       "creatingFromStarter": "Vytváří se playbook z vybrané předlohy…",
-      "customizeAnswer": "Změnit získávanou odpověď",
+      "customizeAnswer": "Změnit zjišťovaný údaj",
       "customizeAnswerHint": "Upravit otázku nebo formát odpovědi.",
+      "customizePosition": "Přizpůsobit pozici",
       "decisionLine": "{runs, plural, one {přijato {accepted, number} · zamítnuto {dismissed, number} · napříč # kontrolou} few {přijato {accepted, number} · zamítnuto {dismissed, number} · napříč # kontrolami} other {přijato {accepted, number} · zamítnuto {dismissed, number} · napříč # kontrolami} many {přijato {accepted, number} · zamítnuto {dismissed, number} · napříč # kontroly}}",
       "deleteFailed": "Playbook se nepodařilo smazat",
       "deletePlaybook": "Smazat playbook",
@@ -1643,7 +1642,7 @@
       "deleted": "Playbook smazán",
       "deletedElsewhere": "Tento playbook byl smazán.",
       "derivedAutomatically": "Otázka a formát odpovědi se vygenerují z této pozice. Není třeba nic nastavovat.",
-      "derivedQuestion": "Otázka pro získání odpovědi",
+      "derivedQuestion": "Otázka pro zjištění údaje",
       "derivedType": "Formát odpovědi",
       "descriptionPlaceholder": "Co tento playbook kontroluje?",
       "disabledBadge": "Vypnuto: při spuštění se přeskočí",
@@ -1652,7 +1651,6 @@
       "empty": "Zatím žádné playbooky",
       "emptyDescription": "Vytvořte playbook a kontrolujte dokumenty podle svých standardů.",
       "enablePosition": "Zapnout pozici",
-      "entryLabelPlaceholder": "Popisek (volitelné)",
       "entryPlaceholder": "Přijatelné náhradní znění",
       "entryRank": "#{index}",
       "expandPosition": "Rozbalit pozici",
@@ -1660,7 +1658,7 @@
         "required": "Odpověď musí být uvedena",
         "restricted": "Odpověď nesmí být uvedena"
       },
-      "extractOnlyBadge": "Pouze extrakce",
+      "extractOnlyBadge": "Jen zjistit údaj",
       "extractOnlyDescription": "Bez hodnocení; hodnota se zapíše do tabulky.",
       "extraction": "Extrakce",
       "extractionAuto": "Automatická",
@@ -1683,10 +1681,10 @@
       "nameRequired": "Zadejte název.",
       "negotiation": {
         "addTalkingPoint": "Přidat argument",
-        "escalationLabel": "Eskalace",
-        "escalationPlaceholder": "Kdy a komu eskalovat (volitelné)",
+        "escalationLabel": "Předání dál",
+        "escalationPlaceholder": "Kdy a komu předat dál",
         "rationaleLabel": "Odůvodnění",
-        "rationalePlaceholder": "Proč tuto pozici požadujeme (volitelné)",
+        "rationalePlaceholder": "Proč tuto pozici požadujeme",
         "talkingPointPlaceholder": "Co říct",
         "talkingPointsLabel": "Argumenty",
         "title": "Vyjednávání"
@@ -1703,6 +1701,7 @@
       },
       "positionOfTotal": "Pozice {index} z {total}",
       "positionRemoved": "Pozice odstraněna",
+      "positionSettings": "Nastavení pozice",
       "positions": "Pozice",
       "recent": "Nedávno použité",
       "recommended": "Začněte s hotovým playbookem",

@@ -465,7 +465,7 @@ const ProvisionVersionBar = ({
   versions: readonly PublicStatuteVersion[];
 }) => {
   const t = useTranslations();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   if (selectedVersion === undefined) {
     return <span className="min-w-0 flex-1" />;
   }
@@ -482,7 +482,7 @@ const ProvisionVersionBar = ({
   } else if (displayStatus !== null) {
     statusLabel = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = validityRange({
+  const range = versionRange(selectedVersion, {
     validFrom: selectedVersion.versionValidFrom,
     end,
   });

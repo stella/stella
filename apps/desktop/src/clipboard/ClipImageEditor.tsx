@@ -454,7 +454,7 @@ export const ClipImageEditor = ({
         shown={frame ?? item}
         tool={tool}
       />
-      <div className="bg-muted/60 ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
+      <div className="bg-muted ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
         {/* Out of the flow, with one cell of its own size: whatever it holds
             fits the space it has instead of running over the row below. */}
         <div
@@ -479,7 +479,7 @@ export const ClipImageEditor = ({
             >
               <canvas
                 aria-label={item.name ?? t("image")}
-                className="size-full cursor-crosshair touch-none shadow-sm outline outline-black/6"
+                className="outline-border-subtle size-full cursor-crosshair touch-none shadow-sm outline"
                 onPointerCancel={() => {
                   if (drag !== null && !disabled) {
                     onChange(drag.base);

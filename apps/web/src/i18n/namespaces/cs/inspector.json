@@ -368,7 +368,7 @@
     "review": {
       "alreadyReopened": "Toto tvrzení už bylo znovu otevřeno.",
       "decided": "{status, select, disputed {Zpochybněno} needsEvidence {Vyžaduje důkazy} other {{origin, select, bulk {Přijato jako rutinní} other {Zkontrolováno}}}} · {decidedAt}",
-      "escalated": "Než změníte rozhodnutí o posouzení, vyřešte eskalaci.",
+      "escalated": "Než změníte rozhodnutí o posouzení, vyřešte předanou otázku.",
       "permissionRequired": "K posouzení tvrzení potřebujete oprávnění upravovat tento seznam.",
       "status": {
         "disputed": "Zpochybněno",
@@ -868,7 +868,7 @@
         "otherPoints": "Další body",
         "partiesFailed": "Strany se z dokumentu nepodařilo načíst.",
         "place": "{at, number} z {total, number}",
-        "playbookHint": "Body, které chcete ve smlouvě mít vždy",
+        "playbookHint": "Body, které chcete mít v dokumentu vždy",
         "points": "{count, plural, one {# bod} few {# body} many {# bodu} other {# bodů}}",
         "pointsFirst": "Nejdřív zobrazit body",
         "pointsLabel": "Co požaduje playbook",

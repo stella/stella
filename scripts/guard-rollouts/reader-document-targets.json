@@ -1,0 +1,10 @@
+{
+  "id": "reader-document-targets",
+  "type": "changed-lines",
+  "expiresAt": "2027-01-07T00:00:00.000Z",
+  "check": [
+    "bun",
+    "test",
+    "packages/scripts/src/reader-document-targets.test.ts"
+  ]
+}

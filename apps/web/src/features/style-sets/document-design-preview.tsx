@@ -90,7 +90,7 @@ export const DocumentDesignPreview = ({
   return (
     <section
       aria-label={t("common.preview")}
-      className="bg-muted/50 flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg sm:min-h-0"
+      className="bg-muted-subtle flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg sm:min-h-0"
     >
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2">
         <Heading level={3} variant="label">

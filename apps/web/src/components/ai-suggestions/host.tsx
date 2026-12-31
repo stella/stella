@@ -1042,8 +1042,8 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
         onFocus(suggestion.id);
       }}
       className={cn(
-        "border-border/60 bg-background/60 cursor-pointer rounded-lg border px-3 py-2",
-        focused && "border-foreground-disabled bg-muted/40",
+        "border-border-subtle bg-background/60 cursor-pointer rounded-lg border px-3 py-2",
+        focused && "border-foreground-disabled bg-muted-subtle",
       )}
     >
       <Button

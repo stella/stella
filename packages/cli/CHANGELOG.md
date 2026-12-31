@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 11.5.0
+
+### Minor Changes
+
+- [#13697](https://github.com/stella/stella/pull/13697) [`d9e5630`](https://github.com/stella/stella/commit/d9e5630e3bf6f2c323999d45efb60b53f61d0550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter delete` takes `--confirmed-unsaved-text`. When people have unpublished changes in the matter, the command deletes nothing and answers `unsaved_text_would_end` with their names and the value that confirms the deletion.
+
+### Patch Changes
+
+- [#13690](https://github.com/stella/stella/pull/13690) [`2bd4e60`](https://github.com/stella/stella/commit/2bd4e608bb7801dc1e4df35570deec89be2d482a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law coverage command describes the stored decision count together with the date it was taken, in total and for each country.
+
+- [#13734](https://github.com/stella/stella/pull/13734) [`f8cd365`](https://github.com/stella/stella/commit/f8cd365a42e27bb31a7f4075c9b9cd64e9820cb2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When `stella update` cannot download the standalone executable, the message names the file to remove before switching to npm. An executable installed before the CLI had its own releases cannot update itself: run the stella installer again. To switch to npm instead, first remove the file the installer placed (`~/.local/bin/stella`, on Windows `%USERPROFILE%\.local\bin\stella.exe`), then run `npm install -g @stll/cli`; otherwise the old program stays first in `PATH`.
+
 ## 11.4.0
 
 ### Minor Changes

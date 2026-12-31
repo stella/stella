@@ -207,7 +207,10 @@ export const VersionRow = ({
     headerElement = (
       <Button className="block w-full" onClick={onActivate} variant="plain">
         <span
-          className={cn(headerClassName, !isSelected && "hover:bg-muted/50")}
+          className={cn(
+            headerClassName,
+            !isSelected && "hover:bg-muted-subtle",
+          )}
         >
           {header}
         </span>
@@ -350,7 +353,7 @@ export const VersionDiffBlock = ({
     );
   }
   return (
-    <div className="bg-muted/50 flex max-h-64 flex-col gap-1 overflow-y-auto rounded-md px-2.5 py-2 text-xs leading-5 whitespace-pre-wrap">
+    <div className="bg-muted-subtle flex max-h-64 flex-col gap-1 overflow-y-auto rounded-md px-2.5 py-2 text-xs leading-5 whitespace-pre-wrap">
       {withStableKeys(state.value, segmentDiffKey).map(
         ({ item: segment, key }) => (
           <DiffSegmentParagraph key={key} segment={segment} />
@@ -475,7 +478,7 @@ export const VersionSummaryBlock = ({
     );
   }
   return (
-    <p className="bg-muted/50 text-muted-foreground mx-2 mb-2 rounded-md p-2 text-xs">
+    <p className="bg-muted-subtle text-muted-foreground mx-2 mb-2 rounded-md p-2 text-xs">
       {state.value}
     </p>
   );

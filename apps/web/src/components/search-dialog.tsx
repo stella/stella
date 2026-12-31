@@ -2121,7 +2121,7 @@ export const SearchDialog = ({
               virtualized
             >
               {mode.type === "pick" && (
-                <p className="bg-muted/50 text-muted-foreground shrink-0 border-b px-4 py-2 text-xs italic">
+                <p className="bg-muted-subtle text-muted-foreground shrink-0 border-b px-4 py-2 text-xs italic">
                   {PICK_MODE_LABEL}
                 </p>
               )}

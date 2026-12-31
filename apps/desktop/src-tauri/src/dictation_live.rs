@@ -256,6 +256,115 @@ pub(crate) fn question_seam_windows<K: Copy>(entries: &[(K, &str)]) -> Vec<Vec<K
   windows
 }
 
+/// Bounds on a piece whose auto-detected language may be re-asked with the
+/// speaker's primary language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ShortPieceLimit {
+  pub max_audio: Duration,
+  pub max_words: usize,
+}
+
+/// Upper bound on a piece whose auto-detected language may be questioned
+/// and re-asked with the speaker's primary language. Beyond 5 seconds of
+/// audio or 6 words, cloud speech models have enough phonetic and lexical
+/// context to identify a genuine language switch reliably; within it,
+/// detection often misfires on brief utterances and trailing fragments.
+pub(crate) const SHORT_PIECE_LANGUAGE_LIMIT: ShortPieceLimit = ShortPieceLimit {
+  max_audio: Duration::from_secs(5),
+  max_words: 6,
+};
+
+/// Maximum language-mismatch retries within a single dictation, so slow
+/// speech in an unlisted language never burns the cloud request budget.
+pub(crate) const MAX_LANGUAGE_RETRIES_PER_DICTATION: usize = 3;
+
+/// The most a second request may delay the text: the first text is already
+/// there, and a short piece needs far less than a full-length one.
+pub(crate) const LANGUAGE_RETRY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Result of one stella AI transcription attempt, including the normalized
+/// detected language when the server reported one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloudAnswer {
+  Text {
+    text: String,
+    detected_language: Option<&'static str>,
+  },
+  Busy,
+  Away,
+  No,
+}
+
+impl CloudAnswer {
+  pub(crate) fn from_outcome(outcome: CloudOutcome) -> Self {
+    match outcome {
+      CloudOutcome::Text(text) => Self::Text {
+        text,
+        detected_language: None,
+      },
+      CloudOutcome::Busy => Self::Busy,
+      CloudOutcome::Away => Self::Away,
+      CloudOutcome::No => Self::No,
+    }
+  }
+
+  fn to_outcome(&self) -> CloudOutcome {
+    match self {
+      Self::Text { text, .. } => CloudOutcome::Text(text.clone()),
+      Self::Busy => CloudOutcome::Busy,
+      Self::Away => CloudOutcome::Away,
+      Self::No => CloudOutcome::No,
+    }
+  }
+}
+
+/// Outcome of one short-piece language retry, logged without any text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LanguageRetryOutcome {
+  Replaced,
+  KeptEmpty,
+  KeptForeignScript,
+  KeptBusy,
+  KeptLate,
+  KeptFailed,
+  KeptCancelled,
+  SkippedLimit,
+  KeptUnavailable,
+}
+
+fn format_language_retry_log(
+  speaker: &[&str],
+  detected: Option<&str>,
+  retry: &str,
+  outcome: LanguageRetryOutcome,
+) -> String {
+  format!(
+    "speaker={} detected={} retry={} outcome={outcome:?}",
+    speaker.join(","),
+    detected.unwrap_or("none"),
+    retry,
+  )
+}
+
+fn log_language_retry(
+  speaker: &[&str],
+  detected: Option<&str>,
+  retry: &str,
+  outcome: LanguageRetryOutcome,
+) {
+  let entry = format_language_retry_log(speaker, detected, retry, outcome);
+  tracing::info!("dictation language retry {entry}");
+}
+
+fn is_short_piece(samples: &[f32], text: &str) -> bool {
+  let max_samples = samples_in(
+    SHORT_PIECE_LANGUAGE_LIMIT.max_audio.as_millis() as usize,
+    MODEL_SAMPLE_RATE,
+  );
+  samples.len() <= max_samples
+    && text.split_whitespace().count() <= SHORT_PIECE_LANGUAGE_LIMIT.max_words
+}
+
 /// Result of one stella AI transcription attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloudOutcome {
@@ -297,6 +406,16 @@ pub trait Transcribe {
     _limit: Option<Duration>,
   ) -> CloudOutcome {
     self.cloud(samples)
+  }
+  /// Like [`Self::cloud_within`], optionally overriding the language hint and
+  /// returning the normalized detected language alongside the text.
+  fn cloud_with_language(
+    &mut self,
+    samples: &[f32],
+    limit: Option<Duration>,
+    _language_override: Option<&'static str>,
+  ) -> CloudAnswer {
+    CloudAnswer::from_outcome(self.cloud_within(samples, limit))
   }
   fn local(&mut self, samples: &[f32]) -> Option<String>;
   /// Pre-warms an idle local speech model while recording starts so weights
@@ -875,6 +994,15 @@ pub struct Transcription<T> {
   cloud_gate: CloudGate,
   /// Last `cloud_waiting` state reported to the transcriber / preview.
   cloud_waiting_reported: bool,
+  /// Speaker languages for Automatic cloud dictation (inferred + interface
+  /// language, plus any language accepted on a long piece in this dictation).
+  /// Empty when a language was chosen or no languages were inferred.
+  own_languages: Vec<&'static str>,
+  /// Language hint sent on the first request, so a retry never repeats an
+  /// identical hinted request.
+  initial_language_hint: Option<&'static str>,
+  /// Number of language-mismatch retries made in this dictation.
+  language_retries: usize,
   /// Wait hook used when the final upload must wait for a slot or backoff.
   sleep: Box<dyn FnMut(Duration) + Send>,
   /// Optional test hook replacing `Receiver::recv` / `recv_timeout` in
@@ -940,6 +1068,9 @@ impl<T: Transcribe> Transcription<T> {
       cloud_budget,
       cloud_gate: CloudGate::new(local_installed),
       cloud_waiting_reported: false,
+      own_languages: Vec::new(),
+      initial_language_hint: None,
+      language_retries: 0,
       sleep: Box::new(sleep),
       #[cfg(test)]
       wait_input: None,
@@ -949,6 +1080,19 @@ impl<T: Transcribe> Transcription<T> {
   /// Uses a shared app-wide cloud request budget across dictations.
   pub(crate) fn with_budget(mut self, budget: CloudBudget) -> Self {
     self.cloud_budget = budget;
+    self
+  }
+
+  /// Configures the speaker's languages for Automatic cloud dictation (inferred
+  /// plus interface language) and the initial language hint sent on the first
+  /// request. Empty `own_languages` disables language-mismatch retries.
+  pub fn with_own_languages(
+    mut self,
+    own_languages: Vec<&'static str>,
+    initial_hint: Option<&'static str>,
+  ) -> Self {
+    self.own_languages = own_languages;
+    self.initial_language_hint = initial_hint;
     self
   }
 
@@ -1269,15 +1413,25 @@ impl<T: Transcribe> Transcription<T> {
     };
     self.tally.requests += 1;
     let started = self.cloud_budget.now();
-    let outcome = self.transcriber.cloud_within(&w.samples, max_duration);
+    let answer = self
+      .transcriber
+      .cloud_with_language(&w.samples, max_duration, None);
+    let outcome = answer.to_outcome();
     let give_up =
       self
         .cloud_gate
         .on_outcome(&outcome, started, self.cloud_budget.now());
-    self.sync_cloud_waiting();
-    match outcome {
-      CloudOutcome::Text(text) => {
-        self.record_chunk_key(w.key, &w.samples, &text, w.gated_only);
+    match answer {
+      CloudAnswer::Text {
+        text,
+        detected_language,
+      } => {
+        let final_text =
+          self.maybe_retry_language(&w.samples, text, detected_language, reserve);
+        // The words first: a card open only to say that it waits would
+        // otherwise close and open again.
+        self.record_chunk_key(w.key, &w.samples, &final_text, w.gated_only);
+        self.sync_cloud_waiting();
         if self.local_installed {
           self.kept.push(Kept {
             key: w.key,
@@ -1287,13 +1441,193 @@ impl<T: Transcribe> Transcription<T> {
         }
         true
       }
-      CloudOutcome::Busy | CloudOutcome::Away | CloudOutcome::No => {
+      CloudAnswer::Busy | CloudAnswer::Away | CloudAnswer::No => {
+        self.sync_cloud_waiting();
         if give_up {
           self.fall_back(w.key, w.samples, w.gated_only);
         } else {
           self.waiting.push_front(w);
         }
         false
+      }
+    }
+  }
+
+  /// For Automatic cloud dictation with inferred languages, re-asks once for a
+  /// short piece in a script the speaker never uses, with their first
+  /// language. Runs under
+  /// `CloudGate` and `CloudBudget` before any text is recorded or previewed;
+  /// any failure, delay, cancel, or implausible answer keeps the first text.
+  fn maybe_retry_language(
+    &mut self,
+    samples: &[f32],
+    text: String,
+    detected_language: Option<&'static str>,
+    reserve: usize,
+  ) -> String {
+    if self.own_languages.is_empty() {
+      return text;
+    }
+    if let Some(lang) = detected_language
+      && self.own_languages.contains(&lang)
+    {
+      return text;
+    }
+    if !is_short_piece(samples, &text) {
+      // Only words enough to trust, in the script in question, show that the
+      // speaker really uses it; noise or a wrong label must not end the check.
+      if let Some(lang) = detected_language
+        && text.split_whitespace().count() > SHORT_PIECE_LANGUAGE_LIMIT.max_words
+        && !is_silence_hallucination(strip_trailing_subtitle_credit(&text))
+        && crate::dictation_language::text_mostly_foreign_script(
+          &text,
+          &self.own_languages,
+        )
+      {
+        self.own_languages.push(lang);
+      }
+      return text;
+    }
+    // Optional, so it leaves a slot for every piece still queued.
+    let reserve = reserve.saturating_add(self.waiting.len());
+    let Some(retry_language) = crate::dictation_language::language_to_ask_again(
+      &text,
+      detected_language,
+      &self.own_languages,
+    ) else {
+      return text;
+    };
+    if self.initial_language_hint == Some(retry_language) {
+      return text;
+    }
+    if self.language_retries >= MAX_LANGUAGE_RETRIES_PER_DICTATION {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::SkippedLimit,
+      );
+      return text;
+    }
+    if self.is_cancelled() {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::KeptCancelled,
+      );
+      return text;
+    }
+    if !self.transcriber.cloud_ready() {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::KeptUnavailable,
+      );
+      return text;
+    }
+    let now = self.cloud_budget.now();
+    let CloudStep::Send { max_duration } = self
+      .cloud_gate
+      .next_step(now, self.cloud_budget.wait_for_slot(reserve))
+    else {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::KeptLate,
+      );
+      return text;
+    };
+    if !self.cloud_budget.try_take(reserve) {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::KeptLate,
+      );
+      return text;
+    }
+    let max_duration = Some(max_duration.map_or(LANGUAGE_RETRY_TIMEOUT, |limit| {
+      limit.min(LANGUAGE_RETRY_TIMEOUT)
+    }));
+    self.language_retries += 1;
+    self.tally.requests += 1;
+    let answer =
+      self
+        .transcriber
+        .cloud_with_language(samples, max_duration, Some(retry_language));
+    self.cloud_gate.note_time(self.cloud_budget.now());
+    if self.is_cancelled() {
+      log_language_retry(
+        &self.own_languages,
+        detected_language,
+        retry_language,
+        LanguageRetryOutcome::KeptCancelled,
+      );
+      return text;
+    }
+    match answer {
+      CloudAnswer::Text { text: retried, .. } => {
+        let cleaned = strip_trailing_subtitle_credit(&retried);
+        if (spoken_length(cleaned) == 0 || is_silence_hallucination(cleaned))
+          && spoken_length(&text) > 0
+        {
+          log_language_retry(
+            &self.own_languages,
+            detected_language,
+            retry_language,
+            LanguageRetryOutcome::KeptEmpty,
+          );
+          return text;
+        }
+        if crate::dictation_language::text_mostly_foreign_script(
+          cleaned,
+          &self.own_languages,
+        ) {
+          log_language_retry(
+            &self.own_languages,
+            detected_language,
+            retry_language,
+            LanguageRetryOutcome::KeptForeignScript,
+          );
+          return text;
+        }
+        log_language_retry(
+          &self.own_languages,
+          detected_language,
+          retry_language,
+          LanguageRetryOutcome::Replaced,
+        );
+        retried
+      }
+      CloudAnswer::Busy => {
+        log_language_retry(
+          &self.own_languages,
+          detected_language,
+          retry_language,
+          LanguageRetryOutcome::KeptBusy,
+        );
+        text
+      }
+      CloudAnswer::Away => {
+        log_language_retry(
+          &self.own_languages,
+          detected_language,
+          retry_language,
+          LanguageRetryOutcome::KeptLate,
+        );
+        text
+      }
+      CloudAnswer::No => {
+        log_language_retry(
+          &self.own_languages,
+          detected_language,
+          retry_language,
+          LanguageRetryOutcome::KeptFailed,
+        );
+        text
       }
     }
   }
@@ -7354,6 +7688,65 @@ mod tests {
   }
 
   #[test]
+  fn the_first_words_show_before_the_wait_ends() {
+    #[derive(Debug, PartialEq)]
+    enum Shown {
+      Waiting(bool),
+      Text(String),
+    }
+    struct BusyOnce {
+      answers: VecDeque<CloudOutcome>,
+      shown: Vec<Shown>,
+    }
+    impl Transcribe for BusyOnce {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.answers.pop_front().unwrap_or(CloudOutcome::No)
+      }
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        None
+      }
+      fn preview(&mut self, text: &str) {
+        self.shown.push(Shown::Text(text.to_string()));
+      }
+      fn cloud_waiting(&mut self, waiting: bool) {
+        self.shown.push(Shown::Waiting(waiting));
+      }
+    }
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let mut t = Transcription::new(
+      BusyOnce {
+        answers: [
+          CloudOutcome::Busy,
+          CloudOutcome::Text("Good morning".into()),
+        ]
+        .into(),
+        shown: Vec::new(),
+      },
+      Destination::Cloud,
+      false,
+    )
+    .with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    })
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| *now.lock().unwrap() += step
+    });
+    t.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, t, _) = t.finish_tallied();
+    assert_eq!(result, Ok("Good morning".to_string()));
+    assert_eq!(
+      t.shown,
+      vec![
+        Shown::Waiting(true),
+        Shown::Text("Good morning".into()),
+        Shown::Waiting(false),
+      ]
+    );
+  }
+
+  #[test]
   fn cloud_gate_hard_end_includes_half_waiting_audio_and_shifts_on_jump() {
     let mut gate = CloudGate::new(false);
     // Recording ends at t=0 with 120 s of audio waiting:
@@ -7388,5 +7781,456 @@ mod tests {
     ));
     assert_eq!(gate.no_ok_deadline, Some(Duration::from_secs(7311)));
     assert_eq!(gate.finish_hard_end, Some(Duration::from_secs(7320)));
+  }
+
+  // -- Automatic short-piece language guard tests --
+
+  struct LanguageMock {
+    replies: VecDeque<CloudAnswer>,
+    calls: Vec<(usize, Option<&'static str>, Option<Duration>)>,
+    previews: Vec<String>,
+    on_call: Option<Box<dyn FnMut(usize) + Send>>,
+  }
+
+  impl LanguageMock {
+    fn new(replies: impl IntoIterator<Item = CloudAnswer>) -> Self {
+      Self {
+        replies: replies.into_iter().collect(),
+        calls: Vec::new(),
+        previews: Vec::new(),
+        on_call: None,
+      }
+    }
+  }
+
+  impl Transcribe for LanguageMock {
+    fn cloud(&mut self, samples: &[f32]) -> CloudOutcome {
+      match self.cloud_with_language(samples, None, None) {
+        CloudAnswer::Text { text, .. } => CloudOutcome::Text(text),
+        CloudAnswer::Busy => CloudOutcome::Busy,
+        CloudAnswer::Away => CloudOutcome::Away,
+        CloudAnswer::No => CloudOutcome::No,
+      }
+    }
+
+    fn cloud_with_language(
+      &mut self,
+      samples: &[f32],
+      limit: Option<Duration>,
+      language_override: Option<&'static str>,
+    ) -> CloudAnswer {
+      let idx = self.calls.len();
+      self.calls.push((samples.len(), language_override, limit));
+      if let Some(hook) = &mut self.on_call {
+        hook(idx);
+      }
+      self.replies.pop_front().unwrap_or(CloudAnswer::No)
+    }
+
+    fn local(&mut self, _samples: &[f32]) -> Option<String> {
+      None
+    }
+
+    fn preview(&mut self, text: &str) {
+      self.previews.push(text.to_string());
+    }
+  }
+
+  #[test]
+  fn short_piece_detected_ukrainian_with_cs_and_en_retries_with_cs_before_preview() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт друже".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "Ahoj kamaráde".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Ahoj kamaráde".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(mock.calls[0].1, None);
+    assert_eq!(mock.calls[1].1, Some("cs"));
+    assert!(
+      mock.calls[1]
+        .2
+        .is_some_and(|limit| limit <= LANGUAGE_RETRY_TIMEOUT)
+    );
+    assert_eq!(mock.calls[0].0, mock.calls[1].0);
+    assert_eq!(mock.previews, vec!["Ahoj kamaráde"]);
+    assert_eq!(tally.requests, 2);
+  }
+
+  #[test]
+  fn long_piece_detected_ukrainian_is_kept_and_accepted_for_rest_of_dictation() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Це довге речення українською мовою для перевірки".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "Дякую".into(),
+        detected_language: Some("uk"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    // Piece 1: 6 s (> 5 s limit) and 7 words (> 6 words) -> kept, "uk" accepted.
+    tr.add(0, speech(1, 6 * SECOND), Speech::Sustained);
+    tr.upload_due();
+    // Piece 2: 2 s, 1 word in Ukrainian -> "uk" is now accepted for this dictation.
+    tr.add(1, speech(2, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(
+      result,
+      Ok("Це довге речення українською мовою для перевірки Дякую".to_string())
+    );
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(mock.calls[0].1, None);
+    assert_eq!(mock.calls[1].1, None);
+    assert_eq!(tally.requests, 2);
+  }
+
+  #[test]
+  fn short_piece_detected_english_when_speaker_has_cs_and_en_is_kept() {
+    let mock = LanguageMock::new([CloudAnswer::Text {
+      text: "Hello world".into(),
+      detected_language: Some("en"),
+    }]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Hello world".to_string()));
+    assert_eq!(mock.calls.len(), 1);
+    assert_eq!(tally.requests, 1);
+  }
+
+  #[test]
+  fn short_piece_in_the_speakers_script_is_kept_whatever_its_language() {
+    for (own, text, detected) in [
+      ("cs", "Ďakujem pekne", "sk"),
+      ("sk", "Děkuji pěkně", "cs"),
+      ("cs", "Dziękuję", "pl"),
+      ("cs", "Guten Tag", "de"),
+    ] {
+      let mock = LanguageMock::new([CloudAnswer::Text {
+        text: text.into(),
+        detected_language: Some(detected),
+      }]);
+      let mut tr = Transcription::new(mock, Destination::Cloud, false)
+        .with_own_languages(vec![own, "en"], None);
+      tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+      let (result, mock, tally) = tr.finish_tallied();
+      assert_eq!(result, Ok(text.to_string()));
+      assert_eq!(mock.calls.len(), 1, "{text}");
+      assert_eq!(tally.requests, 1, "{text}");
+    }
+  }
+
+  #[test]
+  fn a_long_piece_without_real_foreign_words_keeps_the_check_on() {
+    for (text, detected) in [
+      ("", "ru"),
+      ("Агов агов", "uk"),
+      ("Kupující zaplatí zálohu do deseti dnů od podpisu", "uk"),
+    ] {
+      let mock = LanguageMock::new([
+        CloudAnswer::Text {
+          text: text.into(),
+          detected_language: Some(detected),
+        },
+        CloudAnswer::Text {
+          text: "Привіт".into(),
+          detected_language: Some("uk"),
+        },
+        CloudAnswer::Text {
+          text: "Ahoj".into(),
+          detected_language: Some("cs"),
+        },
+      ]);
+      let mut tr = Transcription::new(mock, Destination::Cloud, false)
+        .with_own_languages(vec!["cs", "en"], None);
+      tr.add(0, speech(1, 6 * SECOND), Speech::Sustained);
+      tr.upload_due();
+      tr.add(1, speech(2, 2 * SECOND), Speech::Sustained);
+      let (result, mock, _) = tr.finish_tallied();
+      assert_eq!(result, Ok(format!("{text} Ahoj").trim().to_string()));
+      // An empty stretch is also asked again to fill its gap, without a hint.
+      let hinted = mock.calls.iter().filter(|call| call.1 == Some("cs"));
+      assert_eq!(hinted.count(), 1, "{text}");
+    }
+  }
+
+  #[test]
+  fn the_second_request_leaves_the_last_slot_to_a_queued_piece() {
+    let budget = CloudBudget::with_clock(|| Duration::ZERO);
+    for _ in 0..CLOUD_REQUESTS_PER_MINUTE - 2 {
+      assert!(budget.try_take(0));
+    }
+    let long = 58 * SECOND;
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "druhá část".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_budget(budget)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 3 * SECOND), Speech::Sustained);
+    tr.add(1, speech(2, long), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт druhá část".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(mock.calls[1].1, None);
+    assert_eq!(tally.cut_short, None);
+  }
+
+  #[test]
+  fn the_second_answer_may_be_in_any_script_of_the_speaker() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Γεια σου".into(),
+        detected_language: Some("el"),
+      },
+      CloudAnswer::Text {
+        text: "Good day".into(),
+        detected_language: Some("en"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["uk", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, _) = tr.finish_tallied();
+    assert_eq!(result, Ok("Good day".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+  }
+
+  #[test]
+  fn chosen_language_never_retries_even_on_mismatched_detected_language() {
+    // Empty own_languages models Choice::Language("cs") (or Automatic with no inferred).
+    let mock = LanguageMock::new([CloudAnswer::Text {
+      text: "Привіт".into(),
+      detected_language: Some("uk"),
+    }]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec![], Some("cs"));
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт".to_string()));
+    assert_eq!(mock.calls.len(), 1);
+    assert_eq!(tally.requests, 1);
+  }
+
+  #[test]
+  fn second_request_failure_keeps_first_text_once_without_failing_dictation() {
+    for failure in [CloudAnswer::No, CloudAnswer::Away, CloudAnswer::Busy] {
+      let mock = LanguageMock::new([
+        CloudAnswer::Text {
+          text: "Привіт".into(),
+          detected_language: Some("uk"),
+        },
+        failure.clone(),
+      ]);
+      let mut tr = Transcription::new(mock, Destination::Cloud, false)
+        .with_own_languages(vec!["cs", "en"], None);
+      tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+      let (result, mock, tally) = tr.finish_tallied();
+      assert_eq!(result, Ok("Привіт".to_string()), "{failure:?}");
+      assert_eq!(mock.calls.len(), 2, "{failure:?}");
+      assert_eq!(mock.previews, vec!["Привіт"], "{failure:?}");
+      assert_eq!(tally.cut_short, None, "{failure:?}");
+    }
+  }
+
+  #[test]
+  fn second_request_skipped_when_deadline_expired_keeps_first_text_once() {
+    let now = Arc::new(Mutex::new(Duration::ZERO));
+    let clock_now = Arc::clone(&now);
+    let mut mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "Ahoj".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    // Advance clock past the finish deadline (60 s + 1 s) during the first call.
+    mock.on_call = Some(Box::new(move |idx| {
+      if idx == 0 {
+        *clock_now.lock().unwrap() += Duration::from_secs(65);
+      }
+    }));
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_clock({
+        let now = Arc::clone(&now);
+        move || *now.lock().unwrap()
+      })
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт".to_string()));
+    assert_eq!(mock.calls.len(), 1);
+    assert_eq!(mock.previews, vec!["Привіт"]);
+    assert_eq!(tally.requests, 1);
+  }
+
+  #[test]
+  fn second_request_cancelled_keeps_first_text_once() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancel_on_second = Arc::clone(&cancelled);
+    let mut mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::No,
+    ]);
+    mock.on_call = Some(Box::new(move |idx| {
+      if idx == 1 {
+        cancel_on_second.store(true, Ordering::SeqCst);
+      }
+    }));
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_cancelled(Arc::clone(&cancelled))
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(tally.requests, 2);
+  }
+
+  #[test]
+  fn null_detected_language_with_cyrillic_retries_with_primary_language() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт світ".into(),
+        detected_language: None,
+      },
+      CloudAnswer::Text {
+        text: "Ahoj světe".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, _) = tr.finish_tallied();
+    assert_eq!(result, Ok("Ahoj světe".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+    assert_eq!(mock.calls[1].1, Some("cs"));
+  }
+
+  #[test]
+  fn retry_preserves_piece_order_across_multiple_stretches() {
+    let mock = LanguageMock::new([
+      // Piece 0 (3 s, first upload): misdetected as Ukrainian -> retried with cs.
+      CloudAnswer::Text {
+        text: "Перший".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "První".into(),
+        detected_language: Some("cs"),
+      },
+      // Piece 1 (5 s): Czech -> kept.
+      CloudAnswer::Text {
+        text: "druhý".into(),
+        detected_language: Some("cs"),
+      },
+      // Piece 2 (2 s, final): misdetected as Russian -> retried with cs.
+      CloudAnswer::Text {
+        text: "третий".into(),
+        detected_language: Some("ru"),
+      },
+      CloudAnswer::Text {
+        text: "třetí".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 3 * SECOND), Speech::Sustained);
+    tr.upload_due();
+    tr.add(1, speech(2, 5 * SECOND), Speech::Sustained);
+    tr.upload_due();
+    tr.add(2, speech(3, 2 * SECOND), Speech::Sustained);
+    let (result, mock, tally) = tr.finish_tallied();
+    assert_eq!(result, Ok("První druhý třetí".to_string()));
+    assert_eq!(mock.calls.len(), 5);
+    assert_eq!(
+      mock.previews,
+      vec!["První", "První druhý", "První druhý třetí"]
+    );
+    assert_eq!(tally.requests, 5);
+  }
+
+  #[test]
+  fn empty_second_answer_keeps_first_text() {
+    let mock = LanguageMock::new([
+      CloudAnswer::Text {
+        text: "Привіт".into(),
+        detected_language: Some("uk"),
+      },
+      CloudAnswer::Text {
+        text: "   ".into(),
+        detected_language: Some("cs"),
+      },
+    ]);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    tr.add(0, speech(1, 2 * SECOND), Speech::Sustained);
+    let (result, mock, _) = tr.finish_tallied();
+    assert_eq!(result, Ok("Привіт".to_string()));
+    assert_eq!(mock.calls.len(), 2);
+  }
+
+  #[test]
+  fn language_retry_is_capped_per_dictation_and_log_has_codes_only() {
+    let mut replies = Vec::new();
+    for i in 0..5 {
+      replies.push(CloudAnswer::Text {
+        text: format!("Привіт{i}"),
+        detected_language: Some("uk"),
+      });
+      if i < MAX_LANGUAGE_RETRIES_PER_DICTATION {
+        replies.push(CloudAnswer::Text {
+          text: format!("Ahoj{i}"),
+          detected_language: Some("cs"),
+        });
+      }
+    }
+    let mock = LanguageMock::new(replies);
+    let mut tr = Transcription::new(mock, Destination::Cloud, false)
+      .with_own_languages(vec!["cs", "en"], None);
+    for i in 0..5 {
+      tr.add(i, speech(i + 1, 5 * SECOND), Speech::Sustained);
+      tr.upload_due();
+    }
+    let (result, mock, _) = tr.finish_tallied();
+    assert_eq!(result, Ok("Ahoj0 Ahoj1 Ahoj2 Привіт3 Привіт4".to_string()));
+    // 5 initial requests + MAX_LANGUAGE_RETRIES_PER_DICTATION (3) retries = 8.
+    assert_eq!(mock.calls.len(), 5 + MAX_LANGUAGE_RETRIES_PER_DICTATION);
+
+    let line = format_language_retry_log(
+      &["cs", "en"],
+      Some("uk"),
+      "cs",
+      LanguageRetryOutcome::Replaced,
+    );
+    assert_eq!(line, "speaker=cs,en detected=uk retry=cs outcome=Replaced");
   }
 }

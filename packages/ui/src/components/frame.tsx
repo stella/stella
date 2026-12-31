@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 const Frame = ({ className, ...props }: React.ComponentProps<"div">) => (
   <div
     className={cn(
-      "bg-muted/72 relative flex flex-col rounded-2xl p-1",
+      "bg-muted relative flex flex-col rounded-2xl p-1",
       "*:[[data-slot=frame-panel]+[data-slot=frame-panel]]:mt-1",
       className,
     )}

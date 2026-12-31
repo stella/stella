@@ -1469,6 +1469,19 @@
         "refusedTooLong": "Ez a szakasz túl hosszú a megjelöléshez. Válasszon rövidebbet."
       },
       "backToPeek": "Vissza a betekintéshez",
+      "contentEditor": {
+        "arrow": "Nyíl rajzolása",
+        "edit": "PDF szerkesztése",
+        "editText": "Szöveg szerkesztése",
+        "ellipse": "Ellipszis rajzolása",
+        "failed": "A módosítást nem sikerült alkalmazni. Próbáljon másik részt kijelölni vagy rövidebb szöveget beírni.",
+        "image": "Kép beszúrása",
+        "images": "Húzással helyezze át a képet, kattintással cserélje le",
+        "ink": "Szabadkézi rajzolás",
+        "line": "Vonal rajzolása",
+        "rectangle": "Téglalap rajzolása",
+        "text": "Szöveg hozzáadása"
+      },
       "evidence": "Indoklás",
       "hiddenText": {
         "heading": "Rejtett szöveg",

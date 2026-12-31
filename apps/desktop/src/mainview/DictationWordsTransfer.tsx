@@ -270,7 +270,7 @@ export const DictationWordsTransfer = ({
           {review === null || plan === null ? null : (
             <section
               aria-label={t("reviewTitle", { name: review.name })}
-              className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
+              className="bg-muted-subtle flex flex-col gap-2 rounded-lg border p-3"
             >
               <p className="text-sm font-medium">
                 {t("reviewTitle", { name: review.name })}

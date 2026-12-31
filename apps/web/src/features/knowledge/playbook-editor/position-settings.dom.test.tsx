@@ -39,7 +39,7 @@ const savedItem = (position: Position) =>
 
 const labels = messages.knowledge.playbooks;
 
-test("configured settings stay visible together and removing guidance preserves the check and question", () => {
+test("configured settings open together and removing guidance preserves the check and question", () => {
   const initial = {
     ...newGradedPosition(),
     issue: "Liability cap",
@@ -72,6 +72,12 @@ test("configured settings stay visible together and removing guidance preserves 
       <Editor />
     </IntlProvider>,
   );
+  const toggle = view.getByRole("button", {
+    name: messages.knowledge.playbooks.positionSettings,
+  });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
   const check = view.getByRole("button", { name: labels.removeCheck });
   const question = view.getByDisplayValue(initial.ask.question);
   expect(view.getByDisplayValue(initial.guidance)).not.toBeNull();

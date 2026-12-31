@@ -243,7 +243,7 @@ const LocalMcpRows = ({
         <SettingsRow
           description={t("configDescription")}
           footer={
-            <pre className="text-2xs border-border bg-muted/50 text-foreground mt-2 rounded-md border p-2.5 font-mono leading-relaxed break-all whitespace-pre-wrap select-all">
+            <pre className="text-2xs border-border bg-muted-subtle text-foreground mt-2 rounded-md border p-2.5 font-mono leading-relaxed break-all whitespace-pre-wrap select-all">
               {configSnippet}
             </pre>
           }
