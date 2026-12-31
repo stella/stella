@@ -19,7 +19,12 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockLibraryEdition } from "@/api/lib/db/aggregate-lock";
-import { isTransientDocxParserError } from "@/api/lib/file-scan/docx-parser-errors";
+import {
+  DOCUMENT_PARSER_LIMIT_CODE,
+  DOCUMENT_PARSER_LIMIT_MESSAGE,
+  isDocumentParserLimitError,
+  isTransientDocxParserError,
+} from "@/api/lib/file-scan/docx-parser-errors";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
 import {
@@ -43,7 +48,18 @@ import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { bindBookSections } from "./bind-book-sections";
 import type { LawReaders } from "./stated-law-before-saving";
 
-/** Another revision became the edition's text while this one was read. */
+export const libraryParseErrorCodeOf = (error: unknown): string | null => {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (WorkRefusal.is(cause)) {
+    return "service_busy";
+  }
+  if (isDocumentParserLimitError(cause)) {
+    return cause.reason === "timeout"
+      ? "document_parser_timeout"
+      : DOCUMENT_PARSER_LIMIT_CODE;
+  }
+  return null;
+};
 export class LibraryRevisionSupersededError extends TaggedError(
   "LibraryRevisionSupersededError",
 )<{ message: string }> {}
@@ -432,6 +448,8 @@ export const assembleMultiPartLibraryRevision = async ({
     const failure = assembled.error;
     if (failure.type === "unreadable") {
       const transient = isTransientDocxParserError(failure.error.cause);
+      const terminalLimit =
+        !transient && isDocumentParserLimitError(failure.error.cause);
       let errorCode = failure.errorCode;
       let errorMessage = failure.errorMessage;
       if (transient) {
@@ -440,6 +458,9 @@ export const assembleMultiPartLibraryRevision = async ({
           : "document_parser_timeout";
         errorMessage =
           "Could not be read just now. Try reading this edition again shortly.";
+      } else if (terminalLimit) {
+        errorCode = DOCUMENT_PARSER_LIMIT_CODE;
+        errorMessage = DOCUMENT_PARSER_LIMIT_MESSAGE;
       }
       await markRevisionParseFailed({
         safeDb,
@@ -448,7 +469,7 @@ export const assembleMultiPartLibraryRevision = async ({
         errorCode,
         errorMessage,
       });
-      if (transient) {
+      if (transient || terminalLimit) {
         return Result.err(
           new IngestDocxError({
             message: errorMessage,

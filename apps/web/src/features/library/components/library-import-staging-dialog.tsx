@@ -795,6 +795,23 @@ const commitLibraryImport = async ({
   return committed;
 };
 
+const libraryParseFailureFallback = (
+  result: object,
+  t: ReturnType<typeof useTranslation>["t"],
+): string => {
+  const code =
+    "parseErrorCode" in result && typeof result.parseErrorCode === "string"
+      ? result.parseErrorCode
+      : null;
+  if (code === "service_busy" || code === "document_parser_timeout") {
+    return t("errors.apiCodes.serviceBusy");
+  }
+  if (code === "document_processing_limit_exceeded") {
+    return t("errors.apiCodes.documentProcessingLimitExceeded");
+  }
+  return t("common.unexpectedError");
+};
+
 export const LibraryImportStagingDialog = ({
   organizationId,
   preview,
@@ -885,10 +902,8 @@ export const LibraryImportStagingDialog = ({
           ? result.parseError
           : null;
       if (parseStatus === "failed") {
-        notifyUserError(
-          new Error(parseError ?? t("common.unexpectedError")),
-          t("common.unexpectedError"),
-        );
+        const fallback = libraryParseFailureFallback(result, t);
+        notifyUserError(new Error(parseError ?? fallback), fallback);
       } else if (result.statedLinks.type === "not_stored") {
         stellaToast.warning(t("internalLibrary.statedLinksNotStored"));
       } else if (parseStatus === "incomplete") {
