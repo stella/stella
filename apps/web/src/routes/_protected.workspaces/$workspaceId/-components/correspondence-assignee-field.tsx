@@ -6,7 +6,10 @@ import {
   MemberCombobox,
   workspaceMemberOptionsFromView,
 } from "@/components/member-combobox";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  QueryViewFeedback,
+} from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getDisplayName } from "@/lib/get-display-name";
 import { queryView } from "@/lib/query-view.logic";
@@ -35,12 +38,17 @@ export const CorrespondenceAssigneeField = ({
   // It stands over the subject, so it keeps its size: no line of its own
   // while the members load.
   if (membersView.type === "pending") {
-    return <CorrespondenceAssigneePending />;
+    return (
+      <>
+        <LoadingAnnouncement />
+        <CorrespondenceAssigneePending />
+      </>
+    );
   }
   if (!canUpdate) {
     const assignee = members.find((member) => member.userId === assigneeId);
     return (
-      <div className="flex min-h-9 min-w-0 items-center gap-2 sm:min-h-8">
+      <div className="flex min-h-9 min-w-0 items-center gap-2 sm:min-h-8 pointer-coarse:min-h-11">
         <QueryViewFeedback view={membersView} />
         {assignee
           ? (getDisplayName(assignee.name, assignee.email) ??

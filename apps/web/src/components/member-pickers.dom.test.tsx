@@ -542,7 +542,8 @@ describe("member pickers save the chosen member", () => {
         readPaths.some((path) => path.endsWith(`/${WORKSPACE}/members`)),
       ).toBe(true),
     );
-    expect(testing.screen.queryByRole("status")).toBeNull();
+    // Read out, not drawn.
+    expect(testing.screen.getByRole("status").className).toBe("sr-only");
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
       1,
     );

@@ -91,7 +91,10 @@ import {
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
 import { isPageEscape } from "@/components/page-escape";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  QueryViewFeedback,
+} from "@/components/query-view-feedback";
 import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_TOOLBAR_SLOT,
@@ -900,7 +903,12 @@ const LibraryCatalogueList = ({
   const t = useTranslations();
 
   if (worksView.type === "pending") {
-    return <LibraryBooksPending />;
+    return (
+      <>
+        <LoadingAnnouncement />
+        <LibraryBooksPending />
+      </>
+    );
   }
 
   if (worksView.type !== "items" && worksView.type !== "empty") {

@@ -41,7 +41,10 @@ import {
 import { UnusualFileProperties } from "@/components/inspector/unusual-file-properties";
 import { useUnusualFileProperties } from "@/components/inspector/use-unusual-file-properties";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
-import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  SettledQueryViewFeedback,
+} from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
 import { CreateProperty } from "@/components/workspaces/create-property";
@@ -569,6 +572,7 @@ const EntityMetadataContent = ({
       {workflowView.type !== "pending" && (
         <WorkflowQueryFeedback view={workflowView} />
       )}
+      {versionsDataView.type === "pending" && <LoadingAnnouncement />}
       <SettledQueryViewFeedback view={versionsDataView} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <UnusualFileProperties

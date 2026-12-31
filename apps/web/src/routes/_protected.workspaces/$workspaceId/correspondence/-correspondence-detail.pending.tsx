@@ -65,7 +65,7 @@ export const CorrespondenceDetailActions = ({
 
 /** Who handles the message, before the matter's members are read. */
 export const CorrespondenceAssigneePending = () => (
-  <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52" />
+  <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52 pointer-coarse:min-h-11" />
 );
 
 /** Closing a new message is the page's next step; reopening one is not. */

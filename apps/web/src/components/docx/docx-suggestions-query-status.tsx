@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
+import { LoadingAnnouncement } from "@/components/query-view-feedback";
 import { useIsPageHeld } from "@/hooks/use-is-page-held";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -40,16 +41,11 @@ export const DocxSuggestionsQueryStatus = ({
 }: {
   view: QueryView<unknown, unknown>;
 }) => {
-  const t = useTranslations();
   switch (view.type) {
     case "pending":
       // Read out, not drawn: a line here would push the toolbar and the
       // document down until the answer comes.
-      return (
-        <p className="sr-only" role="status">
-          {t("common.loading")}
-        </p>
-      );
+      return <LoadingAnnouncement />;
     case "empty":
       return null;
     case "items":
