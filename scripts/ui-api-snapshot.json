@@ -1497,7 +1497,6 @@
       "KanbanIcon",
       "KeyRoundIcon",
       "KeyboardIcon",
-      "LEAVES_APP_DRAWING",
       "LandmarkIcon",
       "LanguagesIcon",
       "LaptopIcon",
@@ -1827,6 +1826,7 @@
       "TOOLBAR_ROW_HEIGHT_PX",
       "TOOLBAR_ROW_TEXT"
     ],
+    "./leaves-app-drawing": ["LEAVES_APP_DRAWING"],
     "./leaves-app-mark": ["LeavesAppMark"],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",

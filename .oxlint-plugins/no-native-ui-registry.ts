@@ -355,6 +355,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   landing: noNative("landing page sections"),
   "landing-shell": noNative("the landing layout and its pending pieces"),
   "layout-tokens": notComponent("inspector layout tokens"),
+  "leaves-app-drawing": notComponent("the size and line of the leaving arrow"),
   "leaves-app-mark": noNative("the mark of a control that leaves the app"),
   list: noNative(
     "grouped settings rows; a plain <ul> or <ol> is ordinary markup",

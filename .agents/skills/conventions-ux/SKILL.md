@@ -748,11 +748,6 @@ shipping — flipping `documentElement.dir` is not enough on its own.
   the text's end while closed and down while open, and owns its mirroring. A
   chevron that points down while closed says a menu or picker opens.
   [test: packages/ui/src/components/disclosure-chevron.test.tsx]
-- **An arrow up and out leaves the app.** `LeavesAppMark`
-  (`@stll/ui/leaves-app-mark`) marks another website, another program or the
-  system's settings, and nothing that stays in stella; it owns its mirroring.
-  A page of stella in a new tab draws `NewTabIcon` and says "new tab" in its
-  name. [lint: no-unowned-icon]
 - **Isolate embedded Latin & numerals.** Wrap Latin runs inside RTL text
   (case numbers, ECLI, citations, file names, emails) in `<bdi>` so bidi
   reordering doesn't scramble neighbouring punctuation; keep `tel`/`email`/`url`

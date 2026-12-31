@@ -253,10 +253,9 @@ const AuthorField = ({ ariaLabel, authorUrl, value }: AuthorFieldProps) => {
         {value}
       </TruncatedText>
       {safeAuthorUrl && (
-        <LeavesAppMark
-          aria-hidden="true"
-          className="text-muted-foreground size-3 shrink-0"
-        />
+        <span className="text-muted-foreground flex shrink-0">
+          <LeavesAppMark aria-hidden="true" className="size-3" />
+        </span>
       )}
     </>
   );

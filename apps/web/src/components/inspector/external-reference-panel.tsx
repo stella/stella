@@ -94,9 +94,11 @@ export const ExternalSourceLogo = ({
   }
 
   return (
-    <LeavesAppMark
-      className={cn("text-muted-foreground size-3.5 shrink-0", className)}
-    />
+    <span
+      className={cn("text-muted-foreground flex size-3.5 shrink-0", className)}
+    >
+      <LeavesAppMark className="size-full" />
+    </span>
   );
 };
 
@@ -269,7 +271,9 @@ const ExternalPreviewUnavailable = ({
   return (
     <div className="flex flex-1 items-center justify-center p-6">
       <div className="max-w-sm text-center">
-        <LeavesAppMark className="text-muted-foreground mx-auto size-6" />
+        <div className="text-muted-foreground flex justify-center">
+          <LeavesAppMark className="size-6" />
+        </div>
         <p className="text-muted-foreground mt-3 text-sm">
           {t("inspector.external.unavailable")}
         </p>

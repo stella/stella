@@ -2,12 +2,13 @@ import type { ComponentProps } from "react";
 
 import { I18nManager } from "react-native";
 
+import { LEAVES_APP_DRAWING } from "@stll/ui/leaves-app-drawing";
+
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  LEAVES_APP_DRAWING,
   LeavesAppIcon,
 } from "@/icons.gen";
 

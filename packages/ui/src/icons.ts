@@ -147,16 +147,6 @@ export const MoveToSideIcon: LucideIcon = /* @__PURE__ */ createLucideIcon(
 // RTL, so the glyph is drawn only by it.
 // ownedBy: LeavesAppMark (packages/ui/src/components/leaves-app-mark.tsx)
 export { ArrowUpRightIcon as LeavesAppIcon } from "lucide-react";
-/**
- * How `LeavesAppMark` draws its arrow, on the web and on the phone. Lucide's
- * diagonal arrow spans 10 of 24 units where the straight one spans 14, so it
- * reads smaller beside it. A tighter view box draws it at 12, which looks as
- * large, and the stroke is scaled back to the line every icon has.
- */
-export const LEAVES_APP_DRAWING = {
-  strokeWidth: (2 * 20) / 24,
-  viewBox: "2 2 20 20",
-} as const;
 // Opens a page of stella in a new browser tab: a window with an arrow out of
 // it. The control's spoken name says "new tab" as well.
 export { ExternalLinkIcon as NewTabIcon } from "lucide-react";

@@ -171,6 +171,7 @@
     "./fluted-glass": "./src/components/fluted-glass.tsx",
     "./kbd": "./src/components/kbd.tsx",
     "./label": "./src/components/label.tsx",
+    "./leaves-app-drawing": "./src/lib/leaves-app-drawing.ts",
     "./leaves-app-mark": "./src/components/leaves-app-mark.tsx",
     "./landing": "./src/components/landing.tsx",
     "./landing-shell": "./src/components/landing-shell.tsx",

@@ -1,7 +1,8 @@
 import { forwardRef } from "react";
 
-import { LEAVES_APP_DRAWING, LeavesAppIcon } from "../icons";
+import { LeavesAppIcon } from "../icons";
 import type { LucideIcon } from "../icons";
+import { LEAVES_APP_DRAWING } from "../lib/leaves-app-drawing";
 import { cn } from "../lib/utils";
 
 /**
