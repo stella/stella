@@ -71,7 +71,7 @@ const opens = (
   propertyId = COLUMN,
 ) =>
   areColumnGatesOpen({
-    dependencies: [{ condition }],
+    dependencies: [{ dependsOnPropertyId: propertyId, condition }],
     contents: new Map<string, FieldContent>([
       [propertyId, { version: 1, type: "single-select", value: documentName }],
     ]),
@@ -88,11 +88,9 @@ describe("a condition on the document type column", () => {
   test.each([
     ["eq", equals("Lease"), true],
     ["eq, the other way round", equalsReversed("Lease"), true],
-    ["neq", differs("Lease"), false],
     ["in", isOneOf("Loan", "Lease"), true],
     ["eq in a group", every(equals("Lease")), true],
-    ["neq in a group", every(every(differs("Lease"))), false],
-    ["in in a group that excludes", none(isOneOf("Lease")), false],
+    ["neq in a group that excludes", none(differs("Lease")), true],
     ["eq of another type", equals("NDA"), false],
     ["neq of another type", differs("NDA"), true],
   ] as const)(
@@ -101,6 +99,19 @@ describe("a condition on the document type column", () => {
       for (const documentName of ["Lease", "Tenancy", "tenancy "]) {
         expect(opens(condition, documentName, RENAMED)).toBe(expected);
       }
+    },
+  );
+
+  test.each([
+    ["neq", differs("Lease")],
+    ["neq in a group", every(every(differs("Lease")))],
+    ["eq in a group that excludes", none(equals("Lease"))],
+    ["in in a group that excludes", none(isOneOf("Loan", "Lease"))],
+  ] as const)(
+    "%s keeps out only the name that was written",
+    (_operator, condition) => {
+      expect(opens(condition, "Lease", RENAMED)).toBe(false);
+      expect(opens(condition, "Tenancy", RENAMED)).toBe(true);
     },
   );
 
@@ -123,42 +134,6 @@ describe("a condition on the document type column", () => {
     expect(opens(equals("Lease"), "Lease", shared)).toBe(true);
     expect(opens(equals("Tenancy"), "Lease", shared)).toBe(true);
     expect(opens(equals("Lease"), "Tenancy", shared)).toBe(true);
-  });
-
-  test("a condition that excludes a type keeps a document that may be of another", () => {
-    // "Lease" says neither which of the two types was meant.
-    const shared: DocumentTypeColumn = {
-      propertyId: COLUMN,
-      types: [
-        type("first", "Tenancy", "Lease"),
-        type("second", "Secrecy", "Lease"),
-      ],
-    };
-    for (const excluding of [
-      differs("Secrecy"),
-      every(differs("Secrecy")),
-      none(equals("Secrecy")),
-      none(isOneOf("Secrecy", "Loan")),
-      none(none(differs("Secrecy"))),
-    ]) {
-      expect(opens(excluding, "Lease", shared)).toBe(true);
-      expect(opens(excluding, "Tenancy", shared)).toBe(true);
-      expect(opens(excluding, "Secrecy", shared)).toBe(false);
-    }
-    // Each comparison alone leaves one of the two types, so the document stays.
-    expect(
-      opens(every(differs("Tenancy"), differs("Secrecy")), "Lease", shared),
-    ).toBe(true);
-    // One comparison excludes both types, so whichever was meant is.
-    for (const excluding of [
-      differs("Lease"),
-      every(differs("lease")),
-      none(isOneOf("Tenancy", "Secrecy")),
-    ]) {
-      for (const documentName of ["Lease", "Tenancy", "Secrecy"]) {
-        expect(opens(excluding, documentName, shared)).toBe(false);
-      }
-    }
   });
 
   test("operators on the text read the name as it is written", () => {
@@ -197,6 +172,15 @@ describe("a condition on the document type column", () => {
     },
   );
 
+  test("a type that takes a name written by hand closes no column", () => {
+    // Before the rename "Memo" named no type, so the document had the column.
+    const renamed = {
+      propertyId: COLUMN,
+      types: [type("lease", "Memo", "Lease")],
+    };
+    expect(opens(differs("Lease"), "Memo", renamed)).toBe(true);
+  });
+
   test("values that name no type are compared as they are", () => {
     expect(opens(equals("Prague"), "prague", RENAMED)).toBe(false);
     expect(opens(equals("Lease"), "Tenancy", null)).toBe(false);
@@ -207,7 +191,7 @@ describe("a condition on the document type column", () => {
     expect(opens(null, "Lease", RENAMED)).toBe(true);
   });
 
-  test("a rename never changes which columns a document gets", async () => {
+  test("a rename never closes a column a document gets", async () => {
     // Two of the types share a name.
     const TYPE_NAMES = ["Lease", "NDA", "Loan", "Lease"] as const;
     const HANDWRITTEN = ["Memo", "Letter"] as const;
@@ -242,13 +226,15 @@ describe("a condition on the document type column", () => {
           "Secrecy",
           "LEASE",
           "Credit",
+          // A type may take a name somebody wrote by hand before.
+          ...HANDWRITTEN,
         ),
       }),
       { maxLength: 6 },
     );
 
     await assertProperty(
-      "a rename never changes which columns a document gets",
+      "a rename never closes a column a document gets",
       fc.property(condition, written, renames, (gate, documentName, steps) => {
         let types = TYPE_NAMES.map((name, index) => type(String(index), name));
         const before = opens(gate, documentName, {
@@ -265,9 +251,11 @@ describe("a condition on the document type column", () => {
                 : other,
             );
           }
-          expect(opens(gate, documentName, { propertyId: COLUMN, types })).toBe(
-            before,
-          );
+          if (before) {
+            expect(
+              opens(gate, documentName, { propertyId: COLUMN, types }),
+            ).toBe(true);
+          }
         }
       }),
     );

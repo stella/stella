@@ -2,7 +2,7 @@
  * What a document type's name means. A classified document, a playbook's
  * column and a condition each store the name of a type, not its id, so after a
  * rename the names a type had must still lead to it. This module is the one
- * place that says which type a name means; nothing else compares two names.
+ * place that says which type a name means.
  */
 export type NamedDocumentType = {
   id: string;
@@ -65,29 +65,6 @@ export const isSameDocumentType = (
   }
   const meant = new Set(documentTypesNamed(types, left).map(({ id }) => id));
   return documentTypesNamed(types, right).some(({ id }) => meant.has(id));
-};
-
-/**
- * Whether every type `name` may mean is one of those the other names mean, so
- * that no other type can have been meant by it.
- */
-export const isOnlyAmongDocumentTypes = (
-  types: readonly NamedDocumentType[],
-  name: string,
-  others: readonly string[],
-): boolean => {
-  if (others.includes(name)) {
-    return true;
-  }
-  const meant = documentTypesNamed(types, name);
-  return (
-    meant.length > 0 &&
-    meant.every(({ id }) =>
-      others.some((other) =>
-        documentTypesNamed(types, other).some((type) => type.id === id),
-      ),
-    )
-  );
 };
 
 /**

@@ -12,6 +12,13 @@ import {
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { PropertyBatch } from "@/api/lib/workflow/get-execution-plan";
 
+/** Whether a cell with this content has an answer a run could replace. */
+export const isAnswer = (type: FieldContent["type"] | undefined): boolean =>
+  type !== undefined &&
+  type !== "error" &&
+  type !== "pending" &&
+  type !== "unsupported";
+
 export const prepareBatch = (
   rawBatch: PropertyBatch,
   fieldContentMap: Map<string, FieldContent["type"]>,
@@ -27,15 +34,7 @@ export const prepareBatch = (
       return true;
     }
 
-    const fieldContentType = fieldContentMap.get(prop.id);
-
-    return (
-      prop.status !== "fresh" ||
-      !fieldContentType ||
-      fieldContentType === "error" ||
-      fieldContentType === "pending" ||
-      fieldContentType === "unsupported"
-    );
+    return prop.status !== "fresh" || !isAnswer(fieldContentMap.get(prop.id));
   });
 
   return {

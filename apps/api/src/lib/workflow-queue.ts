@@ -152,6 +152,7 @@ import {
 } from "@/api/lib/workflow/run-state-store";
 import { runWaitingStarts } from "@/api/lib/workflow/run-waiting-starts";
 import type { PartialAnswerUpdate } from "@/api/lib/workflow/streaming-answer";
+import { leaveUndecidedAnswers } from "@/api/lib/workflow/undecided-cells";
 import { prepareBatch } from "@/api/lib/workflow/utils";
 import { computeVerdictBatch } from "@/api/lib/workflow/verdict-engine";
 
@@ -2138,12 +2139,19 @@ const processOneBatch = async ({
     }
   }
 
-  const batch = prepareBatch(
-    rawBatch,
-    fieldContentMap,
-    lockedPropertyIds,
-    forcedPropertyIds,
-  );
+  const batch = await leaveUndecidedAnswers({
+    organizationId,
+    workspaceId,
+    entityVersionId,
+    scopedDb: actor.inputDb,
+    batch: prepareBatch(
+      rawBatch,
+      fieldContentMap,
+      lockedPropertyIds,
+      forcedPropertyIds,
+    ),
+    contentTypes: fieldContentMap,
+  });
 
   if (batch.properties.length === 0) {
     return;

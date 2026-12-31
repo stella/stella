@@ -1,5 +1,5 @@
 import {
-  isOnlyAmongDocumentTypes,
+  documentTypesNamed,
   isSameDocumentType,
 } from "@stll/api-contract/document-type-names";
 import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
@@ -23,7 +23,10 @@ export type DocumentTypeColumn = {
 };
 
 type ColumnGates = {
-  dependencies: readonly { condition: ConditionNode | null }[];
+  dependencies: readonly {
+    dependsOnPropertyId: string;
+    condition: ConditionNode | null;
+  }[];
   contents: ReadonlyMap<string, FieldContent>;
   /** Null when no gate can ask for a type. */
   documentTypes: DocumentTypeColumn | null;
@@ -31,8 +34,8 @@ type ColumnGates = {
 
 /**
  * Whether a document gets a column: every condition the column waits for holds.
- * A condition on the document type means the type, whichever of its names the
- * condition and the document were given.
+ * A name in a condition gives the column to every document of its type,
+ * whichever of the type's names the document was given.
  */
 export const areColumnGatesOpen = ({
   dependencies,
@@ -43,10 +46,39 @@ export const areColumnGatesOpen = ({
     evaluateGatingCondition(
       condition === null || documentTypes === null
         ? condition
-        : inDocumentsWords({ condition, documentTypes, contents }),
+        : inDocumentsWords({
+            condition,
+            types: documentTypes.types,
+            contents,
+          }),
       contents,
     ),
   );
+
+/**
+ * Whether nobody can say if the column is for the document: it waits for a
+ * type, and the document's name for its own means none. The type it meant may
+ * have been deleted, so an answer the document has in the column stays.
+ */
+export const isColumnUndecided = (gates: ColumnGates): boolean => {
+  const { dependencies, contents, documentTypes } = gates;
+  if (!documentTypes?.propertyId) {
+    return false;
+  }
+  const { propertyId, types } = documentTypes;
+  const content = contents.get(propertyId);
+  if (content?.type !== "single-select" || !content.value) {
+    return false;
+  }
+  return (
+    documentTypesNamed(types, content.value).length === 0 &&
+    dependencies.some(
+      ({ dependsOnPropertyId, condition }) =>
+        condition !== null && dependsOnPropertyId === propertyId,
+    ) &&
+    !areColumnGatesOpen(gates)
+  );
+};
 
 /** What a match of the condition does to the column: gives it, or keeps it
  *  from the document. */
@@ -57,63 +89,43 @@ const OPPOSITE = {
   excludes: "gives",
 } as const satisfies Record<Match, Match>;
 
-/** What a document has in the column a comparison reads. */
-type Answer = { name: string; isDocumentType: boolean };
-
 /**
- * The condition with each name of the document's type written as the document
- * has it. Only operators that compare whole names are rewritten; the others
- * read the text as it is.
+ * The condition with each name that gives a column written as the document has
+ * it, where both mean one type. Only operators that compare whole names are
+ * rewritten; the others read the text as it is.
  *
- * A document whose name two types shared may be of either. It gets a column
- * for each of them, and one comparison keeps it from a column only if it
- * excludes both: a column it does not get loses the answer it has. Each
- * comparison is read by itself, so two that exclude one type each still let
- * the document in.
+ * A name that keeps a document from the column stays as it was written. Read
+ * as a type, it would close columns when the type takes another name, and a
+ * column a document no longer gets loses the answer it has.
  *
- * Any other single-select column may have been the document type column when
- * the condition was written. There a shared type only gives a column; it never
- * keeps a document from one.
+ * Any single-select column is read so: it may have been the document type
+ * column when the condition was written.
  */
 const inDocumentsWords = ({
   condition,
-  documentTypes,
+  types,
   contents,
 }: {
   condition: ConditionNode;
-  documentTypes: DocumentTypeColumn;
+  types: readonly NamedDocumentType[];
   contents: ColumnGates["contents"];
 }): ConditionNode => {
-  const { types } = documentTypes;
-  const answerIn = (operand: Operand): Answer | null => {
-    if (operand.type !== "property") {
-      return null;
-    }
-    const content = contents.get(operand.propertyId);
-    return content?.type === "single-select" && content.value
-      ? {
-          name: content.value,
-          isDocumentType: operand.propertyId === documentTypes.propertyId,
-        }
-      : null;
+  const nameIn = (operand: Operand): string | null => {
+    const content =
+      operand.type === "property"
+        ? contents.get(operand.propertyId)
+        : undefined;
+    return content?.type === "single-select" ? content.value : null;
   };
-  const reword = (names: string[], answer: Answer, match: Match): string[] => {
-    const isMeant =
-      match === "gives"
-        ? names.some((name) => isSameDocumentType(types, name, answer.name))
-        : answer.isDocumentType &&
-          isOnlyAmongDocumentTypes(types, answer.name, names);
-    return isMeant ? [answer.name] : names;
-  };
-  const rewordOperand = (
-    operand: Operand,
-    answer: Answer,
-    match: Match,
-  ): Operand =>
+  const reword = (names: string[], documentName: string): string[] =>
+    names.some((name) => isSameDocumentType(types, name, documentName))
+      ? [documentName]
+      : names;
+  const rewordOperand = (operand: Operand, documentName: string): Operand =>
     operand.type === "literal" && typeof operand.value === "string"
       ? {
           type: "literal",
-          value: reword([operand.value], answer, match).at(0) ?? operand.value,
+          value: reword([operand.value], documentName).at(0) ?? operand.value,
         }
       : operand;
 
@@ -122,21 +134,25 @@ const inDocumentsWords = ({
     match: Match,
   ): ConditionNode => {
     if (node.type === "predicate") {
-      const answer = answerIn(node.operand);
-      return node.op === "in" && answer !== null && node.value !== undefined
-        ? { ...node, value: reword([node.value].flat(), answer, match) }
+      const documentName = nameIn(node.operand);
+      return node.op === "in" &&
+        match === "gives" &&
+        documentName !== null &&
+        node.value !== undefined
+        ? { ...node, value: reword([node.value].flat(), documentName) }
         : node;
     }
-    const answer = answerIn(node.left) ?? answerIn(node.right);
-    if ((node.op !== "eq" && node.op !== "neq") || answer === null) {
-      return node;
-    }
-    const named = node.op === "eq" ? match : OPPOSITE[match];
-    return {
-      ...node,
-      left: rewordOperand(node.left, answer, named),
-      right: rewordOperand(node.right, answer, named),
-    };
+    const documentName = nameIn(node.left) ?? nameIn(node.right);
+    const gives =
+      (node.op === "eq" && match === "gives") ||
+      (node.op === "neq" && match === "excludes");
+    return gives && documentName !== null
+      ? {
+          ...node,
+          left: rewordOperand(node.left, documentName),
+          right: rewordOperand(node.right, documentName),
+        }
+      : node;
   };
   // What a match does is known only from the groups around a name, so each
   // part waits to be told.
