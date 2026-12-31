@@ -72,3 +72,119 @@ test("paintSpeech draws one calm row when the reading is quiet", () => {
   expect(fills.every((fill) => fill.alpha === 0.32)).toBe(true);
   expect(fills.every((fill) => fill.style === "rgb(250,245,235)")).toBe(true);
 });
+
+const expectedUnscaledRects = (
+  width: number,
+  height: number,
+  reading: ReturnType<ReturnType<typeof recentSpeech>>,
+  still: boolean,
+) => {
+  const cols = Math.floor(width / 5);
+  const pitch = 4.9;
+  const radius = Math.max(
+    0,
+    Math.min(4, Math.floor((height - 3.8) / (2 * pitch))),
+  );
+  const rects: number[][] = [];
+  for (let x = 0; x < cols; x++) {
+    const level = reading.at(x / (cols - 1), still);
+    const cx = ((x + 0.5) * width) / cols;
+    for (let y = -radius; y <= radius; y++) {
+      if (reading.quiet && y !== 0) {
+        continue;
+      }
+      const power =
+        level === 0
+          ? 0
+          : Math.min(
+              1,
+              Math.max(0, level * (radius + 0.6) - Math.abs(y) + 0.55),
+            );
+      const side = still ? 3.6 : 2.1 + power * 1.7;
+      rects.push([
+        cx - side / 2,
+        height / 2 + y * pitch - side / 2,
+        side,
+        side,
+      ]);
+    }
+  }
+  return rects;
+};
+
+test("paintSpeech at scale 1 matches the unscaled rectangles for two sizes", () => {
+  const sample = recentSpeech();
+  sample(0, -45);
+  sample(40, -28);
+  const reading = sample(80, -16);
+
+  for (const [width, height] of [
+    [174, 24],
+    [290, 44],
+  ] as const) {
+    for (const still of [false, true] as const) {
+      const expected = expectedUnscaledRects(width, height, reading, still);
+
+      const implicitScale = createMockCanvas(width, height);
+      paintSpeech(implicitScale.canvas, reading, still);
+      expect(implicitScale.fills.map((fill) => fill.rect)).toEqual(expected);
+
+      const explicitScale = createMockCanvas(width, height);
+      paintSpeech(explicitScale.canvas, reading, still, { scale: 1 });
+      expect(explicitScale.fills.map((fill) => fill.rect)).toEqual(expected);
+    }
+  }
+});
+
+test("paintSpeech scales columns, rows, pitch, and dot sizes by one factor", () => {
+  const sample = recentSpeech();
+  sample(0, SILENT_DBFS);
+  const reading = sample(40, -14);
+
+  const scaled = createMockCanvas(44, 24);
+  paintSpeech(scaled.canvas, reading, false, { theme: "dark", scale: 0.6 });
+  expect(scaled.fills).toHaveLength(14 * 7);
+
+  const rowCenters = [
+    ...new Set(
+      scaled.fills.map((fill) =>
+        Number(((fill.rect[1] ?? 0) + (fill.rect[3] ?? 0) / 2).toFixed(4)),
+      ),
+    ),
+  ].toSorted((a, b) => a - b);
+  const colCenters = new Set(
+    scaled.fills.map((fill) =>
+      Number(((fill.rect[0] ?? 0) + (fill.rect[2] ?? 0) / 2).toFixed(4)),
+    ),
+  );
+  expect(rowCenters).toHaveLength(7);
+  expect(colCenters.size).toBe(14);
+  expect((rowCenters[1] ?? 0) - (rowCenters[0] ?? 0)).toBeCloseTo(4.9 * 0.6, 4);
+
+  const sides = scaled.fills.map((fill) => fill.rect[2] ?? 0);
+  expect(Math.min(...sides)).toBeCloseTo(2.1 * 0.6, 4);
+  expect(Math.max(...sides)).toBeCloseTo(3.8 * 0.6, 4);
+
+  const stillScaled = createMockCanvas(44, 24);
+  paintSpeech(stillScaled.canvas, reading, true, { theme: "dark", scale: 0.6 });
+  expect(stillScaled.fills).toHaveLength(14 * 7);
+  expect(
+    stillScaled.fills.every(
+      (fill) => Math.abs((fill.rect[2] ?? 0) - 3.6 * 0.6) < 1e-6,
+    ),
+  ).toBe(true);
+
+  const quietScaled = createMockCanvas(44, 24);
+  const quiet = recentSpeech()(5000, SILENT_DBFS);
+  paintSpeech(quietScaled.canvas, quiet, false, { theme: "dark", scale: 0.6 });
+  expect(quietScaled.fills).toHaveLength(14);
+  expect(new Set(quietScaled.fills.map((fill) => fill.rect[1])).size).toBe(1);
+  expect(quietScaled.fills.at(0)?.rect[2]).toBeCloseTo(2.1 * 0.6, 4);
+  expect(quietScaled.fills.every((fill) => fill.alpha === 0.32)).toBe(true);
+
+  for (const invalidScale of [0, -0.6, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const invalid = createMockCanvas(44, 24);
+    paintSpeech(invalid.canvas, reading, false, { scale: invalidScale });
+    expect(invalid.fills).toHaveLength(0);
+  }
+});

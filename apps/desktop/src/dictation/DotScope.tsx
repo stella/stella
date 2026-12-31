@@ -125,12 +125,15 @@ const drawDotScope = (
   }
 };
 
+const CAPSULE_DOT_SCALE = 0.6;
+
 export const DotScope = (props: DotScopeProps | CapsuleProps) => {
   if (props.variant === "capsule") {
     return (
       <RecentSpeech
         loudnessRef={props.loudnessRef}
         muted={props.muted}
+        scale={CAPSULE_DOT_SCALE}
         slot="dictation-wave"
         theme="dark"
       />
@@ -149,6 +152,7 @@ type RecentSpeechProps = {
   readonly slot?: string;
   readonly muted?: boolean;
   readonly theme?: "dark" | "light";
+  readonly scale?: number;
 };
 
 const QUIET_READING = {
@@ -163,6 +167,7 @@ const RecentSpeech = ({
   slot,
   muted = false,
   theme,
+  scale,
 }: RecentSpeechProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const reduceMotion = usePrefersReducedMotion();
@@ -171,7 +176,13 @@ const RecentSpeech = ({
     if (!canvas) {
       return undefined;
     }
-    const options = theme === undefined ? undefined : { theme };
+    const options =
+      theme === undefined && scale === undefined
+        ? undefined
+        : {
+            ...(theme === undefined ? {} : { theme }),
+            ...(scale === undefined ? {} : { scale }),
+          };
     if (muted) {
       paintSpeech(canvas, QUIET_READING, reduceMotion, options);
       return undefined;
@@ -189,7 +200,7 @@ const RecentSpeech = ({
     tick();
     const timer = window.setInterval(tick, SPEECH_FRAME_MS);
     return () => window.clearInterval(timer);
-  }, [loudnessRef, muted, reduceMotion, theme]);
+  }, [loudnessRef, muted, reduceMotion, scale, theme]);
   return (
     <canvas
       aria-hidden="true"

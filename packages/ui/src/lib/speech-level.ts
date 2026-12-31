@@ -165,6 +165,7 @@ type Reading = ReturnType<ReturnType<typeof recentSpeech>>;
 
 type PaintSpeechOptions = {
   readonly theme?: "dark" | "light";
+  readonly scale?: number;
 };
 
 export const paintSpeech = (
@@ -175,7 +176,11 @@ export const paintSpeech = (
 ) => {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
-  const cols = Math.floor(width / 5);
+  const scale = options?.scale ?? 1;
+  if (!Number.isFinite(scale) || scale <= 0) {
+    return;
+  }
+  const cols = Math.floor(width / (5 * scale));
   if (cols < 2 || !height) {
     return;
   }
@@ -198,10 +203,10 @@ export const paintSpeech = (
       : document.documentElement.classList.contains("dark");
   const { core } = resolveDotScopePalette(isDark, 0);
   ctx.fillStyle = `rgb(${core.join(",")})`;
-  const pitch = 4.9;
+  const pitch = 4.9 * scale;
   const radius = Math.max(
     0,
-    Math.min(4, Math.floor((height - 3.8) / (2 * pitch))),
+    Math.min(4, Math.floor((height - 3.8 * scale) / (2 * pitch))),
   );
   const rtl = getComputedStyle(canvas).direction === "rtl";
   for (let x = 0; x < cols; x++) {
@@ -218,7 +223,7 @@ export const paintSpeech = (
               1,
               Math.max(0, level * (radius + 0.6) - Math.abs(y) + 0.55),
             );
-      const side = still ? 3.6 : 2.1 + power * 1.7;
+      const side = (still ? 3.6 : 2.1 + power * 1.7) * scale;
       ctx.globalAlpha = reading.quiet
         ? 0.32
         : 0.085 + 0.915 * power * (reading.dim ? 0.28 : 1);

@@ -92,10 +92,23 @@ test("capsule paints shared speech dots with dark colours on a light desktop", (
     expect(canvas?.tagName).toBe("CANVAS");
     expect(canvas?.getAttribute("aria-hidden")).toBe("true");
     expect(canvas?.dataset["muted"]).toBe("false");
-    expect(cells).toHaveLength(8 * 5);
+    expect(cells).toHaveLength(14 * 7);
+    const colCenters = new Set(
+      cells.map((cell) =>
+        Number(((cell.rect[0] ?? 0) + (cell.rect[2] ?? 0) / 2).toFixed(4)),
+      ),
+    );
+    const rowCenters = new Set(
+      cells.map((cell) =>
+        Number(((cell.rect[1] ?? 0) + (cell.rect[3] ?? 0) / 2).toFixed(4)),
+      ),
+    );
+    expect(colCenters.size).toBe(14);
+    expect(rowCenters.size).toBe(7);
     expect(cells.every((cell) => cell.rect[2] === cell.rect[3])).toBe(true);
     expect(cells.every((cell) => cell.style === "rgb(250,245,235)")).toBe(true);
-    expect(cells.some((cell) => (cell.rect[2] ?? 0) > 3)).toBe(true);
+    expect(cells.some((cell) => (cell.rect[2] ?? 0) > 2)).toBe(true);
+    expect(cells.every((cell) => (cell.rect[2] ?? 0) < 2.5)).toBe(true);
   } finally {
     restore();
   }
@@ -114,10 +127,11 @@ test("muted capsule draws one calm row immediately and starts no timer", () => {
         ?.dataset["muted"],
     ).toBe("true");
     expect(intervalSpy).not.toHaveBeenCalled();
-    expect(cells).toHaveLength(8);
+    expect(cells).toHaveLength(14);
     expect(new Set(cells.map((cell) => cell.rect[1])).size).toBe(1);
     expect(cells.every((cell) => cell.alpha === 0.32)).toBe(true);
     expect(cells.every((cell) => cell.style === "rgb(250,245,235)")).toBe(true);
+    expect(cells.at(0)?.rect[2]).toBeCloseTo(2.1 * 0.6, 4);
 
     rerender(
       <DotScope

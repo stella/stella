@@ -532,11 +532,11 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
       async () =>
         await wave.evaluate((node) => {
           if (!(node instanceof HTMLCanvasElement)) {
-            return false;
+            return { rows: 0, warmPixels: 0 };
           }
           const ctx = node.getContext("2d");
           if (!ctx) {
-            return false;
+            return { rows: 0, warmPixels: 0 };
           }
           const { data, width, height } = ctx.getImageData(
             0,
@@ -544,38 +544,74 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
             node.width,
             node.height,
           );
-          const rows = new Set<number>();
+          let rows = 0;
+          let inRow = false;
           let warmPixels = 0;
           for (let y = 0; y < height; y += 1) {
+            let rowLit = false;
             for (let x = 0; x < width; x += 1) {
               const offset = (y * width + x) * 4;
               const r = data[offset] ?? 0;
               const g = data[offset + 1] ?? 0;
               const b = data[offset + 2] ?? 0;
               const a = data[offset + 3] ?? 0;
-              if (a > 20) {
-                rows.add(Math.floor(y / 8));
+              if (a > 15) {
+                rowLit = true;
                 if (r > 220 && g > 220 && b > 210) {
                   warmPixels += 1;
                 }
               }
             }
+            if (rowLit && !inRow) {
+              rows += 1;
+            }
+            inRow = rowLit;
           }
-          return rows.size >= 4 && warmPixels > 20;
+          return { rows, warmPixels };
         }),
     )
-    .toBe(true);
+    .toEqual({ rows: 7, warmPixels: expect.any(Number) });
+  expect(
+    await wave.evaluate((node) => {
+      if (!(node instanceof HTMLCanvasElement)) {
+        return 0;
+      }
+      const ctx = node.getContext("2d");
+      if (!ctx) {
+        return 0;
+      }
+      const { data, width, height } = ctx.getImageData(
+        0,
+        0,
+        node.width,
+        node.height,
+      );
+      let warmPixels = 0;
+      for (let i = 0; i < width * height; i += 1) {
+        const offset = i * 4;
+        if (
+          (data[offset + 3] ?? 0) > 15 &&
+          (data[offset] ?? 0) > 220 &&
+          (data[offset + 1] ?? 0) > 220 &&
+          (data[offset + 2] ?? 0) > 210
+        ) {
+          warmPixels += 1;
+        }
+      }
+      return warmPixels;
+    }),
+  ).toBeGreaterThan(20);
 
   await answer(page, { ...floating, paused: true });
   await expect(wave).toHaveAttribute("data-muted", "true");
   expect(await bar.boundingBox()).toEqual(collapsed);
   const mutedBounds = await wave.evaluate((node) => {
     if (!(node instanceof HTMLCanvasElement)) {
-      return { minY: 0, maxY: 0, height: 0 };
+      return { rows: 0, minY: 0, maxY: 0, height: 0 };
     }
     const ctx = node.getContext("2d");
     if (!ctx) {
-      return { minY: 0, maxY: 0, height: 0 };
+      return { rows: 0, minY: 0, maxY: 0, height: 0 };
     }
     const { data, width, height } = ctx.getImageData(
       0,
@@ -583,20 +619,29 @@ test("floating bar keeps its size and paints dark-surface speech dots on a light
       node.width,
       node.height,
     );
+    let rows = 0;
+    let inRow = false;
     let minY = height;
     let maxY = -1;
     for (let y = 0; y < height; y += 1) {
+      let rowLit = false;
       for (let x = 0; x < width; x += 1) {
-        if ((data[(y * width + x) * 4 + 3] ?? 0) > 20) {
+        if ((data[(y * width + x) * 4 + 3] ?? 0) > 15) {
+          rowLit = true;
           minY = Math.min(minY, y);
           maxY = Math.max(maxY, y);
         }
       }
+      if (rowLit && !inRow) {
+        rows += 1;
+      }
+      inRow = rowLit;
     }
-    return { minY, maxY, height };
+    return { rows, minY, maxY, height };
   });
+  expect(mutedBounds.rows).toBe(1);
   expect(mutedBounds.maxY).toBeGreaterThanOrEqual(mutedBounds.minY);
-  expect(mutedBounds.maxY - mutedBounds.minY).toBeLessThanOrEqual(8);
+  expect(mutedBounds.maxY - mutedBounds.minY).toBeLessThanOrEqual(6);
   expect(mutedBounds.minY).toBeGreaterThan(mutedBounds.height / 4);
   expect(mutedBounds.maxY).toBeLessThan((mutedBounds.height * 3) / 4);
 });
