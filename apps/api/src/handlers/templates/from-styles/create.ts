@@ -14,6 +14,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, fileSchema } from "@/api/lib/custom-schema";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -81,6 +82,7 @@ const createTemplateFromStylesHandler = async function* ({
           name,
         }),
       catch: (cause) =>
+        docxParserRefusalHandlerError(cause) ??
         new HandlerError({
           status: 400,
           message: "Could not extract styles from the DOCX file.",

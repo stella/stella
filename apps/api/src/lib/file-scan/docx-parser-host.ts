@@ -769,7 +769,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
  * Persistent light-lane host for single-document DOCX parsing operations.
  *
  * - Exchanges raw binary length-prefixed `node:v8` frames (zero base64).
- * - Holds its `512 MiB` reservation in the shared child-worker budget for the
+ * - Holds its `768 MiB` reservation in the shared child-worker budget for the
  *   worker's entire lifetime (with idle eviction when another pool needs RSS).
  * - Interactive callers jump ahead of background callers in the priority gate.
  * - Reconstructs closed-list typed folio-core refusals; unknown errors stay

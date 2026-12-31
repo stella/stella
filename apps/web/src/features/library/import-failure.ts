@@ -30,8 +30,8 @@ export const libraryParseFailureKey = <TFallback extends string>(
   }
   switch (code) {
     case "service_busy":
-    case "document_parser_timeout":
       return "errors.apiCodes.serviceBusy";
+    case "document_parser_timeout":
     case "document_processing_limit_exceeded":
       return "errors.apiCodes.documentProcessingLimitExceeded";
     default: {

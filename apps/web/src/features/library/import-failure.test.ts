@@ -47,7 +47,7 @@ test("libraryParseFailureKey maps structured parseErrorCode for both import and 
       { parseErrorCode: "document_parser_timeout" },
       "internalLibrary.statusReadAgainFailed",
     ),
-  ).toBe("errors.apiCodes.serviceBusy");
+  ).toBe("errors.apiCodes.documentProcessingLimitExceeded");
   expect(
     libraryParseFailureKey(
       { parseErrorCode: "document_processing_limit_exceeded" },

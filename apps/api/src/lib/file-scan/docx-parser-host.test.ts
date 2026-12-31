@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,13 +15,18 @@ import {
 } from "@stll/folio-core/server";
 import { waitFor } from "@stll/test-kit";
 
+import { ChatError } from "@/api/handlers/chat/errors";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
+import { createSafePublicHandler } from "@/api/lib/api-handlers";
 import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
 import { defineEndpoint } from "@/api/lib/endpoints";
-import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import {
+  docxParserRefusalHandlerError,
+  resolveHandlerError,
+} from "@/api/lib/errors/handler-error-resolution";
 import { httpFailureAnswer } from "@/api/lib/errors/http-failure-answer";
-import { SubprocessError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError, SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
   DOCUMENT_PARSER_LIMIT_CODE,
   DOCUMENT_PARSER_LIMIT_MESSAGE,
@@ -39,6 +45,7 @@ import {
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { internalFailureResult } from "@/api/mcp/tool-utils";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 import rootManifest from "../../../../../package.json" with { type: "json" };
@@ -861,6 +868,139 @@ describe("docx-parser-host (binary light lane)", () => {
       expect(docC.echoed).not.toContain("SECRET_DOC_A");
     } finally {
       host.shutdown();
+    }
+  });
+
+  test("real safe handler preserves 503 service_busy and 422 limit through ChatError and 500 HandlerError wrappers", async () => {
+    const busyHandler = createSafePublicHandler(
+      {
+        effect: "read",
+        contract: "patch",
+        contentDelivery: { type: "none", reason: "test" },
+        description: "test busy",
+        access: "public",
+      },
+      async function* () {
+        const cause = new ChatError({
+          message: "Failed to extract text from chat DOCX attachment",
+          cause: new WorkRefusal({
+            message: "Work capacity is unavailable",
+            reason: "busy",
+            retryAfterMs: 3000,
+          }),
+        });
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: cause.message,
+            cause,
+          }),
+        );
+      },
+    );
+
+    const limitHandler = createSafePublicHandler(
+      {
+        effect: "read",
+        contract: "patch",
+        contentDelivery: { type: "none", reason: "test" },
+        description: "test limit",
+        access: "public",
+      },
+      async function* () {
+        const limitErr = new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          op: "readBilingualDocx",
+          reason: "memory",
+        });
+        return Result.err(
+          docxParserRefusalHandlerError(limitErr) ??
+            new HandlerError({ status: 422, message: "wrong" }),
+        );
+      },
+    );
+
+    const app = createHttpApp({
+      middleware: [errorBoundary],
+      routes: routes({
+        "/test-docx-handlers/busy": { GET: busyHandler },
+        "/test-docx-handlers/limit": { GET: limitHandler },
+      }),
+    });
+
+    const server = serveForTest(app);
+    try {
+      const busyRes = await fetch(
+        new URL("/test-docx-handlers/busy", server.url),
+      );
+      expect(busyRes.status).toBe(503);
+      expect(Number(busyRes.headers.get("retry-after"))).toBeGreaterThanOrEqual(
+        3,
+      );
+      const busyBody = v.parse(
+        v.object({
+          code: v.string(),
+          message: v.string(),
+          retryable: v.boolean(),
+        }),
+        await busyRes.json(),
+      );
+      expect(busyBody.code).toBe("service_busy");
+      expect(busyBody.retryable).toBe(true);
+
+      const limitRes = await fetch(
+        new URL("/test-docx-handlers/limit", server.url),
+      );
+      expect(limitRes.status).toBe(422);
+      const limitBody = v.parse(
+        v.object({
+          code: v.string(),
+          message: v.string(),
+        }),
+        await limitRes.json(),
+      );
+      expect(limitBody.code).toBe(DOCUMENT_PARSER_LIMIT_CODE);
+      expect(limitBody.message).toBe(DOCUMENT_PARSER_LIMIT_MESSAGE);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("MCP internalFailureResult maps WorkRefusal to retryable upstream_unavailable and limit to non-retryable validation_error", () => {
+    const busyMcp = internalFailureResult(
+      new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 2500,
+      }),
+      "mcp.test.busy",
+    );
+    expect(busyMcp.status).toBe("error");
+    if (busyMcp.error.type === "structured") {
+      expect(busyMcp.error.code).toBe("upstream_unavailable");
+      expect(busyMcp.error.retryable).toBe(true);
+      expect(busyMcp.error.retryAfterMs).toBe(2500);
+    } else {
+      throw new Error("Expected structured MCP error for WorkRefusal");
+    }
+
+    const limitMcp = internalFailureResult(
+      new DocumentParserLimitError({
+        message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+        op: "extractDocxText",
+        reason: "memory",
+      }),
+      "mcp.test.limit",
+    );
+    expect(limitMcp.status).toBe("error");
+    if (limitMcp.error.type === "structured") {
+      expect(limitMcp.error.code).toBe("validation_error");
+      expect(limitMcp.error.message).toBe(DOCUMENT_PARSER_LIMIT_MESSAGE);
+      expect(limitMcp.error.retryable).toBe(false);
+    } else {
+      throw new Error(
+        "Expected structured MCP error for DocumentParserLimitError",
+      );
     }
   });
 });

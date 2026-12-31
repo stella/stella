@@ -747,10 +747,9 @@ export const LIMITS = {
   /** Wall-clock ceiling for one document-processing object-storage read. */
   documentProcessingObjectReadTimeoutMs: 30_000,
   /** Wall-clock ceiling (ms) for the live DOCX-to-Markdown read path in
-   *  `read_content_across_matters`: the S3 file fetch plus the in-process
-   *  folio conversion of a single document. Mirrors `extractionTimeoutMs`'s
-   *  budget for the same class of work (one document-sized file). */
-  docxMarkdownConversionTimeoutMs: 30_000,
+   *  `read_content_across_matters`: the S3 file fetch plus up to 15 s
+   *  interactive queue wait and 45 s bounded worker reading. */
+  docxMarkdownConversionTimeoutMs: 60_000,
   /** Bounded process-local Markdown and session-redacted window sources. */
   mcpWindowTextCacheMaxBytes: 64 * 1024 * 1024,
   mcpWindowAnonymizationCacheMaxBytes: 64 * 1024 * 1024,
@@ -1283,8 +1282,11 @@ export const LIMITS = {
    *    39.2% = 1,605 MiB incl. sidecars; verified against API-container-only
    *    CloudWatch peak before release) + 768 MiB light child = 3,412 MiB < 4,096 MiB.
    *
-   *  Web client retry patience: 15 s server wait x (1 + 3 retries) + 3 x 1 s
-   *  Retry-After = 63 s > 45 s longest single reading operation. */
+   *  Web client retry patience: react-query retries queries up to 3 times
+   *  (15 s server wait x (1 + 3 retries) + 3 x 1 s Retry-After = 63 s > 45 s
+   *  longest single reading operation). Mutations are intentionally not
+   *  auto-retried (react-query.ts): a POST waits 15 s once and returns 503
+   *  `service_busy` while preserving what the user typed. */
   docxLightInteractiveMaxWaitMs: 15_000,
   docxLightBackgroundMaxWaitMs: 60_000,
   docxLightInteractiveMaxWaiters: 32,

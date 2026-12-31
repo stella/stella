@@ -1339,7 +1339,7 @@ type LoadCurrentVersionDocxMarkdownProps = {
 type DocxMarkdownOutcome =
   | { kind: "not-docx" }
   | { kind: "markdown"; text: string }
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; retryable: boolean };
 
 /**
  * Convert the entity's CURRENT version file to folio's structure-preserving
@@ -1596,6 +1596,25 @@ const readShownContent = async ({
   }
 };
 
+const docxMarkdownCursorUnavailableResult = (retryable: boolean) =>
+  structuredErrorResult(
+    retryable
+      ? {
+          code: "internal_error",
+          message:
+            "Could not continue reading this document's Markdown conversion.",
+          hint: "Retry the request with the same cursor.",
+          retryable: true,
+        }
+      : {
+          code: "conflict",
+          message:
+            "This document exceeds processing limits and its Markdown conversion cannot be read.",
+          hint: "Tell the user that this document is too large to read in full.",
+          retryable: false,
+        },
+  );
+
 const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_CONTENT_ACROSS_MATTERS_PROJECTION>
 > = async ({ args, context }) => {
@@ -1700,13 +1719,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   });
 
   if (docxOutcome.kind === "unavailable" && cursor !== undefined) {
-    return structuredErrorResult({
-      code: "internal_error",
-      message:
-        "Could not continue reading this document's Markdown conversion.",
-      hint: "Retry the request with the same cursor.",
-      retryable: true,
-    });
+    return docxMarkdownCursorUnavailableResult(docxOutcome.retryable);
   }
 
   const extractedCacheKey = JSON.stringify([

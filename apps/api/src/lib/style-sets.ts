@@ -7,6 +7,7 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { styleSets } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import type { scanUpload } from "@/api/lib/file-scan/scan-upload";
@@ -96,6 +97,7 @@ export const extractStyleSetFile = async (
         name,
       }),
     catch: (cause) =>
+      docxParserRefusalHandlerError(cause) ??
       new HandlerError({
         status: 400,
         message: "Could not extract styles from the DOCX file.",

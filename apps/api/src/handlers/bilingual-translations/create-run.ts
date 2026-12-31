@@ -30,6 +30,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { workspaceParams } from "@/api/lib/custom-schema";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readScannedBilingualDocx } from "@/api/lib/file-scan/document-parsers";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -91,6 +92,10 @@ const createBilingualRun = createSafeHandler(
       catch: (cause) => cause,
     });
     if (Result.isError(manifest)) {
+      const refusal = docxParserRefusalHandlerError(manifest.error);
+      if (refusal !== null) {
+        return Result.err(refusal);
+      }
       captureError(
         manifest.error,
         handlerErrorContext(
