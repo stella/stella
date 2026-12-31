@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { getInternalPropertyId } from "@/components/workspaces/internal-ids.logic";
+import { TASK_STATUS_DOT_COLORS } from "@/components/workspaces/tasks/task-detail-constants";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 import {
   KANBAN_BOARD_CLASS,
   KANBAN_COLUMN_CLASS,
@@ -126,9 +128,23 @@ describe("a loading board", () => {
     );
     expect(markup).toContain(`class="${KANBAN_BOARD_CLASS}"`);
     expect(markup.split(KANBAN_COLUMN_CLASS).length - 1).toBe(3);
-    expect(markup).not.toContain("color-mix(in srgb");
+    // Each coloured column rests on its own wash; the uncategorized one is plain.
+    expect(markup.split("color-mix(in srgb").length - 1).toBe(2);
+    expect(markup).toContain(
+      "background-color:color-mix(in srgb, var(--option-blue) 12%, var(--background))",
+    );
     expect(markup).toContain("background-color:var(--option-blue)");
     expect(markup).not.toMatch(/<(button|input|a)\b|tabindex=/u);
+  });
+
+  test("keeps the empty stage and the uncategorized column plain", () => {
+    expect(kanbanColumnRestingStyle(undefined)).toBeUndefined();
+    expect(
+      kanbanColumnRestingStyle(TASK_STATUS_DOT_COLORS.open),
+    ).toBeUndefined();
+    expect(
+      kanbanColumnRestingStyle(TASK_STATUS_DOT_COLORS.in_progress),
+    ).toBeDefined();
   });
 
   test("draws nothing where the cached view cannot say what the board is", () => {

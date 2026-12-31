@@ -32,6 +32,7 @@ import {
   KanbanColumnSwatch,
   KanbanColumnTitle,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import {
@@ -337,6 +338,7 @@ const WorkspaceKanbanColumnHeading = ({
         isDragging && "opacity-40",
       )}
       ref={headingRef}
+      style={kanbanColumnRestingStyle(column.color)}
     >
       {closestEdge && !isDragging && (
         <div

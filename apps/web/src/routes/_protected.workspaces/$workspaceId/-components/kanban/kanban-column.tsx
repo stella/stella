@@ -55,6 +55,7 @@ import { toCalculationValue } from "@/lib/workspaces/calculations";
 import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
 import { KanbanCardsPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import {
@@ -255,18 +256,13 @@ export const KanbanColumn = ({
       // the Tailwind classes above (which also flip for a file drag).
       data-drag-over={isEntityDragOver ? "true" : "false"}
       ref={columnRef}
-      style={
-        activeAccentBackground || activeAccentRing
-          ? {
-              ...(activeAccentBackground
-                ? { backgroundColor: activeAccentBackground }
-                : undefined),
-              ...(activeAccentRing
-                ? { boxShadow: activeAccentRing }
-                : undefined),
-            }
-          : undefined
-      }
+      style={{
+        ...kanbanColumnRestingStyle(color),
+        ...(activeAccentBackground
+          ? { backgroundColor: activeAccentBackground }
+          : undefined),
+        ...(activeAccentRing ? { boxShadow: activeAccentRing } : undefined),
+      }}
     >
       {closestColumnEdge && !isDragging && (
         <div
