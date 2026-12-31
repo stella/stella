@@ -2257,6 +2257,7 @@
   "patchedDependencies": {
     "oxlint-tailwindcss@1.17.4": "patches/oxlint-tailwindcss@1.17.4.patch",
     "@astrojs/mdx@8.1.3": "patches/@astrojs%2Fmdx@8.1.3.patch",
+    "@cfworker/json-schema@4.1.4": "patches/@cfworker%2Fjson-schema@4.1.4.patch",
     "@tanstack/ai-client@1.6.0": "patches/@tanstack%2Fai-client@1.6.0.patch",
     "@tanstack/ai-bedrock@1.5.1": "patches/@tanstack%2Fai-bedrock@1.5.1.patch",
     "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch",
