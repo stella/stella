@@ -1,4 +1,4 @@
-import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, use, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -773,23 +773,17 @@ const OpenFileChatOverlay = ({
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const queryClient = useQueryClient();
-  const capturePromptSubmitError = useCallback(
-    (error: unknown): void => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "FileChatOverlayInner:failure",
-        scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
-      });
-      notifyUserError(error, t("common.somethingWentWrong"));
-    },
-    [t],
-  );
+  const capturePromptSubmitError = (error: unknown): void => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "FileChatOverlayInner:failure",
+      scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
+    });
+    notifyUserError(error, t("common.somethingWentWrong"));
+  };
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const threadRef = useMemo(
-    () => getFileChatThreadRef(chatThreadId, workspaceId),
-    [chatThreadId, workspaceId],
-  );
+  const threadRef = getFileChatThreadRef(chatThreadId, workspaceId);
   const { insertPastedTextIntoThread } = useChatEditorManager();
   // Per-send anonymization now reads the shared per-thread store keyed by
   // `threadRef`, same as every other chat surface: the dock's shield
@@ -996,9 +990,9 @@ const OpenFileChatOverlay = ({
   // matter this file lives in" is the default context. A global file preview
   // (no workspace) starts empty and lets the user add context matters
   // explicitly.
-  const defaultContextMatterIds = useMemo(
-    () => defaultFileChatContextMatterIds(data.contextMatterIds, workspaceId),
-    [data.contextMatterIds, workspaceId],
+  const defaultContextMatterIds = defaultFileChatContextMatterIds(
+    data.contextMatterIds,
+    workspaceId,
   );
   const contextMatterIds = pickedContextMatterIds ?? defaultContextMatterIds;
   useLayoutSyncEffect(() => {
@@ -2169,66 +2163,35 @@ const OpenFileChatOverlay = ({
           );
         }
       : null;
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
+  const chatMatters = { createDocumentMattersView };
   const waitingForDraft = use(WaitingForDocxDocument);
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation:
-        handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApprove: handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      handleRetryAfterAuthorNameSet: resendLatestMessage,
-      // Blocking would deny the pending question automatically.
-      waitsForDocument: waitingForDraft
-        ? isFolioAgentCommentMutationToolName
-        : undefined,
-    }),
-    [
-      waitingForDraft,
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation:
       handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      resendLatestMessage,
-    ],
-  );
+    handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
+    handleApprove: handleApproveWithDocxUnlock,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+    handleRetryAfterAuthorNameSet: resendLatestMessage,
+    // Blocking would deny the pending question automatically.
+    waitsForDocument: waitingForDraft
+      ? isFolioAgentCommentMutationToolName
+      : undefined,
+  };
   const runsOnComputer = composer.runTarget?.kind === "local";
   const nextTurnEditMode = docxEditModeOfNextTurn({
     runsOnComputer,
