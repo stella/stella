@@ -262,7 +262,11 @@ describe("affected code-check planning", () => {
   test.each([
     ["apps/web/src/styles/app.css", ["apps/web"]],
     ["packages/ui/src/styles/theme.css", ["packages/ui"]],
-    [".stylelintrc.json", []],
+    ["stylelint.config.mjs", []],
+    ["scripts/guard-rollouts/ui-style-css.json", []],
+    ["scripts/guard-rollouts/ui-style-astro-templates.json", []],
+    ["scripts/guard-rollouts.ts", []],
+    ["scripts/guard-rollout-policy.ts", []],
     [".gitignore", []],
     ["scripts/stylelint.test.ts", []],
     ["package.json", []],

@@ -32,6 +32,8 @@ import {
   SIZE_LINT_POLICY_OVERRIDES,
   SIZE_LINT_RULES,
   THIRD_PARTY_ARTWORK_FILES,
+  UI_STYLE_OWNERSHIP_JS_PLUGINS,
+  UI_STYLE_OWNERSHIP_SCOPES,
 } from "./scripts/design-lint-policy.ts";
 import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
@@ -714,9 +716,6 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-object-shape-mutation.fixture.ts", [
     "no-object-shape-mutation/no-object-shape-mutation",
-  ]),
-  fixtureRuleOverride("no-adhoc-loader.fixture.tsx", [
-    "no-adhoc-loader/no-adhoc-loader",
   ]),
   fixtureRuleOverride("no-adhoc-outcome-screen.fixture.tsx", [
     "no-adhoc-outcome-screen/no-adhoc-outcome-screen",
@@ -2359,6 +2358,7 @@ const config = {
     "./.oxlint-plugins/require-contract-domains.ts",
     "./.oxlint-plugins/require-static-timeout-label.ts",
     ...SHADCN_LINT_JS_PLUGINS,
+    ...UI_STYLE_OWNERSHIP_JS_PLUGINS,
     // The package's plugins load through local re-exports; the modules say why.
     "./scripts/oxlint-presets/stella-lowercase-plugin.mjs",
     "./.oxlint-plugins/no-raw-cache-control.ts",
@@ -2489,7 +2489,6 @@ const config = {
     "./.oxlint-plugins/no-direct-unsaved-work-guard.ts",
     "./.oxlint-plugins/require-cn-for-classname-composition.ts",
     "./.oxlint-plugins/no-ref-mirror.ts",
-    "./.oxlint-plugins/no-adhoc-loader.ts",
     "./.oxlint-plugins/no-adhoc-outcome-screen.ts",
     "./.oxlint-plugins/collection-empty-owner.ts",
     "./.oxlint-plugins/no-shared-suspense-query.ts",
@@ -3887,18 +3886,7 @@ const config = {
       files: [".oxlint-plugins/__fixtures__/no-ref-mirror.fixture.tsx"],
       rules: { "no-ref-mirror/no-ref-mirror": "error" },
     },
-    {
-      files: [
-        "apps/web/src/**/*.tsx",
-        "apps/desktop/src/**/*.tsx",
-        "apps/landing/src/**/*.tsx",
-        "packages/ui/src/**/*.tsx",
-        "packages/workspace-ui/src/**/*.tsx",
-      ],
-      rules: {
-        "no-adhoc-loader/no-adhoc-loader": "error",
-      },
-    },
+    ...UI_STYLE_OWNERSHIP_SCOPES,
     {
       // Every place a flow's end or an HTML page could be built in TypeScript:
       // the web and desktop apps, the design system, the CLI and the API.

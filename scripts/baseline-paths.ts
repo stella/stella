@@ -48,6 +48,10 @@ export const BASELINE_PATHS = {
   reactCompilerBailouts: "scripts/react-compiler-bailouts.json",
   /** scripts/design-lint-baseline.ts */
   designLint: "scripts/design-lint-baseline.json",
+  /** scripts/lint-css.ts */
+  stylelint: "scripts/stylelint-baseline.json",
+  /** scripts/lint-astro-templates.ts */
+  astroTemplates: "scripts/astro-template-baseline.json",
   /** scripts/typecheck-baseline.ts */
   typecheck: "scripts/typecheck-baseline.json",
   /** scripts/transfer-read-guard.ts */

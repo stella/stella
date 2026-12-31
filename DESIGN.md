@@ -118,7 +118,7 @@ Rendered from `BRAND_PALETTE` in `packages/brand/src/palette.ts`
   `@stll/brand` constant. The `no-raw-color-literals` lint rule and the
   stylelint colour rules reject a raw hex, `rgb()`, `hsl()`, `oklch()` or
   `color()` anywhere else; colour that is document data, not design, is
-  exempted by path in `oxlint.config.ts` and `.stylelintrc.json`, each entry
+  exempted by path in `oxlint.config.ts` and `stylelint.config.mjs`, each entry
   with its reason.
 - One accent colour per surface region; everything else is neutral
   or a semantic status colour.
