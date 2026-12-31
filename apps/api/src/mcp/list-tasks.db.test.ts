@@ -304,12 +304,13 @@ describe("list_tasks with matter_id", () => {
 
 describe("a task with more links than one read lists", () => {
   const linkedTask = createSafeId<"entity">();
+  const linkedDocument = createSafeId<"entity">();
   const OUTGOING = LIMITS.taskEntityLinksPerDirectionMax + 3;
   const INCOMING = 2;
 
   beforeAll(async () => {
     const others = Array.from({ length: OUTGOING + INCOMING }, (_, index) => ({
-      id: createSafeId<"entity">(),
+      id: index === 0 ? linkedDocument : createSafeId<"entity">(),
       workspaceId: ids.wsA1,
       kind: "document" as const,
       name: `Linked document ${String(index)}`,
@@ -380,31 +381,44 @@ describe("a task with more links than one read lists", () => {
     expect(detail?.linksTotal).toBe(listed + 1);
   });
 
+  const readLinks = async (
+    taskId: SafeId<"entity">,
+    cursor?: SafeId<"entityLink">,
+  ) => {
+    const page = await listEntityLinks.handler(
+      createTestHandlerContext<Parameters<typeof listEntityLinks.handler>[0]>({
+        audit: NO_AUDIT,
+        safeDb: createMembershipSafeDb(testDb, {
+          organizationId: ids.orgA,
+          serverValidatedWorkspaceIds: [],
+          userId: ids.userA1,
+        }),
+        scopedDb: NO_DB,
+        workspaceId: ids.wsA1,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        params: { workspaceId: ids.wsA1, taskId },
+        query: cursor === undefined ? {} : { cursor },
+      }),
+    );
+    if (!("items" in page)) {
+      throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
+    }
+    return page;
+  };
+
+  test("a linked document lists its incoming task", async () => {
+    const page = await readLinks(linkedDocument);
+    expect(page.items.map((link) => link.sourceEntity?.id)).toEqual([
+      linkedTask,
+    ]);
+  });
+
   test("the links endpoint pages through all of them, each once", async () => {
     const seen: string[] = [];
     let cursor: SafeId<"entityLink"> | undefined;
     do {
-      const page = await listEntityLinks.handler(
-        createTestHandlerContext<Parameters<typeof listEntityLinks.handler>[0]>(
-          {
-            audit: NO_AUDIT,
-            safeDb: createMembershipSafeDb(testDb, {
-              organizationId: ids.orgA,
-              serverValidatedWorkspaceIds: [],
-              userId: ids.userA1,
-            }),
-            scopedDb: NO_DB,
-            workspaceId: ids.wsA1,
-            session: { activeOrganizationId: ids.orgA },
-            user: { id: ids.userA1 },
-            params: { workspaceId: ids.wsA1, taskId: linkedTask },
-            query: cursor === undefined ? {} : { cursor },
-          },
-        ),
-      );
-      if (!("items" in page)) {
-        throw new Error(`The links were not listed: ${JSON.stringify(page)}`);
-      }
+      const page = await readLinks(linkedTask, cursor);
       seen.push(...page.items.map(({ id }) => id));
       cursor =
         page.nextCursor === null

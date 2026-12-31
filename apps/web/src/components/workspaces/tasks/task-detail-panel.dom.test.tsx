@@ -27,6 +27,7 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -133,7 +134,14 @@ const renderPanel = (client: InstanceType<typeof QueryClient>, taskId = TASK) =>
               wordEditShortcut: null,
             }}
           >
-            <TaskDetailPanel taskId={taskId} workspaceId={WORKSPACE} />
+            <router.RouterContextProvider
+              router={router.createRouter({
+                history: router.createMemoryHistory(),
+                routeTree: router.createRootRoute(),
+              })}
+            >
+              <TaskDetailPanel taskId={taskId} workspaceId={WORKSPACE} />
+            </router.RouterContextProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -239,6 +247,7 @@ test.each([false, true])(
       name: "Check the filing date",
       status: "open",
     };
+    const opened: string[] = [];
     const linked = {
       id: OTHER_TASK,
       name: "Prepare the cover letter",
@@ -252,6 +261,10 @@ test.each([false, true])(
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const { pathname } = new URL(new Request(input, init).url);
+        if (pathname.endsWith(`/${linked.id}`)) {
+          opened.push(linked.id);
+          return Response.json({ ...linked, fields: [] });
+        }
         if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
           return Response.json(task);
         }
@@ -294,7 +307,14 @@ test.each([false, true])(
       fireEvent.click(links);
     });
     expect(screen.queryByText(subtask.name)).toBeNull();
-    expect(screen.getByText(linked.name)).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: messages.common.details }),
+    ).toBeNull();
+    expect(screen.getByText(messages.common.edited)).toBeDefined();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: linked.name }));
+    });
+    await waitFor(() => expect(opened).toEqual([linked.id]));
     expect(screen.queryByText(messages.tasks.linkedEntities)).toBeNull();
     await act(async () => {
       fireEvent.click(links);
@@ -566,6 +586,7 @@ test.each([{ kind: "subtask" }, { kind: "link" }])(
           const item = {
             kind: "task",
             fields: [],
+            createdAt: "2026-01-01T00:00:00Z",
             cellMetadata: [],
             parentId: null,
             readOnly: false,
@@ -624,6 +645,7 @@ test.each([{ kind: "subtask" }, { kind: "link" }])(
         fireEvent.keyDown(input, { key: "ArrowDown" });
       });
       const option = await screen.findByRole("option", { name: other.name });
+      expect(option.querySelector("svg")).not.toBeNull();
       expect(screen.queryAllByRole("option").length).toBe(1);
       await act(async () => {
         fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });

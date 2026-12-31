@@ -167,6 +167,29 @@ test("member can change a manual bulk draft's content type and save while AI dra
   await act(async () => {
     fireEvent.change(name, { target: { value: "Manual count" } });
   });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.cancel }),
+    );
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(writes).toEqual([]);
+
+  // Reopening starts from a fresh draft, proving Cancel discarded the edit.
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.workspaces.properties.newColumn,
+      }),
+    );
+  });
+  const reopenedName = await screen.findByPlaceholderText(
+    messages.workspaces.properties.newColumnName,
+  );
+  expect((reopenedName as HTMLInputElement).value).toBe("");
+  await act(async () => {
+    fireEvent.change(reopenedName, { target: { value: "Manual count" } });
+  });
   expect(
     screen.queryByRole("button", {
       name: messages.workspaces.properties.chipNumber,

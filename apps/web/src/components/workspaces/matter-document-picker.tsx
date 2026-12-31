@@ -1,10 +1,9 @@
 import { useId, useRef, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
   Combobox,
@@ -18,12 +17,13 @@ import { DialogFormState } from "@stll/ui/dialog";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
+import { DocumentIcon } from "@/components/document-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { EntityOptionLabel } from "@/components/workspaces/entity-option-label";
 import {
   documentsAddedAfter,
   filterVisibleDocuments,
@@ -31,6 +31,7 @@ import {
 } from "@/components/workspaces/matter-document-picker.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { byActivity, openedDocuments } from "@/lib/workspaces/document-recency";
 import { workspaceFilesOptions } from "@/lib/workspaces/queries/entities";
 import type { WorkspaceFile } from "@/lib/workspaces/queries/entities";
 
@@ -67,6 +68,7 @@ export const MatterDocumentPicker = ({
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const [initialPickedEntityIds] = useState(() => [...pickedEntityIds]);
+  const client = useQueryClient();
   const filesQuery = useQuery(workspaceFilesOptions(workspaceId));
   const filesView = queryView(filesQuery);
   useQueryViewError(filesView, "MatterDocumentPicker:query");
@@ -83,8 +85,10 @@ export const MatterDocumentPicker = ({
   }
   // Read: an empty matter has no files, not a missing answer.
   const allFiles = filesView.type === "items" ? filesView.items : [];
-  const files = allFiles.filter(
-    ({ entityId }) => entityId !== excludedEntityId,
+  const files = byActivity(
+    allFiles.filter(({ entityId }) => entityId !== excludedEntityId),
+    openedDocuments(client, workspaceId),
+    (file) => file.uploadedAt,
   );
 
   const formState = (
@@ -227,21 +231,23 @@ const DocumentChoices = ({
           }
           onCheckedChange={() => onToggle(doc.entityId)}
         />
-        <TruncatedText render={<BidiText as="span" />}>
-          {doc.name ?? doc.fileName}
-        </TruncatedText>
+        <EntityOptionLabel
+          kind="document"
+          fileName={doc.fileName}
+          mimeType={doc.mimeType}
+          label={doc.name ?? doc.fileName}
+        />
       </Label>
     );
   });
 
-type DocumentOption = { entityId: string; label: string };
+type DocumentOption = Pick<
+  WorkspaceFile,
+  "entityId" | "fileName" | "mimeType"
+> & { label: string };
 
 type SingleDocumentPickerProps = {
-  documents: readonly {
-    entityId: string;
-    fileName: string;
-    name?: string | null;
-  }[];
+  documents: readonly WorkspaceFile[];
   pickedEntityId: string | null;
   label: string;
   disabled: boolean;
@@ -260,6 +266,8 @@ const SingleDocumentPicker = ({
   const id = useId();
   const options = documents.map((doc) => ({
     entityId: doc.entityId,
+    fileName: doc.fileName,
+    mimeType: doc.mimeType,
     label: doc.name ?? doc.fileName,
   }));
   const selected =
@@ -281,6 +289,15 @@ const SingleDocumentPicker = ({
           className="w-full"
           id={id}
           placeholder={t("common.search")}
+          startAddon={
+            selected && (
+              <DocumentIcon
+                className="size-4"
+                fileName={selected.fileName}
+                mimeType={selected.mimeType}
+              />
+            )
+          }
           showClear={selected !== null}
           triggerLabel={t("common.showOptions")}
           clearLabel={t("common.clearSelection")}
@@ -289,12 +306,12 @@ const SingleDocumentPicker = ({
           <ComboboxList>
             {(item: DocumentOption) => (
               <ComboboxItem key={item.entityId} value={item}>
-                <TruncatedText
-                  className="min-w-0"
-                  render={<BidiText as="span" />}
-                >
-                  {item.label}
-                </TruncatedText>
+                <EntityOptionLabel
+                  kind="document"
+                  fileName={item.fileName}
+                  mimeType={item.mimeType}
+                  label={item.label}
+                />
               </ComboboxItem>
             )}
           </ComboboxList>

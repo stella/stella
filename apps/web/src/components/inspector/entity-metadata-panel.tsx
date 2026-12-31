@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -51,6 +52,7 @@ import { UserIdentity } from "@/components/user-avatar";
 import { CreateProperty } from "@/components/workspaces/create-property";
 import { EditableField } from "@/components/workspaces/editable-field";
 import { Justification } from "@/components/workspaces/justification";
+import { LinksSection } from "@/components/workspaces/tasks/task-links";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -76,6 +78,7 @@ import {
 import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
+import { entityTaskLinksOptions } from "@/lib/workspaces/queries/tasks";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import {
   selectJustificationByFieldId,
@@ -653,6 +656,12 @@ const EntityMetadataContent = ({
             </section>
           )}
         </MetadataGrid>
+        {entity.kind === "document" && (
+          <DocumentTaskLinks
+            workspaceId={workspaceId}
+            entityId={entity.entityId}
+          />
+        )}
         <DocumentCitationsPanelSection
           entity={entity}
           fileFieldId={fileFieldId}
@@ -700,6 +709,56 @@ const EntityMetadataContent = ({
         {extractionAction}
       </div>
     </div>
+  );
+};
+
+const DocumentTaskLinks = ({
+  workspaceId,
+  entityId,
+}: {
+  workspaceId: string;
+  entityId: string;
+}) => {
+  const t = useTranslations();
+  const links = useInfiniteQuery(entityTaskLinksOptions(workspaceId, entityId));
+  const view = queryView(links);
+  useQueryViewError(view, "DocumentTaskLinks");
+  if (view.type !== "items") {
+    return null;
+  }
+  const rows = view.items.pages.flatMap((page) => page.items);
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-label={t("tasks.links")}>
+      <Heading level={3} variant="label" className="mx-4 my-2">
+        {t("tasks.links")}
+      </Heading>
+      <LinksSection
+        workspaceId={workspaceId}
+        linkedTo={rows.flatMap(({ targetEntityId, sourceEntity }) =>
+          targetEntityId === entityId && sourceEntity ? [{ sourceEntity }] : [],
+        )}
+        linkedFrom={rows.flatMap(({ sourceEntityId, targetEntity }) =>
+          sourceEntityId === entityId && targetEntity ? [{ targetEntity }] : [],
+        )}
+      />
+      {links.hasNextPage && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={links.isFetching}
+          disabledReason={t("common.loading")}
+          loading={links.isFetchingNextPage}
+          onClick={() =>
+            detached(links.fetchNextPage(), "document-task-links.next-page")
+          }
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
+    </section>
   );
 };
 
