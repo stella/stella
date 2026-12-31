@@ -1,5 +1,41 @@
 # @stll/ui
 
+## 0.145.0
+
+### Minor Changes
+
+- [#13716](https://github.com/stella/stella/pull/13716) [`b26e2d0`](https://github.com/stella/stella/commit/b26e2d0c9863846852fe8895d40b5ff258f8b61b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share recent speech levels and their canvas display across dictation controls.
+
+- [#13879](https://github.com/stella/stella/pull/13879) [`b8660c2`](https://github.com/stella/stella/commit/b8660c26d6c313a665aac9f1330d90e7676ec69a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a native dotted detail to replace a short caption with its full explanation when opened.
+
+- [#13870](https://github.com/stella/stella/pull/13870) [`bef6ab7`](https://github.com/stella/stella/commit/bef6ab701b92aeb7d311766dd2dde65f57432fb2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a settings size for native dotted details and shared phone settings text sizes.
+
+- [#13915](https://github.com/stella/stella/pull/13915) [`ea69bc7`](https://github.com/stella/stella/commit/ea69bc7c3e62c19711107dc17d75cfb4fc1b675d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a list from scrolling sideways on touch screens when its rows are buttons, or are covered by one.
+
+- [#13850](https://github.com/stella/stella/pull/13850) [`de8d434`](https://github.com/stella/stella/commit/de8d4344e43f6b2da1d6193197d628ea3cbb3041) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add explicit `theme` and `scale` options to `paintSpeech` and remove the unused `--dictation-wave-1` through `--dictation-wave-9` and `--dictation-silent` theme tokens.
+
+- [#13889](https://github.com/stella/stella/pull/13889) [`c9ab064`](https://github.com/stella/stella/commit/c9ab06403acc55c815709ed74972346e34c361f1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `createObservedSystem` to `@stll/ui/effects-dom`: `useObservedValue` also observes a system outside the DOM, which it stands for
+
+- [#13849](https://github.com/stella/stella/pull/13849) [`3bb861a`](https://github.com/stella/stella/commit/3bb861a382f04a8f5e63520d4441ac5ada15c127) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `--muted-subtle`, `--border-subtle`, and `--ring-soft` to `@stll/ui/theme.css` and replace hand-thinned neutral utility copies with the shared tokens.
+
+- [#13811](https://github.com/stella/stella/pull/13811) [`f566397`](https://github.com/stella/stella/commit/f5663972dd7894ce93d98b6e83ae00a37ed8ac36) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/motion-theme.css` registers the shared easing curves (`--ease-out`, `--ease-in-out`, `--ease-spring`, `--ease-smooth`) once for both `@stll/ui/theme.css` and standalone Tailwind entries, and `@stll/ui/motion` exports `EASE_OUT_CURVE` for JS animation APIs.
+
+- [#13852](https://github.com/stella/stella/pull/13852) [`ed9e865`](https://github.com/stella/stella/commit/ed9e8651e4b95b2fbd9445ced9a89613461c7a83) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `CappedItems` accepts `expansion`, so a caller can hold whether all rows are open. `shownCappedItems` returns the rows it draws.
+
+- [#13873](https://github.com/stella/stella/pull/13873) [`0610631`](https://github.com/stella/stella/commit/0610631dbd705ff311e1eb9e5aac3923bf09ef16) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DestructiveConfirmDialog` and `DestructiveActionConfirmation` require `phrase`, which says where the text to type stands: `in-title` for a name in the dialog's title, `in-label` for a fixed word, a short sentence or a count in the field's label. It replaces `nameCopyInTitle`. An address, an id or a code is never typed: `DestructiveConfirm` asks there. The Copy control stands beside the text, and the empty field shows it as a hint that a screen reader does not repeat. `autoFocus` on `DestructiveActionConfirmation` starts the typing where the field appears at a later step of a dialog; on a touch screen the dialog takes the focus. `description` is optional on both dialogs, and a closing dialog keeps its words and its field; `DestructiveActionConfirmation` no longer takes `description`, `placeholder`, `fieldClassName` or `inputClassName`. A `DestructiveConfirm` that a key opens through `open` starts on Cancel on a touch screen too.
+
+### Patch Changes
+
+- [#13855](https://github.com/stella/stella/pull/13855) [`6047c02`](https://github.com/stella/stella/commit/6047c02cb9b539fd6db56ddcf7a5bc644f0b21c4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DurationField` shows its reading in words where it adds to the typed text. Screen readers get the reading in both cases. The line below the field stays free unless `readingSpace` is `released`.
+
+- [#13895](https://github.com/stella/stella/pull/13895) [`df8401f`](https://github.com/stella/stella/commit/df8401f3b8d4b9eca9d3711dd5b012308eaef716) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Center the unsaved changes hint across the dialog and balance its text on narrow screens.
+
+- [#13809](https://github.com/stella/stella/pull/13809) [`4f6d966`](https://github.com/stella/stella/commit/4f6d966842b7ca04d2276bec14a6562499908646) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Scroll a long confirmation above its buttons, so the choices stay in reach on a small screen.
+
+- [#13802](https://github.com/stella/stella/pull/13802) [`9d70a23`](https://github.com/stella/stella/commit/9d70a23e303d68dc243e8139f5d079346091f35c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Initials in small user circles, symbols on inactive inspector tabs, long case codes and the `display` text variant use the shared text sizes. `@stll/ui/text-scale-theme.css` also sets `--avatar-initials-2xs` and `--avatar-initials-xs`.
+
+- [#13896](https://github.com/stella/stella/pull/13896) [`87e3fd5`](https://github.com/stella/stella/commit/87e3fd55d97e7d7f9aa1b4ee0c6a648824bd84fd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show reorder handles when a row is hovered, focused with the keyboard or dragged. Touch screens keep the handles visible.
+
 ## 0.144.0
 
 ### Minor Changes

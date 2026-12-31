@@ -1,5 +1,15 @@
 # @stll/chat
 
+## 0.7.11
+
+### Patch Changes
+
+- [#13849](https://github.com/stella/stella/pull/13849) [`3bb861a`](https://github.com/stella/stella/commit/3bb861a382f04a8f5e63520d4441ac5ada15c127) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `--muted-subtle`, `--border-subtle`, and `--ring-soft` to `@stll/ui/theme.css` and replace hand-thinned neutral utility copies with the shared tokens.
+- Updated dependencies [[`b26e2d0`](https://github.com/stella/stella/commit/b26e2d0c9863846852fe8895d40b5ff258f8b61b), [`b8660c2`](https://github.com/stella/stella/commit/b8660c26d6c313a665aac9f1330d90e7676ec69a), [`6047c02`](https://github.com/stella/stella/commit/6047c02cb9b539fd6db56ddcf7a5bc644f0b21c4), [`05cb85b`](https://github.com/stella/stella/commit/05cb85b9cd6671fa1f2ea8f5b6623dd57655e3d0), [`bef6ab7`](https://github.com/stella/stella/commit/bef6ab701b92aeb7d311766dd2dde65f57432fb2), [`ea69bc7`](https://github.com/stella/stella/commit/ea69bc7c3e62c19711107dc17d75cfb4fc1b675d), [`de8d434`](https://github.com/stella/stella/commit/de8d4344e43f6b2da1d6193197d628ea3cbb3041), [`c9ab064`](https://github.com/stella/stella/commit/c9ab06403acc55c815709ed74972346e34c361f1), [`df8401f`](https://github.com/stella/stella/commit/df8401f3b8d4b9eca9d3711dd5b012308eaef716), [`3bb861a`](https://github.com/stella/stella/commit/3bb861a382f04a8f5e63520d4441ac5ada15c127), [`f566397`](https://github.com/stella/stella/commit/f5663972dd7894ce93d98b6e83ae00a37ed8ac36), [`ed9e865`](https://github.com/stella/stella/commit/ed9e8651e4b95b2fbd9445ced9a89613461c7a83), [`ba7cc9c`](https://github.com/stella/stella/commit/ba7cc9c401cd15fdb37d23d50c493b479067c93c), [`0610631`](https://github.com/stella/stella/commit/0610631dbd705ff311e1eb9e5aac3923bf09ef16), [`4f6d966`](https://github.com/stella/stella/commit/4f6d966842b7ca04d2276bec14a6562499908646), [`9d70a23`](https://github.com/stella/stella/commit/9d70a23e303d68dc243e8139f5d079346091f35c), [`87e3fd5`](https://github.com/stella/stella/commit/87e3fd55d97e7d7f9aa1b4ee0c6a648824bd84fd)]:
+  - @stll/ui@0.145.0
+  - @stll/html@0.6.0
+  - @stll/ai-catalog@0.33.0
+
 ## 0.7.10
 
 ### Patch Changes
