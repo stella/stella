@@ -1,3 +1,4 @@
+// parser-output-unchanged: a stored projection may be handed its URL diagnostics apart from the metadata; the projected value is the same.
 // parser-output-unchanged: metadata carrying a text field key still panics; only the unused return is dropped.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: the decision-date availability marker is derived only from metadata a source sets; sources that never set it parse as before.
@@ -245,6 +246,8 @@ const checkDecisionTextMetadata = (metadata: Record<string, unknown>): void => {
 type StoredDecisionMetadataProjectionOptions = {
   type: "stored";
   schema: unknown;
+  /** The row's URL diagnostics, where they were split off its metadata. */
+  urlDiagnostics?: unknown;
 };
 
 const isStoredMetadataProjection = (
@@ -272,7 +275,12 @@ export function checkedDecisionMetadata<Value extends Record<string, unknown>>(
 ): Value | Record<string, unknown> {
   checkDecisionTextMetadata(metadata);
   if (isStoredMetadataProjection(schema)) {
-    return rehydrateMetadataUrls(metadata, schema.schema);
+    return rehydrateMetadataUrls(
+      schema.urlDiagnostics === undefined
+        ? metadata
+        : { ...metadata, [META_URL_DIAGNOSTICS]: schema.urlDiagnostics },
+      schema.schema,
+    );
   }
   if (Object.hasOwn(metadata, META_URL_DIAGNOSTICS)) {
     return panic(

@@ -17,6 +17,7 @@ import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
+  decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -31,6 +32,7 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { czUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
 import {
   CASE_LAW_REPLAY_SCOPE,
   countReplayability,
@@ -55,6 +57,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
+  presentTextField,
   splitStoredDecisionTextMetadata,
   storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -67,7 +70,9 @@ import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { CASE_LAW_CONFORMANCE_FIXTURES } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
+import { buildCaseLawFixture } from "@/api/tests/helpers/case-law-parity";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -1955,6 +1960,94 @@ describe("replay of a source", () => {
       expect(JSON.stringify(ran.report)).not.toContain(origin.errorName);
     },
   );
+
+  describe("a held text beside what the re-parse reads", () => {
+    const HELD_ABSTRACT = "The abstract as the row holds it.";
+
+    test.each([
+      {
+        name: "is kept where the stored payload does not deliver one",
+        abstractState: "unavailable",
+        delivers: false,
+        change: "kept",
+      },
+      {
+        name: "is counted as replaced where the court published none",
+        abstractState: "absent",
+        delivers: false,
+        change: "replaced",
+      },
+      {
+        name: "is counted as replaced where the payload words it otherwise",
+        abstractState: "read",
+        delivers: true,
+        change: "replaced",
+      },
+    ] as const)("$name", async ({ abstractState, delivers, change }) => {
+      const decision = await buildCaseLawFixture(
+        CASE_LAW_CONFORMANCE_FIXTURES[ADAPTER_KEYS.CZ_US](),
+      );
+      const { abstract, ...parts } =
+        decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
+        panic("The fixture stores an envelope");
+      const raw = encodeSourceRawEnvelope(
+        delivers && abstract !== undefined ? { ...parts, abstract } : parts,
+      );
+      const sourceId = await createSource();
+      const id = createSafeId<"caseLawDecision">();
+      const metadata = { ...decision.metadata, abstractState };
+      await db.insert(caseLawDecisions).values({
+        id,
+        sourceId,
+        caseNumber: decision.caseNumber,
+        court: decision.court,
+        country: decision.country,
+        language: decision.language,
+        ecli: decision.ecli,
+        decisionDate: decision.decisionDate,
+        decisionType: decision.decisionType,
+        sourceUrl: decision.sourceUrl,
+        sourceDocumentId: decision.sourceDocumentId,
+        sourceRawS3Key: `case-law/raw/${sourceId}/${id}`,
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        sourceHash: "stored-hash",
+        documentAst: EMPTY_AST,
+        metadata: storeDecisionTextFields({
+          metadata,
+          textFields: {
+            ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+            abstract: presentTextField(HELD_ABSTRACT),
+          },
+        }),
+      });
+      const rows: ReplayRowReport[] = [];
+      const ran = await replayCaseLawSource({
+        fieldPreview: true,
+        adapter: czUsAdapter,
+        scopedDb,
+        sourceId,
+        scope: { type: "decision", decisionId: id },
+        readStoredRaw: async () =>
+          await Promise.resolve(new TextEncoder().encode(raw)),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 1,
+        recordRow: async (row) => {
+          rows.push(row);
+          await Promise.resolve();
+        },
+      });
+
+      expect(ran.type === "ran" ? ran.report.problems : ran).toEqual([]);
+      expect(rows.map(({ outcome }) => outcome)).toEqual([
+        REPLAY_ROW_OUTCOME.WOULD_APPLY,
+      ]);
+      expect(rows.at(0)?.fieldPreview).toMatchObject({
+        type: "previewed",
+        textFields: { abstract: change },
+      });
+    });
+  });
 
   test.each([
     {

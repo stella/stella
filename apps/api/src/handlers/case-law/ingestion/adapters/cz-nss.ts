@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-nss] The stored texts and URL diagnostics arrive already split off the metadata; a row that re-parsed before gives the same decision.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [cz-nss] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -22,7 +23,6 @@
 import { panic, Result } from "better-result";
 
 import {
-  DECISION_TEXT_ABSENCE_METADATA_KEY,
   DECISION_TEXT_FIELD_KEYS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
@@ -123,6 +123,11 @@ import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page"
 import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
+  type AdapterStoredRawInput,
+  holdsMarkupAlone,
+  splitStoredRawInput,
+} from "@stll/case-law-ingestion-core/stored-raw-input";
+import {
   courtPdfFailure,
   courtPdfOutcome,
 } from "@stll/case-law-parsers/court-pdf-text";
@@ -150,7 +155,6 @@ import {
   absentTextField,
   checkedDecisionMetadata,
   sourceTextField,
-  splitStoredDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { isDocketShapedDecisionType } from "@/api/lib/case-law/decision-type-key";
@@ -2137,7 +2141,7 @@ const statedDetailMetadataFields = (
 
 /** An explicitly blank NSS prose value is a publisher placeholder. */
 const czNssTextField = (raw: string | undefined) => {
-  if (raw?.trim().length === 0) {
+  if (raw !== undefined && (raw.trim().length === 0 || holdsMarkupAlone(raw))) {
     return absentTextField(TEXT_ABSENCE_REASON.PUBLISHER_PLACEHOLDER);
   }
   return sourceTextField(ADAPTER_KEYS.CZ_NSS, raw);
@@ -2419,7 +2423,7 @@ const rebuildStoredDocument = async ({
  * having no document, which is a row the crawl stored quite deliberately.
  */
 const reparseStoredRaw = async (
-  stored: StoredRawReparseInput,
+  stored: AdapterStoredRawInput,
 ): Promise<StoredRawReparseOutcome> => {
   if (
     stored.contentType !== null &&
@@ -2484,7 +2488,7 @@ const reparseStoredRaw = async (
   const sourceDocumentId = stored.sourceDocumentId ?? undefined;
   const publishedCaseNumber = storedPublishedCaseNumber(stored);
   const { sheetNumber } = splitCaseReference(publishedCaseNumber);
-  const storedDecisionText = splitStoredDecisionTextMetadata(stored.metadata);
+  const { legacyText, textFields: heldTextFields } = stored.storedText;
   const updatedTextFields = new Map<
     (typeof DECISION_TEXT_FIELD_KEYS)[number],
     ReturnType<typeof czNssTextField>
@@ -2492,18 +2496,15 @@ const reparseStoredRaw = async (
   // Only legacy text without a sidecar, or text already read as present, can
   // be reclassified. A sidecar's absence (including quarantine) stays closed.
   for (const key of DECISION_TEXT_FIELD_KEYS) {
-    const storedText = stored.metadata[key];
-    const field = storedDecisionText.textFields[key];
-    if (
-      typeof storedText === "string" &&
-      (field.type === TEXT_FIELD_TYPE.PRESENT ||
-        stored.metadata[DECISION_TEXT_ABSENCE_METADATA_KEY] === undefined)
-    ) {
+    const field = heldTextFields[key];
+    const storedText =
+      field.type === TEXT_FIELD_TYPE.PRESENT ? field.text : legacyText[key];
+    if (storedText !== undefined) {
       updatedTextFields.set(key, czNssTextField(storedText));
     }
   }
   const textFields = {
-    ...storedDecisionText.textFields,
+    ...heldTextFields,
     ...Object.fromEntries(updatedTextFields),
   };
   const statedLegalSentence = storedDetail?.legalSentence;
@@ -2543,7 +2544,7 @@ const reparseStoredRaw = async (
       // For a row stored since, these are the values already there.
       metadata: checkedDecisionMetadata(
         {
-          ...storedDecisionText.metadata,
+          ...stored.metadata,
           // What the stored detail page states wins over what the row holds: the
           // page is the publisher's, the row is what an older parser made of it.
           ...(storedDetail === undefined
@@ -2556,7 +2557,11 @@ const reparseStoredRaw = async (
           sheetNumber,
           publishedCaseNumber,
         },
-        { type: "stored", schema: CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA },
+        {
+          type: "stored",
+          schema: CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA,
+          urlDiagnostics: stored.storedText.urlDiagnostics,
+        },
       ),
       // Over the payload the replay keeps, so a row the crawl stored replays
       // to the hash the crawl gave it.
@@ -3571,11 +3576,12 @@ const buildCzNssStoredDocument = async ({
     ...Object.fromEntries(retainedParts),
     ...refreshedParts,
   });
-  const parsed = await reparseStoredRaw({
+  const refreshed = splitStoredRawInput({
     ...stored,
     raw: new TextEncoder().encode(raw),
     contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   });
+  const parsed = await reparseStoredRaw(refreshed);
   if (parsed.type !== "parsed") {
     return {
       type: "incomplete-locator",
@@ -3586,7 +3592,7 @@ const buildCzNssStoredDocument = async ({
     type: "built",
     decision: plainTextIngestionResult({
       ...parsed.result,
-      metadata: { ...parsed.result.metadata, ...stored.metadata },
+      metadata: { ...parsed.result.metadata, ...refreshed.metadata },
     }),
   };
 };
