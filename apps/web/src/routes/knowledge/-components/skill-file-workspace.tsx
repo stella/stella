@@ -27,12 +27,17 @@ import {
 import { detached } from "@/lib/detached";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 
+import {
+  type SkillFileInstructions,
+  useFileInstruction,
+} from "./skill-file-instructions";
 import { downloadSkillFile } from "./skill-resource-row";
 
 type SkillFileWorkspaceProps = {
   /** Names the copy of the skill the file was read from. */
   copyVersion: string | undefined;
   editable: boolean;
+  fileInstructions: SkillFileInstructions;
   file: {
     content: string;
     id: string;
@@ -48,12 +53,14 @@ type SkillFileWorkspaceProps = {
 export const SkillFileWorkspace = ({
   copyVersion,
   editable,
+  fileInstructions,
   file: { content: stored, id, originalMediaType, path },
   skillId,
   state,
   text: skillText,
 }: SkillFileWorkspaceProps) => {
   const t = useTranslations();
+  const instruction = useFileInstruction(fileInstructions, id);
   const { content, edit, editorKey } = useSkillFileText({
     path,
     stored: { content: stored, copyVersion },
@@ -93,7 +100,7 @@ export const SkillFileWorkspace = ({
 
   return (
     <FileViewerWithAI
-      activeSkillFile={{ content, path, skillId, state }}
+      activeSkillFile={{ content, instruction, path, skillId, state }}
       className="flex h-auto min-h-0 flex-1 flex-col"
       overlayActivation={
         isText

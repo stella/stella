@@ -136,6 +136,11 @@ import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillDetailPending } from "./skill-detail.pending";
 import { exportSkillPackage } from "./skill-export-menu";
+import {
+  type SkillFileInstructions,
+  useFileInstruction,
+  useSkillFileInstructions,
+} from "./skill-file-instructions";
 import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
   followSkillMetadata,
@@ -716,10 +721,11 @@ export function SkillEditor({
 
   const text = useSkillText(skillId);
   const { owner } = text;
-  const { changes, detail, missing, state } = useSkillView({
+  const { changes, detail, missing, reading, state } = useSkillView({
     lookAtDraft: isActive(draftView),
     skillId,
   });
+  const fileInstructions = useSkillFileInstructions({ detail, reading });
   const detailOptions = skillDetailOptions(
     activeOrganizationId,
     userId,
@@ -1778,6 +1784,7 @@ export function SkillEditor({
               bodyContent={bodyContent}
               error={detail.error}
               hasData={detail.data !== undefined}
+              fileInstructions={fileInstructions}
               editorKey={instructions.editorKey}
               openFile={openSkillFile({
                 detail: detail.data,
@@ -1948,6 +1955,7 @@ type SkillInstructionsCardProps = {
   /** The card is the page: no frame, no title, the box at the page's end. */
   filled: boolean;
   hasData: boolean;
+  fileInstructions: SkillFileInstructions;
   onPersistBody: (editorMarkdown: string) => void;
   /** Another of the skill's files, in place of the instructions. */
   openFile:
@@ -1964,6 +1972,21 @@ type SkillInstructionsCardProps = {
   state: SkillState;
 };
 
+type InstructedSkillBodyProps = Omit<
+  ComponentProps<typeof SkillBodyWorkspace>,
+  "instruction"
+> & { fileInstructions: SkillFileInstructions };
+
+const InstructedSkillBody = ({
+  fileInstructions,
+  ...props
+}: InstructedSkillBodyProps) => (
+  <SkillBodyWorkspace
+    {...props}
+    instruction={useFileInstruction(fileInstructions, SKILL_FILE_NAME)}
+  />
+);
+
 function SkillInstructionsCard({
   bodyContent,
   editorKey,
@@ -1971,6 +1994,7 @@ function SkillInstructionsCard({
   expand,
   filled,
   hasData,
+  fileInstructions,
   onPersistBody,
   openFile,
   review,
@@ -1981,8 +2005,9 @@ function SkillInstructionsCard({
   const renderText = () => {
     if (openFile === undefined) {
       return (
-        <SkillBodyWorkspace
+        <InstructedSkillBody
           editorKey={editorKey}
+          fileInstructions={fileInstructions}
           key={`${skillId}:${state}`}
           liveMarkdown={toEditorMarkdown(bodyContent)}
           onPersistBody={onPersistBody}
@@ -2004,7 +2029,8 @@ function SkillInstructionsCard({
         copyVersion={openFile.copyVersion}
         editable={openFile.editable}
         file={openFile.file}
-        key={`${openFile.path}:${state}`}
+        fileInstructions={fileInstructions}
+        key={`${state}:${openFile.file.id}:${openFile.path}`}
         skillId={skillId}
         state={state}
         text={openFile.text}

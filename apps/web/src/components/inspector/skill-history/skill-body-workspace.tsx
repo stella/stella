@@ -7,6 +7,7 @@ import { SKILL_FILE_NAME } from "@stll/skills/format";
 
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
+import type { SkillFileContext } from "@/components/ai-suggestions/skill-file-composer";
 import { SkillFileScroll } from "@/components/inspector/skill-history/skill-file-scroll";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -26,6 +27,7 @@ import type { SkillBodyReview } from "./use-skill-body-review";
 type SkillBodyWorkspaceProps = {
   /** Changes when the editor has to start from the text anew. */
   editorKey: string;
+  instruction?: SkillFileContext["instruction"];
   review: SkillBodyReview;
   skillId: string;
   /** The copy of the skill `liveMarkdown` comes from. */
@@ -57,6 +59,7 @@ const SettledFeedback = <TData, TError>({
  */
 export const SkillBodyWorkspace = ({
   editorKey,
+  instruction,
   skillId,
   state,
   liveMarkdown,
@@ -66,7 +69,7 @@ export const SkillBodyWorkspace = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   // Opening a proposal temporarily removes the bar, not its unsent instruction.
-  const instruction = useState("");
+  const localInstruction = useState("");
   const [editorStands, setEditorStands] = useState(false);
   const {
     actions,
@@ -163,7 +166,7 @@ export const SkillBodyWorkspace = ({
         activeSkillFile={{
           skillId,
           path: SKILL_FILE_NAME,
-          instruction,
+          instruction: instruction ?? localInstruction,
           content: liveMarkdown,
           state,
         }}
