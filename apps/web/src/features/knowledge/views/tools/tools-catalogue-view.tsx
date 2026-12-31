@@ -29,6 +29,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -304,6 +305,7 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
   children,
 }: ToolsCatalogueViewProps<TTool>) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const format = useFormatter();
   const locale = useFormattingLocale();
   const [filter, setFilter] = useState<ToolsCatalogueKind>(
@@ -440,7 +442,11 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
             onValueChange={setQuery}
-            placeholder={t("onboarding.catalogueSearchPlaceholder")}
+            placeholder={
+              phone
+                ? t("navigation.search")
+                : t("onboarding.catalogueSearchPlaceholder")
+            }
             size="sm"
             value={query}
           />

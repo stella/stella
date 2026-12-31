@@ -80,6 +80,7 @@ import { StatusMark } from "@stll/ui/status-mark";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
@@ -1113,6 +1114,7 @@ const LibraryCatalogueHeader = ({
   onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const format = useFormatter();
 
   const activeSortOption =
@@ -1237,7 +1239,11 @@ const LibraryCatalogueHeader = ({
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
-          placeholder={t("internalLibrary.searchBooksPlaceholder")}
+          placeholder={
+            phone
+              ? t("navigation.search")
+              : t("internalLibrary.searchBooksPlaceholder")
+          }
           size="sm"
           value={searchQuery}
         />

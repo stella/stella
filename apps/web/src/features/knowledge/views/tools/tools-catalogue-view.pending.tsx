@@ -133,10 +133,15 @@ export const ToolsCataloguePending = ({
             className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
             size="sm"
           >
-            <PendingText
-              barClassName="w-28"
-              id="onboarding.catalogueSearchPlaceholder"
-            />
+            <span className="md:hidden">
+              <PendingText barClassName="w-12" id="navigation.search" />
+            </span>
+            <span className="hidden md:inline">
+              <PendingText
+                barClassName="w-28"
+                id="onboarding.catalogueSearchPlaceholder"
+              />
+            </span>
           </SearchFieldFace>
         }
         slot={TOOLS_TOOLBAR_SLOT}
