@@ -141,9 +141,11 @@ const ContactWorkPending = () => (
 
 /** Under the contact's matters where there is one column, so it waits. */
 const ContactRecordPending = () => (
-  <div className="@max-4xl/contact:hidden">
-    <DetailSectionSkeleton rowCount={2} title="contacts.communication.title" />
-  </div>
+  <DetailSectionSkeleton
+    className="@max-4xl/contact:hidden"
+    rowCount={2}
+    title="contacts.communication.title"
+  />
 );
 
 const ContactDetailHeaderPending = ({
