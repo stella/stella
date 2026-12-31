@@ -19,7 +19,7 @@ import { panic } from "better-result";
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
-import type { Inline } from "@stll/legal-ast/document-ast";
+import type { Inline, ParagraphListDepth } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
@@ -114,6 +114,8 @@ export type RisItem =
       layout: string | undefined;
       /** Positive margin number when `<absatz>` opens with `N<tab/>`. */
       marginNumber?: number | undefined;
+      /** Nesting depth for `<listelem>` items (1..4). */
+      listDepth?: ParagraphListDepth | undefined;
       inlines: Inline[];
     }
   | { type: "break" };
@@ -412,12 +414,44 @@ const holdsBlock = (node: Element): boolean =>
       (isTag(child) && specOf(child.name) === undefined && holdsBlock(child)),
   );
 
+const TYPED_LIST_CONTAINERS = new Set([
+  "ziffernliste",
+  "literaliste",
+  "aufzaehlung",
+  "strichliste",
+]);
+
+const clampListDepth = (depth: number): ParagraphListDepth => {
+  if (depth <= 1) {
+    return 1;
+  }
+  if (depth === 2) {
+    return 2;
+  }
+  if (depth === 3) {
+    return 3;
+  }
+  return 4;
+};
+
+const childListDepth = (node: Element, currentDepth: number): number => {
+  if (!TYPED_LIST_CONTAINERS.has(node.name)) {
+    return currentDepth;
+  }
+  const ebene = attr(node, "ebene");
+  if (ebene !== undefined && /^[1-9]\d*$/u.test(ebene)) {
+    return Number(ebene);
+  }
+  return currentDepth + 1;
+};
+
 // Inline content outside any paragraph element is one paragraph until a
 // block element or a break ends it, so `vor <b>mitten</b> nach` stays one run.
 const readRisBlocks = (
   nodes: readonly AnyNode[],
   reader: Reader,
   items: RisItem[],
+  listDepth = 0,
 ): void => {
   let run: AnyNode[] = [];
   const flushRun = (): void => {
@@ -445,7 +479,7 @@ const readRisBlocks = (
       reader.unknown.add(node.name);
       if (holdsBlock(node)) {
         flushRun();
-        readRisBlocks(node.children, reader, items);
+        readRisBlocks(node.children, reader, items, listDepth);
         continue;
       }
     }
@@ -456,7 +490,12 @@ const readRisBlocks = (
       }
       case "container": {
         flushRun();
-        readRisBlocks(node.children, reader, items);
+        readRisBlocks(
+          node.children,
+          reader,
+          items,
+          childListDepth(node, listDepth),
+        );
         break;
       }
       case "break": {
@@ -479,6 +518,10 @@ const readRisBlocks = (
           element === "absatz"
             ? extractTabMarginNumber(node.children)
             : undefined;
+        const itemListDepth =
+          element === "listelem"
+            ? clampListDepth(Math.max(1, listDepth))
+            : undefined;
         pushBlock(items, {
           type: "paragraph",
           element:
@@ -488,6 +531,7 @@ const readRisBlocks = (
           contentType: attr(node, "ct"),
           layout: attr(node, "typ"),
           ...(marginNumber === undefined ? {} : { marginNumber }),
+          ...(itemListDepth === undefined ? {} : { listDepth: itemListDepth }),
           inlines: readInlineNodes(node.children, reader),
         });
         break;

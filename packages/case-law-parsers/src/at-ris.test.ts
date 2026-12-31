@@ -397,3 +397,71 @@ describe("Austrian RIS margin numbers (D1)", () => {
     ]);
   });
 });
+
+describe("Austrian RIS marked lists (D2)", () => {
+  it("preserves listDepth on real at-ris-verg-liste.xml while keeping printed symbols in text", async () => {
+    const xml = await Bun.file(
+      new URL("at-ris-verg-liste.xml", PARSER_FIXTURES_DIR),
+    ).text();
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "VKS_2164_10",
+      caseNumber: "VKS-2164/10",
+      ecli: undefined,
+      court: "VKS Wien",
+      decisionDate: "2010-02-18",
+      decisionType: "bescheid",
+      sourceUrl: undefined,
+      xml,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    const listBlocks = parsed.documentAst.blocks.filter(
+      (b) => b.type === "paragraph" && b.listDepth !== undefined,
+    );
+    expect(
+      listBlocks.map((b) => [
+        b.type === "paragraph" ? b.listDepth : undefined,
+        b.plainText.slice(0, 20),
+      ]),
+    ).toEqual([
+      [1, "1. Zur Prüfung der v"],
+      [1, "2. Folgende einstwei"],
+    ]);
+  });
+
+  it("tracks nested ebene=1..2 lists and keeps listDepth when a listelem absorbs a lowercase schluss", () => {
+    const parsed = parseRisDecisionXml({
+      sourceDocumentId: "doc",
+      caseNumber: "1",
+      ecli: undefined,
+      court: "LVwG",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      xml:
+        `<risdok><nutzdaten><abschnitt>` +
+        `<liste><ziffernliste ebene="1">` +
+        `<listelem ct="text"><symbol stellen="2">1.</symbol>von einem Gericht verurteilt worden sind</listelem>` +
+        `<literaliste ebene="2">` +
+        `<listelem ct="text"><symbol stellen="2">a)</symbol>wegen einer Finanzstraftat</listelem>` +
+        `<listelem ct="text"><symbol stellen="2">b)</symbol>wegen einer sonstigen Handlung</listelem>` +
+        `</literaliste>` +
+        `<listelem ct="text"><symbol stellen="2">2.</symbol>die Verurteilung nicht getilgt</listelem>` +
+        `</ziffernliste><schluss typ="Ziff" ct="text">ist.</schluss></liste>` +
+        `</abschnitt></nutzdaten></risdok>`,
+    }).unwrap();
+
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(
+      parsed.documentAst.blocks.map((b) => [
+        b.type === "paragraph" ? b.listDepth : undefined,
+        b.plainText,
+      ]),
+    ).toEqual([
+      [1, "1. von einem Gericht verurteilt worden sind"],
+      [2, "a) wegen einer Finanzstraftat"],
+      [2, "b) wegen einer sonstigen Handlung"],
+      [1, "2. die Verurteilung nicht getilgt ist."],
+    ]);
+  });
+});

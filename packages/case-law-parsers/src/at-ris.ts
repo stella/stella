@@ -568,6 +568,7 @@ export const parseRisDecisionXml = (
       id: `b${blockIndex}`,
       anchorId: `p-${blockIndex}`,
       type: "paragraph",
+      ...(item.listDepth === undefined ? {} : { listDepth: item.listDepth }),
       ...(marginNumber === undefined ? {} : { number: marginNumber }),
       ...(role
         ? {
