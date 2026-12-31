@@ -1,9 +1,8 @@
-import { lazy, Suspense } from "react";
-
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { framePart } from "@/components/frame-part";
 import {
   guideAnchor,
   guideReverseBlocked,
@@ -17,14 +16,19 @@ import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-sta
 import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
+import { useCheckDocument } from "@/routes/knowledge/-components/check-document";
 import { PlaybookList } from "@/routes/knowledge/-components/playbook-list";
 import { PlaybooksPending } from "@/routes/knowledge/-member/playbooks.pending";
 
-const LazyPlaybookEditor = lazy(async () => {
-  const module =
-    await import("@/features/knowledge/playbook-editor/playbook-editor");
-  return { default: module.PlaybookEditor };
-});
+const LazyPlaybookEditor = framePart(
+  async () => {
+    const module =
+      await import("@/features/knowledge/playbook-editor/playbook-editor");
+    return { default: module.PlaybookEditor };
+  },
+  "inline",
+  () => <div className="bg-background min-h-0 flex-1" />,
+);
 
 // ── View discriminated union ─────────────────────────
 
@@ -92,6 +96,7 @@ export function MemberPlaybooksPage({
     activeOrganizationId,
     canCreate,
   );
+  const checkDocument = useCheckDocument();
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(activeOrganizationId);
 
@@ -110,20 +115,19 @@ export function MemberPlaybooksPage({
 
   if (view.kind === "editor") {
     return (
-      <Suspense fallback={<div className="bg-background min-h-0 flex-1" />}>
-        <LazyPlaybookEditor
-          // Another playbook is another editor, never this one's state.
-          key={view.playbookId ?? "new"}
-          host={{
-            type: "page",
-            onBack: handleBackToList,
-            onSaved: handleBackToList,
-            tourAnchors: PLAYBOOK_EDITOR_TOUR_ANCHORS,
-          }}
-          organizationId={activeOrganizationId}
-          playbookId={view.playbookId}
-        />
-      </Suspense>
+      <LazyPlaybookEditor
+        // Another playbook is another editor, never this one's state.
+        key={view.playbookId ?? "new"}
+        host={{
+          type: "page",
+          onBack: handleBackToList,
+          onSaved: handleBackToList,
+          onCheck: checkDocument ?? undefined,
+          tourAnchors: PLAYBOOK_EDITOR_TOUR_ANCHORS,
+        }}
+        organizationId={activeOrganizationId}
+        playbookId={view.playbookId}
+      />
     );
   }
 

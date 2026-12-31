@@ -43,7 +43,6 @@
     "tasks.priorityValues.high",
     "tasks.priorityValues.low",
     "tasks.priorityValues.medium",
-    "tasks.priorityValues.none",
     "tasks.status",
     "tasks.statusValues.done",
     "tasks.statusValues.open",
@@ -89,6 +88,7 @@
     "catalogue.filter.skills",
     "catalogue.setup.account",
     "catalogue.setup.apiKey",
+    "chat.approval.steps.readPage",
     "chat.contextMeter.tools",
     "chat.createDocument.continue",
     "chat.createDocument.created",
@@ -160,6 +160,7 @@
     "internalLibrary.commentariesTab",
     "internalLibrary.contentsTab",
     "internalLibrary.contributors.firstName",
+    "internalLibrary.contributors.more",
     "internalLibrary.contributors.people",
     "internalLibrary.contributors.surname",
     "internalLibrary.filterShared",
@@ -234,6 +235,7 @@
     "settings.account.security.emails.outcome.accepted",
     "settings.account.title",
     "settings.connections.cliLoginLabel",
+    "settings.organization.aiPage.readPages",
     "settings.organization.anonymization.deleteAction",
     "settings.organization.anonymization.title",
     "settings.organization.auditLogsPerformerPeople",
@@ -274,6 +276,7 @@
     "templates.studio.slashEmpty",
     "templates.tags",
     "translate.settings.tierFree",
+    "workspaces.copyToMatter.moreNames",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
     "workspaces.filters.date.last7d",
@@ -820,9 +823,6 @@
     "knowledge.playbooks.extractionManual": [
       "es",
       "pt-BR"
-    ],
-    "knowledge.playbooks.negotiation.escalationLabel": [
-      "it"
     ],
     "knowledge.playbooks.optionsLabel": [
       "fr"

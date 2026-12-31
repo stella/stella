@@ -354,7 +354,7 @@ export const OrganizationLetterheadRow = () => {
             ? t("styleSets.compose.inUse")
             : describeUserError(error, t("common.letterhead.removeFailed"));
         }}
-        inputLabel={t("admin.deleteTypeToConfirm", { name: title })}
+        inputLabel={t("common.typeWordsToConfirm", { words: title })}
         loading={mutation.isPending}
         onConfirm={async () => {
           if (removeRevision !== null) {
@@ -371,7 +371,8 @@ export const OrganizationLetterheadRow = () => {
           }
         }}
         open={removeRevision !== null && canEdit}
-        title={t("common.confirmAction")}
+        phrase="in-label"
+        title={t("common.letterhead.removeTitle")}
       />
     </>
   );

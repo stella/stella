@@ -24,6 +24,7 @@ type UploadEntityVersionOptions = {
   entityId: string;
   file: File;
   expectedPropertyId?: string | undefined;
+  expectedCurrentVersionId?: string | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -68,6 +69,7 @@ const sendEntityVersion = async ({
   workspaceId,
   entityId,
   expectedPropertyId,
+  expectedCurrentVersionId,
   file,
   signal,
 }: UploadEntityVersionOptions): Promise<EntityVersionUploadResult> => {
@@ -102,6 +104,10 @@ const sendEntityVersion = async ({
         {
           purpose: "entity_version",
           entityId: toSafeId<"entity">(entityId),
+          expectedCurrentVersionId:
+            expectedCurrentVersionId === undefined
+              ? undefined
+              : toSafeId<"entityVersion">(expectedCurrentVersionId),
           expectedPropertyId:
             expectedPropertyId === undefined
               ? undefined

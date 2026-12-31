@@ -325,7 +325,7 @@ export const ProcuracaoDropZone = ({
             {/* The drop surface, lit while a file is dragged over it. */}
             <span
               className={cn(
-                "bg-muted/20 hover:bg-muted/40 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center",
+                "bg-muted-subtle hover:bg-muted flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center",
                 isDropTarget && "border-primary bg-primary/5",
                 isExtracting && "cursor-progress",
               )}

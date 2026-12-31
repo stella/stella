@@ -19,7 +19,7 @@ const METADATA_COLUMNS = [
   },
   {
     id: getInternalPropertyId("updated-at"),
-    labelKey: "common.lastUpdated",
+    labelKey: "common.edited",
     icon: ClockIcon,
   },
   {

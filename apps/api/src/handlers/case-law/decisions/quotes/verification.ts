@@ -18,7 +18,7 @@ import {
   buildCaseLawDecisionAppUrl,
   toPlainCorpusText,
 } from "@/api/mcp/tool-utils";
-import { verifyQuote } from "@/api/mcp/verify-quote.logic";
+import { quoteAnswerRank, verifyQuote } from "@/api/mcp/verify-quote.logic";
 
 type VerifyDecisionQuotationOptions = {
   read: ReadCaseLawDecisionSuccess;
@@ -150,9 +150,8 @@ export const verifyDecisionQuotation = ({
         otherEdition: part.sourceRowId,
       });
       if (
-        !best ||
-        result.verified ||
-        (best.status === "not_found" && result.status === "fuzzy")
+        best === undefined ||
+        quoteAnswerRank(result) > quoteAnswerRank(best)
       ) {
         best = result;
       }

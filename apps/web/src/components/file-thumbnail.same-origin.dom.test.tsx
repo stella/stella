@@ -89,6 +89,7 @@ test("a recent image file draws the thumbnail of its own file field", () => {
       kind: "document",
       name: recent.title,
       currentVersionId: toSafeId<"entityVersion">("version_lease_scan"),
+      currentVersionNumber: 1,
       currentVersionCreatedAt: recent.openedAt,
       currentVersionReference: null,
       extractionFileFieldId: null,

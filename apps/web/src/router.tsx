@@ -9,6 +9,7 @@ import {
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { askBeforeLosingWaitingChange } from "@/hooks/asked-on-close";
 import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
@@ -24,6 +25,7 @@ import {
   endPageHoldOnNavigation,
   installPageDocument,
 } from "@/lib/account/page-document-install";
+import { isPageStoring } from "@/lib/account/page-work";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
@@ -43,7 +45,10 @@ import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
 import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
-import { holdReloadWhileSaving } from "@/lib/preload-error-recovery";
+import {
+  holdReloadWhileSaving,
+  resumeHeldUpdateOnNavigation,
+} from "@/lib/preload-error-recovery";
 import { createAppQueryClient } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
@@ -73,7 +78,10 @@ export function getRouter() {
     reloadDocumentAt: startDocument,
   });
   if (typeof window !== "undefined") {
-    holdReloadWhileSaving(() => queryClient.isMutating() > 0);
+    holdReloadWhileSaving(
+      () => queryClient.isMutating() > 0 || isPageStoring(),
+    );
+    askBeforeLosingWaitingChange(queryClient);
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {
       authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
@@ -175,6 +183,7 @@ export function getRouter() {
 
   if (typeof window !== "undefined") {
     followOpenedDocument(router);
+    resumeHeldUpdateOnNavigation(router);
   }
 
   let hasResolvedInitialRoute = false;

@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
@@ -937,6 +938,10 @@ const parseHtml =
       builder.enterOpinion(null);
     }
     const { noteCalls, unknownConstructs } = walkBody({
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       $,
       root: body,
       vocabulary,

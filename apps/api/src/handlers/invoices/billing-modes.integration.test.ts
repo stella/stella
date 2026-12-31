@@ -648,7 +648,13 @@ test.each([
         invoiceId: feeId,
         invoiceAttachment: INVOICE_ATTACHMENT.COVERED,
       });
-      expect(await draft([covered])).toMatchObject({ code: 400 });
+      expect(await draft([covered])).toMatchObject({
+        code: 409,
+        response: {
+          code: "time_entry_invoiced",
+          existingInvoice: { workspaceId: ids.wsA2, invoiceId: feeId },
+        },
+      });
     };
 
     // Part of the fee.
@@ -705,9 +711,15 @@ test.each([
       invoiceId: null,
       invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
     });
-    invoiceIdFrom(await draft([covered]));
+    const next = invoiceIdFrom(await draft([covered]));
     expect(await billed()).toBe(100_000);
-    expect(await draft([covered])).toMatchObject({ code: 400 });
+    expect(await draft([covered])).toMatchObject({
+      code: 409,
+      response: {
+        code: "time_entry_invoiced",
+        existingInvoice: { workspaceId: ids.wsA2, invoiceId: next },
+      },
+    });
   },
 );
 

@@ -306,7 +306,7 @@ export const GraphCanvas = ({
                 <span
                   className={cn(
                     "flex flex-col items-start gap-0.5 rounded-md px-1.5 py-1 text-start text-xs transition-opacity duration-150 select-none",
-                    "hover:bg-muted/60",
+                    "hover:bg-muted-subtle",
                     isFocus(ref) && "bg-muted",
                     !lit(key) && "opacity-25",
                   )}
@@ -391,7 +391,7 @@ export const GraphCanvas = ({
             nodeKey={key}
             onClick={() => onNode(ref)}
             surfaceClassName={cn(
-              fact.held && "bg-muted/40 border-dashed",
+              fact.held && "bg-muted-subtle border-dashed",
               !fact.listed && "border-dashed",
             )}
           >

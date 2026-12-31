@@ -10,7 +10,7 @@ import collectionMessages from "./i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
 const { cleanup, render, screen } = await import("@testing-library/react");
-const { lazy, Suspense } = await import("react");
+const { framePart } = await import("@/components/frame-part");
 const { IntlProvider } = await import("use-intl");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
@@ -54,14 +54,10 @@ const bodySource: CollectionBodySource = {
   },
 };
 
-// As the web reader declares it: a lazy component in the reader's boundary.
-const CollectionAttribution = lazy(
+const CollectionAttribution = framePart(
   async () => await import("./web-collection-attribution"),
-);
-const ReaderSlot = () => (
-  <Suspense fallback={<span data-testid="attribution-pending" />}>
-    <CollectionAttribution bodySource={bodySource} />
-  </Suspense>
+  "inline",
+  () => <span data-testid="attribution-pending" />,
 );
 
 test("collection attribution loads its strings with its own chunk", async () => {
@@ -69,7 +65,7 @@ test("collection attribution loads its strings with its own chunk", async () => 
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <WebReaderPresentationProvider>
-          <ReaderSlot />
+          <CollectionAttribution bodySource={bodySource} />
         </WebReaderPresentationProvider>
       </FormattingProvider>
     </IntlProvider>,

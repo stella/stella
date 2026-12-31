@@ -446,6 +446,7 @@ const OpenChatThreadPage = ({
     messageAnswers,
     turnAwaitsMember,
   } = useChatSession({
+    seat,
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
     sendRefusalAction: scopeLockedWayOut({
       seat,
@@ -503,7 +504,7 @@ const OpenChatThreadPage = ({
     approvalPendingMessageId,
     error,
     isGenerating,
-    messages,
+    messages: ownerOnly(messages),
     threadRef,
     turnAbandoned,
   });
@@ -952,7 +953,7 @@ const OpenChatThreadPage = ({
                                   threadRef,
                                 })}
                                 error={error}
-                                followUps={writerOnly({
+                                followUps={ownerOnly({
                                   analyticsSurface: "chat-thread",
                                   messageId: lastMessageId,
                                   onSelect: (prompt) => {

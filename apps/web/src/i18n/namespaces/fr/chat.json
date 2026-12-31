@@ -208,6 +208,38 @@
       "searchAllPastChatsQuestion": "Rechercher dans toutes vos conversations ?",
       "searchAndOpen": "Toujours autoriser: {program} effectue des recherches sur le Web et ouvre les pages trouvées sans vous montrer les mots-clés au préalable.",
       "searchWithoutAsking": "Toujours autoriser: {program} effectue des recherches sur le Web sans vous montrer les mots-clés au préalable.",
+      "steps": {
+        "addComment": "Ajouter des commentaires aux documents",
+        "calendarEvents": "Lire les événements de votre calendrier Outlook",
+        "calendarFree": "Vérifier quand vous et d’autres personnes êtes libres",
+        "counterparty": "Vérifier des contreparties",
+        "courtProceeding": "Rechercher des procédures judiciaires et d’insolvabilité",
+        "createDocument": "Créer de nouveaux documents dans vos dossiers",
+        "documentReview": "Lancer des révisions de documents selon un playbook",
+        "filingRead": "Lire les documents déposés par des sociétés",
+        "filingsList": "Afficher la liste des documents déposés par des sociétés",
+        "fillTemplate": "Remplir des modèles",
+        "houseStyle": "Créer des copies de documents à la charte du cabinet",
+        "italianRead": "Lire la législation italienne",
+        "italianSearch": "Rechercher dans la législation italienne",
+        "italianTypes": "Afficher les types de textes législatifs italiens",
+        "readPage": "Lire des pages Web",
+        "registrySearch": "Rechercher dans les registres des entreprises",
+        "replyComment": "Répondre aux commentaires dans les documents",
+        "resolveComment": "Marquer des commentaires comme résolus",
+        "saveSkill": "Créer et modifier des compétences, et supprimer leurs fichiers",
+        "searchChats": "Rechercher dans toutes vos conversations",
+        "skillAddFile": "Ajouter des fichiers à la compétence depuis laquelle une conversation a été ouverte",
+        "skillFiles": "Réécrire des fichiers de la compétence depuis laquelle une conversation a été ouverte",
+        "skillInstructions": "Réécrire les instructions de la compétence depuis laquelle une conversation a été ouverte",
+        "spanishAmendments": "Rechercher les modifications de la législation espagnole",
+        "spanishArticle": "Lire des articles précis de la législation espagnole",
+        "spanishContents": "Lire les sommaires de la législation espagnole",
+        "spanishGazette": "Lire le bulletin officiel espagnol des sociétés",
+        "spanishRead": "Lire la législation espagnole",
+        "spanishSearch": "Rechercher dans la législation espagnole",
+        "updateDetails": "Modifier les informations de documents et de tâches, y compris remplacer celles qui existent"
+      },
       "uploadedDocumentPlaceholder": "(document importé)"
     },
     "askUser": {
@@ -257,12 +289,12 @@
       "notConnected": "Le plugin Chrome est installé, mais pas encore connecté.",
       "notInstalled": "Le plugin Chrome n'est pas encore installé.",
       "page": "§ 2000 Chaque partie peut résilier avant l'exécution. <passage>§ 2001 La résiliation exige une notification écrite à l'autre partie.</passage>",
-      "prompt": "Que dit mon portail sur la résiliation ?",
+      "prompt": "Que dit ce site sur la résiliation ?",
       "reload": "Le plugin Chrome a été mis à jour : rechargez cet onglet.",
       "steps": {
         "ask": "Vous demandez",
         "cited": "stella répond",
-        "read": "stella lit votre portail"
+        "read": "stella lit le site"
       },
       "updating": "Mise à jour du plugin Chrome en attente."
     },
@@ -1050,6 +1082,7 @@
     },
     "sourcePlaceholder": "Discuter de {title}",
     "sourcePlaceholderAction": "Discuter de",
+    "sourceVersion": "la version {version, number}",
     "sources": "Sources :",
     "steerPrompt": "Envoyer à l’IA pendant qu’elle travaille",
     "steerRefused": {

@@ -369,7 +369,7 @@ function ProtectedPendingSkeletonContent({
       <div
         aria-hidden={decoration}
         className={cn(
-          "bg-muted/50 text-muted-foreground hidden shrink-0 flex-col border-s md:flex",
+          "bg-muted-subtle text-muted-foreground hidden shrink-0 flex-col border-s md:flex",
           SIDE_RAIL_WIDTH,
         )}
         data-slot="inspector-pending-dock"

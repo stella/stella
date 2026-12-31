@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { nativeButtonClassNames } from "./button.native-classes";
 import { BUTTON_PLAIN_VARIANT, type ButtonVariant } from "./button.shared";
@@ -50,5 +52,55 @@ describe("native Button selected", () => {
         variant: BUTTON_PLAIN_VARIANT,
       }).pressable,
     ).not.toContain("opacity-64");
+  });
+
+  test("secondary rest and press fills resolve to different colours in light and dark", () => {
+    const mobileTheme = readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../apps/mobile/ui-theme.gen.css",
+      ),
+      "utf-8",
+    );
+    const tokens = look("secondary", false).pressable.split(/\s+/u);
+    const restBg = tokens.find((token) => token.startsWith("bg-"));
+    const pressBg = tokens.find((token) => token.startsWith("active:bg-"));
+    expect(restBg).toBeDefined();
+    expect(pressBg).toBeDefined();
+
+    const resolveBg = (scheme: "light" | "dark", bgUtility: string): string => {
+      const block = new RegExp(
+        `@variant ${scheme} \\{([\\s\\S]*?)\\}`,
+        "u",
+      ).exec(mobileTheme)?.[1];
+      expect(block).toBeDefined();
+      const raw = bgUtility.replace(/^(?:active:)?bg-/u, "");
+      const [name, pct] = raw.split("/");
+      const hex = new RegExp(
+        `--color-${name ?? ""}:\\s*(#[0-9a-fA-F]+);`,
+        "u",
+      ).exec(block ?? "")?.[1];
+      expect(hex).toBeDefined();
+      const normalized = (hex ?? "").slice(1);
+      const r = Number.parseInt(normalized.slice(0, 2), 16);
+      const g = Number.parseInt(normalized.slice(2, 4), 16);
+      const b = Number.parseInt(normalized.slice(4, 6), 16);
+      const baseAlpha =
+        normalized.length === 8
+          ? Number.parseInt(normalized.slice(6, 8), 16)
+          : 255;
+      const fullPercent = 100;
+      const alpha =
+        pct === undefined
+          ? baseAlpha
+          : Math.round((baseAlpha * Number(pct)) / fullPercent);
+      return `${r},${g},${b},${alpha}`;
+    };
+
+    for (const scheme of ["light", "dark"] as const) {
+      expect(resolveBg(scheme, restBg ?? "")).not.toBe(
+        resolveBg(scheme, pressBg ?? ""),
+      );
+    }
   });
 });

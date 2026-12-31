@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   MEMBER_REMOVAL_BUSY_CODE,
   ORGANIZATION_LEAVE_REFUSAL_CODE,
@@ -359,14 +360,15 @@ export const OrganizationDangerZone = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("admin.deleteTypeToConfirm", {
-          name: organizationName,
-        })}
+        inputLabel={t("common.typeNameToConfirm")}
         loading={mutation.isPending && mutation.variables === "leave"}
         onConfirm={confirmLeave}
         onOpenChange={setLeaveOpen}
         open={leaveOpen}
-        title={t("admin.leaveOrganization")}
+        phrase="in-title"
+        title={t("admin.leaveOrganizationTitle", {
+          name: isolatedText(organizationName),
+        })}
       />
       {isOwner && (
         <DestructiveConfirmDialog
@@ -399,14 +401,15 @@ export const OrganizationDangerZone = ({
           describeFailure={(error) =>
             describeUserError(error, t("errors.actionFailed"))
           }
-          inputLabel={t("admin.deleteTypeToConfirm", {
-            name: organizationName,
-          })}
+          inputLabel={t("common.typeNameToConfirm")}
           loading={mutation.isPending}
           onConfirm={confirmDelete}
           onOpenChange={setDeleteOpen}
           open={deleteOpen}
-          title={t("admin.deleteOrganization")}
+          phrase="in-title"
+          title={t("admin.deleteOrganizationTitle", {
+            name: isolatedText(organizationName),
+          })}
         />
       )}
     </>

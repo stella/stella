@@ -74,7 +74,7 @@ import { languageLabel } from "@/features/case-law/components/decision-language-
 import { DecisionTable } from "@/features/case-law/components/decision-table";
 import type { Decision } from "@/features/case-law/components/decision-table";
 import {
-  DecisionExcerptControl,
+  DecisionExcerptChoice,
   DecisionSortControl,
 } from "@/features/case-law/components/decision-toolbar-controls";
 import { SearchWidenedLine } from "@/features/case-law/components/search-widened-line";
@@ -132,10 +132,7 @@ import {
   searchTiming,
   useSearchResultsTiming,
 } from "@/lib/analytics/search-timing";
-import {
-  caseLawCountryName,
-  resolveCaseLawRouteCountry,
-} from "@/lib/case-law-route";
+import { resolveCaseLawRouteCountry } from "@/lib/case-law-route";
 import { detached } from "@/lib/detached";
 import { detachedUserAction } from "@/lib/errors/user-toast";
 import {
@@ -923,7 +920,6 @@ export function PublicCaseLawIndex() {
           </PublicLawResultsBoundary>
         )
       }
-      scope={caseLawCountryName(format, scope)}
       search={
         <CaseLawSearch
           country={countryParam}
@@ -938,13 +934,13 @@ export function PublicCaseLawIndex() {
         <PublicLawResultsToolbar
           actions={<QuestionColumnControls controller={questions} />}
           columnGroups={columnGroups}
-          controls={
+          viewChoices={
             // A browse listing draws each decision's own headnote, not a
             // matched passage, so there is no excerpt to widen and the control
             // is not offered. `filters.search` is what the search endpoint was
             // actually given, so it answers that exactly.
             filters.search === undefined ? undefined : (
-              <DecisionExcerptControl
+              <DecisionExcerptChoice
                 excerpt={layout.excerpt}
                 onExcerptChange={(excerpt) =>
                   setLayout((latest) => ({ ...latest, excerpt }))
@@ -979,12 +975,11 @@ export function PublicCaseLawIndex() {
             // The widened-search note sits on the count's line, not on a
             // line of its own: it qualifies the count, and a row between the
             // toolbar and the table pushed every result down for one clause.
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <>
               <CaseLawResultsSummary
                 exactCount={exact.length}
                 isRefreshing={isRefreshing || description.type === "refreshing"}
                 order={order}
-                page={pager.currentPage}
                 relaxedHitCount={pageData?.relaxedHitCount}
                 total={searchTotal}
                 totalPending={description.type === "pending"}
@@ -1005,7 +1000,7 @@ export function PublicCaseLawIndex() {
                   }
                 />
               )}
-            </div>
+            </>
           }
         />
       }

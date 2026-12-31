@@ -12,7 +12,18 @@ import Security
 //
 // Times are milliseconds since 1970: both processes read the same clock.
 
+struct KeyboardInsertion: Codable {
+  let jobId: String
+  let insertedAt: Int64
+
+  private enum CodingKeys: String, CodingKey {
+    case jobId
+    case insertedAt = "at"
+  }
+}
+
 enum KeyboardDictationBridge {
+  static let insertionKey = "keyboardDictation.insertion"
   static let commandsKey = "keyboardDictation.commands"
   static let snapshotKey = "keyboardDictation.snapshot"
   static let resultsKey = "keyboardDictation.results"
@@ -22,6 +33,8 @@ enum KeyboardDictationBridge {
   static let keepWarmKey = "keyboardDictation.keepWarmSeconds"
   /// The letter layout picked in the app's settings; the app writes it.
   static let layoutKey = "keyboardDictation.layout"
+  /// Last enabled strength to restore when feedback is turned back on.
+  static let lastStrengthKey = "keyboardDictation.lastStrength"
   /// Key and dictation haptic feedback strength; `off` disables all haptics.
   static let hapticsKey = "keyboardDictation.haptics"
   /// Available cloud dictation models synced from the signed-in stella account.
@@ -272,13 +285,13 @@ struct KeyboardDictationStore {
     read([KeyboardResult].self, KeyboardDictationBridge.resultsKey) ?? []
   }
 
-  var inserted: [String] {
-    read([String].self, KeyboardDictationBridge.insertedKey) ?? []
+  /// Practice receipts are independent from the keyboard's list of consumed results.
+  func clearInsertion() {
+    remove(KeyboardDictationBridge.insertionKey)
   }
 
-  var haptics: KeyboardHapticsChoice {
-    read(String.self, KeyboardDictationBridge.hapticsKey)
-      .flatMap(KeyboardHapticsChoice.init(rawValue:)) ?? .off
+  var inserted: [String] {
+    read([String].self, KeyboardDictationBridge.insertedKey) ?? []
   }
 
   var cloudModels: [KeyboardCloudModel] {

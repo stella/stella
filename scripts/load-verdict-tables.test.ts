@@ -10,19 +10,6 @@ const ROOT = path.resolve(import.meta.dir, "..");
 const READER = "createDatabaseLoadVerdictReader";
 const INDICATOR_ROLE = "stella_ingestion";
 
-/**
- * The callers whose table the ingestion role may not read, so the load check
- * holds every run of them. An entry must leave with its cause: it no longer
- * matches once the role may read the table or the caller names another load.
- */
-const HELD_CALLERS = [
-  {
-    file: "apps/api/src/lib/scheduler/tasks/skill-law-watch.ts",
-    // The change queue, which the ingestion role only appends to.
-    table: "legislation_work_changes",
-  },
-];
-
 const readable = new Set([
   ...(roleCensus.roles.find(({ role }) => role === INDICATOR_ROLE)
     ?.privileges ?? []),
@@ -33,7 +20,7 @@ const canRead = (table: string) =>
 
 type NamedLoad =
   | { type: "table"; table: string }
-  | { type: "ordinary-saves" }
+  | { type: "ordinary-saves" | "bounded-batch" }
   | { type: "unread" };
 
 const keyOf = ({ key }: Pick<ObjectProperty, "key">) =>
@@ -85,12 +72,19 @@ const namedLoad = ({ arguments: [options] }: CallExpression): NamedLoad => {
   const contention = properties.find(
     (property) => keyOf(property) === "tableContention",
   )?.value;
-  return table === undefined &&
+  if (
+    table === undefined &&
     contention?.type === "MemberExpression" &&
-    contention.property.type === "Identifier" &&
-    contention.property.name === "ORDINARY_SAVES"
-    ? { type: "ordinary-saves" }
-    : { type: "unread" };
+    contention.property.type === "Identifier"
+  ) {
+    if (contention.property.name === "ORDINARY_SAVES") {
+      return { type: "ordinary-saves" };
+    }
+    if (contention.property.name === "BOUNDED_BATCH") {
+      return { type: "bounded-batch" };
+    }
+  }
+  return { type: "unread" };
 };
 
 const loadsNamedIn = (file: string, source: string): NamedLoad[] => {
@@ -168,26 +162,14 @@ test("the load check is asked only about tables the ingestion role may read", ()
       )
       .map(({ file }) => file),
   ).toEqual([]);
-  expect(heldAmong(callers, canRead)).toEqual(HELD_CALLERS);
+  expect(heldAmong(callers, canRead)).toEqual([]);
 });
 
-test("a held caller leaves the list with its cause", () => {
-  for (const { file, table } of HELD_CALLERS) {
-    const others = HELD_CALLERS.filter((held) => held.file !== file);
-    expect(
-      heldAmong(callers, (name) => name === table || canRead(name)),
-    ).toEqual(others);
-    expect(
-      heldAmong(
-        callers.map((caller) =>
-          caller.file === file
-            ? { file, loads: [{ type: "ordinary-saves" }] }
-            : caller,
-        ),
-        canRead,
-      ),
-    ).toEqual(others);
-  }
+test("the skill watch uses bounded batches without reading the change queue as ingestion", () => {
+  expect(canRead("legislation_work_changes")).toBe(false);
+  expect(
+    callers.find(({ file }) => file.endsWith("/skill-law-watch.ts"))?.loads,
+  ).toEqual([{ type: "bounded-batch" }]);
 });
 
 test.each([
@@ -195,6 +177,7 @@ test.each([
     '{ tableName: "document_citations" }',
     { type: "table", table: "document_citations" },
   ],
+  ["{ tableContention: KIND.BOUNDED_BATCH }", { type: "bounded-batch" }],
   ["{ tableContention: KIND.ORDINARY_SAVES }", { type: "ordinary-saves" }],
   ["{ tableContention: KIND.SHARED_READ }", { type: "unread" }],
   ["{ tableName }", { type: "unread" }],

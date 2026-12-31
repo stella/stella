@@ -1,12 +1,11 @@
 import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { Alert, View } from "react-native";
+import { Alert } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { Switch } from "@stll/ui/switch";
-import { Text } from "@stll/ui/text";
-
+import { SettingSwitch } from "@/components/setting-switch";
+import { SettingsCard } from "@/components/settings-card";
 import type { StoredSession } from "@/connection/session";
 import { deviceAccountStore } from "@/native/account-store";
 import {
@@ -86,12 +85,7 @@ export const DevicePrivacySetting = ({
   };
 
   return (
-    <View className="gap-2">
-      <View className="px-1">
-        <Text accessibilityRole="header" variant="section">
-          {t("sectionTitle")}
-        </Text>
-      </View>
+    <SettingsCard title={t("sectionTitle")}>
       <Suspense fallback={null}>
         <DevicePrivacySwitches
           biometricsAvailable={biometricsAvailable}
@@ -109,7 +103,7 @@ export const DevicePrivacySetting = ({
           stored={stored}
         />
       </Suspense>
-    </View>
+    </SettingsCard>
   );
 };
 
@@ -133,35 +127,26 @@ const DevicePrivacySwitches = ({
   }
 
   return (
-    <View className="gap-1.5">
-      <View className="border-border bg-background overflow-hidden rounded-xl border">
-        {biometricsAvailable ? (
-          <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-b px-4 py-3">
-            <View className="flex-1 gap-0.5">
-              <Text variant="rowTitle">{t("appLock")}</Text>
-              <Text variant="caption">{t("appLockHint")}</Text>
-            </View>
-            <Switch
-              accessibilityLabel={t("appLock")}
-              checked={prefs.appLock}
-              disabled={disabled}
-              onCheckedChange={onAppLock}
-            />
-          </View>
-        ) : null}
-        <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
-          <View className="flex-1 gap-0.5">
-            <Text variant="rowTitle">{t("privacyBlur")}</Text>
-            <Text variant="caption">{t("privacyBlurHint")}</Text>
-          </View>
-          <Switch
-            accessibilityLabel={t("privacyBlur")}
-            checked={effectivePrivacyBlur(prefs)}
-            disabled={disabled || prefs.appLock}
-            onCheckedChange={onPrivacyBlur}
-          />
-        </View>
-      </View>
-    </View>
+    <>
+      {biometricsAvailable ? (
+        <SettingSwitch
+          variant="settings"
+          title={t("appLock")}
+          hint={t("appLockHint")}
+          checked={prefs.appLock}
+          disabled={disabled}
+          onCheckedChange={onAppLock}
+        />
+      ) : null}
+      <SettingSwitch
+        variant="settings"
+        last
+        title={t("privacyBlur")}
+        hint={t("privacyBlurHint")}
+        checked={effectivePrivacyBlur(prefs)}
+        disabled={disabled || prefs.appLock}
+        onCheckedChange={onPrivacyBlur}
+      />
+    </>
   );
 };

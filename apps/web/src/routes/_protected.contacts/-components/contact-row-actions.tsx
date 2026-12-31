@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
@@ -80,7 +81,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.delete")}
         confirmation={contact.displayName}
-        description={t("contacts.deleteContactConfirmDescription")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
@@ -89,7 +90,10 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
         onConfirm={handleDelete}
         onOpenChange={setDeleteOpen}
         open={deleteOpen}
-        title={t("contacts.deleteContact")}
+        phrase="in-title"
+        title={t("contacts.deleteContactTitle", {
+          name: isolatedText(contact.displayName),
+        })}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { apiGet, apiPost, apiPut } from "../helpers/api";
+import { connection } from "../helpers/connection";
 import { endSession } from "../helpers/end-session";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect } from "../helpers/test";
@@ -11,11 +12,6 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 const NOTE = "Call after the filing deadline";
 
 type StoredContact = { notes: string | null; updatedAt: string };
-
-const connection = async (page: Page, state: "offline" | "online") =>
-  await page.evaluate((type) => {
-    globalThis.dispatchEvent(new Event(type));
-  }, state);
 
 /** Writes a note and leaves its field while the page has no connection. */
 const leaveNoteOffline = async (page: Page, id: string) => {

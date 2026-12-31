@@ -156,7 +156,7 @@ export const AttachmentChip = ({
 }: AttachmentChipProps) => (
   <span
     className={cn(
-      "bg-muted/50 inline-flex w-fit max-w-full items-center border",
+      "bg-muted-subtle inline-flex w-fit max-w-full items-center border",
       size === "text" ? "align-baseline" : "align-middle",
       CHIP_ATTACHMENT_CLASS[size],
       size === "text" && CHIP_LINE_CLEARANCE_CLASS,

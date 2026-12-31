@@ -209,7 +209,6 @@ import type {
 } from "@/components/chat/chat-ui-tools-types";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import { ToolCallCard } from "@/components/chat/tool-call-card";
-import { CopyControl } from "@/components/copy-control";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { AIKeyRequiredDialog } from "@/components/require-ai-key";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
@@ -913,10 +912,9 @@ export function UiPlayground() {
                       <AlertDialogPanel>
                         <DestructiveActionConfirmation
                           confirmation="delete this workspace"
-                          description="This must match exactly before the action is enabled."
-                          label="Type the confirmation phrase"
+                          label="Type “delete this workspace” to confirm"
                           onValueChange={destructiveConfirmation.onValueChange}
-                          placeholder="delete this workspace"
+                          phrase="in-label"
                           value={destructiveConfirmation.value}
                         />
                       </AlertDialogPanel>
@@ -1666,18 +1664,10 @@ function DestructiveConfirmDialogPlayground() {
           describeUserError(error, t("errors.actionFailed"))
         }
         inputLabel={t("workspaces.deleteMatter.typeName")}
-        nameCopyInTitle={(copy) => (
-          <CopyControl
-            {...copy}
-            iconOnly
-            label={t("workspaces.deleteMatter.copyName")}
-            size="icon-xs"
-            variant="ghost"
-          />
-        )}
         onConfirm={handleMatterConfirm}
         onOpenChange={setMatterOpen}
         open={matterOpen}
+        phrase="in-title"
         title={t("workspaces.deleteMatter.title", {
           name: MATTER_CONFIRMATION,
         })}
@@ -1686,7 +1676,7 @@ function DestructiveConfirmDialogPlayground() {
         cancelLabel={t("common.cancel")}
         confirmation={CONTACT_CONFIRMATION}
         confirmLabel={t("common.delete")}
-        description={t("contacts.deleteContactConfirmDescription")}
+        description={t("common.cannotBeUndone")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
@@ -1700,7 +1690,10 @@ function DestructiveConfirmDialogPlayground() {
           }
         }}
         open={contactOpen}
-        title={t("contacts.deleteContact")}
+        phrase="in-title"
+        title={t("contacts.deleteContactTitle", {
+          name: CONTACT_CONFIRMATION,
+        })}
       />
     </>
   );
@@ -2015,7 +2008,7 @@ function ToolActivityPlayground() {
 
   return (
     <div className="flex flex-col">
-      <div className="bg-muted/25 mb-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg px-3 py-2.5">
+      <div className="bg-muted-subtle mb-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg px-3 py-2.5">
         <div className="text-muted-foreground flex items-center gap-2 text-xs">
           <StatusMark status="pending" />
           <span>{t("chat.toolCall.statusWaiting")}</span>

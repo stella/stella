@@ -195,6 +195,11 @@ export const PREVIEW_UNAVAILABLE_ERROR_CODE = "preview_unavailable" as const;
 export const API_FILE_SECURITY_REJECTED_ERROR_CODE =
   "file_security_rejected" as const;
 
+export const DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE =
+  "document_processing_limit_exceeded" as const;
+
+export const SERVICE_BUSY_CODE = "service_busy" as const;
+
 export const FILE_SECURITY_REMEDIATION = {
   removeAttachedTemplate: "remove_attached_template",
 } as const;
@@ -317,6 +322,7 @@ const NON_DETAIL_KEYS = new Set([
   "code",
   "message",
   "blockedInvoiceNumbers",
+  "existingInvoice",
   "blockedInvoiceDocuments",
 ]);
 

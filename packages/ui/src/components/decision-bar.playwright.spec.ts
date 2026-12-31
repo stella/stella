@@ -6,9 +6,13 @@ const resize = async (page: Page, width: number) =>
   await page.getByTestId("panel").evaluate((panel, w) => {
     panel.style.width = `${w}px`;
   }, width);
+// WebKit on a Mac passes over buttons with Tab alone.
+const nextButtonKey = (browserName: string) =>
+  browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
 
 for (const rtl of [false, true]) {
   test(`@webkit focus, form and reading order survive a narrow panel, rtl=${rtl}`, async ({
+    browserName,
     page,
   }) => {
     await page.goto(rtl ? `${path}?rtl` : path);
@@ -35,7 +39,7 @@ for (const rtl of [false, true]) {
     await expect(footer).toHaveAttribute("data-layout", "stack");
     await expect(buttons).toHaveText([save, cancel, remove]);
     await expect(buttons.first()).toBeFocused();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(nextButtonKey(browserName));
     await expect(buttons.nth(1)).toBeFocused();
     await resize(page, 600);
     await expect(footer).toHaveAttribute("data-layout", "row");
@@ -351,6 +355,68 @@ test("@webkit Cancel keeps focus as the main action appears and disappears", asy
   await page.keyboard.press("Enter");
   await expect(controls).toHaveText(["Cancel"]);
   await expect(cancel).toBeFocused();
+});
+
+test.describe("a confirmation opened by code on a touch screen", () => {
+  const cancelOf = (page: Page) =>
+    page.getByRole("alertdialog").getByRole("button", { name: "Cancel" });
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${path}?confirm&controlled`);
+    expect(
+      await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+    ).toBe(true);
+  });
+
+  test("@webkit starts on Cancel after a key", async ({
+    browserName,
+    page,
+  }) => {
+    await page.getByRole("textbox", { name: "Name" }).focus();
+    await page.keyboard.press(nextButtonKey(browserName));
+    await page.keyboard.press(nextButtonKey(browserName));
+    await expect(page.getByRole("button", { name: "Remove" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(cancelOf(page)).toBeFocused();
+  });
+
+  test("@webkit starts on Cancel after a key on a menu item", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: "More" }).press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: "Remove item" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(cancelOf(page)).toBeFocused();
+  });
+
+  test("@webkit starts on itself after a tap on a menu item", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: "More" }).tap();
+    await page.getByRole("menuitem", { name: "Remove item" }).tap();
+    await expect(page.getByRole("alertdialog")).toBeFocused();
+  });
+
+  for (const held of ["nothing", "a text field", "another button"] as const) {
+    test(`@webkit starts on itself after a tap while ${held} has the focus`, async ({
+      browserName,
+      page,
+    }) => {
+      if (held === "a text field") {
+        await page.getByRole("textbox", { name: "Name" }).tap();
+        await page.keyboard.type("Item");
+      }
+      if (held === "another button") {
+        await page.getByRole("textbox", { name: "Name" }).focus();
+        await page.keyboard.press(nextButtonKey(browserName));
+        await expect(page.getByRole("button", { name: "Other" })).toBeFocused();
+      }
+      await page.getByRole("button", { name: "Remove" }).tap();
+      await expect(page.getByRole("alertdialog")).toBeFocused();
+    });
+  }
 });
 
 for (const width of [390, 1280]) {

@@ -108,7 +108,7 @@ export const frameDialog = <P extends object>(
           current
             ? {
                 partLabel: current.partLabel,
-                bar: true,
+                surface: "bar",
                 wrap: (notice) => (
                   <DialogNotice
                     dismiss={{

@@ -41,7 +41,7 @@ import {
   type HarnessToolCall,
   type HarnessUsage,
 } from "../events";
-import { SubagentConversation } from "../step-output";
+import { isPlacedByReader, SubagentConversation } from "../step-output";
 import {
   HARNESS_TOOL_NAMES,
   nativeToolCall,
@@ -362,6 +362,9 @@ const specialPlace = (place: CodexSpecialPlace, cwd: string): string => {
     case "slash_tmp":
       return "/tmp";
     case "project_roots":
+      if (isPlacedByReader(place.subpath ?? "")) {
+        return place.subpath ?? "";
+      }
       // Joined as written: a `..` in it may follow a link.
       return `${cwd}${path.sep}${place.subpath ?? ""}`;
     default:

@@ -7,21 +7,17 @@ import { panic, Result } from "better-result";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import {
-  isOpenWorkLeft,
-  leavePhase,
-  registerOpenWork,
-} from "@/hooks/open-work";
+  isAskedBeforeSessionChange,
+  isAskedOnClose,
+  isLeftWithSession,
+} from "@/hooks/asked-on-close";
+import type { UnsavedWorkSurface } from "@/hooks/asked-on-close";
+import { registerOpenWork } from "@/hooks/open-work";
 import type { LeaveAnswer, OpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
 import { registerUnsavedWork } from "@/hooks/unsaved-work-registry";
 import type { ReadDirty } from "@/hooks/unsaved-work-registry";
-import {
-  isDocumentEnding,
-  isLeavingHeldPage,
-  readPageMember,
-} from "@/lib/account/page-document";
-import { pageStaysFor } from "@/lib/account/page-stays";
-import { readsNobodySignedIn } from "@/lib/account/user-scoped-storage";
+import { isLeavingHeldPage } from "@/lib/account/page-document";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { transformUnknownError } from "@/lib/errors/client";
 
@@ -34,55 +30,6 @@ import { transformUnknownError } from "@/lib/errors/client";
 // here registers. The
 // `no-direct-unsaved-work-guard` lint rule keeps other modules from
 // installing their own blocker or unload listener.
-
-type UnsavedWorkSurface =
-  | "ai-provider-settings"
-  | "chat-draft"
-  | "chat-message-edit"
-  | "contact-field"
-  | "contact-notes"
-  | "contact-person-details"
-  | "docx-edit-session"
-  | "document-docx-editor"
-  | "file-upload"
-  | "import-report"
-  | "knowledge-field"
-  | "inspector-tab"
-  | "pdf-page-organizer"
-  | "playbook-editor"
-  | "skill-editor"
-  | "template-studio";
-
-/** Only the browser warns about a running upload: it is no unsaved change,
- *  which is what the question before a session change speaks of. */
-const isAskedBeforeSessionChange = (surface: UnsavedWorkSurface): boolean =>
-  surface !== "file-upload";
-
-/** An upload goes on until the server has changed the session; after that it
- *  has nothing left to be saved to, like everything else on the page. */
-const isLeftWithSession = (surface: UnsavedWorkSurface): boolean =>
-  leavePhase() === "page-ends" ||
-  (isAskedBeforeSessionChange(surface) && isOpenWorkLeft()) ||
-  (surface === "chat-draft" && isMemberGone());
-
-/** The member's session ended, or the page is on its way out: an unsent chat
- *  does not hold up what the app does next. */
-const isMemberGone = (): boolean =>
-  isDocumentEnding() || (readPageMember() !== null && readsNobodySignedIn());
-
-/** Whether the address being opened leaves the work alone. An editor asks
- *  before a download too, since one that fails replaces the page. */
-const isKeptByPage = (surface: UnsavedWorkSurface): boolean => {
-  const reason = pageStaysFor();
-  return (
-    reason === "other-app" ||
-    (reason === "download" && surface === "chat-draft")
-  );
-};
-
-/** Whether the browser asks before it drops work of the surface. */
-const isAskedOnClose = (surface: UnsavedWorkSurface): boolean =>
-  !isKeptByPage(surface) && !isLeftWithSession(surface);
 
 /** Whoever leaves a held page is asked once about all of its work
  *  (`page-document-install.ts`). */
@@ -108,10 +55,12 @@ const HOLDS_TYPED_TEXT = {
   "import-report": false,
   "knowledge-field": true,
   "inspector-tab": true,
+  "pdf-content-editor": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,
   "skill-editor": true,
   "template-studio": true,
+  "waiting-change": false,
 } as const satisfies Record<UnsavedWorkSurface, boolean>;
 
 /**

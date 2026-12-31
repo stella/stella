@@ -706,7 +706,7 @@ const ContactTableRow = ({
 
   return (
     <TableRow
-      className="hover:bg-accent/30 focus-visible:ring-ring group cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      className="hover:bg-muted-subtle focus-visible:ring-ring group cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset"
       onClick={openContact}
       onKeyDown={(event) => {
         if (event.currentTarget !== event.target) {
@@ -1277,7 +1277,7 @@ const CreateContactDialog = ({
                     </form.Field>
 
                     {isAresEnabled ? (
-                      <div className="bg-muted/20 flex flex-col gap-3 rounded-md border p-3">
+                      <div className="bg-muted-subtle flex flex-col gap-3 rounded-md border p-3">
                         <div>
                           <p className="text-sm font-medium">
                             {t("contacts.create.aresTitle")}

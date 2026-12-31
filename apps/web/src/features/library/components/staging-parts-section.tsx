@@ -290,7 +290,7 @@ export const StagingPartsSection = ({
   return (
     <>
       {warnings.length > 0 ? (
-        <div className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs">
+        <div className="bg-muted-subtle flex flex-col gap-1 rounded-md border px-3 py-2 text-xs">
           {warnings.slice(0, 4).map((warning) => (
             <div
               key={keyOfWarning(warning)}

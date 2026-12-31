@@ -19,14 +19,18 @@ import { DEFAULT_SANDBOX_LIMITS } from "@/api/handlers/chat/tools/execute/sandbo
 import { buildHostBridgePrelude } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
 import { runScriptProcess } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
-import { readDarklinePages } from "@/api/lib/files/darkline";
+import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
+import { createDocxLightWorkerHost } from "@/api/lib/file-scan/docx-parser-host";
 import {
   blankPagePdf,
   labelPdfForModel,
 } from "@/api/lib/files/darkline-page-editor";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
-import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
+import {
+  readIsolatedPdfTextPages,
+  readPdfTextLines,
+} from "@/api/lib/files/pdf-text-lines";
 import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
@@ -116,26 +120,22 @@ const checkLocalOcrWorker = async () => {
   }
 };
 
-/** The CLI is a published build: page text is what the page draws. */
-const checkNativePdfText = async () => {
+const checkDrawnPdfText = async () => {
   const drawn = "Drawn text";
   for (const marking of PDF_MARKINGS) {
     const pdf = markedPdf({ drawn, property: "Property", marking });
-    const pages = await readDarklinePages({
-      stdin: new Blob([pdf]),
-      timeoutMs: 30_000,
-    });
+    const pages = await readIsolatedPdfTextPages(pdf, 30_000);
     if (pages.isErr()) {
-      panic("The native PDF reader did not read the sample", pages.error);
+      panic("The PDF text worker did not read the sample", pages.error);
     }
     if (pages.value.join("\n").trim() !== drawn) {
-      panic("The native PDF reader's text differs from the drawn page");
+      panic("The PDF text worker's text differs from the drawn page");
     }
   }
 };
 
 const checkPdfWorker = async () => {
-  await checkNativePdfText();
+  await checkDrawnPdfText();
   const result = await spawnWorker({
     workerPath: pdfWorkerPath(),
     args: [PDF_WORKER_OPERATION.encryption],
@@ -263,9 +263,36 @@ const checkChatScriptWorker = async () => {
   }
 };
 
+const checkDocxParserWorker = async (): Promise<void> => {
+  const docxBytes = new Uint8Array(
+    await createTemplateBuffer({ type: "stella" }),
+  );
+  const ab = docxBytes.buffer.slice(
+    docxBytes.byteOffset,
+    docxBytes.byteOffset + docxBytes.byteLength,
+  );
+  const host = createDocxLightWorkerHost();
+  try {
+    const extracted = await host.execute({
+      op: "extractDocxText",
+      bytes: ab,
+      priority: "interactive",
+    });
+    if (Result.isError(extracted)) {
+      panic("docx parser worker failed smoke probe", extracted.error);
+    }
+    if (!Array.isArray(extracted.value.paragraphs)) {
+      panic("docx parser worker did not return paragraphs");
+    }
+  } finally {
+    host.shutdown();
+  }
+};
+
 export const RUNTIME_WORKER_PROBES = {
   chatScript: checkChatScriptWorker,
   documentMask: checkDocumentMaskWorker,
+  docxParser: checkDocxParserWorker,
   extraction: checkExtractionWorker,
   officeEvidence: checkOfficeEvidenceWorker,
   ocrLocal: checkLocalOcrWorker,

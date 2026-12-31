@@ -1,9 +1,8 @@
-import { lazy } from "react";
-
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { framePart } from "@/components/frame-part";
 import { detached } from "@/lib/detached";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceView } from "@/lib/workspaces/queries/views.logic";
@@ -23,10 +22,10 @@ import { TableLayout } from "@/routes/_protected.workspaces/$workspaceId/-compon
 import { ViewBodyBoundary } from "./-$viewId.index.pending";
 
 // The AVT view loads only after caller feature admission.
-const AvtRoute = lazy(async () => {
+const AvtRoute = framePart(async () => {
   const m = await import("@/features/avt/avt-route");
   return { default: m.AvtRoute };
-});
+}, "inline");
 
 const routeApi = getRouteApi("/_protected/workspaces/$workspaceId/$viewId/");
 

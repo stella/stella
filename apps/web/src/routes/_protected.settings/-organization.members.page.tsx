@@ -4,13 +4,17 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useSearch } from "@tanstack/react-router";
 import { useNow, useTranslations } from "use-intl";
 
+import { directedLine, isolatedText } from "@stll/api-contract/display-name";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
 import { ContextMenuActionItems } from "@stll/ui/context-menu";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { DottedDetail } from "@stll/ui/dotted-detail";
@@ -42,6 +46,7 @@ import {
 } from "@/lib/organization/ai-client-access";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useManageOrganizationGroups } from "@/lib/organization/groups";
+import { memberNameToType } from "@/lib/organization/member-name.logic";
 import {
   useCancelInvitation,
   useInviteMember,
@@ -284,7 +289,7 @@ export const MembersPage = () => {
                   />
                 </SettingsFoldTrigger>
                 <CollapsiblePanel>
-                  <ul className="divide-border/60 divide-y">
+                  <ul className="divide-border-subtle divide-y">
                     <SettingsRow
                       control="value"
                       title={t("common.role")}
@@ -307,6 +312,7 @@ export const MembersPage = () => {
                         isSelf={isSelf}
                         memberEmail={member.user.email}
                         memberId={member.id}
+                        memberName={member.user.name}
                         memberRole={member.role}
                       />
                     </SettingsRow>
@@ -461,6 +467,16 @@ const MemberActions = ({
       setDialog(null);
     }
   };
+  const nameToType = memberNameToType(name);
+  const question = {
+    cancelLabel: t("common.cancel"),
+    confirmLabel: t("common.removeMember"),
+    describeFailure: (error: unknown) =>
+      describeUserError(error, t("errors.actionFailed")),
+    onConfirm: handleConfirm,
+    onOpenChange: handleOpenChange,
+    open: true,
+  };
   const aiAccess = useUpdateMemberAiClientAccess(id);
   const actions: EntityAction[] = [];
   if (access === "manage-and-reset") {
@@ -492,23 +508,27 @@ const MemberActions = ({
           open
         />
       )}
-      {dialog === "remove" && (
-        <DestructiveConfirmDialog
-          cancelLabel={t("common.cancel")}
-          confirmation={email}
-          confirmLabel={t("common.removeMember")}
-          description={name}
-          describeFailure={(error) =>
-            describeUserError(error, t("errors.actionFailed"))
-          }
-          inputLabel={t("organization.members.typeEmailToConfirm", { email })}
-          loading={mutation.isPending}
-          onConfirm={handleConfirm}
-          onOpenChange={handleOpenChange}
-          open
-          title={t("common.removeMember")}
-        />
-      )}
+      {dialog === "remove" &&
+        (nameToType === null ? (
+          <DestructiveConfirm
+            {...question}
+            title={t("organization.members.removeTitle", {
+              member: directedLine(email, "ltr"),
+            })}
+          />
+        ) : (
+          <DestructiveConfirmDialog
+            {...question}
+            confirmation={nameToType}
+            // Two members can have the same name.
+            description={<bdi dir="ltr">{email}</bdi>}
+            inputLabel={t("organization.members.typeNameToConfirm")}
+            phrase="in-title"
+            title={t("organization.members.removeTitle", {
+              member: isolatedText(nameToType),
+            })}
+          />
+        ))}
     </>
   );
 };

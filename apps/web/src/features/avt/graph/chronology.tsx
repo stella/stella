@@ -251,7 +251,7 @@ const ChronologyItem = ({
                     onClick={() => onOpenClaim(claim)}
                     variant="plain"
                   >
-                    <span className="bg-card hover:bg-muted/60 flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                    <span className="bg-card hover:bg-muted flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
                       <StateSwatch state={claim.state} />
                       <span className="shrink-0 font-medium">
                         {t(STATE_META[claim.state].chipKey)}

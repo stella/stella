@@ -167,7 +167,7 @@ export const ClipboardImagePreview = ({
     <img
       alt={alt}
       className={cn(
-        "size-full object-contain outline outline-black/6",
+        "outline-border-subtle size-full object-contain outline",
         className,
       )}
       draggable={false}

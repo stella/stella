@@ -5,7 +5,7 @@
 +pub mod stamp;
 @@ -84 +84 @@
 -pub use pages::{Metadata, get_metadata};
-+pub use pages::{Metadata, get_metadata, set_metadata};
++pub use pages::{Metadata, crop as crop_page_boxes, get_metadata, rotate as rotate_pages, set_metadata};
 --- a/crates/ops/src/edit/scan.rs
 +++ b/crates/ops/src/edit/scan.rs
 @@ -135 +135 @@

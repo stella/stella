@@ -5,7 +5,6 @@
     "pageArea": "Area on page {page}",
     "removeArea": "Remove the marked area on page {page}",
     "startMarking": "Mark areas",
-    "stopMarking": "Done marking",
-    "title": "Marked areas"
+    "stopMarking": "Done marking"
   }
 }

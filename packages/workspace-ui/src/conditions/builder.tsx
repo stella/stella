@@ -376,7 +376,7 @@ const NestedGroupRow = ({
         index={index}
         onCombinator={onSetCombinator}
       />
-      <div className="border-border/70 bg-muted/20 flex flex-1 items-start gap-2 rounded-md border p-2">
+      <div className="border-border bg-muted-subtle flex flex-1 items-start gap-2 rounded-md border p-2">
         <div className="flex-1">
           <ConditionBuilderTree
             capabilities={capabilities}

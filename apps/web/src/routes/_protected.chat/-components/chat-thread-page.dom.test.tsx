@@ -181,6 +181,7 @@ afterEach(() => {
   sends.length = 0;
   forks.length = 0;
   backgroundReads.length = 0;
+  threadReads.clear();
   openedRouter = null;
   unexpected.length = 0;
   // Where the page remembers that a chat was shared with the reader.
@@ -269,6 +270,7 @@ type ServeOptions = {
 
 /** Each read of the chat's background work, by its path. */
 const backgroundReads: string[] = [];
+const threadReads = new Set<string>();
 
 /** Each kept rewrite the page read, by its path. */
 const rewriteReads: string[] = [];
@@ -420,6 +422,7 @@ const serveSavedBuilder = ({
           `/chat/threads/${threadRef.threadId}/suggested-prompts`,
         )
       ) {
+        threadReads.add("suggested-prompts");
         return Response.json({
           prompts: [],
           absence: { type: "not_for_this_chat" },
@@ -519,6 +522,7 @@ const serveSavedBuilder = ({
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) &&
         request.method === "GET"
       ) {
+        threadReads.add("queue");
         return Response.json({
           hold: queueHold(),
           items: queuedBy.map((senderUserId, index) => ({
@@ -1259,6 +1263,7 @@ test("a co-worker sends as themselves and acts only on their own queued message"
   const ui = await openThreadPage(createClient());
   await ui.findByText(`Queued by ${OTHER_COWORKER_ID}`);
 
+  expect(threadReads).toEqual(new Set(["queue"]));
   // The composer is theirs, and says whom the message goes in as.
   expect(ui.getAllByRole("textbox").length).toBeGreaterThan(0);
   const notice = ui.container.querySelector(
@@ -1784,6 +1789,7 @@ test("a viewer sees no composer, queue or notice of a co-worked chat", async () 
 
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(`Queued by ${OTHER_COWORKER_ID}`)).toBeNull();
+  expect(threadReads.size).toBe(0);
   expect(
     ui.container.querySelector("[data-chat-shared-context-notice]"),
   ).toBeNull();

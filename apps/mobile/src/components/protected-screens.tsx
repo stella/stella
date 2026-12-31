@@ -284,10 +284,8 @@ const Screens = () => {
               name="keyboard/dictate"
               options={{ ...pushedScreen, presentation: "modal" }}
             />
-            <Stack.Screen
-              name="keyboard/setup"
-              options={{ ...pushedScreen, presentation: "modal" }}
-            />
+            <Stack.Screen name="keyboard/setup" options={pushedScreen} />
+            <Stack.Screen name="dictation-settings" options={pushedScreen} />
             <Stack.Screen
               name="dictation"
               options={{ ...pushedScreen, presentation: "modal" }}

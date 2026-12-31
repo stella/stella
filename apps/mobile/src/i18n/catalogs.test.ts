@@ -36,11 +36,12 @@ describe("mobile catalogues", () => {
   test.each(UI_LOCALES)(
     "%s shows a citation as its own rules write it",
     (locale) => {
-      const hint = CATALOGS[locale].settings.dictationCitationsHint;
-      const [spoken = "", written, ...rest] = Array.from(
-        hint.matchAll(/[“„«] ?(.+?) ?[“”»]/gu),
-        ([, quoted]) => quoted,
+      const example = CATALOGS[locale].settings.citationExample;
+      const [quoted = "", written, ...rest] = example.split(
+        locale === "ar" ? " ← " : " → ",
       );
+      const spoken = /^[“„«]\s*([^“„«”»]+?)\s*[“”»]$/u.exec(quoted)?.[1] ?? "";
+      expect(spoken).not.toBe("");
       expect(rest).toEqual([]);
       expect(written).toBe(
         writeCitations(spoken, citationLanguagesOf([locale])),

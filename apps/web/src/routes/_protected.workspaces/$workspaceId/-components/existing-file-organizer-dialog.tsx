@@ -1020,7 +1020,7 @@ const SummaryBar = ({ isGenerating, summary }: SummaryBarProps) => {
   const t = useTranslations();
 
   return (
-    <div className="bg-muted/40 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-2 text-sm">
+    <div className="bg-muted-subtle mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-2 text-sm">
       {isGenerating ? (
         <span
           aria-busy="true"
@@ -1515,7 +1515,7 @@ const OrganizerFolderNode = ({
             onClick={() => setIsEditing(true)}
             variant="plain"
           >
-            <TruncatedText className="hover:bg-muted/40 rounded-sm px-1 font-medium">
+            <TruncatedText className="hover:bg-muted-subtle rounded-sm px-1 font-medium">
               {folder.name}
             </TruncatedText>
           </Button>
@@ -1525,7 +1525,7 @@ const OrganizerFolderNode = ({
         </span>
       </div>
       {isExpanded && hasChildren && (
-        <ul className="border-border/72 ms-4 border-s">
+        <ul className="border-border ms-4 border-s">
           {[...folder.children.values()].map((child) => (
             <OrganizerFolderNode
               disabled={disabled}
@@ -1602,7 +1602,7 @@ const OrganizerFileNode = ({
   return (
     <li
       className={cn(
-        "group hover:bg-muted/40 flex items-start gap-2 rounded-sm px-2 py-1.5 transition-opacity",
+        "group hover:bg-muted-subtle flex items-start gap-2 rounded-sm px-2 py-1.5 transition-opacity",
         isDragging && "opacity-50",
       )}
       ref={liRef}

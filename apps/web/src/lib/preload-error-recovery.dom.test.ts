@@ -27,9 +27,20 @@ const {
   classifyFailedChunkLoad,
   holdReloadWhileSaving,
   installPreloadErrorRecovery,
+  isWorkOpen,
   recoverFromStaleDeploymentLoad,
+  resumeHeldUpdateOnNavigation,
   shouldHoldReload,
 } = await import("./preload-error-recovery");
+const { createElement } = await import("react");
+const { act, cleanup, render } = await import("@testing-library/react");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} = await import("@tanstack/react-router");
 
 const { registerTypedText } = await import("@/hooks/typed-text");
 const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
@@ -52,6 +63,7 @@ const personEvent = (type: string) =>
   });
 
 afterEach(() => {
+  cleanup();
   holdReloadWhileSaving(() => false);
   window.history.replaceState(null, "", "/");
   browserStorage("session")?.clear();
@@ -148,6 +160,16 @@ describe("failed chunk recovery", () => {
     expect(shouldHoldReload()).toBe(false);
   });
 
+  // Before any case that types: the page remembers the last change for good.
+  test("a save on its way holds the reload although nobody typed", () => {
+    let saving = true;
+    const release = holdReloadWhileSaving(() => saving);
+    expect(shouldHoldReload()).toBe(true);
+    saving = false;
+    expect(shouldHoldReload()).toBe(false);
+    release();
+  });
+
   test("a panel that stays beside the next page holds the reload while the cursor is in it", () => {
     installPreloadErrorRecovery();
     window.history.replaceState(null, "", "/beside-a-panel");
@@ -228,6 +250,87 @@ describe("failed chunk recovery", () => {
       release();
     },
   );
+
+  test("an update held for open work is taken up once, at the first page change without it", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => await Promise.resolve(Response.json({ commit: "new" })),
+        { preconnect: () => undefined },
+      ),
+    );
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    const root = createRootRoute();
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/first"] }),
+      isServer: false,
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "$" }),
+      ]),
+    });
+    render(createElement(RouterProvider, { router }));
+    const open = async (href: string) => {
+      const resolved = Promise.withResolvers<undefined>();
+      const stop = router.subscribe("onResolved", () => {
+        resolved.resolve(undefined);
+      });
+      await act(async () => {
+        await router.navigate({ href });
+        await resolved.promise;
+      });
+      stop();
+    };
+    await open("/start");
+    const stop = resumeHeldUpdateOnNavigation(router);
+    await open("/nothing-held");
+    expect(reload).not.toHaveBeenCalled();
+
+    const release = registerUnsavedWork();
+    await recoverFromStaleDeploymentLoad(CHUNK_ERROR);
+    await open("/still-unsaved");
+    expect(reload).not.toHaveBeenCalled();
+
+    release();
+    await open("/still-unsaved?tab=notes");
+    expect(reload).not.toHaveBeenCalled();
+    await open("/saved");
+    expect(reload).toHaveBeenCalledTimes(1);
+    await open("/later");
+    expect(reload).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  test("an update held for open work is taken up when the tab is hidden, not when it is shown", async () => {
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => await Promise.resolve(Response.json({ commit: "new" })),
+        { preconnect: () => undefined },
+      ),
+    );
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    const visibility = spyOn(document, "visibilityState", "get");
+    installPreloadErrorRecovery();
+    const release = registerUnsavedWork();
+    await recoverFromStaleDeploymentLoad(CHUNK_ERROR);
+    release();
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).not.toHaveBeenCalled();
+    visibility.mockReturnValue("hidden");
+    // Without a connection a reload would leave the browser's own error page.
+    setOnline(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).not.toHaveBeenCalled();
+    // Nobody is told to save work that is not there.
+    expect(isWorkOpen()).toBe(false);
+    setOnline(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 
   test("somebody who asks again gets on after a change, but not over open work", async () => {
     spyOn(globalThis, "fetch").mockImplementation(

@@ -8,7 +8,7 @@ prepare_pdf() (
   cd "packages/$1"
   if [[ $1 == pdf-engine ]]; then
     bash prepare-upstream.sh
-    cp ../../apps/api/src/lib/files/pdf-signing/fonts/DejaVuSans.ttf upstream/vendor/hayro-font/assets/
+    cp fonts/DejaVuSans.ttf upstream/vendor/hayro-font/assets/
     patch -p1 <standard-font.patch
     patch -p1 <without-text.patch
   else

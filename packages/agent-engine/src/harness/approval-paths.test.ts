@@ -23,7 +23,10 @@ import {
   localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
-import { spelledOutValue } from "@stll/api-contract/chat-local-run-shown-text";
+import {
+  spelledOutName,
+  spelledOutValue,
+} from "@stll/api-contract/chat-local-run-shown-text";
 import {
   localRunProposedPlan,
   localRunToolView,
@@ -48,6 +51,7 @@ import { ClaudeCodeTurnSession } from "./claude-code/turn";
 import type { AppServerClient } from "./codex/app-server-client";
 import { CodexTurnSession } from "./codex/turn";
 import { type HarnessEvent, harnessSessionId } from "./events";
+import { isPlacedByReader, runRelativePath } from "./step-output";
 import { harnessEventsToChunks } from "./stream-chunks";
 
 /**
@@ -111,6 +115,14 @@ type Asked = {
   command?: string;
   /** What else the harness's request holds. */
   more?: Record<string, unknown>;
+  /** The step's kind, the level and the session it is asked at, in ACP. */
+  step?: {
+    kind: "read" | "edit" | "move";
+    approvals: "ask" | "auto";
+    session: "main" | "child";
+    /** Where the call names its files. */
+    by: "location" | "input" | "diff";
+  };
   /** The tool asked about, for a harness that asks about any. */
   tool?: { name: string; input: Record<string, unknown> };
 };
@@ -293,14 +305,21 @@ const codex =
     };
   };
 
-const acp: Drive = ({ opened, asked, cwd, tool }) => {
+const acp: Drive = ({
+  opened,
+  asked,
+  cwd,
+  tool,
+  step = { kind: "edit", approvals: "ask", session: "child", by: "location" },
+}) => {
+  const asking = step.session === "main" ? "main" : CHILD;
   const answers: unknown[] = [];
   const session = new AcpTurnSession({
     gracePeriodMs: 10,
     detached: () => undefined,
     displayName: "Agent",
     mcpNames: { stella: "stella", others: [] },
-    policy: { approvals: "ask", network: "open", fs: "workspace" },
+    policy: { approvals: step.approvals, network: "open", fs: "workspace" },
     workspaceDir: WORKSPACE,
     unreadablePaths: [],
     onPromptError: () => undefined,
@@ -329,20 +348,33 @@ const acp: Drive = ({ opened, asked, cwd, tool }) => {
   const call = {
     toolCallId: "call-1",
     ...(tool === undefined
-      ? { title: "Change files", kind: "edit" }
+      ? { title: "Change files", kind: step.kind }
       : { title: tool.name, kind: "other", rawInput: tool.input }),
   };
   const locations = (files: readonly string[]) =>
     files.map((file) => ({ path: file }));
-  update(CHILD, {
+  const named = {
+    location: { locations: locations(asked) },
+    input: { locations: [], rawInput: { paths: asked } },
+    diff: {
+      locations: [],
+      content: asked.map((file) => ({
+        type: "diff",
+        path: file,
+        oldText: "a",
+        newText: "b",
+      })),
+    },
+  };
+  update(asking, {
     ...call,
     sessionUpdate: "tool_call",
     status: "pending",
     locations: locations(opened),
   });
   session.handlers.request(1, "session/request_permission", {
-    sessionId: CHILD,
-    toolCall: { ...call, locations: locations(asked) },
+    sessionId: asking,
+    toolCall: { ...call, ...named[step.by] },
     options: [
       { optionId: "yes", kind: "allow_once" },
       ...(tool === undefined
@@ -355,7 +387,7 @@ const acp: Drive = ({ opened, asked, cwd, tool }) => {
     turn: session.turn(),
     answers,
     change: (files) => {
-      update(CHILD, {
+      update(asking, {
         toolCallId: call.toolCallId,
         sessionUpdate: "tool_call_update",
         locations: locations(files),
@@ -604,6 +636,206 @@ describe.each(ADAPTERS)("an approval of $name", ({ name, drive, worksIn }) => {
       });
       expect(JSON.stringify(answers)).toMatch(/deny|decline|"no"/u);
     }
+  });
+});
+
+/** Paths whose place only their reader knows. */
+const placedByReader = fc
+  .record({
+    start: fc.oneof(
+      fc.constantFrom(
+        "~/",
+        "~\\",
+        "~root/",
+        "~root",
+        " ~/",
+        "file:",
+        "FILE:///",
+      ),
+      fc
+        .tuple(
+          fc.constantFrom("", " "),
+          fc.stringMatching(/^[A-Za-z_]\w{0,8}$/u),
+          fc.constantFrom("$A", `\${A}`, "$env:A", "%A%"),
+          fc.constantFrom("/", "\\"),
+        )
+        .map(
+          ([space, name, form, separator]) =>
+            `${space}${form.replace("A", () => name)}${separator}`,
+        ),
+      fc.stringMatching(/^[a-z][a-z0-9+.-]{1,8}:\/\/$/u),
+    ),
+    rest: fc.array(
+      fc.constantFrom("a.md", ".zshrc", ".ssh", "child", "..", "."),
+      { maxLength: 4 },
+    ),
+  })
+  .map(({ start, rest }) => `${start}${rest.join("/")}`);
+
+/** The same with nothing after it. */
+const placedByReaderAlone = fc.constantFrom(
+  "~",
+  "$HOME",
+  `\${HOME}`,
+  "$env:HOME",
+  "%USERPROFILE%",
+);
+
+describe("a path only its reader can place", () => {
+  /** That a step is asked about and not let through, with `given` as written. */
+  const isAsked = async (drive: Drive, call: Asked, given: string) => {
+    const { turn, answers, stop } = drive(call);
+    // Let through or refused, it would have its answer by now.
+    expect(answers).toEqual([]);
+    const sent = await sentPaths(await untilAsked(turn));
+    stop();
+    expect(answers).toEqual([]);
+    expect(sent).toContain(spelledOutName(given));
+  };
+
+  test("is asked about as written by every agent", async () => {
+    await assertProperty(
+      "is asked about as written by every agent",
+      fc.property(
+        fc.constantFrom(...ADAPTERS),
+        fc.oneof(placedByReaderAlone, placedByReader),
+        async ({ drive }, given) => {
+          await isAsked(
+            drive,
+            { opened: ["a.md"], asked: [given], cwd: WORKSPACE },
+            given,
+          );
+        },
+      ),
+    );
+  });
+
+  test.each([
+    ["read", "ask", "main"],
+    ["read", "ask", "child"],
+    ["edit", "auto", "main"],
+    ["edit", "auto", "child"],
+    ["move", "auto", "main"],
+    ["move", "auto", "child"],
+  ] as const)(
+    "asks for a %s in %s, %s session",
+    async (kind, approvals, session) => {
+      const given = "~/.zshrc";
+      await isAsked(
+        acp,
+        {
+          opened: ["a.md"],
+          asked: kind === "move" ? ["a.md", given] : [given],
+          cwd: path.join(WORKSPACE, "child"),
+          step: { kind, approvals, session, by: "location" },
+        },
+        given,
+      );
+    },
+  );
+
+  test("is asked about in every kind of ACP step, at each level and session", async () => {
+    await assertProperty(
+      "is asked about in every kind of ACP step, at each level and session",
+      fc.property(
+        fc.record({
+          kind: fc.constantFrom("read", "edit", "move"),
+          approvals: fc.constantFrom("ask", "auto"),
+          session: fc.constantFrom("main", "child"),
+          by: fc.constantFrom("location", "input", "diff"),
+        }),
+        fc.oneof(placedByReaderAlone, placedByReader),
+        async (step, given) => {
+          await isAsked(
+            acp,
+            {
+              opened: ["a.md"],
+              asked: step.kind === "move" ? ["a.md", given] : [given],
+              cwd: path.join(WORKSPACE, "child"),
+              step,
+            },
+            given,
+          );
+        },
+      ),
+    );
+  });
+
+  test("is told from a folder of that name wherever a step or card names it", async () => {
+    const inside = path.join(WORKSPACE, "~", "a.md");
+    expect(runRelativePath(inside, WORKSPACE)).toBe("./~/a.md");
+    const { turn, stop } = claude({
+      opened: [inside],
+      asked: [inside],
+      cwd: WORKSPACE,
+      tool: { name: "Read", input: { file_path: inside } },
+    });
+    const scope = await sentScope(await untilAsked(turn));
+    stop();
+    expect(scope.paths).toEqual(["./~/a.md"]);
+    // The path is listed, so no field names it again.
+    expect(scope.fields).toEqual([]);
+  });
+
+  test("is never a file or a pattern in the folder, on any system", () => {
+    for (const disk of DISKS) {
+      const system = systemOf(diskOf(disk));
+      const cwd = `${disk.root}run`;
+      const named = (given: string) =>
+        approvalPathNames(touchedPaths([given], cwd, system), cwd, system);
+      for (const given of [
+        "~",
+        "~/a",
+        "~\\a",
+        "~name/a",
+        "~name",
+        "~notes.txt",
+        " ~name",
+        "file:a",
+        "xy://a",
+        "$HOME",
+        "$_a1/a",
+        `\${HOME}/a`,
+        "$env:HOME\\a",
+        "%USERPROFILE%\\a",
+        "%ProgramFiles(x86)%\\a",
+        " $HOME/a",
+      ]) {
+        expect(touchedPaths([given], cwd, system)).toEqual([
+          { type: "unplaced", path: given },
+        ]);
+        expect(touchedPattern(`${given}/*`, cwd, system)).toEqual({
+          type: "unplaced",
+          path: `${given}/*`,
+        });
+        expect(named(given)).toEqual([spelledOutName(given)]);
+      }
+      // Plain names, as Word gives its own files.
+      for (const given of [
+        "~$letter.docx",
+        "a~/b",
+        "file",
+        "$letter.docx",
+        "$5000 offer.docx",
+        "$5/a",
+        "50% share.docx",
+        "100%.txt",
+        "%.md",
+        "%a/b",
+        "a$HOME/b",
+        "$RECYCLE.BIN",
+      ]) {
+        expect(touchedPaths([given], cwd, system)[0]?.type).toBe("located");
+        expect(named(given)).toEqual([given]);
+      }
+      // A folder of that name reads as one in the run's folder.
+      expect(named("./~/a")).toEqual(["./~/a"]);
+      expect(named("./$HOME/a")).toEqual(["./$HOME/a"]);
+      expect(named("./~notes.txt")).toEqual(["./~notes.txt"]);
+    }
+    expect(["C:\\run\\a", "C:/run/a", "C:a"].filter(isPlacedByReader)).toEqual(
+      [],
+    );
   });
 });
 
@@ -1529,12 +1761,20 @@ describe("a request for more access", () => {
       entries: [
         { path: { type: "glob_pattern", pattern: "**/*.md" }, access: "read" },
         { path: { type: "special", value: { kind: "root" } }, access: "read" },
+        {
+          path: {
+            type: "special",
+            value: { kind: "project_roots", subpath: "~/a" },
+          },
+          access: "read",
+        },
       ],
     });
     expect(await sentPaths(events)).toEqual([
       "child",
       OUTSIDE,
       path.parse(ROOT).root,
+      "~/a",
       "**/*.md",
     ]);
   });

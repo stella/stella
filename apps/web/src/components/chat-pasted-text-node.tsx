@@ -21,7 +21,10 @@ import {
   ChatAttachmentChip,
   ChatCommandChip,
 } from "@/components/chat/chat-draft-attachment-chips";
-import { CHIP_PILL_MAX_WIDTH_CLASS } from "@/components/chip-scale";
+import {
+  CHIP_PILL_MAX_WIDTH_CLASS,
+  CHIP_SKILL_MAX_WIDTH_CLASS,
+} from "@/components/chip-scale";
 import { ReferenceChip } from "@/components/references/reference-chip";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -141,7 +144,9 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
             // The button is as wide as its chip, so the line's cap sits on it.
             // On the chip, the cap would be a share of the chip's own width
             // and cut every name, however short.
-            CHIP_PILL_MAX_WIDTH_CLASS.text,
+            attrs.source === "skill"
+              ? CHIP_SKILL_MAX_WIDTH_CLASS.field
+              : CHIP_PILL_MAX_WIDTH_CLASS.text,
             "[&>[data-chip-kind=reference]]:max-w-full",
           )}
           contentEditable={false}
@@ -179,7 +184,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
                 pasted text reads in small monospace. A fixed-height field
                 scrolls a long paste inside itself, with no resize grip, so
                 the popover keeps its size. */}
-            <div className="bg-muted/40 focus-within:ring-ring text-2xs rounded-md border font-mono whitespace-pre-wrap focus-within:ring-2">
+            <div className="bg-muted-subtle focus-within:ring-ring text-2xs rounded-md border font-mono whitespace-pre-wrap focus-within:ring-2">
               <Textarea
                 aria-label={t("common.edit")}
                 dir={contentDir(draftText)}

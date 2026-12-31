@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { Link, useMatch } from "@tanstack/react-router";
+import { useMatch } from "@tanstack/react-router";
 import type { ResolveParams } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,6 +20,7 @@ import { cn } from "@stll/ui/utils";
 
 import { MatterSwitcher } from "@/components/breadcrumbs/matter-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
+import { TrailLink } from "@/components/breadcrumbs/shared";
 import { MatterNumberHint } from "@/components/matter-number-hint";
 import {
   MatterColorContextPicker,
@@ -201,7 +202,8 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
   const clientSegment = client ? (
     <>
       <BreadcrumbItem className="min-w-8 shrink-20">
-        <Link
+        <TrailLink
+          isParent
           className="hover:text-foreground min-w-0"
           onClick={() => {
             // Clear active filters and group by client so the full grouped
@@ -216,14 +218,15 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
           <TruncatedText render={<BidiText />}>
             {client.displayName}
           </TruncatedText>
-        </Link>
+        </TrailLink>
       </BreadcrumbItem>
       <BreadcrumbSeparator className="shrink-0" />
     </>
   ) : (
     <>
       <BreadcrumbItem className="min-w-8 shrink-20">
-        <Link
+        <TrailLink
+          isParent
           className="hover:text-foreground text-muted-foreground min-w-0"
           onClick={() => {
             updateMattersConfig({ clientFilter: null });
@@ -231,7 +234,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
           to="/workspaces"
         >
           <TruncatedText>{t("workspaces.parties.personalLabel")}</TruncatedText>
-        </Link>
+        </TrailLink>
       </BreadcrumbItem>
       <BreadcrumbSeparator className="shrink-0" />
     </>
@@ -338,12 +341,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
                   onOpenContextMenu={() => startEditingName()}
                   preserveNativeTargets={false}
                 >
-                  <Link
-                    activeOptions={{
-                      exact: true,
-                      includeSearch: false,
-                    }}
-                    activeProps={{ className: "text-foreground" }}
+                  <TrailLink
                     className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center gap-1.5 pointer-coarse:min-h-6 pointer-coarse:min-w-6"
                     params={{
                       workspaceId,
@@ -370,7 +368,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
                         </span>
                       </ContextMenuSurface>
                     ) : null}
-                  </Link>
+                  </TrailLink>
                 </ContextMenuSurface>
                 {isEditingRef ? null : (
                   <MatterSwitcher matter={workspace} revealOnHover />
@@ -423,12 +421,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
           onOpenContextMenu={() => startEditingName()}
           preserveNativeTargets={false}
         >
-          {/* Same weight as the crumb on every other matter route: the root
-              shows only until its default view redirect runs, so a bold name
-              here flashes on each click. */}
-          <Link
-            activeOptions={{ exact: true, includeSearch: false }}
-            activeProps={{ className: "text-foreground" }}
+          <TrailLink
             className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
             dir="auto"
             onClick={() => {
@@ -443,7 +436,7 @@ const MatterBreadcrumb = ({ workspaceId }: WorkspaceBreadcrumbProps) => {
             >
               {displayName}
             </TruncatedText>
-          </Link>
+          </TrailLink>
         </ContextMenuSurface>
         {referenceSegment}
         {isEditingRef ? null : <MatterSwitcher matter={workspace} />}

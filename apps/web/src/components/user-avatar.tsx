@@ -25,7 +25,6 @@ type UserIdentityProps = {
   image?: string | null | undefined;
   name?: string | null;
   deleted?: boolean | undefined;
-  hideAvatar?: boolean;
   secondaryText?: string | null;
   className?: string;
   avatarClassName?: string;
@@ -37,7 +36,6 @@ type UserIdentityProps = {
 export const UserIdentity = ({
   as: element = "div",
   deleted = false,
-  hideAvatar = false,
   image,
   name,
   secondaryText,
@@ -53,15 +51,13 @@ export const UserIdentity = ({
 
   return (
     <Component className={cn("flex min-w-0 items-center gap-2", className)}>
-      {hideAvatar ? null : (
-        <ReviewAuthorAvatar
-          className={avatarClassName}
-          deleted={deleted}
-          fallbackClassName={avatarFallbackClassName}
-          image={image}
-          name={displayName}
-        />
-      )}
+      <ReviewAuthorAvatar
+        className={avatarClassName}
+        deleted={deleted}
+        fallbackClassName={avatarFallbackClassName}
+        image={image}
+        name={displayName}
+      />
       <Component className="min-w-0 flex-1">
         <TruncatedText
           className={cn(

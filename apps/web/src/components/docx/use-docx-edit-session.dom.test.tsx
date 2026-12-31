@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -200,7 +201,7 @@ const Editor = ({
     documentLoad: "shown",
     fieldId: "019a0000-0000-7000-8000-000000000006",
     isEditing: false,
-    onBlockedUnlock: undefined,
+    isOlderVersion: false,
     onClose,
     pendingEditRequestRef: useRef(false),
     previewFile: {
@@ -300,7 +301,9 @@ type FinalizeAnswer =
   | typeof FINALIZED
   | { outcome: "no_changes" }
   | { outcome: "diverged" }
-  | { outcome: "takenOver" };
+  | { outcome: "takenOver" }
+  /** The API opens no edit: the file is not the current version's. */
+  | { outcome: "olderVersion" };
 
 /**
  * A synced document whose editor may write its SharePoint file; `finalized`
@@ -318,6 +321,7 @@ const mount = (
   onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
+  const opens: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
   const copies: Request[] = [];
@@ -344,6 +348,13 @@ const mount = (
       }
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/desktop-edit-sessions/open")) {
+        opens.push(request);
+        if (finalized.outcome === "olderVersion") {
+          return Response.json(
+            { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Older." },
+            { status: 409 },
+          );
+        }
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
@@ -531,6 +542,7 @@ const mount = (
   };
   return {
     sessionRef,
+    opens,
     checkpoints,
     checkpointAnswers,
     copies,
@@ -555,6 +567,25 @@ const settled = async (server: ReturnType<typeof mount>) => {
   await waitFor(() => expect(server.queryClient.isFetching()).toBe(0));
   await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
 };
+
+test("an edit asks for the file on screen, and says when it is an older version's", async () => {
+  const addToast = jest.spyOn(stellaToast, "add");
+  const server = mount({ outcome: "olderVersion" });
+  await act(async () => {
+    expect(await server.sessionRef.current?.open()).toBe(false);
+  });
+  expect(server.opens).toHaveLength(1);
+  expect(await server.opens[0]?.json()).toMatchObject({
+    shownFieldId: "019a0000-0000-7000-8000-000000000006",
+  });
+  expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+    expect.objectContaining({
+      description: messages.docxReview.blockedOlderVersion,
+    }),
+  ]);
+  addToast.mockRestore();
+  expect(server.checkpoints).toEqual([]);
+});
 
 test("a saved version of a synced document is written to SharePoint once", async () => {
   const server = mount();
@@ -852,6 +883,7 @@ for (const discard of [false, true]) {
     });
     await waitFor(() => expect(session().conflict).not.toBeNull());
     const conflict = session().conflict;
+    expect(conflict?.diverged).toBe(true);
     expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
     await act(async () => {
       conflict?.resolve(discard);

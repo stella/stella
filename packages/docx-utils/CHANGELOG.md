@@ -1,5 +1,11 @@
 # @stll/docx-utils
 
+## 0.6.0
+
+### Minor Changes
+
+- [#13662](https://github.com/stella/stella/pull/13662) [`752719f`](https://github.com/stella/stella/commit/752719fae785ea8fc70c1d650b45a44064323d14) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report where tracked changes, comments and hidden text occur in a Word document.
+
 ## 0.5.1
 
 ### Patch Changes

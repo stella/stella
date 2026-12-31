@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -62,8 +63,10 @@ test("names the delete button before any hover and asks before deleting", async 
     fireEvent.click(button);
   });
   expect(
-    screen.getByRole("alertdialog", { name: messages.contacts.deleteContact }),
-  ).toBeTruthy();
+    stripDirectionalControls(
+      screen.getByRole("alertdialog", { name: /Example Contact/u }).textContent,
+    ),
+  ).toStartWith("Delete contact “Example Contact”?");
 });
 
 test("offers nothing to a member whose role is not known to allow deleting", async () => {

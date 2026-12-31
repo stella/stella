@@ -653,7 +653,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
-    "./capped-items": ["CappedItems"],
+    "./capped-items": ["CappedItems", "shownCappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": [
@@ -1274,6 +1274,7 @@
       "useNow"
     ],
     "./effects-dom": [
+      "createObservedSystem",
       "createOscillationBreaker",
       "flatEqual",
       "useElementSize",
@@ -2505,7 +2506,8 @@
     "DateRangeFilter.orientation": ["horizontal", "vertical"],
     "DateRangeFilter.size": ["compact", "touch"],
     "DateRangeFilter.variant": ["field", "inline", "toolbar"],
-    "DestructiveActionConfirmation.phrase": ["in-title", "shown"],
+    "DestructiveActionConfirmation.phrase": ["in-label", "in-title"],
+    "DestructiveConfirmDialog.phrase": ["in-label", "in-title"],
     "DetailsGrid.density": ["compact", "default"],
     "DetailsGrid.labelWidth": ["auto", "lg", "md", "sm"],
     "DetailsGrid.orientation": ["auto", "horizontal", "vertical"],
@@ -2598,6 +2600,7 @@
     "DropdownMenuRadioItem.appearance": ["row", "segment"],
     "DropdownMenuRadioItem.indicator": ["check", "none"],
     "DropdownMenuTrigger.appearance": ["caption", "default"],
+    "DurationField.readingSpace": ["kept", "released"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
     "EntityActionsButton.size": ["sm", "xs"],

@@ -233,6 +233,7 @@ import {
 import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
+import { redactAuthoredSections } from "@/api/handlers/chat/prompt-sections";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
 import {
   type QueuedSendAnswer,
@@ -415,6 +416,7 @@ import {
 } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
+import { matterIdsWithheldFrom } from "@/api/lib/chat/model-ingress-guard";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -2678,6 +2680,7 @@ type AssembleTurnSystemPromptOptions = {
   promptTarget: ChatPromptTarget;
   requestedSkillsPrompt: PromptSection;
   sendMode: ChatSendMode;
+  withheldMatterIds: readonly SafeId<"workspace">[];
 };
 
 // The "safe" half is whatever the prompt builder declared safe. The
@@ -2692,6 +2695,7 @@ const assembleTurnSystemPrompt = ({
   promptTarget,
   requestedSkillsPrompt,
   sendMode,
+  withheldMatterIds,
 }: AssembleTurnSystemPromptOptions) => {
   const systemSafe =
     sendMode === CHAT_SEND_MODE.anonymized
@@ -2704,11 +2708,14 @@ const assembleTurnSystemPrompt = ({
     systemSafe,
     systemUntrusted: fitChatUntrustedPrompt({
       maxChars: systemPromptMaxChars(promptTarget),
-      parts: [
-        ...chatContext.systemUntrusted,
-        ...connectorSections,
-        requestedSkillsPrompt,
-      ],
+      parts: redactAuthoredSections(
+        [
+          ...chatContext.systemUntrusted,
+          ...connectorSections,
+          requestedSkillsPrompt,
+        ],
+        withheldMatterIds,
+      ),
       safeLayers: systemSafe,
     }),
   };
@@ -4356,6 +4363,15 @@ export const createSendMessage = (
           promptTarget,
           requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
+          withheldMatterIds: matterIdsWithheldFrom(
+            place.type === "computer"
+              ? {
+                  type: "local_run",
+                  scopedMatterIds: chatContext.scopedMatterIds,
+                }
+              : { type: "cloud" },
+            accessibleWorkspaceIds,
+          ),
         });
 
         yield* Result.await(lifecycle.checkAdmission());
@@ -4875,7 +4891,7 @@ type PrepareChatContextResult = Result<
     /** What the latest user message links, as the caller can read it. */
     mentionedEntities: readonly MentionedEntity[];
   },
-  HandlerError<403 | 404 | 422 | 500> | SafeDbError
+  HandlerError<403 | 404 | 422 | 500 | 503> | SafeDbError
 >;
 
 /**

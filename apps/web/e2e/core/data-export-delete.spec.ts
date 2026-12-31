@@ -21,6 +21,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS,
@@ -155,19 +156,15 @@ test(
     await page
       .getByRole("button", { name: "Delete organization", exact: true })
       .click(ready);
-    const dialog = page.getByRole("alertdialog", {
-      name: "Delete organization",
+    const { confirm, field } = typedConfirmation({
+      action: "Delete organization",
+      field: "name",
+      page,
+      text: name,
     });
-    const confirmation = dialog.getByRole("textbox", {
-      name: `Type ${name} to confirm.`,
-    });
-    const confirm = dialog.getByRole("button", {
-      name: "Delete organization",
-      exact: true,
-    });
-    await confirmation.fill(name.slice(0, -1));
+    await field.fill(name.slice(0, -1));
     await expect(confirm).toBeDisabled();
-    await confirmation.fill(name);
+    await field.fill(name);
     await confirm.click(ready);
     await expect(
       page.getByText("The organization has been deleted.").first(),

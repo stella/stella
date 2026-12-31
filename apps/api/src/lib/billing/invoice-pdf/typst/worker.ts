@@ -4,8 +4,7 @@ import initCompiler, {
 import { Worker } from "node:worker_threads";
 
 import { runInvoicePrintWorker } from "@stll/invoicing/print-worker";
-
-import dejaVuPath from "@/api/lib/files/pdf-signing/fonts/DejaVuSans.ttf" with { type: "file" };
+import dejaVuPath from "@stll/pdf-engine/fonts/DejaVuSans.ttf" with { type: "file" };
 
 import typstWasmPath from "#typst-ts-web-compiler.wasm" with { type: "file" };
 

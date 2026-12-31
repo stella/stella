@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import type {
   LibraryIngestionJobStatus,
@@ -22,6 +24,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createLibrarySourceKey } from "@/api/lib/file-key";
+import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { seedLibraryEditions } from "@/api/tests/helpers/library-editions";
 import { libraryActor } from "@/api/tests/helpers/library-rls-actor";
 import {
@@ -34,8 +37,13 @@ import {
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
 
-import { assembleMultiPartLibraryRevision } from "./assemble-revision";
+import {
+  assembleMultiPartLibraryRevision,
+  libraryParseErrorCodeOf,
+} from "./assemble-revision";
+import { IngestDocxError } from "./ingest-docx";
 import { searchLibraryEditionSections } from "./library-reads";
+import * as processRevision from "./process-revision";
 import { recordLibraryRevision } from "./revision-files";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
@@ -220,3 +228,160 @@ test.each(READINGS)(
     }
   },
 );
+
+test("busy DOCX parser marks revision failed with service_busy, and reading the same edition again transitions failed -> ready with one edition", async () => {
+  const { testDb } = fixture;
+  const { organizationId, userId, context } = libraryActor(fixture);
+  const { safeDb, scopedDb, audit } = context({
+    role: "owner",
+    method: "POST",
+    route: "/v1/library/imports/commit",
+  });
+  const scope = executeRowsScopedDb(scopedDb);
+  const runSafely = executeRowsSafeDb(safeDb);
+  const { workId, editionId } = await seedLibraryEditions({
+    scope,
+    organizationId,
+    actorUserId: userId,
+  });
+  try {
+    const revisionId = createSafeId<"libraryRevision">();
+    const part = {
+      sourceFileId: createSafeId<"librarySourceFile">(),
+      logicalPartId: "part-001",
+      partLabel: "Simple",
+      volumeLabel: null,
+    };
+    const fixturePath = path.resolve(
+      import.meta.dir,
+      "../../../../../apps/web/e2e/fixtures/simple.docx",
+    );
+    const raw = readFileSync(fixturePath);
+    const ab = raw.buffer.slice(
+      raw.byteOffset,
+      raw.byteOffset + raw.byteLength,
+    );
+    const sha256Hex = "c".repeat(64);
+    await scope(async (tx) => {
+      await recordLibraryRevision({
+        tx,
+        organizationId,
+        editionId,
+        revisionId,
+        recordAuditEvent: audit,
+        keptParts: [],
+        addedParts: [
+          {
+            ...part,
+            source: {
+              objectKey: createLibrarySourceKey({
+                organizationId,
+                editionId,
+                sanitizedFileName: "simple.docx",
+              }),
+              scanState: "scanned",
+              sha256Hex,
+              mime: DOCX_MIME_TYPE,
+              filename: "simple.docx",
+              byteSize: ab.byteLength,
+              createdBy: userId,
+            },
+          },
+        ],
+      });
+    });
+
+    const safeDbAdapter: SafeDb = async (run) => await runSafely(run);
+    const input = {
+      safeDb: safeDbAdapter,
+      organizationId,
+      editionId,
+      revisionId,
+      replacesRevisionId: null,
+      unitsMissingBefore: null,
+      parts: [
+        {
+          ...part,
+          ordinal: 0,
+          sha256Hex,
+          file: testScannedFile({ bytes: ab, mimeType: DOCX_MIME_TYPE }),
+        },
+      ],
+      processingMode: DOCUMENT_PROCESSING_MODE.SEARCHABLE_TEXT,
+      lawReaders: {
+        readActProvisions: async () =>
+          await Promise.resolve(Result.ok({ type: "not_held" as const })),
+        readHeldLaws: async () => await Promise.resolve(Result.ok(new Map())),
+      },
+      recordAuditEvent: audit,
+    };
+
+    // Attempt 1: parser worker is busy -> revision marked failed (service_busy),
+    // NOT stuck in processing.
+    const busySpy = spyOn(
+      processRevision,
+      "ingestLibrarySourceFile",
+    ).mockResolvedValueOnce({
+      result: Result.err(
+        new IngestDocxError({
+          message: "Failed to parse DOCX library source.",
+          cause: new WorkRefusal({
+            message: "Work capacity is unavailable",
+            reason: "busy",
+            retryAfterMs: 1000,
+          }),
+        }),
+      ),
+      processorVersion: 2,
+      errorCode: "docx_parse_failed",
+    });
+    let first: Awaited<ReturnType<typeof assembleMultiPartLibraryRevision>>;
+    try {
+      first = await assembleMultiPartLibraryRevision(input);
+    } finally {
+      busySpy.mockRestore();
+    }
+
+    expect(Result.isError(first)).toBe(true);
+    if (Result.isError(first)) {
+      expect(libraryParseErrorCodeOf(first.error)).toBe("service_busy");
+    }
+    const [afterBusyRev] = await testDb
+      .select({
+        parseStatus: libraryRevisions.parseStatus,
+        errorCode: libraryRevisions.errorCode,
+      })
+      .from(libraryRevisions)
+      .where(eq(libraryRevisions.id, revisionId));
+    expect(afterBusyRev).toEqual({
+      parseStatus: "failed",
+      errorCode: "service_busy",
+    });
+
+    // Attempt 2 ("read again"): same edition + same revision transitions
+    // failed -> processing -> ready through the real worker, with 1 edition.
+    const second = await assembleMultiPartLibraryRevision(input);
+    expect(Result.isOk(second)).toBe(true);
+    const [afterRetryRev] = await testDb
+      .select({
+        parseStatus: libraryRevisions.parseStatus,
+        errorCode: libraryRevisions.errorCode,
+      })
+      .from(libraryRevisions)
+      .where(eq(libraryRevisions.id, revisionId));
+    expect(afterRetryRev).toEqual({ parseStatus: "ready", errorCode: null });
+
+    const editions = await testDb
+      .select({
+        id: libraryEditions.id,
+        activeRevisionId: libraryEditions.activeRevisionId,
+      })
+      .from(libraryEditions)
+      .where(eq(libraryEditions.workId, workId));
+    expect(editions.filter((e) => e.activeRevisionId !== null)).toEqual([
+      { id: editionId, activeRevisionId: revisionId },
+    ]);
+  } finally {
+    await testDb.delete(libraryWorks).where(eq(libraryWorks.id, workId));
+  }
+});

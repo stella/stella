@@ -124,6 +124,7 @@ type AddedTextAuthors = { own: boolean; names: string[]; others: number };
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  existingInvoice?: { workspaceId: string; invoiceId: string };
   blockedInvoiceDocuments?: BlockedInvoiceDocument[];
   blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
@@ -134,6 +135,17 @@ type AddedRefusalFields = {
     currency: string;
   };
   taskLinks?: { count: number };
+  droppedColumns?:
+    | {
+        type: "values";
+        confirmation: string;
+        columns: { columnName: string; documents: number }[];
+      }
+    | ({ type: "files" } & {
+        count: number;
+        files: { columnName: string; documentName: string; fileName: string }[];
+      });
+  optionsInUse?: { option: string; columns: string[] }[];
   unsavedText?: AddedUnsavedText;
   endingText?: {
     confirmation: string;

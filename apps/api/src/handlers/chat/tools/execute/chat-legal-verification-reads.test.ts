@@ -235,6 +235,7 @@ const FIXTURES: readonly Fixture[] = [
     "Soud návrh přijal pro opožděnost podání.",
     "fuzzy",
   ),
+  quoteFixture("a quote with other word gaps", "Soudnávrh zamítl", "fuzzy"),
   quoteFixture("an absent quote", "Odvolání bylo zamítnuto", "not_found"),
   quoteFixture("withheld text", "Soud návrh zamítl", "cannot_verify", {
     ...storedDecision(),

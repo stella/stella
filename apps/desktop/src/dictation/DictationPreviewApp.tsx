@@ -7,8 +7,10 @@ import { useTranslations } from "use-intl";
 import { useMountEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { Keycaps } from "../shared/Keycaps";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
@@ -17,6 +19,12 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { DictationBubble } from "./DictationBubble";
+import {
+  chunkText,
+  InlineKeycap,
+  KEY_SENTINEL,
+  renderKeyPlaceholder,
+} from "./DictationKeycap";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
 import { FloatingDictationBar } from "./FloatingDictationBar";
@@ -66,6 +74,8 @@ export type PreviewSnapshot = {
   /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
   noSoundDevice: string | null;
+  /** stella AI does not answer at the moment; what was said waits for it. */
+  cloudWaiting: boolean;
   menuOpen: boolean;
   switchFailure: SwitchFailure | null;
   activeChoice: string | null;
@@ -85,6 +95,7 @@ const HIDDEN: PreviewSnapshot = {
   anchor: "top",
   finishKey: null,
   noSoundDevice: null,
+  cloudWaiting: false,
   menuOpen: false,
   switchFailure: null,
   activeChoice: null,
@@ -106,6 +117,8 @@ const isSwitchFailure = (value: unknown): value is SwitchFailure | null =>
   (typeof value === "string" && Object.keys(SWITCH_FAILURES).includes(value));
 
 const hasMicrophoneState = (value: object) =>
+  "cloudWaiting" in value &&
+  typeof value.cloudWaiting === "boolean" &&
   "activeChoice" in value &&
   (value.activeChoice === null || typeof value.activeChoice === "string") &&
   "menuOpen" in value &&
@@ -178,6 +191,7 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
 
 const isPreviewVisible = ({
   cancel,
+  cloudWaiting,
   floating,
   noSoundDevice,
   stage,
@@ -185,6 +199,7 @@ const isPreviewVisible = ({
 }: PreviewSnapshot): boolean =>
   cancel === CANCEL_PROMPTS.pressAgain ||
   noSoundDevice !== null ||
+  (cloudWaiting && stage !== "hidden") ||
   (floating && stage !== "hidden") ||
   STAGE_SHOWS_WITHOUT_TEXT[stage] ||
   (stage !== "hidden" && text !== "");
@@ -334,6 +349,70 @@ const DictationPreviewApp = () => {
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
+  const shownText = stage === "hidden" ? "" : snapshot.text;
+  const showsWaiting =
+    snapshot.cloudWaiting && stage !== "hidden" && !asksToCancel;
+  const footer = (() => {
+    if (asksToCancel) {
+      return {
+        kind: "cancelAgain" as const,
+        content: (
+          <p className="leading-6">
+            {t.rich("cancelAgain", {
+              key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+            })}
+          </p>
+        ),
+      };
+    }
+    if (stage === "locked" && finishKey !== null) {
+      return {
+        kind: "locked" as const,
+        content: (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {t.rich("finishHint", {
+                key: () => (
+                  <Keycaps
+                    caps={[{ id: "finish", label: finishKey }]}
+                    size="sm"
+                  />
+                ),
+              })}
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              {t.rich("cancelHint", {
+                key: (chunks) => (
+                  <Keycaps
+                    caps={[{ id: "cancel", label: chunkText(chunks) }]}
+                    size="sm"
+                  />
+                ),
+              })}
+            </span>
+          </div>
+        ),
+      };
+    }
+    if (stage === "cleaningUp" && skipKey === SKIP_KEYS.taken) {
+      return {
+        kind: "cleaningUp" as const,
+        content: (
+          <p className="leading-6">
+            {t.rich("cleaningUpHint", {
+              key: (chunks) => <InlineKeycap label={chunkText(chunks)} />,
+            })}
+          </p>
+        ),
+      };
+    }
+    return null;
+  })();
+  const hasContentAboveFooter =
+    stage !== "hidden" ||
+    noSoundDevice !== null ||
+    showsWaiting ||
+    shownText !== "";
   if (snapshot.floating) {
     return (
       <main
@@ -375,20 +454,29 @@ const DictationPreviewApp = () => {
     >
       {/* Mounted before there is anything to say, so the first stage shown is
           announced too. */}
-      <div aria-live="polite" className="max-h-full w-full">
+      <div aria-live="polite" className="flex max-h-full w-full flex-col">
         {stage === "tapHint" && finishKey !== null ? (
           <DictationBubble
-            className="w-full text-sm leading-snug"
+            className="w-full space-y-1 text-sm leading-snug"
             loudnessRef={loudnessRef}
             stage={null}
           >
-            <p>{t("tapHint", { key: finishKey })}</p>
-            <p>{tStage("tray.dictationHint", { key: finishKey })}</p>
+            <p className="leading-6">
+              {t.rich("tapHint", {
+                key: () => <InlineKeycap label={finishKey} />,
+              })}
+            </p>
+            <p className="leading-6">
+              {renderKeyPlaceholder(
+                tStage("tray.dictationHint", { key: KEY_SENTINEL }),
+                finishKey,
+              )}
+            </p>
           </DictationBubble>
         ) : null}
         {visible && stage !== "tapHint" ? (
           <DictationBubble
-            className="flex max-h-full w-full flex-col"
+            className="flex max-h-full min-h-0 w-full flex-col"
             label={t("label")}
             loudnessRef={loudnessRef}
             stage={
@@ -411,28 +499,36 @@ const DictationPreviewApp = () => {
                 })}
               </TruncatedText>
             ) : null}
-            {asksToCancel ? (
-              <p className="text-destructive mt-0.5 text-xs font-medium">
-                {t("cancelAgain")}
-              </p>
-            ) : null}
-            {stage === "locked" && finishKey !== null && !asksToCancel ? (
-              <p className="text-muted-foreground mt-0.5 text-xs">
-                {t("lockedHint", { key: finishKey })}
-              </p>
-            ) : null}
-            {stage === "cleaningUp" && skipKey === SKIP_KEYS.taken ? (
-              <p className="text-muted-foreground mt-0.5 text-xs">
-                {t("cleaningUpHint")}
+            {showsWaiting ? (
+              <p className="text-muted-foreground mt-0.5 shrink-0 text-xs">
+                {t("waiting")}
               </p>
             ) : null}
             <div
-              className="dictation-preview-text mt-1 min-h-0 text-sm leading-snug"
+              className={cn(
+                "dictation-preview-text min-h-0 text-sm leading-snug",
+                shownText !== "" && "mt-1",
+              )}
               data-overflowing={overflowing}
               ref={setTextBox}
             >
-              <p>{stage === "hidden" ? "" : snapshot.text}</p>
+              <p>{shownText}</p>
             </div>
+            {footer !== null ? (
+              <footer
+                className={cn(
+                  "shrink-0 text-xs font-medium",
+                  hasContentAboveFooter &&
+                    "border-border mt-1.5 border-t pt-1.5",
+                  footer.kind === "cancelAgain"
+                    ? "text-destructive"
+                    : "text-foreground",
+                )}
+                data-slot="dictation-footer"
+              >
+                {footer.content}
+              </footer>
+            ) : null}
           </DictationBubble>
         ) : null}
       </div>

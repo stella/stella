@@ -307,7 +307,7 @@ const ScopedLawRecentList = ({
                               {/* The landing row's inset and hover tint, so a
                             search row lines up and lights like the page
                             links beside it. */}
-                              <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
+                              <span className="group-hover/row:bg-muted-subtle min-w-0 flex-1 rounded-md px-2 py-1.5">
                                 {text}
                               </span>
                             </Button>

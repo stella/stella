@@ -45,6 +45,7 @@ import {
   formatSuggestedRate,
 } from "@/components/billing/format-currency";
 import { inlinePlainDate } from "@/components/billing/format-plain-date";
+import { useReadForPerson } from "@/components/billing/use-read-again";
 import {
   useMissingRateFieldMessage,
   type useTimeEntryRate,
@@ -188,6 +189,7 @@ const Retry = ({
   retry: () => Promise<void>;
 }) => {
   const t = useTranslations();
+  const readForPerson = useReadForPerson();
   return (
     <div className="flex flex-col gap-6">
       <p role="alert" id={form.id} className="text-muted-foreground text-sm">
@@ -198,7 +200,9 @@ const Retry = ({
           variant="outline"
 
           type="button"
-          onClick={() => detached(retry(), "missing-rate-notice.retry")}
+          onClick={() =>
+            detached(readForPerson(retry), "missing-rate-notice.retry")
+          }
         >
           {t("common.tryAgain")}
         </Button>
@@ -643,6 +647,7 @@ export const useTimeRateSave = ({
   const t = useTranslations();
   const allowed = usePermissions({ rate: ["create"] });
   const mounted = useIsMounted();
+  const readForPerson = useReadForPerson();
   const key = JSON.stringify([rate.target, entryKey]);
   const [message, setMessage] = useKeyedState<string | null>(key, null);
   const current = useLatestCallback(() => ({
@@ -677,7 +682,9 @@ export const useTimeRateSave = ({
           hourlyRate: draft.hourlyRate,
           currency: draft.currency,
         });
-        await Promise.all([reloadTable(), rate.refresh()]);
+        await readForPerson(
+          async () => await Promise.all([reloadTable(), rate.refresh()]),
+        );
         return;
       }
       failed(error);
@@ -718,6 +725,7 @@ export const MissingRateNotice = (form: Props) => {
   const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
   const { workspaceId } = form.rate.target;
   const message = useMissingRateFieldMessage();
+  const readForPerson = useReadForPerson();
   const retry = form.rate.retry;
   if (!allowed || access.type !== "granted" || !workspaceId) {
     return (
@@ -738,7 +746,9 @@ export const MissingRateNotice = (form: Props) => {
                 key="retry"
                 variant="outline"
                 type="button"
-                onClick={() => detached(retry(), "missing-rate-notice.retry")}
+                onClick={() =>
+                  detached(readForPerson(retry), "missing-rate-notice.retry")
+                }
               >
                 {t("common.tryAgain")}
               </Button>

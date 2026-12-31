@@ -1,10 +1,11 @@
-import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { useDebouncedValue } from "@stll/ui/effects";
+
+import { framePart } from "@/components/frame-part";
 
 import "@stll/folio-react/editor.css";
 
@@ -16,10 +17,14 @@ import {
   type StyleSetPreviewSource,
 } from "@/features/style-sets/style-set-queries";
 
-const DocxEditor = lazy(async () => {
-  const module = await import("@/components/docx/app-docx-editor");
-  return { default: module.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const module = await import("@/components/docx/app-docx-editor");
+    return { default: module.DocxEditor };
+  },
+  "inline",
+  () => <DocxLoadingShell />,
+);
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
@@ -73,32 +78,30 @@ export const StyleSetPreview = ({
     previewResult = <DocxLoadingShell />;
   } else {
     previewResult = (
-      <Suspense fallback={<DocxLoadingShell />}>
-        <DocxEditor
-          accessibleName={t("styleSets.editor.previewDocument")}
-          autoOpenReviewSidebar={false}
-          className="folio-docx-preview h-full"
-          documentBuffer={preview.data}
-          enableWheelZoom={false}
-          initialZoom="fit-width"
-          loadingIndicator={<DocxLoadingShell />}
-          mode="viewing"
-          preserveDocumentWhileLoading
-          readOnly
-          showHeaderFooterEditing={false}
-          showPrintButton={false}
-          showReviewControls={false}
-          showToolbar={false}
-          showZoomControl={false}
-        />
-      </Suspense>
+      <DocxEditor
+        accessibleName={t("styleSets.editor.previewDocument")}
+        autoOpenReviewSidebar={false}
+        className="folio-docx-preview h-full"
+        documentBuffer={preview.data}
+        enableWheelZoom={false}
+        initialZoom="fit-width"
+        loadingIndicator={<DocxLoadingShell />}
+        mode="viewing"
+        preserveDocumentWhileLoading
+        readOnly
+        showHeaderFooterEditing={false}
+        showPrintButton={false}
+        showReviewControls={false}
+        showToolbar={false}
+        showZoomControl={false}
+      />
     );
   }
 
   return (
     <section
       aria-label={t("common.preview")}
-      className="bg-muted/48 flex min-h-0 overflow-hidden"
+      className="bg-muted-subtle flex min-h-0 overflow-hidden"
     >
       {previewResult}
     </section>

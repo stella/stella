@@ -64,6 +64,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
+  authorizedMemberRole,
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
@@ -629,17 +630,14 @@ if (!databaseUrl || !runPostgres) {
       },
     );
 
-    test("a matter invoice create replays its first draft for a repeated key and refuses another body under it", async () => {
-      const scenario = await seedScenario();
-      const userId = scenario.actors.full;
+    const matterInvoiceRequest = (
+      scenario: Awaited<ReturnType<typeof seedScenario>>,
+      userId: SafeId<"user">,
+      memberRole: ReturnType<typeof sessionMemberRole>,
+    ) => {
       const organizationId = scenario.orgId;
       const workspaceId = scenario.firstMatterId;
       const key = createSafeId<"requestIdempotencyReceipt">();
-      const body = {
-        invoiceDate: "2026-10-16",
-        currency: "EUR",
-        timeEntryIds: [],
-      } satisfies Parameters<typeof createInvoice.handler>[0]["body"];
       const audited: unknown[] = [];
       const invoke = async (
         requestBody: Parameters<typeof createInvoice.handler>[0]["body"],
@@ -658,7 +656,7 @@ if (!databaseUrl || !runPostgres) {
               }),
               session: { activeOrganizationId: organizationId },
               user: { id: userId },
-              memberRole: sessionMemberRole("member", true),
+              memberRole,
               featureAccessSnapshot: enrolledTimeBillingSnapshot({
                 organizationId,
                 userId,
@@ -676,6 +674,23 @@ if (!databaseUrl || !runPostgres) {
             },
           ),
         );
+      return { invoke, audited };
+    };
+
+    test("a matter invoice create replays its first draft for a repeated key and refuses another body under it", async () => {
+      const scenario = await seedScenario();
+      const organizationId = scenario.orgId;
+      const workspaceId = scenario.firstMatterId;
+      const body = {
+        invoiceDate: "2026-10-16",
+        currency: "EUR",
+        timeEntryIds: [],
+      } satisfies Parameters<typeof createInvoice.handler>[0]["body"];
+      const { invoke, audited } = matterInvoiceRequest(
+        scenario,
+        scenario.actors.full,
+        sessionMemberRole("member", true),
+      );
       const matterDrafts = async () =>
         await db.query.invoices.findMany({
           where: {
@@ -2987,13 +3002,17 @@ if (!databaseUrl || !runPostgres) {
       ).toEqual([{ id: invoiceId }]);
     });
 
-    test("hidden shared invoices still reserve only the authorized matter's charges and quota", async () => {
+    const seedSharedCharges = async () => {
       const scenario = await seedScenario();
+      const firstEntryId = createSafeId<"timeEntry">();
       for (const [workspaceId, lineId, netAmount] of [
         [scenario.firstMatterId, scenario.firstLineId, cents(100)],
         [scenario.secondMatterId, scenario.secondLineId, cents(900)],
       ] as const) {
-        const timeEntryId = createSafeId<"timeEntry">();
+        const timeEntryId =
+          workspaceId === scenario.firstMatterId
+            ? firstEntryId
+            : createSafeId<"timeEntry">();
         await db.insert(timeEntries).values({
           id: timeEntryId,
           organizationId: scenario.orgId,
@@ -3029,6 +3048,56 @@ if (!databaseUrl || !runPostgres) {
         );
         expect(updated).toEqual([{ id: lineId }]);
       }
+      return { scenario, firstEntryId };
+    };
+
+    test("the link for already billed time follows access to the whole client invoice", async () => {
+      const { scenario, firstEntryId } = await seedSharedCharges();
+      const workspaceId = scenario.firstMatterId;
+      const billingMember = sessionMemberRole("member", true);
+      const createOnly = authorizedMemberRole({
+        role: "member",
+        billingAccess: true,
+        credential: {
+          type: "attenuated",
+          permissions: { invoice: ["create"], workspace: ["read"] },
+        },
+      });
+      const { full, partial } = scenario.actors;
+      for (const [actorUserId, memberRole, canOpen] of [
+        [full, billingMember, true],
+        [partial, billingMember, false],
+        [full, createOnly, false],
+      ] as const) {
+        const { invoke, audited } = matterInvoiceRequest(
+          scenario,
+          actorUserId,
+          memberRole,
+        );
+        const result = await invoke({
+          invoiceDate: "2026-10-16",
+          currency: "EUR",
+          timeEntryIds: [firstEntryId],
+        });
+        if (!(result instanceof HttpStatusResponse)) {
+          panic("Expected a refusal for time on a client invoice");
+        }
+        expect(result.code).toBe(409);
+        expect(result.response).toEqual({
+          code: "time_entry_invoiced",
+          message:
+            "One of the selected time entries is already on another invoice.",
+          hint: "Reload the available work and select what is still billable.",
+          ...(canOpen && {
+            existingInvoice: { workspaceId, invoiceId: scenario.invoiceId },
+          }),
+        });
+        expect(audited).toEqual([]);
+      }
+    });
+
+    test("hidden shared invoices still reserve only the authorized matter's charges and quota", async () => {
+      const { scenario } = await seedSharedCharges();
       const scope = scoped(scenario, scenario.actors.partial);
       const result = await scope(async (tx) => ({
         invoices: await tx

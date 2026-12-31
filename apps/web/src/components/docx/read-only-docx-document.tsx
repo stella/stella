@@ -1,7 +1,9 @@
-import { lazy, type Ref, useRef } from "react";
+import { type Ref, useRef } from "react";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useComposedRefs } from "@stll/ui/effects-refs";
+
+import { framePart } from "@/components/frame-part";
 import "@stll/folio-react/editor.css";
 
 import { useLayoutSyncEffect } from "@stll/ui/effects";
@@ -10,18 +12,22 @@ import {
   useDocxFitZoom,
   useDocxWheelZoom,
 } from "@/components/docx-preview-zoom";
+import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
 
-const ReadOnlyDocxViewer = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const ReadOnlyDocxViewer = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  () => <DocxLoadingShell />,
+);
 
 /**
  * A Word document drawn read-only from its bytes, fitted to its container
  * and zoomed by `scaleOffset` and the wheel. A stored document opened full
  * screen and a document inside a file (an attachment, a container's member)
- * both draw through it. Mount it under a Suspense boundary: the editor's
- * chunk loads on first use.
+ * both draw through it. The editor loads on first use.
  */
 export const ReadOnlyDocxDocument = ({
   documentBuffer,

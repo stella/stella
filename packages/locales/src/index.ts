@@ -17,6 +17,7 @@ export {
   isUiLocale,
   resolveUiLocale,
   resolveAcceptLanguage,
+  matchAcceptLanguage,
   negotiateAcceptLanguage,
   toLanguageCode,
 } from "./helpers.js";

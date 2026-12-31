@@ -241,6 +241,9 @@ export const entitiesWindowOptions = (key: EntitiesWindowOptionsInput) =>
             sorts: key.sorts,
             ...(key.search?.trim() && { search: key.search.trim() }),
             ...findRequestFields(key),
+            ...(key.entityIds && {
+              entityIds: key.entityIds.map((id) => toSafeId<"entity">(id)),
+            }),
             limit: key.limit ?? DEFAULT_ENTITY_WINDOW_SIZE,
             excludedKinds: normalizeOptionalArray(key.excludedKinds),
             fieldMode,

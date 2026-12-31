@@ -423,7 +423,7 @@ export const RequestSecretCard = ({
   return (
     <section
       aria-label={t("chat.requestSecret.title")}
-      className="bg-muted/40 my-3 max-w-xl rounded-xl p-4"
+      className="bg-muted-subtle my-3 max-w-xl rounded-xl p-4"
       data-slot="request-secret-card"
     >
       <div className="flex items-center gap-2 text-sm font-medium">

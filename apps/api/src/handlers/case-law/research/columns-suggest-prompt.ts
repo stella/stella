@@ -16,6 +16,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readPublicDecisionSummaries } from "@/api/lib/case-law/decision-summaries";
+import { extractKnownUiLocale } from "@/api/lib/locale";
 import {
   type ColumnPromptCompletionDeps,
   suggestColumnPrompt,
@@ -133,6 +134,7 @@ const createSuggestResearchColumnPrompt = (
           samples,
         },
         organizationId: session.activeOrganizationId,
+        interfaceLanguage: extractKnownUiLocale(request),
         userId: user.id,
         orgAIConfig,
         orgAIConfigStatus,

@@ -210,24 +210,78 @@ describe("inline citation chips draw the cited file's type", () => {
 });
 
 describe("a document passage citation", () => {
-  test("renders a PDF chip that says on hover it opens the passage", async () => {
-    const view = renderChip(toChatSourceCitationHref(pdfPassageTarget));
-    const chip = view.container.querySelector("button");
+  test.each(["matching", "stale"])(
+    "focus previews only the cited PDF version (%s)",
+    async (version) => {
+      const requests: string[] = [];
+      const previousFetch = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL) => {
+          const url = new Request(input).url;
+          requests.push(url);
+          if (url === "https://example.test/lease.pdf") {
+            return new Response(
+              await Bun.file(
+                new URL(
+                  "../../routes/dev/-components/fit-width.pdf",
+                  import.meta.url,
+                ),
+              ).arrayBuffer(),
+            );
+          }
+          if (url.includes("/files/")) {
+            return Response.json({
+              kind: "file",
+              fileName: "Lease.pdf",
+              mimeType: PDF_MIME_TYPE,
+              presignedUrl: "https://example.test/lease.pdf",
+            });
+          }
+          return Response.json({
+            entityVersionId:
+              version === "matching"
+                ? identity.entityVersionId
+                : "another-version",
+            file: { mimeType: PDF_MIME_TYPE },
+          });
+        },
+        { preconnect: () => undefined },
+      );
+      try {
+        const view = renderChip(toChatSourceCitationHref(pdfPassageTarget));
+        expect(requests).toEqual([]);
+        const chip = view.container.querySelector("button");
 
-    expect(chip?.textContent).toBe(CHIP_LABEL);
-    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
-    // One hint trigger: a second one on the label inside would take the
-    // hover over the label, and the chip's own tooltip would never open.
-    expect(chip?.dataset["baseUiTooltipTrigger"]).toBeDefined();
-    expect(chip?.querySelector("[data-base-ui-tooltip-trigger]")).toBeNull();
-    await act(async () => {
-      chip?.focus();
-      await Promise.resolve();
-    });
-    expect(
-      await view.findByText(messages.chat.documentPassageCitation),
-    ).toBeTruthy();
-  });
+        expect(chip?.textContent).toBe(CHIP_LABEL);
+        expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
+        // One hint trigger: a second one on the label inside would take the
+        // hover over the label, and the chip's own tooltip would never open.
+        expect(chip?.dataset["slot"]).toBe("preview-card-trigger");
+        expect(
+          chip?.querySelector("[data-base-ui-tooltip-trigger]"),
+        ).toBeNull();
+        await act(async () => {
+          chip?.focus();
+          await Promise.resolve();
+        });
+        expect(
+          await view.findByText(messages.chat.documentPassageCitation),
+        ).toBeTruthy();
+        if (version === "matching") {
+          expect(await view.findByText("Lease.pdf")).toBeTruthy();
+          expect(requests.at(-1)).toBe("https://example.test/lease.pdf");
+        } else {
+          await waitFor(() => expect(requests).toHaveLength(1));
+          expect(view.getByText(pdfPassageTarget.text)).toBeTruthy();
+        }
+        expect(requests.at(0)).toContain(
+          `/entity/${identity.entityId}/field/${identity.fieldId}/file`,
+        );
+      } finally {
+        globalThis.fetch = previousFetch;
+      }
+    },
+  );
 
   test("a quote the server could not verify renders as plain text", () => {
     const view = renderChip("#stella-unresolved-ref");

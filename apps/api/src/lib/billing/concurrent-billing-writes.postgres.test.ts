@@ -157,7 +157,6 @@ const billNew = async (
       audit: hold(request.audit),
       params: { workspaceId },
       body: v.parse(createInvoice.config.body, {
-        invoiceNumber: "DRAFT-1",
         invoiceDate: WORKED_ON,
         currency: "USD",
         ...selected,
@@ -175,9 +174,13 @@ if (!databaseUrl || !runPostgres) {
 } else {
   describe("two billing writes at once (postgres)", () => {
     for (const work of ["hour", "expense"] as const) {
-      for (const winner of ["new invoice", "open draft"] as const) {
+      for (const [winner, contender] of [
+        ["new invoice", "open draft"],
+        ["open draft", "new invoice"],
+        ["new invoice", "new invoice"],
+      ] as const) {
         // timeout: Two PostgreSQL sessions bill the same work through a lock barrier.
-        test(`an approved ${work} is billed once when a new invoice and an open draft take it together: ${winner} first`, async () => {
+        test(`approved work is billed once (${work}, ${winner} before ${contender})`, async () => {
           await withBillingWorkflow(
             databaseUrl,
             "invoices",
@@ -215,8 +218,8 @@ if (!databaseUrl || !runPostgres) {
                   }),
                 );
               };
-              const [first, second] =
-                winner === "new invoice" ? [bill, attach] : [attach, bill];
+              const first = winner === "new invoice" ? bill : attach;
+              const second = contender === "new invoice" ? bill : attach;
 
               const answers = await twoAtOnce({
                 first: async (hold) => await first(fixture.context, hold),
@@ -237,9 +240,18 @@ if (!databaseUrl || !runPostgres) {
                   : (drafts.find(({ id }) => id !== draftId)?.id ??
                     panic(`No new invoice: ${JSON.stringify(answers.first)}`));
               expect(answers.first).toMatchObject({ totalAmount: amount });
-              expect(answers.second).toMatchObject({
-                code: winner === "new invoice" ? 409 : 400,
-              });
+              expect(answers.second).toMatchObject({ code: 409 });
+              if (contender === "new invoice") {
+                expect(answers.second).toMatchObject({
+                  response: {
+                    code:
+                      work === "hour"
+                        ? "time_entry_invoiced"
+                        : "expense_invoiced",
+                    existingInvoice: { workspaceId, invoiceId: billedOn },
+                  },
+                });
+              }
               expect(
                 new Map(drafts.map((row) => [row.id, row.totalAmount])),
               ).toEqual(

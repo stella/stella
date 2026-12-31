@@ -40,7 +40,7 @@ export const MESSAGE_CONTENT_CLASS = cn(
   "group-[.is-assistant]:text-foreground",
   "group-[.is-system]:w-full group-[.is-system]:overflow-hidden group-[.is-system]:rounded-lg",
   "group-[.is-system]:border group-[.is-system]:border-dashed",
-  "group-[.is-system]:bg-muted/50 group-[.is-system]:px-3",
+  "group-[.is-system]:bg-muted-subtle group-[.is-system]:px-3",
   "group-[.is-system]:py-2 group-[.is-system]:text-xs",
   "group-[.is-system]:text-muted-foreground",
 );

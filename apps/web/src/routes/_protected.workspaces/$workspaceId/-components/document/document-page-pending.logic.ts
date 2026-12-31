@@ -135,7 +135,7 @@ export const cachedDocumentPageSheet = (
   if (getNativeOfficeViewerFormat(mimeType) !== null) {
     return { type: "office" };
   }
-  if (mimeType === PDF_MIME_TYPE && search.pdfMode === "organize") {
+  if (mimeType === PDF_MIME_TYPE && search.pdfMode !== undefined) {
     return UNKNOWN;
   }
   return {

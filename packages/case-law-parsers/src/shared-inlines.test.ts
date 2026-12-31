@@ -11,9 +11,18 @@ import { load } from "@stll/html";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { stripInlinePrefix } from "@stll/legal-ast/inline-line";
 
-const walk = (html: string, options?: WalkInlinesOptions): Inline[] => {
+const walk = (
+  html: string,
+  options?: Partial<WalkInlinesOptions>,
+): Inline[] => {
   const $ = load(html);
-  return walkInlines($, $("body"), options);
+  return walkInlines($, $("body"), {
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
+    ...options,
+  });
 };
 
 describe("walkInlines", () => {
@@ -38,7 +47,11 @@ describe("walkInlines", () => {
   test("reads <sup> as a superscript only when the publisher opts in", () => {
     const html = "art. 398<sup>9</sup> k.p.c.";
 
-    expect(walk(html, { superscripts: true })).toEqual([
+    expect(
+      walk(html, {
+        scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
+      }),
+    ).toEqual([
       { type: "text", text: "art. 398" },
       { type: "superscript", children: [{ type: "text", text: "9" }] },
       { type: "text", text: " k.p.c." },
@@ -63,6 +76,10 @@ describe("walkInlines", () => {
 
   test("sanitizeHref drops unsafe links to their text", () => {
     const options: WalkInlinesOptions = {
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       sanitizeHref: (href) => (href.startsWith("https:") ? href : undefined),
     };
     expect(walk("<a href='javascript:alert(1)'>x</a>", options)).toEqual([
@@ -162,6 +179,10 @@ describe("walkInlines", () => {
     const html =
       "Shrin<span class='page' data-page='114'>*114</span>ers <b>and</b>";
     const options: WalkInlinesOptions = {
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       pageAnchor: (element) => {
         const label = element.attribs["data-page"];
         return label === undefined ? undefined : { type: "page-anchor", label };
@@ -199,6 +220,10 @@ describe("walkInlines", () => {
     );
     const $ = load(html);
     const inlines = walkInlines($, $("h").first(), {
+      scripts: {
+        sup: "unwrap-output-unchanged",
+        sub: "unwrap-output-unchanged",
+      },
       pageAnchor: (element) =>
         element.attribs["number"] === "6"
           ? { type: "page-anchor", label: "6" }
@@ -263,5 +288,52 @@ describe("stripInlinePrefix", () => {
     expect(stripInlinePrefix(inlines, 2)).toEqual([
       { type: "text", text: "Secret", anonymized: true },
     ]);
+  });
+});
+
+describe("publisher script positions", () => {
+  test.each([
+    ["10", "sup", "6", "superscript"],
+    ["10", "sup", "-8", "superscript"],
+    ["10", "sup", "−8", "superscript"],
+    ["10", "sup", "–8", "superscript"],
+    ["dne 1. ledna 2026", "sup", "3", "superscript"],
+    ["předpisy", "sup", "2)", "superscript"],
+    ["§ 5", "sup", "a", "superscript"],
+    ["CO", "sub", "2", "subscript"],
+  ] as const)("keeps %s<%s>%s", (prefix, tag, mark, type) => {
+    const $ = load(`${prefix}<${tag}>${mark}</${tag}>`);
+    expect(
+      walkInlines($, $("body"), { scripts: { sup: "keep", sub: "keep" } }),
+    ).toEqual([
+      { type: "text", text: prefix },
+      { type, children: [{ type: "text", text: mark }] },
+    ]);
+  });
+
+  test("reads each table cell on its own", () => {
+    const $ = load(
+      "<table><tr><td>12</td><td><sup>222</sup>Rn</td></tr></table>",
+    );
+    const cells = $("td")
+      .toArray()
+      .map((cell) =>
+        walkInlines($, $(cell), { scripts: { sup: "keep", sub: "keep" } }),
+      );
+    expect(cells.at(1)?.at(0)?.type).toBe("superscript");
+  });
+});
+
+test("keeping a note call retains its raised mark inside the link", () => {
+  const inlines = walk("2026<sup>3</sup>", {
+    scripts: { sup: "keep", sub: "keep" },
+    noteCall: () => "#note-3",
+  });
+  expect(inlines.at(1)).toEqual({
+    type: "link",
+    href: "#note-3",
+    children: [
+      { type: "superscript", children: [{ type: "text", text: "3" }] },
+    ],
   });
 });

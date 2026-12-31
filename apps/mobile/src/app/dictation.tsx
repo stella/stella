@@ -444,7 +444,7 @@ const DictationText = ({
   const polish = () => {
     Alert.alert(
       settings("dictationCleanup"),
-      settings("dictationCleanupHint"),
+      [settings("dictationCleanupHint"), settings("cleanupPrivacy")].join(" "),
       [
         { text: link("cancel"), style: "cancel" },
         { text: settings("dictationCleanup"), onPress: cleanDraft },

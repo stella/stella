@@ -270,7 +270,9 @@ test(
       await closeNotice(page, replyMissing, ready);
       await copy.click(ready);
       await expect(
-        page.getByText("Copied to Matter", { exact: true }),
+        page
+          .getByText(/^Copied to the matter/u)
+          .filter({ hasText: archive.name }),
       ).toBeVisible(ready);
       await expect(dialog).toBeHidden(ready);
       await expectPaths(

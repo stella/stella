@@ -1,3 +1,4 @@
+// parser-output-unchanged: One more identity reason is named; only the source that returns it uses it, and parsed documents stay unchanged.
 // parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
 // parser-output-unchanged: Identity run planning partitions existing decisions after parsing and adds only crawl bookkeeping.
 // parser-output-unchanged: names why a listed item was not built; parsed decisions are unchanged.
@@ -137,6 +138,7 @@ export const itemBuildFailureOf = (
 export const DETAIL_IDENTITY = {
   MISSING: "detail-identity-missing",
   MISMATCH: "detail-identity-mismatch",
+  UNREADABLE_DOCKET: "detail-unreadable-docket",
 } as const;
 
 export type IdentityFailure = {

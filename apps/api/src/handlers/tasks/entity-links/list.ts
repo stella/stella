@@ -22,7 +22,7 @@ const listEntityLinks = createSafeHandler(
     effect: "unverified",
     contract: "patch",
     description:
-      "List the links one task has, in both directions, each with the " +
+      "List task links for a task or linked item, in both directions, each with the " +
       "entity at the other end and its kind. Change them with " +
       "tasks.entity-links.create and tasks.entity-links.delete. Pass " +
       "nextCursor back as cursor for the next page.",
@@ -40,7 +40,6 @@ const listEntityLinks = createSafeHandler(
           where: {
             id: { eq: params.taskId },
             workspaceId: { eq: workspaceId },
-            kind: { eq: "task" },
           },
           columns: { id: true },
         });
@@ -80,7 +79,7 @@ const listEntityLinks = createSafeHandler(
     );
     if (loaded === null) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Task not found" }),
+        new HandlerError({ status: 404, message: "Entity not found" }),
       );
     }
 

@@ -176,7 +176,7 @@ export const TemplateRowView = ({
       <ContextMenu actions={actions.menu}>
         <div
           className={cn(
-            "hover:bg-muted/50 relative flex cursor-pointer gap-3 px-2 md:px-4",
+            "hover:bg-muted-subtle relative flex cursor-pointer gap-3 px-2 md:px-4",
             TEMPLATE_ROW_SPACING[density],
           )}
           draggable={actions.dragStart !== undefined}

@@ -946,6 +946,7 @@ export const ActivityDayCalendar = ({
             openSuggestion,
             narratives.editFor(openSuggestion).workedMinutes,
           ),
+          narratives.editFor(openSuggestion).billable === true,
         )}
         sourceAppVisuals={snapshot.sourceAppVisuals}
         titlesNotice={titlesNotices.forSuggestion(openSuggestion)}
@@ -1382,14 +1383,20 @@ const ENTRY_TIME_MESSAGES = {
 } as const satisfies Record<SuggestionSummary["source"], string>;
 
 /** What a suggestion card's header says about its time: its range or how
- * many pieces it has, then the minutes the entry claims and, once the
- * organization's minimum unit is known, what they bill under it. */
+ * many pieces it has, then the minutes the entry claims and, for a billable
+ * entry once the organization's minimum unit is known, what they bill. */
 const useSummaryLabel = (billing: EntryBilling) => {
   const t = useTranslations("activity");
   const { range: timeRange } = useActivityTime();
   const minutesLabel = useMinutesLabel();
   const billedLabel = useBilledLabel();
-  const entryTime = ({ source, workedMinutes }: SuggestionSummary) => {
+  const entryTime = (
+    { source, workedMinutes }: SuggestionSummary,
+    billable: boolean,
+  ) => {
+    if (!billable) {
+      return minutesLabel(workedMinutes);
+    }
     switch (billing.type) {
       case "unknown":
         return minutesLabel(workedMinutes);
@@ -1403,17 +1410,17 @@ const useSummaryLabel = (billing: EntryBilling) => {
         return panic("Unhandled entry billing");
     }
   };
-  return (summary: SuggestionSummary) => {
+  return (summary: SuggestionSummary, billable: boolean) => {
     switch (summary.type) {
       case "range":
         return t("suggestionRange", {
           range: timeRange(summary.startMs, summary.endMs),
-          time: entryTime(summary),
+          time: entryTime(summary, billable),
         });
       case "pieces":
         return t("suggestionPieces", {
           count: summary.count,
-          time: entryTime(summary),
+          time: entryTime(summary, billable),
         });
       default:
         summary satisfies never;

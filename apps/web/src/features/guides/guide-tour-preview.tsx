@@ -82,7 +82,7 @@ const ChatPowerPreview = () => (
 // A drop target above the files it lands in.
 const DocumentsPreview = () => (
   <div className="flex h-full flex-col justify-center gap-1.5">
-    <div className="border-border/70 flex items-center gap-1 rounded-sm border border-dashed p-1">
+    <div className="border-border flex items-center gap-1 rounded-sm border border-dashed p-1">
       <UploadIcon className="text-muted-foreground size-3 shrink-0" />
       <div className="bg-muted h-1 w-10 rounded-full" />
     </div>
@@ -141,7 +141,7 @@ const TabularReviewPreview = () => (
       <TabularRow />
       <TabularRow />
     </div>
-    <div className="border-border/70 flex w-6 shrink-0 items-center justify-center rounded-sm border border-dashed">
+    <div className="border-border flex w-6 shrink-0 items-center justify-center rounded-sm border border-dashed">
       <PlusIcon className="text-muted-foreground size-3" />
     </div>
   </div>

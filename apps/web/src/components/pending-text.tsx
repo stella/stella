@@ -255,6 +255,7 @@ type PendingTextMessageKey =
   | "common.invoices"
   | "common.kind"
   | "common.language"
+  | "common.edited"
   | "common.lastUpdated"
   | "common.loading"
   | "common.logTime"

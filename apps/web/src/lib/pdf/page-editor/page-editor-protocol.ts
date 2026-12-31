@@ -2,7 +2,7 @@ import type { PageCleanScan } from "./clean-scan-placement";
 
 type PageRotation = 0 | 90 | 180 | 270;
 
-export type NormalizedCrop = {
+type NormalizedCrop = {
   x: number;
   y: number;
   width: number;

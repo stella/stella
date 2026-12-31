@@ -1283,6 +1283,7 @@
       "Test",
       "Test Windows primitives",
       "Test signer against the certificate store",
+      "Test signer against the keychain",
       "Verify crate environment readers"
     ],
     "steps": [

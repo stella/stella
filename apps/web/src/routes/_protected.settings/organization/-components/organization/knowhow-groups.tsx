@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   MAX_ORGANIZATION_GROUP_NAME_LENGTH,
   ORGANIZATION_GROUP_ERROR,
@@ -412,10 +413,12 @@ export const KnowhowGroups = ({
                               close();
                             }
                           }}
-                          title={t("common.delete")}
-                          description={t("common.deleteConfirmDescription", {
-                            name,
-                          })}
+                          phrase="in-title"
+                          title={t(
+                            "settings.organization.knowhowGroupDeleteTitle",
+                            { name: isolatedText(name) },
+                          )}
+                          description={t("common.cannotBeUndone")}
                           cancelLabel={t("common.cancel")}
                           confirmLabel={t("common.delete")}
                           confirmation={name}

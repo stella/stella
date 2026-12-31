@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useState } from "react";
 import type { Key, ReactNode } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type {
   CaptionLineKind,
@@ -16,6 +16,7 @@ import type {
   Inline,
   ParagraphBlock,
   ParagraphListDepth,
+  ParagraphNote,
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
 import { getParagraphNumberPieceId } from "@stll/legal-ast/document-search-pieces";
@@ -123,7 +124,125 @@ const ANCHOR_ATTRIBUTES = {
 type NoteTargets = ReadonlyMap<string, string | null> | null;
 export const ReaderNoteTargets = createContext<NoteTargets>(null);
 
+type DocumentTarget = {
+  /** The note this block is part of; null for a block of the text. */
+  note: string | null;
+  /** The fragments this block links to, as written. */
+  calls: ReadonlySet<string>;
+};
+type DocumentTargets = ReadonlyMap<string, DocumentTarget>;
+export const ReaderDocumentTargets = createContext<DocumentTargets | null>(
+  null,
+);
+
+type TargetBlock = {
+  anchorId: string;
+  note?: ParagraphNote | undefined;
+  inlines?: readonly Inline[] | undefined;
+  rows?: readonly (readonly { inlines: readonly Inline[] }[])[] | undefined;
+};
+
+/** The note a superscript that is one bare mark calls, where it is known. */
+const markedNote = (inline: Inline, marks: NoteTargets): string | null => {
+  const mark = inline.type === "superscript" ? inline.children.at(0) : null;
+  return mark?.type === "text" &&
+    inline.type === "superscript" &&
+    inline.children.length === 1
+    ? (marks?.get(mark.text) ?? null)
+    : null;
+};
+
+const addCalls = (
+  inlines: readonly Inline[],
+  marks: NoteTargets,
+  into: Set<string>,
+) => {
+  for (const inline of inlines) {
+    const href = inline.type === "link" ? inline.href.trim() : "";
+    const call = href.startsWith("#")
+      ? href.slice(1)
+      : markedNote(inline, marks);
+    if (call !== null) {
+      into.add(call);
+    }
+    if ("children" in inline) {
+      addCalls(inline.children, marks, into);
+    }
+  }
+};
+
+type ListedNotes = {
+  /** The notes a source lists beside the text, their blocks marked so or not. */
+  notes: readonly { blocks: readonly TargetBlock[] }[];
+  /** The superscript marks that call them. */
+  marks: NoteTargets;
+};
+const NO_LISTED_NOTES: ListedNotes = { notes: [], marks: null };
+
+/** What each in-document link of a text can reach. */
+export const documentTargets = (
+  blocks: readonly TargetBlock[],
+  { notes, marks }: ListedNotes = NO_LISTED_NOTES,
+): DocumentTargets => {
+  const listed = new Map(
+    notes.flatMap((note, index) =>
+      note.blocks.map((block) => [block, `listed ${String(index)}`] as const),
+    ),
+  );
+  return new Map(
+    [...blocks, ...listed.keys()].map((block) => {
+      const calls = new Set<string>();
+      for (const inlines of [
+        block.inlines ?? [],
+        ...(block.rows ?? []).flatMap((row) => row.map((cell) => cell.inlines)),
+      ]) {
+        addCalls(inlines, marks, calls);
+      }
+      // A note without an id of its own is complete in its block, and that
+      // block's anchor may be spelled as another note's id.
+      const own = block.note?.noteId;
+      const note = own === undefined ? `#${block.anchorId}` : `id ${own}`;
+      const marked = block.note === undefined ? null : note;
+      return [block.anchorId, { note: listed.get(block) ?? marked, calls }];
+    }),
+  );
+};
+
+/** Publishers percent-encode a note id in the link and not on the note. */
+const fragmentTargetId = (
+  fragment: string,
+  targets: DocumentTargets,
+): string => {
+  if (targets.has(fragment)) {
+    return fragment;
+  }
+  const decoded = Result.try(() => decodeURIComponent(fragment)).unwrapOr(
+    fragment,
+  );
+  return targets.has(decoded) ? decoded : fragment;
+};
+
+/**
+ * Whether a link in a note is its way back: the block it leads to calls this
+ * note. Any other link in a note is part of the note's words.
+ */
+const leadsBackToCall = (
+  blockAnchorId: string,
+  target: DocumentTarget,
+  targets: DocumentTargets,
+): boolean => {
+  const note = targets.get(blockAnchorId)?.note ?? null;
+  return (
+    note !== null &&
+    [...target.calls].some(
+      (call) => targets.get(fragmentTargetId(call, targets))?.note === note,
+    )
+  );
+};
+
 type HighlightContext = {
+  documentTargets: DocumentTargets | null;
+  blockAnchorId: string | undefined;
   noteTargets: NoteTargets;
   activeMatchIndex: number;
   anchorPresentation: AnchorPresentation;
@@ -473,7 +592,7 @@ const renderTextSegment = ({
     // would stay tinted inside a selected passage and break it at every
     // placeholder. The brackets give the token its room.
     return (
-      <span className="bg-muted/60 text-muted-foreground rounded-sm">
+      <span className="bg-muted text-muted-foreground rounded-sm">
         [{content}]
       </span>
     );
@@ -640,12 +759,8 @@ const renderInline = ({
   }
 
   if (node.type === "superscript") {
-    const mark = node.children.at(0);
-    const target =
-      mark?.type === "text" && node.children.length === 1
-        ? context.noteTargets?.get(mark.text)
-        : null;
-    if (target) {
+    const target = markedNote(node, context.noteTargets);
+    if (target !== null) {
       return renderInline({
         context,
         key,
@@ -748,11 +863,43 @@ const renderInline = ({
     offset,
   });
 
-  // An in-document link (footnote reference, back-reference) navigates the
-  // reader itself; a new tab would strand it. Note references render as
-  // superscript marks, the way the published decision prints them, and
-  // preview the note's text on hover.
+  const linkClass =
+    "decoration-border underline underline-offset-2 hover:decoration-current";
   if (safeHref.startsWith("#")) {
+    const targets =
+      context.documentTargets ??
+      panic("A fragment link requires ReaderDocumentTargets");
+    const targetId = fragmentTargetId(safeHref.slice(1), targets);
+    const target = targets.get(targetId);
+    const isNoteMark =
+      target !== undefined &&
+      (target.note !== null ||
+        (context.blockAnchorId !== undefined &&
+          leadsBackToCall(context.blockAnchorId, target, targets)));
+    if (!isNoteMark) {
+      if (
+        target === undefined ||
+        !ANCHOR_ATTRIBUTES[context.anchorPresentation].domId
+      ) {
+        return <Fragment key={key}>{children}</Fragment>;
+      }
+      return (
+        <a
+          className={linkClass}
+          href={readerHref(node.href, context.sourceLinks)}
+          key={key}
+          onClick={(event) => {
+            event.preventDefault();
+            const block = fragmentTarget(event.currentTarget, targetId);
+            if (block) {
+              jumpToBlock(block, targetId);
+            }
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
     // An excerpt carries none of the ids a fragment points at, and the page
     // around it may carry the same id for something else: the reference
     // keeps its words and its superscript, and loses the jump.
@@ -766,7 +913,7 @@ const renderInline = ({
     return (
       <NoteRefLink
         key={key}
-        targetId={safeHref.slice(1)}
+        targetId={targetId}
         label={plainTextOf(node.children)}
       >
         {children}
@@ -776,7 +923,7 @@ const renderInline = ({
 
   return (
     <a
-      className="decoration-border underline underline-offset-2 hover:decoration-current"
+      className={linkClass}
       href={readerHref(node.href, context.sourceLinks)}
       key={key}
       rel="noopener noreferrer"
@@ -789,14 +936,25 @@ const renderInline = ({
 
 const NOTE_PREVIEW_MAX_CHARS = 600;
 
-const noteRoot = (origin: HTMLElement) =>
+const fragmentRoot = (origin: HTMLElement) =>
   origin.closest("article") ?? origin.ownerDocument;
 
-const noteTarget = (origin: HTMLElement, targetId: string) =>
-  noteRoot(origin).querySelector<HTMLElement>(`[id="${CSS.escape(targetId)}"]`);
+const fragmentTarget = (origin: HTMLElement, targetId: string) =>
+  fragmentRoot(origin).querySelector<HTMLElement>(
+    `[id="${CSS.escape(targetId)}"]`,
+  );
+
+const jumpToBlock = (el: HTMLElement, targetId: string) => {
+  el.scrollIntoView({ behavior: "instant", block: "center" });
+  if (el.dataset["anchor"] === targetId) {
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  }
+  flashReaderBlock(el);
+};
 
 const noteReference = (origin: HTMLElement, targetId: string) => {
-  const root = noteRoot(origin);
+  const root = fragmentRoot(origin);
   const selector = `a.reader-note-ref[href="#${CSS.escape(targetId)}"]`;
   return (
     root.querySelector<HTMLElement>(`${selector}[data-reader-note-origin]`) ??
@@ -810,7 +968,7 @@ const notePreviewOf = (
   origin: HTMLElement,
   targetId: string,
 ): string | null => {
-  const el = noteTarget(origin, targetId);
+  const el = fragmentTarget(origin, targetId);
   if (!el) {
     return null;
   }
@@ -873,7 +1031,7 @@ const NoteRefLink = ({
             // animates when the hash actually changes.
             event.preventDefault();
             const origin = event.currentTarget;
-            const el = noteTarget(origin, targetId);
+            const el = fragmentTarget(origin, targetId);
             if (!el) {
               return;
             }
@@ -882,12 +1040,7 @@ const NoteRefLink = ({
               delete prior.dataset["readerNoteOrigin"];
             }
             origin.dataset["readerNoteOrigin"] = "";
-            el.scrollIntoView({ behavior: "instant", block: "center" });
-            if (el.dataset["anchor"] === targetId) {
-              el.tabIndex = -1;
-              el.focus({ preventScroll: true });
-            }
-            flashReaderBlock(el);
+            jumpToBlock(el, targetId);
           }}
           onFocus={(event) =>
             setPreview(notePreviewOf(event.currentTarget, targetId))
@@ -1087,6 +1240,7 @@ export const InlineContent = ({
   anchorPresentation = "document",
   anchors = NO_ANCHORS,
   initialOffset = 0,
+  blockAnchorId,
   inlines,
   pieceId,
   ranges,
@@ -1096,6 +1250,8 @@ export const InlineContent = ({
   anchors?: TextAnchor[] | undefined;
   /** Offset of this inline slice within the complete search piece. */
   initialOffset?: number | undefined;
+  /** The block these inlines are part of. */
+  blockAnchorId?: string | undefined;
   inlines: Inline[];
   pieceId: string;
   ranges: ReaderMarkRange[];
@@ -1111,6 +1267,8 @@ export const InlineContent = ({
     sourceLinks,
   );
   const context: HighlightContext = {
+    documentTargets: useContext(ReaderDocumentTargets),
+    blockAnchorId,
     noteTargets: useContext(ReaderNoteTargets),
     anchorPresentation,
     anchors: [...anchors, ...automaticLinks].toSorted(
@@ -1945,6 +2103,7 @@ const renderParagraphBlock = ({
         anchorPresentation={anchorPresentation}
         anchors={anchors}
         initialOffset={listMarker?.end ?? 0}
+        blockAnchorId={block.anchorId}
         inlines={listMarker?.rest ?? block.inlines}
         pieceId={block.id}
         ranges={ranges}
@@ -1997,6 +2156,7 @@ export const WrappedParagraphRun = ({
             <InlineContent
               activeMatchIndex={activeMatchIndex}
               anchors={anchorsForPiece(anchorsByPieceId, block.id)}
+              blockAnchorId={block.anchorId}
               inlines={block.inlines}
               pieceId={block.id}
               ranges={rangesForPiece(rangesByPieceId, block.id)}
@@ -2166,7 +2326,7 @@ const renderTableBlock = ({
                 return (
                   <Cell
                     className={cn(
-                      "border-border/55 border-b px-3 py-1 align-top last:border-b-0",
+                      "border-border-subtle border-b px-3 py-1 align-top last:border-b-0",
                       cell.header && "text-start font-semibold",
                     )}
                     colSpan={cell.colSpan}
@@ -2187,6 +2347,7 @@ const renderTableBlock = ({
                       activeMatchIndex={activeMatchIndex}
                       anchorPresentation={anchorPresentation}
                       anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
+                      blockAnchorId={block.anchorId}
                       inlines={cell.inlines}
                       pieceId={pieceId}
                       ranges={rangesForPiece(rangesByPieceId, pieceId)}

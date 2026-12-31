@@ -38,7 +38,7 @@ test.each([
       keywords: [],
       statutes: [],
       documentId: name,
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       markup: PL_DECISION_MARKUP.COMMON_COURT,
     });
 

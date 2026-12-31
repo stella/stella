@@ -148,7 +148,7 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
   const { client } = workspace;
   const personalSection = !client ? (
     <div className="flex flex-col p-3">
-      <section className="bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
+      <section className="bg-muted-subtle flex flex-col gap-2 rounded-md border p-3">
         <div className="flex items-center gap-2">
           <LockIcon className="text-muted-foreground size-4" />
           <Heading level={3} variant="label">

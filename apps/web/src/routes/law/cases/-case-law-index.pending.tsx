@@ -5,12 +5,11 @@ import { FaceLabelPending } from "@stll/ui/control-face";
 import { PendingText } from "@/components/pending-text";
 import { PublicLawPagerPending } from "@/components/public-law-table/public-law-pager.pending";
 import {
-  PublicLawColumnsFace,
-  PublicLawContentModeFace,
   PublicLawFiltersFace,
   PublicLawFindFace,
   PublicLawResultsToolbarFace,
-  PublicLawToolbarSelectFace,
+  PublicLawSortFace,
+  PublicLawViewFace,
 } from "@/components/public-law-table/public-law-results-toolbar.pending";
 import { DEFAULT_PUBLIC_LAW_PAGE_SIZE } from "@/components/public-law-table/public-law-route-pagination.logic";
 import { CaseLawSearchFace } from "@/features/case-law/components/case-law-search.pending";
@@ -39,7 +38,6 @@ export const CaseLawIndexLayout = ({
   paneRef,
   pending = false,
   results,
-  scope,
   search,
   title,
   toolbar,
@@ -52,8 +50,6 @@ export const CaseLawIndexLayout = ({
   paneRef?: Ref<HTMLDivElement> | undefined;
   pending?: boolean | undefined;
   results: ReactNode;
-  /** The jurisdiction the results are scoped to, in its chip. */
-  scope: ReactNode;
   search: ReactNode;
   title: ReactNode;
   toolbar: ReactNode;
@@ -71,11 +67,8 @@ export const CaseLawIndexLayout = ({
     {search}
     {afterSearch}
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" ref={paneRef}>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="text-sm font-medium">{scope}</div>
-        {chips}
-      </div>
       {toolbar}
+      {chips}
       {aboveResults}
       {results}
     </div>
@@ -100,21 +93,15 @@ export const PublicCaseLawIndexPending = framePendingView(() => (
         <PublicLawPagerPending />
       </>
     }
-    scope={<FaceLabelPending />}
     search={<CaseLawSearchFace />}
     toolbar={
       <PublicLawResultsToolbarFace
         actions={<QuestionColumnControlsPending />}
-        columns={<PublicLawColumnsFace />}
-        contentMode={<PublicLawContentModeFace />}
         filters={<PublicLawFiltersFace />}
         find={<PublicLawFindFace />}
-        sort={
-          <PublicLawToolbarSelectFace
-            label={<PendingText barClassName="w-8" id="common.sort" />}
-          />
-        }
+        sort={<PublicLawSortFace />}
         summary={<FaceLabelPending className="w-24" />}
+        view={<PublicLawViewFace />}
       />
     }
   />

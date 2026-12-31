@@ -1,9 +1,8 @@
-import { lazy } from "react";
-
 import { useTranslations } from "use-intl";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
+import { inspectorViewPart } from "@/components/inspector/inspector-view-part";
 import {
   INSPECTOR_VIEW_AUDIENCE,
   registerInspectorView,
@@ -22,7 +21,7 @@ import { statuteDocumentIdentity } from "@/lib/legal/statute-act-number";
 // The reader registers the kind on load so a tab can be opened (and a synced
 // tab recognised) immediately, while the view itself pulls the whole statute
 // reader. That chunk arrives with the first act a reader opens.
-const LazyStatuteInspectorView = lazy(async () => {
+const LazyStatuteInspectorView = inspectorViewPart(async () => {
   const module =
     await import("@/features/statutes/components/statute-inspector-view");
   return { default: module.StatuteInspectorView };

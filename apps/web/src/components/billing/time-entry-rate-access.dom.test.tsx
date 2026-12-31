@@ -2,7 +2,15 @@ import { createRef, useImperativeHandle, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { Result } from "better-result";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -18,8 +26,10 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { Dialog, DialogPopup, DialogTitle, DialogTrigger } =
   await import("@stll/ui/dialog");
+const { stellaToast } = await import("@stll/ui/toast");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
-const { focusManager, QueryClient } = await import("@tanstack/react-query");
+const { focusManager, onlineManager, QueryClient } =
+  await import("@tanstack/react-query");
 const {
   seedTimeEntryForms,
   TIME_ENTRY_FORMS_CLIENT_CONFIG,
@@ -45,6 +55,8 @@ afterEach(async () => {
     cleanup();
   });
   globalThis.fetch = originalFetch;
+  mock.restore();
+  onlineManager.setOnline(true);
 });
 afterAll(unregisterDomEnvironment);
 
@@ -1022,6 +1034,39 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     expect(rateWrites).toEqual([]);
     expect(saves).toEqual([]);
   });
+  test("reading the rates again without a connection says so at once", async () => {
+    serve({ role: "owner", matterHasRate: false, loadError: true });
+    const toast = spyOn(stellaToast, "add").mockReturnValue("rates-toast");
+    mount("owner").show();
+    await screen.findByRole("button", { name: messages.common.tryAgain });
+    onlineManager.setOnline(false);
+    await press(messages.common.tryAgain);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: messages.common.loadFailed,
+          description: messages.common.networkError,
+          type: "error",
+        }),
+      ),
+    );
+  });
+  test("a rate saved just before the connection is lost asks to check the entry", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      beforeRate: async () => {
+        onlineManager.setOnline(false);
+        await Promise.resolve();
+      },
+    });
+    mount("owner").show();
+    fireEvent.change(await openRate(), { target: { value: "100" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await screen.findByText(messages.billing.rates.rateSavedCheckEntry);
+    expect(rateWrites).toHaveLength(1);
+    expect(saves).toEqual([]);
+  });
   test("a refused rate keeps both drafts and does not log time", async () => {
     const { rateWrites, saves } = serve({
       role: "owner",
@@ -1128,6 +1173,25 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     await waitFor(() =>
       expect(saves).toEqual([{ billable: true }, { billable: true }]),
     );
+  });
+
+  test("a member who tries again without a connection keeps the refusal", async () => {
+    serve({ role: "member", matterHasRate: false });
+    const toast = spyOn(stellaToast, "add").mockReturnValue("rates-toast");
+    mount("member").show();
+    await ready();
+    await press(subject.submit);
+    await screen.findByText(ASK_FOR_A_RATE, { selector: "p" });
+    onlineManager.setOnline(false);
+    await press(messages.common.tryAgain);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: messages.common.networkError }),
+      ),
+    );
+    expect(
+      screen.queryAllByText(ASK_FOR_A_RATE, { selector: "p" }),
+    ).toHaveLength(1);
   });
 
   test("a refusal is shown although a rate was read while saving", async () => {

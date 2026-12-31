@@ -1,4 +1,4 @@
-import { createContext, use, useState } from "react";
+import { createContext, use, useRef, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 import { queryOptions } from "@tanstack/react-query";
@@ -112,21 +112,23 @@ type VersionRefreshObserverProps = {
 };
 
 const VersionRefreshObserver = ({ pathname }: VersionRefreshObserverProps) => {
-  const [detectedPathname] = useState(pathname);
+  const previousPathname = useRef(pathname);
 
   // A completed SPA navigation is a safe update boundary: route blockers have
   // already saved, discarded, or refused route-owned work before this changes.
   useExternalSyncEffect(() => {
+    const from = previousPathname.current;
+    previousPathname.current = pathname;
     if (
       shouldRefreshAfterNavigation({
         currentPathname: pathname,
-        detectedPathname,
+        previousPathname: from,
         isReloadHeld: shouldHoldReload(),
       })
     ) {
       window.location.reload();
     }
-  }, [detectedPathname, pathname]);
+  }, [pathname]);
 
   // A hidden tab is the other: the user cannot see the reload happen.
   useMountEffect(() => {

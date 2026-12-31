@@ -4,9 +4,13 @@ import type * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { INVOICED_WORK } from "@stll/api-contract/billing";
+import { compareCodeUnit } from "@stll/collation";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { parsePlainDate } from "@stll/time";
 
 import { lifecycleIs } from "@/api/db/literal-comparison";
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -58,6 +62,7 @@ import {
   type InvoiceBuyerSnapshot,
   latestDate,
 } from "@/api/lib/billing/invoice-prefill.logic";
+import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -71,7 +76,10 @@ import {
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { cents, type CentsAmount } from "@/api/lib/money";
-import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import {
+  type AuthorizedMemberRole,
+  hasMemberPermission,
+} from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 
 type InvoiceDocumentType = v.InferOutput<typeof tInvoiceDocumentType>;
@@ -253,21 +261,32 @@ const resolveCreditLines = async (
     [...groups].map(([workspaceId, drafts]) => ({ workspaceId, drafts })),
   );
 };
-type InvoiceCreationEntryOptions = {
+export type ClientInvoiceMatterSelection = {
   workspaceId: SafeId<"workspace">;
-  body: CreateInvoiceInput;
-  flatFee: CentsAmount | null;
+  timeEntryIds: readonly SafeId<"timeEntry">[];
+  expenseIds: readonly SafeId<"expense">[];
 };
-const validateCreationEntries = async (
+
+type CreationSelection = Pick<
+  CreateDraftInvoiceOptions,
+  "workspaceId" | "body" | "memberRole" | "clientMatters"
+>;
+
+const readCreationWork = async (
   tx: Transaction,
-  { workspaceId, body, flatFee }: InvoiceCreationEntryOptions,
+  groups: readonly ClientInvoiceMatterSelection[],
 ) => {
-  const selected =
-    body.timeEntryIds.length === 0
+  const hours = groups.filter((group) => group.timeEntryIds.length > 0);
+  const expensesByMatter = groups.filter(
+    (group) => group.expenseIds.length > 0,
+  );
+  const entries =
+    hours.length === 0
       ? []
       : await tx
           .select({
             id: timeEntries.id,
+            workspaceId: timeEntries.workspaceId,
             status: timeEntries.status,
             billable: timeEntries.billable,
             currency: timeEntries.currency,
@@ -276,43 +295,190 @@ const validateCreationEntries = async (
           .from(timeEntries)
           .where(
             and(
-              eq(timeEntries.workspaceId, workspaceId),
               eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
-              inArray(timeEntries.id, body.timeEntryIds),
+              anyOf(
+                hours.map((group) =>
+                  and(
+                    eq(timeEntries.workspaceId, group.workspaceId),
+                    inArray(timeEntries.id, [...group.timeEntryIds]),
+                  ),
+                ),
+              ),
             ),
           );
-  if (selected.length !== body.timeEntryIds.length) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Some time entries were not found",
-      }),
-    );
-  }
+  const costs =
+    expensesByMatter.length === 0
+      ? []
+      : await tx
+          .select({
+            workspaceId: expenses.workspaceId,
+            status: expenses.status,
+            billable: expenses.billable,
+            invoiceId: expenses.invoiceId,
+            currency: expenses.currency,
+          })
+          .from(expenses)
+          .where(
+            anyOf(
+              expensesByMatter.map((group) =>
+                and(
+                  eq(expenses.workspaceId, group.workspaceId),
+                  inArray(expenses.id, [...group.expenseIds]),
+                ),
+              ),
+            ),
+          );
   if (
-    selected.some(
-      (entry) =>
-        entry.status !== BILLING_STATUS.APPROVED ||
-        entry.invoiceId !== null ||
-        (flatFee === null && !entry.billable),
+    entries.length !==
+    hours.reduce((n, group) => n + group.timeEntryIds.length, 0)
+  ) {
+    return { entries, costs, missing: "Some time entries were not found" };
+  }
+  const missing =
+    costs.length !==
+    expensesByMatter.reduce((n, group) => n + new Set(group.expenseIds).size, 0)
+      ? "Some expenses were not found"
+      : null;
+  return { entries, costs, missing };
+};
+
+type InvoicedWorkOptions = Pick<
+  CreationSelection,
+  "clientMatters" | "memberRole"
+> & {
+  work: Awaited<ReturnType<typeof readCreationWork>>;
+  draftId?: SafeId<"invoice">;
+};
+
+const invoicedWorkRefusal = async (
+  tx: Transaction,
+  { clientMatters, memberRole, work, draftId }: InvoicedWorkOptions,
+) => {
+  // A short claim can already have attached some rows to this transaction's draft.
+  const onAnotherInvoice = ({
+    invoiceId,
+  }: {
+    invoiceId: SafeId<"invoice"> | null;
+  }) => invoiceId !== null && invoiceId !== draftId;
+  if (
+    !work.entries.some(onAnotherInvoice) &&
+    !work.costs.some(onAnotherInvoice)
+  ) {
+    return null;
+  }
+
+  // A client invoice claims each matter separately. The first refusal cannot
+  // choose a destination for work on several different invoices.
+  const selected =
+    clientMatters && clientMatters.length > 1
+      ? await readCreationWork(tx, clientMatters)
+      : work;
+  const time = selected.entries.some(onAnotherInvoice);
+  const claimed = [...selected.entries, ...selected.costs].filter(
+    onAnotherInvoice,
+  );
+  const ids = new Set(claimed.map(({ invoiceId }) => invoiceId));
+  const [id] = ids;
+  const workspaceId = claimed
+    .map((row) => row.workspaceId)
+    .filter((matter) => matter !== null)
+    .toSorted(compareCodeUnit)
+    .at(0);
+  // A readable entry alone does not grant access to its whole client invoice.
+  const invoice =
+    !selected.missing &&
+    id &&
+    workspaceId &&
+    ids.size === 1 &&
+    hasMemberPermission(memberRole, BILLING_MATTER_READ_PERMISSION)
+      ? await tx.query.invoices.findFirst({
+          where: {
+            id: { eq: id },
+            RAW: (table) => invoiceInMatter(table, workspaceId),
+          },
+          columns: { id: true },
+        })
+      : undefined;
+  return new HandlerError({
+    status: 409,
+    code: time ? INVOICED_WORK.timeEntry : INVOICED_WORK.expense,
+    message: time
+      ? "One of the selected time entries is already on another invoice."
+      : "One of the selected expenses is already on another invoice.",
+    hint: "Reload the available work and select what is still billable.",
+    existingInvoice:
+      invoice && workspaceId
+        ? { workspaceId, invoiceId: invoice.id }
+        : undefined,
+  });
+};
+
+type InvoiceCreationEntryOptions = CreationSelection & {
+  flatFee: CentsAmount | null;
+};
+const validateCreationEntries = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    memberRole,
+    clientMatters,
+    body,
+    flatFee,
+  }: InvoiceCreationEntryOptions,
+) => {
+  const work = await readCreationWork(tx, [
+    {
+      workspaceId,
+      timeEntryIds: body.timeEntryIds,
+      expenseIds: body.expenseIds,
+    },
+  ]);
+  const { entries: selected, costs } = work;
+  if (work.missing) {
+    return Result.err(new HandlerError({ status: 400, message: work.missing }));
+  }
+  const conflict = await invoicedWorkRefusal(tx, {
+    clientMatters,
+    memberRole,
+    work,
+  });
+  if (conflict) {
+    return Result.err(conflict);
+  }
+  const invalidTime = selected.some(
+    (entry) =>
+      entry.status !== BILLING_STATUS.APPROVED ||
+      (flatFee === null && !entry.billable),
+  );
+  if (
+    invalidTime ||
+    costs.some(
+      (expense) =>
+        expense.status !== BILLING_STATUS.APPROVED || !expense.billable,
     )
   ) {
     return Result.err(
       new HandlerError({
         status: 400,
-        message:
-          "All entries must be approved, not already on an invoice, and billable for hourly billing",
+        message: invalidTime
+          ? "All entries must be approved and billable for hourly billing"
+          : "All expenses must be approved and billable",
       }),
     );
   }
-  if (
+  const timeCurrencyMismatch =
     flatFee === null &&
-    selected.some((entry) => entry.currency !== body.currency)
+    selected.some((entry) => entry.currency !== body.currency);
+  if (
+    timeCurrencyMismatch ||
+    costs.some((expense) => expense.currency !== body.currency)
   ) {
     return Result.err(
       new HandlerError({
         status: 400,
-        message: "All time entries must match the invoice currency",
+        message: timeCurrencyMismatch
+          ? "All time entries must match the invoice currency"
+          : "All expenses must match the invoice currency",
       }),
     );
   }
@@ -331,67 +497,6 @@ const validateCreationEntries = async (
         message:
           "Each entry adjustment must name a distinct entry from timeEntryIds",
         hint: "Adjust only entries listed in timeEntryIds, once each.",
-      }),
-    );
-  }
-  return validateCreationExpenses(tx, { workspaceId, body });
-};
-
-type CreationExpenseOptions = {
-  workspaceId: SafeId<"workspace">;
-  body: CreateInvoiceInput;
-};
-const validateCreationExpenses = async (
-  tx: Transaction,
-  { workspaceId, body }: CreationExpenseOptions,
-) => {
-  const expenseIds = body.expenseIds;
-  if (expenseIds.length === 0) {
-    return Result.ok(undefined);
-  }
-  const rows = await tx
-    .select({
-      status: expenses.status,
-      billable: expenses.billable,
-      invoiceId: expenses.invoiceId,
-      currency: expenses.currency,
-    })
-    .from(expenses)
-    .where(
-      and(
-        eq(expenses.workspaceId, workspaceId),
-        inArray(expenses.id, expenseIds),
-      ),
-    );
-  if (rows.length !== new Set(expenseIds).size) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Some expenses were not found",
-      }),
-    );
-  }
-  if (
-    rows.some(
-      (expense) =>
-        expense.status !== BILLING_STATUS.APPROVED ||
-        !expense.billable ||
-        expense.invoiceId !== null,
-    )
-  ) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message:
-          "All expenses must be approved, billable, and not already on an invoice",
-      }),
-    );
-  }
-  if (rows.some((expense) => expense.currency !== body.currency)) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "All expenses must match the invoice currency",
       }),
     );
   }
@@ -705,6 +810,7 @@ const draftBuyer = ({
     : prefill?.buyer;
 
 type CreateDraftInvoiceOptions = {
+  clientMatters?: readonly ClientInvoiceMatterSelection[] | undefined;
   actorUserId: SafeId<"user">;
   clientId?: SafeId<"contact">;
   memberRole: AuthorizedMemberRole;
@@ -754,16 +860,21 @@ const instructionRefusal = ({
   }
   return null;
 };
-type CheckCreationOptions = {
+type CheckCreationOptions = CreationSelection & {
   organizationId: SafeId<"organization">;
   matterLocks: CreationMatterLocks;
-  workspaceId: SafeId<"workspace">;
-  body: CreateInvoiceInput;
 };
 /** Everything that can refuse a create before anything is written. */
 const checkCreation = async (
   tx: Transaction,
-  { organizationId, workspaceId, body, matterLocks }: CheckCreationOptions,
+  {
+    organizationId,
+    workspaceId,
+    memberRole,
+    clientMatters,
+    body,
+    matterLocks,
+  }: CheckCreationOptions,
 ) => {
   const arrangement = await lockBillingArrangement(tx, workspaceId);
   const flatFee =
@@ -782,7 +893,9 @@ const checkCreation = async (
     );
   }
   const entries = await validateCreationEntries(tx, {
+    clientMatters,
     workspaceId,
+    memberRole,
     body,
     flatFee,
   });
@@ -949,12 +1062,10 @@ type DraftBilling =
   /** A credit note's lines for the original's lines, by matter. */
   | { type: "credit"; groups: readonly CreditLineGroup[] };
 
-type BillCreatedDraftOptions = {
+type BillCreatedDraftOptions = CreationSelection & {
   actorUserId: SafeId<"user">;
   auditAction?: typeof AUDIT_ACTION.CREATE | typeof AUDIT_ACTION.UPDATE;
   created: { id: SafeId<"invoice">; invoiceNumber: string | null };
-  body: CreateInvoiceInput;
-  workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   billing: DraftBilling;
   documentType: InvoiceDocumentType;
@@ -971,6 +1082,8 @@ export const billCreatedDraft = async (
   {
     actorUserId,
     created,
+    memberRole,
+    clientMatters,
     auditAction = AUDIT_ACTION.CREATE,
     body,
     workspaceId,
@@ -1019,6 +1132,24 @@ export const billCreatedDraft = async (
     linkedCount !== body.timeEntryIds.length ||
     attachedExpenses.length !== new Set(body.expenseIds).size
   ) {
+    const work = await readCreationWork(tx, [
+      {
+        workspaceId,
+        timeEntryIds: body.timeEntryIds,
+        expenseIds: body.expenseIds,
+      },
+    ]);
+    if (!work.missing) {
+      const conflict = await invoicedWorkRefusal(tx, {
+        clientMatters,
+        memberRole,
+        work,
+        draftId: created.id,
+      });
+      if (conflict) {
+        return Result.err(conflict);
+      }
+    }
     return Result.err(
       new HandlerError({
         status: 409,
@@ -1123,6 +1254,7 @@ export const createDraftInvoice = async (
     organizationId,
     workspaceId,
     clientId,
+    clientMatters,
     body,
     recordAuditEvent,
   }: CreateDraftInvoiceOptions,
@@ -1168,7 +1300,9 @@ export const createDraftInvoice = async (
     }
   }
   const checked = await checkCreation(tx, {
+    clientMatters,
     organizationId,
+    memberRole,
     workspaceId,
     body,
     matterLocks,
@@ -1264,7 +1398,9 @@ export const createDraftInvoice = async (
   }
 
   return await billCreatedDraft(tx, {
+    clientMatters,
     actorUserId,
+    memberRole,
     created,
     body,
     workspaceId,

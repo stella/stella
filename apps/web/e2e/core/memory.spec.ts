@@ -4,6 +4,7 @@ import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
@@ -78,13 +79,15 @@ test(
     await page
       .getByRole("menuitem", { name: "Remove from memory", exact: true })
       .click(ready);
-    const confirmDialog = page.getByRole("alertdialog", {
-      name: "Delete memory?",
+    const { confirm, dialog, field } = typedConfirmation({
+      action: "Delete",
+      field: "fixed-word",
+      page,
+      question: "Delete memory?",
+      text: "Delete",
     });
-    await expect(confirmDialog).toBeVisible(ready);
-    await confirmDialog
-      .getByRole("textbox", { name: "Type Delete to confirm" })
-      .fill("Delete");
+    await expect(dialog).toBeVisible(ready);
+    await field.fill("Delete");
     const [deletedMemory] = await Promise.all([
       page.waitForResponse(
         (res) =>
@@ -92,9 +95,7 @@ test(
           new URL(res.url()).pathname.startsWith("/v1/memories/"),
         ready,
       ),
-      confirmDialog
-        .getByRole("button", { name: "Delete", exact: true })
-        .click(ready),
+      confirm.click(ready),
     ]);
     expect(deletedMemory.ok()).toBe(true);
     await expect(page.getByText(MEMORY_TEXT, { exact: true })).toHaveCount(

@@ -4,6 +4,7 @@ import type { FunctionComponent, ReactNode } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { cn } from "@stll/ui/utils";
 
 import { LazyPart } from "@/components/lazy-part";
 import {
@@ -15,7 +16,7 @@ import { reloadDocument } from "@/lib/account/document-load";
 
 type FailureLayout = {
   partLabel?: TranslationKey | undefined;
-  bar?: boolean;
+  surface?: "bar" | "dialog";
   wrap?: (notice: ReactNode) => ReactNode;
   action?: (label: string, run: () => void) => ReactNode;
 };
@@ -32,9 +33,12 @@ const PartFailure = ({
   const run = retry ?? (() => reloadDocument());
   const notice = (
     <RecoverableErrorStatus
-      className="flex w-full items-start gap-2 px-3 py-2 text-sm sm:py-2.5"
+      className={cn(
+        "flex w-full items-start gap-2 py-2 text-sm sm:py-2.5",
+        layout?.surface === "dialog" ? "px-0" : "px-3",
+      )}
       icon={
-        layout?.bar && (
+        layout?.surface === "bar" && (
           <span
             aria-hidden="true"
             className="bg-warning mt-3 size-1.5 shrink-0 rounded-full sm:mt-2.5"
