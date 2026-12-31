@@ -70,8 +70,8 @@ describe("quotation scope", () => {
   });
 
   test.each([
-    '„A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.',
-    "‚J‘ ,,N'', „O ‚P‘ Q“ – \"R\".",
+    '„A“ „Bb” “Cc” "Dd" ("Ee") «F» »G« ‹H› ›I‹.',
+    "‚J‘ ,,Nn'' und „O ‚P‘ Q“ – \"Rr\".",
     "Wie geht’s, it's, O’Neil.",
     "Hans’ Auto, Max' Haus und Fritz’ Hund.",
     "HANS’ Auto, MAX' Haus und FRITZ’ Hund.",
@@ -243,7 +243,7 @@ describe("quotation scope", () => {
   });
 
   test.each([
-    '«A ‹B›» und „A ‚B‘“ und "„A“"',
+    '«A ‹B›» und „A ‚B‘“ und "„Aa“"',
     '–"Wort", dann ‚Wort‘ und Hans’ Auto',
     "„Hans’“ und „A «B».“",
     '"... und" sowie „… und …“ sowie “§ 5 ABGB”',
@@ -257,39 +257,51 @@ describe("quotation scope", () => {
     ['"', '"'],
     [",,", "''"],
   ])(
-    "a mark behind a letter that stands alone ends no unfinished sentence that goes on: %s %s",
+    "a mark behind a letter that is a word of its own is unclear: %s %s",
     (open, close) => {
       const read = (quoted: string, behind: string) =>
         leavesOpen(`Es heißt ${open}${quoted}${close}${behind}`);
-      expect(read("Winkel α", " gleich")).toBe(true);
-      expect(read("Winkel α", "\u00a0 gleich")).toBe(true);
-      expect(read("Satz „eins“ und c", " d")).toBe(true);
-      expect(read("Winkel α", " Gleich")).toBe(false);
-      expect(read("Winkel α", ".")).toBe(false);
-      expect(read("Winkel α.", " gleich")).toBe(false);
-      for (const end of [".", "!", "?", "…"]) {
-        expect(read(`Kurz${end} Winkel α`, " gleich")).toBe(false);
-        expect(read(`Satz „eins${end}“ und c`, " d")).toBe(false);
+      const behinds = [...MAY_FOLLOW_AN_END, " gleich", " = 5", " 5 Grad"];
+      for (const quoted of [
+        ...["α", "Ω", "c", "C", "é"],
+        "Winkel (α",
+        "Satz „eins“ und c",
+        "Nach § 5 Abs. 1 ist der Winkel α",
+      ]) {
+        expect(behinds.filter((behind) => !read(quoted, behind))).toEqual([]);
       }
-      // A sentence end before the quotation says nothing about it.
-      expect(leavesOpen(`Kurz. ${open}Winkel α${close} gleich`)).toBe(true);
-      for (const letter of ["α", "Ω", "c", "C", "é", "µ"]) {
-        expect(read(letter, " gleich")).toBe(true);
-        expect(read(`Winkel (${letter}`, " gleich")).toBe(true);
-      }
-      // The end of a word, of a number with its unit, or another script.
-      for (const word of [
+      // The end of a word, of a sentence, or another script.
+      for (const quoted of [
         "Wort",
+        "Winkel α.",
         "Typ-S",
         "geht’s",
         "it's",
+        "Cafe\u0301s",
         "Abs 2a",
         "höchstens bis zu 10 Tage",
         "Winkel αβ",
+        "Stoﬀ",
         "слово в",
       ]) {
-        expect(read(word, " im Satz")).toBe(false);
+        expect(behinds.filter((behind) => read(quoted, behind))).toEqual([]);
       }
+    },
+  );
+
+  // Unicode calls these letters; print uses them as units, signs or notes.
+  test.each(["º", "ª", "\u212a", "\u212b", "\u2126", "µ", "ℓ", "ⁿ", "ᵉ", "ʺ"])(
+    "a letter printed as a sign ends no word: %s",
+    (sign) => {
+      for (const { open, close } of PAIRS) {
+        for (const before of [`48${sign}`, `48 ${sign}`, `Wort${sign}`]) {
+          expect(leavesOpen(`Es heißt ${open}${before}${close} gilt`)).toBe(
+            true,
+          );
+        }
+      }
+      expect(leavesOpen(`Es gilt 48${sign}'Auszug:`)).toBe(true);
+      expect(leavesOpen(`Es gilt „${sign} Wort“.`)).toBe(false);
     },
   );
 
@@ -314,11 +326,20 @@ describe("quotation scope", () => {
     ["an apostrophe between two letters", "Gesetz'Auszug:"],
     ["an apostrophe between two letters", "Gesetz’Auszug:"],
     ["an apostrophe before a space", "Gesetz' Auszug:"],
-    ["a second before a sign", "„Der Winkel α”, gleich 5 lautet:"],
-    ["a second behind a sentence", "„Kurz. Der Winkel α” gleich 5 lautet:"],
     ["an inch typed as a curved mark", "„Das Rohr misst 5“ im Durchmesser:"],
   ])("reads as the more common mark: %s, %s", (_name, text) => {
     expect(leavesOpen(text)).toBe(false);
+  });
+
+  // Known limits: a true end that cannot be told from another sign.
+  test.each([
+    ["a digit before the mark", 'nach "§ 2" ist'],
+    ["a digit before the mark", "nach „§ 2”."],
+    ["an inch in a quotation", '"Der 15" Bildschirm zeigt:'],
+    ["a hyphen behind the mark", 'die "Kickback"-Zahlungen'],
+    ["a percent sign before the mark", "„mehr als 20 %“ sind"],
+  ])("stays open: %s, %s", (_name, text) => {
+    expect(leavesOpen(text)).toBe(true);
   });
 
   test("a mark closed only in a later block is open", () => {

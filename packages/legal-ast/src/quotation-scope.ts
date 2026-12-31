@@ -18,15 +18,21 @@
  *
  * A mark in an unclear place leaves the quotation open. So does `”`, `"` or
  * `''` where it may be an inch, a second or part of a symbol: after a digit,
- * `]` or `*`, and after a letter that stands alone when the quotation holds no
- * sentence end and a small letter goes on behind it (`Winkel α” gleich`).
+ * `]` or `*`, and after a letter that is a word of its own (`Winkel α”`).
  *
- * Known limits, where the common reading is taken: a mark between two letters
- * (`Gesetz'Auszug`) or after s, x or z before a space is an apostrophe; `“`
- * after a digit (`5“`) ends a quotation.
+ * Known limits that end a quotation, where the common reading is taken: a mark
+ * between two letters (`Gesetz'Auszug`) or after s, x or z before a space is an
+ * apostrophe; `“` after a digit (`5“`) is a closing mark.
+ *
+ * Known limits that leave it open although the mark is a true end: `”`, `"` or
+ * `''` after a digit (`"§ 2"`), printed like the inch in
+ * `"Der 15" Bildschirm zeigt:`; a hyphen behind (`"Kickback"-Zahlungen`); a
+ * sign such as `%` before (`„mehr als 20 %“ sind`).
  */
 
 import { panic } from "better-result";
+
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import type { Block } from "./document-ast.js";
 
@@ -76,20 +82,41 @@ const CLOSING_PLACE_RE = /[\p{L}\p{N}*.,;!?)\]…]$/u;
 const UNIT_PLACE_RE = /[\p{N}*\]]$/u;
 /**
  * A Latin or Greek letter that is a word of its own may be a symbol, and the
- * mark behind it part of that symbol. `\u00b5` is the micro sign.
+ * mark behind it part of that symbol.
  */
 const LONE_LETTER_RE =
-  /(?:^|[^\p{L}\p{M}\p{N}\p{Pd}’'])(?:(?=\p{L})[\p{Script=Latin}\p{Script=Greek}]|\u00b5)$/u;
+  /(?:^|[^\p{L}\p{M}\p{N}\p{Pd}’'])(?=\p{L})[\p{Script=Latin}\p{Script=Greek}]$/u;
 const BEHIND_AN_END_RE = /^(?:$|[\s.,;:!?)\]}…])/u;
-const SENTENCE_END_RE = /[.!?…]/u;
-const GOES_ON_RE = /^\s+\p{Ll}/u;
 /** An ellipsis stands behind an end as well as at the start of a quotation. */
 const ELLIPSIS_RE = /^(?:…|\.\.\.)/u;
 
 /** Characters read before a mark: a letter and what stands before it. */
 const LOOKBEHIND = 4;
-/** Characters read behind a mark: a few spaces and the next letter. */
-const LOOKAHEAD = 8;
+/** Characters read behind a mark: enough for a typed ellipsis. */
+const LOOKAHEAD = 3;
+
+const ANY_LETTER_RE = /\p{L}/gu;
+const MODIFIER_LETTER_RE = /^\p{Lm}$/u;
+
+/**
+ * Whether print uses a letter as a unit, a sign or a note mark: a raised
+ * letter, or one that Unicode keeps only as another form of a single letter
+ * (`º`, `ª`, the micro, Kelvin, Ångström and ohm signs). A ligature stands for
+ * several letters and stays one.
+ */
+const isSignLetter = (letter: string): boolean => {
+  const plain = normalizeUnicode(letter, "NFKC");
+  return (
+    MODIFIER_LETTER_RE.test(letter) ||
+    (plain !== letter && Array.from(plain).length === 1)
+  );
+};
+
+/** The text around a mark, with every letter used as a sign read as `°`. */
+const readSigns = (text: string): string =>
+  text.replace(ANY_LETTER_RE, (letter) =>
+    isSignLetter(letter) ? "°" : letter,
+  );
 
 type MarkPlace = "opens" | "closes" | "unclear";
 
@@ -118,15 +145,9 @@ const isApostrophe = (
       LETTER_RE.test(before) &&
       STARTS_WITH_LETTER_RE.test(behind);
 
-type Opener = { readonly mark: string; holdsSentenceEnd: boolean };
-
-/** Whether a unit-like mark may be something else than the end of `opener`. */
-const mayBeUnit = (
-  { before, behind }: MarkContext,
-  { holdsSentenceEnd }: Opener,
-): boolean =>
-  UNIT_PLACE_RE.test(before) ||
-  (LONE_LETTER_RE.test(before) && !holdsSentenceEnd && GOES_ON_RE.test(behind));
+/** Whether a unit-like mark may be something else than a closing mark. */
+const mayBeUnit = ({ before }: MarkContext): boolean =>
+  UNIT_PLACE_RE.test(before) || LONE_LETTER_RE.test(before);
 
 /**
  * Whether a text holds a quotation mark outside a properly nested pair. Only a
@@ -134,18 +155,13 @@ const mayBeUnit = (
  * counts as open.
  */
 const hasOpenQuotationMark = (text: string): boolean => {
-  const openers: Opener[] = [];
+  const openers: string[] = [];
   let openSingles = 0;
-  let textStart = 0;
 
   for (const { 0: run, index } of text.matchAll(MARK_RUN_RE)) {
-    const innermost = openers.at(-1);
-    if (innermost && SENTENCE_END_RE.test(text.slice(textStart, index))) {
-      innermost.holdsSentenceEnd = true;
-    }
-    textStart = index + run.length;
-    const behind = text.slice(textStart, textStart + LOOKAHEAD);
-    let before = text.slice(Math.max(0, index - LOOKBEHIND), index);
+    const end = index + run.length;
+    const behind = readSigns(text.slice(end, end + LOOKAHEAD));
+    let before = readSigns(text.slice(Math.max(0, index - LOOKBEHIND), index));
 
     for (const { 0: mark, index: position } of run.matchAll(MARK_RE)) {
       const rule = MARKS.get(mark) ?? panic("Quotation mark without a rule");
@@ -165,7 +181,7 @@ const hasOpenQuotationMark = (text: string): boolean => {
 
       const place = rule.opens === "always" ? "opens" : markPlace(context);
       if (place === "opens" && rule.opens !== "never") {
-        openers.push({ mark, holdsSentenceEnd: false });
+        openers.push(mark);
         openSingles += mark === "‚" ? 1 : 0;
         // What stands behind an opener is the start of its quotation.
         before = "";
@@ -176,16 +192,12 @@ const hasOpenQuotationMark = (text: string): boolean => {
       if (
         place !== "closes" ||
         opener === undefined ||
-        !rule.closes.includes(opener.mark) ||
-        (rule.alsoReads === "unit" && mayBeUnit(context, opener))
+        !rule.closes.includes(opener) ||
+        (rule.alsoReads === "unit" && mayBeUnit(context))
       ) {
         return true;
       }
-      openSingles -= opener.mark === "‚" ? 1 : 0;
-      const outer = openers.at(-1);
-      if (outer && opener.holdsSentenceEnd) {
-        outer.holdsSentenceEnd = true;
-      }
+      openSingles -= opener === "‚" ? 1 : 0;
     }
   }
   return openers.length > 0;

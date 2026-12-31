@@ -1708,8 +1708,8 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       [
         "tab: closed same-block pairs of every listed style keep all names",
         [
-          p('1<tab/>„A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("2<tab/>‚J‘ ,,N'', „O ‚P‘ Q“ – \"R\"."),
+          p('1<tab/>„A“ „Bb” “Cc” "Dd" ("Ee") «F» »G« ‹H› ›I‹.'),
+          p("2<tab/>‚J‘ ,,Nn'' und „O ‚P‘ Q“ – \"Rr\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("3<tab/>Drei."),
         ].join(""),
@@ -1719,8 +1719,8 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         "bracket: closed same-block pairs of every listed style keep all names",
         [
           p("Begründung:"),
-          p('[1] „A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
-          p("[2] ‚J‘ ,,N'', „O ‚P‘ Q“ – \"R\"."),
+          p('[1] „A“ „Bb” “Cc” "Dd" ("Ee") «F» »G« ‹H› ›I‹.'),
+          p("[2] ‚J‘ ,,Nn'' und „O ‚P‘ Q“ – \"Rr\"."),
           borderedTable("„Zelle“", "«Zelle»"),
           p("[3] Drei."),
         ].join(""),
