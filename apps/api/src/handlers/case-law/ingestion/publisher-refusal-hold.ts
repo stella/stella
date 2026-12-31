@@ -25,6 +25,7 @@ import {
   PUBLISHER_REFUSAL_UNTIL,
   PUBLISHER_REFUSED_ITEM,
   publisherRefusalHoldUntil,
+  REFUSAL_STOPPED_UNTIL_MS,
   REFUSED_DOCUMENTS,
   refusedDocuments,
   storedPublisherRefusalDeadline,
@@ -191,10 +192,6 @@ type StoredPublisherHold = {
   config: CaseLawSourceIngestionLease["source"]["config"];
 };
 
-const LAST_STORABLE_INSTANT_MS = Temporal.Instant.from(
-  "9999-12-31T23:59:59.999Z",
-).epochMilliseconds;
-
 type RunRefusals = {
   config: CaseLawSourceIngestionLease["source"]["config"];
   held: Record<string, number> | undefined;
@@ -289,7 +286,7 @@ export const extendPublisherRefusalHold = async ({
       logger.error("case_law.publisher_hold.document_limit", {
         sourceId: source.id,
       });
-      next.untilMs = LAST_STORABLE_INSTANT_MS;
+      next.untilMs = REFUSAL_STOPPED_UNTIL_MS;
     }
     const hold = JSON.stringify({
       ...(merged ? { [REFUSED_DOCUMENTS]: merged } : {}),
