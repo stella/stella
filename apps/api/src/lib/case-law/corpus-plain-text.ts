@@ -122,12 +122,16 @@ export const corpusBlockTextProjection = (
     const projected = noteLabels.size
       ? noteCallsAsText(inlines, noteLabels)
       : undefined;
-    const stored = blockSpacingReading({ inlines, plainText });
-    return projected === undefined
-      ? stored.plainText
-      : projectPlainText(projected, stored.reading);
+    if (projected === undefined && purpose === "read") {
+      return plainText;
+    }
+    const { reading } = blockSpacingReading({ inlines, plainText });
+    return projectPlainText(projected ?? inlines, reading);
   };
   return (block) => {
+    if (purpose === "read" && noteLabels.size === 0) {
+      return block.plainText;
+    }
     if (block.rows === undefined || block.rows.length === 0) {
       return inlineText(block);
     }

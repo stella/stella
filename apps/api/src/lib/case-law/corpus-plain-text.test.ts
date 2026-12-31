@@ -245,3 +245,32 @@ test("each stored block has one reading across display, copy, find, AI, quotes a
     ),
   );
 });
+
+test("a stored text that no reading gives keeps the published reading", () => {
+  // Texts earlier readers stored: joined further, and joined less.
+  const cases = [
+    {
+      printed: "Soud a o dovolání r o z h o d l takto.",
+      stored: "Soud ao dovolání rozhodl takto.",
+    },
+    { printed: "j e v i n n ý , ž e", stored: "jevinný, ž e" },
+  ];
+  for (const { printed, stored } of cases) {
+    const inlines: Inline[] = [{ type: "text", text: printed }];
+    const block = {
+      type: "paragraph",
+      id: "p1",
+      anchorId: "p1",
+      inlines,
+      plainText: stored,
+    } satisfies Block;
+    const published = projectPlainText(inlines, "published");
+    expect(stored).not.toBe(published);
+    expect(stored).not.toBe(projectPlainText(inlines));
+    // The served text is the stored one; page and index read as published.
+    expect(corpusBlockTextProjection([block])(block)).toBe(stored);
+    expect(corpusBlockTextProjection([block], "index")(block)).toBe(published);
+    const [piece] = buildDocumentAstSearchPieces([block]);
+    expect(piece?.spacing).toBe("published");
+  }
+});

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
+import { projectPlainText } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
 import {
   ADMITTED_PROVISION_PROFILES,
@@ -1463,10 +1464,8 @@ test("corpus-query/numeric-superscript-index-roundtrip", async () => {
 
 test("a copied phrase queries the same words as its indexed projection", () => {
   const printed = "Osoby A B C D oraz   p r á v a   stron";
-  const block = {
-    inlines: [{ type: "text", text: printed }],
-    plainText: printed,
-  } as const;
+  const inlines: Inline[] = [{ type: "text", text: printed }];
+  const block = { inlines, plainText: projectPlainText(inlines) };
   const indexed = corpusBlockTextProjection([block], "index")(block);
   expect(indexed).toBe("Osoby A B C D oraz práva stron");
   expect(tokenizeCorpusFreeText(printed)).toEqual(
@@ -1479,10 +1478,8 @@ test("a copied phrase queries the same words as its indexed projection", () => {
 
 test("indexing and pasted search normalize hard spaces before folding", () => {
   const printed = "N á v r h\u00a0s e\u00a0z a m í t á";
-  const block = {
-    inlines: [{ type: "text", text: printed }],
-    plainText: printed,
-  } as const;
+  const inlines: Inline[] = [{ type: "text", text: printed }];
+  const block = { inlines, plainText: projectPlainText(inlines) };
   const indexed = corpusBlockTextProjection([block], "index")(block);
   expect(indexed).toBe("Návrhsezamítá");
   expect(tokenizeCorpusFreeText(printed)).toEqual(

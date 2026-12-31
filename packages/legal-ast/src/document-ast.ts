@@ -683,8 +683,12 @@ export const projectPlainText = (
 const wirePlainText = (inlines: readonly Inline[]) =>
   projectPlainText(inlines, PUBLISHED_READING);
 
-/** A saved reading belongs to the individual block or cell, even in a
- * document containing both generations. Fresh parses use projectPlainText. */
+/**
+ * The spacing a saved block or cell was read with, and its inlines read so.
+ * Only a stored text equal to the current reading was read with it; every
+ * other one, also one no reading gives, keeps the published reading. A
+ * document can hold both. Fresh parses use projectPlainText.
+ */
 export const blockSpacingReading = ({
   inlines,
   plainText,
@@ -693,9 +697,12 @@ export const blockSpacingReading = ({
   plainText: string;
 }) => {
   const current = projectPlainText(inlines);
-  return current !== plainText && wirePlainText(inlines) === plainText
-    ? ({ reading: PUBLISHED_READING, plainText } as const)
-    : ({ reading: "word-evidence", plainText: current } as const);
+  return current === plainText
+    ? ({ reading: "word-evidence", plainText: current } as const)
+    : ({
+        reading: PUBLISHED_READING,
+        plainText: wirePlainText(inlines),
+      } as const);
 };
 
 /**
