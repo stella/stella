@@ -1,3 +1,6 @@
+// parser-output-unchanged: The printed spacing helpers preserve recorded output for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] Recorded citation rows and evidence offsets are identical.
+// parser-output-unchanged: [case-law-reviews] Recorded review rows are identical.
 // parser-output-unchanged: regExpEscape returns the same output as native RegExp.escape, which every moved call site used before.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [at-asylgh] registered replay fixture fields are unchanged by numeric index normalization.
@@ -56,11 +59,13 @@ export type {
 export {
   collapseLetterSpacing,
   collapseSpacedLetters,
+  collapsePrintedSpacing,
   documentWordCounts,
   isLetterSpacedEmphasis,
   joinWordSeams,
   letterGapCounts,
   letterSpacingJoins,
+  printedWordGap,
 } from "./letter-spacing.js";
 export type { LetterSpacingOptions } from "./letter-spacing.js";
 export { slugify } from "./slug.js";

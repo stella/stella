@@ -413,3 +413,37 @@ test("an intact word can confirm an otherwise ambiguous run inside prose", () =>
     }),
   ).toBe("Podle předpisu platí.");
 });
+
+test.each([
+  ["lit. c oraz", "coraz"],
+  ["který m. in. w", "kterým"],
+  ["je n a tom", "jenatom"],
+])(
+  "a whole word elsewhere cannot absorb a separate letter in %s",
+  (text, witness) => {
+    expect(
+      collapseLetterSpacing(text, {
+        documentWords: documentWordCounts([text, witness]),
+      }),
+    ).toBe(text);
+  },
+);
+
+test("an intact witness cannot turn a point label into a prefix or suffix", () => {
+  for (const point of "abcdefghijklmnopqrstuvwxyz") {
+    for (const text of [`lit. ${point} oraz`, `który ${point}. in.`]) {
+      const documentWords = documentWordCounts([
+        text,
+        `${point}oraz który${point}`,
+      ]);
+      expect(collapseLetterSpacing(text, { documentWords })).toBe(text);
+    }
+  }
+});
+
+test("multiple fragments can confirm an uneven word without absorbing the next preposition", () => {
+  const documentWords = documentWordCounts(["bolo v súlade s textom"]);
+  expect(
+    collapseLetterSpacing("b ol o  v  sú l ad e  s textom", { documentWords }),
+  ).toBe("bolo  v  súlade  s textom");
+});

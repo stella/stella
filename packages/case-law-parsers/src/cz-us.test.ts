@@ -332,6 +332,19 @@ describe("parseUsDecisionHtml", () => {
       expect(takto).toMatchObject({ type: "paragraph", role: "intro" });
     });
 
+    test("reads complete ruling words when the text layer groups several letters", () => {
+      const lines = usDocumentLinesOf(
+        readRtfString(
+          "{\\rtf1\\ansi \\pard N á v r h  s e  o d mít á .\\par Od ů v o d n ě n í :}",
+        ),
+      );
+      const texts = lines.flatMap((line) =>
+        line.kind === "body" ? [line.value.plainText] : [],
+      );
+      expect(texts).toContain("Návrh se odmítá.");
+      expect(texts).toContain("Odůvodnění:");
+    });
+
     test("detects Odůvodnění separator (spaced variant)", () => {
       const input = baseInput(rtfDecisionHtml);
       const { documentAst } = parseUsDecisionHtml(input);

@@ -1,4 +1,5 @@
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: Mixed tracking and hard gaps reproduce every recorded ruling and instruction.
 // parser-output-unchanged: read the same ordered chunks by index without allocating iterator pairs.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
@@ -95,7 +96,7 @@ import {
   separateOpinionHeadingEndsAsSentence,
 } from "@stll/legal-ast/separate-opinion-heading";
 import {
-  collapseLetterSpacing,
+  collapsePrintedSpacing,
   isLetterSpacedEmphasis,
   normalizeUnicode,
 } from "@stll/text-normalize";
@@ -382,17 +383,17 @@ const normalizeNssInlines = (
     }
     if (node.type === "text") {
       const whitespaceNormalized = withoutSoftHyphens(node.text).replace(
-        /\s/gu,
+        /[^\S\u00a0]/gu,
         " ",
       );
       // A bold node set wholly in spaced letters is emphasis however short
       // its words: every run in it is a spaced word. The gap around a spaced
       // word is the word boundary: "n e j s o u" and the spaces after it
       // read as "nejsou ", not "nejsou".
-      const text = collapseLetterSpacing(whitespaceNormalized, {
+      const text = collapsePrintedSpacing(whitespaceNormalized, {
         emphasis:
           spacedEmphasis && isLetterSpacedEmphasis(whitespaceNormalized),
-      }).replace(/ {2,}/gu, " ");
+      });
       return node.anonymized === true
         ? { type: "text", text, anonymized: true }
         : { type: "text", text };

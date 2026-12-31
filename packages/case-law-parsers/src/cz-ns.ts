@@ -1,4 +1,5 @@
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: The recorded labelled headings retain the same text and inline boundaries.
 // parser-output-unchanged: emit the same caption blocks and only read the following header for centered page numbers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
@@ -66,6 +67,7 @@ import {
   isRunningHeaderLine,
   withoutSoftHyphens,
 } from "@stll/legal-ast/page-furniture";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -1259,13 +1261,15 @@ const classifyBlocks = (
     // Spacing inside a line is the editor's; the break between the numeral
     // and the title is the pattern's.
     const labelled = centered
-      ? labelledHeading(plainText.replace(/[^\S\n]+/gu, " "))
+      ? labelledHeading(
+          collapsePrintedSpacing(plainText).replace(/[^\S\n]+/gu, " "),
+        )
       : null;
     if (labelled !== null) {
       // However the court spaced the break, the heading keeps its inlines.
       const joined = rewriteInlineWhitespace(
         withoutLineBreaks(inlines),
-        (text) => text.replace(/\s+/gu, " ").trim(),
+        (text) => collapsePrintedSpacing(text).replace(/\s+/gu, " ").trim(),
       );
       blocks.push({
         id,

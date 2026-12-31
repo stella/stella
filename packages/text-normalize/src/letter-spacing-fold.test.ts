@@ -121,14 +121,14 @@ test.each([
   "DECISÃO",
   "Entscheidungsgründe",
 ])("reads the entire heading %p", (word) => {
-  expect(collapseSpacedLetters([...word].join(" "))).toBe(word);
+  expect(collapseSpacedLetters(Array.from(word).join(" "))).toBe(word);
 });
 
 test.each(["se", "nie", "je", "sú"])(
   "reads %p beside spaced emphasis",
   (word) => {
     expect(
-      collapseSpacedLetters(`Text ${[...word].join(" ")}   v r a c í .`),
+      collapseSpacedLetters(`Text ${Array.from(word).join(" ")}   v r a c í .`),
     ).toBe(`Text ${word} vrací.`);
   },
 );
@@ -145,7 +145,25 @@ test.each([
   "teda",
   "priznáva",
 ])("reads the complete operative word %p between ordinary words", (word) => {
-  expect(collapseSpacedLetters(`Text ${[...word].join(" ")} ďalej.`)).toBe(
-    `Text ${word} ďalej.`,
+  expect(
+    collapseSpacedLetters(`Text ${Array.from(word).join(" ")} ďalej.`),
+  ).toBe(`Text ${word} ďalej.`);
+});
+
+test("the ruling vocabulary does not override a lost word gap", () => {
+  expect(collapseSpacedLetters("Uvádza, ž e m o ž n o podať návrh.")).toBe(
+    "Uvádza, ž e m o ž n o podať návrh.",
+  );
+  expect(collapseSpacedLetters("Uvádza, ž e je to tak.")).toBe(
+    "Uvádza, že je to tak.",
+  );
+  expect(collapseSpacedLetters("Návrh m o ž n o podať.")).toBe(
+    "Návrh možno podať.",
+  );
+});
+
+test("an opening quote leaves no detached initial on a recognized ruling word", () => {
+  expect(collapseSpacedLetters("„P o z a s t a v u j e  účinnosť")).toBe(
+    "„Pozastavuje účinnosť",
   );
 });

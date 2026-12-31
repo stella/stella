@@ -511,6 +511,10 @@ const appendPrintedLine = (
   }
 };
 
+// A typewriter can leave a whole syllable in a tracked ruling or heading.
+// Only these complete words license a join across such uneven chunks.
+const SPACED_WORDS = new Set(["odmítá", "odůvodnění"]);
+
 /**
  * The printed lines as the court's paragraphs: letter-spaced words read as
  * words, and a typescript's margin-wrapped lines joined back together. See
@@ -543,7 +547,7 @@ const reflowUsLines = (
       reading === null ? inlines : mapInlineText(inlines, reading.clean),
     );
   const spelled = (inlines: readonly Inline[]): Inline[] =>
-    readInlineLetterSpacing(inlines);
+    readInlineLetterSpacing(inlines, { spacedWords: SPACED_WORDS });
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;

@@ -1,5 +1,5 @@
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
-// parser-output-unchanged: Only the common-court legacy reader uses its own document vocabulary.
+// parser-output-unchanged: The legacy plain-text spacing change leaves recorded outputs of other readers unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -124,7 +124,7 @@ import {
 // parser-output-unchanged: the subheading outline number moved unchanged into the printed-label grammar.
 import { SUBHEADING_OUTLINE_NUMBER_RE } from "@stll/legal-ast/printed-paragraph-labels";
 import {
-  collapseLetterSpacing,
+  collapsePrintedSpacing,
   documentWordCounts,
 } from "@stll/text-normalize";
 
@@ -340,13 +340,10 @@ const normalizeLegacyPlainText = (text: string): string => {
   const documentWords = documentWordCounts([text]);
   return text
     .replace(/\r\n/gu, "\n")
-    .replace(/\u00a0/gu, " ")
-    .replace(/\t+/gu, " ")
+    .replace(/\t+/gu, "  ")
     .split("\n")
     .map((line) =>
-      collapseLetterSpacing(line, { documentWords, chunks: "uniform" })
-        .replace(/ {2,}/gu, " ")
-        .trim(),
+      collapsePrintedSpacing(line, { documentWords, chunks: "uniform" }).trim(),
     )
     .join("\n")
     .replace(/\n{3,}/gu, "\n\n")

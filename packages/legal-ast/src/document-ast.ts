@@ -61,7 +61,7 @@ import * as v from "valibot";
 // parser-output-unchanged: a stored document may hold the statute text gap, an inline no decision parser writes; every other block is read as before.
 // parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 import { pushEach } from "@stll/collections";
-import { collapseSpacedLetters } from "@stll/text-normalize";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 import type { AppliedAnchor } from "./applied-anchor.js";
 import {
@@ -647,7 +647,6 @@ export const plainTextOf = (inlines: readonly Inline[]): string =>
  * The lookbehind anchors the match at the run's first character.
  */
 const SPACE_BEFORE_NEWLINE = /(?<![ \t])[ \t]+\n/gu;
-const WORD_SPACES = /[ \u00a0]+/gu;
 
 /**
  * `inlines` reduced to the text that feeds search and AI reads: the raw
@@ -666,8 +665,7 @@ const WORD_SPACES = /[ \u00a0]+/gu;
  */
 export const projectPlainText = (inlines: readonly Inline[]): string =>
   // A no-break space still distinguishes words while reading emphasis.
-  collapseSpacedLetters(flattenInlineText(inlines))
-    .replace(WORD_SPACES, " ")
+  collapsePrintedSpacing(flattenInlineText(inlines))
     .replace(SPACE_BEFORE_NEWLINE, "\n")
     .trim();
 

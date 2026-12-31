@@ -1,4 +1,4 @@
-// parser-output-unchanged: Recorded PDFs retain their readings across changes of weight between spaced words.
+// parser-output-unchanged: All recorded court paragraphs retain the same projected text and styling across wraps and font changes.
 // parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
 // parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
@@ -70,7 +70,6 @@ import {
   stripInlinePrefix,
   stripInlineSuffix,
 } from "@stll/legal-ast/inline-line";
-import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { LINE_JOIN } from "@stll/legal-ast/line-wrap";
 import { isPageDocketHeader } from "@stll/legal-ast/page-furniture";
 import {
@@ -93,7 +92,7 @@ import {
   skTitleFormulaStart,
 } from "@stll/legal-ast/slovak-document-roles";
 import type { SkDocumentSection } from "@stll/legal-ast/slovak-document-roles";
-import { collapseLetterSpacing } from "@stll/text-normalize";
+import { collapsePrintedSpacing, printedWordGap } from "@stll/text-normalize";
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -240,13 +239,9 @@ const extractLines = async (pdfBytes: Uint8Array): Promise<PdfLine[]> => {
       // The line as structure detection reads it. The segments keep the
       // gaps as printed, so the paragraph they join into is read once over
       // its line breaks (see `readLetterSpacing`).
-      const text = segments
-        .map((s) =>
-          s.anonymized === true ? s.text : collapseLetterSpacing(s.text),
-        )
-        .join(" ")
-        .replace(/ {2,}/gu, " ")
-        .trim();
+      const text = collapsePrintedSpacing(
+        segments.map((segment) => segment.text).join(" "),
+      ).trim();
       if (!text) {
         continue;
       }
@@ -370,7 +365,7 @@ const buildSpanSegments = (
   //    multiple spans (e.g., "N" + "apadnuté").
   // The gaps stay as the page sets them until each segment is cleaned: a
   // wider gap is the word boundary between two letter-spaced words.
-  const lineText = lineBbox.text.replaceAll("\u00A0", " ").trim();
+  const lineText = lineBbox.text.trim();
   if (lineText) {
     // Build a bold map: for each char offset, is it bold?
     // Walk spans and line text in parallel.
@@ -386,7 +381,7 @@ const buildSpanSegments = (
       // builder adds one blank at each seam, so retain one more for a
       // word boundary until readLetterSpacing has read the whole line.
       const seg: PdfSegment = {
-        text: chunk.endsWith("  ") ? `${text} ` : text,
+        text: /\s\s$|\u00a0$/u.test(chunk) ? `${text} ` : text,
       };
       if (range.bold) {
         seg.bold = true;
@@ -582,6 +577,27 @@ const readerEndsParagraph = ({
   current.layout !== undefined &&
   join === LINE_JOIN.BREAK;
 
+type AppendWrappedLineOptions = { paragraph: PdfLine; line: PdfLine };
+
+const appendWrappedLine = ({
+  paragraph,
+  line,
+}: AppendWrappedLineOptions): void => {
+  // A wrap between two tracked runs parts words. A lone letter
+  // on either side can continue across the wrap (j / e).
+  const last = paragraph.segments.at(-1);
+  const first = line.segments.at(0);
+  if (last && first && printedWordGap(last.text, first.text) === "  ") {
+    paragraph.segments[paragraph.segments.length - 1] = {
+      ...last,
+      text: `${last.text} `,
+    };
+  }
+  paragraph.text += ` ${line.text}`;
+  pushEach(paragraph.segments, line.segments);
+  paragraph.pageIndex = line.pageIndex;
+};
+
 const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
   const merged: PdfLine[] = [];
   const continuations = sentenceContinuations(lines);
@@ -667,11 +683,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
         SK_CLOSING_RE.test(line.text) ||
         (inSignatures && SK_JUDGE_TITLE_RE.test(line.text));
     } else {
-      // Continuation: append text and segments.
-      // Keep latest pageIndex for page boundary detection.
-      prev.text += ` ${line.text}`;
-      pushEach(prev.segments, line.segments);
-      prev.pageIndex = line.pageIndex;
+      appendWrappedLine({ paragraph: prev, line });
     }
   }
 
@@ -801,8 +813,9 @@ const appendDecisionTitle = ({
 }: AppendDecisionTitleOptions): void => {
   const previous = blocks.at(-1);
   if (previous?.type === "heading" && previous.role === "decision-title") {
-    previous.plainText += ` ${line.text}`;
-    previous.inlines.push({ type: "text", text: " " });
+    const gap = printedWordGap(previous.plainText, line.text);
+    previous.plainText += gap + line.text;
+    previous.inlines.push({ type: "text", text: gap });
     pushEach(previous.inlines, line.inlines);
     return;
   }
@@ -817,8 +830,6 @@ const appendDecisionTitle = ({
   });
 };
 
-const SPACES_RE = / {2,}/gu;
-
 /**
  * A paragraph read through the letter-spacing owner once its lines are
  * joined, so a spaced word broken over a line reads whole, and its runs of
@@ -826,8 +837,8 @@ const SPACES_RE = / {2,}/gu;
  */
 const readLetterSpacing = (line: PdfLine): ReadPdfLine => {
   const inlines = rewriteInlineWhitespace(
-    readInlineLetterSpacing(segmentsToInlines(line.segments)),
-    (text) => text.replaceAll(SPACES_RE, " "),
+    segmentsToInlines(line.segments),
+    collapsePrintedSpacing,
   );
   return { ...line, inlines, text: plainTextOf(inlines).trim() };
 };
