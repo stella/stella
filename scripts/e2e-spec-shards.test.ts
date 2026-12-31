@@ -18,6 +18,7 @@ import {
   SHARDED_SPEC_PATHS,
 } from "./e2e-spec-shards";
 import { allE2eMatrix } from "./e2e-spec-shards-core";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 const fixture = () => {
   const root = mkdtempSync(path.join(tmpdir(), "e2e-spec-shards-"));
@@ -496,6 +497,10 @@ test("an unknown change set selects every production leg", () => {
 
 test("CI executes both spec selection and the geometry shard plan guard", () => {
   const source = readCiCheckCommandText();
-  expect(source).toContain("run: bun test scripts/e2e-spec-shards.test.ts");
-  expect(source).toContain("run: bun test scripts/e2e-geometry-shards.test.ts");
+  expect(source).toContain(
+    `run: bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/e2e-spec-shards.test.ts`,
+  );
+  expect(source).toContain(
+    `run: bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/e2e-geometry-shards.test.ts`,
+  );
 });
