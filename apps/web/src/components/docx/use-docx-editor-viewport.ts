@@ -4,7 +4,10 @@ import type { DocxEditorRef } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
-import { useDocxFitZoom } from "@/components/docx-preview-zoom";
+import {
+  useDocxFitZoom,
+  useDocxWheelZoom,
+} from "@/components/docx-preview-zoom";
 import { useDocxFind } from "@/components/docx/use-docx-find";
 import type { DocumentTimingSurface } from "@/lib/analytics/types";
 import { useFindSurface } from "@/lib/find-owner";
@@ -20,6 +23,7 @@ export const DOCX_TIMING_SURFACE = {
 type UseDocxEditorViewportOptions = {
   containerRef: RefObject<HTMLDivElement | null>;
   editorRef: RefObject<DocxEditorRef | null>;
+  onWheelZoom?: ((deltaY: number) => void) | undefined;
   scaleOffset: number;
   surface: DocxEditorSurface;
 };
@@ -28,6 +32,7 @@ type UseDocxEditorViewportOptions = {
 export const useDocxEditorViewport = ({
   containerRef,
   editorRef,
+  onWheelZoom,
   scaleOffset,
   surface,
 }: UseDocxEditorViewportOptions) => {
@@ -46,7 +51,12 @@ export const useDocxEditorViewport = ({
   }, [editorRef, zoomMode, targetZoom]);
   // Stable ref callback so React doesn't detach/re-attach the fit-zoom
   // ResizeObserver every render.
-  const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
+  const wheelRef = useDocxWheelZoom(editorRef, onWheelZoom);
+  const composedContainerRef = useComposedRefs<HTMLDivElement>(
+    containerRef,
+    fitZoomRef,
+    wheelRef,
+  );
   // Full view leaves Cmd+F to Folio's own dialog, which has the whole
   // viewport to sit in; only the docked inspector needs its own bar.
   const find = useDocxFind({
@@ -69,5 +79,10 @@ export const useDocxEditorViewport = ({
     scope: "app",
   });
 
-  return { composedContainerRef, find, targetZoom, zoomMode };
+  // Only the host consumes wheel events, so each pinch applies once.
+  const zoomProps = {
+    enableWheelZoom: false,
+    initialZoom: zoomMode === "fit-width" ? "fit-width" : targetZoom,
+  } as const;
+  return { composedContainerRef, find, targetZoom, zoomProps };
 };

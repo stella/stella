@@ -63,13 +63,16 @@ export const ReadOnlyDocxViewport = ({
   fileName: string;
   targetZoom: number;
   fitZoomRef?: Ref<HTMLDivElement>;
-  onWheelZoom?: (delta: number) => void;
+  onWheelZoom?: (deltaY: number) => void;
 }) => {
   const editorRef = useRef<DocxEditorRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wheelRef = useDocxWheelZoom(editorRef, onWheelZoom);
   // A stable ref callback, so React does not detach and re-attach the
   // fit-zoom observer every render.
-  const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
+  const composedContainerRef = useComposedRefs<HTMLDivElement>(
+    wheelRef,
+    fitZoomRef,
+  );
 
   useLayoutSyncEffect(() => {
     const editor = editorRef.current;
@@ -89,8 +92,6 @@ export const ReadOnlyDocxViewport = ({
     });
     return () => cancelAnimationFrame(frame);
   }, [targetZoom, onWheelZoom]);
-  // The host handles each pinch once, including the scale shown by its controls.
-  useDocxWheelZoom(containerRef, editorRef, onWheelZoom);
 
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">

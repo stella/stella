@@ -164,7 +164,7 @@ export const useDocxPreviewZoom = () => {
   return {
     containerRef,
     targetZoom,
-    onWheelZoom: adjust,
+    onWheelZoom: (deltaY: number) => adjust(-deltaY * DOCX_PINCH_SENSITIVITY),
     controls: {
       level: targetZoom / fitZoom,
       atMin: targetZoom <= DOCX_MIN_ZOOM,
@@ -177,15 +177,18 @@ export const useDocxPreviewZoom = () => {
 };
 
 export const useDocxWheelZoom = (
-  containerRef: RefObject<HTMLElement | null>,
   editorRef: RefObject<ZoomableDocxEditor | null>,
-  onWheelZoom?: (delta: number) => void,
+  onWheelZoom?: (deltaY: number) => void,
 ) => {
+  // The actual viewport can mount after a loading shell. Follow its node.
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   useExternalSyncEffect(() => {
-    const container = containerRef.current;
     if (!container) {
       return undefined;
     }
+    // Mac trackpads send fractional deltas. Keep the remainder so rounding
+    // each zoom level to a percentage cannot swallow a slow pinch.
+    let remainder = 0;
 
     const handleWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) {
@@ -193,16 +196,22 @@ export const useDocxWheelZoom = (
       }
       event.preventDefault();
 
-      const editor = editorRef.current;
-      if (!editor) {
+      const total = remainder + event.deltaY;
+      const quantum = 0.01 / DOCX_PINCH_SENSITIVITY;
+      const deltaY = Math.trunc(total / quantum) * quantum;
+      remainder = total - deltaY;
+      if (deltaY === 0) {
         return;
       }
-
-      const delta = -event.deltaY * DOCX_PINCH_SENSITIVITY;
       if (onWheelZoom) {
-        onWheelZoom(delta);
+        // The Inspector owns the offset. Updating it also exits fit-width,
+        // so Folio cannot refit over the gesture on the next resize.
+        onWheelZoom(deltaY);
       } else {
-        editor.setZoom(stepZoom(editor.getZoom(), delta));
+        const editor = editorRef.current;
+        editor?.setZoom(
+          stepZoom(editor.getZoom(), -deltaY * DOCX_PINCH_SENSITIVITY),
+        );
       }
     };
 
@@ -210,5 +219,6 @@ export const useDocxWheelZoom = (
     return () => {
       container.removeEventListener("wheel", handleWheel);
     };
-  }, [containerRef, editorRef, onWheelZoom]);
+  }, [container, editorRef, onWheelZoom]);
+  return setContainer;
 };
