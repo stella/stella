@@ -627,6 +627,50 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    test("the names of a deleted type are free again and its answers stay", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.deleteType("lease");
+        const before = await matter.stored();
+
+        for (const name of ["Lease", "Tenancy"]) {
+          expect(await matter.createType(name)).toMatchObject({ label: name });
+        }
+        await matter.runMatter();
+        const after = await matter.stored();
+        expect(answersOf(after)).toEqual(
+          expect.arrayContaining(answersOf(before)),
+        );
+        expect(gatesOf(after)).toEqual(gatesOf(before));
+      });
+    });
+
+    test("a playbook approved for a deleted type does not take a new type of the same name", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.approvePlaybook("lease");
+        await matter.deleteType("lease");
+        expect(await matter.createType("Lease")).toMatchObject({
+          label: "Lease",
+        });
+        await matter.addDocument("Garage", "Lease");
+        const before = await matter.stored();
+
+        expect(await matter.run("lease")).toMatchObject(NOT_OFFERED);
+        expect(await matter.stored()).toEqual(before);
+        expect(await matter.runAll()).toMatchObject({
+          playbooksRun: 1,
+          documentRunCount: 1,
+        });
+        expect(await matter.answered()).toEqual([
+          "Office",
+          "Secrecy",
+          "Warehouse",
+        ]);
+      });
+    });
+
     test("a type the matter does not offer yet refuses the run and writes nothing", async () => {
       await withClassifiedMatter(databaseUrl, async (matter) => {
         await matter.addDocument("Office", "Lease");

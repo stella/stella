@@ -23,6 +23,7 @@ import {
   entityVersions,
   fields,
   playbookDefinitions,
+  playbookDefinitionVersions,
   properties,
   propertyDependencies,
 } from "@/api/db/schema";
@@ -61,6 +62,7 @@ import {
 } from "@/api/lib/workflow/generate-batch-shared";
 import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
+import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
 import { resolveApplicablePlaybooks } from "@/api/lib/workflow/route-playbooks";
 import * as waitingStarts from "@/api/lib/workflow/run-waiting-starts";
@@ -447,6 +449,27 @@ const openMatter = async (
             : [],
         ),
       ),
+    /** Approves the playbook as it is; a run then uses this version, and the
+     *  type it was for, whatever is edited later. */
+    approvePlaybook: async (key: TypeKey) => {
+      const [playbook] = await database
+        .select({
+          name: playbookDefinitions.name,
+          positions: playbookDefinitions.positions,
+          scope: playbookDefinitions.scope,
+        })
+        .from(playbookDefinitions)
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
+      await database.insert(playbookDefinitionVersions).values({
+        ...(playbook ?? panic("There is no such playbook")),
+        id: createSafeId<"playbookDefinitionVersion">(),
+        organizationId,
+        playbookDefinitionId: playbookIds[key],
+        version: 1,
+        source: PLAYBOOK_VERSION_SOURCE.APPROVAL,
+        createdBy: userId,
+      });
+    },
     /** A type can only be deleted once no playbook is for it. */
     deleteType: async (key: TypeKey) => {
       await database

@@ -1,9 +1,12 @@
 import { panic, Result } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
 
 import { documentTypeHoldingName } from "@stll/api-contract/document-type-names";
 
-import { documentTypes } from "@/api/db/schema";
+import { documentTypes, playbookDefinitionVersions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
+  sharedDocumentTypeKeyPrefix,
   slugifyDocumentTypeKey,
   uniqueDocumentTypeKey,
 } from "@/api/handlers/document-types/keys";
@@ -15,6 +18,8 @@ import { createDocumentTypeBodySchema } from "@/api/handlers/document-types/sche
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
@@ -39,6 +44,45 @@ const config = {
   body: createDocumentTypeBodySchema,
 } satisfies HandlerConfig;
 
+/** How many deleted types with a similar name playbook versions may still name. */
+const SIMILAR_APPROVED_KEYS_MAX = 1000;
+
+type ReadApprovedTypeKeysOptions = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  baseKey: string;
+};
+
+/**
+ * The keys like this one that a playbook version names. A version outlives the
+ * type it was approved for and goes on naming its key; a new type with that
+ * key would hand its documents to a playbook nobody approved for them.
+ */
+const readApprovedTypeKeys = async ({
+  tx,
+  organizationId,
+  baseKey,
+}: ReadApprovedTypeKeysOptions): Promise<string[]> => {
+  const key = sql<string>`${playbookDefinitionVersions.scope}->>'documentTypeKey'`;
+  const read = await readBounded(
+    tx
+      .selectDistinct({ key })
+      .from(playbookDefinitionVersions)
+      .where(
+        and(
+          eq(playbookDefinitionVersions.organizationId, organizationId),
+          sql`starts_with(${key}, ${sharedDocumentTypeKeyPrefix(baseKey)})`,
+        ),
+      ),
+    SIMILAR_APPROVED_KEYS_MAX,
+  );
+  return read.type === "overflow"
+    ? panic("Playbook versions name too many similar document types", {
+        cap: read.cap,
+      })
+    : read.rows.map((row) => row.key);
+};
+
 const createDocumentType = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
@@ -62,9 +106,13 @@ const createDocumentType = createSafeRootHandler(
           return { type: "name-taken", holder } as const;
         }
 
+        const baseKey = slugifyDocumentTypeKey(label);
         const key = uniqueDocumentTypeKey(
-          slugifyDocumentTypeKey(label),
-          new Set(existing.map((row) => row.key)),
+          baseKey,
+          new Set([
+            ...existing.map((row) => row.key),
+            ...(await readApprovedTypeKeys({ tx, organizationId, baseKey })),
+          ]),
         );
         // Append after the current tail so a new type lands last.
         let maxSortOrder = -1;

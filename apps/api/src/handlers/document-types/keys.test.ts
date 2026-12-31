@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  sharedDocumentTypeKeyPrefix,
   slugifyDocumentTypeKey,
   uniqueDocumentTypeKey,
 } from "@/api/handlers/document-types/keys";
@@ -58,5 +59,16 @@ describe("uniqueDocumentTypeKey", () => {
 
     expect(key).toBe(`${"a".repeat(118)}-2`);
     expect(key).toHaveLength(120);
+  });
+
+  test("every key made from a base begins with its shared prefix", () => {
+    for (const base of ["nda", "a".repeat(112), "a".repeat(120)]) {
+      const taken = new Set<string>();
+      for (let made = 0; made < 120; made += 1) {
+        const key = uniqueDocumentTypeKey(base, taken);
+        expect(key.startsWith(sharedDocumentTypeKeyPrefix(base))).toBe(true);
+        taken.add(key);
+      }
+    }
   });
 });

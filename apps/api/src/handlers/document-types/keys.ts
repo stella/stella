@@ -16,6 +16,16 @@ export const slugifyDocumentTypeKey = (label: string): string =>
     fallback: "type",
   });
 
+/** Room for the longest suffix a key gets, its hyphen included. */
+const DOCUMENT_TYPE_KEY_SUFFIX_MAX_LENGTH = 8;
+
+/** What every key `uniqueDocumentTypeKey` can make from the base begins with. */
+export const sharedDocumentTypeKeyPrefix = (base: string): string =>
+  base.slice(
+    0,
+    DOCUMENT_TYPE_KEY_MAX_LENGTH - DOCUMENT_TYPE_KEY_SUFFIX_MAX_LENGTH,
+  );
+
 // Disambiguate against the org's existing keys by suffixing `-2`, `-3`, ....
 // Bounded by the number of taken keys (pigeonhole: among base-2..base-(n+2)
 // at least one is free), so the loop always resolves.
