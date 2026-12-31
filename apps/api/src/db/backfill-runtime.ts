@@ -100,6 +100,9 @@ type Query = IndicatorQuery;
  *   autovacuum meets no more pages than it does from saves, so no table
  *   decides it and it names none.
  *
+ * - `bounded-batch`: a fixed page of queue work with a short local lock
+ *   timeout. A blocked write rolls back the page for a later run.
+ *
  * The IO and byte balance and the configured busy windows hold every kind:
  * they describe the database as a whole, which every reader shares.
  */
@@ -107,12 +110,13 @@ export const BACKFILL_TABLE_CONTENTION = {
   WRITE: "write",
   SHARED_READ: "shared-read",
   ORDINARY_SAVES: "ordinary-saves",
+  BOUNDED_BATCH: "bounded-batch",
 } as const;
 
 /** The kinds of work that name the table they contend on. */
 export type BackfillTableContention = Exclude<
   (typeof BACKFILL_TABLE_CONTENTION)[keyof typeof BACKFILL_TABLE_CONTENTION],
-  typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES
+  TableFreeLoad["tableContention"]
 >;
 
 export type BackfillRunStatus = ReturnType<typeof backfillHeartbeat> & {
@@ -962,11 +966,13 @@ type LoadVerdictSettings = {
 };
 
 /** Work whose load no single table describes: it names none and asks none. */
-type OrdinarySavesLoad = {
-  tableContention: typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES;
+type TableFreeLoad = {
   tableName?: never;
   db?: never;
-};
+} & (
+  | { tableContention: typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES }
+  | { tableContention: typeof BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH }
+);
 
 type TableLoad = {
   db: {
@@ -982,12 +988,15 @@ type TableLoad = {
 };
 
 type DatabaseLoadVerdictReaderOptions = LoadVerdictSettings &
-  (OrdinarySavesLoad | TableLoad);
+  (TableFreeLoad | TableLoad);
+
+/** Sample current load at read time, even when a scheduled run was claimed earlier. */
+export const databaseLoadClock = () => Temporal.Now.instant().epochMilliseconds;
 
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */
 export const createDatabaseLoadVerdictReader = ({
   config = loadGateHealthConfig(),
-  clock = () => Temporal.Now.instant().epochMilliseconds,
+  clock = databaseLoadClock,
   readEbsSignal,
   warn,
   whenDenied = "hold",
@@ -997,7 +1006,10 @@ export const createDatabaseLoadVerdictReader = ({
 ) => Promise<Verdict>) => {
   const sharedReadEbsSignal =
     readEbsSignal ?? createCachedEbsSignalReader({ clock, config });
-  if (load.tableContention === BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES) {
+  if (
+    load.tableContention === BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES ||
+    load.tableContention === BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH
+  ) {
     return async () => {
       const verdict = combine([
         await sharedReadEbsSignal(),
