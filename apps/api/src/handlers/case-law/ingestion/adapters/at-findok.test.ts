@@ -16,7 +16,10 @@ import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -3111,8 +3114,8 @@ describe("Austrian Findok adapter", () => {
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
     // All 10 unreadable rows stay open (listing-only, detail-unreadable-docket),
-    // none emit identityFailure (so the pipeline does not halt the source), and
-    // the cursor advances to the remaining 11th row.
+    // carry typed identityFailure via unverifiedListing so they stay unsettled
+    // and re-asked without ever counting as complete, yet never stop the source.
     expect(page.decisions).toHaveLength(10);
     expect(page.nextCursor).not.toBeNull();
     for (const decision of page.decisions) {
@@ -3120,8 +3123,23 @@ describe("Austrian Findok adapter", () => {
       expect(decision.metadata).toMatchObject({
         detailStatus: "detail-unreadable-docket",
       });
-      expect(decision.identityFailure).toBeUndefined();
+      expect(decision.identityFailure).toEqual({
+        reason: "detail-unreadable-docket",
+        slice: "2026-bfg",
+      });
       expect(decision.sourceRaw).toBeTruthy();
+    }
+    const planned = planIdentityFailures(page.decisions);
+    expect(planned.stop).toBe(false);
+    expect(planned.ready).toHaveLength(0);
+    expect(planned.held).toHaveLength(10);
+    expect(planned.unsettled).toHaveLength(10);
+    for (const failure of planned.unsettled) {
+      expect(failure).toMatchObject({
+        kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,
+        reason: "detail-unreadable-docket",
+        rewalk: { fromSlice: "2026-bfg", toSlice: "2026-bfg" },
+      });
     }
   });
 

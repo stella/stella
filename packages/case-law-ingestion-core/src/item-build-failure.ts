@@ -137,6 +137,7 @@ export const itemBuildFailureOf = (
 export const DETAIL_IDENTITY = {
   MISSING: "detail-identity-missing",
   MISMATCH: "detail-identity-mismatch",
+  UNREADABLE_DOCKET: "detail-unreadable-docket",
 } as const;
 
 export type IdentityFailure = {
@@ -205,8 +206,10 @@ export const planIdentityFailures = (decisions: IngestionResult[]) => {
       ready.push(decision);
       continue;
     }
-    run++;
-    stop ||= run >= IDENTITY_RUN_LIMIT;
+    if (failure.reason !== DETAIL_IDENTITY.UNREADABLE_DOCKET) {
+      run++;
+      stop ||= run >= IDENTITY_RUN_LIMIT;
+    }
     held.push(decision);
     unsettled.push({
       kind: ITEM_BUILD_FAILURE_KIND.IDENTITY_UNPROVED,

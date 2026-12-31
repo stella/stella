@@ -216,4 +216,20 @@ describe("identity runs on a fetched page", () => {
     expect(mixed.stop).toBe(false);
     expect(mixed.ready).toEqual([good]);
   });
+
+  test("ten unreadable dockets stay held and unsettled without stopping the source", () => {
+    const unreadable = (id: string) => ({
+      ...listing(id),
+      identityFailure: {
+        reason: DETAIL_IDENTITY.UNREADABLE_DOCKET,
+        slice: "2024-01",
+      },
+    });
+    const ten = Array.from({ length: 10 }, (_, i) => unreadable(String(i)));
+    const planned = planIdentityFailures(ten);
+    expect(planned.stop).toBe(false);
+    expect(planned.ready).toEqual([]);
+    expect(planned.held).toEqual(ten);
+    expect(planned.unsettled).toHaveLength(10);
+  });
 });

@@ -864,7 +864,7 @@ const DETAIL_STATUS = {
   ITEM_BUILD_FAILED: "item_build_failed",
   IDENTITY_MISMATCH: DETAIL_IDENTITY.MISMATCH,
   IDENTITY_MISSING: DETAIL_IDENTITY.MISSING,
-  UNREADABLE_DOCKET: "detail-unreadable-docket",
+  UNREADABLE_DOCKET: DETAIL_IDENTITY.UNREADABLE_DOCKET,
   PARTIAL: "detail-partial",
   NOT_FETCHED: "detail-not-fetched",
   NOT_FOUND: "detail-http-404",
@@ -2411,6 +2411,32 @@ const resolveListingOnlyFiscal = (
   };
 };
 
+const listingIdentity = (
+  sourceDocumentId: string,
+  reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
+) => {
+  switch (reason) {
+    case DETAIL_STATUS.IDENTITY_MISMATCH:
+    case DETAIL_STATUS.IDENTITY_MISSING:
+      return unverifiedListing(sourceDocumentId, reason);
+    case DETAIL_STATUS.UNREADABLE_DOCKET:
+      return unverifiedListing(sourceDocumentId, reason);
+    case DETAIL_STATUS.ITEM_BUILD_FAILED:
+    case DETAIL_STATUS.PARTIAL:
+    case DETAIL_STATUS.NOT_FETCHED:
+    case DETAIL_STATUS.NOT_FOUND:
+    case DETAIL_STATUS.GONE:
+    case DETAIL_STATUS.NO_PUBLISHER_ID:
+      return {
+        fields: { sourceDocumentId, isListingOnly: true },
+        metadata: { detailStatus: reason },
+      } as const;
+    default:
+      reason satisfies never;
+      return panic(`Unhandled Findok detail status: ${String(reason)}`);
+  }
+};
+
 const buildListingOnly = (
   payload: FindokListingPayload,
   reason: (typeof DETAIL_STATUS)[keyof typeof DETAIL_STATUS],
@@ -2456,14 +2482,7 @@ const buildListingOnly = (
   const partial = reason === DETAIL_STATUS.PARTIAL;
   const decisionDate = parseDate(item.appdat);
   const raw = storedRaw({ item, ...entries });
-  const { fields, metadata } =
-    reason === DETAIL_STATUS.IDENTITY_MISMATCH ||
-    reason === DETAIL_STATUS.IDENTITY_MISSING
-      ? unverifiedListing(item.dokumentId, reason)
-      : {
-          fields: { sourceDocumentId: item.dokumentId, isListingOnly: true },
-          metadata: { detailStatus: reason },
-        };
+  const { fields, metadata } = listingIdentity(item.dokumentId, reason);
   return attributedDecision({
     ...fields,
     sourceDocumentIdRepairAliases: item.sourceDocumentIdRepairAliases,
