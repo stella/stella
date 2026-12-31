@@ -13,6 +13,7 @@ import {
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
 import {
+  closeEditedDocument,
   findFileFieldForProperty,
   plainDocumentText,
   readDocumentVersionIds,
@@ -205,10 +206,7 @@ for (const mode of DISPLAY_MODES) {
         await choose("all-markup", mode);
         await checkText(mode, "xyz");
 
-        await pane
-          .locator('[data-slot="inspector-panel-header"]')
-          .getByRole("button", { exact: true, name: "Close" })
-          .click(ready);
+        await closeEditedDocument(page);
         await expect(tail).toBeHidden(ready);
         await expect.poll(history, ready).toHaveLength(before.length + 1);
         const after = await history();

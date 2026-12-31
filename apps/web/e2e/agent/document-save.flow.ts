@@ -7,7 +7,9 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
 import {
+  closeEditedDocument,
   findFileFieldForProperty,
+  finishEditing,
   plainDocumentText,
   readDocumentVersionIds,
   readDocumentXml,
@@ -133,25 +135,6 @@ export const verifyDocumentSave = async ({
       page.locator('[data-slot="inspector-dock-pane"] .layout-run-text'),
     ).toHaveCount(0, ready);
   };
-  const closePanel = async () => {
-    await page
-      .locator('[data-slot="inspector-panel-header"]')
-      .getByRole("button", { exact: true, name: "Close" })
-      .click(ready);
-  };
-  const waitForFinish = async () =>
-    await page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes("/desktop-edit-sessions/") &&
-        response.url().endsWith("/finalize"),
-      ready,
-    );
-  /** Leaves the editor; the page has the answer to its save before it goes on. */
-  const saveBy = async (leave: () => Promise<void>) => {
-    const [finished] = await Promise.all([waitForFinish(), leave()]);
-    expect(finished.ok()).toBe(true);
-  };
   const openInInspector = async () => {
     await page.goto(`/workspaces/${workspace.id}/${workspace.viewId}`, {
       waitUntil: "domcontentloaded",
@@ -180,7 +163,7 @@ export const verifyDocumentSave = async ({
   await paragraph.click();
   await expect(editor()).toBeVisible(ready);
   if (surface === "unchanged") {
-    await saveBy(closePanel);
+    await closeEditedDocument(page);
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
@@ -345,7 +328,8 @@ export const verifyDocumentSave = async ({
     ).toBeVisible(ready);
   }
   const leaveDocument = async () => {
-    await saveBy(
+    await finishEditing(
+      page,
       async () =>
         await page.locator(`a[href="/workspaces/${workspace.id}"]`).click(),
     );
@@ -365,7 +349,8 @@ export const verifyDocumentSave = async ({
       await leaveDocument();
     } else {
       if (surface === "switchFile") {
-        await saveBy(
+        await finishEditing(
+          page,
           async () =>
             await page
               .getByRole("button", { exact: true, name: secondFile })
@@ -375,7 +360,7 @@ export const verifyDocumentSave = async ({
         await expect(paragraph).toBeVisible(ready);
       } else {
         // A finish whose reply is lost has no response; the repeated one has.
-        await saveBy(closePanel);
+        await closeEditedDocument(page);
       }
       await expect(edited()).toBeHidden(ready);
     }
