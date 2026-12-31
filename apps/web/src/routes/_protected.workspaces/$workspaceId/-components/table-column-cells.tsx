@@ -518,6 +518,93 @@ const answerCard = ({
   return { type: "none" };
 };
 
+type AiAnswerActionsProps = {
+  cellMetadata: WorkspaceCellMetadata | undefined;
+  entity: WorkspaceEntity;
+  field: WorkspaceField;
+  onPreview: () => void;
+  property: AIExtractionProperty;
+  /** Held by the answer, so closing the cell mid-retry does not forget it. */
+  retry: { running: boolean; setRunning: (running: boolean) => void };
+};
+
+/**
+ * Preview and retry, built for the open cell only: every answer in the table
+ * would otherwise carry their elements and subscriptions unseen.
+ */
+const AiAnswerActions = ({
+  cellMetadata,
+  entity,
+  field,
+  onPreview,
+  property,
+  retry: { running, setRunning },
+}: AiAnswerActionsProps) => {
+  const t = useTranslations();
+  const retryCell = useRetryCell(property.workspaceId);
+  const disabledReasonKey = running
+    ? "common.retrying"
+    : cellRetryBlockerKey({
+        readOnly: entity.readOnly,
+        locked: cellMetadata?.locked === true,
+      });
+
+  const handleRetry = () => {
+    if (running) {
+      return;
+    }
+    setRunning(true);
+    // .finally over try/finally: the React Compiler bails out ("Todo") on
+    // try syntax inside compiled components; rejection behavior is unchanged.
+    detached(
+      retryCell({
+        entityId: entity.entityId,
+        propertyId: property.id,
+      }).finally(() => setRunning(false)),
+      "table-column-cells.retry-cell",
+    );
+  };
+
+  const inlineActionClass =
+    "text-foreground-ghost hover:text-foreground opacity-70 hover:opacity-100";
+
+  return (
+    <div
+      className="absolute end-1.5 bottom-1.5 flex items-center gap-1"
+      data-row-expansion-ignore
+    >
+      <Button
+        aria-label={t("common.preview")}
+        className={inlineActionClass}
+        onClick={(event) => {
+          event.stopPropagation();
+          onPreview();
+        }}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <EyeIcon className="size-3.5" />
+      </Button>
+      <Button
+        aria-label={t(aiCellRetryLabelKey(field))}
+        className={inlineActionClass}
+        disabled={disabledReasonKey !== undefined}
+        disabledReason={
+          disabledReasonKey === undefined ? undefined : t(disabledReasonKey)
+        }
+        onClick={(event) => {
+          event.stopPropagation();
+          handleRetry();
+        }}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <RefreshCwIcon className="size-3.5" />
+      </Button>
+    </div>
+  );
+};
+
 type AiAnswerProps = {
   cellMetadata: WorkspaceCellMetadata | undefined;
   engaged: boolean;
@@ -540,7 +627,6 @@ const AiAnswer = ({
   property,
   reviewControls,
 }: AiAnswerProps) => {
-  const t = useTranslations();
   const isOpen = useContext(TableCellOpen);
   const workspaceId = property.workspaceId;
   const sourceFile =
@@ -550,23 +636,13 @@ const AiAnswer = ({
       extractionProperty: property,
       justificationFileFieldId: justification?.fileFieldIds.at(0),
     })?.sourceFile ?? null;
-  const openFile = useInspectorTabsStore((s) => s.openFile);
-  const isFileAlreadyOpen = useInspectorTabsStore((s) =>
-    s.tabs.some((tab) => tab.type === "pdf" && tab.id === sourceFile?.fieldId),
-  );
-  const retryCell = useRetryCell(workspaceId);
   const [isRetrying, setIsRetrying] = useState(false);
-  const retryBlockerKey = cellRetryBlockerKey({
-    readOnly: entity.readOnly,
-    locked: cellMetadata?.locked === true,
-  });
-  const disabledReasonKey = isRetrying ? "common.retrying" : retryBlockerKey;
 
   const handleOpenPreview = () => {
     if (sourceFile === null) {
       return;
     }
-    openFile({
+    useInspectorTabsStore.getState().openFile({
       id: sourceFile.fieldId,
       entityId: entity.entityId,
       label: sourceFile.label,
@@ -586,6 +662,10 @@ const AiAnswer = ({
   // the file isn't open — opening unrelated files on every cell click
   // would be far more disruptive than the current "just expand".
   const handleCellClick = (event: React.MouseEvent) => {
+    // Read at the click: a subscription in every answer would cost each mount.
+    const isFileAlreadyOpen = useInspectorTabsStore
+      .getState()
+      .tabs.some((tab) => tab.type === "pdf" && tab.id === sourceFile?.fieldId);
     if (!isFileAlreadyOpen) {
       return;
     }
@@ -604,25 +684,6 @@ const AiAnswer = ({
     }
     handleOpenPreview();
   };
-
-  const handleRetry = () => {
-    if (isRetrying) {
-      return;
-    }
-    setIsRetrying(true);
-    // .finally over try/finally: the React Compiler bails out ("Todo") on
-    // try syntax inside compiled components; rejection behavior is unchanged.
-    detached(
-      retryCell({
-        entityId: entity.entityId,
-        propertyId: property.id,
-      }).finally(() => setIsRetrying(false)),
-      "table-column-cells.retry-cell",
-    );
-  };
-
-  const inlineActionClass =
-    "text-foreground-ghost hover:text-foreground opacity-70 hover:opacity-100";
 
   const place =
     justification && sourceFile
@@ -662,43 +723,15 @@ const AiAnswer = ({
           showDateIcon={false}
           workspaceId={workspaceId}
         />
-        {/* Built for the open cell only: every answer would carry them unseen. */}
         {isOpen && sourceFile && (
-          <div
-            className="absolute end-1.5 bottom-1.5 flex items-center gap-1"
-            data-row-expansion-ignore
-          >
-            <Button
-              aria-label={t("common.preview")}
-              className={inlineActionClass}
-              onClick={(event) => {
-                event.stopPropagation();
-                handleOpenPreview();
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <EyeIcon className="size-3.5" />
-            </Button>
-            <Button
-              aria-label={t(aiCellRetryLabelKey(field))}
-              className={inlineActionClass}
-              disabled={disabledReasonKey !== undefined}
-              disabledReason={
-                disabledReasonKey === undefined
-                  ? undefined
-                  : t(disabledReasonKey)
-              }
-              onClick={(event) => {
-                event.stopPropagation();
-                handleRetry();
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <RefreshCwIcon className="size-3.5" />
-            </Button>
-          </div>
+          <AiAnswerActions
+            cellMetadata={cellMetadata}
+            entity={entity}
+            field={field}
+            onPreview={handleOpenPreview}
+            property={property}
+            retry={{ running: isRetrying, setRunning: setIsRetrying }}
+          />
         )}
       </AiAnswerFrame>
       {sourceFile && (

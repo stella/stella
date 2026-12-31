@@ -1,7 +1,11 @@
 import { useRef, useState } from "react";
 import type { MouseEvent, PropsWithChildren } from "react";
 
-import { PreviewCard, PreviewCardTrigger } from "@stll/ui/preview-card";
+import {
+  PreviewCard,
+  PreviewCardPrimitive,
+  PreviewCardTrigger,
+} from "@stll/ui/preview-card";
 import { cn } from "@stll/ui/utils";
 
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
@@ -38,6 +42,9 @@ export const AiAnswerFrame = ({
   onClick,
   property,
 }: AiAnswerFrameProps) => {
+  // The card itself mounts beside the trigger, so an answer without one pays
+  // for no popup.
+  const [handle] = useState(() => PreviewCardPrimitive.createHandle());
   // The card the pointer opened. It closes when the answer shows another one
   // or none, and the next press or leave forgets it, so a card that returns
   // never covers an editor opened meanwhile.
@@ -47,20 +54,11 @@ export const AiAnswerFrame = ({
   const pressedRef = useRef(false);
 
   return (
-    <PreviewCard
-      onOpenChange={(next) => {
-        const blocked =
-          card.type === "none" ||
-          (card.type === "source" && pressedRef.current);
-        if (!next || !blocked) {
-          setOpenCard(next ? card.type : null);
-        }
-      }}
-      open={openCard === card.type}
-    >
+    <>
       <PreviewCardTrigger
         closeDelay={100}
         delay={650}
+        handle={handle}
         onClick={onClick}
         onPointerDown={() => {
           pressedRef.current = true;
@@ -88,22 +86,33 @@ export const AiAnswerFrame = ({
         {children}
         {card.type === "override" && <CellOverrideMark />}
       </PreviewCardTrigger>
-      {card.type === "source" && (
-        <AICellSourcePopup
-          cellMetadata={card.cellMetadata}
-          entity={entity}
-          justification={card.justification}
-          onOpen={card.onOpen}
-        />
+      {card.type !== "none" && (
+        <PreviewCard
+          handle={handle}
+          onOpenChange={(next) => {
+            if (!next || card.type !== "source" || !pressedRef.current) {
+              setOpenCard(next ? card.type : null);
+            }
+          }}
+          open={openCard === card.type}
+        >
+          {card.type === "source" ? (
+            <AICellSourcePopup
+              cellMetadata={card.cellMetadata}
+              entity={entity}
+              justification={card.justification}
+              onOpen={card.onOpen}
+            />
+          ) : (
+            <CellOverridePopup
+              entity={entity}
+              metadata={card.metadata}
+              override={card.override}
+              property={property}
+            />
+          )}
+        </PreviewCard>
       )}
-      {card.type === "override" && (
-        <CellOverridePopup
-          entity={entity}
-          metadata={card.metadata}
-          override={card.override}
-          property={property}
-        />
-      )}
-    </PreviewCard>
+    </>
   );
 };

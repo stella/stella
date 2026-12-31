@@ -92,7 +92,7 @@ const OVERRIDDEN: WorkspaceCellMetadata = {
     editedByName: "Member",
     editedByImage: null,
     editedAt: CREATED_AT,
-    reason: null,
+    reason: "Agreed by phone",
   },
 };
 
@@ -408,6 +408,26 @@ test("a correction being saved while its source arrives is saved once and shown"
   expect(ui.getByRole("button", { name: DRAFT })).toBeDefined();
   expect(ui.queryByRole("textbox")).toBeNull();
   expect(writes).toHaveLength(1);
+});
+
+test("a replaced answer without a document shows who replaced it, why, and the AI's value", async () => {
+  jest.useFakeTimers();
+  const { ui } = setup({
+    answer: FIRST_ANSWER,
+    file: "none",
+    metadata: OVERRIDDEN,
+  });
+  const mark = ui.getByRole("img", { name: messages.common.edited });
+  const frame = mark.parentElement ?? panic("The mark has no cell");
+  fireEvent.pointerEnter(frame, { pointerType: "mouse" });
+  fireEvent.mouseEnter(frame);
+  await act(async () => {
+    jest.advanceTimersByTime(750);
+  });
+  const card = document.querySelector("[data-slot='preview-card-content']");
+  expect(card?.textContent).toContain("Member");
+  expect(card?.textContent).toContain("Ten days");
+  expect(ui.getByDisplayValue("Agreed by phone")).toBeDefined();
 });
 
 test("only an answer with a source or an override shows a card on hover", async () => {
