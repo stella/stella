@@ -14,7 +14,12 @@ import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
-import { collapseSpacedLetters } from "./letter-spacing.js";
+import { COURT_WORDS } from "./court-words.js";
+import {
+  collapseLetterSpacing,
+  collapsePrintedSpacing,
+  collapseSpacedLetters,
+} from "./letter-spacing.js";
 
 // Seeded in PR CI so a counterexample is reproducible from the log, and
 // unseeded under the nightly sweep so it explores new inputs. See
@@ -124,7 +129,9 @@ describe("collapseSpacedLetters (properties)", () => {
       fc.property(noisyLine, (input) => {
         const folded = collapseSpacedLetters(input);
         expect(nonSpace(folded)).toBe(nonSpace(input));
-        expect(folded).not.toContain("  ");
+        expect(folded.match(/ {2,}/gu)?.length ?? 0).toBeLessThanOrEqual(
+          input.match(/ {2,}/gu)?.length ?? 0,
+        );
       }),
       { numRuns: 500, seed: propertySeed() },
     );
@@ -198,7 +205,7 @@ describe("collapseSpacedLetters (properties)", () => {
           const input = `${pairs.map(([char, gap]) => char + gap).join("")}x`;
           const once = collapseSpacedLetters(input);
           expect(collapseSpacedLetters(once)).toBe(once);
-          expect(once).not.toContain("  ");
+
           const tracking = Math.min(...pairs.map(([, gap]) => gap.length));
           const boundaries = new Set(
             Array.from(
@@ -265,5 +272,62 @@ test("wide gaps delimit a spaced word in prose", async () => {
         ]);
       },
     ),
+  );
+});
+
+test("evidence retains a complete typographic join or the printed run", async () => {
+  await assertProperty(
+    "evidence retains a complete typographic join or the printed run",
+    fc.property(
+      fc.oneof(
+        collapsibleWord,
+        fc.constantFrom(...Object.values(COURT_WORDS).flat()),
+      ),
+      fc.constantFrom("", "Text ", "Uvádza, ", "„", "«", "\n"),
+      fc.constantFrom("", " text", " m“", "“", ".", " .", "\n"),
+      (word, before, after) => {
+        const input = before + Array.from(word).join(" ") + after;
+        const published = collapseLetterSpacing(input, {
+          reading: "cz-us-v53",
+        });
+        for (const fold of [
+          collapseLetterSpacing,
+          collapseSpacedLetters,
+          collapsePrintedSpacing,
+        ]) {
+          const result = fold(input);
+          expect([input, published]).toContain(result);
+          if (before === "„" || before === "«" || after.endsWith("“")) {
+            expect(result).toBe(input);
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("printed projection and search read the same words", async () => {
+  await assertProperty(
+    "printed projection and search read the same words",
+    fc.property(noisyLine, (input) => {
+      expect(words(collapsePrintedSpacing(input))).toEqual(
+        words(collapseSpacedLetters(input)),
+      );
+    }),
+  );
+});
+
+test("a chunk witness cannot cut into a longer run", async () => {
+  await assertProperty(
+    "a chunk witness cannot cut into a longer run",
+    fc.property(collapsibleWord, letter, (word, ending) => {
+      const printed = [
+        word.slice(0, 2),
+        ...Array.from(word.slice(2)),
+        ending,
+      ].join(" ");
+      const options = { spacedWords: new Set([word]) };
+      expect(collapseLetterSpacing(printed, options)).toBe(printed);
+    }),
   );
 });

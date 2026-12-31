@@ -16,7 +16,7 @@ import {
   isText,
   type Text,
 } from "@stll/html/nodes";
-import type { Inline } from "@stll/legal-ast/document-ast";
+import { type Inline, plainTextOf } from "@stll/legal-ast/document-ast";
 import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { collapseLetterSpacing } from "@stll/text-normalize";
 
@@ -106,8 +106,15 @@ const trimEnd = (inlines: readonly Inline[]): Inline[] => {
  * the end, across element boundaries. The source's line breaks and
  * indentation are markup, not text, and must not reach the text axis.
  */
-export const collapseHtmlWhitespace = (inlines: readonly Inline[]): Inline[] =>
-  trimEnd(collapseRun(readInlineLetterSpacing(inlines), { afterSpace: true }));
+export const collapseHtmlWhitespace = (
+  inlines: readonly Inline[],
+): Inline[] => {
+  // Only a collapsing boundary needs to be read before HTML layout.
+  const printed = /[ \t\n\r\f]{2}/u.test(plainTextOf(inlines))
+    ? readInlineLetterSpacing(inlines)
+    : inlines;
+  return trimEnd(collapseRun(printed, { afterSpace: true }));
+};
 
 /**
  * How a CSS `white-space` value treats the source's whitespace: collapsed to

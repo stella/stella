@@ -13,7 +13,7 @@
  * This module is the one reading of that typography. Parsers repair stored
  * text with {@link collapseLetterSpacing}; search, role vocabularies and the
  * reader fold text with {@link collapseSpacedLetters}, which is the same
- * reading with every run of spaces squeezed, and the reader and find-in-page
+ * reading with insignificant spaces squeezed, and the reader and find-in-page
  * hide exactly the gaps {@link letterSpacingJoins} names. A second rule
  * anywhere else would read one heading two ways.
  *
@@ -223,64 +223,6 @@ const isShortRunOfSpacedText = (tokens: readonly Token[], run: Run): boolean =>
     .every(({ text }) => LOWERCASE_LETTER_RE.test(text)) &&
   !isRowOfWords(lettersOf(tokens, run));
 
-// These words also occur inside a sentence without any change of type.
-// Match the entire run: a further letter may start the following clause.
-const INLINE_WORDS = new Set([
-  "rozhodl",
-  "rozhodol",
-  "odôvodnenie",
-  "zastavuje",
-  "pozastavuje",
-  "nepřiznává",
-  "nepriznáva",
-  "priznáva",
-  "povinný",
-  "povinná",
-  "povinní",
-  "zamieta",
-  "odmieta",
-  "potvrdzuje",
-  "schvaľuje",
-  "ukladá",
-  "rozvádza",
-  "určuje",
-  "vracia",
-  "mení",
-  "zaväzuje",
-  "obmedzuje",
-  "ustanovuje",
-  "upúšťa",
-  "ruší",
-  "zveruje",
-  "neupravuje",
-  "odkazuje",
-  "postupuje",
-  "uznáva",
-  "poučuje",
-  "nariaďuje",
-  "povoľuje",
-  "vyhlasuje",
-  "nemá",
-  "možno",
-  "ítéli",
-  "takto",
-  "zamítá",
-  "odmítá",
-  "zrušuje",
-  "odstavce",
-  "oddala",
-  "oddalił",
-  "postanawia",
-  "uchylił",
-  "teda",
-  "důvodů",
-  "odsudzuje",
-  "sprawa",
-  "práva",
-  "veci",
-  "zasada",
-]);
-
 const WHOLE_WORDS = new Set<string>(Object.values(COURT_WORDS).flat());
 
 const HEADING_WORDS = new Set(["decisão", "despacho", "usnesení", "rozsudek"]);
@@ -313,7 +255,9 @@ const hasExtraWord = (key: string): boolean => {
     PREDICATE.test(key) ||
     HEADING_WORDS.has(prefix) ||
     HEADING_WORDS.has(key.slice(1)) ||
-    (INLINE_WORDS.has(prefix) && ONE_LETTER_WORDS.has(key.slice(-1)))
+    (!WHOLE_WORDS.has(key) &&
+      WHOLE_WORDS.has(prefix) &&
+      ONE_LETTER_WORDS.has(key.slice(-1)))
   );
 };
 
@@ -399,14 +343,6 @@ const wordEvidence = (
   const right = isWideGap(after?.gap);
   const separated =
     (run.start > 0 && hasPrintedGap(before)) || hasPrintedGap(after?.gap);
-  // A quoted initial letter still belongs to this run. Joining only the
-  // tail would make a new word without its first letter.
-  if (
-    !left &&
-    /^[„“«"‘(]\p{L}\p{M}*$/u.test(tokens[run.start - 1]?.text ?? "")
-  ) {
-    return "none";
-  }
   if (hasExtraWord(key)) {
     return "none";
   }
@@ -425,12 +361,7 @@ const wordEvidence = (
   if (!/^\p{Lu}?[\p{Ll}\p{M}]+$/u.test(word)) {
     return "none";
   }
-  if (
-    INLINE_WORDS.has(key) ||
-    witnessed ||
-    separated ||
-    hasInlineEmphasis(tokens, run, word)
-  ) {
+  if (witnessed || separated || hasInlineEmphasis(tokens, run, word)) {
     return "strong";
   }
   return WHOLE_WORDS.has(key) ? "retained" : "none";
@@ -581,16 +512,20 @@ const spacedRunsOf = (
   if (options.reading === "cz-us-v53") {
     return typographicRunsOf(tokens, runs, options);
   }
-  const hasOrdinaryWords = containsOrdinaryWords(tokens);
+  // Evidence can veto only complete runs selected by the published reader.
+  const candidates = typographicRunsOf(tokens, runs, options);
   const ordinaryRuns = new Set<Run>();
   const strongRuns = new Set<Run>();
   // Typography already joined every non-list run of four or more letters.
   // Restore only the run itself, after its neighbours have been decided.
   const retained: Run[] = [];
-  for (const run of runs) {
+  for (const run of candidates) {
+    // A quote attached to either end can hide a letter from the tokenizer.
+    const after = tokens[run.end];
     if (
-      (hasOrdinaryWords || options.setApart === true) &&
-      isRowOfWords(lettersOf(tokens, run))
+      (tokens[run.start]?.gap === LETTER_GAP &&
+        /^[„“«"‘(]\p{L}\p{M}*$/u.test(tokens[run.start - 1]?.text ?? "")) ||
+      (after?.gap === LETTER_GAP && /^\p{L}\p{M}*[“”»"’)]/u.test(after.text))
     ) {
       ordinaryRuns.add(run);
     } else if (run.letters >= STRONG_RUN_LETTERS) {
@@ -619,12 +554,10 @@ const spacedRunsOf = (
   const strongTokens = new Set(
     [...strongRuns].flatMap((run) => [run.start, run.end - 1]),
   );
-  const spaced = runs.map(
+  const spaced = candidates.map(
     (run) =>
       !ordinaryRuns.has(run) &&
       (strongRuns.has(run) ||
-        (tokens[run.start - 1]?.text.endsWith(",") === true &&
-          lettersOf(tokens, run).join("") === "že") ||
         options.emphasis === true ||
         inSpacedPhrase(run, tokens, strongTokens) ||
         // A digraph can interrupt tracking. Retain the short ending
@@ -641,7 +574,12 @@ const spacedRunsOf = (
           /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
-  const selected = includeNeighbours({ runs, tokens, spaced, ordinaryRuns });
+  const selected = includeNeighbours({
+    runs: candidates,
+    tokens,
+    spaced,
+    ordinaryRuns,
+  });
   return retained.length === 0 ? selected : selected.concat(retained);
 };
 
@@ -837,8 +775,14 @@ const collapseUnevenChunks = (
   const { tokens, tail } = tokensOf(text);
   // A rare piece next to a row of single letters is not evidence that
   // the row belongs to it. Only an intact witness can bridge that edge.
+  const runs = runsOf(tokens);
+  const interior = new Set(
+    runs.flatMap(({ start, letters }) =>
+      Array.from({ length: letters - 1 }, (_, index) => start + index + 1),
+    ),
+  );
   const uniform = new Set(
-    runsOf(tokens)
+    runs
       .filter(({ letters }) => letters >= STRONG_RUN_LETTERS)
       .flatMap(({ start, letters }) =>
         Array.from({ length: letters }, (_, i) => start + i),
@@ -872,6 +816,13 @@ const collapseUnevenChunks = (
         ) &&
           !chunks.some((_, index) => uniform.has(start + index))));
     let end = unattested ? start + chunks.length - 1 : attestedEnd;
+    // Even an intact witness can spell a prefix of a longer tracked word.
+    if (
+      options.reading !== "cz-us-v53" &&
+      (interior.has(start) || interior.has(end + 1))
+    ) {
+      end = start;
+    }
     result += first.gap;
     result += tokens
       .slice(start, end + 1)
@@ -902,27 +853,15 @@ const wordGap = (gap: string): string => (/^ +$/u.test(gap) ? " " : gap);
  * whitespace changes: a gap inside a spaced word is removed, a run of spaces
  * beside one becomes one space.
  */
-export const collapseLetterSpacing = (
+const readSpacing = (
   text: string,
   options: LetterSpacingOptions = {},
 ): string => {
-  // The opening quote may share its token with the first letter. Only
-  // an entire vocabulary word can justify removing that first gap too.
-  const quoted =
-    options.reading !== "cz-us-v53" && /[„“«"‘(]\p{L} /u.test(text)
-      ? text.replaceAll(
-          /(?<=[„“«"‘(])\p{L}(?: \p{Ll}){3,63}(?=[.,:;!?]|\s|$)/gu,
-          (run) => {
-            const word = run.replaceAll(" ", "");
-            return INLINE_WORDS.has(wordKey(word)) ? word : run;
-          },
-        )
-      : text;
   const uneven =
     options.chunks === "uniform" ||
     (options.documentWords === undefined && options.spacedWords === undefined)
-      ? quoted
-      : collapseUnevenChunks(quoted, options);
+      ? text
+      : collapseUnevenChunks(text, options);
   if (!MAY_HOLD_RUN_RE.test(uneven)) {
     return uneven;
   }
@@ -959,12 +898,39 @@ export const collapseLetterSpacing = (
   return `${result}${tail}`;
 };
 
-/**
- * Whether a text is letter-spaced as a whole: single letters apart, the
- * last perhaps with its punctuation (`n e p ř i z n á v á .`, `s e`).
- * Callers read a node of the source this way to pass
- * {@link LetterSpacingOptions.emphasis}.
- */
+// A stricter chunk decision can expose other letters to the run reader.
+// Reject a conflicting reading as a unit, never trim it at an allowed gap.
+const respectsJoins = (text: string, candidate: string, published: string) => {
+  if (candidate === published || candidate === text) {
+    return true;
+  }
+  const allowed = new Set(removedWhitespace({ text, folded: published }));
+  return removedWhitespace({ text, folded: candidate }).every((index) =>
+    allowed.has(index),
+  );
+};
+
+export const collapseLetterSpacing = (
+  text: string,
+  options: LetterSpacingOptions = {},
+): string => {
+  const result = readSpacing(text, options);
+  if (
+    result === text ||
+    options.reading === "cz-us-v53" ||
+    (options.documentWords === undefined && options.spacedWords === undefined)
+  ) {
+    return result;
+  }
+  const published = readSpacing(text, {
+    ...options,
+    reading: "cz-us-v53",
+    chunks: "uneven",
+  });
+  return respectsJoins(text, result, published) ? result : text;
+};
+
+/** Whether a source node consists entirely of letter-spaced emphasis. */
 export const isLetterSpacedEmphasis = (text: string): boolean => {
   const { tokens } = tokensOf(text);
   const last = tokens.at(-1);
@@ -1110,38 +1076,14 @@ const relativeTracking = (text: string): string =>
       )
     : text;
 
-// Squeezing can expose an apparent new word made of short fragments
-// ("a b   c d"). Apply that reading only within the printed boundaries,
-// so the next fold sees "ab cd" and cannot join across the word gap.
+// Squeezing "b u  d e" would make the next reader see a different word.
+// Keep the boundary when the squeezed form would invite a new join.
 const renderGaps = (text: string): string => {
   if (!text.includes("  ")) {
     return text;
   }
   const squeezed = text.replaceAll(SPACES_RE, " ");
-  const folded = collapseLetterSpacing(squeezed);
-  if (folded === squeezed) {
-    return squeezed;
-  }
-  const joins = new Set(removedWhitespace({ text, folded }));
-  return text.replaceAll(/ +/gu, (gap, offset: number) =>
-    gap === LETTER_GAP && joins.has(offset) ? "" : LETTER_GAP,
-  );
-};
-
-const foldPass = (text: string): string => {
-  // These short words and the digraph ch do not make a four-letter
-  // run. Read only the complete formula with its printed boundary.
-  const phrases = text.includes("  ")
-    ? text
-        .replaceAll(/(?<!\S)n i e {2,}j e(?!\S)/gu, "nie je")
-        .replaceAll(/(?<!\S)n i e {2,}s ú(?!\S)/gu, "nie sú")
-        .replaceAll(
-          /(?<!\S)Z a {2,}t o {2,}m u {2,}s ú d(?!\S)/gu,
-          "Za to mu súd",
-        )
-        .replaceAll(/(?<!\S)č í m {2,}s p á ch a l(?!\S)/gu, "čím spáchal")
-    : text;
-  return renderGaps(collapseLetterSpacing(phrases));
+  return collapseLetterSpacing(squeezed) === squeezed ? squeezed : text;
 };
 
 // Single-entry cache: the role vocabularies re-fold the same line text in
@@ -1154,9 +1096,7 @@ let lastResult: string | undefined;
  * The search and comparison form of a text: {@link collapseLetterSpacing}
  * with layout spaces squeezed after reading the printed boundaries.
  *
- * Applied to a fixpoint, so `f(f(x)) === f(x)`: the
- * index side and the query side are folded at different times, the query
- * side often over text the index side already folded.
+ * A significant wide gap survives so a subsequent fold sees the same words.
  */
 export const collapseSpacedLetters = (
   text: string,
@@ -1178,82 +1118,44 @@ export const collapseSpacedLetters = (
   if (text === lastInput && lastResult !== undefined) {
     return lastResult;
   }
-  let result = relativeTracking(text);
+  let result = text;
   for (;;) {
-    const next = foldPass(result);
-    // Terminates: a pass that changes anything strictly shortens the text.
+    const next = renderGaps(collapseLetterSpacing(relativeTracking(result)));
     if (next === result) {
       break;
     }
     result = next;
   }
+  // With mixed tracking widths a later pass can expose different runs.
+  // The published fold bounds the whole reading, including those passes.
+  if (
+    text.includes("  ") &&
+    result !== text &&
+    !respectsJoins(text, result, collapseSpacedLetters(text, "cz-us-v53"))
+  ) {
+    result = text;
+  }
   lastInput = text;
   lastResult = result;
-  return result;
+  return lastResult;
 };
 
-/** Read printed tracking before rendering horizontal layout whitespace.
- * A PDF can use NBSP throughout a tracked word, or as a word separator
- * between ASCII-tracked words. Only the former has consecutive hard gaps.
+/** Parser evidence is available only at ingestion. The default projection
+ * uses exactly the search fold, then renders hard spaces as word separators.
  */
 export const collapsePrintedSpacing = (
   text: string,
   options?: LetterSpacingOptions,
 ): string => {
-  // Some type layers switch between hard and ordinary tracking within
-  // one word. Read through that switch only for a complete court word.
-  // Detect the tracking before converting any word. A short neighbour
-  // (s NBSP e) can depend on the longer word for that evidence.
-  const hardTracking =
-    options?.emphasis === true || /\p{L}\u00a0\p{L}\u00a0\p{L}/u.test(text);
-  const known = text.includes("\u00a0")
-    ? text.replaceAll(
-        /(?<!\S)\p{L}(?:[ \u00a0]\p{Ll}){3,63}(?=[.,:;!?]|\s|$)/gu,
-        (run) =>
-          INLINE_WORDS.has(wordKey(run.replaceAll(/[ \u00a0]/gu, "")))
-            ? run.replaceAll("\u00a0", " ")
-            : run,
-      )
-    : text;
-  // Hard tracking in one word says nothing about a preposition later
-  // on the line. Convert only a continuous run, or its short reflexive.
-  const printed = hardTracking
-    ? known
-        .replaceAll(/\u00a0(?=[.,:;!?])/gu, " ")
-        .replaceAll(
-          /(?<!\S)\p{L}(?:[ \u00a0]\p{L})+(?=[.,:;!?]|\s|$)/gu,
-          (run) => {
-            if (options?.emphasis === true || /^s\u00a0[ae]$/u.test(run)) {
-              return run.replaceAll("\u00a0", " ");
-            }
-            if (
-              !/\p{L}\u00a0\p{L}\u00a0\p{L}/u.test(run) ||
-              (/\p{Lu}/u.test(run.slice(1)) && /\p{Ll}/u.test(run))
-            ) {
-              return run;
-            }
-            return run.replaceAll(
-              /(?<!\p{L} \p{L})\u00a0|\u00a0(?!\p{L} \p{L})/gu,
-              " ",
-            );
-          },
-        )
-    : known;
-  const read =
-    options === undefined ? printed : collapseLetterSpacing(printed, options);
-  const folded = collapseSpacedLetters(read);
+  const folded =
+    options === undefined
+      ? collapseSpacedLetters(text)
+      : renderGaps(collapseLetterSpacing(text, options));
   if (!folded.includes("\u00a0")) {
     return folded;
   }
-  // An unresolved hard space is a word boundary even when rendering it
-  // as an ordinary blank would expose another run of single letters.
-  return collapseSpacedLetters(
-    renderGaps(
-      folded.replaceAll(/[ \u00a0]+/gu, (gap) =>
-        gap === LETTER_GAP ? gap : "  ",
-      ),
-    ),
-  );
+  const rendered = folded.replaceAll(/[ \u00a0]+/gu, " ");
+  return collapseSpacedLetters(rendered) === rendered ? rendered : folded;
 };
 
 const WHITESPACE_RE = /\s/u;

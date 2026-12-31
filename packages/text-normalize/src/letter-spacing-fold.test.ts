@@ -149,6 +149,11 @@ test.each(["se", "nie", "je", "sú"])(
 );
 
 test.each([
+  "proto",
+  "wyrok",
+  "Recht",
+  "rozhodl",
+  "oprávnený",
   "ítéli",
   "rozhodol",
   "odôvodnenie",
@@ -170,7 +175,7 @@ test("the ruling vocabulary does not override a lost word gap", () => {
     "Uvádza, ž e m o ž n o podať návrh.",
   );
   expect(collapseSpacedLetters("Uvádza, ž e je to tak.")).toBe(
-    "Uvádza, že je to tak.",
+    "Uvádza, ž e je to tak.",
   );
   expect(collapseSpacedLetters("Návrh m o ž n o podať.")).toBe(
     "Návrh možno podať.",
@@ -179,7 +184,7 @@ test("the ruling vocabulary does not override a lost word gap", () => {
 
 test("an opening quote leaves no detached initial on a recognized ruling word", () => {
   expect(collapseSpacedLetters("„P o z a s t a v u j e  účinnosť")).toBe(
-    "„Pozastavuje účinnosť",
+    "„P o z a s t a v u j e účinnosť",
   );
 });
 
@@ -251,24 +256,13 @@ test("whole words preserve only existing joins, never a printed boundary", () =>
   expect(collapseSpacedLetters("Text B U D E text")).toBe("Text B U D E text");
 });
 
-test("keeps the short words of separated court phrases distinct", () => {
-  expect(collapseSpacedLetters("Predpisy   n i e   s ú   v súlade.")).toBe(
-    "Predpisy nie sú v súlade.",
-  );
-  expect(collapseSpacedLetters("Z a   t o   m u   s ú d   u k l a…")).toBe(
-    "Za to mu súd u k l a…",
-  );
-  expect(collapseSpacedLetters("Text  M a l o ch o v á   text")).toBe(
-    "Text Malo ch ová text",
-  );
-});
-
-test("consecutive hard tracking gaps can alternate with ordinary tracking", () => {
-  expect(collapsePrintedSpacing("P o\u00a0u\u00a0č e n í :")).toBe("Poučení:");
-  expect(collapsePrintedSpacing("Text b\u00a0u d e text")).not.toContain(
-    "bude",
-  );
-});
+test.each(["„r u š í m“", "Text b u  d e text", "Text r u\u00a0š í text"])(
+  "does not infer a partial word from %p",
+  (printed) => {
+    expect(letterSpacingJoins(printed)).toEqual([]);
+    expect(collapseSpacedLetters(printed)).toBe(printed);
+  },
+);
 
 test.each([
   ["Soud z r u š i l rozsudek.", "Soud zrušil rozsudek."],

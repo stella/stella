@@ -64,7 +64,7 @@ describe("the reader's display elisions", () => {
           DISPLAY_ELISION_KIND.LETTER_SPACING,
         );
         expect(squeeze(drawnText(text, spacing))).toBe(
-          collapseSpacedLetters(text),
+          squeeze(collapseSpacedLetters(text)),
         );
       }),
     );
@@ -74,7 +74,12 @@ describe("the reader's display elisions", () => {
     await assertProperty(
       "are idempotent: drawn text has nothing left to elide",
       fc.property(textArb, (text) => {
-        const once = squeeze(drawnText(text, displayElisions(text)));
+        // Only the fold knows which wide gaps must survive a second read.
+        const folded = collapseSpacedLetters(text);
+        const once = drawnText(
+          folded,
+          ofKind(displayElisions(folded), DISPLAY_ELISION_KIND.ESCAPED_QUOTE),
+        );
         expect(displayElisions(once)).toEqual([]);
       }),
     );
