@@ -14,6 +14,7 @@ import {
   useLeftOutNotice,
 } from "@/components/workspaces/copy-to-matter-failures";
 import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 type TransferReport = {
@@ -53,7 +54,16 @@ export const useReportTransfer = () => {
       <TransferFailures failures={failures} showMore={showMoreLabel} />
     );
     if (failures.length === settledCount) {
-      notifyUserError(firstError, t("errors.actionFailed"), {
+      // A refusal says itself what to do; only a lost answer is worth a retry.
+      const refusedMove =
+        action === "move" &&
+        named &&
+        APIError.is(firstError) &&
+        firstError.status === 409;
+      const title = refusedMove
+        ? t("workspaces.copyToMatter.notMovedCount", { count: failures.length })
+        : t("errors.actionFailed");
+      notifyUserError(firstError, title, {
         description: failureDescription,
       });
       return "refused";

@@ -983,7 +983,10 @@ test.each([
       click(labels.moveButton);
       await waitFor(() =>
         expect(add).toHaveBeenCalledWith(
-          expect.objectContaining({ type: "error" }),
+          expect.objectContaining({
+            title: "1 item was not moved",
+            type: "error",
+          }),
         ),
       );
       expect(lastDescription(add)).toContain(says);
