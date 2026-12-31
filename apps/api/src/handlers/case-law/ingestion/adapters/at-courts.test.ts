@@ -1117,7 +1117,8 @@ describe("Austrian RIS detail identity verification", () => {
       documentXml: mismatchedXml,
     });
     expect(decision.isListingOnly).toBe(true);
-    expect(decision.metadata["detailStatus"]).toBe("text-fidelity-mismatch");
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("text-fidelity-mismatch");
     expect(decision.fulltext).toBeUndefined();
   });
 
