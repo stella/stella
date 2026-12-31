@@ -48,7 +48,21 @@ pub fn enable_for_proof(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
       tokio::time::sleep(Duration::from_secs(2)).await;
-      log_line("setup_proof_signin_expired");
+      let (before, after) = if let Some(gates) =
+        handle.try_state::<crate::feature_gate::FeatureGates>()
+      {
+        let before = gates.is_enabled(crate::feature_gate::DesktopFeature::LocalAgents);
+        gates.enable_for_proof(HashSet::from([
+          crate::feature_gate::DesktopFeature::LocalAgents,
+        ]));
+        let after = gates.is_enabled(crate::feature_gate::DesktopFeature::LocalAgents);
+        (before, after)
+      } else {
+        (false, false)
+      };
+      log_line(&format!(
+        "setup_proof_signin_expired local_agents_before={before} local_agents_after={after}"
+      ));
       crate::ai_sign_in_notice::observe_proof_not_signed_in(
         &handle,
         crate::ai_sign_in_notice::AiTool::ChatGpt,

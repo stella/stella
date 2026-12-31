@@ -3193,21 +3193,91 @@ try {
       return $diagPath
     }
 
-    function Wait-NotificationBannerOrCenter([string]$TitleNeedle, [string]$BodyNeedle, [int]$BannerTimeoutMs, [int]$CenterTimeoutMs) {
-      $script:foundNotif = $null
-      Wait-Until $BannerTimeoutMs 'setup-wait-banner' {
-        try {
-          $hit = Find-NotificationEntryByText $TitleNeedle $BodyNeedle $false
-          if ($null -ne $hit) {
-            $script:foundNotif = $hit
-            return $true
-          }
-        } catch {}
-        return $false
-      } | Out-Null
-      if ($null -ne $script:foundNotif) {
-        return $script:foundNotif
+    function Find-ToastTextElement([System.Windows.Automation.AutomationElement]$TopWin, [string]$TitleNeedle, [string]$BodyNeedle) {
+      if ($null -eq $TopWin) { return $null }
+      $textId = [System.Windows.Automation.ControlType]::Text.Id
+      $buttonId = [System.Windows.Automation.ControlType]::Button.Id
+      $bodyFallback = $null
+      try {
+        $desc = $TopWin.FindAll(
+          [System.Windows.Automation.TreeScope]::Descendants,
+          [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($el in $desc) {
+          try {
+            $ctId = $el.Current.ControlType.Id
+            $nm = [string]$el.Current.Name
+            if ([string]::IsNullOrEmpty($nm)) { continue }
+            if ($ctId -eq $buttonId -and ($nm -match '(?i)close|dismiss|settings|more')) { continue }
+            $rc = $el.Current.BoundingRectangle
+            if ($rc.IsEmpty -or $rc.Width -le 4 -or $rc.Height -le 4) { continue }
+            if ($ctId -eq $textId -and $nm.Contains($TitleNeedle)) {
+              return $el
+            }
+            if ($null -eq $bodyFallback -and $ctId -eq $textId -and $nm.Contains($BodyNeedle)) {
+              $bodyFallback = $el
+            }
+          } catch {}
+        }
+      } catch {}
+      if ($null -ne $bodyFallback) { return $bodyFallback }
+      return $TopWin
+    }
+
+    function Find-ToastBannerByPoint([string]$TitleNeedle, [string]$BodyNeedle) {
+      $shellPids = @(Get-ShellExperienceHostPids)
+      if ($shellPids.Count -eq 0) { return $null }
+      try {
+        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $px = [double]($wa.Right - 180)
+        $seen = [System.Collections.Generic.List[object]]::new()
+        foreach ($offset in @(60, 100, 140)) {
+          $py = [double]($wa.Bottom - $offset)
+          try {
+            $ptEl = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($px, $py))
+            if ($null -eq $ptEl) { continue }
+            $top = Resolve-TopLevelAutomationWindow $ptEl
+            if ($null -eq $top) { continue }
+            $dup = $false
+            foreach ($s in $seen) {
+              if ([System.Windows.Automation.Automation]::Compare($s, $top)) { $dup = $true; break }
+            }
+            if ($dup) { continue }
+            $seen.Add($top)
+            $topPid = [int]$top.Current.ProcessId
+            if (-not ($shellPids -contains $topPid)) { continue }
+            if ((Test-WindowContainsText $top $TitleNeedle) -and (Test-WindowContainsText $top $BodyNeedle)) {
+              $clickTarget = Find-ToastTextElement $top $TitleNeedle $BodyNeedle
+              return [PSCustomObject]@{
+                Element = $clickTarget
+                TopWindow = $top
+                Source = 'banner'
+                WindowName = [string]$top.Current.Name
+              }
+            }
+          } catch {}
+        }
+      } catch {}
+      return $null
+    }
+
+    function Wait-ForToastBanner([string]$TitleNeedle, [string]$BodyNeedle, [int]$TimeoutMs) {
+      $sw = [System.Diagnostics.Stopwatch]::StartNew()
+      while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
+        $hit = Find-ToastBannerByPoint $TitleNeedle $BodyNeedle
+        if ($null -ne $hit) {
+          return $hit
+        }
+        Start-Sleep -Milliseconds 100
       }
+      return $null
+    }
+
+    function Wait-NotificationBannerOrCenter([string]$TitleNeedle, [string]$BodyNeedle, [int]$BannerTimeoutMs, [int]$CenterTimeoutMs) {
+      $bannerHit = Wait-ForToastBanner $TitleNeedle $BodyNeedle $BannerTimeoutMs
+      if ($null -ne $bannerHit) {
+        return $bannerHit
+      }
+      $script:foundNotif = $null
       Open-NotificationCenter | Out-Null
       Wait-Until $CenterTimeoutMs 'setup-wait-center' {
         try {
@@ -3471,25 +3541,21 @@ try {
       Save-SignInPreStartInfo $exe (Join-Path $OutDir 'signin-prestart-env.txt')
       $env:STELLA_SETUP_PROOF_SIGNIN_EXPIRED = '1'
       $signinLogStart = @(Get-DesktopLogLines).Count
+      $beforeProcs = @(Get-BrowserOrLoginProcessIds)
       $script:appProc = Start-Process -FilePath $exe -PassThru
-      $signinBoot = Wait-AppStartedAndMinimized $signinLogStart
       $signinTitle = 'Sign in to ChatGPT again'
       $signinBody = 'stella can use it again once you sign in.'
-      $signinHit = $null
-      if ($signinBoot.Ok) {
-        $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
-        $signinHit = Wait-NotificationBannerOrCenter $signinTitle $signinBody $bannerWait 8000
-      }
-      Save-Screenshot 'setup-signin-notice-shown'
-      if (Test-Path $noticeFile) {
-        Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-first.json') -Force -ErrorAction SilentlyContinue
-      }
+      # Poll for the on-screen BANNER every 100 ms from app start; never open Notification Center before banner time is over.
+      $signinHit = Wait-ForToastBanner $signinTitle $signinBody 14000
       if ($null -ne $signinHit) {
-        $firstSignInFound = $true
-        Record-Step 'signin-notice-shown' 'PASS' "Found in $($signinHit.Source) (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
-        $signinShownRecorded = $true
-        $beforeProcs = @(Get-BrowserOrLoginProcessIds)
+        Save-Screenshot 'setup-signin-notice-shown'
         $clickedToast = Click-WindowsToast $signinHit.Element 'setup-click-signin-toast'
+        if (Test-Path $noticeFile) {
+          Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-first.json') -Force -ErrorAction SilentlyContinue
+        }
+        $firstSignInFound = $true
+        Record-Step 'signin-notice-shown' 'PASS' "Found in banner (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
+        $signinShownRecorded = $true
         $script:aiSettingsHwnd = [IntPtr]::Zero
         $aiSettingsOpened = if ($clickedToast) {
           Wait-Until 10000 'setup-signin-toast-settings' {
@@ -3516,21 +3582,46 @@ try {
         $newProcs = @($afterProcs | Where-Object { $beforeProcs -notcontains $_ })
         Save-Screenshot 'setup-signin-notice-click'
         if ($clickedToast -and $aiSettingsOpened -and ($newProcs.Count -eq 0)) {
-          Record-Step 'signin-notice-click' 'PASS' "Clicked $($signinHit.Source) entry (dnd=$dndResult); Settings opened at AI with ChatGPT row (hwnd=$($script:aiSettingsHwnd)) and no browser/login process started"
+          Record-Step 'signin-notice-click' 'PASS' "Clicked banner text (dnd=$dndResult); Settings opened at AI with ChatGPT row (hwnd=$($script:aiSettingsHwnd)) and no browser/login process started"
         } else {
           $diag = Dump-NotificationDiagnostics 'signin-notice-click-fail'
           Log-CandidateWindows $script:appProc.Id 'signin-notice-click-fail'
-          Record-Step 'signin-notice-click' 'FAIL' "source=$($signinHit.Source) clicked=$clickedToast ai_settings_opened=$aiSettingsOpened new_browser_or_login_pids=$($newProcs -join ',') diag=$diag"
+          Record-Step 'signin-notice-click' 'FAIL' "source=banner clicked=$clickedToast ai_settings_opened=$aiSettingsOpened new_browser_or_login_pids=$($newProcs -join ',') diag=$diag"
         }
         $signinClickRecorded = $true
       } else {
-        $diag = Dump-NotificationDiagnostics 'signin-notice-shown-fail'
+        # Banner was not seen in time; now check Notification Center to distinguish delivery vs banner miss.
+        Open-NotificationCenter | Out-Null
+        $script:centerHit = $null
+        Wait-Until 3000 'setup-signin-center-fallback' {
+          try {
+            $hit = Find-NotificationEntryByText $signinTitle $signinBody $true
+            if ($null -ne $hit) {
+              $script:centerHit = $hit
+              return $true
+            }
+          } catch {}
+          return $false
+        } | Out-Null
+        Save-Screenshot 'setup-signin-notice-shown'
+        if (Test-Path $noticeFile) {
+          Copy-Item -Path $noticeFile -Destination (Join-Path $OutDir 'ai-sign-in-notice-v1-after-first.json') -Force -ErrorAction SilentlyContinue
+        }
+        $diag = Dump-NotificationDiagnostics 'signin-notice-no-banner'
         Close-NotificationCenter
-        Log-CandidateWindows $script:appProc.Id 'signin-notice-shown-fail'
-        Record-Step 'signin-notice-shown' 'FAIL' "Notification with title='$signinTitle' and body='$signinBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($signinBoot.Ok) diag=$diag)"
-        $signinShownRecorded = $true
-        Record-Step 'signin-notice-click' 'NOT RUN' 'sign-in notice was not shown'
-        $signinClickRecorded = $true
+        if ($null -ne $script:centerHit) {
+          $firstSignInFound = $true
+          Record-Step 'signin-notice-shown' 'PASS' "Found in source=notification-center (dnd=$dndResult) with title='$signinTitle' and body='$signinBody'"
+          $signinShownRecorded = $true
+          Record-Step 'signin-notice-click' 'FAIL' "banner not seen (entry only in notification-center; dnd=$dndResult diag=$diag)"
+          $signinClickRecorded = $true
+        } else {
+          Log-CandidateWindows $script:appProc.Id 'signin-notice-shown-fail'
+          Record-Step 'signin-notice-shown' 'FAIL' "Notification with title='$signinTitle' and body='$signinBody' not found in banner or notification-center (dnd=$dndResult diag=$diag)"
+          $signinShownRecorded = $true
+          Record-Step 'signin-notice-click' 'NOT RUN' 'sign-in notice was not shown'
+          $signinClickRecorded = $true
+        }
       }
     } catch {
       $errMsg = $_.Exception.Message
@@ -3607,16 +3698,12 @@ try {
       $env:STELLA_SETUP_PROOF_DICTATION_NOTICE = '1'
       $dictNoticeLogStart = @(Get-DesktopLogLines).Count
       $script:appProc = Start-Process -FilePath $exe -PassThru
-      $dictNoticeBoot = Wait-AppStartedAndMinimized $dictNoticeLogStart
       $dictTitle = 'stella did not hear any speech'
       $dictBody = 'Speak while you hold the key, or choose another input in Sound settings.'
-      $dictHit = $null
-      if ($dictNoticeBoot.Ok) {
-        $bannerWait = if ($dndResult -eq 'turned-off' -or $dndResult -eq 'clicked-off' -or $dndResult -eq 'already-off') { 7000 } else { 4000 }
-        $dictHit = Wait-NotificationBannerOrCenter $dictTitle $dictBody $bannerWait 8000
-      }
-      Save-Screenshot 'setup-dictation-notice-shown'
+      # Poll for the on-screen BANNER every 100 ms from app start; never open Notification Center before banner time is over.
+      $dictHit = Wait-ForToastBanner $dictTitle $dictBody 14000
       if ($null -ne $dictHit) {
+        Save-Screenshot 'setup-dictation-notice-shown'
         $clickedDictToast = Click-WindowsToast $dictHit.Element 'setup-click-dictation-toast'
         $script:dictSettingsHwnd = [IntPtr]::Zero
         $dictSettingsOpened = if ($clickedDictToast) {
@@ -3642,18 +3729,35 @@ try {
         Save-Screenshot 'setup-dictation-notice-click'
         if ($clickedDictToast -and $dictSettingsOpened) {
           $script:setupSettingsHwnd = $script:dictSettingsHwnd
-          Record-Step 'dictation-notice-click' 'PASS' "Clicked $($dictHit.Source) dictation entry (dnd=$dndResult); Settings opened at Dictation (hwnd=$($script:dictSettingsHwnd))"
+          Record-Step 'dictation-notice-click' 'PASS' "Clicked banner dictation text (dnd=$dndResult); Settings opened at Dictation (hwnd=$($script:dictSettingsHwnd))"
         } else {
           $diag = Dump-NotificationDiagnostics 'dictation-notice-click-fail'
           Log-CandidateWindows $script:appProc.Id 'dictation-notice-click-fail'
-          Record-Step 'dictation-notice-click' 'FAIL' "source=$($dictHit.Source) clicked=$clickedDictToast dictation_settings_opened=$dictSettingsOpened diag=$diag"
+          Record-Step 'dictation-notice-click' 'FAIL' "source=banner clicked=$clickedDictToast dictation_settings_opened=$dictSettingsOpened diag=$diag"
         }
         $dictRecorded = $true
       } else {
-        $diag = Dump-NotificationDiagnostics 'dictation-notice-shown-fail'
+        Open-NotificationCenter | Out-Null
+        $script:dictCenterHit = $null
+        Wait-Until 3000 'setup-dictation-center-fallback' {
+          try {
+            $hit = Find-NotificationEntryByText $dictTitle $dictBody $true
+            if ($null -ne $hit) {
+              $script:dictCenterHit = $hit
+              return $true
+            }
+          } catch {}
+          return $false
+        } | Out-Null
+        Save-Screenshot 'setup-dictation-notice-shown'
+        $diag = Dump-NotificationDiagnostics 'dictation-notice-no-banner'
         Close-NotificationCenter
         Log-CandidateWindows $script:appProc.Id 'dictation-notice-shown-fail'
-        Record-Step 'dictation-notice-click' 'FAIL' "Dictation notification with title='$dictTitle' and body='$dictBody' not found in banner or notification-center (dnd=$dndResult boot_ok=$($dictNoticeBoot.Ok) diag=$diag)"
+        if ($null -ne $script:dictCenterHit) {
+          Record-Step 'dictation-notice-click' 'FAIL' "banner not seen (entry only in notification-center; dnd=$dndResult diag=$diag)"
+        } else {
+          Record-Step 'dictation-notice-click' 'FAIL' "Dictation notification with title='$dictTitle' and body='$dictBody' not found in banner or notification-center (dnd=$dndResult diag=$diag)"
+        }
         $dictRecorded = $true
       }
     } catch {

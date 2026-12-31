@@ -55,19 +55,31 @@ pub const fn antigravity_refresh(kind: CheckKind) -> bool {
   matches!(kind, CheckKind::Daily)
 }
 
-/// Pure wall-clock decision for whether the daily check is due at `now_secs`.
-/// If the clock moved backwards (`now_secs < last_check_secs`), clamps the
-/// baseline to `now_secs` so the next check runs 24 hours from now.
-pub fn daily_check_due(last_check_secs: &mut i64, now_secs: i64) -> bool {
-  if now_secs < *last_check_secs {
-    *last_check_secs = now_secs;
-    return false;
+/// Pure wall-clock decision for whether a check is due at `now_secs`, and which
+/// kind it should run.
+///
+/// - `last_check_secs == None` means no check has actually run yet (for
+///   example, the startup look happened before the account decision arrived),
+///   so the next tick retries as `CheckKind::Startup`.
+/// - Once a check completes and the caller records `Some(now_secs)`, the next
+///   check is `CheckKind::Daily` after 24 hours.
+/// - If the clock moved backwards (`now_secs < last`), clamps the baseline to
+///   `now_secs` so the next check runs 24 hours from now.
+pub fn next_check_due(
+  last_check_secs: &mut Option<i64>,
+  now_secs: i64,
+) -> Option<CheckKind> {
+  let Some(last) = *last_check_secs else {
+    return Some(CheckKind::Startup);
+  };
+  if now_secs < last {
+    *last_check_secs = Some(now_secs);
+    return None;
   }
-  if now_secs.saturating_sub(*last_check_secs) >= DAILY_CHECK_INTERVAL_SECS {
-    *last_check_secs = now_secs;
-    return true;
+  if now_secs.saturating_sub(last) >= DAILY_CHECK_INTERVAL_SECS {
+    return Some(CheckKind::Daily);
   }
-  false
+  None
 }
 
 const TITLE_KEY: &str = "agentSubscriptions.expiredNotice.title";
@@ -454,15 +466,18 @@ pub fn start(app: &AppHandle) {
   let handle = app.clone();
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(STARTUP_CHECK_DELAY).await;
-    check_all(&handle, CheckKind::Startup).await;
-    let mut last_check_secs = now_secs();
+    let mut last_check_secs =
+      check_all(&handle, CheckKind::Startup).await.then(now_secs);
     let mut interval = tokio::time::interval(CHECK_POLL_INTERVAL);
     // First tick completes immediately; consume it so polling starts after one interval.
     interval.tick().await;
     loop {
       interval.tick().await;
-      if daily_check_due(&mut last_check_secs, now_secs()) {
-        check_all(&handle, CheckKind::Daily).await;
+      let now = now_secs();
+      if let Some(kind) = next_check_due(&mut last_check_secs, now)
+        && check_all(&handle, kind).await
+      {
+        last_check_secs = Some(now);
       }
     }
   });
@@ -557,9 +572,9 @@ pub(crate) fn observe_proof_not_signed_in(app: &AppHandle, tool: AiTool) {
   apply_observation(app, tool, generation, ObservedSignIn::NotSignedIn);
 }
 
-async fn check_all(app: &AppHandle, kind: CheckKind) {
+async fn check_all(app: &AppHandle, kind: CheckKind) -> bool {
   if !local_agents_enabled(app) {
-    return;
+    return false;
   }
   if let (Some(generation), Some(auth)) = (
     current_generation(app, AiTool::ChatGpt),
@@ -587,6 +602,7 @@ async fn check_all(app: &AppHandle, kind: CheckKind) {
     .await;
     observe_antigravity(app, generation, &status);
   }
+  true
 }
 
 fn observe_chatgpt(app: &AppHandle, generation: u64, state: &ChatGptState) {
@@ -1132,23 +1148,48 @@ mod tests {
   }
 
   #[test]
-  fn daily_check_uses_wall_clock_and_fires_after_sleep() {
-    let mut last = 1_000;
-    assert!(!daily_check_due(
-      &mut last,
-      1_000 + DAILY_CHECK_INTERVAL_SECS - 1
-    ));
-    assert_eq!(last, 1_000);
-    // Wall clock jumps forward by 24h (e.g. laptop slept overnight).
-    assert!(daily_check_due(
-      &mut last,
-      1_000 + DAILY_CHECK_INTERVAL_SECS
-    ));
-    assert_eq!(last, 1_000 + DAILY_CHECK_INTERVAL_SECS);
+  fn next_check_retries_startup_when_not_run_then_waits_24h_and_handles_clock_setback()
+  {
+    // Not run at start -> due at the next tick, staying CheckKind::Startup.
+    let mut last: Option<i64> = None;
+    assert_eq!(next_check_due(&mut last, 1_000), Some(CheckKind::Startup));
+    // Caller did not record completion (check skipped) -> still due as Startup on next tick.
+    assert_eq!(last, None);
+    assert_eq!(
+      next_check_due(&mut last, 1_000 + 30 * 60),
+      Some(CheckKind::Startup)
+    );
+
+    // Once a check completes, caller records Some(now) -> quiet until 24h later.
+    last = Some(2_800);
+    assert_eq!(
+      next_check_due(&mut last, 2_800 + DAILY_CHECK_INTERVAL_SECS - 1),
+      None
+    );
+    assert_eq!(last, Some(2_800));
+    // Wall clock jumps forward by 24h (e.g. laptop slept overnight) -> due as Daily.
+    assert_eq!(
+      next_check_due(&mut last, 2_800 + DAILY_CHECK_INTERVAL_SECS),
+      Some(CheckKind::Daily)
+    );
+    // If that daily check did not run, baseline stays unchanged so next tick retries.
+    assert_eq!(last, Some(2_800));
+    // Once recorded as completed, quiet again.
+    let completed = 2_800 + DAILY_CHECK_INTERVAL_SECS;
+    last = Some(completed);
+    assert_eq!(next_check_due(&mut last, completed + 30 * 60), None);
+
     // Clock set back clamps baseline without stalling.
-    assert!(!daily_check_due(&mut last, 500));
-    assert_eq!(last, 500);
-    assert!(daily_check_due(&mut last, 500 + DAILY_CHECK_INTERVAL_SECS));
+    assert_eq!(next_check_due(&mut last, 500), None);
+    assert_eq!(last, Some(500));
+    assert_eq!(
+      next_check_due(&mut last, 500 + DAILY_CHECK_INTERVAL_SECS - 1),
+      None
+    );
+    assert_eq!(
+      next_check_due(&mut last, 500 + DAILY_CHECK_INTERVAL_SECS),
+      Some(CheckKind::Daily)
+    );
   }
 
   #[test]
