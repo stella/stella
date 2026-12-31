@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { DecisionTextFidelity } from "@stll/api-contract/case-law-text-field";
 import {
@@ -25,7 +25,6 @@ import {
   type Block,
   type DocumentAst,
   type HeadingBlock,
-  type Inline,
   isApparatusRole,
   type ParagraphBlock,
   type ParagraphRole,
@@ -373,282 +372,228 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
   return isApparatusRole(role) || role === "intro" || role === "case-number";
 };
 
-const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
-const OPENING_DIRECTED_QUOTE_RE = /^[„«»‚]/u;
-const LETTER_RE = /\p{L}/u;
-
-type QuoteAnalysis = {
-  /** Paragraph indices strictly inside a cleanly closed directed quotation. */
-  readonly closedQuoted: ReadonlySet<number>;
-  /**
-   * Paragraph indices at or after an unbalanced quotation (odd straight `"`,
-   * stray closer, or unclosed directed opener): any candidate margin number
-   * here triggers `doubt: true` and leaves all blocks unnumbered.
-   */
-  readonly doubtful: ReadonlySet<number>;
-};
-
-type DirectedQuoteState = {
-  germanDouble: number;
-  germanSingle: number;
-  guillemet: number;
-  guillemetOpener: "»" | "«" | undefined;
-  guillemetOrientation: "»" | "«" | undefined;
-};
-
-const totalDirectedDepth = (state: DirectedQuoteState): number =>
-  state.germanDouble + state.germanSingle + state.guillemet;
-
 /**
- * Scan one paragraph's quotation marks without guessing across mark families.
- * Returns `true` when the paragraph has an odd count of straight `"` or a
- * directed closer with no matching open partner.
+ * Closed set of quotation marks guarded per text block:
+ * `„ “ ” " « » ‹ › ‚ ‘ ’ '` and the typed forms `,,` and `''`.
  */
-const scanDirectedQuotes = (
-  text: string,
-  state: DirectedQuoteState,
-): boolean => {
-  const chars = [...text];
-  let straightCount = 0;
-  let strayCloser = false;
+const QUOTATION_TOKEN_RE = /,,|''|[„“”"«»‹›‚‘’']/gu;
+const LETTER_RE = /^\p{L}$/u;
+const WORD_CHAR_RE = /^[\p{L}\p{N}]$/u;
+const SXZ_RE = /^[sxz]$/iu;
+const SPACE_RE = /^\s$/u;
+const OPENING_BRACKET_RE = /^[([{]$/u;
+const CLOSER_BEFORE_RE = /^[\p{L}\p{N}\p{P}\p{S}]$/u;
 
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    if (ch === '"') {
-      straightCount += 1;
-    } else if (ch === "„") {
-      state.germanDouble += 1;
-    } else if (ch === "“" || ch === "”") {
-      if (state.germanDouble > 0) {
-        state.germanDouble -= 1;
-      } else {
-        strayCloser = true;
-      }
-    } else if (ch === "‚") {
-      state.germanSingle += 1;
-    } else if (
-      ch === "‘" ||
-      (ch === "’" &&
-        !(
-          LETTER_RE.test(chars[i - 1] ?? "") &&
-          LETTER_RE.test(chars[i + 1] ?? "")
-        ))
-    ) {
-      if (state.germanSingle > 0) {
-        state.germanSingle -= 1;
-      } else if (ch === "‘") {
-        strayCloser = true;
-      }
-    } else if (ch === "»" || ch === "«") {
-      if (state.guillemet === 0) {
-        if (
-          state.guillemetOrientation !== undefined &&
-          state.guillemetOrientation !== ch
-        ) {
-          strayCloser = true;
-        } else {
-          state.guillemetOrientation = ch;
-          state.guillemetOpener = ch;
-          state.guillemet = 1;
-        }
-      } else if (ch === state.guillemetOpener) {
-        // Nested guillemets have ambiguous orientation across French/German styles.
-        strayCloser = true;
-      } else {
-        const prev = chars[i - 1] ?? "";
-        const next = chars[i + 1] ?? "";
-        const openerPosition =
-          (prev === "" || /\s/u.test(prev)) && LETTER_RE.test(next);
-        if (openerPosition) {
-          strayCloser = true;
-        } else {
-          state.guillemet -= 1;
-          if (state.guillemet === 0) {
-            state.guillemetOpener = undefined;
-          }
-        }
-      }
-    }
+const CLOSES_OPENER = {
+  "”": ["„", "“"],
+  "’": ["‚", "‘"],
+  "''": [",,"],
+  '"': ['"'],
+  "'": ["'"],
+  "“": ["„"],
+  "‘": ["‚"],
+  "«": ["»"],
+  "»": ["«"],
+  "‹": ["›"],
+  "›": ["‹"],
+} as const satisfies Record<string, readonly QuoteOpener[]>;
+
+type QuoteOpener =
+  "„" | "“" | '"' | "«" | "»" | "‹" | "›" | "‚" | "‘" | "'" | ",,";
+
+const prevChar = (text: string, start: number): string | undefined =>
+  start === 0
+    ? undefined
+    : Array.from(text.slice(Math.max(0, start - 2), start)).at(-1);
+
+const nextChar = (text: string, end: number): string | undefined => {
+  const cp = text.codePointAt(end);
+  return cp === undefined ? undefined : String.fromCodePoint(cp);
+};
+
+const isStraightOpenerPos = (prev: string | undefined): boolean =>
+  prev === undefined || SPACE_RE.test(prev) || OPENING_BRACKET_RE.test(prev);
+
+const isCloserPos = (
+  prev: string | undefined,
+  prevWasOpener: boolean,
+): boolean =>
+  prev !== undefined &&
+  !prevWasOpener &&
+  !OPENING_BRACKET_RE.test(prev) &&
+  CLOSER_BEFORE_RE.test(prev);
+
+type ApostropheCheck = {
+  readonly token: string;
+  readonly prev: string | undefined;
+  readonly next: string | undefined;
+  readonly stack: readonly QuoteOpener[];
+};
+
+const isApostrophe = ({
+  token,
+  prev,
+  next,
+  stack,
+}: ApostropheCheck): boolean => {
+  if (token !== "’" && token !== "'") {
+    return false;
   }
-  return straightCount % 2 === 1 || strayCloser;
+  if (
+    prev !== undefined &&
+    next !== undefined &&
+    LETTER_RE.test(prev) &&
+    LETTER_RE.test(next)
+  ) {
+    return true;
+  }
+  return (
+    prev !== undefined &&
+    SXZ_RE.test(prev) &&
+    (next === undefined || !WORD_CHAR_RE.test(next)) &&
+    !stack.some((open) => open === "‚" || open === "‘" || open === "'")
+  );
+};
+
+const matchesStackTop = (
+  token: keyof typeof CLOSES_OPENER,
+  stack: readonly QuoteOpener[],
+): boolean => {
+  const top = stack.at(-1);
+  return top !== undefined && CLOSES_OPENER[token].some((open) => open === top);
 };
 
 /**
- * Simple quotation analysis without stacks or cross-mark guessing:
- * - Cleanly closed directed pairs (`„...“/”`, `«...»`, `»...«`, `‚...‘/’`)
- *   exclude quoted inner paragraphs from host margin numbering.
- * - An opening paragraph whose text starts with a directed opener is only
- *   excluded when the closed span also contains another candidate number
- *   (so `3<tab/>„Die Partei. / Sie hat Recht.“` keeps `n3`).
- * - Any unbalanced quotation (odd straight `"`, stray directed closer, or
- *   unclosed directed opener) marks paragraphs from there on as `doubtful`.
+ * Check whether one text block contains any quotation mark outside a properly
+ * nested same-block pair. Apostrophes between letters or after `s`/`x`/`z` at a
+ * word end (with no open `‚`, `‘`, or `'` in the block) are the sole exception.
  */
-const analyzeQuotations = (
-  texts: readonly (string | undefined)[],
-  candidateNumber: (index: number) => number | undefined,
-): QuoteAnalysis => {
-  const closedQuoted = new Set<number>();
-  const doubtful = new Set<number>();
-  const state: DirectedQuoteState = {
-    germanDouble: 0,
-    germanSingle: 0,
-    guillemet: 0,
-    guillemetOpener: undefined,
-    guillemetOrientation: undefined,
-  };
-  let unbalancedSeen = false;
-  let openSpan: number[] = [];
-  let openerIndex: number | undefined;
-  let anyOpenerIndex: number | undefined;
+const hasOpenQuotationMark = (text: string): boolean => {
+  const stack: QuoteOpener[] = [];
+  let lastOpenerEnd = -1;
 
-  for (const [index, text] of texts.entries()) {
-    if (text === undefined) {
+  for (const match of text.matchAll(QUOTATION_TOKEN_RE)) {
+    const token = match[0];
+    const start = match.index;
+    const end = start + token.length;
+    const prev = prevChar(text, start);
+    const next = nextChar(text, end);
+    const prevWasOpener = start === lastOpenerEnd;
+
+    if (isApostrophe({ token, prev, next, stack })) {
       continue;
     }
-    const depthBefore = totalDirectedDepth(state);
-    if (depthBefore > 0) {
-      openSpan.push(index);
-    }
-    if (scanDirectedQuotes(text, state)) {
-      unbalancedSeen = true;
-    }
-    if (unbalancedSeen) {
-      doubtful.add(index);
-    }
-    const depthAfter = totalDirectedDepth(state);
-    if (depthBefore === 0 && depthAfter > 0) {
-      openerIndex = OPENING_DIRECTED_QUOTE_RE.test(text) ? index : undefined;
-      anyOpenerIndex = index;
-      openSpan = [];
-    } else if (depthBefore > 0 && depthAfter === 0) {
-      if (openerIndex !== undefined) {
-        const openerNum = candidateNumber(openerIndex);
-        const firstInnerNum = openSpan
-          .map((member) => candidateNumber(member))
-          .find((num): num is number => num !== undefined);
-        // Only treat the opening paragraph's number as quoted when the quoted
-        // span continues that same numbering (e.g. `1|„... / 2|...“`).
-        // A host number preceding an excerpt (`3|„Auszug: / 1|Fremd / 2|Ende.“`)
-        // stays with the host.
-        if (
-          openerNum !== undefined &&
-          firstInnerNum !== undefined &&
-          firstInnerNum === openerNum + 1
-        ) {
-          closedQuoted.add(openerIndex);
-        }
-      }
-      for (const member of openSpan) {
-        closedQuoted.add(member);
-      }
-      openSpan = [];
-      openerIndex = undefined;
-      anyOpenerIndex = undefined;
-    }
-  }
 
-  if (totalDirectedDepth(state) > 0) {
-    if (anyOpenerIndex !== undefined) {
-      doubtful.add(anyOpenerIndex);
-    }
-    for (const member of openSpan) {
-      doubtful.add(member);
+    switch (token) {
+      case "„":
+      case "‚":
+      case ",,": {
+        stack.push(token);
+        lastOpenerEnd = end;
+        break;
+      }
+      case "”":
+      case "’":
+      case "''": {
+        if (
+          !isCloserPos(prev, prevWasOpener) ||
+          !matchesStackTop(token, stack)
+        ) {
+          return true;
+        }
+        stack.pop();
+        break;
+      }
+      case '"':
+      case "'": {
+        if (isStraightOpenerPos(prev)) {
+          stack.push(token);
+          lastOpenerEnd = end;
+        } else if (
+          isCloserPos(prev, prevWasOpener) &&
+          matchesStackTop(token, stack)
+        ) {
+          stack.pop();
+        } else {
+          return true;
+        }
+        break;
+      }
+      case "“":
+      case "‘":
+      case "«":
+      case "»":
+      case "‹":
+      case "›": {
+        if (isStraightOpenerPos(prev) || prevWasOpener) {
+          stack.push(token);
+          lastOpenerEnd = end;
+        } else if (
+          isCloserPos(prev, prevWasOpener) &&
+          matchesStackTop(token, stack)
+        ) {
+          stack.pop();
+        } else {
+          return true;
+        }
+        break;
+      }
+      default: {
+        return true;
+      }
     }
   }
-  return { closedQuoted, doubtful };
+  return stack.length > 0;
 };
 
-type ResolvedMarginNumbers = {
-  readonly numbers: ReadonlyMap<number, number>;
-  readonly doubt: boolean;
+/**
+ * First block in reading order (heading, paragraph, list item, note, image, or
+ * any table cell) carrying an open quotation mark. Pure over AST blocks and
+ * never modifies printed text.
+ */
+export const findFirstOpenQuoteBlock = (
+  blocks: readonly Block[],
+): number | undefined => {
+  for (const [blockIndex, block] of blocks.entries()) {
+    switch (block.type) {
+      case "table": {
+        if (
+          block.rows.some((row) =>
+            row.some((cell) => hasOpenQuotationMark(cell.plainText)),
+          )
+        ) {
+          return blockIndex;
+        }
+        break;
+      }
+      case "heading":
+      case "paragraph":
+      case "image": {
+        if (hasOpenQuotationMark(block.plainText)) {
+          return blockIndex;
+        }
+        break;
+      }
+      default: {
+        block satisfies never;
+        return panic("Unhandled block type");
+      }
+    }
+  }
+  return undefined;
+};
+
+const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
+const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
+const REASONS_HEADING_RE = /^(?:entscheidungsgründe|begründung|gründe)\s*:?$/iu;
+
+type MarginCandidate = {
+  readonly blockIndex: number;
+  readonly number: number;
 };
 
 const isStrictSequenceFromOne = (values: readonly number[]): boolean =>
   values.length >= 2 && values.every((value, index) => value === index + 1);
-
-/**
- * Resolve XML `N<tab/>` margin numbers in court body sections. Numbers inside
- * a properly closed quotation are treated as foreign (never adopted as the
- * court's own even if they match the next expected number). After an unclosed
- * quotation, a rising-by-one XML tab sequence is accepted; any break sets
- * `doubt: true` and leaves all blocks unnumbered.
- */
-const resolveXmlMarginNumbers = (
-  units: readonly RisItem[],
-  rendered: readonly (
-    { inlines: readonly Inline[]; text: string } | undefined
-  )[],
-): ResolvedMarginNumbers => {
-  const postTexts = units.map((unit, index) => {
-    const line = rendered[index];
-    if (line === undefined) {
-      return undefined;
-    }
-    if (unit.type === "heading") {
-      return line.text;
-    }
-    if (unit.type !== "paragraph") {
-      return undefined;
-    }
-    return unit.marginNumber === undefined
-      ? line.text
-      : line.text.replace(LEADING_MARGIN_NUMBER_RE, "");
-  });
-  const xmlCandidateNumber = (index: number): number | undefined => {
-    const unit = units[index];
-    return unit?.type === "paragraph" &&
-      rendered[index] !== undefined &&
-      courtTextSection(unit.contentType) !== undefined
-      ? unit.marginNumber
-      : undefined;
-  };
-  const { closedQuoted, doubtful } = analyzeQuotations(
-    postTexts,
-    xmlCandidateNumber,
-  );
-  const candidates: { unitIndex: number; number: number }[] = [];
-  let expected = 1;
-
-  for (const [index, unit] of units.entries()) {
-    if (
-      unit.type !== "paragraph" ||
-      rendered[index] === undefined ||
-      courtTextSection(unit.contentType) === undefined ||
-      unit.marginNumber === undefined
-    ) {
-      continue;
-    }
-    if (doubtful.has(index)) {
-      return { numbers: new Map(), doubt: true };
-    }
-    if (closedQuoted.has(index)) {
-      continue;
-    }
-    if (unit.marginNumber === expected) {
-      candidates.push({ unitIndex: index, number: unit.marginNumber });
-      expected += 1;
-    } else {
-      return { numbers: new Map(), doubt: true };
-    }
-  }
-
-  if (candidates.length === 0) {
-    return { numbers: new Map(), doubt: false };
-  }
-  const values = candidates.map(({ number }) => number);
-  if (!isStrictSequenceFromOne(values)) {
-    return { numbers: new Map(), doubt: true };
-  }
-  return {
-    numbers: new Map(
-      candidates.map(({ unitIndex, number }) => [unitIndex, number]),
-    ),
-    doubt: false,
-  };
-};
-
-const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
-const REASONS_HEADING_RE = /^(?:entscheidungsgründe|begründung|gründe)\s*:?$/iu;
 
 const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
   block.type === "paragraph" &&
@@ -659,84 +604,103 @@ const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
   block.role !== "case-number" &&
   !isApparatusRole(block.role);
 
-/**
- * Extract strict OGH `[N]` margin numbers directly from printed brackets.
- * Skips closed quotations and layout-table cells, never synthesizes missing
- * numbers, and flags doubt (leaving labels in text) on jumps, restarts, lone
- * `[1]`, unclosed straight-sign quotes, or bracket runs preceded by any
- * unnumbered reasoning line outside the closed reasons-heading list.
- */
-const applyBracketMarginNumbers = (
-  blocks: readonly Block[],
-  tableParagraphBlocks: ReadonlySet<number>,
-): { blocks: Block[]; doubt: boolean; prefixes: Map<number, string> } => {
-  const bracketCandidateNumber = (blockIndex: number): number | undefined => {
-    const block = blocks[blockIndex];
-    if (
-      block === undefined ||
-      !isBracketBodyParagraph(block) ||
-      tableParagraphBlocks.has(blockIndex)
-    ) {
-      return undefined;
-    }
-    const num = LEADING_BRACKET_MARGIN_RE.exec(block.plainText)?.groups?.[
-      "num"
-    ];
-    return num === undefined ? undefined : Number(num);
-  };
-  const { closedQuoted, doubtful } = analyzeQuotations(
-    blocks.map((block) =>
-      block.type === "paragraph" || block.type === "heading"
-        ? block.plainText
-        : undefined,
-    ),
-    bracketCandidateNumber,
-  );
-  const candidates: { blockIndex: number; number: number }[] = [];
-  let substantiveUnnumberedBeforeFirst = 0;
+type MarginNumberingArgs = {
+  readonly blocks: readonly Block[];
+  readonly xmlCandidates: readonly MarginCandidate[];
+  readonly tableParagraphBlocks: ReadonlySet<number>;
+};
 
-  for (const [blockIndex, block] of blocks.entries()) {
-    if (
-      !isBracketBodyParagraph(block) ||
-      tableParagraphBlocks.has(blockIndex)
-    ) {
-      continue;
-    }
-    const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
-    const num = match?.groups?.["num"];
-    if (match !== null && num !== undefined) {
-      if (doubtful.has(blockIndex)) {
-        return { blocks: [...blocks], doubt: true, prefixes: new Map() };
-      }
-      if (closedQuoted.has(blockIndex)) {
+type MarginNumberingResult = {
+  readonly blocks: Block[];
+  readonly doubt: boolean;
+  readonly strippedPrefixes: ReadonlyMap<number, string>;
+  readonly stripSections: boolean;
+};
+
+/**
+ * Resolve XML `N<tab/>` or OGH `[N]` margin numbers through one shared rule:
+ * from the first visible block with an open quotation mark on, no numbered
+ * paragraph receives a name, while clean names strictly before it stay; any
+ * printed candidate that remains in text sets `doubt: true`.
+ */
+const applyMarginNumbering = ({
+  blocks,
+  xmlCandidates,
+  tableParagraphBlocks,
+}: MarginNumberingArgs): MarginNumberingResult => {
+  let candidates: MarginCandidate[];
+  let prefixRe: RegExp;
+  let formatPrefix: (num: number) => string;
+  let refusePrefix = false;
+  let stripSections: boolean;
+
+  if (xmlCandidates.length > 0) {
+    candidates = [...xmlCandidates];
+    prefixRe = LEADING_MARGIN_NUMBER_RE;
+    formatPrefix = String;
+    stripSections = true;
+  } else {
+    candidates = [];
+    let substantiveUnnumberedBeforeFirst = 0;
+    for (const [blockIndex, block] of blocks.entries()) {
+      if (
+        !isBracketBodyParagraph(block) ||
+        tableParagraphBlocks.has(blockIndex)
+      ) {
         continue;
       }
-      candidates.push({ blockIndex, number: Number(num) });
-    } else if (
-      !closedQuoted.has(blockIndex) &&
-      candidates.length === 0 &&
-      block.role === "argumentation" &&
-      !REASONS_HEADING_RE.test(block.plainText.trim())
-    ) {
-      substantiveUnnumberedBeforeFirst += 1;
+      const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
+      const num = match?.groups?.["num"];
+      if (match !== null && num !== undefined) {
+        candidates.push({ blockIndex, number: Number(num) });
+      } else if (
+        candidates.length === 0 &&
+        block.role === "argumentation" &&
+        !REASONS_HEADING_RE.test(block.plainText.trim())
+      ) {
+        substantiveUnnumberedBeforeFirst += 1;
+      }
     }
+    prefixRe = LEADING_BRACKET_MARGIN_RE;
+    formatPrefix = (num) => `[${String(num)}]`;
+    refusePrefix = substantiveUnnumberedBeforeFirst > 0;
+    stripSections = false;
   }
 
   if (candidates.length === 0) {
-    return { blocks: [...blocks], doubt: false, prefixes: new Map() };
+    return {
+      blocks: [...blocks],
+      doubt: false,
+      strippedPrefixes: new Map(),
+      stripSections,
+    };
   }
-  const values = candidates.map(({ number }) => number);
-  if (
-    !isStrictSequenceFromOne(values) ||
-    substantiveUnnumberedBeforeFirst > 0
-  ) {
-    return { blocks: [...blocks], doubt: true, prefixes: new Map() };
+
+  const firstOpen = findFirstOpenQuoteBlock(blocks);
+  const beforeOpen =
+    firstOpen === undefined
+      ? candidates
+      : candidates.filter((candidate) => candidate.blockIndex < firstOpen);
+  const kept =
+    !refusePrefix &&
+    isStrictSequenceFromOne(beforeOpen.map(({ number }) => number))
+      ? beforeOpen
+      : [];
+  const doubt = kept.length < candidates.length;
+
+  if (kept.length === 0) {
+    return {
+      blocks: [...blocks],
+      doubt,
+      strippedPrefixes: new Map(),
+      stripSections,
+    };
   }
 
   const byIndex = new Map(
-    candidates.map(({ blockIndex, number }) => [blockIndex, number]),
+    kept.map(({ blockIndex, number }) => [blockIndex, number]),
   );
-  const prefixes = new Map<number, string>();
+  const strippedPrefixes = new Map<number, string>();
   const numbered = blocks.map((block, index): Block => {
     const num = byIndex.get(index);
     if (num === undefined || block.type !== "paragraph") {
@@ -744,9 +708,9 @@ const applyBracketMarginNumbers = (
     }
     const inlines = stripInlineLinePrefix(
       normalizeInlineLine(block.inlines),
-      LEADING_BRACKET_MARGIN_RE,
+      prefixRe,
     ).line.inlines;
-    prefixes.set(index, `[${String(num)}]`);
+    strippedPrefixes.set(index, formatPrefix(num));
     return {
       ...block,
       number: num,
@@ -754,37 +718,7 @@ const applyBracketMarginNumbers = (
       plainText: plainTextOf(inlines),
     };
   });
-  return { blocks: numbered, doubt: false, prefixes };
-};
-
-const finalizeMarginNumbering = ({
-  blocks,
-  xmlMargin,
-  xmlStrippedPrefixes,
-  tableParagraphBlocks,
-}: {
-  blocks: Block[];
-  xmlMargin: ResolvedMarginNumbers;
-  xmlStrippedPrefixes: ReadonlyMap<number, string>;
-  tableParagraphBlocks: ReadonlySet<number>;
-}): {
-  blocks: Block[];
-  doubt: boolean;
-  strippedPrefixes: ReadonlyMap<number, string>;
-} => {
-  if (xmlMargin.numbers.size > 0 || xmlMargin.doubt) {
-    return {
-      blocks,
-      doubt: xmlMargin.doubt,
-      strippedPrefixes: xmlStrippedPrefixes,
-    };
-  }
-  const bracket = applyBracketMarginNumbers(blocks, tableParagraphBlocks);
-  return {
-    blocks: bracket.blocks,
-    doubt: bracket.doubt,
-    strippedPrefixes: bracket.prefixes,
-  };
+  return { blocks: numbered, doubt, strippedPrefixes, stripSections };
 };
 
 const SPRUCH_HEADING_RE = /^spruch\b/iu;
@@ -911,7 +845,8 @@ export const parseRisDecisionXml = (
   }
 
   const blocks: Block[] = [];
-  const xmlStrippedPrefixes = new Map<number, string>();
+  const blockContentTypes: (string | undefined)[] = [];
+  const xmlCandidates: MarginCandidate[] = [];
   const tableParagraphBlocks = new Set<number>();
   const sections = new Map<string, string[]>();
   let blockIndex = 0;
@@ -952,7 +887,6 @@ export const parseRisDecisionXml = (
       ),
     ],
   );
-  const xmlMargin = resolveXmlMarginNumbers(units, rendered);
   for (const [index, item] of units.entries()) {
     if (item.type === "break") {
       continue;
@@ -969,17 +903,17 @@ export const parseRisDecisionXml = (
       });
       const tableBlock = buildTableBlock(blockIndex, item.rows, role);
       blocks.push(tableBlock);
+      blockContentTypes.push(item.contentType);
       if (role === "holding") {
         bodyStarted = true;
       }
-      appendSectionText(sections, item.contentType, tableBlock.plainText);
       continue;
     }
     const line = rendered[index];
     if (line === undefined) {
       continue;
     }
-    const { inlines: rawInlines, text: rawText } = line;
+    const { inlines, text } = line;
     blockIndex += 1;
     if (item.type === "heading") {
       const heading = {
@@ -994,26 +928,14 @@ export const parseRisDecisionXml = (
           )
             ? "publisher-heading"
             : "section-heading",
-        inlines: rawInlines,
-        plainText: rawText,
+        inlines,
+        plainText: text,
       } satisfies HeadingBlock;
       blocks.push(heading);
+      blockContentTypes.push(undefined);
       bodyStarted ||= startsDecisionBody(heading);
       continue;
     }
-    const marginNumber = xmlMargin.numbers.get(index);
-    const inlines =
-      marginNumber === undefined
-        ? rawInlines
-        : stripInlineLinePrefix(
-            normalizeInlineLine(rawInlines),
-            LEADING_MARGIN_NUMBER_RE,
-          ).line.inlines;
-    const text = marginNumber === undefined ? rawText : plainTextOf(inlines);
-    if (marginNumber !== undefined) {
-      xmlStrippedPrefixes.set(blocks.length, String(marginNumber));
-    }
-    appendSectionText(sections, item.contentType, text);
     const role =
       courtTextSection(item.contentType) === undefined
         ? publisherFieldRole(item.contentType, text)
@@ -1023,7 +945,6 @@ export const parseRisDecisionXml = (
       anchorId: `p-${blockIndex}`,
       type: "paragraph",
       ...(item.listDepth === undefined ? {} : { listDepth: item.listDepth }),
-      ...(marginNumber === undefined ? {} : { number: marginNumber }),
       ...(role
         ? {
             role:
@@ -1033,10 +954,20 @@ export const parseRisDecisionXml = (
       inlines,
       plainText: text,
     } satisfies ParagraphBlock;
+    if (
+      courtTextSection(item.contentType) !== undefined &&
+      item.marginNumber !== undefined
+    ) {
+      xmlCandidates.push({
+        blockIndex: blocks.length,
+        number: item.marginNumber,
+      });
+    }
     if (item.fromTable === true) {
       tableParagraphBlocks.add(blocks.length);
     }
     blocks.push(block);
+    blockContentTypes.push(item.contentType);
     bodyStarted ||= startsDecisionBody(block);
   }
   if (blocks.length === 0) {
@@ -1047,12 +978,16 @@ export const parseRisDecisionXml = (
     blocks: finalBlocks,
     doubt: marginNumberDoubt,
     strippedPrefixes,
-  } = finalizeMarginNumbering({
+    stripSections,
+  } = applyMarginNumbering({
     blocks,
-    xmlMargin,
-    xmlStrippedPrefixes,
+    xmlCandidates,
     tableParagraphBlocks,
   });
+  const sectionBlocks = stripSections ? finalBlocks : blocks;
+  for (const [index, block] of sectionBlocks.entries()) {
+    appendSectionText(sections, blockContentTypes[index], block.plainText);
+  }
   const textFidelity = risBlocksTextFidelity(
     content,
     finalBlocks,

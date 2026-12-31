@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { describe, expect, it } from "bun:test";
 import * as fc from "fast-check";
 
-import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
+import {
+  findFirstOpenQuoteBlock,
+  parseRisDecisionXml as uncheckedParseRisDecisionXml,
+} from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
@@ -367,13 +370,14 @@ describe("Austrian RIS margin numbers (D1)", () => {
     ).toBe(false);
   });
 
-  it("does not number margin numbers inside a quoted judgment", () => {
+  it("keeps names before a multi-paragraph quotation and flags doubt from the open mark on", () => {
     const unnumberedWithQuote = parseBody(
       "<ueberschrift>Begründung</ueberschrift>" +
         '<absatz ct="begruendung">Das Vorerkenntnis lautet wie folgt:</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">1<tab/>„Erster zitierter Absatz.</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zweiter zitierter Absatz.“</absatz>',
     );
+    expect(unnumberedWithQuote.marginNumberDoubt).toBe(true);
     expect(
       unnumberedWithQuote.documentAst.blocks.some(
         (b) => b.type === "paragraph" && b.number !== undefined,
@@ -388,6 +392,7 @@ describe("Austrian RIS margin numbers (D1)", () => {
         '<absatz style="text-indent:-47px;" ct="begruendung">2<tab/>Zitierter zweiter Absatz.“</absatz>' +
         '<absatz style="text-indent:-47px;" ct="begruendung">3<tab/>Dritter eigener Absatz.</absatz>',
     );
+    expect(numberedWithQuote.marginNumberDoubt).toBe(true);
     const numbered = numberedWithQuote.documentAst.blocks.filter(
       (b) => b.type === "paragraph" && b.number !== undefined,
     );
@@ -399,7 +404,6 @@ describe("Austrian RIS margin numbers (D1)", () => {
     ).toEqual([
       [1, "Erster eigener Absatz."],
       [2, "Im Vorerkenntnis heißt es:"],
-      [3, "Dritter eigener Absatz."],
     ]);
   });
 });
@@ -784,7 +788,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     expect(fifth?.type === "paragraph" ? fifth.listDepth : undefined).toBe(4);
   });
 
-  it("never adopts closed-quote XML numbers that continue the host sequence, and keeps later host numbers", () => {
+  it("keeps names before an open cross-block quotation and flags doubt for later XML numbers", () => {
     const quotedContinuation = parseBody(
       '<absatz ct="begruendung">1<tab/>Eigener erster Absatz.</absatz>' +
         '<absatz ct="begruendung">2<tab/>Eigener zweiter Absatz:</absatz>' +
@@ -794,7 +798,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">4<tab/>Zitiert vier.“</absatz>' +
         '<absatz ct="begruendung">Unnummerierter Schluss.</absatz>',
     );
-    expect(quotedContinuation.marginNumberDoubt).toBe(false);
+    expect(quotedContinuation.marginNumberDoubt).toBe(true);
     expect(
       quotedContinuation.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
@@ -809,14 +813,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">3<tab/>Zitiert drei.“</absatz>' +
         '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
     );
-    expect(quotedThenHost.marginNumberDoubt).toBe(false);
+    expect(quotedThenHost.marginNumberDoubt).toBe(true);
     expect(
       quotedThenHost.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
       ),
-    ).toEqual([1, 2, 3]);
+    ).toEqual([1, 2]);
 
-    // Closed with ” (U+201D): cleanly closed directed pair
     const closedByTypographic = parseBody(
       '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
         '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
@@ -824,14 +827,13 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">4<tab/>Zitiert vier.”</absatz>' +
         '<absatz ct="begruendung">3<tab/>Eigener dritter Absatz.</absatz>',
     );
-    expect(closedByTypographic.marginNumberDoubt).toBe(false);
+    expect(closedByTypographic.marginNumberDoubt).toBe(true);
     expect(
       closedByTypographic.documentAst.blocks.flatMap((b) =>
         b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
       ),
-    ).toEqual([1, 2, 3]);
+    ).toEqual([1, 2]);
 
-    // Mixed „ closed by straight ": unbalanced, never guessed -> doubt
     const closedByStraight = parseBody(
       '<absatz ct="begruendung">1<tab/>Eins.</absatz>' +
         '<absatz ct="begruendung">2<tab/>Zwei:</absatz>' +
@@ -841,10 +843,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     );
     expect(closedByStraight.marginNumberDoubt).toBe(true);
     expect(
-      closedByStraight.documentAst.blocks.every(
-        (b) => b.type !== "paragraph" || b.number === undefined,
+      closedByStraight.documentAst.blocks.flatMap((b) =>
+        b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
       ),
-    ).toBe(true);
+    ).toEqual([1, 2]);
   });
 
   it("ignores quoted [N] runs, flags endnotes after 1+ unnumbered paragraphs as doubt, and enforces [N] role/empty/wrap/fallback guards", () => {
@@ -854,6 +856,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         '<absatz ct="begruendung">[1] Erster zitierter Absatz.</absatz>' +
         '<absatz ct="begruendung">[2] Zweiter zitierter Absatz.“</absatz>',
     );
+    expect(quotedBrackets.marginNumberDoubt).toBe(true);
     expect(
       quotedBrackets.documentAst.blocks.every(
         (b) => b.type !== "paragraph" || b.number === undefined,
@@ -975,7 +978,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     }
   });
 
-  describe("round 4 quotation, label, layout-table, and ruling-table shapes", () => {
+  describe("quotation, label, layout-table, and ruling-table margin shapes", () => {
     const numbersOf = (body: string) => {
       const parsed = parseBody(body);
       expect(parsed.textFidelity).toBeUndefined();
@@ -990,30 +993,36 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
     const p = (text: string, ct = "begruendung") =>
       `<absatz ct="${ct}">${text}</absatz>`;
 
+    const borderedTable = (cellA: string, cellB = "Wert") =>
+      '<table style="border: solid 1px black">' +
+      `<tr><td><absatz ct="text">${cellA}</absatz></td><td><absatz ct="text">${cellB}</absatz></td></tr>` +
+      '<tr><td><absatz ct="text">Zelle C</absatz></td><td><absatz ct="text">Zelle D</absatz></td></tr>' +
+      "</table>";
+
     it.each([
       [
-        "tab: odd straight-sign quotation sets doubt (never guessed)",
+        "tab: odd straight-sign quotation keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Zitat:') +
           p("3<tab/>Fremd eins.") +
           p('4<tab/>Fremd zwei."') +
           p("Schluss ohne Nummer."),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "tab: straight-sign unclosed quotation sets doubt",
+        "tab: straight-sign unclosed quotation keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Zitat:') +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei."),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "tab: broken „ before straight-sign quote sets doubt",
+        "tab: open „ in block 2 drops from 2 on (single prefix stays unnumbered)",
         p("1<tab/>Eins.") +
           p("2<tab/>Offenes „Wort.") +
           p('"Aus einem Urteil:') +
@@ -1023,7 +1032,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         true,
       ],
       [
-        "tab: broken straight quote before straight-sign quote sets doubt",
+        "tab: open straight quote in block 2 drops from 2 on",
         p("1<tab/>Eins.") +
           p('2<tab/>Offenes "Wort.') +
           p('"Aus einem Urteil:') +
@@ -1033,48 +1042,48 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         true,
       ],
       [
-        "tab: unclosed straight outer quote with nested „ opener sets doubt",
+        "tab: unclosed straight outer quote with nested „ opener keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p('"Aus einem Urteil:') +
           p("„Begründung:") +
           p("3<tab/>Fremd.") +
           p("4<tab/>Ende."),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "tab: French guillemets «...» closed quotation skips foreign 3, 4",
+        "tab: French guillemets «...» across blocks keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("«Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.»"),
         [1, 2],
-        false,
+        true,
       ],
       [
-        "tab: German guillemets »...« closed quotation skips foreign 3, 4",
+        "tab: German guillemets »...« across blocks keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("»Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.«"),
         [1, 2],
-        false,
+        true,
       ],
       [
-        "tab: German single quotes ‚...‘ closed quotation skips foreign 3, 4",
+        "tab: German single quotes ‚...‘ across blocks keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("‚Zitat:") +
           p("3<tab/>Fremd eins.") +
           p("4<tab/>Fremd zwei.‘"),
         [1, 2],
-        false,
+        true,
       ],
       [
-        "tab: broken „ in own 1 then inner closed „3 ... 4“ sets doubt",
+        "tab: broken „ in own 1 then inner „3 ... 4“ sets doubt with no names",
         p("1<tab/>Offenes „Zitat ohne Schluss.") +
           p("2<tab/>Zweiter eigener Absatz.") +
           p("„Zitat:") +
@@ -1084,35 +1093,35 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         true,
       ],
       [
-        "tab: own last paragraph opening a quote at start of text keeps n3 (point 2)",
+        "tab: host 3 opening a cross-block quote at text start keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>„Die Partei.") +
           p("Sie hat Recht.“"),
-        [1, 2, 3],
-        false,
+        [1, 2],
+        true,
       ],
       [
-        "tab: own last paragraph opening a quote in its middle keeps n3",
+        "tab: host 3 opening a cross-block quote in its middle keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>Es heißt: „Satz A.") +
           p("Satz B.“"),
-        [1, 2, 3],
-        false,
+        [1, 2],
+        true,
       ],
       [
-        "tab: own middle paragraph opening a quote in its middle keeps n3 and n4",
+        "tab: host 3 opening a cross-block quote before host 4 keeps prior names and sets doubt",
         p("1<tab/>Eins.") +
           p("2<tab/>Zwei.") +
           p("3<tab/>Es heißt: „Satz A.") +
           p("Satz B.“") +
           p("4<tab/>Vierter eigener Absatz."),
-        [1, 2, 3, 4],
-        false,
+        [1, 2],
+        true,
       ],
       [
-        "tab: own paragraph that is one whole quotation keeps n3",
+        "tab: own paragraph that is one whole same-block quotation keeps 1..3",
         p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p("3<tab/>„Satz.“"),
         [1, 2, 3],
         false,
@@ -1124,36 +1133,36 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         false,
       ],
       [
-        "bracket: odd straight-sign quotation sets doubt",
+        "bracket: odd straight-sign quotation keeps prior names and sets doubt",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
           p('"Zitat:') +
           p("[3] Fremd eins.") +
           p('[4] Fremd zwei."'),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "bracket: straight-sign unclosed quotation sets doubt",
+        "bracket: straight-sign unclosed quotation keeps prior names and sets doubt",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
           p('"Zitat:') +
           p("[3] Fremd eins.") +
           p("[4] Fremd zwei."),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "bracket: own paragraph opening a quote in its middle keeps n3",
+        "bracket: host [3] opening a cross-block quote keeps prior names and sets doubt",
         p("Begründung:") +
           p("[1] Eins.") +
           p("[2] Zwei.") +
           p("[3] Es heißt: „Satz A.") +
           p("Satz B.“"),
-        [1, 2, 3],
-        false,
+        [1, 2],
+        true,
       ],
       [
         "bracket: closed reasons heading list allows Gründe:, Begründung:, Entscheidungsgründe:",
@@ -1186,7 +1195,7 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         true,
       ],
       [
-        "tab: heading opening a quotation skips foreign 3, 4",
+        "tab: heading opening a quotation keeps prior names and sets doubt",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1196,10 +1205,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        false,
+        true,
       ],
       [
-        "bracket: heading opening a quotation skips foreign [3], [4]",
+        "bracket: heading opening a quotation keeps prior names and sets doubt",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1210,10 +1219,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("“"),
         ].join(""),
         [1, 2],
-        false,
+        true,
       ],
       [
-        "tab: nested guillemets «...» with inner »...« sets doubt",
+        "tab: nested guillemets «...» with inner »...« keeps prior names and sets doubt",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1223,11 +1232,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.«"),
           p("Schluss.»"),
         ].join(""),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "bracket: nested guillemets «...» with inner »...« sets doubt",
+        "bracket: nested guillemets «...» with inner »...« keeps prior names and sets doubt",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1238,11 +1247,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.«"),
           p("Schluss.»"),
         ].join(""),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "tab: reversed nested guillemets »...« with inner «...» sets doubt",
+        "tab: reversed nested guillemets »...« with inner «...» keeps prior names and sets doubt",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1252,11 +1261,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("4<tab/>Ende.»"),
           p("Schluss.«"),
         ].join(""),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "bracket: reversed nested guillemets »...« with inner «...» sets doubt",
+        "bracket: reversed nested guillemets »...« with inner «...» keeps prior names and sets doubt",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1267,11 +1276,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[4] Ende.»"),
           p("Schluss.«"),
         ].join(""),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "tab: host 3 preceding an opened quotation keeps n3 and skips quoted 1, 2",
+        "tab: host 3 opening an excerpt before quoted 1, 2 keeps prior names and sets doubt",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
@@ -1279,11 +1288,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("1<tab/>Fremd."),
           p("2<tab/>Ende.“"),
         ].join(""),
-        [1, 2, 3],
-        false,
+        [1, 2],
+        true,
       ],
       [
-        "bracket: host [3] preceding an opened quotation keeps n3 and skips quoted [1], [2]",
+        "bracket: host [3] opening an excerpt before quoted [1], [2] keeps prior names and sets doubt",
         [
           p("Begründung:"),
           p("[1] Eins."),
@@ -1292,29 +1301,460 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
           p("[1] Fremd."),
           p("[2] Ende.“"),
         ].join(""),
-        [1, 2, 3],
-        false,
+        [1, 2],
+        true,
       ],
       [
-        "tab: mid-line opener that never closes at EOF sets doubt",
+        "tab: mid-line opener that never closes at EOF keeps prior names and sets doubt",
         [
           p("1<tab/>Eins."),
           p("2<tab/>Zwei."),
           p("3<tab/>Die Partei sagt „Hallo."),
         ].join(""),
-        [],
+        [1, 2],
         true,
       ],
       [
-        "bracket: mid-line opener that never closes at EOF sets doubt",
+        "bracket: mid-line opener that never closes at EOF keeps prior names and sets doubt",
         [
           p("Begründung:"),
           p("[1] Eins."),
           p("[2] Zwei."),
           p("[3] Die Partei sagt „Hallo."),
         ].join(""),
-        [],
+        [1, 2],
         true,
+      ],
+      [
+        "tab: nested guillemets with section sign after inner opener",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»§ 5 lautet:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: nested guillemets with section sign after inner opener",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("«Das Urteil lautet:"),
+          p("»§ 5 lautet:"),
+          p("[3] Fremd."),
+          p("[4] Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: reversed nested guillemets with heading inner opener »§ 5.",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("«Das Urteil lautet:"),
+          "<ueberschrift>»§ 5.</ueberschrift>",
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: reversed nested guillemets with heading inner opener »§ 5.",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("«Das Urteil lautet:"),
+          "<ueberschrift>»§ 5.</ueberschrift>",
+          p("[3] Fremd."),
+          p("[4] Ende.«"),
+          p("Schluss.»"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("»Urteil: («§ 5) «12 «... «„A“ « 5"),
+          p("3<tab/>Fremd."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: nested guillemets with digit, bracket, ellipsis, quote, or space after inner opener",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("»Urteil: («§ 5) «12 «... «„A“ « 5"),
+          p("[3] Fremd."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: apostrophe in later paragraph does not close open ‚",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.’"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: apostrophe in later paragraph does not close open ‚",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("[3] Fremd."),
+          p("[4] Ende.’"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: apostrophe in later paragraph with trailing single closer paragraph",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("‘"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: apostrophe in later paragraph with trailing single closer paragraph",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‚Auszug:"),
+          p("Hans’ Auto."),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("‘"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: valid apostrophes between letters and after s/x/z keep all names",
+        [
+          p("1<tab/>Eins mit geht’s und it's."),
+          p("2<tab/>Hans’ Auto, Max' Haus, Fritz’ Hund und „Hans’ Werk“."),
+          p("3<tab/>Drei mit ‚wie geht’s‘."),
+        ].join(""),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "bracket: valid apostrophes between letters and after s/x/z keep all names",
+        [
+          p("Begründung:"),
+          p("[1] Eins mit geht’s und it's."),
+          p("[2] Hans’ Auto, Max' Haus, Fritz’ Hund und „Hans’ Werk“."),
+          p("[3] Drei mit ‚wie geht’s‘."),
+        ].join(""),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "tab: bordered table cell opening „ quotation stops later numbering with doubt",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable("„Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: bordered table cell opening „ quotation stops later numbering with doubt",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable("„Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: bordered table cell with unclosed straight quote stops later numbering",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable('"Auszug:'),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: bordered table cell with unclosed straight quote stops later numbering",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable('"Auszug:'),
+          p("[3] Fremd."),
+          p("[4] Ende."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: quotation split across two cells of one bordered table counts as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          borderedTable("„Auszug:", "Ende.“"),
+          p("3<tab/>Drei."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: quotation split across two cells of one bordered table counts as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          borderedTable("„Auszug:", "Ende.“"),
+          p("[3] Drei."),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: two straight openers in one paragraph count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p('"Aus dem Urteil "X:'),
+          p("3<tab/>Fremd."),
+          p('4<tab/>Ende.""'),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: two straight openers in one paragraph count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p('"Aus dem Urteil "X:'),
+          p("[3] Fremd."),
+          p('[4] Ende.""'),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: single straight quotes across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("'Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.'"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: single straight quotes across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("'Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.'"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: single guillemets ‹...› across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("‹Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.›"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: single guillemets ‹...› across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("‹Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.›"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: reversed single guillemets ›...‹ across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("›Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.‹"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: reversed single guillemets ›...‹ across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("›Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.‹"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: right single quotes ’...’ across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("’Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.’"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: right single quotes ’...’ across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("’Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.’"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: typed double quotes ,,...'' across blocks count as open",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p(",,Auszug:"),
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende.''"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: typed double quotes ,,...'' across blocks count as open",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p(",,Auszug:"),
+          p("[3] Fremd."),
+          p("[4] Ende.''"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: host 3 opening „Auszug: before continuing 4, 5 keeps 1..2 and sets doubt",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          p("3<tab/>„Auszug:"),
+          p("4<tab/>Fremd."),
+          p("5<tab/>Ende.“"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "bracket: host [3] opening „Auszug: before continuing [4], [5] keeps 1..2 and sets doubt",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          p("[3] „Auszug:"),
+          p("[4] Fremd."),
+          p("[5] Ende.“"),
+        ].join(""),
+        [1, 2],
+        true,
+      ],
+      [
+        "tab: closed same-block pairs of every listed style keep all names",
+        [
+          p('1<tab/>„A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
+          p("2<tab/>‚J‘ ‚K’ ‘L’ 'M' ,,N'' und „O ‚P‘ Q“."),
+          borderedTable("„Zelle“", "«Zelle»"),
+          p("3<tab/>Drei."),
+        ].join(""),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "bracket: closed same-block pairs of every listed style keep all names",
+        [
+          p("Begründung:"),
+          p('[1] „A“ „B” “C” "D" ("E") «F» »G« ‹H› ›I‹.'),
+          p("[2] ‚J‘ ‚K’ ‘L’ 'M' ,,N'' und „O ‚P‘ Q“."),
+          borderedTable("„Zelle“", "«Zelle»"),
+          p("[3] Drei."),
+        ].join(""),
+        [1, 2, 3],
+        false,
       ],
     ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
       const actual = numbersOf(body);
@@ -1421,190 +1861,324 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ).toBe("holding");
     });
 
-    it("property: quoted numbers never become host anchors with doubt=false, and clean directed quotes keep host numbers", () => {
-      const ALL_MARKS = ["„", "“", "”", "«", "»", "‚", "‘", "’", '"'] as const;
+    it("property: a number inside or after an open quotation never has a name with doubt=false", async () => {
+      const CLOSED_MARKS = [
+        "„",
+        "“",
+        "”",
+        '"',
+        "«",
+        "»",
+        "‹",
+        "›",
+        "‚",
+        "‘",
+        "’",
+        "'",
+        ",,",
+        "''",
+      ] as const;
 
-      const segmentArb = fc.oneof(
-        fc.record({
-          kind: fc.constant("clean-quote" as const),
-          pairKind: fc.constantFrom(
-            "german-double-1" as const,
-            "german-double-2" as const,
-            "guillemet" as const,
-            "german-single-1" as const,
-            "german-single-2" as const,
-          ),
-          openerStyle: fc.constantFrom(
-            "unnumbered-para" as const,
-            "heading" as const,
-            "numbered-host-opener" as const,
-          ),
-          quotedCount: fc.integer({ min: 1, max: 3 }),
-          continuesHost: fc.boolean(),
-        }),
-        fc.record({
-          kind: fc.constant("nested-guillemets" as const),
-          reversed: fc.boolean(),
-          quotedCount: fc.integer({ min: 1, max: 2 }),
-        }),
-        fc.record({
-          kind: fc.constant("broken-quote" as const),
-          openMark: fc.constantFrom(...ALL_MARKS),
-          closeMark: fc.option(fc.constantFrom(...ALL_MARKS), {
-            nil: undefined,
+      const CLEAN_INLINE_SNIPPETS = [
+        "ohne Zeichen",
+        "mit „Wort“",
+        "mit „Wort”",
+        "mit “Wort”",
+        'mit "Wort"',
+        'mit ("Wort")',
+        "mit «Wort»",
+        "mit »Wort«",
+        "mit ‹Wort›",
+        "mit ›Wort‹",
+        "mit ‚Wort‘",
+        "mit ‚Wort’",
+        "mit ‘Wort’",
+        "mit 'Wort'",
+        "mit ,,Wort''",
+        "mit „A ‚B‘ C“",
+        "mit geht’s und it's",
+        "mit Hans’ Auto und Max' Haus und Fritz’ Hund",
+        "mit „Hans’ Auto“ und ‚geht’s‘",
+      ] as const;
+
+      const CLOSING_PARTNER: Partial<
+        Record<(typeof CLOSED_MARKS)[number], string>
+      > = {
+        "„": "“",
+        "“": "”",
+        '"': '"',
+        "«": "»",
+        "»": "«",
+        "‹": "›",
+        "›": "‹",
+        "‚": "‘",
+        "‘": "’",
+        "'": "'",
+        ",,": "''",
+      };
+
+      const BLOCK_KINDS = [
+        "paragraph",
+        "heading",
+        "bordered-table-cell",
+        "layout-table-cell",
+        "list-item",
+        "note",
+      ] as const;
+
+      type BlockKind = (typeof BLOCK_KINDS)[number];
+
+      const BLOCK_RENDERERS = {
+        paragraph: (text: string) => p(text),
+        heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
+        "bordered-table-cell": (text: string) => borderedTable(text),
+        "layout-table-cell": (text: string) =>
+          `<table><tr><td><absatz ct="text">${text}</absatz></td></tr></table>`,
+        "list-item": (text: string) =>
+          `<liste><strichliste ebene="1"><listelem ct="begruendung"><symbol stellen="1">-</symbol>${text}</listelem></strichliste></liste>`,
+        note: (text: string) => p(text, "norm"),
+      } as const satisfies Record<BlockKind, (text: string) => string>;
+
+      const renderBlock = (kind: BlockKind, text: string): string =>
+        BLOCK_RENDERERS[kind](text);
+
+      const openPayloadArb = fc.oneof(
+        {
+          weight: 5,
+          arbitrary: fc.record({
+            kind: fc.constant("single-mark" as const),
+            mark: fc.constantFrom(...CLOSED_MARKS),
+            closeInLaterBlock: fc.boolean(),
           }),
-          quotedCount: fc.integer({ min: 1, max: 3 }),
-        }),
+        },
+        {
+          weight: 2,
+          arbitrary: fc.record({
+            kind: fc.constant("two-straight-openers" as const),
+            straight: fc.constantFrom('"' as const, "'" as const),
+            closeInLaterBlock: fc.boolean(),
+          }),
+        },
+        {
+          weight: 2,
+          arbitrary: fc.record({
+            kind: fc.constant("closer-then-opener" as const),
+            text: fc.constantFrom(
+              'Ende." Und "Auszug:',
+              "Ende.' Und 'Auszug:",
+              "Ende.» Und «Auszug:",
+            ),
+          }),
+        },
+        {
+          weight: 2,
+          arbitrary: fc.record({
+            kind: fc.constant("bad-nesting-or-mix" as const),
+            text: fc.constantFrom("„A ‚B“ C‘", '„A"', "‚A“", "«A ›B» C‹"),
+          }),
+        },
+        {
+          weight: 2,
+          arbitrary: fc.record({
+            kind: fc.constant("non-apostrophe" as const),
+            text: fc.constantFrom("Auto’.", "’s geht.", "‚Hans’ Auto‘"),
+          }),
+        },
       );
 
-      assertProperty(
+      await assertProperty(
         "at-ris-quotation-margin-safety",
         fc.property(
-          fc.constantFrom("tab" as const, "bracket" as const),
-          fc.constantFrom(["«", "»"] as const, ["»", "«"] as const),
-          fc.integer({ min: 2, max: 4 }),
-          fc.array(segmentArb, { minLength: 1, maxLength: 3 }),
-          fc.integer({ min: 0, max: 2 }),
-          fc.boolean(),
-          (
+          fc.record({
+            mode: fc.constantFrom("tab" as const, "bracket" as const),
+            leadHost: fc.integer({ min: 2, max: 3 }),
+            cleanSnippets: fc.array(fc.constantFrom(...CLEAN_INLINE_SNIPPETS), {
+              minLength: 2,
+              maxLength: 3,
+            }),
+            blockKind: fc.constantFrom(...BLOCK_KINDS),
+            scenario: fc.oneof(
+              { weight: 6, arbitrary: fc.constant("open" as const) },
+              { weight: 3, arbitrary: fc.constant("clean" as const) },
+              { weight: 1, arbitrary: fc.constant("gap" as const) },
+            ),
+            placement: fc.constantFrom(
+              "same-block" as const,
+              "later-block" as const,
+            ),
+            openPayload: openPayloadArb,
+            extraAfter: fc.integer({ min: 0, max: 2 }),
+            continuesHost: fc.boolean(),
+          }),
+          ({
             mode,
-            guillemetPair,
             leadHost,
-            segments,
-            tailHost,
-            midlineUnclosedEof,
-          ) => {
-            const pairFor = (
-              pairKind:
-                | "german-double-1"
-                | "german-double-2"
-                | "guillemet"
-                | "german-single-1"
-                | "german-single-2",
-            ): readonly [string, string] => {
-              switch (pairKind) {
-                case "german-double-1":
-                  return ["„", "“"];
-                case "german-double-2":
-                  return ["„", "”"];
-                case "guillemet":
-                  return guillemetPair;
-                case "german-single-1":
-                  return ["‚", "‘"];
-                case "german-single-2":
-                  return ["‚", "’"];
-              }
-            };
+            cleanSnippets,
+            blockKind,
+            scenario,
+            placement,
+            openPayload,
+            extraAfter,
+            continuesHost,
+          }) => {
             const fmt = (n: number, text: string) =>
               mode === "tab"
                 ? p(`${String(n)}<tab/>${text}`)
                 : p(`[${String(n)}] ${text}`);
-            const parts: string[] =
-              mode === "bracket" ? [p("Begründung:")] : [];
-            let hostN = 0;
-            let hasBroken = false;
-            const quotedTags = new Set<string>();
+            const parts: string[] = [
+              "<ueberschrift>Spruch</ueberschrift>",
+              p("Der Antrag wird abgewiesen.", "spruch"),
+              "<ueberschrift>Begründung</ueberschrift>",
+            ];
 
-            for (let i = 0; i < leadHost; i += 1) {
-              hostN += 1;
-              parts.push(fmt(hostN, `HOST_${String(hostN)} Eigener Satz.`));
+            let printedCount = 0;
+            for (let i = 1; i <= leadHost; i += 1) {
+              const snippet =
+                cleanSnippets[(i - 1) % cleanSnippets.length] ?? "ohne Zeichen";
+              parts.push(fmt(i, `HOST_${String(i)} Satz ${snippet}.`));
+              printedCount += 1;
             }
-            for (const [segIdx, seg] of segments.entries()) {
-              if (seg.kind === "clean-quote") {
-                const [open, close] = pairFor(seg.pairKind);
-                if (seg.openerStyle === "heading") {
-                  parts.push(`<ueberschrift>${open}Zitat:</ueberschrift>`);
-                } else if (seg.openerStyle === "numbered-host-opener") {
-                  hostN += 1;
-                  parts.push(
-                    fmt(hostN, `HOST_${String(hostN)} ${open}Auszug:`),
-                  );
-                } else {
-                  parts.push(p(`${open}Zitat:`));
-                }
-                for (let q = 1; q <= seg.quotedCount; q += 1) {
-                  // A numbered host opener whose inner excerpt starts at 1
-                  // keeps the host number; continuing hostN+1 would be ambiguous.
-                  const num =
-                    seg.continuesHost &&
-                    seg.openerStyle !== "numbered-host-opener"
-                      ? hostN + q
-                      : q;
-                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
-                  quotedTags.add(tag);
-                  const suffix = q === seg.quotedCount ? close : "";
-                  parts.push(fmt(num, `${tag} Fremd.${suffix}`));
-                }
-              } else if (seg.kind === "nested-guillemets") {
-                hasBroken = true;
-                const [outerOpen, innerOpen, innerClose, outerClose] =
-                  seg.reversed
-                    ? (["»", "«", "»", "«"] as const)
-                    : (["«", "»", "«", "»"] as const);
-                parts.push(p(`${outerOpen}Urteil:`));
-                parts.push(p(`${innerOpen}Begründung:`));
-                for (let q = 1; q <= seg.quotedCount; q += 1) {
-                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
-                  quotedTags.add(tag);
-                  const suffix = q === seg.quotedCount ? innerClose : "";
-                  parts.push(fmt(hostN + q, `${tag} Fremd.${suffix}`));
-                }
-                parts.push(p(`Schluss.${outerClose}`));
-              } else {
-                hasBroken = true;
-                parts.push(p(`${seg.openMark}Unklar:`));
-                for (let q = 1; q <= seg.quotedCount; q += 1) {
-                  const tag = `QUOTED_${String(segIdx)}_${String(q)}`;
-                  quotedTags.add(tag);
-                  const suffix =
-                    q === seg.quotedCount && seg.closeMark !== undefined
-                      ? seg.closeMark
-                      : "";
-                  parts.push(fmt(hostN + q, `${tag} Fremd.${suffix}`));
-                }
+            parts.push(
+              renderBlock(
+                blockKind,
+                `Vortext ${cleanSnippets[0] ?? "ohne Zeichen"}.`,
+              ),
+            );
+
+            if (scenario === "clean") {
+              const tailCount = Math.max(1, extraAfter);
+              for (let j = 1; j <= tailCount; j += 1) {
+                const n = leadHost + j;
+                const snippet =
+                  cleanSnippets[j % cleanSnippets.length] ?? "ohne Zeichen";
+                parts.push(fmt(n, `HOST_${String(n)} Schluss ${snippet}.`));
+                printedCount += 1;
               }
-            }
-            for (let i = 0; i < tailHost; i += 1) {
-              hostN += 1;
-              parts.push(fmt(hostN, `HOST_${String(hostN)} Schluss.`));
-            }
-            if (midlineUnclosedEof) {
-              hasBroken = true;
-              hostN += 1;
-              parts.push(
-                fmt(hostN, `HOST_${String(hostN)} Die Partei sagt „Hallo.`),
+              const parsed = parseBody(parts.join(""));
+              expect(parsed.textFidelity).toBeUndefined();
+              const plainBefore = parsed.documentAst.blocks.map(
+                (b) => b.plainText,
               );
+              expect(
+                findFirstOpenQuoteBlock(parsed.documentAst.blocks),
+              ).toBeUndefined();
+              expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual(
+                plainBefore,
+              );
+              const numbered = parsed.documentAst.blocks.filter(
+                (b) => b.type === "paragraph" && b.number !== undefined,
+              );
+              expect(parsed.marginNumberDoubt).toBe(false);
+              expect(
+                numbered.map((b) =>
+                  b.type === "paragraph" ? b.number : undefined,
+                ),
+              ).toEqual(Array.from({ length: printedCount }, (_, k) => k + 1));
+              return;
+            }
+
+            if (scenario === "gap") {
+              parts.push(fmt(leadHost + 2, "GAP_SKIPPED Satz."));
+              printedCount += 1;
+              const parsed = parseBody(parts.join(""));
+              expect(parsed.textFidelity).toBeUndefined();
+              expect(
+                findFirstOpenQuoteBlock(parsed.documentAst.blocks),
+              ).toBeUndefined();
+              const numbered = parsed.documentAst.blocks.filter(
+                (b) => b.type === "paragraph" && b.number !== undefined,
+              );
+              expect(numbered.length).toBeLessThan(printedCount);
+              expect(parsed.marginNumberDoubt).toBe(true);
+              return;
+            }
+
+            let openText: string;
+            let laterCloser: string | undefined;
+            if (openPayload.kind === "single-mark") {
+              openText = `${openPayload.mark}Auszug:`;
+              if (openPayload.closeInLaterBlock) {
+                laterCloser = CLOSING_PARTNER[openPayload.mark];
+              }
+            } else if (openPayload.kind === "two-straight-openers") {
+              openText = `${openPayload.straight}Aus dem Urteil ${openPayload.straight}X:`;
+              if (openPayload.closeInLaterBlock) {
+                laterCloser = `${openPayload.straight}${openPayload.straight}`;
+              }
+            } else {
+              openText = openPayload.text;
+            }
+
+            const forbiddenTags = new Set<string>();
+            if (placement === "same-block") {
+              const sameNum = leadHost + 1;
+              const tag = "OPEN_SAME";
+              forbiddenTags.add(tag);
+              parts.push(fmt(sameNum, `${tag} ${openText}`));
+              printedCount += 1;
+              for (let q = 1; q <= extraAfter; q += 1) {
+                const qTag = `OPEN_AFTER_${String(q)}`;
+                forbiddenTags.add(qTag);
+                const num = continuesHost ? sameNum + q : q;
+                const suffix =
+                  q === extraAfter && laterCloser !== undefined
+                    ? laterCloser
+                    : "";
+                parts.push(fmt(num, `${qTag} Fremd.${suffix}`));
+                printedCount += 1;
+              }
+              if (extraAfter === 0 && laterCloser !== undefined) {
+                parts.push(p(`Ende.${laterCloser}`));
+              }
+            } else {
+              parts.push(renderBlock(blockKind, openText));
+              const laterCount = Math.max(1, extraAfter);
+              for (let q = 1; q <= laterCount; q += 1) {
+                const qTag = `OPEN_AFTER_${String(q)}`;
+                forbiddenTags.add(qTag);
+                const num = continuesHost ? leadHost + q : q;
+                const suffix =
+                  q === laterCount && laterCloser !== undefined
+                    ? laterCloser
+                    : "";
+                parts.push(fmt(num, `${qTag} Fremd.${suffix}`));
+                printedCount += 1;
+              }
             }
 
             const parsed = parseBody(parts.join(""));
             expect(parsed.textFidelity).toBeUndefined();
-            const numberedBlocks = parsed.documentAst.blocks.filter(
+            const expectedOpenBlockIndex = 4 + leadHost;
+            const plainBefore = parsed.documentAst.blocks.map(
+              (b) => b.plainText,
+            );
+            expect(findFirstOpenQuoteBlock(parsed.documentAst.blocks)).toBe(
+              expectedOpenBlockIndex,
+            );
+            expect(parsed.documentAst.blocks.map((b) => b.plainText)).toEqual(
+              plainBefore,
+            );
+            const numbered = parsed.documentAst.blocks.filter(
               (b) => b.type === "paragraph" && b.number !== undefined,
             );
-            // Invariant 1: when doubt is false, every anchor is a host block in
-            // exact 1..hostN order and no quoted number ever receives an anchor.
-            if (!parsed.marginNumberDoubt) {
-              expect(
-                numberedBlocks.map((b) =>
-                  b.type === "paragraph" ? b.number : undefined,
-                ),
-              ).toEqual(Array.from({ length: hostN }, (_, i) => i + 1));
-              for (const block of numberedBlocks) {
-                expect(block.plainText).toContain(
-                  `HOST_${String(block.type === "paragraph" ? block.number : "")}`,
-                );
-                for (const tag of quotedTags) {
-                  expect(block.plainText).not.toContain(tag);
-                }
+            // Invariant 1 (Rules 1-5): no number at or after the open mark gets a name.
+            for (const block of numbered) {
+              for (const tag of forbiddenTags) {
+                expect(block.plainText).not.toContain(tag);
               }
             }
-            // Invariant 2: clean directed quotes never set doubt or lose hosts.
-            if (!hasBroken) {
-              expect(parsed.marginNumberDoubt).toBe(false);
-            }
+            // Invariant 2 (Rule 5): clean host names before the open mark stay.
+            expect(
+              numbered.map((b) =>
+                b.type === "paragraph" ? b.number : undefined,
+              ),
+            ).toEqual(Array.from({ length: leadHost }, (_, k) => k + 1));
+            // Invariant 3 (Rules 5 & 6): any printed number left in text gives doubt = true.
+            expect(numbered.length).toBeLessThan(printedCount);
+            expect(parsed.marginNumberDoubt).toBe(true);
           },
         ),
-        propertyConfig({ numRuns: 100, seed: propertySeed() }),
+        propertyConfig({ numRuns: 300, seed: propertySeed() }),
       );
     });
   });
