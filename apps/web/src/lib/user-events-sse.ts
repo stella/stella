@@ -2,6 +2,7 @@ import { useRef } from "react";
 
 import type { QueryKey } from "@tanstack/react-query";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import {
   parseOrganizationRealtimeEvent,
@@ -28,10 +29,16 @@ import {
   captureSessionQueryOwner,
   isObservedSessionQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import { isStoredSessionGone } from "@/lib/account/session-fetch";
 import { useObservedSessionQueryOwner } from "@/lib/account/use-observed-session-query-owner";
 import { apiUrl } from "@/lib/api-url";
 import { sessionOptions } from "@/lib/auth-query-options";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
+import { detached } from "@/lib/detached";
+import {
+  takeBackSessionEnded,
+  tellSessionEnded,
+} from "@/lib/errors/session-expired";
 import {
   firstNotificationsPageRefresh,
   taskMuteStatesRefresh,
@@ -70,6 +77,25 @@ const reconnectDelayMs = (failures: number): number =>
     baseMs: SSE_RECONNECT_BASE_DELAY_MS,
     maxMs: SSE_RECONNECT_MAX_DELAY_MS,
   });
+
+/**
+ * A server restart closes every page's stream at once. The pages ask for their
+ * session spread over this time, and one whose stream is back does not ask.
+ */
+const SESSION_CHECK_SPREAD_MS = 5000;
+
+/**
+ * The browser hides why it was refused, so the page asks once itself. In an
+ * outage every open page asks in vain: that is expected and not reported.
+ */
+const tellIfSessionEnded = async (
+  isStreamDown: () => boolean,
+): Promise<void> => {
+  const gone = await Result.tryPromise(isStoredSessionGone);
+  if (gone.unwrapOr(false) && isStreamDown()) {
+    tellSessionEnded();
+  }
+};
 
 /**
  * Subscribe to the signed-in user's own event stream, for one organization.
@@ -138,6 +164,7 @@ const useUserEventsSSE = (
     }
     let source: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let sessionCheckTimer: ReturnType<typeof setTimeout> | undefined;
     let consecutiveFailures = 0;
     let disposed = false;
     let hasOpened = false;
@@ -162,6 +189,8 @@ const useUserEventsSSE = (
           return;
         }
         consecutiveFailures = 0;
+        clearTimeout(sessionCheckTimer);
+        takeBackSessionEnded();
         // The browser's own retries and ours both land here; either way the
         // gap may have swallowed events. The first open re-reads nothing: the
         // queries were just fetched, and a second read would only double them.
@@ -221,6 +250,16 @@ const useUserEventsSSE = (
         }
         stream.close();
         consecutiveFailures += 1;
+        if (hasOpened && consecutiveFailures === 1) {
+          sessionCheckTimer = setTimeout(
+            () =>
+              detached(
+                tellIfSessionEnded(() => !disposed && consecutiveFailures > 0),
+                "user-events.session-ended",
+              ),
+            Math.random() * SESSION_CHECK_SPREAD_MS,
+          );
+        }
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           connect(owner);
@@ -248,6 +287,7 @@ const useUserEventsSSE = (
 
     return () => {
       disposed = true;
+      clearTimeout(sessionCheckTimer);
       unsubscribeWaiter?.();
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
