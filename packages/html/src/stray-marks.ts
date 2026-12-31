@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new tag checks reuse the element list. Existing stray mark handling and recorded parser outputs are unchanged.
 /**
  * Which `<` of a printed text open a start tag.
  *
@@ -55,6 +56,44 @@ const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   style sub summary sup svg table tbody td template textarea tfoot th thead
   time title tr track tt u ul var video wbr xmp`.split(/\s+/u),
 );
+
+/** Drawings and formulas inside a page; only names no court prints as a word. */
+const EMBEDDED_ELEMENTS: ReadonlySet<string> = new Set(
+  `circle clippath defs ellipse g lineargradient path polygon polyline
+  radialgradient rect tspan use mfrac mi mn mo mover mrow mspace msqrt mstyle
+  msub msubsup msup mtable mtd mtext mtr munder munderover`.split(/\s+/u),
+);
+
+// Sticky matching checks only the name at the given opening bracket.
+const TAG_START =
+  /<(?:!--|!doctype\b|!\[cdata\[|\?[a-z]|\/?(?<name>[a-z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/iuy;
+
+const isElementName = (name: string): boolean =>
+  name.includes(":") ||
+  HTML_ELEMENTS.has(name.toLowerCase()) ||
+  EMBEDDED_ELEMENTS.has(name.toLowerCase());
+
+export const isHtmlTagAt = (text: string, offset: number): boolean => {
+  TAG_START.lastIndex = offset;
+  const match = TAG_START.exec(text);
+  if (!match) {
+    return false;
+  }
+  const name = match.groups?.["name"];
+  return name === undefined || isElementName(name);
+};
+
+/** Whether a text is a page: a comment or a lone closing tag makes none. */
+export const hasHtmlTags = (text: string): boolean => {
+  for (let i = text.indexOf("<"); i !== -1; i = text.indexOf("<", i + 1)) {
+    TAG_START.lastIndex = i;
+    const name = TAG_START.exec(text)?.groups?.["name"];
+    if (name !== undefined && text[i + 1] !== "/" && isElementName(name)) {
+      return text.includes(">", i + 1);
+    }
+  }
+  return false;
+};
 
 /**
  * How the content of an element that holds no markup is read. Opened by a

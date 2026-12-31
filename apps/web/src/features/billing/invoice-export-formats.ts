@@ -1,7 +1,9 @@
 import {
-  INVOICE_XML_FORMAT,
+  type INVOICE_XML_FORMAT,
   INVOICE_XML_REVIEW_ACCEPT,
   type InvoiceDownloadFormat,
+  invoiceXmlMethodRestriction,
+  isInvoiceXmlFormat,
 } from "@stll/api-contract/invoice-report";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -59,10 +61,10 @@ true satisfies Exclude<
   : never;
 
 export const invoiceExportAccept = (format: keyof typeof INVOICE_XML_FORMAT) =>
-  INVOICE_XML_FORMAT[format] ? INVOICE_XML_REVIEW_ACCEPT : "application/json";
+  isInvoiceXmlFormat(format) ? INVOICE_XML_REVIEW_ACCEPT : "application/json";
 
-export const XML_LABELS = FORMAT_GROUPS.flatMap(({ formats }) =>
+export const UNAVAILABLE_XML_LABELS = FORMAT_GROUPS.flatMap(({ formats }) =>
   formats
-    .filter(([name]) => INVOICE_XML_FORMAT[name])
+    .filter(([name]) => invoiceXmlMethodRestriction(name) !== null)
     .map(([, label]) => label),
 );

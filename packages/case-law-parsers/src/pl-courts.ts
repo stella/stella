@@ -60,7 +60,7 @@ import {
   ownTableRows,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
-import { stripHtml } from "@stll/case-law-parsers/strip-html";
+import { readPlainText, stripHtml } from "@stll/case-law-parsers/strip-html";
 import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -74,6 +74,8 @@ import {
   isTag,
   isText,
 } from "@stll/html/nodes";
+// parser-output-unchanged: Recorded documents retain their HTML or plain text classification.
+import { hasHtmlTags } from "@stll/html/stray-marks";
 import { isTableOfContentsEntry } from "@stll/legal-ast/contents-entry";
 // parser-output-unchanged: imports the document AST from its package owner
 // parser-output-unchanged: imports byte-identical HTML stripping from its pure parser module instead of adapter I/O utilities.
@@ -317,8 +319,8 @@ type ParserState = {
   inInstructionHeading: boolean;
 };
 
-const hasHtmlTags = (content: string): boolean =>
-  /<[a-z][\s\S]*>/iu.test(content);
+export const plDecisionText = (content: string): string =>
+  hasHtmlTags(content) ? stripHtml({ html: content }) : readPlainText(content);
 
 const normalizeWhitespace = (text: string): string =>
   text
@@ -2431,7 +2433,7 @@ const parsePlDecision = (
     parseChildren($, state, root);
   } else {
     enforcePlainTextExpansionBudget(input.content, input.htmlExpansionBudget);
-    const content = stripHtml(input.content);
+    const content = readPlainText(input.content);
     const normalized = normalizeLegacyPlainText(content);
     const paragraphs = plainTextParagraphs(normalized);
     // Check expansion before allocating paragraph ASTs for bounded sources:

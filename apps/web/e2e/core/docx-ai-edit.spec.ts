@@ -9,6 +9,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
 import {
+  closeEditedDocument,
   findFileFieldForProperty,
   plainDocumentText,
   readDocumentHistory,
@@ -454,10 +455,7 @@ for (const { name, tag, isAnswered, isSaved } of [
         );
         expect(await history()).toEqual(versions);
 
-        await pane
-          .locator('[data-slot="inspector-panel-header"]')
-          .getByRole("button", { name: "Close", exact: true })
-          .click(ready);
+        await closeEditedDocument(page);
         await expect.poll(history, ready).toHaveLength(versions.length + 1);
         expect((await history()).slice(1)).toEqual(versions);
         const { items: accepted } = await apiGet<SuggestionList>(
@@ -608,10 +606,15 @@ for (const { status, tag, button } of [
           expect(decisionKeys).toEqual([key, key]);
           expect(await resolved.json()).toMatchObject({ updated: true });
         }
-        await pane
-          .locator('[data-slot="inspector-panel-header"]')
-          .getByRole("button", { name: "Close", exact: true })
-          .click(ready);
+        if (status === "accepted") {
+          await closeEditedDocument(page);
+        } else {
+          // A rejected suggestion leaves no draft to finish.
+          await pane
+            .locator('[data-slot="inspector-panel-header"]')
+            .getByRole("button", { name: "Close", exact: true })
+            .click(ready);
+        }
         await expect(runs).toHaveCount(0, ready);
         if (status === "accepted") {
           await expect.poll(history, ready).toHaveLength(versions.length + 1);

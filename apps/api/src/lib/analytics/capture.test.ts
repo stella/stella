@@ -1,5 +1,13 @@
 import { UnhandledException } from "better-result";
-import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import * as fc from "fast-check";
 
 import {
@@ -132,9 +140,20 @@ const extractionError = ({
     workerErrorClass,
   });
 
+// Printing an error reads the source files its stack names, and the frames
+// here name files on other machines. No case looks at what is printed.
+let printedErrors: ReturnType<typeof silencePrintedErrors> | undefined;
+const silencePrintedErrors = () =>
+  spyOn(console, "error").mockImplementation(() => undefined);
+
 beforeEach(() => {
   captured.length = 0;
   resetCaptureWindows();
+  printedErrors = silencePrintedErrors();
+});
+
+afterEach(() => {
+  printedErrors?.mockRestore();
 });
 
 test("bound capture callbacks preserve each caller identity and context", () => {

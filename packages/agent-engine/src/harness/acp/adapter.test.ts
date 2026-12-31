@@ -29,6 +29,7 @@ import {
   FAKE_ACP_VERSION,
   type FakeAcpScenario,
 } from "../../../scripts/fake-acp-agent";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -83,7 +84,9 @@ const STORED_SIGN_IN = {
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -122,7 +125,7 @@ const harnessFor = (
   const logPath = path.join(root, "fake.log");
   mkdirSync(configDir);
   mkdirSync(workspaceDir);
-  const adapter = createAcpHarnessAdapter({
+  const plain = createAcpHarnessAdapter({
     // The fake runs as `bun <script> <scenario>`: the executable is Bun.
     definition: {
       ...DEFINITION,
@@ -150,6 +153,7 @@ const harnessFor = (
     stdioMcpBridge,
     ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
   });
+  const adapter = startedTurns.track(plain);
   const lines = () =>
     readFileSync(logPath, "utf-8")
       .split("\n")

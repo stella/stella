@@ -46,7 +46,10 @@ import {
   isOpaqueTokenShape,
 } from "@/api/lib/entities/opaque-tokens";
 import { canWriteWorkspaceEntities } from "@/api/lib/entities/workspace-entity-write-access";
-import { expiredOpenPdfSigningSessionPredicates } from "@/api/lib/files/pdf-signing/session-predicates";
+import {
+  pdfSigningSessionHasExpired,
+  replaceablePdfSigningSessionPredicates,
+} from "@/api/lib/files/pdf-signing/session-predicates";
 import { createRootSafeDb } from "@/api/lib/root-scoped-db";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 import {
@@ -105,9 +108,11 @@ type OpenedPdfSigningSession =
  * Only one may be open at a time (`pdf_signing_sessions_open_uidx`), and an
  * exchange past its TTL is dead but still stored as open: nothing sweeps it.
  * So the dead ones are closed first, in the same transaction (the UPDATE
- * locks them), and the insert yields to a live one instead of failing on
- * the index. Two racing requests end with one exchange and one
- * `in-progress`.
+ * locks them), and with them the person's own one that stella desktop has not
+ * redeemed: its deep link stops working, and the newest request wins. A
+ * redemption holds the same row lock, so an exchange it took first stays, and
+ * the insert yields to it instead of failing on the index. Two racing
+ * requests never leave more than one open exchange.
  */
 export const openPdfSigningSession = async ({
   now,
@@ -139,26 +144,35 @@ export const openPdfSigningSession = async ({
     return { status: "version-changed" };
   }
 
-  const expired = await tx
+  const expired: PdfSigningSessionCloseReason = "expired";
+  const replaced: PdfSigningSessionCloseReason = "user_cancelled";
+  const closed = await tx
     .update(pdfSigningSessions)
-    .set({ closeReason: "expired", closedAt: now, status: "cancelled" })
+    .set({
+      closeReason: sql`case when ${pdfSigningSessionHasExpired(now)} then ${expired} else ${replaced} end`,
+      closedAt: now,
+      status: "cancelled",
+    })
     .where(
       allOf([
         eq(pdfSigningSessions.createdBy, values.createdBy),
         eq(pdfSigningSessions.entityId, values.entityId),
         eq(pdfSigningSessions.propertyId, values.propertyId),
-        ...expiredOpenPdfSigningSessionPredicates(now),
+        ...replaceablePdfSigningSessionPredicates(now),
       ]),
     )
-    .returning({ id: pdfSigningSessions.id });
+    .returning({
+      closeReason: pdfSigningSessions.closeReason,
+      id: pdfSigningSessions.id,
+    });
   await recordAuditEvent(
     tx,
-    expired.map(({ id }) => ({
+    closed.map(({ closeReason, id }) => ({
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
       resourceId: id,
       changes: { status: { old: "open", new: "cancelled" } },
-      metadata: { closeReason: "expired" },
+      metadata: { closeReason },
     })),
   );
 

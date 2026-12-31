@@ -55,7 +55,10 @@ import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignm
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { MembersInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations";
-import { AiClientPolicySection } from "@/routes/_protected.settings/organization/-components/organization/ai-client-policy-section";
+import {
+  AiClientPolicyPlaceholder,
+  AiClientPolicySection,
+} from "@/routes/_protected.settings/organization/-components/organization/ai-client-policy-section";
 import { KnowhowGroups } from "@/routes/_protected.settings/organization/-components/organization/knowhow-groups";
 import { OrganizationListToolbar } from "@/routes/_protected.settings/organization/-components/organization/list-toolbar";
 import { MemberAiClientAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-ai-client-access-cell";
@@ -176,6 +179,9 @@ export const MembersPage = () => {
   const aiClientPolicy = (() => {
     if (!managesAiClients) {
       return null;
+    }
+    if (aiClientView.type === "pending") {
+      return <AiClientPolicyPlaceholder />;
     }
     if (aiClientSettings === undefined) {
       return <QueryViewFeedback view={aiClientView} />;

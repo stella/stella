@@ -17,7 +17,7 @@
       "scope": "Visos prieinamos bylos. Mokėjimams ir grąžinimams taikomos jų atlikimo datos.",
       "title": "Mėnesio eksportas apskaitai",
       "unsupported": "Kai kurių dokumentų negalima importuoti šiuo formatu. Atsisiųskite failą be apskaitos importo.",
-      "xmlRefusal": "Jei bent vienoje sąskaitoje prašoma mokėti grynaisiais arba kortele, viso mėnesio ZIP archyvo su XML failais atsisiųsti negalima. Norėdami atsisiųsti archyvą be XML failų, pasirinkite „{option}“."
+      "xmlRefusal": "Norėdami atsisiųsti visą mėnesio ZIP archyvą be XML, pasirinkite „{option}“."
     },
     "addEntry": "Pridėti įrašą",
     "amount": "Suma",
@@ -191,8 +191,8 @@
       "flatFee": "Šiai bylai taikomas fiksuotas honoraras: sąskaitoje nurodomi sutarti {amount}, o žemiau nurodytas laikas juo padengtas.",
       "flatFeeLine": "Sutartas fiksuotas honoraras",
       "include": "Įtraukti į šią sąskaitą",
-      "instructionNotice": "Išsaugokite juodraštį ir prieš išrašydami patikrinkite mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
-      "instructionReview": "Patvirtinkite šiame juodraštyje išsaugotą mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Eksportas XML formatu negalimas. Mokėjimas nebus registruojamas.",
+      "instructionNotice": "Išsaugokite juodraštį ir prieš išrašydami patikrinkite mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Kai kurie XML formatai neprieinami. Mokėjimas nebus registruojamas.",
+      "instructionReview": "Patvirtinkite šiame juodraštyje išsaugotą mokėjimo būdą. Sąskaitoje nebus banko duomenų ar mokėjimo QR kodo. Kai kurie XML formatai neprieinami. Mokėjimas nebus registruojamas.",
       "instructionUnavailable": "Šiai valiutai ar pirkėjui pasirinkite įprastus sąskaitos duomenis.",
       "issueFailed": "Juodraštis išsaugotas, bet sąskaitos išrašyti nepavyko.",
       "issueInvoice": "Išrašyti sąskaitą",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Be PVM {net} · PVM {vat}",
       "xmlBlocked": "Sąskaitos, neleidžiančios eksportuoti XML",
-      "xmlChoices": "Jei prašote mokėti grynaisiais arba kortele, pasirinkus šias parinktis eksportuoti į XML negalima: {formats}. PDF failus ir skaičiuokles vis tiek galite eksportuoti.",
-      "xmlLimits": "Sąskaitų, kuriose prašoma mokėti grynaisiais arba kortele, negalima eksportuoti kaip elektroninės sąskaitos ar apskaitos XML. PDF ir skaičiuoklės lieka pasiekiamos."
+      "xmlChoices": "Pasirinkus mokėjimą grynaisiais arba kortele, šios sąskaitos negalima išsaugoti XML formatais {formats}. Kitais formatais turi būti išsaugotas sąskaitos numeris ir nuoroda, jei ji nurodyta. PDF ir skaičiuoklių failai tebėra prieinami.",
+      "xmlCompanyMethod": "ABRA Flexi reikia atitinkamo įrašo jūsų įmonės mokėjimo būdų sąraše.",
+      "xmlLimits": "Pasirinkite kitą formatą, išsaugokite PDF ar skaičiuoklės failą arba praleiskite šias sąskaitas.",
+      "xmlNumber": "Šis formatas pakeistų sąskaitos numerį.",
+      "xmlReference": "Šiuo formatu negalima išsaugoti sąskaitos nuorodos atskirame lauke.",
+      "xmlSellerRegistration": "Šioms eilutėms PVM mokėtojo kodai turi būti praleisti, todėl šiam formatui reikia pardavėjo registracijos numerio.",
+      "xmlSlovakInvoice": "Šis Slovakijos „Peppol“ eksportas tinka tik Slovakijos pardavėjo Slovakijos pirkėjui eurais išrašytoms sąskaitoms faktūroms.",
+      "xmlVatMix": "Šiuo formatu negalima derinti eilutės, kuri nėra PVM objektas, su kitomis PVM kategorijomis. Jei galima, pasirinkite ISDOC, atsisiųskite PDF arba už šią eilutę išrašykite atskirą sąskaitą faktūrą."
     },
     "invoiceNarrative": "Sąskaitos aprašas",
     "invoiceNarrativePlaceholder": "Klientui skirtas aprašymas (neprivaloma)",

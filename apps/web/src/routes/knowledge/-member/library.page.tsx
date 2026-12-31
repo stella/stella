@@ -91,7 +91,10 @@ import {
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
 import { isPageEscape } from "@/components/page-escape";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  QueryViewFeedback,
+} from "@/components/query-view-feedback";
 import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_TOOLBAR_SLOT,
@@ -176,7 +179,10 @@ import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
-import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
+import {
+  LibraryBooksPending,
+  LibraryPending,
+} from "@/routes/knowledge/-member/library.pending";
 
 type LibraryTab = "all" | LibraryWorkShelf;
 type LibraryCounts =
@@ -895,6 +901,15 @@ const LibraryCatalogueList = ({
   onDeleteWork: (work: LibraryInspectorWork) => void;
 }) => {
   const t = useTranslations();
+
+  if (worksView.type === "pending") {
+    return (
+      <>
+        <LoadingAnnouncement />
+        <LibraryBooksPending />
+      </>
+    );
+  }
 
   if (worksView.type !== "items" && worksView.type !== "empty") {
     return (

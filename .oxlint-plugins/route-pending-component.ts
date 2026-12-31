@@ -12,9 +12,9 @@
 //   with a `component`, `component` and `pendingComponent` are distinct
 //   identifiers imported from a `.page` and a `.pending` module. A layout
 //   (its file renders `<Outlet />`) delegates instead, with
-//   `pendingComponent: LeafPendingView`; a route that only redirects uses
-//   `component: redirectRouteComponent()`, which shows its `redirectTarget`'s
-//   pending view. `DefaultPendingComponent` and `lazyRouteComponent` (which
+//   `pendingComponent: LeafPendingView`; a route that only redirects
+//   spreads `redirectRoute("/…")`, or uses `redirectRouteComponent` with its
+//   own navigator, and shows its `redirectTarget`'s pending view. `DefaultPendingComponent` and `lazyRouteComponent` (which
 //   hides the page chunk from the manifest's preloads) are banned there.
 //   The pending view a route names is a frame view: its module marks it
 //   with `framePendingView`.
@@ -289,7 +289,7 @@ const routePendingComponent = {
     type: "problem" as const,
     messages: {
       missingPendingComponent:
-        "A page route declares `pendingComponent`: its page in a pending phase, from a sibling `.pending` module (see apps/web/src/routes/-route-pending-view.tsx). A layout uses `pendingComponent: LeafPendingView`; a route that only redirects uses `component: redirectRouteComponent()` and names `staticData.redirectTarget`.",
+        'A page route declares `pendingComponent`: its page in a pending phase, from a sibling `.pending` module (see apps/web/src/routes/-route-pending-view.tsx). A layout uses `pendingComponent: LeafPendingView`; a route that only redirects spreads `...redirectRoute("/…")`, or uses `component: redirectRouteComponent({ navigator })` and names `staticData.redirectTarget`.',
       redirectWithoutTarget:
         'A route that only redirects names the page it leads to as `staticData: { redirectTarget: redirectTarget("/…") }`: the build wraps its component, so that is all the router can read before the redirect has loaded, and without it a generic block stands in for the page.',
       pageModulePair:

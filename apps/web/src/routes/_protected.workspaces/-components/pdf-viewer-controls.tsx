@@ -20,6 +20,7 @@ import { downloadTabFile } from "@/components/inspector/file-download-service";
 import type { DownloadRendition } from "@/components/inspector/file-download-service.logic";
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
+import { useIsPdfAddressed } from "@/components/inspector/pdf-sign-selection";
 import { PdfPageField } from "@/components/pdf/pdf-viewer.pending";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
@@ -77,6 +78,7 @@ export const PdfViewerControls = ({
   const navigate = useNavigate({
     from: "/workspaces/$workspaceId/$viewId/document",
   });
+  const isPdfAddressed = useIsPdfAddressed();
   const canAdjustPDFColor = file !== null && hasPDFColorControl(file.mimeType);
 
   const navigateToPage = (pageNumber: number) => {
@@ -193,7 +195,7 @@ export const PdfViewerControls = ({
         />
       )}
       {pdfSignTarget !== null && pdfSignTarget !== undefined && (
-        <PdfSignButton target={pdfSignTarget} />
+        <PdfSignButton isSelected={isPdfAddressed} target={pdfSignTarget} />
       )}
       {file !== null && fieldId.length > 0 && (
         <DownloadSplitButton

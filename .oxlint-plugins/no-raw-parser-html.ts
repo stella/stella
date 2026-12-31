@@ -1,5 +1,7 @@
 import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { regexSourceVisitors } from "./regex-sources.ts";
 import type { AstNode, ScopeContext } from "./utils.ts";
 import {
   everyNode,
@@ -524,6 +526,8 @@ export default {
         type: "problem",
         schema: [],
         messages: {
+          blindTags:
+            "Read HTML with stripHtml from @stll/case-law-parsers/strip-html. Angle brackets alone do not identify markup.",
           rawText:
             "Read HTML text with visibleHtmlText from shared-inlines.ts; raw Cheerio .text() retains script and style content.",
           tableDescendants:
@@ -535,8 +539,22 @@ export default {
       createOnce(context) {
         let enabled = false;
         const provenance = new ParserHtmlProvenance(context);
+        const patterns = regexSourceVisitors((node, pattern) => {
+          if (
+            enabled &&
+            /<\[\^(?:>|<>|><)\][+*]\??>/u.test(pattern) &&
+            guardEnforcesLine({
+              guard: RULE_NAME,
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId: "blindTags" });
+          }
+        });
 
         return {
+          ...patterns,
           before() {
             const filename = filenameForContext(context);
             enabled = !OWNERS.some(
@@ -547,6 +565,7 @@ export default {
             provenance.readProgram(node);
           },
           CallExpression(node) {
+            patterns.CallExpression(node);
             if (!enabled) {
               return;
             }

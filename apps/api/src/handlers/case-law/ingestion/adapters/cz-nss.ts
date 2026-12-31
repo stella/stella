@@ -126,6 +126,8 @@ import {
 } from "@stll/case-law-parsers/court-pdf-text";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: [cz-nss] Recorded pages read identically. Plain documents now keep literal brackets.
+import { readPlainText } from "@stll/case-law-parsers/strip-html";
 import { classifyFailure } from "@stll/errors";
 import { load } from "@stll/html";
 import type { CheerioAPI } from "@stll/html";
@@ -662,7 +664,7 @@ export const parseResultRows = (html: string): ParsedRow[] => {
     let cellMatch: RegExpExecArray | null;
     while ((cellMatch = cellPattern.exec(block)) !== null) {
       cells.push(
-        stripHtml(cellMatch.groups?.["cell"] ?? "")
+        stripHtml({ html: cellMatch.groups?.["cell"] ?? "" })
           .replace(/\s+/gu, " ")
           .trim(),
       );
@@ -1097,7 +1099,7 @@ const fetchPlainTextContent = async (
       return panic(`Unhandled NSS text read: ${String(read)}`);
   }
   const text = decodeNssDocument(read.value, "utf-16le");
-  const body = stripHtml(text);
+  const body = readPlainText(text);
   const usable =
     !isNssDocumentPlaceholder(text) && body.length > CZ_NSS_MIN_FULLTEXT_CHARS;
   return {
@@ -1838,7 +1840,7 @@ const extractDetailFieldText = ({
       : field.find(".det-textval");
     for (const value of values) {
       const cell = $(value);
-      const text = stripHtml(cell.html() ?? "").trim();
+      const text = stripHtml({ html: cell.html() ?? "" }).trim();
       if (
         kind === NSS_DETAIL_FIELD_KIND.SCALAR &&
         cell.closest("table").length > 0
@@ -2311,7 +2313,7 @@ const storedDocumentOf = (
   if (
     text !== undefined &&
     !isNssDocumentPlaceholder(text) &&
-    stripHtml(text).length > CZ_NSS_MIN_FULLTEXT_CHARS
+    readPlainText(text).length > CZ_NSS_MIN_FULLTEXT_CHARS
   ) {
     return { type: "text", text };
   }
@@ -2354,7 +2356,7 @@ const rebuildStoredDocument = async ({
 }: RebuildStoredDocumentOptions): Promise<RebuiltDocument | null> => {
   switch (document.type) {
     case "text": {
-      const body = stripHtml(document.text);
+      const body = readPlainText(document.text);
       return body.length > CZ_NSS_MIN_FULLTEXT_CHARS
         ? { fulltext: body, documentAst: EMPTY_AST }
         : null;

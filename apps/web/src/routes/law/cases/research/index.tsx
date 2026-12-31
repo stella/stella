@@ -1,9 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import {
-  redirectRouteComponent,
-  redirectTarget,
-} from "@/routes/-route-pending-view";
+import { redirectRoute } from "@/routes/-route-pending-view";
 
 /**
  * Research tables are retired: a question column belongs to the organization
@@ -18,6 +15,5 @@ export const Route = createFileRoute("/law/cases/research/")({
       throw redirect({ to: "/law/cases", replace: true });
     }
   },
-  staticData: { redirectTarget: redirectTarget("/law/cases") },
-  component: redirectRouteComponent(),
+  ...redirectRoute("/law/cases"),
 });

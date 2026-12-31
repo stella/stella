@@ -9,7 +9,7 @@ import {
   type MetadataFoldState,
 } from "@/components/inspector/metadata-section";
 import { HiddenTextFindingsList } from "@/components/pdf/hidden-text/hidden-text-findings";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import {
@@ -49,7 +49,9 @@ export const HiddenTextSection = ({
   const format = useFormatter();
   const view = hiddenTextView(useQuery(hiddenTextOptions(key)));
   if (view.type !== "items") {
-    return <QueryViewFeedback view={view} />;
+    // Most files have no such section: a loading line here would only push
+    // the sections under it.
+    return <SettledQueryViewFeedback view={view} />;
   }
   if (view.items.status === "not_pdf") {
     return null;

@@ -482,6 +482,10 @@
     },
     "continueAs": "Jätka kontoga {email}",
     "enterCallbackAddress": "Kleepige täielik aadress brauseri sisselogimiskaardilt.",
+    "expiredNotice": {
+      "body": "stella saab seda pärast sisselogimist uuesti kasutada.",
+      "title": "Logige uuesti teenusesse {tool} sisse"
+    },
     "failure": {
       "browserUnavailable": "Brauserit ei õnnestunud avada. Proovige uuesti.",
       "callbackUnavailable": "Sisselogimist ei õnnestunud selles arvutis ette valmistada. Proovige uuesti.",

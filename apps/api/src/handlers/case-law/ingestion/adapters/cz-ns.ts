@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-ns] Recorded pages read identically. Brackets without an element name stay in the text.
 // parser-output-unchanged: [cz-ns] replay accepts the persisted null for an absent docket list. Already readable rows produce the same result.
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -428,7 +429,7 @@ const listCzNsSourceFields = (parts: SourceRawParts): readonly string[] => {
   const fields = new Set<string>();
 
   const addLabel = (cell: string): void => {
-    const text = stripHtml(cell).trim();
+    const text = stripHtml({ html: cell }).trim();
     if (text.endsWith(":") && text.length > 1) {
       fields.add(text.slice(0, -1).trim());
     }
@@ -597,7 +598,7 @@ const extractFulltext = (html: string): string | undefined => {
     return undefined;
   }
 
-  let text = stripHtml(parts.join(" ")).trim();
+  let text = stripHtml({ html: parts.join(" ") }).trim();
 
   // Trim metadata prefix — body starts at the decision header
   for (const marker of BODY_START_MARKERS) {
@@ -626,7 +627,7 @@ const parseDetailLabels = (
   for (const [key, pattern] of Object.entries(LABEL_PATTERNS)) {
     const match = html.match(pattern);
     if (match?.groups?.["value"]) {
-      const text = stripHtml(match.groups["value"]).trim();
+      const text = stripHtml({ html: match.groups["value"] }).trim();
       if (text) {
         result.set(key, text);
       }
@@ -683,7 +684,7 @@ const statedDetailDocket = (html: string): string | undefined => {
   for (const match of html.matchAll(/<tr\b[^>]*>(?<row>[\s\S]*?)<\/tr>/giu)) {
     const cells = [
       ...(match.groups?.["row"] ?? "").matchAll(CZ_NS_CELL_RE),
-    ].map((cell) => stripHtml(cell.groups?.["cell"] ?? "").trim());
+    ].map((cell) => stripHtml({ html: cell.groups?.["cell"] ?? "" }).trim());
     for (const [index, label] of cells.entries()) {
       if (label === "Spisová značka:") {
         return cells.at(index + 1);
@@ -1453,7 +1454,7 @@ const CASE_NUMBER_SEPARATOR = ", ";
  * as line breaks. Keep each docket separate for identifier persistence.
  */
 const parseListingCaseNumbers = (raw: string): string[] =>
-  stripHtml(raw)
+  stripHtml({ html: raw })
     .split("\n")
     .flatMap((part) => {
       const trimmed = part.trim();

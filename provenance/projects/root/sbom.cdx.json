@@ -342,6 +342,12 @@
             "location": "apps/desktop/src/clipboard/use-rail-viewport.ts#1"
           },
           {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#2"
+          },
+          {
             "location": "apps/desktop/src/onboarding/dictation-film.ts#1"
           },
           {
@@ -505,6 +511,9 @@
           },
           {
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-handoff.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#1"
@@ -1284,6 +1293,9 @@
             "location": "packages/ui/src/components/decision-bar.shared.ts#1"
           },
           {
+            "location": "packages/ui/src/components/dialog-draft-context.ts#1"
+          },
+          {
             "location": "packages/ui/src/components/dotted-detail.shared.ts#1"
           },
           {
@@ -1303,6 +1315,12 @@
           },
           {
             "location": "packages/ui/src/components/text.shared.ts#12"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#1"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#2"
           },
           {
             "location": "packages/ui/src/effects/dom.ts#13"
@@ -1471,6 +1489,12 @@
           },
           {
             "location": "apps/desktop/src/dictation/DotScope.tsx#2"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#1"
@@ -1728,6 +1752,9 @@
             "location": "apps/mobile/src/app/matter/new.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/matter/new.tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/notifications.tsx#1"
           },
           {
@@ -1851,6 +1878,9 @@
             "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
+            "location": "apps/mobile/src/components/chat-title.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
           },
           {
@@ -1947,6 +1977,9 @@
             "location": "apps/mobile/src/components/file-action-sheet.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/file-name.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/file-part-list.tsx#1"
           },
           {
@@ -2007,6 +2040,9 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#1"
           },
           {
@@ -2040,6 +2076,9 @@
             "location": "apps/mobile/src/components/message-surface.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/name-field.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#1"
           },
           {
@@ -2047,6 +2086,9 @@
           },
           {
             "location": "apps/mobile/src/components/picker-row.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -2148,7 +2190,16 @@
             "location": "apps/mobile/src/native/layout-metrics.tsx#1"
           },
           {
+            "location": "apps/mobile/src/test-support/card-drafts.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/test-support/device-modules.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/test-support/device-modules.tsx#2"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#1"
           },
           {
             "location": "apps/outlook/src/app.tsx#1"
@@ -2676,6 +2727,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#1"
           },
           {
@@ -2724,6 +2781,9 @@
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#1"
           },
           {
@@ -2746,6 +2806,9 @@
           },
           {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/step-disclosures.tsx#1"
@@ -2791,6 +2854,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#1"
@@ -3264,6 +3330,12 @@
             "location": "apps/web/src/components/inspector/viewer-overlay-bar.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/word-download-host.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#1"
           },
           {
@@ -3271,6 +3343,12 @@
           },
           {
             "location": "apps/web/src/components/keyboard-shortcuts-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#2"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/annotation-toolbar.tsx#1"
@@ -3834,6 +3912,9 @@
             "location": "apps/web/src/components/tooltip.tsx#1"
           },
           {
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/usage/manage-hosted-usage-button.tsx#1"
           },
           {
@@ -3885,6 +3966,12 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#1"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#7"
           },
           {
@@ -3916,6 +4003,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#1"
@@ -4102,6 +4192,12 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-transition.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/case-decision-details-inspector-registration.tsx#1"
@@ -4461,6 +4557,9 @@
             "location": "apps/web/src/features/library/components/library-collections-rail.tsx#1"
           },
           {
+            "location": "apps/web/src/features/library/components/library-frame.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/library/components/library-import-staging-dialog.tsx#1"
           },
           {
@@ -4528,6 +4627,12 @@
           },
           {
             "location": "apps/web/src/features/organization/components/jurisdiction-picker.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#2"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-access-warning-dialog.tsx#1"
@@ -4908,6 +5013,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/skill-preview-card.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -5032,6 +5140,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/chat-notifications-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#1"
@@ -5653,6 +5764,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx#1"
@@ -6855,6 +6969,9 @@
             "location": "packages/ui/src/components/dialog.tsx#4"
           },
           {
+            "location": "packages/ui/src/components/disclosure.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/document-mark.native.tsx#1"
           },
           {
@@ -6939,6 +7056,9 @@
             "location": "packages/ui/src/components/fixtures/scroll-area.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
@@ -6988,6 +7108,9 @@
           },
           {
             "location": "packages/ui/src/components/input-otp.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/input.native.tsx#1"
           },
           {
             "location": "packages/ui/src/components/input.tsx#3"
@@ -7754,66 +7877,6 @@
           "name": "Atlassian Pty Ltd"
         }
       ],
-      "bom-ref": "pkg:npm/@atlaskit/pragmatic-drag-and-drop-live-region@2.1.0",
-      "description": "An optional package for Pragmatic drag and drop that enables screen reader messaging for alternative flows",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/web/node_modules/@atlaskit/pragmatic-drag-and-drop-live-region/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/web/node_modules/@atlaskit/pragmatic-drag-and-drop-live-region/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#6"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://atlassian.design/components/pragmatic-drag-and-drop/"
-        }
-      ],
-      "group": "@atlaskit",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0",
-            "url": "https://opensource.org/licenses/Apache-2.0"
-          }
-        }
-      ],
-      "name": "pragmatic-drag-and-drop-live-region",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/@atlaskit/pragmatic-drag-and-drop-live-region/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/web/node_modules/@atlaskit/pragmatic-drag-and-drop-live-region/package.json"
-        }
-      ],
-      "purl": "pkg:npm/%40atlaskit/pragmatic-drag-and-drop-live-region@2.1.0",
-      "scope": "required",
-      "type": "library",
-      "version": "2.1.0"
-    },
-    {
-      "authors": [
-        {
-          "name": "Atlassian Pty Ltd"
-        }
-      ],
       "bom-ref": "pkg:npm/@atlaskit/pragmatic-drag-and-drop@4.0.2",
       "description": "The core package for Pragmatic drag and drop - enabling fast drag and drop for any experience on any tech stack",
       "evidence": {
@@ -7914,7 +7977,7 @@
             "location": "apps/desktop/src/clipboard/ClipboardApp.tsx#24"
           },
           {
-            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#7"
+            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#3"
           },
           {
             "location": "apps/web/src/components/file-tree/file-tree-root-drop.tsx#3"
@@ -8377,6 +8440,12 @@
             "location": "apps/desktop/src/clipboard/use-rail-viewport.ts#1"
           },
           {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#2"
+          },
+          {
             "location": "apps/desktop/src/onboarding/dictation-film.ts#1"
           },
           {
@@ -8540,6 +8609,9 @@
           },
           {
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-handoff.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#1"
@@ -9319,6 +9391,9 @@
             "location": "packages/ui/src/components/decision-bar.shared.ts#1"
           },
           {
+            "location": "packages/ui/src/components/dialog-draft-context.ts#1"
+          },
+          {
             "location": "packages/ui/src/components/dotted-detail.shared.ts#1"
           },
           {
@@ -9338,6 +9413,12 @@
           },
           {
             "location": "packages/ui/src/components/text.shared.ts#12"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#1"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#2"
           },
           {
             "location": "packages/ui/src/effects/dom.ts#13"
@@ -9506,6 +9587,12 @@
           },
           {
             "location": "apps/desktop/src/dictation/DotScope.tsx#2"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#1"
@@ -9763,6 +9850,9 @@
             "location": "apps/mobile/src/app/matter/new.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/matter/new.tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/notifications.tsx#1"
           },
           {
@@ -9886,6 +9976,9 @@
             "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
+            "location": "apps/mobile/src/components/chat-title.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
           },
           {
@@ -9982,6 +10075,9 @@
             "location": "apps/mobile/src/components/file-action-sheet.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/file-name.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/file-part-list.tsx#1"
           },
           {
@@ -10042,6 +10138,9 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#1"
           },
           {
@@ -10075,6 +10174,9 @@
             "location": "apps/mobile/src/components/message-surface.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/name-field.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#1"
           },
           {
@@ -10082,6 +10184,9 @@
           },
           {
             "location": "apps/mobile/src/components/picker-row.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -10183,7 +10288,16 @@
             "location": "apps/mobile/src/native/layout-metrics.tsx#1"
           },
           {
+            "location": "apps/mobile/src/test-support/card-drafts.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/test-support/device-modules.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/test-support/device-modules.tsx#2"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#1"
           },
           {
             "location": "apps/outlook/src/app.tsx#1"
@@ -10711,6 +10825,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#1"
           },
           {
@@ -10759,6 +10879,9 @@
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#1"
           },
           {
@@ -10781,6 +10904,9 @@
           },
           {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/step-disclosures.tsx#1"
@@ -10826,6 +10952,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#1"
@@ -11299,6 +11428,12 @@
             "location": "apps/web/src/components/inspector/viewer-overlay-bar.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/word-download-host.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#1"
           },
           {
@@ -11306,6 +11441,12 @@
           },
           {
             "location": "apps/web/src/components/keyboard-shortcuts-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#2"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/annotation-toolbar.tsx#1"
@@ -11869,6 +12010,9 @@
             "location": "apps/web/src/components/tooltip.tsx#1"
           },
           {
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/usage/manage-hosted-usage-button.tsx#1"
           },
           {
@@ -11920,6 +12064,12 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#1"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#7"
           },
           {
@@ -11951,6 +12101,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#1"
@@ -12137,6 +12290,12 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-transition.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/case-decision-details-inspector-registration.tsx#1"
@@ -12496,6 +12655,9 @@
             "location": "apps/web/src/features/library/components/library-collections-rail.tsx#1"
           },
           {
+            "location": "apps/web/src/features/library/components/library-frame.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/library/components/library-import-staging-dialog.tsx#1"
           },
           {
@@ -12563,6 +12725,12 @@
           },
           {
             "location": "apps/web/src/features/organization/components/jurisdiction-picker.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#2"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-access-warning-dialog.tsx#1"
@@ -12943,6 +13111,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/skill-preview-card.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -13067,6 +13238,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/chat-notifications-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#1"
@@ -13688,6 +13862,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx#1"
@@ -14890,6 +15067,9 @@
             "location": "packages/ui/src/components/dialog.tsx#4"
           },
           {
+            "location": "packages/ui/src/components/disclosure.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/document-mark.native.tsx#1"
           },
           {
@@ -14974,6 +15154,9 @@
             "location": "packages/ui/src/components/fixtures/scroll-area.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
@@ -15023,6 +15206,9 @@
           },
           {
             "location": "packages/ui/src/components/input-otp.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/input.native.tsx#1"
           },
           {
             "location": "packages/ui/src/components/input.tsx#3"
@@ -15831,12 +16017,6 @@
           },
           {
             "location": "apps/api/src/mcp/api-key-auth.ts#3"
-          },
-          {
-            "location": "scripts/mutation-query-census.ts#1"
-          },
-          {
-            "location": "scripts/web-write-coverage.ts#19"
           }
         ]
       },
@@ -16625,6 +16805,9 @@
             "location": "apps/mobile/src/components/document-viewer/comment-input.tsx#3"
           },
           {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#2"
+          },
+          {
             "location": "apps/outlook/src/main.tsx#2"
           },
           {
@@ -16632,6 +16815,9 @@
           },
           {
             "location": "apps/web/src/client-runtime.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#2"
           },
           {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#3"
@@ -16671,6 +16857,9 @@
           },
           {
             "location": "apps/web/src/features/library/components/staging-parts-section.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#3"
           },
           {
             "location": "apps/web/src/lib/chrome-header-actions.tsx#3"
@@ -16802,7 +16991,10 @@
             "location": "packages/ui/src/components/fixtures/setup-heading.fixture.tsx#1"
           },
           {
-            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#3"
           },
           {
             "location": "packages/ui/src/components/fixtures/sidebar.fixture.tsx#1"
@@ -16857,6 +17049,9 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#2"
           },
           {
             "location": "apps/outlook/src/main.tsx#2"
@@ -16973,7 +17168,7 @@
             "location": "packages/ui/src/components/fixtures/setup-heading.fixture.tsx#1"
           },
           {
-            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#3"
           },
           {
             "location": "packages/ui/src/components/fixtures/sidebar.fixture.tsx#1"
@@ -18551,6 +18746,12 @@
           },
           {
             "location": "apps/landing/src/lib/og-card.ts#6"
+          },
+          {
+            "location": "scripts/generate-mobile-app-icon.ts#8"
+          },
+          {
+            "location": "scripts/generate-shield-wordmarks.ts#3"
           }
         ]
       },
@@ -19141,75 +19342,6 @@
       "version": "1.3.0"
     },
     {
-      "bom-ref": "pkg:npm/@tailwindcss/postcss@4.3.5",
-      "description": "PostCSS plugin for Tailwind CSS, a utility-first CSS framework for rapidly building custom user interfaces",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "node_modules/@tailwindcss/postcss/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "node_modules/@tailwindcss/postcss/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#5"
-          },
-          {
-            "location": "packages/ui/fixtures/serve.ts#5"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://tailwindcss.com"
-        },
-        {
-          "type": "vcs",
-          "url": "https://github.com/tailwindlabs/tailwindcss.git"
-        }
-      ],
-      "group": "@tailwindcss",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "postcss",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "packages/ui/node_modules/@tailwindcss/postcss/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/mcp-apps/node_modules/@tailwindcss/postcss/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "node_modules/@tailwindcss/postcss/package.json"
-        }
-      ],
-      "purl": "pkg:npm/%40tailwindcss/postcss@4.3.5",
-      "scope": "required",
-      "tags": [
-        "framework"
-      ],
-      "type": "framework",
-      "version": "4.3.5"
-    },
-    {
       "bom-ref": "pkg:npm/@tailwindcss/vite@4.3.5",
       "description": "A utility-first CSS framework for rapidly building custom user interfaces.",
       "evidence": {
@@ -19479,7 +19611,7 @@
             "location": "apps/api/src/db/stored-chat-part-codec.ts#13"
           },
           {
-            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#3"
+            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#6"
           },
           {
             "location": "apps/api/src/handlers/chat/persisted-chat-types.ts#2"
@@ -20331,10 +20463,10 @@
             "location": "apps/api/src/handlers/chat/chat-delivery-failure.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#1"
+            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#4"
           },
           {
-            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#2"
+            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#5"
           },
           {
             "location": "apps/api/src/handlers/chat/chat-schema.ts#5"
@@ -20433,7 +20565,7 @@
             "location": "apps/api/src/handlers/chat/third-party-boundary.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/chat/third-party-boundary.ts#6"
+            "location": "apps/api/src/handlers/chat/third-party-boundary.ts#7"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-shares/reader-view.ts#1"
@@ -21403,6 +21535,9 @@
             "location": "apps/web/src/components/chat/cell-citation-open.ts#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-availability.ts#1"
+          },
+          {
             "location": "apps/web/src/components/chat/statute-open.ts#1"
           },
           {
@@ -21682,6 +21817,9 @@
             "location": "apps/web/src/features/chat/browser-control/browser-site-notes.ts#1"
           },
           {
+            "location": "apps/web/src/features/chat/chat-agent-permissions.ts#1"
+          },
+          {
             "location": "apps/web/src/features/chat/chat-file-documents-queries.ts#1"
           },
           {
@@ -21812,6 +21950,9 @@
           },
           {
             "location": "apps/web/src/features/chat/use-make-skill-from-chat.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/waiting-call-input.ts#1"
           },
           {
             "location": "apps/web/src/features/command-palette/hooks/use-command-actions.ts#4"
@@ -22018,6 +22159,9 @@
             "location": "apps/web/src/lib/account/session-sign-ins.ts#1"
           },
           {
+            "location": "apps/web/src/lib/account/sign-in-time-zone.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/account/two-factor-requirement.ts#1"
           },
           {
@@ -22180,6 +22324,9 @@
             "location": "apps/web/src/lib/knowledge/skill-build-queries.ts#1"
           },
           {
+            "location": "apps/web/src/lib/law-search-history/law-history-cache.logic.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/legal/guidance-queries.ts#1"
           },
           {
@@ -22220,6 +22367,9 @@
           },
           {
             "location": "apps/web/src/lib/organization/groups.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/organization/list-options.ts#1"
           },
           {
             "location": "apps/web/src/lib/organization/mutations.ts#1"
@@ -22409,6 +22559,9 @@
           },
           {
             "location": "apps/web/src/lib/workspaces/queries/docx-suggestions.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/workspaces/queries/ending-text.ts#1"
           },
           {
             "location": "apps/web/src/lib/workspaces/queries/entities.logic.ts#1"
@@ -22639,6 +22792,12 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell.ts#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time-pending.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time-queries.ts#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic.ts#1"
           },
           {
@@ -22750,6 +22909,9 @@
             "location": "apps/web/src/components/ai-suggestions/file-chat-warmup.tsx#3"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/open-pdf-text-notice.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#3"
           },
           {
@@ -22757,6 +22919,9 @@
           },
           {
             "location": "apps/web/src/components/app-sidebar.tsx#10"
+          },
+          {
+            "location": "apps/web/src/components/auth/organization-sign-in-notice.tsx#1"
           },
           {
             "location": "apps/web/src/components/auth/otp-panel.tsx#4"
@@ -22813,7 +22978,7 @@
             "location": "apps/web/src/components/breadcrumbs/contact-breadcrumb.tsx#1"
           },
           {
-            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#7"
+            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#8"
           },
           {
             "location": "apps/web/src/components/breadcrumbs/matter-switcher.tsx#3"
@@ -22829,6 +22994,9 @@
           },
           {
             "location": "apps/web/src/components/chat/author-name-required-dialog.tsx#3"
+          },
+          {
+            "location": "apps/web/src/components/chat/chat-composer-dictation.tsx#4"
           },
           {
             "location": "apps/web/src/components/chat/chat-consult-picker.tsx#3"
@@ -22873,6 +23041,9 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.tsx#3"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#3"
+          },
+          {
             "location": "apps/web/src/components/chat/generated-file-save.tsx#3"
           },
           {
@@ -22889,6 +23060,9 @@
           },
           {
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#4"
+          },
+          {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#3"
           },
           {
             "location": "apps/web/src/components/chat/message-rewrite-note.tsx#3"
@@ -23239,6 +23413,9 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#13"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#10"
           },
           {
@@ -23257,7 +23434,7 @@
             "location": "apps/web/src/components/workspaces/matter-combobox.tsx#4"
           },
           {
-            "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#3"
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#3"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#3"
@@ -23662,6 +23839,9 @@
             "location": "apps/web/src/routes/_protected.settings/-account.security.page.tsx#4"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#4"
           },
           {
@@ -23729,6 +23909,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-organization.audit-logs.page.tsx#4"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-organization.billing.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-organization.general.page.tsx#1"
@@ -24208,6 +24391,9 @@
             "location": "apps/web/src/routes/knowledge/-member/member-new-skill.tsx#3"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-member/member-tools-page.tsx#3"
           },
           {
@@ -24260,6 +24446,9 @@
           },
           {
             "location": "apps/web/src/routes/law/cases/-case-law-index.page.tsx#7"
+          },
+          {
+            "location": "apps/web/src/routes/law/index.tsx#1"
           },
           {
             "location": "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#8"
@@ -24672,7 +24861,7 @@
             "location": "apps/web/src/components/breadcrumbs/contact-breadcrumb.tsx#2"
           },
           {
-            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#8"
+            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#9"
           },
           {
             "location": "apps/web/src/components/breadcrumbs/matter-switcher.tsx#4"
@@ -24723,6 +24912,9 @@
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#5"
           },
           {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#3"
+          },
+          {
             "location": "apps/web/src/components/create-organization-dialog.tsx#2"
           },
           {
@@ -24763,6 +24955,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/versions-facet.tsx#14"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#4"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/guest-annotation-prompt.tsx#1"
@@ -24880,6 +25075,9 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-removal-action.tsx#4"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#3"
           },
           {
             "location": "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx#4"
@@ -25035,10 +25233,10 @@
             "location": "apps/web/src/routes/-root-pending.tsx#2"
           },
           {
-            "location": "apps/web/src/routes/-route-pending-view.tsx#3"
+            "location": "apps/web/src/routes/-route-pending-view.tsx#8"
           },
           {
-            "location": "apps/web/src/routes/-route-pending-view.tsx#4"
+            "location": "apps/web/src/routes/-route-pending-view.tsx#9"
           },
           {
             "location": "apps/web/src/routes/-time-approvals.page.tsx#2"
@@ -25125,6 +25323,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/chat-thread.page.tsx#8"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/-components/chat-thread.pending.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/-components/organization-setup-nudge.tsx#2"
           },
           {
@@ -25134,7 +25335,7 @@
             "location": "apps/web/src/routes/_protected.chat/index.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#3"
           },
           {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/$threadId.tsx#1"
@@ -25746,7 +25947,7 @@
             "location": "apps/web/src/routes/knowledge/-member/member-new-skill.tsx#4"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#3"
+            "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#4"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-skill-editor-page.tsx#3"
@@ -25923,6 +26124,9 @@
             "location": "apps/web/src/routes/law/-law-home/law-home.page.tsx#8"
           },
           {
+            "location": "apps/web/src/routes/law/-law-home/law-home.pending.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/law/-statute-detail.page.tsx#8"
           },
           {
@@ -25953,7 +26157,7 @@
             "location": "apps/web/src/routes/law/coverage.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/law/index.tsx#1"
+            "location": "apps/web/src/routes/law/index.tsx#2"
           },
           {
             "location": "apps/web/src/routes/law/route.tsx#6"
@@ -26066,6 +26270,9 @@
           },
           {
             "location": "apps/web/src/routes/__root.tsx#17"
+          },
+          {
+            "location": "apps/web/src/routes/law/index.tsx#3"
           },
           {
             "location": "apps/web/src/lib/account/presentation-prefs/server.ts#6"
@@ -26637,6 +26844,9 @@
             "location": "apps/desktop/src/onboarding/OnboardingApp.tsx#3"
           },
           {
+            "location": "apps/desktop/src/onboarding/TryItStep.tsx#3"
+          },
+          {
             "location": "apps/desktop/src/registry/RegistrySearch.tsx#4"
           },
           {
@@ -26747,6 +26957,12 @@
           },
           {
             "location": "apps/desktop/src/clipboard/use-rail-viewport.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#2"
           },
           {
             "location": "apps/desktop/src/onboarding/dictation-film.ts#1"
@@ -26912,6 +27128,9 @@
           },
           {
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-handoff.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#1"
@@ -27691,6 +27910,9 @@
             "location": "packages/ui/src/components/decision-bar.shared.ts#1"
           },
           {
+            "location": "packages/ui/src/components/dialog-draft-context.ts#1"
+          },
+          {
             "location": "packages/ui/src/components/dotted-detail.shared.ts#1"
           },
           {
@@ -27710,6 +27932,12 @@
           },
           {
             "location": "packages/ui/src/components/text.shared.ts#12"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#1"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#2"
           },
           {
             "location": "packages/ui/src/effects/dom.ts#13"
@@ -27878,6 +28106,12 @@
           },
           {
             "location": "apps/desktop/src/dictation/DotScope.tsx#2"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#1"
@@ -28135,6 +28369,9 @@
             "location": "apps/mobile/src/app/matter/new.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/matter/new.tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/notifications.tsx#1"
           },
           {
@@ -28258,6 +28495,9 @@
             "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
+            "location": "apps/mobile/src/components/chat-title.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
           },
           {
@@ -28354,6 +28594,9 @@
             "location": "apps/mobile/src/components/file-action-sheet.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/file-name.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/file-part-list.tsx#1"
           },
           {
@@ -28414,6 +28657,9 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#1"
           },
           {
@@ -28447,6 +28693,9 @@
             "location": "apps/mobile/src/components/message-surface.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/name-field.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#1"
           },
           {
@@ -28454,6 +28703,9 @@
           },
           {
             "location": "apps/mobile/src/components/picker-row.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -28555,7 +28807,16 @@
             "location": "apps/mobile/src/native/layout-metrics.tsx#1"
           },
           {
+            "location": "apps/mobile/src/test-support/card-drafts.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/test-support/device-modules.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/test-support/device-modules.tsx#2"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#1"
           },
           {
             "location": "apps/outlook/src/app.tsx#1"
@@ -29083,6 +29344,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#1"
           },
           {
@@ -29131,6 +29398,9 @@
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#1"
           },
           {
@@ -29153,6 +29423,9 @@
           },
           {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/step-disclosures.tsx#1"
@@ -29198,6 +29471,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#1"
@@ -29671,6 +29947,12 @@
             "location": "apps/web/src/components/inspector/viewer-overlay-bar.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/word-download-host.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#1"
           },
           {
@@ -29678,6 +29960,12 @@
           },
           {
             "location": "apps/web/src/components/keyboard-shortcuts-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#2"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/annotation-toolbar.tsx#1"
@@ -30241,6 +30529,9 @@
             "location": "apps/web/src/components/tooltip.tsx#1"
           },
           {
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/usage/manage-hosted-usage-button.tsx#1"
           },
           {
@@ -30292,6 +30583,12 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#1"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#7"
           },
           {
@@ -30323,6 +30620,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#1"
@@ -30509,6 +30809,12 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-transition.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/case-decision-details-inspector-registration.tsx#1"
@@ -30868,6 +31174,9 @@
             "location": "apps/web/src/features/library/components/library-collections-rail.tsx#1"
           },
           {
+            "location": "apps/web/src/features/library/components/library-frame.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/library/components/library-import-staging-dialog.tsx#1"
           },
           {
@@ -30935,6 +31244,12 @@
           },
           {
             "location": "apps/web/src/features/organization/components/jurisdiction-picker.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#2"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-access-warning-dialog.tsx#1"
@@ -31315,6 +31630,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/skill-preview-card.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -31439,6 +31757,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/chat-notifications-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#1"
@@ -32060,6 +32381,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx#1"
@@ -33262,6 +33586,9 @@
             "location": "packages/ui/src/components/dialog.tsx#4"
           },
           {
+            "location": "packages/ui/src/components/disclosure.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/document-mark.native.tsx#1"
           },
           {
@@ -33346,6 +33673,9 @@
             "location": "packages/ui/src/components/fixtures/scroll-area.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
@@ -33395,6 +33725,9 @@
           },
           {
             "location": "packages/ui/src/components/input-otp.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/input.native.tsx#1"
           },
           {
             "location": "packages/ui/src/components/input.tsx#3"
@@ -34898,6 +35231,12 @@
             "location": "apps/desktop/src/clipboard/use-rail-viewport.ts#1"
           },
           {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#2"
+          },
+          {
             "location": "apps/desktop/src/onboarding/dictation-film.ts#1"
           },
           {
@@ -35061,6 +35400,9 @@
           },
           {
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-handoff.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#1"
@@ -35840,6 +36182,9 @@
             "location": "packages/ui/src/components/decision-bar.shared.ts#1"
           },
           {
+            "location": "packages/ui/src/components/dialog-draft-context.ts#1"
+          },
+          {
             "location": "packages/ui/src/components/dotted-detail.shared.ts#1"
           },
           {
@@ -35859,6 +36204,12 @@
           },
           {
             "location": "packages/ui/src/components/text.shared.ts#12"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#1"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#2"
           },
           {
             "location": "packages/ui/src/effects/dom.ts#13"
@@ -36027,6 +36378,12 @@
           },
           {
             "location": "apps/desktop/src/dictation/DotScope.tsx#2"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#1"
@@ -36284,6 +36641,9 @@
             "location": "apps/mobile/src/app/matter/new.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/matter/new.tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/notifications.tsx#1"
           },
           {
@@ -36407,6 +36767,9 @@
             "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
+            "location": "apps/mobile/src/components/chat-title.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
           },
           {
@@ -36503,6 +36866,9 @@
             "location": "apps/mobile/src/components/file-action-sheet.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/file-name.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/file-part-list.tsx#1"
           },
           {
@@ -36563,6 +36929,9 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#1"
           },
           {
@@ -36596,6 +36965,9 @@
             "location": "apps/mobile/src/components/message-surface.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/name-field.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#1"
           },
           {
@@ -36603,6 +36975,9 @@
           },
           {
             "location": "apps/mobile/src/components/picker-row.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -36704,7 +37079,16 @@
             "location": "apps/mobile/src/native/layout-metrics.tsx#1"
           },
           {
+            "location": "apps/mobile/src/test-support/card-drafts.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/test-support/device-modules.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/test-support/device-modules.tsx#2"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#1"
           },
           {
             "location": "apps/outlook/src/app.tsx#1"
@@ -37232,6 +37616,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#1"
           },
           {
@@ -37280,6 +37670,9 @@
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#1"
           },
           {
@@ -37302,6 +37695,9 @@
           },
           {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/step-disclosures.tsx#1"
@@ -37347,6 +37743,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#1"
@@ -37820,6 +38219,12 @@
             "location": "apps/web/src/components/inspector/viewer-overlay-bar.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/word-download-host.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#1"
           },
           {
@@ -37827,6 +38232,12 @@
           },
           {
             "location": "apps/web/src/components/keyboard-shortcuts-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#2"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/annotation-toolbar.tsx#1"
@@ -38390,6 +38801,9 @@
             "location": "apps/web/src/components/tooltip.tsx#1"
           },
           {
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/usage/manage-hosted-usage-button.tsx#1"
           },
           {
@@ -38441,6 +38855,12 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#1"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#7"
           },
           {
@@ -38472,6 +38892,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#1"
@@ -38658,6 +39081,12 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-transition.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/case-decision-details-inspector-registration.tsx#1"
@@ -39017,6 +39446,9 @@
             "location": "apps/web/src/features/library/components/library-collections-rail.tsx#1"
           },
           {
+            "location": "apps/web/src/features/library/components/library-frame.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/library/components/library-import-staging-dialog.tsx#1"
           },
           {
@@ -39084,6 +39516,12 @@
           },
           {
             "location": "apps/web/src/features/organization/components/jurisdiction-picker.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#2"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-access-warning-dialog.tsx#1"
@@ -39464,6 +39902,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/skill-preview-card.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -39588,6 +40029,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/chat-notifications-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#1"
@@ -40209,6 +40653,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx#1"
@@ -41411,6 +41858,9 @@
             "location": "packages/ui/src/components/dialog.tsx#4"
           },
           {
+            "location": "packages/ui/src/components/disclosure.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/document-mark.native.tsx#1"
           },
           {
@@ -41495,6 +41945,9 @@
             "location": "packages/ui/src/components/fixtures/scroll-area.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
@@ -41544,6 +41997,9 @@
           },
           {
             "location": "packages/ui/src/components/input-otp.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/input.native.tsx#1"
           },
           {
             "location": "packages/ui/src/components/input.tsx#3"
@@ -43001,6 +43457,9 @@
             "location": "apps/web/src/lib/workspaces/realtime-mutation-writes.ts#8"
           },
           {
+            "location": "apps/web/src/routes/auth/-organization-list.logic.ts#1"
+          },
+          {
             "location": "packages/permissions/src/index.ts#1"
           },
           {
@@ -43172,10 +43631,13 @@
             "location": "apps/web/src/lib/auth-client.ts#10"
           },
           {
-            "location": "packages/permissions/src/index.ts#1"
+            "location": "apps/web/src/routes/auth/-organization-list.logic.ts#1"
           },
           {
             "location": "apps/web/src/routes/auth/-organization.page.tsx#17"
+          },
+          {
+            "location": "packages/permissions/src/index.ts#1"
           }
         ]
       },
@@ -44412,7 +44874,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok-throttle.ts#6"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok.ts#19"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/at-findok.ts#20"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/br-tjdft.ts#56"
@@ -44466,7 +44928,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns-sbirka.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns.ts#22"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-ns.ts#23"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts#21"
@@ -44484,13 +44946,13 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-bench.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/deferred-document-processors.ts#7"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#31"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts#32"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/health-check.ts#16"
@@ -45117,6 +45579,21 @@
             "location": "apps/api/src/handlers/chat/active-skill-context.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/agent-permissions/create.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/delete.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/list.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/load.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/store.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/answer-again.ts#1"
           },
           {
@@ -45174,7 +45651,7 @@
             "location": "apps/api/src/handlers/chat/chat-delivery-failure.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#4"
+            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#7"
           },
           {
             "location": "apps/api/src/handlers/chat/chat-message-persistence.ts#1"
@@ -45405,6 +45882,9 @@
             "location": "apps/api/src/handlers/chat/local-run-step-content.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/local-run-web-search-prompt.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/local-runners.ts#1"
           },
           {
@@ -45594,6 +46074,9 @@
             "location": "apps/api/src/handlers/chat/send-thread-settings.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/shown-version-prompt.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/skill-availability/list.ts#1"
           },
           {
@@ -45639,7 +46122,7 @@
             "location": "apps/api/src/handlers/chat/tanstack-chat-lifecycle.ts#11"
           },
           {
-            "location": "apps/api/src/handlers/chat/third-party-boundary.ts#7"
+            "location": "apps/api/src/handlers/chat/third-party-boundary.ts#8"
           },
           {
             "location": "apps/api/src/handlers/chat/thread-recap-window.ts#1"
@@ -45861,6 +46344,9 @@
             "location": "apps/api/src/handlers/chat/tools/registry-adapter/tool-input-schema.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/tools/registry-adapter/version-read-note.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/tools/registry-direct-tools.ts#2"
           },
           {
@@ -45949,6 +46435,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/upload-files.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/waiting-call-input.ts#1"
           },
           {
             "location": "apps/api/src/handlers/clauses/capacity.ts#1"
@@ -46455,6 +46944,9 @@
             "location": "apps/api/src/handlers/entities/duplicate.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/entities/ending-text/get.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/entities/files/list.ts#1"
           },
           {
@@ -46876,6 +47368,9 @@
           },
           {
             "location": "apps/api/src/handlers/invoices/list.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/invoices/payment-instructions/create.ts#1"
           },
           {
             "location": "apps/api/src/handlers/invoices/payments/create.ts#1"
@@ -49638,6 +50133,9 @@
             "location": "apps/api/src/lib/auth/service-client.ts#2"
           },
           {
+            "location": "apps/api/src/lib/auth/session-scope.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/auth/session-sign-ins-plugin.ts#7"
           },
           {
@@ -50133,6 +50631,9 @@
             "location": "apps/api/src/lib/case-law/filter-country-scope.ts#1"
           },
           {
+            "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/case-law/language-alternates.ts#1"
           },
           {
@@ -50295,6 +50796,9 @@
             "location": "apps/api/src/lib/case-law/withdrawn-copy-projection.ts#1"
           },
           {
+            "location": "apps/api/src/lib/case-law/withdrawn-copy-read.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/case-law-public-read-db.ts#1"
           },
           {
@@ -50361,6 +50865,9 @@
             "location": "apps/api/src/lib/chat/persisted-message-content.ts#3"
           },
           {
+            "location": "apps/api/src/lib/chat/placeholder-origins.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/chat/projection-schema.ts#1"
           },
           {
@@ -50409,6 +50916,9 @@
             "location": "apps/api/src/lib/chat/step-ledger-provider-copy.ts#2"
           },
           {
+            "location": "apps/api/src/lib/chat/stored-message-content.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/chat/tanstack-chat-runtime.ts#21"
           },
           {
@@ -50437,6 +50947,9 @@
           },
           {
             "location": "apps/api/src/lib/chat/unique-tool-call-ids.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/chat/waiting-call-inputs.ts#1"
           },
           {
             "location": "apps/api/src/lib/chat/withdrawn-run-chunks.ts#3"
@@ -50758,6 +51271,9 @@
           },
           {
             "location": "apps/api/src/lib/desktop-runner/run-document-access.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/desktop-runner/run-matters.ts#1"
           },
           {
             "location": "apps/api/src/lib/desktop-runner/run-output-mask.ts#2"
@@ -51162,6 +51678,9 @@
             "location": "apps/api/src/lib/entities/end-edits.ts#1"
           },
           {
+            "location": "apps/api/src/lib/entities/ending-text.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/entities/entity-removal-state.ts#1"
           },
           {
@@ -51264,7 +51783,7 @@
             "location": "apps/api/src/lib/errors/request-abort.ts#1"
           },
           {
-            "location": "apps/api/src/lib/errors/tagged-errors.ts#34"
+            "location": "apps/api/src/lib/errors/tagged-errors.ts#35"
           },
           {
             "location": "apps/api/src/lib/errors/utils.ts#1"
@@ -51324,7 +51843,7 @@
             "location": "apps/api/src/lib/file-scan/attached-template.ts#1"
           },
           {
-            "location": "apps/api/src/lib/file-scan/document-parsers.ts#1"
+            "location": "apps/api/src/lib/file-scan/document-parsers.ts#16"
           },
           {
             "location": "apps/api/src/lib/file-scan/media-type.ts#1"
@@ -53349,7 +53868,7 @@
             "location": "apps/api/src/lib/search/extract-content.ts#12"
           },
           {
-            "location": "apps/api/src/lib/search/extraction-worker.ts#21"
+            "location": "apps/api/src/lib/search/extraction-worker.ts#27"
           },
           {
             "location": "apps/api/src/lib/search/global-search-mappers.ts#1"
@@ -54036,6 +54555,9 @@
             "location": "apps/api/src/mcp/document-tools.ts#1"
           },
           {
+            "location": "apps/api/src/mcp/document-version-text.ts#1"
+          },
+          {
             "location": "apps/api/src/mcp/egress.ts#1"
           },
           {
@@ -54717,6 +55239,9 @@
             "location": "apps/desktop/src/mainview/static-dialog-mark.ts#1"
           },
           {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#4"
+          },
+          {
             "location": "apps/desktop/src/onboarding/activity-setup-steps.ts#8"
           },
           {
@@ -54954,6 +55479,9 @@
             "location": "apps/mobile/src/components/task-mute.ts#3"
           },
           {
+            "location": "apps/mobile/src/components/task-reads.ts#1"
+          },
+          {
             "location": "apps/mobile/src/components/unread-notifications.ts#3"
           },
           {
@@ -55006,6 +55534,9 @@
           },
           {
             "location": "apps/mobile/src/components/use-tool-grant.ts#3"
+          },
+          {
+            "location": "apps/mobile/src/components/use-waiting-call-read.ts#1"
           },
           {
             "location": "apps/mobile/src/connection/authorize.ts#1"
@@ -55143,7 +55674,13 @@
             "location": "apps/mobile/src/state/chat-threads.ts#1"
           },
           {
+            "location": "apps/mobile/src/state/chat-title.ts#1"
+          },
+          {
             "location": "apps/mobile/src/state/chat-tool-grants.ts#1"
+          },
+          {
+            "location": "apps/mobile/src/state/chat-waiting-call-input.ts#1"
           },
           {
             "location": "apps/mobile/src/state/comments.ts#1"
@@ -55746,6 +56283,9 @@
             "location": "apps/web/src/components/docx/docx-editor-host-store.ts#8"
           },
           {
+            "location": "apps/web/src/components/docx/editor-snapshot.ts#1"
+          },
+          {
             "location": "apps/web/src/components/docx/evidence-reference.ts#3"
           },
           {
@@ -56232,10 +56772,16 @@
             "location": "apps/web/src/features/chat/browser-control/browser-tool-execution.ts#1"
           },
           {
+            "location": "apps/web/src/features/chat/chat-agent-permissions.ts#2"
+          },
+          {
             "location": "apps/web/src/features/chat/chat-command-content.ts#1"
           },
           {
             "location": "apps/web/src/features/chat/chat-fetch.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/chat/chat-local-run-harness.ts#1"
           },
           {
             "location": "apps/web/src/features/chat/chat-local-run-limit.ts#1"
@@ -56565,6 +57111,9 @@
             "location": "apps/web/src/lib/account/mcp-handoff.ts#2"
           },
           {
+            "location": "apps/web/src/lib/account/mcp-oauth-redirect-storage.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/account/page-document-install.ts#4"
           },
           {
@@ -56596,6 +57145,9 @@
           },
           {
             "location": "apps/web/src/lib/account/session-signal.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/account/sign-in-time-zone.ts#2"
           },
           {
             "location": "apps/web/src/lib/account/ssr-api-headers.ts#3"
@@ -56763,6 +57315,9 @@
             "location": "apps/web/src/lib/files/file-part-queries.ts#2"
           },
           {
+            "location": "apps/web/src/lib/files/inspect-word-download.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/files/ocr-export.ts#1"
           },
           {
@@ -56773,6 +57328,9 @@
           },
           {
             "location": "apps/web/src/lib/files/read-room-zip.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/files/read-word-download.ts#1"
           },
           {
             "location": "apps/web/src/lib/files/storage-fetch.ts#1"
@@ -56860,6 +57418,9 @@
           },
           {
             "location": "apps/web/src/lib/organization/groups.ts#2"
+          },
+          {
+            "location": "apps/web/src/lib/organization/list-request.ts#1"
           },
           {
             "location": "apps/web/src/lib/organization/logo.ts#1"
@@ -57006,6 +57567,9 @@
             "location": "apps/web/src/lib/use-shortcut-rebinding.ts#3"
           },
           {
+            "location": "apps/web/src/lib/utils.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/uuid.ts#1"
           },
           {
@@ -57061,6 +57625,9 @@
           },
           {
             "location": "apps/web/src/lib/workspaces/queries/docx-suggestions.ts#2"
+          },
+          {
+            "location": "apps/web/src/lib/workspaces/queries/ending-text.ts#2"
           },
           {
             "location": "apps/web/src/lib/workspaces/queries/entity-views.ts#2"
@@ -57219,6 +57786,9 @@
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr.ts#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-actions.ts#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters.ts#1"
           },
           {
@@ -57310,6 +57880,9 @@
           },
           {
             "location": "apps/web/src/routes/law/-case-detail.logic.ts#3"
+          },
+          {
+            "location": "apps/web/src/routes/law/-law-coverage/coverage.logic.ts#1"
           },
           {
             "location": "apps/web/src/routes/law/-law-crumb-trail.ts#2"
@@ -57453,6 +58026,9 @@
             "location": "packages/agent-engine/scripts/real-claude-code.ts#1"
           },
           {
+            "location": "packages/agent-engine/scripts/real-codex-computer.ts#1"
+          },
+          {
             "location": "packages/agent-engine/scripts/real-codex.ts#1"
           },
           {
@@ -57466,6 +58042,9 @@
           },
           {
             "location": "packages/agent-engine/src/harness/acp/client.ts#1"
+          },
+          {
+            "location": "packages/agent-engine/src/harness/acp/source-links.ts#1"
           },
           {
             "location": "packages/agent-engine/src/harness/acp/state-dir.ts#1"
@@ -57523,6 +58102,9 @@
           },
           {
             "location": "packages/agent-engine/src/harness/codex/items.ts#1"
+          },
+          {
+            "location": "packages/agent-engine/src/harness/codex/permissions-in-effect.ts#1"
           },
           {
             "location": "packages/agent-engine/src/harness/codex/rate-limits.ts#1"
@@ -57843,6 +58425,9 @@
             "location": "packages/api-contract/src/chat-turn-duration.ts#1"
           },
           {
+            "location": "packages/api-contract/src/chat-unasked-read.ts#1"
+          },
+          {
             "location": "packages/api-contract/src/chat.ts#1"
           },
           {
@@ -58134,7 +58719,7 @@
             "location": "packages/calculations/src/index.ts#14"
           },
           {
-            "location": "packages/case-law-adapters/src/at-courts.ts#19"
+            "location": "packages/case-law-adapters/src/at-courts.ts#30"
           },
           {
             "location": "packages/case-law-adapters/src/at-ris-fields.ts#33"
@@ -58149,6 +58734,9 @@
             "location": "packages/case-law-adapters/src/cz-nss-documents.ts#8"
           },
           {
+            "location": "packages/case-law-adapters/src/es-tc-boe-robots.ts#1"
+          },
+          {
             "location": "packages/case-law-adapters/src/es-tc-boe.ts#1"
           },
           {
@@ -58161,7 +58749,7 @@
             "location": "packages/case-law-adapters/src/pagination.ts#8"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-courts.ts#24"
+            "location": "packages/case-law-adapters/src/pl-courts.ts#25"
           },
           {
             "location": "packages/case-law-adapters/src/pl-kio-attribute-budget.ts#1"
@@ -58218,13 +58806,13 @@
             "location": "packages/case-law-ingestion-core/src/document-stage-observation.ts#3"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/ingestion-types.ts#10"
+            "location": "packages/case-law-ingestion-core/src/ingestion-types.ts#11"
           },
           {
             "location": "packages/case-law-ingestion-core/src/internal-helpers.ts#1"
           },
           {
-            "location": "packages/case-law-ingestion-core/src/item-build-failure.ts#2"
+            "location": "packages/case-law-ingestion-core/src/item-build-failure.ts#3"
           },
           {
             "location": "packages/case-law-ingestion-core/src/metadata-urls.ts#2"
@@ -58821,6 +59409,9 @@
             "location": "packages/docx-authoring/src/document.ts#1"
           },
           {
+            "location": "packages/docx-authoring/src/grouped-shapes.ts#1"
+          },
+          {
             "location": "packages/docx-authoring/src/letterhead.ts#1"
           },
           {
@@ -58896,7 +59487,7 @@
             "location": "packages/html/src/load.ts#3"
           },
           {
-            "location": "packages/html/src/stray-marks.ts#17"
+            "location": "packages/html/src/stray-marks.ts#18"
           },
           {
             "location": "packages/http-wire/src/index.ts#1"
@@ -59028,7 +59619,7 @@
             "location": "packages/legal-ast/src/provision-wording.ts#11"
           },
           {
-            "location": "packages/legal-ast/src/reader-text-quote.ts#21"
+            "location": "packages/legal-ast/src/reader-text-quote.ts#22"
           },
           {
             "location": "packages/legal-ast/src/stable-block-anchors.ts#27"
@@ -59160,7 +59751,7 @@
             "location": "packages/legal-morphology/src/snowball/folded-stemmer.ts#35"
           },
           {
-            "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#2"
+            "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#1"
           },
           {
             "location": "packages/mcp-apps/scripts/lib/precompiled-messages.ts#1"
@@ -59724,7 +60315,7 @@
             "location": "packages/transcript/src/vocabulary.ts#1"
           },
           {
-            "location": "packages/ui/fixtures/serve.ts#4"
+            "location": "packages/ui/fixtures/serve.ts#3"
           },
           {
             "location": "packages/ui/scripts/generate-outcome-page.ts#19"
@@ -60162,7 +60753,7 @@
             "location": "scripts/generate-main-heavy-infrastructure-steps.ts#1"
           },
           {
-            "location": "scripts/generate-mobile-app-icon.ts#8"
+            "location": "scripts/generate-mobile-app-icon.ts#9"
           },
           {
             "location": "scripts/generate-mobile-icons.ts#16"
@@ -60252,6 +60843,9 @@
             "location": "scripts/migration-lock-census.ts#1"
           },
           {
+            "location": "scripts/migration-rehearsal-base.ts#14"
+          },
+          {
             "location": "scripts/migration-rehearsal-db.ts#37"
           },
           {
@@ -60261,7 +60855,7 @@
             "location": "scripts/migration-stamps.ts#1"
           },
           {
-            "location": "scripts/mutation-query-census.ts#2"
+            "location": "scripts/mutation-query-census.ts#1"
           },
           {
             "location": "scripts/new-package.ts#13"
@@ -60328,6 +60922,9 @@
           },
           {
             "location": "scripts/plugin-budget-ledger.ts#15"
+          },
+          {
+            "location": "scripts/pre-push-guards.ts#1"
           },
           {
             "location": "scripts/precommit-i18n.ts#20"
@@ -60501,7 +61098,7 @@
             "location": "scripts/web-runtime-closure.ts#11"
           },
           {
-            "location": "scripts/web-write-coverage.ts#20"
+            "location": "scripts/web-write-coverage.ts#19"
           },
           {
             "location": "scripts/workflow-evidence.ts#1"
@@ -60675,7 +61272,7 @@
             "location": "apps/desktop/src/onboarding/OnboardingApp.tsx#4"
           },
           {
-            "location": "apps/desktop/src/onboarding/TryItStep.tsx#3"
+            "location": "apps/desktop/src/onboarding/TryItStep.tsx#4"
           },
           {
             "location": "apps/desktop/src/registry/RegistrySearch.tsx#5"
@@ -60726,7 +61323,7 @@
             "location": "apps/mobile/src/app/matter/[workspaceId]/info.tsx#3"
           },
           {
-            "location": "apps/mobile/src/app/matter/new.tsx#3"
+            "location": "apps/mobile/src/app/matter/new.tsx#4"
           },
           {
             "location": "apps/mobile/src/app/notifications.tsx#3"
@@ -60894,6 +61491,9 @@
             "location": "apps/mobile/src/components/mailbox-messages.tsx#3"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#3"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#3"
           },
           {
@@ -60972,6 +61572,9 @@
             "location": "apps/mobile/src/connection/session-provider.tsx#3"
           },
           {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#4"
+          },
+          {
             "location": "apps/outlook/src/app.tsx#4"
           },
           {
@@ -61036,6 +61639,9 @@
           },
           {
             "location": "apps/web/src/components/auth/last-used-sign-in.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/auth/organization-sign-in-notice.tsx#2"
           },
           {
             "location": "apps/web/src/components/auth/otp-panel-text.tsx#3"
@@ -61104,7 +61710,7 @@
             "location": "apps/web/src/components/chat/chat-composer-action-button.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-composer-dictation.tsx#4"
+            "location": "apps/web/src/components/chat/chat-composer-dictation.tsx#5"
           },
           {
             "location": "apps/web/src/components/chat/chat-composer-dock.tsx#4"
@@ -61194,6 +61800,9 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.tsx#4"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#5"
           },
           {
@@ -61236,6 +61845,9 @@
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#3"
           },
           {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#3"
+          },
+          {
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#6"
           },
           {
@@ -61249,6 +61861,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#10"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#4"
           },
           {
             "location": "apps/web/src/components/chat-editor-provider.tsx#25"
@@ -61299,7 +61914,7 @@
             "location": "apps/web/src/components/docx/unsaved-copies-notice.tsx#4"
           },
           {
-            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#8"
+            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#4"
           },
           {
             "location": "apps/web/src/components/feedback-dialog.tsx#4"
@@ -61587,6 +62202,9 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#14"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#5"
+          },
+          {
             "location": "apps/web/src/components/workspaces/entity-kind-icon.tsx#1"
           },
           {
@@ -61600,6 +62218,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/list-source.tsx#9"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#4"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#4"
@@ -61933,6 +62554,9 @@
           },
           {
             "location": "apps/web/src/routes/-leave-wait-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/-route-pending-view.tsx#10"
           },
           {
             "location": "apps/web/src/routes/__root.tsx#18"
@@ -62439,7 +63063,7 @@
             "location": "apps/web/src/routes/law/cases/index.tsx#2"
           },
           {
-            "location": "apps/web/src/routes/law/index.tsx#2"
+            "location": "apps/web/src/routes/law/index.tsx#4"
           },
           {
             "location": "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#10"
@@ -62586,7 +63210,7 @@
             "location": "packages/ui/src/components/fixtures/setup-heading.fixture.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#3"
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#5"
           },
           {
             "location": "packages/ui/src/components/fixtures/sidebar.fixture.tsx#3"
@@ -63978,6 +64602,12 @@
             "location": "apps/api/src/db/schema/case-law.ts#4"
           },
           {
+            "location": "apps/api/src/db/schema/chat-agent-permissions.ts#1"
+          },
+          {
+            "location": "apps/api/src/db/schema/chat-agent-permissions.ts#2"
+          },
+          {
             "location": "apps/api/src/db/schema/chat-browser-site-grants.ts#1"
           },
           {
@@ -63988,6 +64618,12 @@
           },
           {
             "location": "apps/api/src/db/schema/chat-browser-site-notes.ts#2"
+          },
+          {
+            "location": "apps/api/src/db/schema/chat-connector-calls.ts#1"
+          },
+          {
+            "location": "apps/api/src/db/schema/chat-connector-calls.ts#2"
           },
           {
             "location": "apps/api/src/db/schema/chat-file-documents.ts#1"
@@ -64818,6 +65454,9 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-context.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-snapshot.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts#2"
           },
           {
@@ -65092,6 +65731,15 @@
           },
           {
             "location": "apps/api/src/handlers/catalogue/list.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/delete.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/load.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/agent-permissions/store.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/answer-again.ts#2"
@@ -65676,7 +66324,16 @@
             "location": "apps/api/src/handlers/entities/delete.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/entities/deletion-tree.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/deletion-tree.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/entities/desktop-edit-handoffs.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/ending-text/get.ts#2"
           },
           {
             "location": "apps/api/src/handlers/entities/files/list.ts#2"
@@ -67284,10 +67941,10 @@
             "location": "apps/api/src/lib/auth/feature-access/view-eligibility.ts#1"
           },
           {
-            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#2"
+            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#11"
           },
           {
-            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#3"
+            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#12"
           },
           {
             "location": "apps/api/src/lib/auth/microsoft365/graph-token.ts#2"
@@ -67327,6 +67984,9 @@
           },
           {
             "location": "apps/api/src/lib/auth/sse-session-liveness.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/sso-organization-guard.ts#7"
           },
           {
             "location": "apps/api/src/lib/auth/unlink-account.ts#3"
@@ -67848,13 +68508,13 @@
             "location": "apps/api/src/lib/case-law/held-attachment-reads.ts#1"
           },
           {
-            "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#11"
-          },
-          {
             "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#12"
           },
           {
             "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#13"
+          },
+          {
+            "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#14"
           },
           {
             "location": "apps/api/src/lib/case-law/held-decision-candidate-query.ts#1"
@@ -68127,7 +68787,16 @@
             "location": "apps/api/src/lib/chat/local-run-settings.ts#1"
           },
           {
+            "location": "apps/api/src/lib/chat/placeholder-origins.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/chat/run-log.ts#4"
+          },
+          {
+            "location": "apps/api/src/lib/chat/stored-message-content.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/chat/stored-message-content.ts#3"
           },
           {
             "location": "apps/api/src/lib/chat/thread-access.ts#2"
@@ -68164,6 +68833,9 @@
           },
           {
             "location": "apps/api/src/lib/chat/turn-timing.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/chat/waiting-call-inputs.ts#2"
           },
           {
             "location": "apps/api/src/lib/chat/withdrawn-copies.ts#1"
@@ -68541,7 +69213,7 @@
             "location": "apps/api/src/lib/desktop-runner/run-access.ts#12"
           },
           {
-            "location": "apps/api/src/lib/desktop-runner/run-matters.ts#1"
+            "location": "apps/api/src/lib/desktop-runner/run-matters.ts#2"
           },
           {
             "location": "apps/api/src/lib/desktop-runner/run-standing.ts#1"
@@ -68844,6 +69516,9 @@
             "location": "apps/api/src/lib/entities/end-edits.ts#3"
           },
           {
+            "location": "apps/api/src/lib/entities/ending-text.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/entities/entity-removal-state.ts#2"
           },
           {
@@ -68947,6 +69622,9 @@
           },
           {
             "location": "apps/api/src/lib/entity-versions/publish-folio-collab-checkpoint.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/entity-versions/shown-version.ts#1"
           },
           {
             "location": "apps/api/src/lib/entity-versions/update-entity-version.ts#2"
@@ -69826,6 +70504,9 @@
           },
           {
             "location": "apps/api/src/lib/matter-reference.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/mcp-upstream/account-revision.ts#1"
           },
           {
             "location": "apps/api/src/lib/mcp-upstream/authorization-review.ts#3"
@@ -71121,10 +71802,16 @@
             "location": "apps/api/src/db/schema/case-law.ts#4"
           },
           {
+            "location": "apps/api/src/db/schema/chat-agent-permissions.ts#2"
+          },
+          {
             "location": "apps/api/src/db/schema/chat-browser-site-grants.ts#2"
           },
           {
             "location": "apps/api/src/db/schema/chat-browser-site-notes.ts#2"
+          },
+          {
+            "location": "apps/api/src/db/schema/chat-connector-calls.ts#2"
           },
           {
             "location": "apps/api/src/db/schema/chat-file-documents.ts#1"
@@ -71610,7 +72297,7 @@
             "location": "apps/api/src/lib/audit-log-details.ts#5"
           },
           {
-            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#3"
+            "location": "apps/api/src/lib/auth/mcp-web-handoff.ts#12"
           },
           {
             "location": "apps/api/src/lib/auth/session-lifetime-store.ts#3"
@@ -71664,7 +72351,7 @@
             "location": "apps/api/src/lib/case-law/filter-country-scope.ts#3"
           },
           {
-            "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#13"
+            "location": "apps/api/src/lib/case-law/held-decision-attachment-census.ts#14"
           },
           {
             "location": "apps/api/src/lib/case-law/held-decision-candidate-query.ts#2"
@@ -71695,6 +72382,9 @@
           },
           {
             "location": "apps/api/src/lib/chat/comment-notifications.ts#13"
+          },
+          {
+            "location": "apps/api/src/lib/chat/stored-message-content.ts#3"
           },
           {
             "location": "apps/api/src/lib/chat/thread-access.ts#4"
@@ -72418,7 +73108,7 @@
             "location": "apps/mobile/src/app/dictation.tsx#4"
           },
           {
-            "location": "apps/mobile/src/app/matter/new.tsx#4"
+            "location": "apps/mobile/src/app/matter/new.tsx#5"
           },
           {
             "location": "apps/mobile/src/app/scan/index.tsx#4"
@@ -72589,6 +73279,9 @@
         "occurrences": [
           {
             "location": "apps/mobile/src/components/dictation-transcription.ts#2"
+          },
+          {
+            "location": "apps/mobile/src/components/use-chat-attachments.ts#6"
           },
           {
             "location": "apps/mobile/src/components/use-document-editing.ts#5"
@@ -72987,6 +73680,9 @@
             "location": "apps/mobile/src/components/open-thread.ts#1"
           },
           {
+            "location": "apps/mobile/src/components/use-bar-insets.ts#1"
+          },
+          {
             "location": "apps/mobile/src/components/use-document-editing.ts#6"
           },
           {
@@ -73021,9 +73717,6 @@
           },
           {
             "location": "apps/mobile/src/app/(tabs)/more.tsx#4"
-          },
-          {
-            "location": "apps/mobile/src/app/(tabs)/more.tsx#5"
           },
           {
             "location": "apps/mobile/src/app/_layout.tsx#6"
@@ -73068,7 +73761,7 @@
             "location": "apps/mobile/src/app/matter/[workspaceId]/tasks.tsx#1"
           },
           {
-            "location": "apps/mobile/src/app/matter/new.tsx#5"
+            "location": "apps/mobile/src/app/matter/new.tsx#6"
           },
           {
             "location": "apps/mobile/src/app/notifications.tsx#4"
@@ -73155,9 +73848,6 @@
             "location": "apps/mobile/src/components/no-matters.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/no-tasks.tsx#1"
-          },
-          {
             "location": "apps/mobile/src/components/protected-screens.tsx#1"
           },
           {
@@ -73185,10 +73875,10 @@
             "location": "apps/mobile/src/components/ui/bar-glyph.tsx#1"
           },
           {
-            "location": "apps/mobile/src/components/use-document-editing.ts#6"
+            "location": "apps/mobile/src/components/use-bar-insets.ts#1"
           },
           {
-            "location": "apps/mobile/src/app/(tabs)/more.tsx#5"
+            "location": "apps/mobile/src/components/use-document-editing.ts#6"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/_layout.tsx#1"
@@ -74022,6 +74712,10 @@
         {
           "name": "SrcFile",
           "value": "apps/web/node_modules/fast-check/package.json"
+        },
+        {
+          "name": "SrcFile",
+          "value": "apps/outlook/node_modules/fast-check/package.json"
         },
         {
           "name": "SrcFile",
@@ -75506,73 +76200,6 @@
     {
       "authors": [
         {
-          "name": "Murat Gözel <murat@gozel.com.tr>"
-        }
-      ],
-      "bom-ref": "pkg:npm/mimetext@3.0.28",
-      "description": "RFC-5322 compliant, fully typed and documented email message generator for javascript runtimes",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/outlook/node_modules/mimetext/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/outlook/node_modules/mimetext/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/outlook/src/lib/eml.ts#1"
-          },
-          {
-            "location": "apps/outlook/src/lib/eml.ts#1"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/muratgozel/MIMEText#readme"
-        },
-        {
-          "type": "vcs",
-          "url": "git+https://github.com/muratgozel/MIMEText.git"
-        }
-      ],
-      "group": "",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "mimetext",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/mimetext/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/outlook/node_modules/mimetext/package.json"
-        }
-      ],
-      "purl": "pkg:npm/mimetext@3.0.28",
-      "scope": "required",
-      "type": "library",
-      "version": "3.0.28"
-    },
-    {
-      "authors": [
-        {
           "name": "Andris Reinman"
         }
       ],
@@ -75809,7 +76436,7 @@
             "location": "scripts/dated-waiver-core.ts#2"
           },
           {
-            "location": "scripts/mutation-query-census.ts#5"
+            "location": "scripts/mutation-query-census.ts#4"
           },
           {
             "location": "scripts/perf-hotspots.ts#31"
@@ -76120,7 +76747,7 @@
             "location": "packages/html/src/load.ts#6"
           },
           {
-            "location": "packages/html/src/stray-marks.ts#24"
+            "location": "packages/html/src/stray-marks.ts#25"
           }
         ]
       },
@@ -76459,6 +77086,10 @@
         },
         {
           "name": "SrcFile",
+          "value": "apps/outlook/node_modules/postal-mime/package.json"
+        },
+        {
+          "name": "SrcFile",
           "value": "apps/api/node_modules/postal-mime/package.json"
         }
       ],
@@ -76466,73 +77097,6 @@
       "scope": "required",
       "type": "library",
       "version": "4.3.0"
-    },
-    {
-      "authors": [
-        {
-          "name": "Andrey Sitnik <andrey@sitnik.es>"
-        }
-      ],
-      "bom-ref": "pkg:npm/postcss@8.5.35",
-      "description": "Tool for transforming styles with JS plugins",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "node_modules/postcss/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "node_modules/postcss/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "packages/mcp-apps/scripts/build-mcp-apps.ts#5"
-          },
-          {
-            "location": "packages/ui/fixtures/serve.ts#5"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://postcss.org/"
-        }
-      ],
-      "group": "",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "postcss",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "packages/ui/node_modules/postcss/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "packages/mcp-apps/node_modules/postcss/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "node_modules/postcss/package.json"
-        }
-      ],
-      "purl": "pkg:npm/postcss@8.5.35",
-      "scope": "required",
-      "type": "library",
-      "version": "8.5.35"
     },
     {
       "authors": [
@@ -76627,58 +77191,6 @@
       "scope": "required",
       "type": "library",
       "version": "1.467.12"
-    },
-    {
-      "bom-ref": "pkg:npm/prism-react-renderer@2.4.1",
-      "description": "Renders highlighted Prism output using React",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "apps/web/node_modules/prism-react-renderer/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "apps/web/node_modules/prism-react-renderer/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "apps/web/src/components/chat/tool-call-code-block.tsx#4"
-          },
-          {
-            "location": "apps/web/src/components/chat/tool-call-code-block.tsx#5"
-          }
-        ]
-      },
-      "group": "",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT",
-            "url": "https://opensource.org/licenses/MIT"
-          }
-        }
-      ],
-      "name": "prism-react-renderer",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/prism-react-renderer/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "apps/web/node_modules/prism-react-renderer/package.json"
-        }
-      ],
-      "purl": "pkg:npm/prism-react-renderer@2.4.1",
-      "scope": "required",
-      "type": "library",
-      "version": "2.4.1"
     },
     {
       "authors": [
@@ -76856,6 +77368,9 @@
             "location": "apps/mobile/src/components/document-viewer/comment-input.tsx#3"
           },
           {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#2"
+          },
+          {
             "location": "apps/outlook/src/main.tsx#2"
           },
           {
@@ -76863,6 +77378,9 @@
           },
           {
             "location": "apps/web/src/client-runtime.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#2"
           },
           {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#3"
@@ -76902,6 +77420,9 @@
           },
           {
             "location": "apps/web/src/features/library/components/staging-parts-section.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#3"
           },
           {
             "location": "apps/web/src/lib/chrome-header-actions.tsx#3"
@@ -77033,7 +77554,10 @@
             "location": "packages/ui/src/components/fixtures/setup-heading.fixture.tsx#1"
           },
           {
-            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#2"
+          },
+          {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#3"
           },
           {
             "location": "packages/ui/src/components/fixtures/sidebar.fixture.tsx#1"
@@ -77088,6 +77612,9 @@
           },
           {
             "location": "apps/desktop/src/mainview/main.tsx#5"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#2"
           },
           {
             "location": "apps/outlook/src/main.tsx#2"
@@ -77204,7 +77731,7 @@
             "location": "packages/ui/src/components/fixtures/setup-heading.fixture.tsx#1"
           },
           {
-            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#3"
           },
           {
             "location": "packages/ui/src/components/fixtures/sidebar.fixture.tsx#1"
@@ -77359,13 +77886,16 @@
         ],
         "occurrences": [
           {
+            "location": "apps/mobile/src/components/use-bar-insets.ts#3"
+          },
+          {
             "location": "apps/mobile/src/app/(tabs)/index.tsx#1"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/matters.tsx#1"
           },
           {
-            "location": "apps/mobile/src/app/(tabs)/more.tsx#10"
+            "location": "apps/mobile/src/app/(tabs)/more.tsx#6"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/tasks.tsx#1"
@@ -77648,7 +78178,10 @@
             "location": "apps/mobile/src/components/use-background-tasks-stop.ts#4"
           },
           {
-            "location": "apps/mobile/src/components/use-chat-attachments.ts#6"
+            "location": "apps/mobile/src/components/use-bar-insets.ts#2"
+          },
+          {
+            "location": "apps/mobile/src/components/use-chat-attachments.ts#7"
           },
           {
             "location": "apps/mobile/src/components/use-chat-place.ts#3"
@@ -77720,7 +78253,7 @@
             "location": "apps/mobile/src/app/(tabs)/_layout.tsx#2"
           },
           {
-            "location": "apps/mobile/src/app/(tabs)/more.tsx#6"
+            "location": "apps/mobile/src/app/(tabs)/more.tsx#5"
           },
           {
             "location": "apps/mobile/src/app/_layout.tsx#8"
@@ -77750,13 +78283,13 @@
             "location": "apps/mobile/src/app/law/index.tsx#2"
           },
           {
-            "location": "apps/mobile/src/app/matter/[workspaceId]/index.tsx#2"
-          },
-          {
             "location": "apps/mobile/src/app/matter/[workspaceId]/info.tsx#12"
           },
           {
-            "location": "apps/mobile/src/app/matter/new.tsx#6"
+            "location": "apps/mobile/src/app/matter/new.tsx#7"
+          },
+          {
+            "location": "apps/mobile/src/app/matter/new.tsx#8"
           },
           {
             "location": "apps/mobile/src/app/palette.tsx#5"
@@ -77981,6 +78514,12 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#3"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#9"
+          },
+          {
+            "location": "apps/mobile/src/components/matter-delete.tsx#10"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#12"
           },
           {
@@ -78018,6 +78557,9 @@
           },
           {
             "location": "apps/mobile/src/components/protected-screens.tsx#3"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#3"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#5"
@@ -78143,10 +78685,10 @@
             "location": "packages/ui/src/components/dotted-detail.native.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/input.native.tsx#1"
+            "location": "packages/ui/src/components/input.native.tsx#3"
           },
           {
-            "location": "packages/ui/src/components/input.native.tsx#2"
+            "location": "packages/ui/src/components/input.native.tsx#4"
           },
           {
             "location": "packages/ui/src/components/list.native.tsx#3"
@@ -78277,6 +78819,12 @@
           },
           {
             "location": "apps/desktop/src/clipboard/use-rail-viewport.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#1"
+          },
+          {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#2"
           },
           {
             "location": "apps/desktop/src/onboarding/dictation-film.ts#1"
@@ -78442,6 +78990,9 @@
           },
           {
             "location": "apps/web/src/components/chat/create-document-draft-inspector-editor.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-handoff.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#1"
@@ -79221,6 +79772,9 @@
             "location": "packages/ui/src/components/decision-bar.shared.ts#1"
           },
           {
+            "location": "packages/ui/src/components/dialog-draft-context.ts#1"
+          },
+          {
             "location": "packages/ui/src/components/dotted-detail.shared.ts#1"
           },
           {
@@ -79240,6 +79794,12 @@
           },
           {
             "location": "packages/ui/src/components/text.shared.ts#12"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#1"
+          },
+          {
+            "location": "packages/ui/src/components/truncated-value.ts#2"
           },
           {
             "location": "packages/ui/src/effects/dom.ts#13"
@@ -79408,6 +79968,12 @@
           },
           {
             "location": "apps/desktop/src/dictation/DotScope.tsx#2"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#1"
+          },
+          {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#1"
@@ -79665,6 +80231,9 @@
             "location": "apps/mobile/src/app/matter/new.tsx#1"
           },
           {
+            "location": "apps/mobile/src/app/matter/new.tsx#2"
+          },
+          {
             "location": "apps/mobile/src/app/notifications.tsx#1"
           },
           {
@@ -79788,6 +80357,9 @@
             "location": "apps/mobile/src/components/chat-thread-view.tsx#2"
           },
           {
+            "location": "apps/mobile/src/components/chat-title.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/chats-list.tsx#1"
           },
           {
@@ -79884,6 +80456,9 @@
             "location": "apps/mobile/src/components/file-action-sheet.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/file-name.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/file-part-list.tsx#1"
           },
           {
@@ -79944,6 +80519,9 @@
             "location": "apps/mobile/src/components/markdown-view.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#1"
           },
           {
@@ -79977,6 +80555,9 @@
             "location": "apps/mobile/src/components/message-surface.tsx#1"
           },
           {
+            "location": "apps/mobile/src/components/name-field.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#1"
           },
           {
@@ -79984,6 +80565,9 @@
           },
           {
             "location": "apps/mobile/src/components/picker-row.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#1"
@@ -80085,7 +80669,16 @@
             "location": "apps/mobile/src/native/layout-metrics.tsx#1"
           },
           {
+            "location": "apps/mobile/src/test-support/card-drafts.tsx#1"
+          },
+          {
             "location": "apps/mobile/src/test-support/device-modules.tsx#1"
+          },
+          {
+            "location": "apps/mobile/src/test-support/device-modules.tsx#2"
+          },
+          {
+            "location": "apps/mobile/src/test-support/sign-in.tsx#1"
           },
           {
             "location": "apps/outlook/src/app.tsx#1"
@@ -80613,6 +81206,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#1"
           },
           {
@@ -80661,6 +81260,9 @@
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#2"
           },
           {
+            "location": "apps/web/src/components/chat/memory-citation-chip.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/message-export-menu.tsx#1"
           },
           {
@@ -80683,6 +81285,9 @@
           },
           {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/step-disclosures.tsx#1"
@@ -80728,6 +81333,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#1"
@@ -81201,6 +81809,12 @@
             "location": "apps/web/src/components/inspector/viewer-overlay-bar.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/word-download-host.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#1"
           },
           {
@@ -81208,6 +81822,12 @@
           },
           {
             "location": "apps/web/src/components/keyboard-shortcuts-dialog.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/lazy-part.tsx#2"
           },
           {
             "location": "apps/web/src/components/legal-reader/annotations/annotation-toolbar.tsx#1"
@@ -81771,6 +82391,9 @@
             "location": "apps/web/src/components/tooltip.tsx#1"
           },
           {
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/usage/manage-hosted-usage-button.tsx#1"
           },
           {
@@ -81822,6 +82445,12 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#1"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/workspaces/generation-candidates-review.tsx#7"
           },
           {
@@ -81853,6 +82482,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#1"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#1"
@@ -82039,6 +82671,12 @@
           },
           {
             "location": "apps/web/src/features/billing/invoice-transition.tsx#2"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/case-decision-details-inspector-registration.tsx#1"
@@ -82398,6 +83036,9 @@
             "location": "apps/web/src/features/library/components/library-collections-rail.tsx#1"
           },
           {
+            "location": "apps/web/src/features/library/components/library-frame.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/library/components/library-import-staging-dialog.tsx#1"
           },
           {
@@ -82465,6 +83106,12 @@
           },
           {
             "location": "apps/web/src/features/organization/components/jurisdiction-picker.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#1"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#2"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-access-warning-dialog.tsx#1"
@@ -82845,6 +83492,9 @@
             "location": "apps/web/src/routes/_protected.chat/-components/skill-preview-card.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/_protected.chat/route.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.chat/workspaces/$workspaceId/new.tsx#1"
           },
           {
@@ -82969,6 +83619,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/chat-notifications-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#1"
@@ -83590,6 +84243,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-time.tsx#2"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx#1"
@@ -84792,6 +85448,9 @@
             "location": "packages/ui/src/components/dialog.tsx#4"
           },
           {
+            "location": "packages/ui/src/components/disclosure.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/document-mark.native.tsx#1"
           },
           {
@@ -84876,6 +85535,9 @@
             "location": "packages/ui/src/components/fixtures/scroll-area.fixture.tsx#2"
           },
           {
+            "location": "packages/ui/src/components/fixtures/sheet.fixture.tsx#1"
+          },
+          {
             "location": "packages/ui/src/components/fixtures/split-button.fixture.tsx#1"
           },
           {
@@ -84925,6 +85587,9 @@
           },
           {
             "location": "packages/ui/src/components/input-otp.tsx#3"
+          },
+          {
+            "location": "packages/ui/src/components/input.native.tsx#1"
           },
           {
             "location": "packages/ui/src/components/input.tsx#3"
@@ -85649,72 +86314,6 @@
     {
       "authors": [
         {
-          "name": "Lovell Fuller <npm@lovell.info>"
-        }
-      ],
-      "bom-ref": "pkg:npm/sharp@0.35.6",
-      "description": "High performance Node.js image processing, the fastest module to resize JPEG, PNG, WebP, GIF, AVIF and TIFF images",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "node_modules/sharp/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "node_modules/sharp/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "scripts/generate-mobile-app-icon.ts#11"
-          },
-          {
-            "location": "scripts/generate-shield-wordmarks.ts#5"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://sharp.pixelplumbing.com"
-        },
-        {
-          "type": "vcs",
-          "url": "git+https://github.com/lovell/sharp.git"
-        }
-      ],
-      "group": "",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0",
-            "url": "https://opensource.org/licenses/Apache-2.0"
-          }
-        }
-      ],
-      "name": "sharp",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "node_modules/sharp/package.json"
-        }
-      ],
-      "purl": "pkg:npm/sharp@0.35.6",
-      "scope": "required",
-      "tags": [
-        "performance"
-      ],
-      "type": "library",
-      "version": "0.35.6"
-    },
-    {
-      "authors": [
-        {
           "name": "James Halliday <mail@substack.net> (http://substack.net)"
         }
       ],
@@ -85954,6 +86553,9 @@
           },
           {
             "location": "packages/docx-utils/src/attached-template.ts#1"
+          },
+          {
+            "location": "packages/docx-utils/src/download-findings.ts#1"
           },
           {
             "location": "packages/docx-utils/src/office-metadata.ts#7"
@@ -87506,6 +88108,9 @@
             "location": "apps/desktop/src/clipboard/clipboard-logic.ts#2"
           },
           {
+            "location": "apps/desktop/src/mainview/use-microphones.ts#5"
+          },
+          {
             "location": "apps/desktop/src/transcribe/use-transcript-save-options.ts#3"
           },
           {
@@ -87524,7 +88129,7 @@
             "location": "apps/mobile/src/components/use-background-tasks-stop.ts#5"
           },
           {
-            "location": "apps/mobile/src/components/use-chat-attachments.ts#7"
+            "location": "apps/mobile/src/components/use-chat-attachments.ts#8"
           },
           {
             "location": "apps/mobile/src/components/use-chat-failure-text.ts#1"
@@ -87600,6 +88205,9 @@
           },
           {
             "location": "apps/web/src/components/chat/use-chat-composer-models.ts#12"
+          },
+          {
+            "location": "apps/web/src/components/chat/use-chat-error-text.ts#1"
           },
           {
             "location": "apps/web/src/components/chat/use-question-placeholder.ts#2"
@@ -88040,6 +88648,9 @@
             "location": "apps/desktop/src/dictation/DictationPreviewApp.tsx#5"
           },
           {
+            "location": "apps/desktop/src/dictation/FloatingDictationBar.tsx#4"
+          },
+          {
             "location": "apps/desktop/src/mainview/AgentSubscriptionsSection.tsx#5"
           },
           {
@@ -88214,7 +88825,7 @@
             "location": "apps/desktop/src/onboarding/TrayLocationPreview.tsx#3"
           },
           {
-            "location": "apps/desktop/src/onboarding/TryItStep.tsx#4"
+            "location": "apps/desktop/src/onboarding/TryItStep.tsx#5"
           },
           {
             "location": "apps/desktop/src/registry/RegistrySearch.tsx#6"
@@ -88265,7 +88876,7 @@
             "location": "apps/mobile/src/app/(tabs)/matters.tsx#2"
           },
           {
-            "location": "apps/mobile/src/app/(tabs)/more.tsx#11"
+            "location": "apps/mobile/src/app/(tabs)/more.tsx#7"
           },
           {
             "location": "apps/mobile/src/app/(tabs)/tasks.tsx#2"
@@ -88298,7 +88909,7 @@
             "location": "apps/mobile/src/app/law/index.tsx#3"
           },
           {
-            "location": "apps/mobile/src/app/matter/[workspaceId]/index.tsx#3"
+            "location": "apps/mobile/src/app/matter/[workspaceId]/index.tsx#2"
           },
           {
             "location": "apps/mobile/src/app/matter/[workspaceId]/info.tsx#13"
@@ -88307,7 +88918,7 @@
             "location": "apps/mobile/src/app/matter/[workspaceId]/tasks.tsx#2"
           },
           {
-            "location": "apps/mobile/src/app/matter/new.tsx#7"
+            "location": "apps/mobile/src/app/matter/new.tsx#9"
           },
           {
             "location": "apps/mobile/src/app/notifications.tsx#5"
@@ -88526,6 +89137,9 @@
             "location": "apps/mobile/src/components/mailbox-messages.tsx#5"
           },
           {
+            "location": "apps/mobile/src/components/matter-delete.tsx#11"
+          },
+          {
             "location": "apps/mobile/src/components/matter-entities.tsx#14"
           },
           {
@@ -88556,7 +89170,7 @@
             "location": "apps/mobile/src/components/no-matters.tsx#2"
           },
           {
-            "location": "apps/mobile/src/components/no-tasks.tsx#2"
+            "location": "apps/mobile/src/components/no-tasks.tsx#1"
           },
           {
             "location": "apps/mobile/src/components/notification-preferences-setting.tsx#4"
@@ -88569,6 +89183,9 @@
           },
           {
             "location": "apps/mobile/src/components/protected-screens.tsx#4"
+          },
+          {
+            "location": "apps/mobile/src/components/push-offer.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/push-registration.tsx#6"
@@ -88706,6 +89323,9 @@
             "location": "apps/web/src/components/ai-suggestions/host.tsx#27"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/open-pdf-text-notice.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/ai-suggestions/pending-review-new-thread-prompt.tsx#1"
           },
           {
@@ -88752,6 +89372,9 @@
           },
           {
             "location": "apps/web/src/components/auth/inbox-quick-jump-face.tsx#3"
+          },
+          {
+            "location": "apps/web/src/components/auth/organization-sign-in-notice.tsx#3"
           },
           {
             "location": "apps/web/src/components/auth/otp-panel-text.tsx#4"
@@ -88841,7 +89464,7 @@
             "location": "apps/web/src/components/breadcrumbs/clauses-breadcrumb.tsx#1"
           },
           {
-            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#9"
+            "location": "apps/web/src/components/breadcrumbs/document-switcher.tsx#10"
           },
           {
             "location": "apps/web/src/components/breadcrumbs/library-breadcrumb.tsx#1"
@@ -88907,10 +89530,13 @@
             "location": "apps/web/src/components/chat/browser-sign-in-card.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/chat-approval-context.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/chat/chat-composer-action-button.tsx#2"
           },
           {
-            "location": "apps/web/src/components/chat/chat-composer-dictation.tsx#5"
+            "location": "apps/web/src/components/chat/chat-composer-dictation.tsx#6"
           },
           {
             "location": "apps/web/src/components/chat/chat-composer-dock.tsx#5"
@@ -89012,6 +89638,12 @@
             "location": "apps/web/src/components/chat/create-document-draft-inspector-view.tsx#3"
           },
           {
+            "location": "apps/web/src/components/chat/dictation-controls.tsx#5"
+          },
+          {
+            "location": "apps/web/src/components/chat/dictation-session.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/chat/docked-composer.tsx#10"
           },
           {
@@ -89078,6 +89710,9 @@
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#4"
           },
           {
+            "location": "apps/web/src/components/chat/speech-meter.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#8"
           },
           {
@@ -89100,6 +89735,9 @@
           },
           {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#11"
+          },
+          {
+            "location": "apps/web/src/components/chat/web-search-approval.tsx#5"
           },
           {
             "location": "apps/web/src/components/chat/web-search-sources.tsx#3"
@@ -89195,7 +89833,7 @@
             "location": "apps/web/src/components/docx/unsaved-copies-notice.tsx#5"
           },
           {
-            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#9"
+            "location": "apps/web/src/components/drag-and-drop-live-region.tsx#5"
           },
           {
             "location": "apps/web/src/components/edit-conflict.tsx#4"
@@ -89460,6 +90098,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/versions-facet.tsx#16"
+          },
+          {
+            "location": "apps/web/src/components/inspector/word-download-question.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/zip-archive-viewer.tsx#4"
@@ -89825,7 +90466,7 @@
             "location": "apps/web/src/components/theme-picker.tsx#1"
           },
           {
-            "location": "apps/web/src/components/unsaved-work-dialog.tsx#1"
+            "location": "apps/web/src/components/unsaved-work-dialog.tsx#3"
           },
           {
             "location": "apps/web/src/components/unverified-citation-mark.tsx#1"
@@ -89903,6 +90544,9 @@
             "location": "apps/web/src/components/workspaces/editable-field.tsx#15"
           },
           {
+            "location": "apps/web/src/components/workspaces/ending-text-question.tsx#6"
+          },
+          {
             "location": "apps/web/src/components/workspaces/field-value-select.tsx#1"
           },
           {
@@ -89930,7 +90574,10 @@
             "location": "apps/web/src/components/workspaces/matter-combobox.tsx#5"
           },
           {
-            "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#12"
+            "location": "apps/web/src/components/workspaces/matter-context-menu.tsx#11"
+          },
+          {
+            "location": "apps/web/src/components/workspaces/matter-deletion-dialog.tsx#5"
           },
           {
             "location": "apps/web/src/components/workspaces/matter-document-picker.tsx#5"
@@ -90137,6 +90784,12 @@
             "location": "apps/web/src/features/billing/invoice-transition.tsx#5"
           },
           {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#4"
+          },
+          {
+            "location": "apps/web/src/features/billing/use-invoice-payment-instruction.tsx#3"
+          },
+          {
             "location": "apps/web/src/features/case-law/citation-check/citation-check-card.tsx#2"
           },
           {
@@ -90222,6 +90875,9 @@
           },
           {
             "location": "apps/web/src/features/case-law/components/case-viewer/reader-answer-language-picker.tsx#3"
+          },
+          {
+            "location": "apps/web/src/features/case-law/components/case-viewer/unavailable-marks-notice.tsx#1"
           },
           {
             "location": "apps/web/src/features/case-law/components/citation-timeline-panel.tsx#2"
@@ -90927,6 +91583,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/check-citations-while-writing-row.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-components/account/connections/always-allowed.tsx#4"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/connections/apps-group.tsx#5"
@@ -91664,7 +92323,13 @@
             "location": "apps/web/src/routes/dev/-components/empty-screens-playground.tsx#3"
           },
           {
+            "location": "apps/web/src/routes/dev/-components/invoice-instructions-playground.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/dev/-components/invoice-removal-playground.tsx#5"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/invoice-xml-review-playground.tsx#1"
           },
           {
             "location": "apps/web/src/routes/dev/-components/library-contributors-playground.tsx#6"
@@ -91898,7 +92563,7 @@
             "location": "apps/web/src/routes/knowledge/-member/member-new-skill.tsx#6"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#4"
+            "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#5"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-templates-page.tsx#5"
@@ -92949,7 +93614,7 @@
             "location": "apps/api/src/handlers/chat/chat-command-receipts.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#7"
+            "location": "apps/api/src/handlers/chat/chat-message-parts.ts#10"
           },
           {
             "location": "apps/api/src/handlers/chat/chat-prompt.ts#19"
@@ -93321,6 +93986,9 @@
             "location": "apps/api/src/handlers/chat/update-thread-model.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/chat/waiting-call-input.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/clauses/categories/delete.ts#1"
           },
           {
@@ -93663,6 +94331,9 @@
             "location": "apps/api/src/handlers/entities/duplicate.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/entities/ending-text/get.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/entities/files/list.ts#3"
           },
           {
@@ -93784,6 +94455,9 @@
           },
           {
             "location": "apps/api/src/handlers/entities/upload.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/entities/versions/delete.ts#3"
           },
           {
             "location": "apps/api/src/handlers/entities/versions/description/update.ts#1"
@@ -95349,6 +96023,9 @@
             "location": "apps/api/src/handlers/workspaces/create.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/workspaces/delete.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/workspaces/duplicate.ts#3"
           },
           {
@@ -95560,6 +96237,9 @@
           },
           {
             "location": "apps/api/src/lib/billing/invoice-payment-backfill.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/billing/invoice-payment-instruction.ts#1"
           },
           {
             "location": "apps/api/src/lib/billing/invoice-repair-batch.ts#1"
@@ -95991,6 +96671,9 @@
             "location": "apps/api/src/lib/entities/comments/mentions.ts#3"
           },
           {
+            "location": "apps/api/src/lib/entities/ending-text.ts#3"
+          },
+          {
             "location": "apps/api/src/lib/entities/entity-name.ts#1"
           },
           {
@@ -96384,7 +97067,7 @@
             "location": "apps/api/src/lib/search/extract-content.ts#13"
           },
           {
-            "location": "apps/api/src/lib/search/extraction-worker.ts#22"
+            "location": "apps/api/src/lib/search/extraction-worker.ts#28"
           },
           {
             "location": "apps/api/src/lib/search/filter-schema.ts#1"
@@ -97155,6 +97838,9 @@
             "location": "apps/mobile/src/test-support/env.ts#2"
           },
           {
+            "location": "apps/mobile/src/test-support/press.ts#1"
+          },
+          {
             "location": "apps/outlook/src/lib/api-schemas.ts#11"
           },
           {
@@ -97404,6 +98090,9 @@
             "location": "apps/web/src/lib/account/mcp-handoff.ts#3"
           },
           {
+            "location": "apps/web/src/lib/account/mcp-oauth-redirect-storage.ts#2"
+          },
+          {
             "location": "apps/web/src/lib/account/presentation-prefs/preferences.ts#2"
           },
           {
@@ -97635,6 +98324,9 @@
             "location": "packages/agent-engine/scripts/local-provider.ts#4"
           },
           {
+            "location": "packages/agent-engine/scripts/real-codex-computer.ts#11"
+          },
+          {
             "location": "packages/agent-engine/src/harness/acp/adapter.ts#4"
           },
           {
@@ -97684,6 +98376,9 @@
           },
           {
             "location": "packages/agent-engine/src/harness/codex/errors.ts#2"
+          },
+          {
+            "location": "packages/agent-engine/src/harness/codex/permissions-in-effect.ts#4"
           },
           {
             "location": "packages/agent-engine/src/harness/codex/protocol.ts#1"
@@ -97851,6 +98546,12 @@
             "location": "packages/api-contract/src/certified-email.ts#10"
           },
           {
+            "location": "packages/api-contract/src/chat-agent-permission-subject.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/chat-agent-permissions.ts#1"
+          },
+          {
             "location": "packages/api-contract/src/chat-approved-call.ts#1"
           },
           {
@@ -97935,6 +98636,9 @@
             "location": "packages/api-contract/src/chat-send-intent.ts#2"
           },
           {
+            "location": "packages/api-contract/src/chat-standing-permission.ts#1"
+          },
+          {
             "location": "packages/api-contract/src/chat-step-ledger.ts#2"
           },
           {
@@ -97942,6 +98646,9 @@
           },
           {
             "location": "packages/api-contract/src/chat-turn-replay.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/chat-waiting-call-input.ts#1"
           },
           {
             "location": "packages/api-contract/src/clause-body.ts#1"
@@ -98268,7 +98975,7 @@
             "location": "packages/case-law-adapters/src/pagination.ts#18"
           },
           {
-            "location": "packages/case-law-adapters/src/pl-courts.ts#25"
+            "location": "packages/case-law-adapters/src/pl-courts.ts#26"
           },
           {
             "location": "packages/case-law-adapters/src/pl-nsa.ts#31"
@@ -98341,6 +99048,9 @@
           },
           {
             "location": "packages/cli/src/cli-version-nudge.ts#7"
+          },
+          {
+            "location": "packages/cli/src/commands/update.ts#6"
           },
           {
             "location": "packages/cli/src/compatibility.ts#2"
@@ -98745,6 +99455,9 @@
             "location": "scripts/plugin-budget-ledger.ts#25"
           },
           {
+            "location": "scripts/pre-push-guards.ts#3"
+          },
+          {
             "location": "scripts/prepare-packed-cli-consumer.ts#5"
           },
           {
@@ -98758,6 +99471,9 @@
           },
           {
             "location": "scripts/schema-import-changes.ts#12"
+          },
+          {
+            "location": "scripts/script-test-declarations.ts#1"
           },
           {
             "location": "scripts/search-page-end-readers.ts#30"
@@ -98857,6 +99573,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/list-source-form.tsx#6"
+          },
+          {
+            "location": "apps/web/src/features/billing/invoice-xml-refusal.tsx#5"
           },
           {
             "location": "apps/web/src/features/chat/answer-edit/answer-edit-panel.tsx#7"
@@ -98970,7 +99689,7 @@
             "location": "apps/web/src/routes/knowledge/tools_.skills.$skillId_.changes.tsx#2"
           },
           {
-            "location": "apps/web/src/routes/law/index.tsx#3"
+            "location": "apps/web/src/routes/law/index.tsx#5"
           },
           {
             "location": "apps/web/src/routes/mcp.oauth-callback.tsx#2"
@@ -99701,6 +100420,12 @@
             "location": "apps/web/src/hooks/open-work-question-slot.ts#3"
           },
           {
+            "location": "apps/web/src/hooks/use-is-page-held.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/account/page-notices.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/account/user-scoped-storage.ts#2"
           },
           {
@@ -99777,6 +100502,9 @@
           },
           {
             "location": "apps/web/src/lib/workspaces/create-matter-store.ts#3"
+          },
+          {
+            "location": "apps/web/src/lib/workspaces/entity-deletion-store.ts#1"
           },
           {
             "location": "apps/web/src/lib/workspaces/mutations/entities.ts#5"
@@ -99879,6 +100607,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/create-matter-dialog.tsx#8"
+          },
+          {
+            "location": "apps/web/src/features/session/page-notice-slot.tsx#5"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-first-use-import.tsx#8"
@@ -100008,6 +100739,9 @@
           },
           {
             "location": "apps/web/src/components/inspector/resolved-route-ids.ts#1"
+          },
+          {
+            "location": "apps/web/src/lib/account/page-notices.ts#1"
           },
           {
             "location": "apps/web/src/lib/organization/creation-state.ts#3"

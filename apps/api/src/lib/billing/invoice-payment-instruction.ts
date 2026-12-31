@@ -9,6 +9,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 /** A request for the printed invoice, never a record of payment. */
 export const paymentInstructionRequest = v.strictObject({
   method: v.picklist(INVOICE_PAYMENT_INSTRUCTIONS),
+  // Existing drafts and older clients acknowledge formats that cannot carry the request.
   xml: v.literal("unavailable"),
 });
 

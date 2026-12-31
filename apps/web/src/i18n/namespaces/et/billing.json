@@ -17,7 +17,7 @@
       "scope": "Kõik juurdepääsetavad toimikud. Maksete ja tagasimaksete puhul kasutatakse nende enda kuupäevi.",
       "title": "Kuu eksport raamatupidajale",
       "unsupported": "Mõnda dokumenti ei saa selles vormingus importida. Laadige fail alla ilma raamatupidamisimpordita.",
-      "xmlRefusal": "Kui kas või ühel arvel küsitakse sularaha- või kaardimakset, ei saa kogu kuu ZIP-arhiivi koos XML-failidega alla laadida. ZIP-arhiivi allalaadimiseks ilma XML-failideta valige „{option}“."
+      "xmlRefusal": "Kogu kuu ZIP-faili allalaadimiseks ilma XML-ita valige „{option}“."
     },
     "addEntry": "Lisa kanne",
     "amount": "Summa",
@@ -191,8 +191,8 @@
       "flatFee": "Selles toimikus kehtib kindeltasu: arve sisaldab kokkulepitud {amount} ja allolev aeg on sellega kaetud.",
       "flatFeeLine": "Kokkulepitud kindeltasu",
       "include": "Lisa sellele arvele",
-      "instructionNotice": "Salvestage mustand ja kontrollige enne väljastamist makseviisi. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
-      "instructionReview": "Kinnitage selles mustandis salvestatud makseviis. Arvel ei ole pangaandmeid ega makse QR-koodi. XML-eksport pole saadaval. Makset ei registreerita.",
+      "instructionNotice": "Salvestage mustand ja kontrollige enne väljastamist makseviisi. Arvel ei ole pangaandmeid ega makse QR-koodi. Mõni XML-vorming pole saadaval. Makset ei registreerita.",
+      "instructionReview": "Kinnitage selles mustandis salvestatud makseviis. Arvel ei ole pangaandmeid ega makse QR-koodi. Mõni XML-vorming pole saadaval. Makset ei registreerita.",
       "instructionUnavailable": "Valige selle valuuta või ostja puhul tavalised arveandmed.",
       "issueFailed": "Mustand salvestati, kuid arvet ei õnnestunud väljastada.",
       "issueInvoice": "Väljasta arve",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Käibemaksuta {net} · Käibemaks {vat}",
       "xmlBlocked": "XML-eksporti takistavad arved",
-      "xmlChoices": "Kui soovite tasumist sularahas või kaardiga, pole XML-eksport saadaval järgmiste valikute puhul: {formats}. PDF-faile ja arvutustabeleid saab endiselt eksportida.",
-      "xmlLimits": "Sularaha- või kaardimakset nõudvaid arveid ei saa eksportida e-arve ega raamatupidamise XML-ina. PDF ja arvutustabelid on endiselt saadaval."
+      "xmlChoices": "Sularaha- või kaardimakse korral ei saa seda arvet salvestada XML-vormingutes {formats}. Muudes vormingutes peavad säilima arve number ja olemasolu korral ka viide. PDF ja arvutustabelid on endiselt saadaval.",
+      "xmlCompanyMethod": "ABRA Flexi nõuab teie ettevõtte makseviiside loendis vastavat kirjet.",
+      "xmlLimits": "Valige muu vorming, salvestage PDF või arvutustabel või jätke need arved valikust välja.",
+      "xmlNumber": "See vorming muudaks arve numbrit.",
+      "xmlReference": "Selles vormingus ei saa arve viidet eraldi väljal säilitada.",
+      "xmlSellerRegistration": "Nende ridade puhul tuleb käibemaksukohustuslaste numbrid välja jätta, seega vajab see vorming müüja registrikoodi.",
+      "xmlSlovakInvoice": "See Slovakkia Peppoli eksport toetab ainult Slovakkia müüja ja ostja vahelisi euroarveid.",
+      "xmlVatMix": "Selles vormingus ei saa käibemaksu kohaldamisalast välja jäävat rida teiste käibemaksukategooriatega kombineerida. Valige võimalusel ISDOC, laadige alla PDF või esitage selle rea kohta eraldi arve."
     },
     "invoiceNarrative": "Arve selgitus",
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
