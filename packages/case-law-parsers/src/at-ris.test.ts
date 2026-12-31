@@ -955,4 +955,267 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       );
     }
   });
+
+  describe("round 4 quotation, label, layout-table, and ruling-table shapes", () => {
+    const numbersOf = (body: string) => {
+      const parsed = parseBody(body);
+      expect(parsed.textFidelity).toBeUndefined();
+      return {
+        numbers: parsed.documentAst.blocks.flatMap((b) =>
+          b.type === "paragraph" && b.number !== undefined ? [b.number] : [],
+        ),
+        doubt: parsed.marginNumberDoubt,
+      };
+    };
+
+    const p = (text: string, ct = "begruendung") =>
+      `<absatz ct="${ct}">${text}</absatz>`;
+
+    it.each([
+      [
+        "tab: straight-sign closed quotation skips foreign 3, 4",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Zitat:') +
+          p("3<tab/>Fremd eins.") +
+          p('4<tab/>Fremd zwei."') +
+          p("Schluss ohne Nummer."),
+        [1, 2],
+        false,
+      ],
+      [
+        "tab: straight-sign unclosed quotation sets doubt",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p('"Zitat:') +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei."),
+        [],
+        true,
+      ],
+      [
+        "tab: French guillemets «...» closed quotation skips foreign 3, 4",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("«Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.»"),
+        [1, 2],
+        false,
+      ],
+      [
+        "tab: German guillemets »...« closed quotation skips foreign 3, 4",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("»Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.«"),
+        [1, 2],
+        false,
+      ],
+      [
+        "tab: German single quotes ‚...‘ closed quotation skips foreign 3, 4",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("‚Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.‘"),
+        [1, 2],
+        false,
+      ],
+      [
+        "tab: broken „ in own 1 then inner closed „3 ... 4“ skips foreign 3, 4",
+        p("1<tab/>Offenes „Zitat ohne Schluss.") +
+          p("2<tab/>Zweiter eigener Absatz.") +
+          p("„Zitat:") +
+          p("3<tab/>Fremd eins.") +
+          p("4<tab/>Fremd zwei.“"),
+        [1, 2],
+        false,
+      ],
+      [
+        "tab: own last paragraph opening a quote in its middle keeps n3",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>Es heißt: „Satz A.") +
+          p("Satz B.“"),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "tab: own middle paragraph opening a quote in its middle keeps n3 and n4",
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>Es heißt: „Satz A.") +
+          p("Satz B.“") +
+          p("4<tab/>Vierter eigener Absatz."),
+        [1, 2, 3, 4],
+        false,
+      ],
+      [
+        "tab: own paragraph that is one whole quotation keeps n3",
+        p("1<tab/>Eins.") + p("2<tab/>Zwei.") + p("3<tab/>„Satz.“"),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        'tab: broken „ in own 3 followed by 4 and 5 with balanced "word" keeps 3, 4, 5',
+        p("1<tab/>Eins.") +
+          p("2<tab/>Zwei.") +
+          p("3<tab/>Offenes „Zitat.") +
+          p("4<tab/>Weiter.") +
+          p('5<tab/>Mit "Wort" im Satz.'),
+        [1, 2, 3, 4, 5],
+        false,
+      ],
+      [
+        "bracket: straight-sign closed quotation skips foreign [3], [4]",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('"Zitat:') +
+          p("[3] Fremd eins.") +
+          p('[4] Fremd zwei."'),
+        [1, 2],
+        false,
+      ],
+      [
+        "bracket: straight-sign unclosed quotation sets doubt",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p('"Zitat:') +
+          p("[3] Fremd eins.") +
+          p("[4] Fremd zwei."),
+        [],
+        true,
+      ],
+      [
+        "bracket: own paragraph opening a quote in its middle keeps n3",
+        p("Begründung:") +
+          p("[1] Eins.") +
+          p("[2] Zwei.") +
+          p("[3] Es heißt: „Satz A.") +
+          p("Satz B.“"),
+        [1, 2, 3],
+        false,
+      ],
+      [
+        "bracket: closed reasons heading list allows Gründe:, Begründung:, Entscheidungsgründe:",
+        p("Gründe:") + p("[1] Eins.") + p("[2] Zwei."),
+        [1, 2],
+        false,
+      ],
+      [
+        "bracket: Zitat: before [1], [2] is refused with doubt",
+        p("Zitat:") + p("[1] Fremd A.") + p("[2] Fremd B."),
+        [],
+        true,
+      ],
+      [
+        "bracket: Anmerkungen: before [1], [2] is refused with doubt",
+        p("Anmerkungen:") + p("[1] Fußnote A.") + p("[2] Fußnote B."),
+        [],
+        true,
+      ],
+      [
+        "bracket: borderless layout table with [1] EUR, [2] CHF stays text",
+        `<table><tr><td>${p("[1] EUR")}</td></tr><tr><td>${p("[2] CHF")}</td></tr></table>`,
+        [],
+        false,
+      ],
+      [
+        "bracket: empty [1] body with whitespace only is not numbered",
+        p("Begründung:") + p("[1]    ") + p("[2] Zweiter Absatz."),
+        [],
+        true,
+      ],
+    ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
+      const actual = numbersOf(body);
+      expect(actual.numbers).toEqual(expectedNumbers);
+      expect(actual.doubt).toBe(expectedDoubt);
+    });
+
+    it("keeps picture count at 1 on layout-table fallback after reading cell", () => {
+      const parsed = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Bild: <binary><src>a.png</src></binary></absatz></td></tr>' +
+          '<tr><td><absatz ct="text">Nur eine Spalte.</absatz></td></tr>' +
+          "</table>",
+      );
+      expect(parsed.layoutTables).toBe(1);
+      expect(parsed.embeddedFiles).toEqual([{ src: "a.png" }]);
+    });
+
+    it("handles standalone ct=spruch grid, letterhead under Spruch, bodyStarted on holding table, and LVwG table-only ruling", () => {
+      // Standalone 2x2 bordered grid with ct="spruch" and no heading -> ruling
+      const standaloneSpruch = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="spruch">Spalte 1</absatz></td><td><absatz ct="spruch">Spalte 2</absatz></td></tr>' +
+          '<tr><td><absatz ct="spruch">Wert 1</absatz></td><td><absatz ct="spruch">Wert 2</absatz></td></tr>' +
+          "</table>" +
+          '<absatz ct="norm">§ 1 AVG</absatz>',
+      );
+      const spruchTable = standaloneSpruch.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(spruchTable?.type === "table" ? spruchTable.role : undefined).toBe(
+        "holding",
+      );
+      // Holding table sets bodyStarted, so subsequent apparatus becomes publisher-note
+      const afterSpruch = standaloneSpruch.documentAst.blocks.find(
+        (b) => b.type === "paragraph" && b.plainText.includes("§ 1 AVG"),
+      );
+      expect(
+        afterSpruch?.type === "paragraph" ? afterSpruch.role : undefined,
+      ).toBe("publisher-note");
+
+      // Letterhead table (ct="kopf") directly under Spruch heading never gets role="holding"
+      const kopfUnderSpruch = parseBody(
+        "<ueberschrift>Spruch</ueberschrift>" +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="kopf">Gericht</absatz></td><td><absatz ct="kopf">Datum</absatz></td></tr>' +
+          '<tr><td><absatz ct="kopf">LVwG</absatz></td><td><absatz ct="kopf">01.01.2025</absatz></td></tr>' +
+          "</table>",
+      );
+      const kopfTable = kopfUnderSpruch.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(
+        kopfTable?.type === "table" ? kopfTable.role : undefined,
+      ).toBeUndefined();
+
+      // Letterhead table before head does NOT set bodyStarted (apparatus stays apparatus)
+      const kopfBeforeApparatus = parseBody(
+        '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="kopf">Gericht</absatz></td><td><absatz ct="kopf">Datum</absatz></td></tr>' +
+          '<tr><td><absatz ct="kopf">LVwG</absatz></td><td><absatz ct="kopf">01.01.2025</absatz></td></tr>' +
+          "</table>" +
+          '<absatz ct="norm">§ 1 AVG</absatz>',
+      );
+      const appBeforeBody = kopfBeforeApparatus.documentAst.blocks.find(
+        (b) => b.type === "paragraph" && b.plainText.includes("§ 1 AVG"),
+      );
+      expect(
+        appBeforeBody?.type === "paragraph" ? appBeforeBody.role : undefined,
+      ).toBe("apparatus");
+
+      // Table-only ruling after an LVwG bench recital followed by Begründung
+      const lvwgTableRuling = parseBody(
+        '<absatz ct="text">Das Landesverwaltungsgericht Oberösterreich hat durch seinen Richter Dr. Muster zu Recht erkannt:</absatz>' +
+          '<table style="border: solid 1px black">' +
+          '<tr><td><absatz ct="text">Punkt</absatz></td><td><absatz ct="text">Betrag</absatz></td></tr>' +
+          '<tr><td><absatz ct="text">I.</absatz></td><td><absatz ct="text">EUR 100</absatz></td></tr>' +
+          "</table>" +
+          "<ueberschrift>Begründung</ueberschrift>" +
+          '<absatz ct="text">Die Beschwerde ist begründet.</absatz>',
+      );
+      const lvwgTable = lvwgTableRuling.documentAst.blocks.find(
+        (b) => b.type === "table",
+      );
+      expect(lvwgTable?.type === "table" ? lvwgTable.role : undefined).toBe(
+        "holding",
+      );
+    });
+  });
 });

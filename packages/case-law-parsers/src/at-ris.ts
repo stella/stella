@@ -373,59 +373,144 @@ const titlesHeadMatter = (next: RisItem | undefined): boolean => {
   return isApparatusRole(role) || role === "intro" || role === "case-number";
 };
 
-const OPENING_QUOTE_RE = /^[„"»«]/u;
-const CLOSING_QUOTE_END_RE = /[“”«"]$/u;
 const LEADING_MARGIN_NUMBER_RE = /^\d+\s+/u;
+const LETTER_RE = /\p{L}/u;
 
-const updateQuoteDepth = (depth: number, text: string): number => {
-  let current = depth;
-  for (const ch of text) {
-    if (ch === "„" || ch === "»") {
-      current += 1;
-    } else if (ch === "“" || ch === "”" || ch === "«") {
-      current = Math.max(0, current - 1);
-    } else if (ch === '"' && current > 0) {
-      current -= 1;
+type QuoteKind =
+  | "german-double"
+  | "german-single"
+  | "guillemet-r"
+  | "guillemet-l"
+  | "straight";
+
+type QuoteFrame = {
+  readonly kind: QuoteKind;
+  readonly memberIndices: number[];
+};
+
+type QuoteAnalysis = {
+  /** Paragraph indices strictly inside a properly closed quotation. */
+  readonly closedQuoted: ReadonlySet<number>;
+  /** Paragraph indices inside an unclosed straight-sign (`"`) quotation. */
+  readonly unclosedStraight: ReadonlySet<number>;
+};
+
+const popMatchingFrame = (
+  stack: QuoteFrame[],
+  kind: QuoteKind,
+  closed: Set<number>,
+): boolean => {
+  const top = stack.at(-1);
+  if (top?.kind !== kind) {
+    return false;
+  }
+  stack.pop();
+  for (const member of top.memberIndices) {
+    closed.add(member);
+  }
+  return true;
+};
+
+const scanParagraphQuotes = (
+  text: string,
+  stack: QuoteFrame[],
+  closed: Set<number>,
+): void => {
+  const chars = [...text];
+  let remainingStraight = 0;
+  for (const ch of chars) {
+    if (ch === '"') {
+      remainingStraight += 1;
     }
   }
-  return current;
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (ch === "„") {
+      stack.push({ kind: "german-double", memberIndices: [] });
+    } else if (ch === "“" || ch === "”") {
+      popMatchingFrame(stack, "german-double", closed);
+    } else if (ch === "‚") {
+      stack.push({ kind: "german-single", memberIndices: [] });
+    } else if (
+      ch === "‘" ||
+      (ch === "’" &&
+        !(
+          LETTER_RE.test(chars[i - 1] ?? "") &&
+          LETTER_RE.test(chars[i + 1] ?? "")
+        ))
+    ) {
+      popMatchingFrame(stack, "german-single", closed);
+    } else if (ch === "»") {
+      if (!popMatchingFrame(stack, "guillemet-l", closed)) {
+        stack.push({ kind: "guillemet-r", memberIndices: [] });
+      }
+    } else if (ch === "«") {
+      if (!popMatchingFrame(stack, "guillemet-r", closed)) {
+        stack.push({ kind: "guillemet-l", memberIndices: [] });
+      }
+    } else if (ch === '"') {
+      if (!popMatchingFrame(stack, "straight", closed)) {
+        if (
+          remainingStraight === 1 &&
+          popMatchingFrame(stack, "german-double", closed)
+        ) {
+          // Mixed RIS quotation opened with „ and closed with straight ".
+        } else {
+          stack.push({ kind: "straight", memberIndices: [] });
+        }
+      }
+      remainingStraight -= 1;
+    }
+  }
 };
 
 /**
- * Mark paragraph indices that belong to a properly closed quotation block.
- * An unclosed quotation (depth stays > 0 at document end) is NOT marked, so
- * a broken quote never silences later rising-by-one XML margin numbers.
+ * Analyze multi-paragraph quotations with a quote stack so:
+ * - An own paragraph opening a quotation in its middle (or carrying a whole
+ *   quote after its own margin number) is at stack depth 0 on entry and stays
+ *   the court's own; only subsequent paragraphs inside the quote are members.
+ * - An inner closed quotation (`„...“`, `«...»`, `»...«`, `‚...‘`, `"..."`)
+ *   closes its own span even after an earlier unclosed directional `„`.
+ * - An unclosed straight-sign (`"`) quotation records its members in
+ *   `unclosedStraight`, because straight quotes have no direction and must
+ *   trigger `doubt: true` when candidate margin numbers fall inside them.
  */
-const closedQuotedIndices = (
+const OPENING_QUOTE_START_RE = /^[„"»«‚]/u;
+
+const analyzeQuotations = (
   texts: readonly (string | undefined)[],
-): Set<number> => {
-  const closed = new Set<number>();
-  let depth = 0;
-  let openSpan: number[] = [];
+): QuoteAnalysis => {
+  const closedQuoted = new Set<number>();
+  const stack: QuoteFrame[] = [];
 
   for (const [index, text] of texts.entries()) {
     if (text === undefined) {
       continue;
     }
-    const opensAtStart = OPENING_QUOTE_RE.test(text);
-    const nextDepth = updateQuoteDepth(depth, text);
-
-    if (depth > 0) {
-      openSpan.push(index);
-      if (nextDepth === 0) {
-        for (const member of openSpan) {
-          closed.add(member);
-        }
-        openSpan = [];
-      }
-    } else if (nextDepth > 0) {
-      openSpan = [index];
-    } else if (opensAtStart && CLOSING_QUOTE_END_RE.test(text.trimEnd())) {
-      closed.add(index);
+    const depthBefore = stack.length;
+    const topBefore = stack.at(-1);
+    if (topBefore !== undefined) {
+      topBefore.memberIndices.push(index);
     }
-    depth = nextDepth;
+    scanParagraphQuotes(text, stack, closedQuoted);
+    if (
+      depthBefore === 0 &&
+      stack.length > 0 &&
+      OPENING_QUOTE_START_RE.test(text)
+    ) {
+      stack[0]?.memberIndices.push(index);
+    }
   }
-  return closed;
+
+  const unclosedStraight = new Set<number>();
+  for (const frame of stack) {
+    if (frame.kind === "straight") {
+      for (const member of frame.memberIndices) {
+        unclosedStraight.add(member);
+      }
+    }
+  }
+  return { closedQuoted, unclosedStraight };
 };
 
 type ResolvedMarginNumbers = {
@@ -458,7 +543,7 @@ const resolveXmlMarginNumbers = (
       ? line.text
       : line.text.replace(LEADING_MARGIN_NUMBER_RE, "");
   });
-  const closedQuoted = closedQuotedIndices(postTexts);
+  const { closedQuoted, unclosedStraight } = analyzeQuotations(postTexts);
   const candidates: { unitIndex: number; number: number }[] = [];
   let expected = 1;
 
@@ -473,6 +558,9 @@ const resolveXmlMarginNumbers = (
     }
     if (closedQuoted.has(index)) {
       continue;
+    }
+    if (unclosedStraight.has(index)) {
+      return { numbers: new Map(), doubt: true };
     }
     if (unit.marginNumber === expected) {
       candidates.push({ unitIndex: index, number: unit.marginNumber });
@@ -498,7 +586,7 @@ const resolveXmlMarginNumbers = (
 };
 
 const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
-const SHORT_REASON_LABEL_RE = /^[^\n]{1,40}:$/u;
+const REASONS_HEADING_RE = /^(?:entscheidungsgründe|begründung|gründe)\s*:?$/iu;
 
 const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
   block.type === "paragraph" &&
@@ -511,14 +599,16 @@ const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
 
 /**
  * Extract strict OGH `[N]` margin numbers directly from printed brackets.
- * Skips closed quotations, never synthesizes missing numbers, and flags doubt
- * (leaving labels in text) on jumps, restarts, lone `[1]`, or bracket runs
- * preceded by substantive unnumbered reasoning (such as endnotes `[1]`, `[2]`).
+ * Skips closed quotations and layout-table cells, never synthesizes missing
+ * numbers, and flags doubt (leaving labels in text) on jumps, restarts, lone
+ * `[1]`, unclosed straight-sign quotes, or bracket runs preceded by any
+ * unnumbered reasoning line outside the closed reasons-heading list.
  */
 const applyBracketMarginNumbers = (
   blocks: readonly Block[],
+  tableParagraphBlocks: ReadonlySet<number>,
 ): { blocks: Block[]; doubt: boolean; prefixes: Map<number, string> } => {
-  const closedQuoted = closedQuotedIndices(
+  const { closedQuoted, unclosedStraight } = analyzeQuotations(
     blocks.map((block) =>
       block.type === "paragraph" ? block.plainText : undefined,
     ),
@@ -527,7 +617,10 @@ const applyBracketMarginNumbers = (
   let substantiveUnnumberedBeforeFirst = 0;
 
   for (const [blockIndex, block] of blocks.entries()) {
-    if (!isBracketBodyParagraph(block)) {
+    if (
+      !isBracketBodyParagraph(block) ||
+      tableParagraphBlocks.has(blockIndex)
+    ) {
       continue;
     }
     if (closedQuoted.has(blockIndex)) {
@@ -540,11 +633,14 @@ const applyBracketMarginNumbers = (
       num !== undefined &&
       block.plainText.slice(match[0].length).trim() !== ""
     ) {
+      if (unclosedStraight.has(blockIndex)) {
+        return { blocks: [...blocks], doubt: true, prefixes: new Map() };
+      }
       candidates.push({ blockIndex, number: Number(num) });
     } else if (
       candidates.length === 0 &&
       block.role === "argumentation" &&
-      !SHORT_REASON_LABEL_RE.test(block.plainText.trim())
+      !REASONS_HEADING_RE.test(block.plainText.trim())
     ) {
       substantiveUnnumberedBeforeFirst += 1;
     }
@@ -585,11 +681,17 @@ const applyBracketMarginNumbers = (
   return { blocks: numbered, doubt: false, prefixes };
 };
 
-const finalizeMarginNumbering = (
-  blocks: Block[],
-  xmlMargin: ResolvedMarginNumbers,
-  xmlStrippedPrefixes: ReadonlyMap<number, string>,
-): {
+const finalizeMarginNumbering = ({
+  blocks,
+  xmlMargin,
+  xmlStrippedPrefixes,
+  tableParagraphBlocks,
+}: {
+  blocks: Block[];
+  xmlMargin: ResolvedMarginNumbers;
+  xmlStrippedPrefixes: ReadonlyMap<number, string>;
+  tableParagraphBlocks: ReadonlySet<number>;
+}): {
   blocks: Block[];
   doubt: boolean;
   strippedPrefixes: ReadonlyMap<number, string>;
@@ -601,7 +703,7 @@ const finalizeMarginNumbering = (
       strippedPrefixes: xmlStrippedPrefixes,
     };
   }
-  const bracket = applyBracketMarginNumbers(blocks);
+  const bracket = applyBracketMarginNumbers(blocks, tableParagraphBlocks);
   return {
     blocks: bracket.blocks,
     doubt: bracket.doubt,
@@ -626,6 +728,12 @@ const tableRoleInRuling = ({
   units: readonly RisItem[];
   courtRoles: readonly (ParagraphRole | undefined)[];
 }): "holding" | undefined => {
+  if (item.contentType === "kopf") {
+    return undefined;
+  }
+  if (courtTextSection(item.contentType) === "operative") {
+    return "holding";
+  }
   const prevBlock = blocks.at(-1);
   if (
     prevBlock?.type === "heading" &&
@@ -633,19 +741,28 @@ const tableRoleInRuling = ({
   ) {
     return "holding";
   }
-  if (!bodyStarted) {
+  const afterRecital =
+    prevBlock?.type === "paragraph" &&
+    prevBlock.role === "intro" &&
+    isAtBenchRecital(prevBlock.plainText);
+  if (!bodyStarted && !afterRecital) {
     return undefined;
   }
-  if (courtTextSection(item.contentType) === "operative") {
-    return "holding";
-  }
-  if (prevBlock?.type === "paragraph" && prevBlock.role === "holding") {
+  if (
+    afterRecital ||
+    (prevBlock?.type === "paragraph" && prevBlock.role === "holding")
+  ) {
     for (let next = index + 1; next < units.length; next += 1) {
       const candidate = units[next];
       if (candidate?.type === "break") {
         continue;
       }
-      return courtRoles[next] === "holding" ? "holding" : undefined;
+      const nextRole = courtRoles[next];
+      return nextRole === "holding" ||
+        nextRole === "argumentation" ||
+        candidate?.type === "heading"
+        ? "holding"
+        : undefined;
     }
   }
   return undefined;
@@ -719,6 +836,7 @@ export const parseRisDecisionXml = (
 
   const blocks: Block[] = [];
   const xmlStrippedPrefixes = new Map<number, string>();
+  const tableParagraphBlocks = new Set<number>();
   const sections = new Map<string, string[]>();
   let blockIndex = 0;
   let bodyStarted = false;
@@ -839,6 +957,9 @@ export const parseRisDecisionXml = (
       inlines,
       plainText: text,
     } satisfies ParagraphBlock;
+    if (item.fromTable === true) {
+      tableParagraphBlocks.add(blocks.length);
+    }
     blocks.push(block);
     bodyStarted ||= startsDecisionBody(block);
   }
@@ -850,7 +971,12 @@ export const parseRisDecisionXml = (
     blocks: finalBlocks,
     doubt: marginNumberDoubt,
     strippedPrefixes,
-  } = finalizeMarginNumbering(blocks, xmlMargin, xmlStrippedPrefixes);
+  } = finalizeMarginNumbering({
+    blocks,
+    xmlMargin,
+    xmlStrippedPrefixes,
+    tableParagraphBlocks,
+  });
   const textFidelity = risBlocksTextFidelity(
     content,
     finalBlocks,

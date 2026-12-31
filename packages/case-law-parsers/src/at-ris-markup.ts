@@ -133,6 +133,8 @@ export type RisItem =
       marginNumber?: number | undefined;
       /** Nesting depth for `<listelem>` items (1..4). */
       listDepth?: ParagraphListDepth | undefined;
+      /** True when emitted from inside a layout table cell. */
+      fromTable?: true | undefined;
       inlines: Inline[];
     }
   | {
@@ -631,7 +633,7 @@ const readDataTable = (
     return undefined;
   }
   const rowEls = collectTableRows(table);
-  if (rowEls.length < 2 || !hasVisibleTableBorder(table, rowEls)) {
+  if (!hasVisibleTableBorder(table, rowEls)) {
     return undefined;
   }
   const rows: TableCell[][] = [];
@@ -745,6 +747,7 @@ const readRisBlocks = (
       element: "text",
       contentType: undefined,
       layout: undefined,
+      ...(inTable ? { fromTable: true as const } : {}),
       inlines: readInlineNodes(run, reader),
     });
     run = [];
@@ -837,6 +840,7 @@ const readRisBlocks = (
           layout: attr(node, "typ"),
           ...(marginNumber === undefined ? {} : { marginNumber }),
           ...(itemListDepth === undefined ? {} : { listDepth: itemListDepth }),
+          ...(inTable ? { fromTable: true as const } : {}),
           inlines: readInlineNodes(node.children, reader),
         });
         break;
