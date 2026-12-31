@@ -588,3 +588,64 @@ describe("wire round trip (properties)", () => {
     );
   });
 });
+
+test("raw inline projection removes only gaps removed by the published projection", async () => {
+  const gap = fc.constantFrom(
+    " ",
+    "  ",
+    "\u00a0",
+    "\u202f",
+    "\u2009",
+    "\t",
+    "\n",
+    " \t\n",
+  );
+  const raw = fc.oneof(
+    fc.constant("Súd\u00a0s a dnes  r u š í"),
+    fc
+      .array(
+        fc.tuple(
+          fc.constantFrom(
+            "Súd",
+            "s a",
+            "r u š í",
+            "x y z q",
+            "j e",
+            "dnes",
+            "a",
+            "b",
+            "c",
+            "d",
+          ),
+          gap,
+        ),
+        { minLength: 1, maxLength: 20 },
+      )
+      .map((parts) => parts.flat().join("")),
+  );
+  const boundaries = (value: string) => {
+    const offsets = new Set<number>();
+    let count = 0;
+    for (const char of value.trim()) {
+      if (/\s/u.test(char)) {
+        offsets.add(count);
+      } else {
+        count++;
+      }
+    }
+    return offsets;
+  };
+  await assertProperty(
+    "raw inline projection removes only gaps removed by the published projection",
+    fc.property(raw, (text) => {
+      const rawInlines = [{ type: "text", text }] as const;
+      const published = projectPlainText(rawInlines, "published");
+      const current = projectPlainText(rawInlines);
+      expect(current.replaceAll(/\s/gu, "")).toBe(text.replaceAll(/\s/gu, ""));
+      expect(boundaries(published).isSubsetOf(boundaries(current))).toBe(true);
+    }),
+  );
+  expect(
+    projectPlainText([{ type: "text", text: "Súd r u\u00a0š í rozsudok" }]),
+  ).toBe("Súd ruší rozsudok");
+});

@@ -264,7 +264,7 @@ test("whole words preserve only existing joins, never a printed boundary", () =>
     const letters = Array.from(word);
     const printed = letters.join(" ");
     const line = `Text ${printed} text`;
-    expect(collapseLetterSpacing(line, { reading: "cz-us-v53" })).toBe(
+    expect(collapseLetterSpacing(line, { reading: "published" })).toBe(
       `Text ${word} text`,
     );
     expect(collapseSpacedLetters(line)).toBe(`Text ${word} text`);

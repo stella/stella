@@ -100,7 +100,6 @@ import {
   type DecisionDocumentAst,
   hasInlineChildren,
   type Inline,
-  NALUS_SPACING,
   type ParagraphRole,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
@@ -132,8 +131,6 @@ import {
   separateOpinionHeading,
   separateOpinionHeadingNamesAuthor,
 } from "@stll/legal-ast/separate-opinion-heading";
-
-// parser-output-unchanged: [cz-us] Keep the v53 output unchanged in this change for both printed lines and document-wide word evidence.
 
 // ── Public API ─────────────────────────────────────────────
 
@@ -173,7 +170,7 @@ export const parseUsDecisionHtml = (
 
   const lines = extractLines($, docContent);
   const blocks = courtParagraphNumbers(
-    withAttestedLetterSpacing(classifyUsDocumentLines(lines), NALUS_SPACING),
+    withAttestedLetterSpacing(classifyUsDocumentLines(lines)),
     {
       parser: "cz-us",
       caseNumber: input.caseNumber,
@@ -205,7 +202,7 @@ export const parseUsDecisionHtml = (
   const ast: DecisionDocumentAst = {
     version: 1,
     source: {
-      system: NALUS_SPACING.system,
+      system: "nalus.usoud.cz",
       documentId: hiddenMeta.docId ?? input.caseNumber,
       webUrl: "",
       printUrl: "",
@@ -546,7 +543,7 @@ const reflowUsLines = (
       reading === null ? inlines : mapInlineText(inlines, reading.clean),
     );
   const spelled = (inlines: readonly Inline[]): Inline[] =>
-    readInlineLetterSpacing(inlines, NALUS_SPACING);
+    readInlineLetterSpacing(inlines);
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;

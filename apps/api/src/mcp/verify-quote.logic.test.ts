@@ -305,7 +305,8 @@ describe("quotation verification", () => {
         fc.nat(),
         fc.nat(),
         (chars, first, second) => {
-          const body = chars.join("");
+          const source = paragraph(chars.join(""), 2);
+          const body = corpusBlockTextProjection([source])(source);
           const prefix = "Záhlaví\n\n";
           const text = `${prefix}${body}\n\nKonec`;
           let start = Math.min(first % body.length, second % body.length);
@@ -331,11 +332,7 @@ describe("quotation verification", () => {
             text,
             quote,
             located: locateDecisionBlocks(
-              [
-                paragraph("Záhlaví", 1),
-                paragraph(body, 2),
-                paragraph("Konec", 3),
-              ],
+              [paragraph("Záhlaví", 1), source, paragraph("Konec", 3)],
               text,
             ),
             url: null,

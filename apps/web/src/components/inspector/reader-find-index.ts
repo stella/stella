@@ -37,7 +37,7 @@ export type ReaderFindMatch = {
 };
 
 const SKIPPED_TEXT_SELECTOR =
-  "[data-reader-chrome], [aria-hidden='true'], .sr-only, script, style";
+  "[data-reader-elided], [data-reader-chrome], [aria-hidden='true'], .sr-only, script, style";
 const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 const BLOCK_SELECTOR =
   "p, li, dt, dd, h1, h2, h3, h4, h5, h6, td, th, blockquote, pre, figcaption";

@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import type { Inline } from "@stll/legal-ast/document-ast";
+import { foldMarkText } from "@stll/decision-reader/query-marks";
+import { createReaderSearchIndex } from "@stll/decision-reader/reader-search";
+import { displayElisions, drawnText } from "@stll/legal-ast/display-elision";
+import {
+  type Block,
+  type Inline,
+  projectPlainText,
+} from "@stll/legal-ast/document-ast";
+import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   corpusBlockTextProjection,
   projectCorpusFulltext,
 } from "@/api/lib/case-law/corpus-plain-text";
+import { verifyQuote } from "@/api/mcp/verify-quote.logic";
 
 const noteCall = (label: string, href = "#note"): Inline => ({
   type: "link",
@@ -149,4 +158,90 @@ test("adding note brackets preserves the stored spacing reading", () => {
       `Text ${word} text [5]`,
     );
   }
+});
+
+test("each stored block has one reading across display, copy, find, AI, quotes and indexing", async () => {
+  await assertProperty(
+    "each stored block has one reading across display, copy, find, AI, quotes and indexing",
+    fc.property(
+      fc.oneof(
+        fc
+          .array(
+            fc.constantFrom(
+              "x y z q",
+              "s a",
+              "rozhodnutí",
+              "p o d l e",
+              "A B C D",
+              "r u š í",
+              "j e p o v i n n ý",
+            ),
+            { minLength: 1, maxLength: 6 },
+          )
+          .map((words) => `Súd ${words.join(" ")} dnes`),
+        fc.constantFrom(
+          "Text x y z q text",
+          "Súd j e p o v i n n ý rozhodnúť",
+          "Súd r u\u00a0š í rozsudok",
+          "Body  A B C D  platia",
+          "Soud p o d l e zákona",
+          "Súd\u00a0s a dnes  r u š í",
+        ),
+      ),
+      fc.nat(),
+      (text, cut) => {
+        const split = cut % (text.length + 1);
+        const inlines: Inline[] = [
+          { type: "text", text: text.slice(0, split) },
+          {
+            type: "bold",
+            children: [{ type: "text", text: text.slice(split) }],
+          },
+        ];
+        for (const plainText of [
+          projectPlainText(inlines, "published"),
+          projectPlainText(inlines),
+        ]) {
+          const cell = { inlines, plainText };
+          const common = { id: "p", anchorId: "p", ...cell };
+          const blocks: Block[] = [
+            { ...common, type: "paragraph" },
+            { ...common, type: "heading", level: 1 },
+            {
+              ...common,
+              type: "paragraph",
+              note: { type: "footnote", label: "1" },
+            },
+            {
+              id: "t",
+              anchorId: "t",
+              type: "table",
+              rows: [[cell]],
+              plainText,
+            },
+          ];
+          for (const block of blocks) {
+            const served = corpusBlockTextProjection([block])(block);
+            expect(served).toBe(plainText);
+            expect(corpusBlockTextProjection([block], "index")(block)).toBe(
+              plainText,
+            );
+            const pieces = buildDocumentAstSearchPieces([block]);
+            const copy = drawnText(
+              text,
+              displayElisions(text, pieces.at(0)?.spacing),
+            ).replaceAll(/\s+/gu, " ");
+            expect(copy).toBe(plainText.replaceAll(/\s+/gu, " "));
+            expect(
+              createReaderSearchIndex(pieces).pieces.at(0)?.folded.text,
+            ).toBe(foldMarkText(plainText).text);
+            expect(
+              verifyQuote({ text: served, quote: copy, located: [], url: null })
+                .status,
+            ).toBe("exact");
+          }
+        }
+      },
+    ),
+  );
 });

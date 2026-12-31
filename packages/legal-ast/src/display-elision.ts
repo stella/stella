@@ -18,7 +18,10 @@
  * reader draws a spaced word the way search folds it.
  */
 
-import { letterSpacingJoins } from "@stll/text-normalize";
+import {
+  letterSpacingJoins,
+  type LetterSpacingOptions,
+} from "@stll/text-normalize";
 
 export const DISPLAY_ELISION_KIND = {
   /** A space between the letters of a letter-spaced word. */
@@ -59,8 +62,10 @@ const elisionRanges = (
  * owner's fold removes, so the drawn text, its spaces squeezed as a browser
  * draws them, is the fold.
  */
-const letterSpacingElisions = (text: string): DisplayElision[] =>
-  elisionRanges(letterSpacingJoins(text), DISPLAY_ELISION_KIND.LETTER_SPACING);
+export const displaySpacingJoins = (
+  text: string,
+  reading?: LetterSpacingOptions["reading"],
+) => letterSpacingJoins(text.replaceAll("\u00a0", " "), reading);
 
 const QUOTE = '"';
 const BACKSLASH = "\\";
@@ -99,10 +104,17 @@ const escapedQuoteElisions = (text: string): DisplayElision[] => {
 };
 
 /** Every elision in `text`, ordered by start and non-overlapping. */
-export const displayElisions = (text: string): DisplayElision[] =>
-  [...letterSpacingElisions(text), ...escapedQuoteElisions(text)].toSorted(
-    (left, right) => left.start - right.start,
-  );
+export const displayElisions = (
+  text: string,
+  reading?: LetterSpacingOptions["reading"],
+): DisplayElision[] =>
+  [
+    ...elisionRanges(
+      displaySpacingJoins(text, reading),
+      DISPLAY_ELISION_KIND.LETTER_SPACING,
+    ),
+    ...escapedQuoteElisions(text),
+  ].toSorted((left, right) => left.start - right.start);
 
 /** The source with the elided ranges left out: what a reader draws. */
 export const drawnText = (

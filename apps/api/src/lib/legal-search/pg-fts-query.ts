@@ -41,16 +41,18 @@ export const buildPgFtsSearchSql = ({
     ...new Set(configs.flatMap((config) => config.languages)),
   ];
 
-  const { folded, tokens, printed } = readCorpusFreeText(query);
+  const { folded, tokens, alternatives: readings } = readCorpusFreeText(query);
   const terms = [...new Set(tokens.map(({ value }) => value))];
-  const printedTerms = new Set(printed?.tokens.map(({ value }) => value));
+  const printedTerms = new Set(
+    readings.flatMap((reading) => reading.tokens.map(({ value }) => value)),
+  );
   for (const term of terms) {
     printedTerms.delete(term);
   }
   const alternatives =
     match === "any"
       ? [...printedTerms]
-      : [printed?.folded].filter((value) => value !== undefined);
+      : readings.map((reading) => reading.folded);
   const branches = configs.flatMap((config) => {
     const options = {
       regconfig: sql`${config.regconfig}::regconfig`,

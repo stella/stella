@@ -71,7 +71,7 @@ export const createReaderSearchIndex = (
   const starts: number[] = [];
   const ends: number[] = [];
   for (const [pieceIndex, piece] of pieces.entries()) {
-    const folded = foldMarkText(piece.text);
+    const folded = foldMarkText(piece.text, piece.spacing);
     indexed.push({ id: piece.id, folded });
     for (const span of wordSpans(folded.text)) {
       wordText.push(folded.text.slice(span.start, span.end));

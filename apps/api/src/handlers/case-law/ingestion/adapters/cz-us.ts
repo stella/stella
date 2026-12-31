@@ -108,7 +108,7 @@ import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
-import { type DocumentAst, NALUS_SPACING } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { reflowPrintedText } from "@stll/legal-ast/hard-wrapped-lines";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
@@ -1260,7 +1260,6 @@ const parseDecisionPage = ({
     language: "cs",
     decisionDate: parsed.decisionDate,
     decisionType: decisionForm?.toLowerCase(),
-    spacingReading: NALUS_SPACING.reading,
     fulltext: resolvedFulltext,
     sections,
     sourceUrl,

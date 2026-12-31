@@ -6,7 +6,7 @@
  */
 
 import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
-import { type Block, NALUS_SPACING } from "@stll/legal-ast/document-ast";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 // parser-output-unchanged: delegates logging through the host-registered parser logger sink.
 import { getParserLogger } from "./parser-logger";
@@ -51,10 +51,7 @@ export const courtParagraphNumbers = (
   blocks: readonly Block[],
   subject: LeadingMarkerSubject,
 ): Block[] => {
-  const numbering = extractCourtParagraphNumbers(
-    blocks,
-    subject.parser === "cz-us" ? NALUS_SPACING.reading : undefined,
-  );
+  const numbering = extractCourtParagraphNumbers(blocks);
   if (numbering.type === "numbered" && numbering.evidence.length > 0) {
     getParserLogger()?.warn(PARAGRAPH_NUMBERING_EVIDENCE, {
       parser: subject.parser,

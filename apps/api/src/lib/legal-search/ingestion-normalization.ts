@@ -23,7 +23,6 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 import {
   type DocumentAst,
-  documentSpacingReading,
   normalizeEditionHyphens,
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
@@ -285,23 +284,6 @@ const withDetailRefutations = (
     : { ...result, refutedFields: open };
 };
 
-const sanitizeTextField = (field: TextField): TextField => {
-  switch (field.type) {
-    case TEXT_FIELD_TYPE.ABSENT:
-      return field;
-    case TEXT_FIELD_TYPE.PRESENT: {
-      const text = stripDangerousChars(field.text).trim();
-      return text.length === 0
-        ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
-        : presentTextField(text);
-    }
-    default: {
-      field satisfies never;
-      return panic(`Unhandled decision text field: ${String(field)}`);
-    }
-  }
-};
-
 /**
  * Sanitize text fields before DB insertion. Postgres rejects null bytes in
  * text columns. Keeping this at the ingestion boundary means adapters and
@@ -344,7 +326,7 @@ export const sanitizeResult = (
       }),
     );
   }
-  const { spacingReading, ...result } = normalizeWordHyphensInDecision(input);
+  const result = normalizeWordHyphensInDecision(input);
   const strip = (value: string | undefined): string | undefined =>
     value ? stripDangerousChars(value) : undefined;
 
@@ -387,13 +369,24 @@ export const sanitizeResult = (
     ? withStableBlockAnchors(withProjectedPlainText(readableAst))
     : EMPTY_AST;
 
-  const reading =
-    spacingReading ??
-    (isPreparedDocumentAst(documentAst)
-      ? documentSpacingReading(documentAst)
-      : undefined);
   const { caseNumber, caseNumberType, identifiers } =
     decisionReferenceOf(result);
+  const sanitizeTextField = (field: TextField): TextField => {
+    switch (field.type) {
+      case TEXT_FIELD_TYPE.ABSENT:
+        return field;
+      case TEXT_FIELD_TYPE.PRESENT: {
+        const text = stripDangerousChars(field.text).trim();
+        return text.length === 0
+          ? absentTextField(TEXT_ABSENCE_REASON.PARSE_FAILED)
+          : presentTextField(text);
+      }
+      default: {
+        field satisfies never;
+        return panic(`Unhandled decision text field: ${String(field)}`);
+      }
+    }
+  };
   const textFields = {
     [DECISION_TEXT_FIELD.ABSTRACT]: sanitizeTextField(
       result.textFields[DECISION_TEXT_FIELD.ABSTRACT],
@@ -507,7 +500,7 @@ export const sanitizeResult = (
         legacyCaseNumber: strip(result.legacyCaseNumber),
         sheetNumber: strip(result.sheetNumber),
         fulltext: result.fulltext
-          ? collapseSpacedLetters(strip(result.fulltext) ?? "", reading)
+          ? collapseSpacedLetters(strip(result.fulltext) ?? "")
           : undefined,
         ecli,
         decisionDate: boundDecisionDate(result.decisionDate),
@@ -523,7 +516,7 @@ export const sanitizeResult = (
           ...section,
           title:
             section.title === null ? null : stripDangerousChars(section.title),
-          text: collapseSpacedLetters(strip(section.text) ?? "", reading),
+          text: collapseSpacedLetters(strip(section.text) ?? ""),
         })),
         documentAst,
         citationScopes:

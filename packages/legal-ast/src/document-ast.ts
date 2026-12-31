@@ -62,7 +62,6 @@ import * as v from "valibot";
 // parser-output-unchanged: [case-law-citations] the gap is written for statutes only; citation extraction reads decisions, which refuse it.
 import { pushEach } from "@stll/collections";
 import {
-  collapsePrintedSpacing,
   collapseSpacedLetters,
   type LetterSpacingOptions,
 } from "@stll/text-normalize";
@@ -645,15 +644,7 @@ export type DecisionDocumentAst = DocumentAst<DecisionMetadata>;
 export const plainTextOf = (inlines: readonly Inline[]): string =>
   flattenInlineText(inlines, "rendered");
 
-export const NALUS_SPACING = {
-  system: "nalus.usoud.cz",
-  reading: "cz-us-v53",
-} as const;
-
-export const documentSpacingReading = (ast: DocumentAst) =>
-  ast.source.system === NALUS_SPACING.system
-    ? NALUS_SPACING.reading
-    : undefined;
+const PUBLISHED_READING = "published";
 
 /**
  * Trailing spaces and tabs before a line break, which carry no meaning
@@ -681,22 +672,31 @@ export const projectPlainText = (
   inlines: readonly Inline[],
   reading?: LetterSpacingOptions["reading"],
 ): string => {
-  const text = flattenInlineText(inlines);
-  if (reading === NALUS_SPACING.reading) {
-    return collapseSpacedLetters(
-      text.replaceAll("\u00a0", " ").replace(SPACE_BEFORE_NEWLINE, "\n").trim(),
-      reading,
-    );
-  }
-  return collapsePrintedSpacing(text)
+  const text = flattenInlineText(inlines)
+    .replaceAll("\u00a0", " ")
     .replace(SPACE_BEFORE_NEWLINE, "\n")
     .trim();
+  return collapseSpacedLetters(text, reading);
 };
 
-// Version-one wire rows without a derived field predate word evidence.
-// Only omit a field if that same decoder will reconstruct its exact value.
+// An omitted wire field always decodes with the original projection.
 const wirePlainText = (inlines: readonly Inline[]) =>
-  projectPlainText(inlines, NALUS_SPACING.reading);
+  projectPlainText(inlines, PUBLISHED_READING);
+
+/** A saved reading belongs to the individual block or cell, even in a
+ * document containing both generations. Fresh parses use projectPlainText. */
+export const blockSpacingReading = ({
+  inlines,
+  plainText,
+}: {
+  inlines: readonly Inline[];
+  plainText: string;
+}) => {
+  const current = projectPlainText(inlines);
+  return current !== plainText && wirePlainText(inlines) === plainText
+    ? ({ reading: PUBLISHED_READING, plainText } as const)
+    : ({ reading: "word-evidence", plainText: current } as const);
+};
 
 /**
  * A table cell on the wire, with the rebuildable `plainText` absent.
@@ -792,16 +792,15 @@ const TABLE_ROW_SEPARATOR = "\n";
  * reprojected, so a parser-built join would describe the text they used
  * to hold.
  */
-export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => {
-  const reading = documentSpacingReading(ast);
-  return mapDocumentBlocks(ast, (blocks) =>
+export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
+  mapDocumentBlocks(ast, (blocks) =>
     blocks.map((block): Block => {
       switch (block.type) {
         case "table": {
           const rows = block.rows.map((row) =>
             row.map((cell) => ({
               ...cell,
-              plainText: projectPlainText(cell.inlines, reading),
+              plainText: projectPlainText(cell.inlines),
             })),
           );
           return {
@@ -821,7 +820,7 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => {
         case "paragraph": {
           return {
             ...block,
-            plainText: projectPlainText(block.inlines, reading),
+            plainText: projectPlainText(block.inlines),
           };
         }
         default: {
@@ -831,7 +830,6 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => {
       }
     }),
   );
-};
 
 /**
  * The same AST with every rebuildable `plainText` dropped.

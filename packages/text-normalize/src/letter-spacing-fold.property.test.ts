@@ -288,7 +288,7 @@ test("evidence retains a complete typographic join or the printed run", async ()
       (word, before, after) => {
         const input = before + Array.from(word).join(" ") + after;
         const published = collapseLetterSpacing(input, {
-          reading: "cz-us-v53",
+          reading: "published",
         });
         for (const fold of [
           collapseLetterSpacing,
@@ -367,7 +367,7 @@ test("adding evidence changes only that whole run within the published joins", a
             expect(index).toBe(0);
             expect(result).toBe(original.replace(printed, () => word));
             const published = collapseLetterSpacing(input, {
-              reading: "cz-us-v53",
+              reading: "published",
             });
             // Locate this occurrence even when the same word appears
             // elsewhere or the published reader joined a neighbour.

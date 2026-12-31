@@ -152,18 +152,28 @@ const readSpans = (text: string, fold: (span: string) => string) => {
 };
 
 export const readCorpusFreeText = (raw: string) => {
-  const text = normalizeNumericIndices(raw);
+  const text = normalizeNumericIndices(raw).replaceAll("\u00a0", " ");
   const primary = readSpans(text, collapseSpacedLetters);
-  const printed =
-    primary.folded === text ? null : readSpans(text, (span) => span);
-  const differs =
-    printed !== null &&
-    (primary.tokens.length !== printed.tokens.length ||
-      primary.tokens.some(({ type, value }, index) => {
-        const other = printed.tokens.at(index);
-        return type !== other?.type || value !== other.value;
-      }));
-  return { ...primary, printed: differs ? printed : null };
+  const alternatives: ReturnType<typeof readSpans>[] = [];
+  const add = (candidate: ReturnType<typeof readSpans>) => {
+    if (
+      ![primary, ...alternatives].some(
+        ({ tokens }) =>
+          tokens.length === candidate.tokens.length &&
+          tokens.every(({ type, value }, index) => {
+            const other = candidate.tokens.at(index);
+            return type === other?.type && value === other.value;
+          }),
+      )
+    ) {
+      alternatives.push(candidate);
+    }
+  };
+  add(readSpans(text, (span) => collapseSpacedLetters(span, "published")));
+  if (primary.folded !== text) {
+    add(readSpans(text, (span) => span));
+  }
+  return { ...primary, alternatives };
 };
 
 export const tokenizeCorpusFreeText = (raw: string) =>
@@ -970,27 +980,34 @@ export const corpusFreeTextClause = (
   text: string,
   options: CorpusFreeTextOptions = {},
 ): string | null => {
-  const { tokens, printed } = readCorpusFreeText(text);
-  if (printed === null) {
-    return clauseForTokens(tokens, options);
+  const { tokens, alternatives } = readCorpusFreeText(text);
+  // Reserve whole readings before optional expansions. Mixing individual
+  // terms across readings would let a fragment satisfy the query.
+  const literals: string[] = [];
+  let reserved = 0;
+  for (const alternative of alternatives) {
+    const required = partitionCorpusFunctionWords(
+      alternative.tokens,
+      options.functionWords ?? null,
+    ).required;
+    if (
+      required.length === 0 ||
+      reserved + required.length + tokens.length > CORPUS_QUERY_LEAF_BUDGET
+    ) {
+      continue;
+    }
+    reserved += required.length;
+    const literal = required
+      .map(({ value }) => quoteCorpusValue(value))
+      .join(options.match === "any" ? " OR " : " AND ");
+    literals.push(`(${literal})`);
   }
-  // Keep the entire printed query together. Mixing individual terms from
-  // different readings could make only part of a word sufficient.
-  const alternative = partitionCorpusFunctionWords(
-    printed.tokens,
-    options.functionWords ?? null,
-  ).required;
-  if (alternative.length + tokens.length > CORPUS_QUERY_LEAF_BUDGET) {
-    return clauseForTokens(printed.tokens, options);
+  const primary = clauseForTokens(tokens, options, reserved);
+  if (literals.length === 0) {
+    return primary;
   }
-  const primary = clauseForTokens(tokens, options, alternative.length);
-  if (primary === null || alternative.length === 0) {
-    return primary ?? clauseForTokens(printed.tokens, options);
-  }
-  const literal = alternative
-    .map(({ value }) => quoteCorpusValue(value))
-    .join(options.match === "any" ? " OR " : " AND ");
-  return `(${primary} OR (${literal}))`;
+  const clauses = [primary, ...literals].filter((value) => value !== null);
+  return `(${clauses.join(" OR ")})`;
 };
 
 const clauseForTokens = (

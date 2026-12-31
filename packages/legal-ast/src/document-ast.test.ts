@@ -1468,5 +1468,5 @@ test("wire reads retain the original projection across spacing revisions", () =>
     ...old,
     source: { ...old.source, system: "nalus.usoud.cz" },
   });
-  expect(nalus.blocks.at(0)?.plainText).toBe("Text xyzq text");
+  expect(nalus.blocks.at(0)?.plainText).toBe("Text x y z q text");
 });

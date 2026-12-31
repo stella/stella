@@ -16,9 +16,10 @@
 
 import { panic } from "better-result";
 
+import { displaySpacingJoins } from "@stll/legal-ast/display-elision";
 import {
   foldSearchMatchTextWithOffsets,
-  letterSpacingJoins,
+  type LetterSpacingOptions,
 } from "@stll/text-normalize";
 
 /**
@@ -95,13 +96,6 @@ export type FoldedMarkText = {
 };
 
 /**
- * The spaces inside spaced-out emphasis (`r o z h o d o l`) that join their
- * letters into one word rather than separating them, by original index.
- */
-const spacedLetterJoins = (text: string): ReadonlySet<number> =>
-  new Set(letterSpacingJoins(text));
-
-/**
  * Fold a text for marking: `foldSearchMatchTextWithOffsets` (the client-wide
  * match key, with each folded unit's original range), then every run of
  * separators collapsed to one space, leading and trailing ones dropped, and
@@ -112,8 +106,11 @@ const spacedLetterJoins = (text: string): ReadonlySet<number> =>
  * marks over one character. So every original character belongs to at most
  * one folded word, and the original ranges of the words never overlap.
  */
-export const foldMarkText = (text: string): FoldedMarkText => {
-  const joins = spacedLetterJoins(text);
+export const foldMarkText = (
+  text: string,
+  reading?: LetterSpacingOptions["reading"],
+): FoldedMarkText => {
+  const joins = new Set(displaySpacingJoins(text, reading));
   const folded = foldSearchMatchTextWithOffsets(text);
   const parts: string[] = [];
   const startMap: number[] = [];

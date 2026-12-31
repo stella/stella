@@ -146,7 +146,7 @@ describe("letter spacing across layout boundaries", () => {
     expect(projectedTexts.at(0)).toContain(
       collapseSpacedLetters(
         "u z n á v a   s a   z a v i n n é h o ,   ž e",
-        "cz-us-v53",
+        "published",
       ),
     );
   });
@@ -194,7 +194,7 @@ describe("letter spacing across layout boundaries", () => {
     expect(texts.includes("tým spáchal:")).toBe(true);
   });
 
-  test("keeps a hard gap in a projected table cell", () => {
+  test("normalizes a hard gap before projecting a table cell", () => {
     const ast: DocumentAst = {
       version: 1,
       source: { system: "test", documentId: "t1", webUrl: "", printUrl: "" },
@@ -228,7 +228,7 @@ describe("letter spacing across layout boundaries", () => {
     const table = projected.blocks.at(0);
     expect(
       table?.type === "table" ? table.rows.at(0)?.at(0)?.plainText : "",
-    ).toBe("čím spáchal");
+    ).toBe("č í m s p á c h a l");
   });
 
   test("reads the wide gap in an HTML table", () => {
@@ -269,7 +269,7 @@ describe("letter spacing across layout boundaries", () => {
       });
     });
     const title = projectedTexts.join(" ");
-    expect(title).toBe(collapseSpacedLetters("S Ú D S R", "cz-us-v53"));
+    expect(title).toBe(collapseSpacedLetters("S Ú D S R", "published"));
     expect(collapseSpacedLetters(title)).toBe(title);
   });
 
@@ -296,11 +296,18 @@ describe("letter spacing across layout boundaries", () => {
           .map((word) => Array.from(word).join(" "))
           .join(gap);
         const inlines = [{ type: "text", text }] as const;
-        for (const reading of [
+        expect(projectPlainText(inlines)).toBe(
+          gap === "\u00a0"
+            ? collapseSpacedLetters(text.replaceAll(gap, " "))
+            : phrase,
+        );
+        expect(projectPlainText(collapseHtmlWhitespace(inlines))).toBe(
           projectPlainText(inlines),
+        );
+        for (const reading of [
           projectPlainText(readInlineLetterSpacing(inlines)),
           normalizeSpanText(text),
-          projectPlainText(collapseHtmlWhitespace(inlines)),
+
           plainTextOf(readInlineLetterSpacing(inlines)).replaceAll(
             /\s+/gu,
             " ",

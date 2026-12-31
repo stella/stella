@@ -5,7 +5,6 @@ import {
 import { isCaseNumberLine } from "@stll/legal-ast/case-number-line";
 import {
   type Block,
-  documentSpacingReading,
   hasReadableAst,
   isApparatusRole,
 } from "@stll/legal-ast/document-ast";
@@ -27,11 +26,7 @@ export const caseLawIndexText = (
   const apparatus: Block[] = [];
   let hasStoredText = false;
   const chunks = chunkDocument({ ast, fallbackText }, (blocks) => {
-    const project = corpusBlockTextProjection(
-      blocks,
-      "index",
-      ast === null ? undefined : documentSpacingReading(ast),
-    );
+    const project = corpusBlockTextProjection(blocks, "index");
     const edition: string[] = [];
     editions.push(edition);
     return (block) => {

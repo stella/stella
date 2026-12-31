@@ -1,4 +1,8 @@
-import { plainTextOf, tableCellPieceId } from "./document-ast";
+import {
+  blockSpacingReading,
+  plainTextOf,
+  tableCellPieceId,
+} from "./document-ast";
 import type { Block } from "./document-ast";
 
 /**
@@ -8,6 +12,13 @@ import type { Block } from "./document-ast";
 export type DocumentTextPiece = {
   id: string;
   text: string;
+  spacing?: ReturnType<typeof blockSpacingReading>["reading"];
+};
+
+const pieceText = (block: Parameters<typeof blockSpacingReading>[0]) => {
+  const text = plainTextOf(block.inlines);
+  const { reading } = blockSpacingReading(block);
+  return reading === "word-evidence" ? { text } : { text, spacing: reading };
 };
 
 /** The piece a paragraph's hanging number is rendered as. */
@@ -42,14 +53,14 @@ export const buildDocumentAstSearchPieces = (
               rowIndex,
               columnIndex,
             }),
-            text: plainTextOf(cell.inlines),
+            ...pieceText(cell),
           });
         }
       }
       continue;
     }
 
-    pieces.push({ id: block.id, text: plainTextOf(block.inlines) });
+    pieces.push({ id: block.id, ...pieceText(block) });
 
     if (block.type === "paragraph" && block.number !== undefined) {
       pieces.push({

@@ -38,7 +38,6 @@ import {
 import {
   type DocumentAst,
   documentParts,
-  type NALUS_SPACING,
   normalizeEditionHyphens,
 } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST, hasDocumentBlocks } from "@stll/legal-ast/document-types";
@@ -240,8 +239,6 @@ export const decisionFields = (fields: DecisionFieldObservations) => {
 
 /** Result of parsing a single court decision from a source. */
 export type RawIngestionResult = {
-  /** Publication reading when the parser falls back to text without an AST. */
-  spacingReading?: typeof NALUS_SPACING.reading;
   /** Produced by decisionFields. A refutation is only applied by a detail refresh. */
   refutedFields?: readonly CorrectableDecisionField[] | undefined;
   /**

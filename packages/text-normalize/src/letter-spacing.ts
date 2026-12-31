@@ -78,8 +78,8 @@ const ONE_LETTER_WORDS = new Set(["a", "i", "k", "o", "s", "u", "v", "w", "z"]);
 const ONE_LETTER_CONJUNCTIONS = new Set(["a", "i"]);
 
 export type LetterSpacingOptions = {
-  /** The source can retain its published reading until the next parser revision. */
-  readonly reading?: "word-evidence" | "cz-us-v53";
+  /** The published reading reconstructs text omitted by older wire encoders. */
+  readonly reading?: "word-evidence" | "published";
   /**
    * How many times the document prints each word, lowercased in NFC (see
    * {@link documentWordCounts}). Permits uneven chunks; never a dictionary
@@ -468,7 +468,7 @@ const includeNeighbours = ({
   return runs.filter((_, index) => spaced[index] === true);
 };
 
-/** Runs selected by typography alone, as in the published cz-us reading. */
+/** Runs selected by typography alone, as in the published reading. */
 const typographicRunsOf = (
   tokens: readonly Token[],
   runs: readonly Run[],
@@ -508,7 +508,7 @@ const spacedRunsOf = (
   runs: readonly Run[],
   options: LetterSpacingOptions,
 ): Run[] => {
-  if (options.reading === "cz-us-v53") {
+  if (options.reading === "published") {
     return typographicRunsOf(tokens, runs, options);
   }
   // Evidence can veto only complete runs selected by the published reader.
@@ -607,7 +607,7 @@ const isWitnessFragment = (
   normalized: string,
   reading: LetterSpacingOptions["reading"],
 ) =>
-  reading === "cz-us-v53"
+  reading === "published"
     ? LETTER_RE.test(normalized) && !ONE_LETTER_WORDS.has(normalized)
     : isFragment(normalized);
 
@@ -652,7 +652,7 @@ const isUnattestedSpacedWord = (
     pieces.length >= 2 &&
     // A single interior label beside ordinary words remains a label,
     // even if the whole string also happens to be a word (je n a tom).
-    (reading === "cz-us-v53"
+    (reading === "published"
       ? fragments.length > 0
       : isFragment(first.letters) || fragments.length >= 2) &&
     chunks.every(
@@ -742,7 +742,7 @@ const readChunks = (
     if (
       index > start &&
       hasChunk &&
-      ((((options.reading === "cz-us-v53" && fragments > 0) ||
+      ((((options.reading === "published" && fragments > 0) ||
         markedFragment ||
         fragments >= 2 ||
         (chunks.length >= 3 &&
@@ -807,7 +807,7 @@ const collapseUnevenChunks = (
       (attestedEnd === start || attestedLetters < STRONG_RUN_LETTERS) &&
       opensWord(tokens, start, counts) &&
       isUnattestedSpacedWord(chunks, options.reading, counts) &&
-      (options.reading === "cz-us-v53" ||
+      (options.reading === "published" ||
         (!(
           first.gap === LETTER_GAP &&
           LETTER_RE.test(first.text) &&
@@ -817,7 +817,7 @@ const collapseUnevenChunks = (
     let end = unattested ? start + chunks.length - 1 : attestedEnd;
     // Even an intact witness can spell a prefix of a longer tracked word.
     if (
-      options.reading !== "cz-us-v53" &&
+      options.reading !== "published" &&
       (interior.has(start) || interior.has(end + 1))
     ) {
       end = start;
@@ -916,14 +916,14 @@ export const collapseLetterSpacing = (
   const result = readSpacing(text, options);
   if (
     result === text ||
-    options.reading === "cz-us-v53" ||
+    options.reading === "published" ||
     (options.documentWords === undefined && options.spacedWords === undefined)
   ) {
     return result;
   }
   const published = readSpacing(text, {
     ...options,
-    reading: "cz-us-v53",
+    reading: "published",
     chunks: "uneven",
   });
   return respectsJoins(text, result, published) ? result : text;
@@ -1098,7 +1098,7 @@ export const collapseSpacedLetters = (
   text: string,
   reading?: LetterSpacingOptions["reading"],
 ): string => {
-  if (reading === "cz-us-v53") {
+  if (reading === "published") {
     let current = text;
     for (;;) {
       const next = collapseLetterSpacing(current, { reading }).replaceAll(
@@ -1127,7 +1127,7 @@ export const collapseSpacedLetters = (
   if (
     text.includes("  ") &&
     result !== text &&
-    !respectsJoins(text, result, collapseSpacedLetters(text, "cz-us-v53"))
+    !respectsJoins(text, result, collapseSpacedLetters(text, "published"))
   ) {
     result = text;
   }

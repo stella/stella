@@ -332,9 +332,7 @@ describe("parseUsDecisionHtml", () => {
       expect(takto).toMatchObject({ type: "paragraph", role: "intro" });
     });
 
-    // At the next planned re-read, compare the complete readings
-    // “Návrh se odmítá.” and “Odůvodnění:” for these uneven groups.
-    test("preserves the published v53 reading of unevenly spaced lines", () => {
+    test("uses whole-word evidence for unevenly spaced lines", () => {
       const lines = usDocumentLinesOf(
         readRtfString(
           "{\\rtf1\\ansi \\pard N á v r h  s e  o d mít á .\\par Od ů v o d n ě n í :}",
@@ -343,8 +341,8 @@ describe("parseUsDecisionHtml", () => {
       const texts = lines.flatMap((line) =>
         line.kind === "body" ? [line.value.plainText] : [],
       );
-      expect(texts).toContain("Návrh se od mít á .");
-      expect(texts).toContain("Od ůvodnění:");
+      expect(texts).toContain("Návrh se o d mít á .");
+      expect(texts).toContain("Od ů v o d n ě n í :");
     });
 
     test("detects Odůvodnění separator (spaced variant)", () => {
@@ -1621,16 +1619,21 @@ describe("CZ printed lines read as paragraphs", () => {
 test.each([
   '<div class="DocContent">1. Toto je a&nbsp;b&nbsp;c&nbsp;d text.<br>2. Druhy.</div>',
   '<input id="docContentHidden" value="{\\rtf1\\ansi\\ansicpg1250 1. Toto je a\\~b\\~c\\~d text.\\par 2. Druhy.\\par}"><div class="DocContent">Fallback.</div>',
-])("cz-us keeps v53 through numbering and projection for %s", (html) => {
-  const { documentAst } = parseUsDecisionHtml({ ...baseInput(""), html });
-  expect(documentAst.blocks.map((b) => b.plainText)).toContain(
-    "Toto je abcd text.",
-  );
-});
+])(
+  "cz-us keeps unproven letters separate through numbering and projection for %s",
+  (html) => {
+    const { documentAst } = parseUsDecisionHtml({ ...baseInput(""), html });
+    expect(documentAst.blocks.map((b) => b.plainText)).toContain(
+      "Toto je a b c d text.",
+    );
+  },
+);
 
-test("cz-us keeps uncased fragments with an intact witness", () => {
+test("cz-us keeps uncased fragments separate despite an intact witness", () => {
   const { documentAst } = parseUsDecisionHtml(
     baseInput('<div class="DocContent">中abc. 中 abc.</div>'),
   );
-  expect(documentAst.blocks.map((b) => b.plainText)).toContain("中abc. 中abc.");
+  expect(documentAst.blocks.map((b) => b.plainText)).toContain(
+    "中abc. 中 abc.",
+  );
 });

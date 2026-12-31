@@ -1477,14 +1477,14 @@ test("a copied phrase queries the same words as its indexed projection", () => {
   ]);
 });
 
-test("a nonbreaking word gap survives indexing and a pasted search", () => {
+test("indexing and pasted search normalize hard spaces before folding", () => {
   const printed = "N á v r h\u00a0s e\u00a0z a m í t á";
   const block = {
     inlines: [{ type: "text", text: printed }],
     plainText: printed,
   } as const;
   const indexed = corpusBlockTextProjection([block], "index")(block);
-  expect(indexed).toBe("Návrh se zamítá");
+  expect(indexed).toBe("Návrhsezamítá");
   expect(tokenizeCorpusFreeText(printed)).toEqual(
     tokenizeCorpusFreeText(indexed),
   );
@@ -1497,7 +1497,13 @@ test("queries retain both spaced and joined readings", () => {
   const plain = corpusFreeTextClause("x y z q");
   expect(plain).toContain('"x" AND "y" AND "z" AND "q"');
   expect(plain).toContain('"xyzq"');
-  expect(corpusFreeTextClause('"Text x y z q text"')).toBe(
-    '("Text x y z q text")',
-  );
+  const prose = corpusFreeTextClause('"Text x y z q text"');
+  expect(prose).toContain('"Text x y z q text"');
+  expect(prose).toContain('"Text xyzq text"');
+});
+
+test("a pasted phrase searches both stored spacing revisions", () => {
+  const clause = corpusFreeTextClause('"Súd j e p o v i n n ý rozhodnúť"');
+  expect(clause).toContain('"Súd jepovinný rozhodnúť"');
+  expect(clause).toContain('"Súd j e p o v i n n ý rozhodnúť"');
 });
