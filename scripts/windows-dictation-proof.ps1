@@ -2498,6 +2498,74 @@ try {
   }
   }
 
+  # Quick pauses: pause and resume several times in a row, each pause clicked
+  # while the speech of that stretch still plays. Every stretch must be in the
+  # text once and in order.
+  if (-not (Test-PassEnabled 'pass1')) {
+    Record-Step 'quick-pauses' 'NOT RUN' 'left out on purpose'
+  } else {
+    $quickCycles = 6
+    $quickHwnd = Start-FreshNotepad
+    $quickLogStart = @(Get-ProofLogLines).Count
+    if ($quickHwnd -eq [IntPtr]::Zero) {
+      Record-Step 'quick-pauses' 'NOT DRIVEN' 'Notepad did not become foreground window'
+    } elseif (-not (Start-HandsFreeLocked 'quick-start')) {
+      Record-Step 'quick-pauses' 'FAIL' 'Recording did not lock'
+    } else {
+      $quickError = ''
+      $quickGaps = [System.Collections.Generic.List[string]]::new()
+      $null = Hover-BarToRevealControls $quickLogStart 'quick-hover'
+      for ($cycle = 1; $cycle -le $quickCycles -and $quickError -eq ''; $cycle++) {
+        foreach ($action in @(@('Pause dictation', 0), @('Resume dictation', 1))) {
+          $script:quickHit = $null
+          $null = Wait-Until 4000 "quick-find-$cycle" {
+            $script:quickHit = Find-AppButtonByName $script:appProc.Id $action[0]
+            $null -ne $script:quickHit
+          }
+          if ($null -eq $script:quickHit) {
+            $quickError = "cycle ${cycle}: '$($action[0])' not found; buttons=[$(Get-AllAppButtonNames $script:appProc.Id)]"
+            break
+          }
+          $qx = [int]($script:quickHit.Rect.Left + $script:quickHit.Rect.Width / 2)
+          $qy = [int]($script:quickHit.Rect.Top + $script:quickHit.Rect.Height / 2)
+          if (-not (Click-StellaPoint $script:quickHit.WindowHwnd $qx $qy "quick-$cycle" $false)) {
+            $quickError = "cycle ${cycle}: $($script:lastClickError)"
+            break
+          }
+          if (-not (Wait-Until 5000 "quick-stream-$cycle" { (Get-LatestOpenStreamCount) -eq $action[1] })) {
+            $quickError = "cycle ${cycle}: open_streams=$(Get-LatestOpenStreamCount) after '$($action[0])'"
+            break
+          }
+          if ($action[1] -eq 1) { Start-Sleep -Milliseconds 700 }
+        }
+      }
+      # Each stream starts with speech, so its first and last moment tell how
+      # soon after it the pause came.
+      $quickOpenAt = 0
+      foreach ($line in @(Get-ProofLogLines | Select-Object -Skip $quickLogStart)) {
+        if ($line -match 'ts_ms=(\d+)\s+stream_open') { $quickOpenAt = [long]$Matches[1] }
+        elseif ($line -match 'ts_ms=(\d+)\s+stream_drop' -and $quickOpenAt -gt 0) { $quickGaps.Add("$([long]$Matches[1] - $quickOpenAt)") }
+      }
+      [WinProofNative]::PressCtrlAltSpace()
+      $null = Wait-Until 10000 'quick-paste' { -not [string]::IsNullOrEmpty((Read-NotepadText $quickHwnd)) }
+      Start-Sleep -Milliseconds 500
+      $quickGot = Read-NotepadText $quickHwnd
+      $quickCmp = Compare-ExactDictatedText $quickGot (Get-TranscribedSince $quickLogStart)
+      $quickStretches = [regex]::Matches($quickGot, '\[\d+\]').Count
+      $quickDetail = "stretches=$quickStretches cycles=$quickCycles open_ms=[$($quickGaps -join ',')] $($quickCmp.Detail)"
+      if ($quickError -ne '') {
+        Record-Step 'quick-pauses' 'FAIL' "$quickError; $quickDetail"
+      } elseif (-not $quickCmp.Ok -or $quickStretches -lt ($quickCycles + 1)) {
+        Record-Step 'quick-pauses' 'FAIL' $quickDetail
+      } else {
+        Record-Step 'quick-pauses' 'PASS' $quickDetail
+      }
+      # The paste gives the clipboard back before the next part starts.
+      Start-Sleep -Seconds 4
+    }
+    Close-TrackedNotepad
+  }
+
   # Pass 2a: CF_DIB placed first on clipboard -> must be PASTED and bytes restored identically
   if (-not (Test-PassEnabled 'pass2')) {
     foreach ($s in @('pass2a-clipboard-dib-paste', 'pass2b-clipboard-bitmap-fallback', 'pass2c-clipboard-files-restore')) {
