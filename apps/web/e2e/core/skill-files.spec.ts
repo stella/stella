@@ -6,6 +6,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, type ApiCall } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -21,7 +22,7 @@ const REVIEW_NOTE = "Reviewed at the start of every year.";
 test(
   "a skill started from a template changes its files in a draft, publishes them, and gives a later draft up",
   { tag: CORE_WORKFLOW.skillFiles },
-  async ({ colleague, ownOrganization, page }) => {
+  async ({ browserErrors, colleague, ownOrganization, page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
     // 1. The owner starts a team skill from a template. Its first publication
@@ -229,6 +230,11 @@ test(
       method: "DELETE",
       path: `/v1/skills/${skillId}/draft`,
     });
+    if (EXPECTS_DEV_RUNTIME) {
+      browserErrors.expectCaptured(
+        /Network error\. Please check your internet connection and try again\.[\s\S]*at async writeSkillCopy\b/u,
+      );
+    }
     await page
       .locator('[data-slot="skill-header-controls"]')
       .getByRole("button", { name: "Actions", exact: true })

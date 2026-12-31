@@ -666,13 +666,21 @@ export const useDeleteProposal = ({
   const forgetDeleted = useRef<(() => void) | null>(null);
   useMountEffect(() => () => forgetDeleted.current?.());
 
+  const deleteProposal = resourceMutation({
+    mutation: "deleteSkillProposal",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (proposalId: string) =>
+      unwrapApiResponse(
+        await skill
+          .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+          .delete(),
+      ),
+  });
   const remove = async (
     proposalId: string,
   ): Promise<DestructiveConfirmOutcome> => {
-    const response = await skill
-      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .delete();
-    unwrapApiResponse(response);
+    await deleteProposal(proposalId);
     const forget = () => {
       queryClient.removeQueries({
         queryKey: knowledgeKeys.skills.proposal(
@@ -683,18 +691,6 @@ export const useDeleteProposal = ({
         ),
         exact: true,
       });
-      // The list key is also the prefix of every open proposal's detail.
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: knowledgeKeys.skills.proposals(
-            organizationId,
-            userId,
-            skillId,
-          ),
-          exact: true,
-        }),
-        "skill-history.invalidate",
-      );
     };
     if (isMounted()) {
       forgetDeleted.current = forget;

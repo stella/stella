@@ -198,9 +198,9 @@ for (const width of WIDTHS) {
           row.getByRole("tab", { name: "Tests", selected: true }),
         ).toBeFocused();
         await expect(page).toHaveURL(/\?view=tests$/u);
-        await page.goBack();
+        await page.goBack({ waitUntil: "commit" });
         await expect(overview).toHaveAttribute("aria-selected", "true");
-        await page.goForward();
+        await page.goForward({ waitUntil: "commit" });
         await expect(
           page.getByRole("tabpanel", { name: "Tests" }),
         ).toBeVisible();
@@ -285,7 +285,7 @@ test("a draft note waits on the text tab with its typed words", async ({
     await expect(input).toBeVisible();
     await expect(input).toHaveValue("Check the date");
   } finally {
-    await page.goto("about:blank");
+    await page.goto("about:blank", { waitUntil: "commit" });
     await apiDelete(request, path);
   }
 });
@@ -359,7 +359,7 @@ test("a note opened from Settings reveals its passage far down the text", async 
     await page.getByRole("tab", { name: "Edit" }).click();
     await expect(note).toBeInViewport();
   } finally {
-    await page.goto("about:blank");
+    await page.goto("about:blank", { waitUntil: "commit" });
     await apiDelete(request, path);
   }
 });

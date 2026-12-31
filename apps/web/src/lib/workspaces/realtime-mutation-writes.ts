@@ -599,6 +599,13 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     { type: "handler-route", method: "PATCH", route: "/skills/:skillId" },
   ],
+  deleteSkillProposal: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/skills/:skillId/proposals/:proposalId",
+    },
+  ],
   draftSkillProposalFromNotes: [
     {
       type: "handler-route",
