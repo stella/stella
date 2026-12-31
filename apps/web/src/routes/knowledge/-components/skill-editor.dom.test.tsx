@@ -361,6 +361,8 @@ type MountOptions = {
   history?: ReturnType<typeof router.createMemoryHistory>;
   /** What the page beside the skill waits for before it opens. */
   nextPage?: Promise<undefined> | undefined;
+  /** What the skill's own address waits for; filled once the page stands. */
+  ownPage?: { waitsFor?: Promise<undefined> } | undefined;
 };
 
 const textOwners = new Set<ReturnType<typeof useSkillText>["owner"]>();
@@ -410,11 +412,15 @@ const NEXT_PAGE_FAILED = "The next page did not open";
 const SkillAt = ({
   history,
   nextPage,
+  ownPage,
 }: Pick<Required<MountOptions>, "history"> &
-  Pick<MountOptions, "nextPage">) => {
+  Pick<MountOptions, "nextPage" | "ownPage">) => {
   const [app] = useState(() => {
     const root = router.createRootRoute();
     const page = router.createRoute({
+      beforeLoad: async () => {
+        await ownPage?.waitsFor;
+      },
       component: () => (
         <>
           <nav>
@@ -502,6 +508,7 @@ const mount = ({
   proposal,
   history,
   nextPage,
+  ownPage,
   opensText = true,
   scope = "private",
 }: MountOptions = {}) => {
@@ -959,7 +966,7 @@ const mount = ({
     history === undefined ? (
       <LocalEditor />
     ) : (
-      <SkillAt history={history} nextPage={nextPage} />
+      <SkillAt history={history} nextPage={nextPage} ownPage={ownPage} />
     );
   const closer: { current: (() => void) | null } = { current: null };
   const panel = (
@@ -4500,6 +4507,27 @@ test("the details take text again on the way back from a page that failed", asyn
   await waitFor(() => expect(isReadOnly(again)).toBe(false));
 });
 
+/** How often a field became read-only, or stopped being it, during the run:
+ *  one drawn read-only and opened at once counts too. */
+const locksDuring = async (run: () => Promise<void>) => {
+  const seen: MutationRecord[] = [];
+  const locks = new MutationObserver((records) => {
+    seen.push(...records);
+  });
+  locks.observe(document, {
+    attributeFilter: ["readonly"],
+    attributes: true,
+    subtree: true,
+  });
+  try {
+    await run();
+  } finally {
+    seen.push(...locks.takeRecords());
+    locks.disconnect();
+  }
+  return seen.length;
+};
+
 test("the details take text from the first moment on the way to the page", async () => {
   const history = router.createMemoryHistory({
     initialEntries: [`${skillAddress}?view=settings`],
@@ -4511,40 +4539,49 @@ test("the details take text from the first moment on the way to the page", async
     history.push(ELSEWHERE);
   });
   await screen.findByText(NEXT_PAGE);
-  // A field drawn read-only would lose the attribute again.
-  const seen: MutationRecord[] = [];
-  const locks = new MutationObserver((records) => {
-    seen.push(...records);
-  });
-  locks.observe(document, {
-    attributeFilter: ["readonly"],
-    attributes: true,
-    subtree: true,
-  });
-  try {
+  const locks = await locksDuring(async () => {
     await act(async () => {
       history.back();
     });
     const field = await screen.findByRole("textbox", label);
     expect(isReadOnly(field)).toBe(false);
-  } finally {
-    seen.push(...locks.takeRecords());
-    locks.disconnect();
-  }
-  expect(seen).toHaveLength(0);
+  });
+  expect(locks).toBe(0);
 });
 
-test("the address of the same skill never locks the details, another skill's does", async () => {
+test("another address of the same skill never locks the details", async () => {
   const history = router.createMemoryHistory({
-    initialEntries: [`${skillAddress}/?view=settings`],
+    initialEntries: [`${skillAddress}?view=settings`],
   });
-  mountWithEditor({ history });
+  const ownPage: MountOptions["ownPage"] = {};
+  mountWithEditor({ history, ownPage });
   const field = await screen.findByRole("textbox", {
     name: messages.common.name,
   });
   expect(isReadOnly(field)).toBe(false);
-  await act(async () => {
-    history.push(`${skillAddress}?view=settings&draft=true`);
+  const locks = await locksDuring(async () => {
+    const opening = Promise.withResolvers<undefined>();
+    ownPage.waitsFor = opening.promise;
+    await act(async () => {
+      history.push(`${skillAddress}/?view=settings&draft=true`);
+    });
+    // On the way, with the page still up at its new address.
+    expect(history.location.pathname).toBe(`${skillAddress}/`);
+    expect(isReadOnly(field)).toBe(false);
+    await act(async () => opening.resolve(undefined));
+  });
+  expect(locks).toBe(0);
+  expect(field.isConnected).toBe(true);
+  expect(isReadOnly(field)).toBe(false);
+});
+
+test("the details take no text once the address is another skill's", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?view=settings`],
+  });
+  mountWithEditor({ history });
+  const field = await screen.findByRole("textbox", {
+    name: messages.common.name,
   });
   expect(isReadOnly(field)).toBe(false);
   await act(async () => {
