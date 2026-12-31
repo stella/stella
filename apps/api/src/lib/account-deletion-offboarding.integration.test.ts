@@ -13,11 +13,14 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract/billing";
+import { TASK_STATUS } from "@stll/api-contract/entity-options";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
+  accountDeletionRequests,
   auditLogs,
   chatAgentPermissions,
   chatBrowserSiteGrants,
@@ -27,10 +30,15 @@ import {
   chatToolGrants,
   chatTurns,
   desktopPresence,
+  entities,
+  entityVersions,
+  fields,
   legalHolds,
   organizationSettings,
+  properties,
   rateEntries,
   rateTables,
+  taskAssignees,
   timeEntries,
   timeTimerConfirmations,
   timeTimers,
@@ -51,6 +59,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { createFileKey } from "@/api/lib/file-key";
 import {
   removeOrganizationMemberInTransaction,
   selectMemberCleanupWorkspaceIds,
@@ -766,6 +775,136 @@ test("a departure locks the matters of all timers", async () => {
       ),
     ).toEqual([person.matterId]);
   }
+});
+
+/** A document in the person's matter, with one stored file, both theirs. */
+const createDocument = async ({ matterId, userId }: Person) => {
+  const entityId = createSafeId<"entity">();
+  const versionId = createSafeId<"entityVersion">();
+  const propertyId = createSafeId<"property">();
+  const fileId = Bun.randomUUIDv7();
+  await db.insert(entities).values({
+    id: entityId,
+    workspaceId: matterId,
+    kind: "document",
+    name: "Lease",
+    createdBy: userId,
+    lastEditedBy: userId,
+  });
+  await db.insert(entityVersions).values({
+    id: versionId,
+    entityId,
+    versionNumber: 1,
+    workspaceId: matterId,
+    createdBy: userId,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, entityId));
+  await db.insert(properties).values({
+    id: propertyId,
+    workspaceId: matterId,
+    name: "File",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await db.insert(fields).values({
+    id: createSafeId<"field">(),
+    workspaceId: matterId,
+    propertyId,
+    entityVersionId: versionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: fileId,
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+      sizeBytes: 1,
+      encrypted: false,
+      sha256Hex: "0".repeat(64),
+      pdfFileId: null,
+    },
+  });
+  return {
+    entityId,
+    versionId,
+    key: createFileKey({
+      organizationId: ids.orgA,
+      workspaceId: matterId,
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+    }),
+  };
+};
+
+/** The document as stored: its row, its versions and their fields. */
+const storedDocument = async ({
+  entityId,
+  versionId,
+}: Awaited<ReturnType<typeof createDocument>>) => ({
+  entity: await db.select().from(entities).where(eq(entities.id, entityId)),
+  fields: await db
+    .select()
+    .from(fields)
+    .where(eq(fields.entityVersionId, versionId)),
+  versions: await db
+    .select()
+    .from(entityVersions)
+    .where(eq(entityVersions.entityId, entityId)),
+});
+
+/** The stored files the person's deletion erases. */
+const erasedKeysOf = async ({ userId }: Person) => {
+  const requests = await db
+    .select({ cleanup: accountDeletionRequests.storageCleanup })
+    .from(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.userId, userId));
+  expect(requests).toHaveLength(1);
+  return requests.flatMap(({ cleanup }) => cleanup.s3Keys);
+};
+
+describe("account deletion and the person's work", () => {
+  test("keeps a matter's documents and finished tasks under the deleted account", async () => {
+    const person = await createPerson();
+    const document = await createDocument(person);
+    const taskId = createSafeId<"entity">();
+    await db.insert(entities).values({
+      id: taskId,
+      workspaceId: person.matterId,
+      kind: "task",
+      name: "Finished work",
+      status: TASK_STATUS.DONE,
+    });
+    await db.insert(taskAssignees).values({
+      entityId: taskId,
+      workspaceId: person.matterId,
+      userId: person.userId,
+      role: "assignee",
+    });
+    const before = await storedDocument(document);
+    expect(before.fields).toHaveLength(1);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await storedDocument(document)).toEqual(before);
+    expect(
+      await db
+        .select({ author: user.name })
+        .from(entities)
+        .innerJoin(user, eq(user.id, entities.createdBy))
+        .where(eq(entities.id, document.entityId)),
+    ).toEqual([{ author: "Deleted account" }]);
+    expect(
+      await db
+        .select({ assignee: user.name })
+        .from(taskAssignees)
+        .innerJoin(user, eq(user.id, taskAssignees.userId))
+        .where(eq(taskAssignees.entityId, taskId)),
+    ).toEqual([{ assignee: "Deleted account" }]);
+    expect(await erasedKeysOf(person)).not.toContain(document.key);
+  });
 });
 
 describe("account deletion ends what member removal ends", () => {

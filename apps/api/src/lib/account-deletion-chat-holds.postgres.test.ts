@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
@@ -10,12 +10,14 @@ import {
   accountDeletionRequests,
   chatSubagentRuns,
   chatThreads,
+  chatThreadShares,
   legalHolds,
   outboundActions,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
@@ -255,6 +257,91 @@ describe.skipIf(!runPostgresTests)(
           { data, work: async (tx) => await drawOnHeldMatter(tx, data) },
         );
         expect(await data.left()).toEqual(KEPT);
+      });
+    });
+
+    test("without a hold a shared chat goes too, and the person's file in a colleague's chat", async () => {
+      await withFixture(async ({ data, db }) => {
+        const colleagueChatId = createSafeId<"chatThread">();
+        await db.insert(chatThreads).values({
+          id: colleagueChatId,
+          organizationId: data.organizationId,
+          userId: data.ownerId,
+          title: "The colleague's",
+        });
+        await db.insert(chatThreadShares).values({
+          id: createSafeId<"chatThreadShare">(),
+          threadId: data.chatId,
+          organizationId: data.organizationId,
+          targetKind: "member",
+          userId: data.ownerId,
+          role: "view",
+          invitedByUserId: data.leaverId,
+        });
+        const [sharedChatFile, colleagueChatFile, colleaguesOwnFile] = [
+          createSafeId<"userFile">(),
+          createSafeId<"userFile">(),
+          createSafeId<"userFile">(),
+        ];
+        const file = (
+          id: SafeId<"userFile">,
+          threadId: SafeId<"chatThread">,
+          userId: string,
+        ) => ({
+          id,
+          threadId,
+          userId,
+          fileName: "notes.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 10,
+          sha256Hex: sha256Hex(id),
+          s3Key: createUserFileKey({
+            organizationId: data.organizationId,
+            fileId: id,
+            mimeType: "application/pdf",
+          }),
+        });
+        await db
+          .insert(userFiles)
+          .values([
+            file(sharedChatFile, data.chatId, data.ownerId),
+            file(colleagueChatFile, colleagueChatId, data.leaverId),
+            file(colleaguesOwnFile, colleagueChatId, data.ownerId),
+          ]);
+        try {
+          expect(Result.isOk(await data.erase())).toBe(true);
+
+          expect(await data.left()).toEqual({
+            chat: 0,
+            file: 0,
+            objectQueued: true,
+          });
+          expect(
+            await db
+              .select({ id: userFiles.id })
+              .from(userFiles)
+              .where(
+                inArray(userFiles.id, [
+                  sharedChatFile,
+                  colleagueChatFile,
+                  colleaguesOwnFile,
+                ]),
+              ),
+          ).toEqual([{ id: colleaguesOwnFile }]);
+          expect(
+            await db.$count(chatThreads, eq(chatThreads.id, colleagueChatId)),
+          ).toBe(1);
+        } finally {
+          await db
+            .delete(userFiles)
+            .where(
+              inArray(userFiles.id, [
+                sharedChatFile,
+                colleagueChatFile,
+                colleaguesOwnFile,
+              ]),
+            );
+        }
       });
     });
 
