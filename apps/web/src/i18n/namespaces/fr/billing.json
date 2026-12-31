@@ -17,7 +17,7 @@
       "scope": "Tous les dossiers accessibles. Les paiements et les remboursements sont comptés à leur date respective.",
       "title": "Export comptable mensuel",
       "unsupported": "Certaines pièces ne sont pas compatibles avec ce format. Téléchargez le fichier sans import comptable.",
-      "xmlRefusal": "Une seule facture demandant un paiement en espèces ou par carte bloque le téléchargement de l’archive ZIP mensuelle complète avec XML. Choisissez « {option} » pour télécharger l’archive sans XML."
+      "xmlRefusal": "Pour télécharger l’intégralité de l’archive ZIP mensuelle sans XML, choisissez « {option} »."
     },
     "addEntry": "Ajouter une entrée",
     "amount": "Montant",
@@ -191,8 +191,8 @@
       "flatFee": "Ce dossier est au forfait : la facture porte sur les {amount} convenus et le temps ci-dessous est couvert par le forfait.",
       "flatFeeLine": "Forfait convenu",
       "include": "Inclure dans cette facture",
-      "instructionNotice": "Enregistrez un brouillon et vérifiez le mode de paiement avant émission. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
-      "instructionReview": "Confirmez le mode de paiement enregistré dans ce brouillon. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. L’export XML est indisponible. Aucun paiement ne sera enregistré.",
+      "instructionNotice": "Enregistrez un brouillon et vérifiez le mode de paiement avant émission. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. Certains formats XML sont indisponibles. Aucun paiement ne sera enregistré.",
+      "instructionReview": "Confirmez le mode de paiement enregistré dans ce brouillon. La facture ne comportera ni coordonnées bancaires ni code QR de paiement. Certains formats XML sont indisponibles. Aucun paiement ne sera enregistré.",
       "instructionUnavailable": "Pour cette devise ou ce destinataire, choisissez les informations habituelles de facturation.",
       "issueFailed": "Le brouillon a été enregistré, mais la facture n’a pas pu être émise.",
       "issueInvoice": "Émettre la facture",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "HT {net} · TVA {vat}",
       "xmlBlocked": "Factures bloquant l’export XML",
-      "xmlChoices": "Si vous demandez un paiement en espèces ou par carte, l’export XML est indisponible pour {formats}. Vous pouvez toujours exporter des PDF et des feuilles de calcul.",
-      "xmlLimits": "Les factures demandant un paiement en espèces ou par carte ne peuvent pas être exportées en facture électronique ou en XML comptable. Les PDF et les feuilles de calcul restent disponibles."
+      "xmlChoices": "En cas de paiement en espèces ou par carte, les formats XML {formats} sont indisponibles. Les autres formats doivent conserver le numéro de facture et sa référence éventuelle. Le PDF et les feuilles de calcul restent disponibles.",
+      "xmlCompanyMethod": "ABRA Flexi exige une entrée correspondante dans la liste des modes de paiement de votre entreprise.",
+      "xmlLimits": "Choisissez un autre format, enregistrez un PDF ou une feuille de calcul, ou excluez ces factures.",
+      "xmlNumber": "Ce format modifierait le numéro de facture.",
+      "xmlReference": "Ce format ne permet pas de conserver la référence de la facture dans un champ distinct.",
+      "xmlSellerRegistration": "Ce format exige le numéro d’immatriculation du vendeur, car les numéros de TVA doivent être omis pour ces lignes.",
+      "xmlSlovakInvoice": "Cet export Peppol pour la Slovaquie accepte uniquement les factures en euros entre un vendeur et un acheteur slovaques.",
+      "xmlVatMix": "Ce format ne permet pas de combiner une ligne hors champ de la TVA avec d’autres catégories de TVA. Choisissez ISDOC si ce format est disponible, téléchargez le PDF ou facturez la ligne séparément."
     },
     "invoiceNarrative": "Description de la facture",
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",

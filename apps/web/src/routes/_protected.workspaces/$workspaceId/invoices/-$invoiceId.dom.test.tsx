@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import type { BlockedInvoiceDocument } from "@stll/api-contract/invoice-report";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -830,6 +831,74 @@ const mountStatusActions = async (
     },
   };
 };
+
+test.each([
+  ["vat_mix", messages.billing.invoiceComposer.xmlVatMix],
+  [
+    "seller_registration",
+    messages.billing.invoiceComposer.xmlSellerRegistration,
+  ],
+] as const)(
+  "a member requesting UBL sees the affected invoice and a translated %s reason",
+  async (reason, explanation) => {
+    const page = await mountStatusActions("sent");
+    const original = globalThis.fetch;
+    const exports: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (
+          !new URL(request.url).pathname.endsWith(
+            `/invoices/${WORKSPACE_ID}/export`,
+          )
+        ) {
+          return await original(request);
+        }
+        exports.push(await request.json());
+        const blocked = {
+          invoiceId: INVOICE_ID,
+          workspaceId: WORKSPACE_ID,
+          documentType: "invoice",
+          number: invoice.invoiceNumber,
+          sellerName: "Example Law Office",
+          reason,
+        } satisfies BlockedInvoiceDocument;
+        return Response.json(
+          {
+            code: "invoice_report_import_unsupported",
+            message: "Unsupported format",
+            blockedInvoiceNumbers: [blocked.number],
+            blockedInvoiceDocuments: [blocked],
+          },
+          { status: 409 },
+        );
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      await page.press(messages.clauses.export);
+      const item = await page.view.findByRole("menuitem", { name: /^UBL /u });
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      const dialog = await page.view.findByRole("dialog", {
+        name: messages.billing.invoiceComposer.xmlBlocked,
+      });
+      expect(exports).toEqual([{ format: "ubl", invoiceIds: [INVOICE_ID] }]);
+      expect(dialog.textContent).toContain(explanation);
+      expect(dialog.textContent).toContain(
+        messages.billing.invoiceComposer.xmlLimits,
+      );
+      expect(within(dialog).getByRole("link").getAttribute("href")).toBe(
+        `/workspaces/${WORKSPACE_ID}/invoices/${INVOICE_ID}`,
+      );
+      expect(page.toast).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+      page.close();
+    }
+  },
+);
 
 const STATUS = "[data-slot=list-item-status]";
 const STATUS_LABELS = messages.billing.invoices.statuses;

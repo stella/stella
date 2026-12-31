@@ -17,7 +17,7 @@
       "scope": "Všetky dostupné spisy. Platby a vratky sa riadia vlastným dátumom.",
       "title": "Mesačné podklady pre účtovníka",
       "unsupported": "Niektoré doklady nemožno importovať v tomto formáte. Stiahnite podklady bez importu do účtovníctva.",
-      "xmlRefusal": "Aj jediná faktúra s požiadavkou na platbu v hotovosti alebo kartou znemožní stiahnutie celého mesačného archívu ZIP s XML. Na stiahnutie archívu bez XML vyberte „{option}“."
+      "xmlRefusal": "Ak chcete stiahnuť celý mesačný archív ZIP bez XML, vyberte možnosť „{option}“."
     },
     "addEntry": "Pridať záznam",
     "amount": "Čiastka",
@@ -191,8 +191,8 @@
       "flatFee": "Tento spis má paušálnu odmenu: faktúra účtuje dohodnutých {amount} a čas uvedený nižšie je v nej zahrnutý.",
       "flatFeeLine": "Dohodnutá paušálna odmena",
       "include": "Zahrnúť do tejto faktúry",
-      "instructionNotice": "Uložte koncept a pred vystavením skontrolujte spôsob platby. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Export XML nie je k dispozícii. Platba sa nezaznamená.",
-      "instructionReview": "Potvrďte spôsob platby uložený v tomto koncepte. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Export XML nie je k dispozícii. Platba sa nezaznamená.",
+      "instructionNotice": "Uložte koncept a pred vystavením skontrolujte spôsob platby. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Niektoré formáty XML nie sú dostupné. Platba sa nezaznamená.",
+      "instructionReview": "Potvrďte spôsob platby uložený v tomto koncepte. Faktúra nebude obsahovať bankové údaje ani platobný QR kód. Niektoré formáty XML nie sú dostupné. Platba sa nezaznamená.",
       "instructionUnavailable": "Pre túto menu alebo odberateľa vyberte bežné údaje faktúry.",
       "issueFailed": "Koncept sa uložil, ale faktúru sa nepodarilo vystaviť.",
       "issueInvoice": "Vystaviť faktúru",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Bez DPH {net} · DPH {vat}",
       "xmlBlocked": "Faktúry blokujúce export XML",
-      "xmlChoices": "Ak požadujete platbu v hotovosti alebo kartou, faktúru nemožno exportovať do XML pre tieto formáty a programy: {formats}. PDF a tabuľky môžete naďalej exportovať.",
-      "xmlLimits": "Faktúry s požiadavkou na platbu v hotovosti alebo kartou nemožno exportovať ako elektronickú faktúru ani účtovné XML. PDF a tabuľky zostávajú dostupné."
+      "xmlChoices": "Pri platbe v hotovosti alebo kartou nemožno faktúru uložiť vo formátoch XML {formats}. Ostatné formáty musia zachovať číslo aj prípadnú referenciu faktúry. PDF a tabuľky zostávajú dostupné.",
+      "xmlCompanyMethod": "ABRA Flexi vyžaduje zodpovedajúcu položku v číselníku spôsobov úhrady vašej organizácie.",
+      "xmlLimits": "Vyberte iný formát, uložte PDF alebo tabuľku, prípadne tieto faktúry vynechajte.",
+      "xmlNumber": "Tento formát by zmenil číslo faktúry.",
+      "xmlReference": "V tomto formáte nemožno zachovať referenciu faktúry v samostatnom poli.",
+      "xmlSellerRegistration": "Pri týchto položkách musí súbor vynechať IČ DPH, preto potrebuje IČO dodávateľa.",
+      "xmlSlovakInvoice": "Pre slovenský Peppol tu možno uložiť iba faktúru v eurách medzi slovenským dodávateľom a odberateľom.",
+      "xmlVatMix": "V tomto formáte nemožno kombinovať položku, ktorá nie je predmetom DPH, s iným režimom DPH. Vyberte ISDOC, ak je dostupný, stiahnite PDF alebo položku vyfakturujte osobitne."
     },
     "invoiceNarrative": "Popis faktúry",
     "invoiceNarrativePlaceholder": "Popis pre klienta (nepovinné)",

@@ -1,16 +1,19 @@
 import {
   type BlockedInvoiceDocument,
-  INVOICE_XML_FORMAT,
+  type INVOICE_XML_FORMAT,
   INVOICE_XML_REVIEW_ACCEPT,
+  isInvoiceXmlFormat,
 } from "@stll/api-contract/invoice-report";
-import { invoiceXmlPaymentConflicts } from "@stll/invoicing";
+import { invoiceXmlExportConflicts } from "@stll/invoicing";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import type { Transaction } from "@/api/db/types";
 import {
+  exportOriginalOf,
   invoiceExportWorkspaceId,
   type LoadedExport,
 } from "@/api/lib/billing/invoice-export-records";
+import { readInvoiceSourceLines } from "@/api/lib/billing/invoice-lines";
 import type { SafeId } from "@/api/lib/branded-types";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -22,10 +25,32 @@ type Selection = LoadedExport["invoices"][number];
 export const invoiceXmlConflicts = (
   format: keyof typeof INVOICE_XML_FORMAT,
   selection: readonly Selection[],
-) => (INVOICE_XML_FORMAT[format] ? invoiceXmlPaymentConflicts(selection) : []);
+  loaded: Pick<LoadedExport, "sellers" | "originals">,
+) => {
+  if (!isInvoiceXmlFormat(format)) {
+    return [];
+  }
+  return invoiceXmlExportConflicts(
+    format,
+    selection.map((invoice) => ({
+      invoice,
+      lines: format === "ubl" ? readInvoiceSourceLines(invoice) : invoice.lines,
+      seller: {
+        registrationNumber: invoice.sellerProfileId
+          ? (loaded.sellers.get(invoice.sellerProfileId)?.registrationId ??
+            null)
+          : null,
+      },
+      number: invoice.invoiceNumber ?? "",
+      originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
+      reference: invoice.reference,
+      paymentInstruction: invoice.paymentInstruction,
+    })),
+  );
+};
 
 type RefusalOptions = {
-  conflicts: readonly Selection[];
+  conflicts: ReturnType<typeof invoiceXmlConflicts>;
   sellers: LoadedExport["sellers"];
   request: Request;
   organizationId: SafeId<"organization">;
@@ -72,7 +97,10 @@ export const invoiceXmlRefusal = async (
     return unavailable();
   }
   const blockedInvoiceDocuments: BlockedInvoiceDocument[] = [];
-  for (const invoice of conflicts) {
+  for (const {
+    document: { invoice },
+    reason,
+  } of conflicts) {
     const workspaceId = invoiceExportWorkspaceId(invoice);
     if (
       !invoice.invoiceNumber ||
@@ -86,6 +114,7 @@ export const invoiceXmlRefusal = async (
         ? undefined
         : sellers.get(invoice.sellerProfileId);
     blockedInvoiceDocuments.push({
+      reason,
       documentType: invoice.documentType,
       invoiceId: invoice.id,
       number: invoice.invoiceNumber,
@@ -96,7 +125,7 @@ export const invoiceXmlRefusal = async (
   return new HandlerError({
     status: 409,
     code: "invoice_report_import_unsupported",
-    message: "XML cannot preserve cash or card payment instructions.",
+    message: "This format cannot represent every selected invoice.",
     hint: "Export without XML, or exclude the listed invoices.",
     ...(request.headers.get("Accept") === INVOICE_XML_REVIEW_ACCEPT
       ? { blockedInvoiceDocuments }

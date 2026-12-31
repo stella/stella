@@ -5,7 +5,7 @@ import { createTranslator } from "use-intl/core";
 
 import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
-import { INVOICE_XML_FORMAT } from "@stll/api-contract/invoice-report";
+import { invoiceXmlMethodRestriction } from "@stll/api-contract/invoice-report";
 import { cents } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -934,7 +934,7 @@ test("a cash request is saved for review without issuing or recording a payment"
     for (const [format, label] of formats) {
       const name = typeof label === "string" ? translate(label) : label.name;
       expect(warning.textContent.includes(name)).toBe(
-        INVOICE_XML_FORMAT[format],
+        invoiceXmlMethodRestriction(format) !== null,
       );
     }
   }

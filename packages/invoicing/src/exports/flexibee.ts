@@ -131,7 +131,7 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildFlexibeeXml = (
   records: readonly InvoiceExportRecord[],
 ): InvoiceExportResult<string> => {
-  const batch = checkXmlInvoices(records);
+  const batch = checkXmlInvoices("flexibee", records);
   if (batch.isErr()) {
     return Result.err(batch.error);
   }

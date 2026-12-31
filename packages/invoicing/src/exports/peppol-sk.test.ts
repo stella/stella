@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { exportRecord } from "./exports.fixtures";
+import { buildIsdocFiles } from "./isdoc";
 import { buildPeppolSkFiles } from "./peppol-sk";
+import { buildUblFiles } from "./ubl";
 
 const seller = {
   name: "Stella Legal s. r. o.",
@@ -515,4 +519,150 @@ describe("Peppol BIS Billing 3.0 final invoices after advances", () => {
       "advance invoices are not supported",
     );
   });
+});
+
+// From the ordinary invoices before payment requests. The two S+O UBL
+// files failed BR-O-02, BR-O-11 and BR-O-12. Peppol already refused S+O.
+// ISDOC represents the fee as a zero rate in all three cases.
+const ordinaryFiles = {
+  CZ: {
+    isdoc: "355abeae93a270842828ed907e387847c8487c33df866db7190edcb9732ae964",
+    ubl: {
+      E: "a6a729db0a1cf36824a0523201637f16b9fe3a0b5dc5ce887b0a78574934dcb8",
+      Z: "709e24ce934badbd8d381c41b7f272b896a4fd85577d11aa8d465622f994149f",
+      O: null,
+    },
+  },
+  SK: {
+    isdoc: "7773cc2aa499b55df8afd367412e786adae1dbf0c632721cf0fff7aaa8824b04",
+    ubl: {
+      E: "26863aa58f859f6c38fac9eaddb688549815351f938ed3ccf9d338e248ed0587",
+      Z: "4688f907bfadd14615161d97ffe0699fd99db540846e3c0385f7665747c1fa95",
+      O: null,
+    },
+    peppol_sk: {
+      E: "b7f4818bb29370c0237a33b88e25552553e7e7a6b3d1940966a98c0da97c2f77",
+      Z: "4a99959bbf45cf9bf225d8494165c69620aa26ec2decede4c72fee3211f2328c",
+      O: null,
+    },
+  },
+} as const;
+
+const feeCategories = [
+  ["E", "exempt"],
+  ["Z", "domestic_vat"],
+  ["O", "outside_scope"],
+] as const;
+
+describe("work and a court fee on the same invoice", () => {
+  for (const country of ["CZ", "SK"] as const) {
+    const slovak = country === "SK";
+    const currency = slovak ? "EUR" : "CZK";
+    const gross = slovak ? "6450.00" : "6350.00";
+    const fee = slovak ? "Súdny poplatok" : "Soudní poplatek";
+    for (const [category, vatTreatment] of feeCategories) {
+      const lines = [
+        {
+          source: "manual",
+          description: slovak ? "Právne služby" : "Právní služby",
+          netAmountMinor: cents(500_000),
+          vatRateBps: slovak ? 2300 : 2100,
+          vatTreatment: "domestic_vat",
+        },
+        {
+          source: "expense",
+          description: fee,
+          netAmountMinor: cents(30_000),
+          vatRateBps: 0,
+          vatTreatment,
+          exemptionReason: category === "E" ? "EXEMPT EXAMPLE" : null,
+        },
+      ] satisfies Parameters<typeof exportRecord>[0]["lines"];
+      const record = exportRecord({
+        ...(slovak ? { seller, buyer } : {}),
+        number: "20260924",
+        currency,
+        scope: {
+          type: "matter",
+          matter: { id: "matter", name: "Advice", reference: null },
+        },
+        lines,
+      });
+      const formats = [
+        {
+          format: "isdoc",
+          build: buildIsdocFiles,
+          prior: ordinaryFiles[country].isdoc,
+        },
+        {
+          format: "ubl",
+          build: buildUblFiles,
+          prior: ordinaryFiles[country].ubl[category],
+        },
+        ...(slovak
+          ? [
+              {
+                format: "peppol_sk",
+                build: buildPeppolSkFiles,
+                prior: ordinaryFiles.SK.peppol_sk[category],
+              },
+            ]
+          : []),
+      ];
+      for (const { format, build, prior } of formats) {
+        describe(`${country} S+${category} ${format}`, () => {
+          test("keeps every conforming original byte for byte", () => {
+            const result = build([record]);
+            if (prior === null) {
+              expect(result.isErr()).toBe(true);
+              return;
+            }
+            const xml = result.unwrap().at(0)?.content ?? "";
+            expect(sha256Hex(xml)).toBe(prior);
+          });
+          // Only a domestic Czech invoice in CZK can request cash or card.
+          for (const paymentInstruction of [
+            null,
+            ...(slovak ? [] : INVOICE_PAYMENT_INSTRUCTIONS),
+          ]) {
+            test(`keeps both lines and the issued amount for ${paymentInstruction ?? "regular terms"}`, () => {
+              const result = build([{ ...record, paymentInstruction }]);
+              if (category === "O" && format !== "isdoc") {
+                expect(result.isErr() && result.error.message).toMatch(
+                  /outside(?:-| the )scope/iu,
+                );
+                return;
+              }
+              const xml = result.unwrap().at(0)?.content ?? "";
+              expect(xml).toContain(fee);
+              if (format === "isdoc") {
+                expect(xml).toContain(
+                  `<PayableAmount>${gross}</PayableAmount>`,
+                );
+                expect(xml).toContain("<Percent>0</Percent>");
+              } else {
+                expect(xml).toContain(
+                  `<cbc:PayableAmount currencyID="${currency}">${gross}</cbc:PayableAmount>`,
+                );
+                expect(xml).toContain("<cbc:ID>S</cbc:ID>");
+                expect(xml).toContain(`<cbc:ID>${category}</cbc:ID>`);
+              }
+              if (paymentInstruction) {
+                const tag =
+                  format === "isdoc"
+                    ? "PaymentMeansCode"
+                    : "cbc:PaymentMeansCode";
+                expect(xml).toContain(
+                  `<${tag}>${paymentInstruction === "cash" ? "10" : "48"}</${tag}>`,
+                );
+                expect(xml).not.toMatch(
+                  /<Details>|<cac:PayeeFinancialAccount>|<cbc:PaymentID>/u,
+                );
+              }
+            });
+          }
+        });
+      }
+    }
+  }
 });

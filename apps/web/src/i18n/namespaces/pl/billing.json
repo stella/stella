@@ -17,7 +17,7 @@
       "scope": "Wszystkie dostępne sprawy. Płatności i zwroty są rozliczane według własnych dat.",
       "title": "Miesięczny eksport dla księgowości",
       "unsupported": "Niektórych dokumentów nie można zaimportować w tym formacie. Pobierz plik bez importu księgowego.",
-      "xmlRefusal": "Wystarczy jedna faktura z prośbą o zapłatę gotówką lub kartą, aby zablokować pobieranie całego miesięcznego archiwum ZIP z plikami XML. Wybierz „{option}”, aby pobrać archiwum bez XML."
+      "xmlRefusal": "Aby pobrać cały miesięczny plik ZIP bez XML, wybierz „{option}”."
     },
     "addEntry": "Dodaj wpis",
     "amount": "Kwota",
@@ -191,8 +191,8 @@
       "flatFee": "Ta sprawa ma wynagrodzenie ryczałtowe: faktura obejmuje uzgodnione {amount}, a czas poniżej jest nim pokryty.",
       "flatFeeLine": "Uzgodnione wynagrodzenie ryczałtowe",
       "include": "Uwzględnij na tej fakturze",
-      "instructionNotice": "Zapisz szkic i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
-      "instructionReview": "Potwierdź metodę płatności zapisaną w tym szkicu. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Eksport XML jest niedostępny. Płatność nie zostanie zarejestrowana.",
+      "instructionNotice": "Zapisz wersję roboczą i sprawdź metodę płatności przed wystawieniem. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Niektóre formaty XML są niedostępne. Płatność nie zostanie zarejestrowana.",
+      "instructionReview": "Potwierdź metodę płatności zapisaną w tej wersji roboczej. Faktura nie będzie zawierała danych bankowych ani kodu QR do płatności. Niektóre formaty XML są niedostępne. Płatność nie zostanie zarejestrowana.",
       "instructionUnavailable": "Dla tej waluty lub tego nabywcy wybierz standardowe dane faktury.",
       "issueFailed": "Szkic został zapisany, ale nie udało się wystawić faktury.",
       "issueInvoice": "Wystaw fakturę",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Netto {net} · VAT {vat}",
       "xmlBlocked": "Faktury blokujące eksport XML",
-      "xmlChoices": "Jeśli prosisz o zapłatę gotówką lub kartą, eksport XML jest niedostępny dla następujących opcji: {formats}. Nadal możesz eksportować pliki PDF i arkusze kalkulacyjne.",
-      "xmlLimits": "Faktur z żądaniem płatności gotówką lub kartą nie można eksportować jako e-faktur ani księgowych plików XML. Pliki PDF i arkusze kalkulacyjne pozostają dostępne."
+      "xmlChoices": "Przy płatności gotówką lub kartą nie można zapisać tej faktury w formatach XML {formats}. Pozostałe formaty muszą zachować numer faktury i ewentualne oznaczenie referencyjne. Nadal można pobrać PDF i arkusze kalkulacyjne.",
+      "xmlCompanyMethod": "ABRA Flexi wymaga pasującej pozycji na firmowej liście form płatności.",
+      "xmlLimits": "Wybierz inny format, zapisz PDF lub arkusz albo pomiń te faktury.",
+      "xmlNumber": "Ten format zmieniłby numer faktury.",
+      "xmlReference": "Ten format nie pozwala zachować oznaczenia referencyjnego faktury w osobnym polu.",
+      "xmlSellerRegistration": "Dla tych pozycji format wymaga pominięcia numerów VAT, dlatego potrzebny jest numer rejestrowy sprzedawcy.",
+      "xmlSlovakInvoice": "Ten eksport Peppol dla Słowacji obsługuje tylko faktury w euro między słowackim sprzedawcą a słowackim nabywcą.",
+      "xmlVatMix": "W tym formacie nie można łączyć pozycji niepodlegającej VAT z innymi kategoriami VAT. Wybierz ISDOC, jeśli jest dostępny, pobierz PDF lub wystaw osobną fakturę za tę pozycję."
     },
     "invoiceNarrative": "Opis na fakturze",
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",

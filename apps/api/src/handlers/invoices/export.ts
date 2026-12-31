@@ -110,7 +110,11 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
         ),
       );
       const selected = yield* validateInvoiceSelection(loaded, body.invoiceIds);
-      const conflicts = invoiceXmlConflicts(body.format, selected.invoices);
+      const conflicts = invoiceXmlConflicts(
+        body.format,
+        selected.invoices,
+        selected,
+      );
       if (conflicts.length > 0) {
         const refusal = yield* Result.await(
           safeDb(

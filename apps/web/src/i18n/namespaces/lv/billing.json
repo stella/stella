@@ -17,7 +17,7 @@
       "scope": "Visas pieejamās lietas. Maksājumiem un atmaksām izmanto to veikšanas datumu.",
       "title": "Mēneša eksports grāmatvedībai",
       "unsupported": "Dažus dokumentus nevar importēt šajā formātā. Lejupielādējiet failu bez grāmatvedības importa.",
-      "xmlRefusal": "Ja kaut vienā rēķinā pieprasīta samaksa skaidrā naudā vai ar karti, nevar lejupielādēt visu mēneša ZIP arhīvu ar XML failiem. Lai lejupielādētu arhīvu bez XML failiem, izvēlieties “{option}”."
+      "xmlRefusal": "Lai lejupielādētu pilnu mēneša ZIP arhīvu bez XML, izvēlieties “{option}”."
     },
     "addEntry": "Pievienot ierakstu",
     "amount": "Summa",
@@ -191,8 +191,8 @@
       "flatFee": "Šai lietai ir fiksēta atlīdzība: rēķinā tiek iekļauti nolīgtie {amount}, un tālāk norādītais laiks ir ar to segts.",
       "flatFeeLine": "Nolīgtā fiksētā atlīdzība",
       "include": "Iekļaut šajā rēķinā",
-      "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
-      "instructionReview": "Apstipriniet šajā melnrakstā saglabāto maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. XML eksports nav pieejams. Maksājums netiks reģistrēts.",
+      "instructionNotice": "Saglabājiet melnrakstu un pirms izrakstīšanas pārbaudiet maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. Daži XML formāti nav pieejami. Maksājums netiks reģistrēts.",
+      "instructionReview": "Apstipriniet šajā melnrakstā saglabāto maksāšanas veidu. Rēķinā nebūs bankas datu vai maksājuma QR koda. Daži XML formāti nav pieejami. Maksājums netiks reģistrēts.",
       "instructionUnavailable": "Šai valūtai vai pircējam izvēlieties parastos rēķina datus.",
       "issueFailed": "Melnraksts tika saglabāts, bet rēķinu neizdevās izrakstīt.",
       "issueInvoice": "Izrakstīt rēķinu",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Bez PVN {net} · PVN {vat}",
       "xmlBlocked": "Rēķini, kas liedz XML eksportu",
-      "xmlChoices": "Ja pieprasāt maksājumu skaidrā naudā vai ar karti, XML eksports nav pieejams šādām izvēlēm: {formats}. Joprojām varat eksportēt PDF failus un izklājlapas.",
-      "xmlLimits": "Rēķinus ar pieprasījumu maksāt skaidrā naudā vai ar karti nevar eksportēt kā e-rēķinu vai grāmatvedības XML. PDF un izklājlapas joprojām ir pieejamas."
+      "xmlChoices": "Ja izvēlaties maksājumu skaidrā naudā vai ar karti, šo rēķinu nevar saglabāt XML formātos {formats}. Citos formātos jāsaglabā rēķina numurs un atsauce, ja tā norādīta. PDF un izklājlapas joprojām ir pieejamas.",
+      "xmlCompanyMethod": "ABRA Flexi ir nepieciešams atbilstošs ieraksts jūsu uzņēmuma maksāšanas veidu sarakstā.",
+      "xmlLimits": "Izvēlieties citu formātu, saglabājiet PDF vai izklājlapu vai izlaidiet šos rēķinus.",
+      "xmlNumber": "Šis formāts mainītu rēķina numuru.",
+      "xmlReference": "Šajā formātā nevar saglabāt rēķina atsauci atsevišķā laukā.",
+      "xmlSellerRegistration": "Šajā formātā šīm rindām jāizlaiž PVN maksātāju numuri, tāpēc ir nepieciešams pārdevēja reģistrācijas numurs.",
+      "xmlSlovakInvoice": "Šis Slovākijas Peppol eksports atbalsta tikai eiro izrakstītus rēķinus starp Slovākijas pārdevēju un pircēju.",
+      "xmlVatMix": "Šajā formātā nevar apvienot rindu, uz kuru PVN neattiecas, ar citām PVN kategorijām. Izvēlieties ISDOC, ja tas ir pieejams, lejupielādējiet PDF vai izrakstiet šai rindai atsevišķu rēķinu."
     },
     "invoiceNarrative": "Rēķina apraksts",
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",

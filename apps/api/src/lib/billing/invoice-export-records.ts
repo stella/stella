@@ -355,6 +355,15 @@ export type LoadedExport = Omit<
   invoices: readonly LoadedInvoice[];
   timekeepers?: AuthenticatedExport["timekeepers"];
 };
+
+export const exportOriginalOf = (
+  { originals }: Pick<LoadedExport, "originals">,
+  { originalInvoiceId }: Pick<LoadedInvoice, "originalInvoiceId">,
+) =>
+  originalInvoiceId === null
+    ? null
+    : (originals.get(originalInvoiceId) ?? null);
+
 /** The lines and totals `readInvoiceDocumentLines` computes for a document. */
 type DocumentAmounts = {
   lines: readonly (InvoiceLine & {
@@ -597,19 +606,13 @@ export const invoiceAccountingRecords = (
     const invoiceMatters = [
       ...new Map(lines.map((line) => [line.matter.id, line.matter])).values(),
     ];
+    const original = exportOriginalOf(loaded, invoice);
     records.push({
       id: invoice.id,
       number: invoice.invoiceNumber,
       documentType: invoice.documentType,
-      originalNumber:
-        invoice.originalInvoiceId === null
-          ? null
-          : (loaded.originals.get(invoice.originalInvoiceId)?.number ?? null),
-      originalIssueDate:
-        invoice.originalInvoiceId === null
-          ? null
-          : (loaded.originals.get(invoice.originalInvoiceId)?.issueDate ??
-            null),
+      originalNumber: original?.number ?? null,
+      originalIssueDate: original?.issueDate ?? null,
       status: invoice.status,
       issueDate: invoice.invoiceDate,
       taxableSupplyDate: invoice.taxableSupplyDate,

@@ -17,7 +17,7 @@
       "scope": "All matters you can access. Payments and refunds use their own dates.",
       "title": "Monthly accountant export",
       "unsupported": "Some documents cannot be imported in this format. Download without an accounting import.",
-      "xmlRefusal": "One invoice requesting cash or card blocks the entire monthly ZIP with XML. Choose “{option}” to download the ZIP without XML."
+      "xmlRefusal": "To download the entire monthly ZIP without XML, choose “{option}”."
     },
     "addEntry": "Add entry",
     "amount": "Amount",
@@ -191,8 +191,8 @@
       "flatFee": "This matter has a flat fee: the invoice bills the agreed {amount}, and the time below is covered by it.",
       "flatFeeLine": "Agreed flat fee",
       "include": "Include on this invoice",
-      "instructionNotice": "Save a draft and review the method before issuing. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
-      "instructionReview": "Confirm the payment method saved on this draft. This invoice will have no bank details or payment QR code. XML export is unavailable. No payment is recorded.",
+      "instructionNotice": "Save a draft and review the method before issuing. This invoice will have no bank details or payment QR code. Some XML formats are unavailable. No payment is recorded.",
+      "instructionReview": "Confirm the payment method saved on this draft. This invoice will have no bank details or payment QR code. Some XML formats are unavailable. No payment is recorded.",
       "instructionUnavailable": "Choose standard invoice details for this currency or buyer.",
       "issueFailed": "The draft was saved but could not be issued.",
       "issueInvoice": "Issue invoice",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Excl. VAT {net} · VAT {vat}",
       "xmlBlocked": "Invoices blocking XML export",
-      "xmlChoices": "If you request cash or card, XML export is unavailable for {formats}. You can still export PDFs and spreadsheets.",
-      "xmlLimits": "Invoices requesting cash or card cannot be exported as e-invoice or accounting XML. PDF and spreadsheet exports remain available."
+      "xmlChoices": "For cash or card, you cannot use the XML formats {formats}. Other formats must preserve the invoice number and any reference. PDF and spreadsheets remain available.",
+      "xmlCompanyMethod": "ABRA Flexi needs a matching entry in your company’s payment method list.",
+      "xmlLimits": "Choose a different format, save a PDF or spreadsheet, or leave these invoices out.",
+      "xmlNumber": "This format would change the invoice number.",
+      "xmlReference": "This format cannot keep the invoice reference in a separate field.",
+      "xmlSellerRegistration": "This format needs the seller’s registration number because it must omit VAT IDs for these items.",
+      "xmlSlovakInvoice": "This Slovak Peppol export supports only euro invoices between Slovak sellers and buyers.",
+      "xmlVatMix": "This format cannot combine a line outside the scope of VAT with other VAT categories. Choose ISDOC if available, download the PDF, or invoice the item separately."
     },
     "invoiceNarrative": "Invoice narrative",
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",

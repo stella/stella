@@ -17,7 +17,7 @@
       "scope": "Todos los asuntos accesibles. Los pagos y reembolsos se contabilizan según su propia fecha.",
       "title": "Exportación contable mensual",
       "unsupported": "Algunos documentos no se pueden importar en este formato. Descarga el archivo sin importación contable.",
-      "xmlRefusal": "Una sola factura que solicite el pago en efectivo o con tarjeta impide descargar todo el ZIP mensual con XML. Elige «{option}» para descargar el ZIP sin XML."
+      "xmlRefusal": "Elige «{option}» para descargar el ZIP mensual completo sin XML."
     },
     "addEntry": "Añadir entrada",
     "amount": "Importe",
@@ -191,8 +191,8 @@
       "flatFee": "Este asunto tiene honorarios fijos: la factura cobra los {amount} acordados y el tiempo de abajo queda cubierto por ellos.",
       "flatFeeLine": "Honorarios fijos acordados",
       "include": "Incluir en esta factura",
-      "instructionNotice": "Guarda un borrador y revisa el método de pago antes de emitir la factura. No incluirá datos bancarios ni código QR de pago. La exportación XML no está disponible. No se registra ningún pago.",
-      "instructionReview": "Confirma el método de pago guardado en este borrador. No incluirá datos bancarios ni código QR de pago. La exportación XML no está disponible. No se registra ningún pago.",
+      "instructionNotice": "Guarda un borrador y revisa el método de pago antes de emitir la factura. No incluirá datos bancarios ni código QR de pago. Algunos formatos XML no están disponibles. No se registra ningún pago.",
+      "instructionReview": "Confirma el método de pago guardado en este borrador. No incluirá datos bancarios ni código QR de pago. Algunos formatos XML no están disponibles. No se registra ningún pago.",
       "instructionUnavailable": "Elige los datos de factura habituales para esta moneda o este destinatario.",
       "issueFailed": "El borrador se guardó, pero no se pudo emitir la factura.",
       "issueInvoice": "Emitir factura",
@@ -246,8 +246,14 @@
       },
       "vatSummary": "Base {net} · IVA {vat}",
       "xmlBlocked": "Facturas que impiden la exportación XML",
-      "xmlChoices": "Si solicitas el pago en efectivo o con tarjeta, no podrás exportar la factura en XML para {formats}. Podrás seguir exportando archivos PDF y hojas de cálculo.",
-      "xmlLimits": "Las facturas que solicitan el pago en efectivo o con tarjeta no se pueden exportar como factura electrónica ni XML contable. Los PDF y las hojas de cálculo siguen disponibles."
+      "xmlChoices": "Si eliges efectivo o tarjeta, no puedes guardar la factura en los formatos XML {formats}. Los demás formatos deben conservar el número de la factura y la referencia, si la hay. Puedes seguir usando PDF y hojas de cálculo.",
+      "xmlCompanyMethod": "ABRA Flexi necesita una entrada que coincida con el método de pago en la lista de tu empresa.",
+      "xmlLimits": "Elige otro formato, guarda un PDF o una hoja de cálculo, o excluye estas facturas.",
+      "xmlNumber": "Este formato cambiaría el número de factura.",
+      "xmlReference": "Este formato no permite conservar la referencia de la factura en un campo aparte.",
+      "xmlSellerRegistration": "Este formato necesita el número de registro del vendedor porque debe omitir los números de IVA en estas partidas.",
+      "xmlSlovakInvoice": "Esta exportación Peppol para Eslovaquia solo admite facturas en euros entre un vendedor y un comprador eslovacos.",
+      "xmlVatMix": "Este formato no permite combinar una línea no sujeta al IVA con otras categorías de IVA. Elija ISDOC si está disponible, descargue el PDF o facture esa línea por separado."
     },
     "invoiceNarrative": "Descripción de factura",
     "invoiceNarrativePlaceholder": "Descripción para el cliente (opcional)",
