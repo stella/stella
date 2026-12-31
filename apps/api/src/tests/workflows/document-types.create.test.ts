@@ -36,6 +36,7 @@ testRlsWriteWorkflow(
             code: "document_type_name_taken",
             message: "Another document type already has this name",
             hint: "Choose a name no other document type of the organization has.",
+            documentTypeName: "Tenancy",
             retryable: false,
           },
         },
