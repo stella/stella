@@ -8835,7 +8835,11 @@ export const lockListColumnProperty = async ({
       .for("key share")
   ).at(0);
 
-/** Keeps the columns a transfer writes into until its values are stored. */
+/**
+ * Keeps the columns a transfer writes into until its values are stored; false
+ * when one of them is gone or being deleted. A deletion takes the columns of a
+ * pair in its own order, so waiting for it here could deadlock.
+ */
 export const lockTransferTargetColumns = async ({
   tx,
   workspaceId,
@@ -8845,7 +8849,7 @@ export const lockTransferTargetColumns = async ({
   workspaceId: SafeId<"workspace">;
   propertyIds: readonly SafeId<"property">[];
 }) => {
-  await tx
+  const held = await tx
     .select({ id: properties.id })
     .from(properties)
     .where(
@@ -8856,7 +8860,8 @@ export const lockTransferTargetColumns = async ({
     )
     .orderBy(asc(properties.id))
     .limit(propertyIds.length)
-    .for("key share");
+    .for("key share", { skipLocked: true });
+  return held.length === propertyIds.length;
 };
 
 /** Capture the values a list edit will replace after competing edits commit. */

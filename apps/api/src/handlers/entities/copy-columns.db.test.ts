@@ -926,6 +926,33 @@ describe("a move that has no place for something", () => {
     );
   });
 
+  test("starts over when a column goes right after the document was read", async () => {
+    const { from, to, entityId, judge } = await matterWithJudge();
+    const files = (await holdingsOf(from.workspaceId)).files;
+    let documentRead = false;
+    const answer = await transfer({
+      from: from.workspaceId,
+      to: to.workspaceId,
+      entityId,
+      move: true,
+      wrapDb: (safeDb) => async (run, retry) => {
+        const result = await safeDb(run, retry);
+        // The first answer that names the column is the document's.
+        if (!documentRead && JSON.stringify(result).includes(judge)) {
+          documentRead = true;
+          await database.delete(properties).where(eq(properties.id, judge));
+        }
+        return result;
+      },
+    });
+    expect(answer).toMatchObject({
+      code: 409,
+      response: { code: "entity_transfer_source_changed", retryable: true },
+    });
+    expect((await holdingsOf(from.workspaceId)).files).toEqual(files);
+    expect(await holdingsOf(to.workspaceId)).toEqual(NOTHING);
+  });
+
   test("never takes a file without a column, whatever the person agrees to", async () => {
     const from = await newMatter([
       plain("Attachment", "file"),

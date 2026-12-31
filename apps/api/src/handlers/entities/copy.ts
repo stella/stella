@@ -363,6 +363,14 @@ type ValidateTransferColumnsOptions = {
   valuedPropertyIds: ReadonlySet<SafeId<"property">>;
 };
 
+const columnsChanged = () =>
+  new HandlerError({
+    status: 409,
+    code: "entity_transfer_source_changed",
+    retryable: true,
+    message: "The columns of one of the matters changed. Try again.",
+  });
+
 /**
  * The columns were paired before the files were copied. A pair that changed
  * since would leave a value without its place, so the transfer starts over.
@@ -374,11 +382,14 @@ const validateTransferColumns = async ({
   propertyIdMap,
   valuedPropertyIds,
 }: ValidateTransferColumnsOptions): Promise<Result<void, HandlerError>> => {
-  await lockTransferTargetColumns({
+  const held = await lockTransferTargetColumns({
     tx,
     workspaceId: targetWorkspaceId,
     propertyIds: [...propertyIdMap.values()],
   });
+  if (!held) {
+    return Result.err(columnsChanged());
+  }
   const current = buildPropertyIdMap(
     await readTransferColumns(tx, sourceWorkspaceId, targetWorkspaceId),
     valuedPropertyIds,
@@ -391,14 +402,7 @@ const validateTransferColumns = async ({
   ) {
     return Result.ok();
   }
-  return Result.err(
-    new HandlerError({
-      status: 409,
-      code: "entity_transfer_source_changed",
-      retryable: true,
-      message: "The columns of one of the matters changed. Try again.",
-    }),
-  );
+  return Result.err(columnsChanged());
 };
 
 /**
@@ -898,12 +902,17 @@ const copyToWorkspaceHandler = async function* ({
           await readTransferColumns(tx, sourceWorkspaceId, targetWorkspaceId),
       ),
     );
+    const columnNames = new Map(
+      columns.sourceProperties.map(({ id, name }) => [id, name]),
+    );
+    // A column can go after the document was read.
+    if (!valuedPropertyIds.isSubsetOf(columnNames)) {
+      return Result.err(columnsChanged());
+    }
     propertyIdMap = buildPropertyIdMap(columns, valuedPropertyIds);
     droppedColumns = readDroppedColumns({
       sourceEntities,
-      columnNames: new Map(
-        columns.sourceProperties.map(({ id, name }) => [id, name]),
-      ),
+      columnNames,
       propertyIdMap,
       targetWorkspaceId,
     });
