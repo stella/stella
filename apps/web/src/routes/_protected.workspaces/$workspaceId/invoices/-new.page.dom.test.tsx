@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
 import type { TimeEntryListPage } from "@stll/api-contract/time-entry-types";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -71,6 +72,12 @@ const PREFILL = invoicePrefillOptions(ownerGrant(INVOICE_PREFILL_PERMISSION), {
 let workKind: "time" | "expense" = "time";
 let activity: InvoiceActivity = [];
 let splitMonths = false;
+const paymentCases = [
+  "ordinary",
+  ...INVOICE_PAYMENT_INSTRUCTIONS,
+  "paused",
+] as const;
+let paymentCase: (typeof paymentCases)[number] = "ordinary";
 let activityReadFails = false;
 let holdActivity: Promise<null> | undefined;
 
@@ -144,6 +151,45 @@ const prefillOf = (entryCount: number) =>
         : [],
   }) satisfies InvoicePrefill;
 
+const currentPrefill = (entryCount: number) => {
+  const ordinary = prefillOf(entryCount);
+  if (paymentCase === "ordinary") {
+    return ordinary;
+  }
+  return {
+    ...ordinary,
+    currency: "CZK",
+    ...(paymentCase !== "paused" || entryCount > 1
+      ? { paymentInstructionCurrency: "CZK" as const }
+      : {}),
+    buyer: { ...ordinary.buyer, buyerCountry: "CZ" },
+    seller: {
+      id: toSafeId<"sellerProfile">("00000000-0000-4000-8000-000000000024"),
+      legalName: "Harbour Legal",
+      vatId: null,
+      vatPayer: false,
+      defaultCurrency: "CZK",
+    },
+    timeEntries: ordinary.timeEntries.map((entry) => ({
+      ...entry,
+      currency: "CZK" as const,
+    })),
+  } satisfies InvoicePrefill;
+};
+
+const submittedTotal = () => {
+  const body = saves.at(-1)?.body;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("expectedTotalAmount" in body) ||
+    typeof body.expectedTotalAmount !== "number"
+  ) {
+    return panic("Expected the saved invoice amount");
+  }
+  return body.expectedTotalAmount;
+};
+
 let served = 1;
 let reads = 0;
 let readFails = false;
@@ -157,7 +203,7 @@ type WorkReply = {
   refresh?: "failed";
 };
 const saveReplies: ("lost" | "refused" | "saved" | WorkReply)[] = [];
-const saves: { key: string | null; body: unknown }[] = [];
+const saves: { key: string | null; body: unknown; pathname: string }[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -189,13 +235,15 @@ globalThis.fetch = Object.assign(
       await holdRead;
       return readFails
         ? Response.json({ message: "Unavailable" }, { status: 500 })
-        : Response.json(prefillOf(served));
+        : Response.json(currentPrefill(served));
     }
     if (
       request.method === "PUT" &&
-      pathname.endsWith(`/invoices/${WORKSPACE_ID}`)
+      (pathname.endsWith(`/invoices/${WORKSPACE_ID}`) ||
+        pathname.endsWith(`/invoices/${WORKSPACE_ID}/payment-instructions`))
     ) {
       saves.push({
+        pathname,
         key: request.headers.get("Idempotency-Key"),
         body: await request.json(),
       });
@@ -216,7 +264,10 @@ globalThis.fetch = Object.assign(
         case "refused":
           return Response.json({ message: "Already billed" }, { status: 400 });
         case "saved":
-          return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
+          return Response.json({
+            id: INVOICE_ID,
+            totalAmount: submittedTotal(),
+          });
         case undefined:
           return panic("Unexpected save");
         default:
@@ -228,8 +279,10 @@ globalThis.fetch = Object.assign(
         id: INVOICE_ID,
         status: "draft",
         invoiceNumber: null,
-        totalAmount: 20_000,
-        currency: "EUR",
+        totalAmount: submittedTotal(),
+        currency: paymentCase === "ordinary" ? "EUR" : "CZK",
+        ...(paymentCase !== "ordinary" &&
+          paymentCase !== "paused" && { paymentInstruction: paymentCase }),
         dueDate: null,
       });
     }
@@ -260,6 +313,7 @@ afterEach(async () => {
   served = 1;
   workKind = "time";
   splitMonths = false;
+  paymentCase = "ordinary";
   activity = [];
   activityReadFails = false;
   holdActivity = undefined;
@@ -971,45 +1025,95 @@ test("a failed note read only offers the edited words after a successful retry",
   expect(await saveRemaining(client)).not.toHaveProperty("notes");
 });
 
-test("the refreshed selection keeps the date and edits on the remaining work", async () => {
-  served = 2;
-  saveReplies.push({ code: "time_entry_invoiced", remaining: 1 }, "saved");
-  const { client, openInvoice } = await openMatter();
-  await openInvoice();
-  await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
-  const hours =
-    screen.getAllByRole("textbox", { name: copy.billedHours }).at(0) ??
-    panic("Missing hours");
-  await act(async () => {
-    fireEvent.change(hours, { target: { value: "0.5" } });
-    fireEvent.blur(hours);
-  });
-  await press(client, copy.continueToDetails);
-  const field = screen.getByRole("textbox", {
-    name: messages.billing.invoices.invoiceDate,
-  });
-  await act(async () => {
-    fireEvent.change(field, { target: { value: "2026-10-29" } });
-  });
-  await act(async () => {
-    fireEvent.blur(field);
-  });
-  await press(client, copy.continueToIssue);
-  await press(client, copy.saveDraft);
-  await screen.findByText(copy.selectionUpdated);
-  expect(includeBoxes()).toEqual(["true"]);
-  expect(
-    screen.getByRole("textbox", { name: copy.billedHours }),
-  ).toHaveProperty("value", "0.5");
-  await press(client, copy.continueToDetails);
-  await press(client, copy.continueToIssue);
-  await press(client, copy.saveDraft);
-  expect(saves).toHaveLength(2);
-  expect(saves.at(1)?.body).toMatchObject({
-    invoiceDate: "2026-10-29",
-    timeEntryIds: ["00000000-0000-4000-8000-000000000050"],
-    entryAdjustments: [{ billedMinutes: 30 }],
-    expectedTotalAmount: 10_000,
-  });
-  expect(screen.queryByText(copy.notCreated)).toBeNull();
-});
+test.each(paymentCases)(
+  "the refreshed selection keeps the date and edits on the remaining work (%s)",
+  async (method) => {
+    paymentCase = method;
+    served = 2;
+    saveReplies.push({ code: "time_entry_invoiced", remaining: 1 }, "saved");
+    const { client, openInvoice } = await openMatter();
+    await openInvoice();
+    await waitFor(() => expect(includeBoxes()).toEqual(["true", "true"]));
+    const hours =
+      screen.getAllByRole("textbox", { name: copy.billedHours }).at(0) ??
+      panic("Missing hours");
+    await act(async () => {
+      fireEvent.change(hours, { target: { value: "0.5" } });
+      fireEvent.blur(hours);
+    });
+    await press(client, copy.continueToDetails);
+    const field = screen.getByRole("textbox", {
+      name: messages.billing.invoices.invoiceDate,
+    });
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "2026-10-29" } });
+    });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    await press(client, copy.continueToIssue);
+    const selected = method === "paused" ? "cash" : method;
+    const methods = messages.billing.invoices.payments.methods;
+    if (selected !== "ordinary") {
+      await press(client, methods[selected]);
+    }
+    await press(client, copy.saveDraft);
+    await screen.findByText(copy.selectionUpdated);
+    expect(includeBoxes()).toEqual(["true"]);
+    expect(
+      screen.getByRole("textbox", { name: copy.billedHours }),
+    ).toHaveProperty("value", "0.5");
+    await press(client, copy.continueToDetails);
+    await press(client, copy.continueToIssue);
+    const path = `/invoices/${WORKSPACE_ID}`;
+    if (selected !== "ordinary") {
+      expect(saves.at(0)?.body).toMatchObject({
+        paymentInstruction: { method: selected, xml: "unavailable" },
+      });
+      expect(
+        saves.at(0)?.pathname.endsWith(`${path}/payment-instructions`),
+      ).toBe(true);
+      expect(
+        screen
+          .getByRole("button", { name: methods[selected] })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+      expect(
+        screen.queryByRole("button", { name: copy.issueInvoice }),
+      ).toBeNull();
+      if (method === "paused") {
+        await press(client, copy.saveDraft);
+        expect(saves).toHaveLength(1);
+        await press(client, copy.defaultInstruction);
+        expect(
+          screen.getByRole("button", { name: copy.issueInvoice }),
+        ).toBeDefined();
+      }
+    }
+    await press(client, copy.saveDraft);
+    expect(saves).toHaveLength(2);
+    expect(saves.at(0)?.body).toMatchObject({ expectedTotalAmount: 30_000 });
+    expect(saves.at(0)?.key).toBeTruthy();
+    expect(saves.at(1)?.key).toBeTruthy();
+    expect(saves.at(1)?.key).not.toBe(saves.at(0)?.key);
+    if (method !== "ordinary" && method !== "paused") {
+      expect(
+        saves.at(1)?.pathname.endsWith(`${path}/payment-instructions`),
+      ).toBe(true);
+      expect(saves.at(1)?.body).toMatchObject({
+        currency: "CZK",
+        paymentInstruction: { method, xml: "unavailable" },
+      });
+    } else {
+      expect(saves.at(1)?.pathname.endsWith(path)).toBe(true);
+      expect(saves.at(1)?.body).not.toHaveProperty("paymentInstruction");
+    }
+    expect(saves.at(1)?.body).toMatchObject({
+      invoiceDate: "2026-10-29",
+      timeEntryIds: ["00000000-0000-4000-8000-000000000050"],
+      entryAdjustments: [{ billedMinutes: 30 }],
+      expectedTotalAmount: 10_000,
+    });
+    expect(screen.queryByText(copy.notCreated)).toBeNull();
+  },
+);
