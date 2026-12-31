@@ -805,6 +805,47 @@ const withFixtureMessage = async (client: SQL) => {
   ]);
 };
 
+/** The fixture user's words and file, each come with a copy into the thread. */
+const COPIED_CHAT_CONTENT_INSERTS = {
+  chat_messages: `INSERT INTO chat_messages (id, thread_id, user_id, role, content, origin, author_user_id) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[]}'::jsonb, 'copied', 'user')`,
+  user_files: `INSERT INTO user_files (id, user_id, file_name, mime_type, size_bytes, sha256_hex, s3_key, thread_id, origin, author_user_id) VALUES ('${ID_2}', 'user', 'lease.pdf', 'application/pdf', 1, repeat('a', 64), 'org/chat/lease.pdf', '${ID}', 'copied', 'user')`,
+} as const;
+type CopiedChatContentTable = keyof typeof COPIED_CHAT_CONTENT_INSERTS;
+
+const withFixtureThread = async (client: SQL) => {
+  await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_CHAT_THREAD]);
+};
+
+const chatContentOriginSeed = (table: CopiedChatContentTable) =>
+  noRowSeed(
+    table,
+    `${table}_origin_check`,
+    COPIED_CHAT_CONTENT_INSERTS[table],
+    { parents: withFixtureThread },
+  );
+
+/** The repair installs this reference itself, so the seed leaves none. */
+const chatContentAuthorSeed = (table: CopiedChatContentTable): NoRowSeed => ({
+  kind: "no-row-work",
+  tables: [table],
+  snapshot: async (client) => await snapshotRows(client, [table]),
+  seed: async (client) => {
+    await withFixtureThread(client);
+    await exec(client, [
+      COPIED_CHAT_CONTENT_INSERTS[table],
+      `ALTER TABLE public.${table} DROP CONSTRAINT ${table}_author_user_id_user_id_fk`,
+    ]);
+  },
+});
+
+const CHAT_CONTENT_ORIGIN_SEEDS = {
+  chat_messages_origin_check: chatContentOriginSeed("chat_messages"),
+  user_files_origin_check: chatContentOriginSeed("user_files"),
+  chat_messages_author_user_id_user_id_fk:
+    chatContentAuthorSeed("chat_messages"),
+  user_files_author_user_id_user_id_fk: chatContentAuthorSeed("user_files"),
+};
+
 /** A version of the fixture entity and a field on it. */
 const withFixtureField = async (client: SQL) => {
   await withoutFixtureGuards(
@@ -1258,6 +1299,7 @@ const SEEDS = {
     },
   },
   ...LIBRARY_LAST_EDITOR_SEEDS,
+  ...CHAT_CONTENT_ORIGIN_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   ...EARLIER_NOT_VALID_SEEDS,
   "chat-content-v3": {

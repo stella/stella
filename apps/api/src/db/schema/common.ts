@@ -496,6 +496,30 @@ export const CHAT_TITLE_SOURCE = {
 } as const satisfies Record<string, ChatTitleSource>;
 
 /**
+ * Whose words a chat message or an attached file holds. `user_id` names the
+ * owner of the chat the row stands in, which for a copied chat is not always
+ * the person who wrote it:
+ *   - "written": the row was made in this chat, by its `user_id`;
+ *   - "copied": it came with a copy, and `author_user_id` names who wrote it;
+ *   - "copied_unknown": it came with a copy made before authors were recorded.
+ */
+export const CHAT_CONTENT_ORIGINS = [
+  "written",
+  "copied",
+  "copied_unknown",
+] as const;
+
+/** A copied row names its author, and no other row does. */
+export const chatContentOriginCheck = (table: {
+  origin: AnyPgColumn;
+  authorUserId: AnyPgColumn;
+}) =>
+  sql`${table.origin} IN (${sql.join(
+    CHAT_CONTENT_ORIGINS.map((origin) => sql.raw(`'${origin}'`)),
+    sql`, `,
+  )}) AND (${table.origin} = 'copied') = (${table.authorUserId} IS NOT NULL)`;
+
+/**
  * Whether a compaction checkpoint's summary may be mined for AI memory, and
  * when it may not, why.
  *

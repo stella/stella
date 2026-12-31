@@ -1,10 +1,12 @@
-import { sql } from "drizzle-orm";
+import { isNotNull, sql } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
 import type { FileKey } from "@/api/lib/file-key";
 
 import { chatThreads } from "./chat";
 import {
+  CHAT_CONTENT_ORIGINS,
+  chatContentOriginCheck,
   jsonb,
   organization,
   pUuid,
@@ -45,6 +47,13 @@ export const userFiles = p.pgTable(
     placeholder: p.text("placeholder"),
     scanWarnings: p.text("scan_warnings").array(),
     extractedText: p.text("extracted_text"),
+    /** Whether the file was attached in this chat or came with a copy; see
+     *  CHAT_CONTENT_ORIGINS. No answer or tool returns it or the author. */
+    origin: p.text({ enum: CHAT_CONTENT_ORIGINS }).notNull().default("written"),
+    /** Who attached a copied file; null for every other one. */
+    authorUserId: p
+      .text("author_user_id")
+      .references(() => user.id, { onDelete: "restrict" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()
@@ -58,6 +67,11 @@ export const userFiles = p.pgTable(
       .on(table.threadId, table.createdAt),
     p.index("user_files_user_hash_idx").on(table.userId, table.sha256Hex),
     p.index("user_files_s3_key_idx").on(table.s3Key),
+    p.check("user_files_origin_check", chatContentOriginCheck(table)),
+    p
+      .index("user_files_author_user_id_idx")
+      .on(table.authorUserId)
+      .where(isNotNull(table.authorUserId)),
     ...userFilePolicies(),
   ],
 );

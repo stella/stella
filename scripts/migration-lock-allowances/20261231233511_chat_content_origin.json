@@ -1,0 +1,4 @@
+{
+  "add-column": "On chat_messages and user_files one column has a constant default and the other is nullable without one, so neither rewrites a table. ACCESS EXCLUSIVE is taken on one table after the other and lasts until commit, for catalog changes only. Lock acquisition is limited to 1s and each statement to 5s.",
+  "add-constraint": "Both checks are NOT VALID, so no stored row is read under the lock. The online repairs validate them, and install the references to the author's account, each on its own after deployment."
+}

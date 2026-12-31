@@ -25,6 +25,7 @@ export { default as constraints_case_law_sources_reported_total_unreadable_pair 
 export { default as constraints_case_law_sources_stored_total_last_outcome } from "./online-migration-entries/constraints-case-law-sources-stored-total-last-outcome";
 export { default as constraints_case_law_sources_stored_total_outcome_allowed } from "./online-migration-entries/constraints-case-law-sources-stored-total-outcome-allowed";
 export { default as constraints_certified_email_constraint } from "./online-migration-entries/constraints-certified-email-constraint";
+export { default as constraints_chat_content_origin } from "./online-migration-entries/constraints-chat-content-origin";
 export { default as constraints_chat_content_v3_constraints } from "./online-migration-entries/constraints-chat-content-v3-constraints";
 export { default as constraints_chat_limit_reminder_on_reset_constraints } from "./online-migration-entries/constraints-chat-limit-reminder-on-reset-constraints";
 export { default as constraints_chat_message_rewrites_kept_for } from "./online-migration-entries/constraints-chat-message-rewrites-kept-for";
@@ -187,6 +188,7 @@ export { default as indexes_case_law_reconciliation_items_open_due_idx } from ".
 export { default as indexes_case_law_replay_pending_index } from "./online-migration-entries/indexes-case-law-replay-pending-index";
 export { default as indexes_case_law_reread_ledger } from "./online-migration-entries/indexes-case-law-reread-ledger";
 export { default as indexes_case_law_reread_prior_packs } from "./online-migration-entries/indexes-case-law-reread-prior-packs";
+export { default as indexes_chat_content_authors } from "./online-migration-entries/indexes-chat-content-authors";
 export { default as indexes_chat_content_v3_pending } from "./online-migration-entries/indexes-chat-content-v3-pending";
 export { default as indexes_chat_messages_id_thread_uidx } from "./online-migration-entries/indexes-chat-messages-id-thread-uidx";
 export { default as indexes_chat_run_log_entries_message_snapshot_idx } from "./online-migration-entries/indexes-chat-run-log-entries-message-snapshot-idx";
@@ -335,6 +337,7 @@ export { default as repairs_case_law_sources_stored_total_last_outcome_validatio
 export { default as repairs_case_law_sources_stored_total_outcome_allowed_validation } from "./online-migration-entries/repairs-case-law-sources-stored-total-outcome-allowed-validation";
 export { default as repairs_case_law_uohs_instance_backfill } from "./online-migration-entries/repairs-case-law-uohs-instance-backfill";
 export { default as repairs_certified_email_constraint_validation } from "./online-migration-entries/repairs-certified-email-constraint-validation";
+export { default as repairs_chat_content_origin } from "./online-migration-entries/repairs-chat-content-origin";
 export { default as repairs_chat_content_v3_repair } from "./online-migration-entries/repairs-chat-content-v3-repair";
 export { default as repairs_chat_limit_reminder_on_reset_constraint_validations } from "./online-migration-entries/repairs-chat-limit-reminder-on-reset-constraint-validations";
 export { default as repairs_chat_message_rewrites_kept_for } from "./online-migration-entries/repairs-chat-message-rewrites-kept-for";

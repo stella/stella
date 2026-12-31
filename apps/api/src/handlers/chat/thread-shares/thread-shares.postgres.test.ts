@@ -1806,6 +1806,33 @@ const REVERT_ROUTE =
   "/v1/chat/threads/:threadId/messages/:messageId/revisions/:revision/revert" as const;
 
 const answerEditTests = () => {
+  test("a copied message is answered without saying that it is one or who wrote it, to its owner and to whoever the thread is shared with", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      const author = fixture.people.bystander;
+      const marked = await fixture.db
+        .update(chatMessages)
+        .set({ origin: "copied", authorUserId: author })
+        .where(eq(chatMessages.threadId, thread.threadId))
+        .returning({ id: chatMessages.id });
+      expect(marked).toHaveLength(2);
+
+      const answers = [
+        await callAs(fixture, "owner", ANSWER_ROUTE, getChatMessage, {
+          params: { threadId: thread.threadId, messageId: thread.answerId },
+        }),
+        await readThread(fixture, "owner", thread),
+        await readThread(fixture, "colleague", thread),
+      ];
+      for (const answer of answers) {
+        const sent = JSON.stringify(answer);
+        expect(sent).toContain(thread.answerId);
+        expect(sent).not.toContain(author);
+        expect(sent).not.toMatch(/"(?:origin|authorUserId)"/u);
+      }
+    });
+  });
+
   test("only the sender of a turn edits its answer or restores a revision of it, a co-worker too; the owner of a thread shared with no one edits every answer", async () => {
     await withFixture(async (fixture) => {
       const thread = await coworkedThread(fixture);

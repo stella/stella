@@ -550,6 +550,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained authorship of a kept message; current thread access and matter membership gate reading it.",
   "chat_message_rewrites.editor_user_id":
     "Retained edit attribution; current thread access and matter membership gate reading it.",
+  "chat_messages.author_user_id":
+    "Retained authorship of a copied message; it grants nothing, and no reader of the chat is shown it.",
   "chat_messages.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_secrets.user_id":
@@ -780,6 +782,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Membership composite FK cascades on exact member deletion.",
   "usage_seat_assignments.user_id":
     "Membership composite FK cascades on exact member deletion.",
+  "user_files.author_user_id":
+    "Retained authorship of a copied file; it grants nothing, and no reader of the chat is shown it.",
   "user_files.user_id":
     "Account-scoped record; organization removal does not erase the user account.",
   "waiting_extraction_starts.requested_by":

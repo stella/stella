@@ -1129,6 +1129,55 @@ export const ensureCheckConstraintNotValid = async ({
   });
 };
 
+/** A reference to a user that the online phase installs itself. */
+export type OnlineUserReference = OnlineConstraintValidation & {
+  column: string;
+};
+
+/**
+ * Installs the reference to `user` as NOT VALID unless it exists. ADD FOREIGN
+ * KEY blocks the writers of both tables, and every sign-in writes near `user`,
+ * so it holds nothing else and runs through the gate on both.
+ */
+export const ensureUserReferenceNotValid = async ({
+  connection,
+  tables,
+  reference,
+  step,
+}: {
+  connection: Pick<OnlineMigrationConnection, "query">;
+  tables: OnlineTableGate;
+  reference: OnlineUserReference;
+  step: string;
+}): Promise<OnlineMigrationOutcome> => {
+  const presence = await readConstraintPresence({
+    connection,
+    constraintName: reference.constraintName,
+    tableName: reference.tableName,
+    reader: step,
+  });
+  if (presence !== "absent") {
+    return { type: "complete" };
+  }
+  return await tables.run({
+    target: {
+      tableName: reference.tableName,
+      name: step,
+      alsoLocks: ["user"],
+    },
+    kind: "index_repair",
+    work: async (session) => {
+      await session.run(
+        lockTaking({
+          tableName: reference.tableName,
+          lockQueue: "blocks_writers",
+          text: `ALTER TABLE public.${quoteIdentifier(reference.tableName)} ADD CONSTRAINT ${quoteIdentifier(reference.constraintName)} FOREIGN KEY (${quoteIdentifier(reference.column)}) REFERENCES public."user" (id) ON DELETE RESTRICT NOT VALID`,
+        }),
+      );
+    },
+  });
+};
+
 /**
  * Installs the key unless it is installed, through the gate on every table
  * the installation locks; a gate that holds the work defers at `step`. A
