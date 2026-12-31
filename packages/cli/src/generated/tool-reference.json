@@ -646,7 +646,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "firm-update"],
-    "description": "Change one firm-wide billing code's code string, label, sort order, or active flag. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded.",
+    "description": "Change one firm-wide billing code's label, sort order or active flag, or a task code's code string. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded. A firm-wide activity code keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.firm.update",
     "title": "billing-codes.firm.update"
   },
@@ -660,7 +660,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "update"],
-    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it.",
+    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it. An activity code that rates use keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.update",
     "title": "billing-codes.update"
   },

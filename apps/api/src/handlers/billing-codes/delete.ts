@@ -52,6 +52,19 @@ export const billingCodeDeleteFailure = <T>(
     ? Result.err(new HandlerError(REFERENCED_CODE_ERROR))
     : result;
 
+/** Whether a rate line the caller can read names this code. */
+export const isBillingCodeReferenced = async (
+  tx: Transaction,
+  id: SafeId<"billingCode">,
+): Promise<boolean> => {
+  const references = await tx
+    .select({ id: rateEntries.id })
+    .from(rateEntries)
+    .where(eq(rateEntries.activityCodeId, id))
+    .limit(1);
+  return references.length > 0;
+};
+
 /** One code deletion for any owner; the matter and firm handlers share it. */
 export const deleteBillingCodeInTx = async ({
   tx,
@@ -70,12 +83,7 @@ export const deleteBillingCodeInTx = async ({
   }
   // A firm code can be named by lines in matters the caller cannot read; the
   // foreign key refuses those deletes (billingCodeDeleteFailure).
-  const references = await tx
-    .select({ id: rateEntries.id })
-    .from(rateEntries)
-    .where(eq(rateEntries.activityCodeId, body.id))
-    .limit(1);
-  if (references.length > 0) {
+  if (await isBillingCodeReferenced(tx, body.id)) {
     return Result.err(new HandlerError(REFERENCED_CODE_ERROR));
   }
   const [removed] = await tx
