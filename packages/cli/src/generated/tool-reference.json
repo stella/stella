@@ -1154,7 +1154,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "create"],
-    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused once the organization holds the maximum number of document types.",
+    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has the name, and once the organization holds the maximum number of document types.",
     "name": "capability:document-types.create",
     "title": "document-types.create"
   },
@@ -1182,7 +1182,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "update"],
-    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder.",
+    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder. Refused when another document type has the name.",
     "name": "capability:document-types.update",
     "title": "document-types.update"
   },
@@ -2591,7 +2591,7 @@
   {
     "access": "write",
     "command": ["capability", "matters", "workflow-start"],
-    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds, set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
+    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds: a named playbook column whose document type name the matter would no longer give its documents is refused, and without propertyIds such columns are left as they are while the rest run. Set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
     "name": "capability:matters.workflow.start",
     "title": "matters.workflow.start"
   },
@@ -3028,7 +3028,7 @@
   {
     "access": "write",
     "command": ["capability", "playbooks", "applicable-run"],
-    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that hits a limit is skipped while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
+    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that cannot run is refused while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
     "name": "capability:playbooks.applicable.run",
     "title": "playbooks.applicable.run"
   },

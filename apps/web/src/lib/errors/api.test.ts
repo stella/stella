@@ -55,6 +55,25 @@ test.each([
   expect(error.message).toBe(message);
 });
 
+test("a playbook the matter offers no type for names the type and the next step", () => {
+  const refusal = (playbookType?: { current: string }) =>
+    toAPIError({
+      status: 400,
+      value: {
+        code: "playbook_scope_unresolved",
+        message: "Server wording",
+        ...(playbookType && { playbookType }),
+      },
+    });
+  expect(refusal({ current: "Addendum" }).message).toBe(
+    messages.errors.apiCodes.playbookScopeUnresolved.replace(
+      "{type}",
+      () => "Addendum",
+    ),
+  );
+  expect(refusal().message).toBe(messages.workspaces.playbooks.runFailed);
+});
+
 describe("files with no preview", () => {
   test("the wire code reads back as that state, with its own message", () => {
     const error = toAPIError({

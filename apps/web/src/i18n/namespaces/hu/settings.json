@@ -1190,6 +1190,7 @@
         "updated": "A dokumentumszöveg-felismerés beállítása frissítve"
       },
       "documentTypes": {
+        "addFailed": "Nem sikerült hozzáadni a dokumentumtípust",
         "addPlaceholder": "Dokumentumtípus hozzáadása (pl. munkaszerződés)",
         "deleteFailed": "Nem sikerült törölni a dokumentumtípust",
         "description": "A stella ezekbe a típusokba sorolja a dokumentumokat, és a playbookok ezekre vonatkoznak.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Dokumentumtípus neve",
         "orderChanged": "A lista megváltozott. Az áthelyezést nem sikerült menteni.",
         "orderFailed": "Az áthelyezést nem sikerült menteni.",
+        "renameFailed": "Nem sikerült átnevezni a dokumentumtípust",
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },

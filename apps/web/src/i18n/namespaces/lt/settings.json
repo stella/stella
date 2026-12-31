@@ -1190,6 +1190,7 @@
         "updated": "Dokumentų teksto atpažinimo nustatymas atnaujintas"
       },
       "documentTypes": {
+        "addFailed": "Nepavyko pridėti dokumento tipo",
         "addPlaceholder": "Pridėti dokumento tipą (pvz., darbo sutartį)",
         "deleteFailed": "Nepavyko ištrinti dokumento tipo",
         "description": "stella skirsto dokumentus į šiuos tipus, o peržiūros vadovai taikomi jiems.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Dokumento tipo pavadinimas",
         "orderChanged": "Sąrašas pasikeitė. Perkėlimas neišsaugotas.",
         "orderFailed": "Perkėlimas neišsaugotas.",
+        "renameFailed": "Nepavyko pervadinti dokumento tipo",
         "reorder": "Keisti dokumento tipo eilės tvarką",
         "title": "Dokumentų tipai"
       },

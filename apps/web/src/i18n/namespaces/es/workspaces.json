@@ -1571,6 +1571,9 @@
     "playbooks": {
       "autoRun": "Ejecución automática",
       "autoRunHint": "Detecta y ejecuta automáticamente cada playbook que coincida con los tipos de los documentos",
+      "autoRunNoMatch": "Ningún playbook corresponde a los documentos de este asunto",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook no se ejecutó} many {# de playbooks no se ejecutaron} other {# playbooks no se ejecutaron}}",
       "autoRunStarted": "Ejecutando {count, plural, one {# playbook} other {# playbooks} many {# playbooks}}",
       "projection": "Mostrar resultados como",
       "projectionColumns": "Columnas de la tabla",

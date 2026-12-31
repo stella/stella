@@ -1,11 +1,15 @@
 import { panic, Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
 
 import { documentTypes } from "@/api/db/schema";
 import {
   slugifyDocumentTypeKey,
   uniqueDocumentTypeKey,
 } from "@/api/handlers/document-types/keys";
+import {
+  documentTypeNameTaken,
+  isSameDocumentTypeName,
+  lockDocumentTypeNames,
+} from "@/api/handlers/document-types/names";
 import { createDocumentTypeBodySchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -21,8 +25,9 @@ const config = {
   description:
     "Add one document type to the organization's classification list. Its " +
     "key is slugified from the label and de-duplicated automatically, and " +
-    "the type is appended at the end of the display order. Refused once the " +
-    "organization holds the maximum number of document types.",
+    "the type is appended at the end of the display order. Refused when " +
+    "another document type has the name, and once the organization holds the " +
+    "maximum number of document types.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   mcp: {
@@ -46,22 +51,13 @@ const createDocumentType = createSafeRootHandler(
 
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        // Serialize concurrent creates for the same org so the count check
-        // below cannot race past the configured limit (the read + insert are
-        // otherwise not atomic).
-        await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
-        );
-        const existing = await tx
-          .select({
-            key: documentTypes.key,
-            sortOrder: documentTypes.sortOrder,
-          })
-          .from(documentTypes)
-          .where(eq(documentTypes.organizationId, organizationId));
+        const existing = await lockDocumentTypeNames(tx, organizationId);
 
         if (existing.length >= LIMITS.documentTypesCount) {
-          return { limitReached: true } as const;
+          return { type: "limit-reached" } as const;
+        }
+        if (existing.some((row) => isSameDocumentTypeName(row.label, label))) {
+          return { type: "name-taken" } as const;
         }
 
         const key = uniqueDocumentTypeKey(
@@ -101,20 +97,26 @@ const createDocumentType = createSafeRootHandler(
           },
         });
 
-        return { row } as const;
+        return { type: "created", row } as const;
       }),
     );
 
-    if ("limitReached" in outcome) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: `Document type limit reached (max ${String(LIMITS.documentTypesCount)})`,
-        }),
-      );
+    switch (outcome.type) {
+      case "limit-reached":
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            message: `Document type limit reached (max ${String(LIMITS.documentTypesCount)})`,
+          }),
+        );
+      case "name-taken":
+        return Result.err(documentTypeNameTaken());
+      case "created":
+        return Result.ok(outcome.row);
+      default:
+        outcome satisfies never;
+        return panic("Unhandled document type outcome", outcome);
     }
-
-    return Result.ok(outcome.row);
   },
   { authorize: authorizeOrganizationReplay },
 );

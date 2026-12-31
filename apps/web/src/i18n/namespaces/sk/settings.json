@@ -1190,6 +1190,7 @@
         "updated": "Nastavenie rozpoznávania textu dokumentov aktualizované"
       },
       "documentTypes": {
+        "addFailed": "Typ dokumentu sa nepodarilo pridať",
         "addPlaceholder": "Pridať typ dokumentu (napr. pracovná zmluva)",
         "deleteFailed": "Typ dokumentu sa nepodarilo odstrániť",
         "description": "stella zaraďuje dokumenty do týchto typov a playbooky sa vzťahujú na ne.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Názov typu dokumentu",
         "orderChanged": "Zoznam sa zmenil. Presunutie sa neuložilo.",
         "orderFailed": "Presunutie sa neuložilo.",
+        "renameFailed": "Typ dokumentu sa nepodarilo premenovať",
         "reorder": "Zmeniť poradie typu dokumentu",
         "title": "Typy dokumentov"
       },

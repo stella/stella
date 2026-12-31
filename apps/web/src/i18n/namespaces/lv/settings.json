@@ -1190,6 +1190,7 @@
         "updated": "Dokumentu teksta atpazīšanas iestatījums atjaunināts"
       },
       "documentTypes": {
+        "addFailed": "Neizdevās pievienot dokumenta tipu",
         "addPlaceholder": "Pievienojiet dokumenta tipu (piem., darba līgums)",
         "deleteFailed": "Neizdevās izdzēst dokumenta tipu",
         "description": "stella sašķiro dokumentus šajos tipos, un pārbaudes ceļveži attiecas uz tiem.",
@@ -1197,6 +1198,7 @@
         "labelAria": "Dokumenta tipa nosaukums",
         "orderChanged": "Saraksts ir mainījies. Pārvietošana netika saglabāta.",
         "orderFailed": "Pārvietošana netika saglabāta.",
+        "renameFailed": "Neizdevās pārdēvēt dokumenta tipu",
         "reorder": "Pārkārtot dokumenta tipu",
         "title": "Dokumentu tipi"
       },

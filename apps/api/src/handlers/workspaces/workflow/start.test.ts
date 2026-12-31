@@ -24,6 +24,7 @@ const { scopedDb, safeDb } = createScopedDbMock(
 const startAnswering = async (status: WorkflowStartStatus) => {
   const workflowStart = createWorkflowStart({
     authorizeExtractionStart: allowExtractionStart,
+    columnRunRefusal: async () => await Promise.resolve(null),
     startWorkflow: mock<typeof startWorkflow>().mockResolvedValue({ status }),
   });
   return await workflowStart.handler(
