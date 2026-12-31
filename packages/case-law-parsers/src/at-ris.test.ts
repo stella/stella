@@ -645,4 +645,129 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ),
     ).toBe(true);
   });
+
+  it("never joins a wrapped line into a [N] paragraph or an XML tab-numbered paragraph", () => {
+    const bracketWrap = parseBody(
+      '<absatz ct="rechtlichebeurteilung">[1] Kurzer Satz ohne Punkt</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] nächster Absatz klein</absatz>',
+    );
+    expect(bracketWrap.documentAst.blocks).toHaveLength(2);
+    expect(
+      bracketWrap.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2]);
+
+    const xmlWrap = parseBody(
+      '<absatz ct="begruendung">1<tab/>Kurzer Satz ohne Punkt</absatz>' +
+        '<absatz ct="begruendung">2<tab/>nächster Absatz klein</absatz>',
+    );
+    expect(xmlWrap.documentAst.blocks).toHaveLength(2);
+    expect(
+      xmlWrap.documentAst.blocks.map((b) =>
+        b.type === "paragraph" ? b.number : undefined,
+      ),
+    ).toEqual([1, 2]);
+  });
+
+  it("reads XML tab margin numbers in body sections only and requires words after the tab", () => {
+    const headMatter = parseBody(
+      '<absatz ct="organ">1<tab/>Oberster Gerichtshof</absatz>' +
+        '<absatz ct="organ">2<tab/>Senat</absatz>' +
+        '<absatz ct="text">Begründung ohne Nummern.</absatz>',
+    );
+    expect(
+      headMatter.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const emptyAfterTab = parseBody(
+      '<absatz ct="begruendung">1<tab/></absatz>' +
+        '<absatz ct="begruendung">2<tab/>Zweiter Absatz.</absatz>',
+    );
+    expect(
+      emptyAfterTab.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not fall back to [N] bracket numbering after XML margin-number doubt", () => {
+    const parsed = parseBody(
+      '<absatz ct="begruendung">2<tab/>[1] Erster Absatz.</absatz>' +
+        '<absatz ct="begruendung">3<tab/>[2] Zweiter Absatz.</absatz>',
+    );
+    expect(parsed.marginNumberDoubt).toBe(true);
+    expect(
+      parsed.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
+
+  it("enforces table border, th, 2x2 minimum, thead/tbody, rowspan, header, cell line-break, letter-spacing, and section text", () => {
+    const borderless2x2 = parseBody(
+      '<table style="border-collapse:collapse;">' +
+        '<tr><td><absatz ct="text">A1</absatz></td><td><absatz ct="text">B1</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">A2</absatz></td><td><absatz ct="text">B2</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(
+      borderless2x2.documentAst.blocks.some((b) => b.type === "table"),
+    ).toBe(false);
+    expect(borderless2x2.layoutTables).toBe(1);
+
+    const oneRow = parseBody(
+      '<table style="border: solid 1px black">' +
+        '<tr><td><absatz ct="text">A1</absatz></td><td><absatz ct="text">B1</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(oneRow.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+
+    const oneCol = parseBody(
+      '<table style="border: solid 1px black">' +
+        '<tr><td><absatz ct="text">A1</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">A2</absatz></td></tr>' +
+        "</table>",
+    );
+    expect(oneCol.documentAst.blocks.some((b) => b.type === "table")).toBe(
+      false,
+    );
+
+    const richTable = parseBody(
+      "<table>" +
+        '<thead><tr><th><absatz ct="text"><gs sperrweite="18">S p a l t e</gs></absatz></th><th><absatz ct="text">Wert</absatz></th></tr></thead>' +
+        '<tbody><tr><td rowspan="2"><absatz ct="text">Zeile 1</absatz><absatz ct="text">Zeile 2</absatz></td><td><absatz ct="text">10</absatz></td></tr>' +
+        '<tr><td><absatz ct="text">20</absatz></td></tr></tbody>' +
+        "</table>",
+    );
+    const table = richTable.documentAst.blocks.find((b) => b.type === "table");
+    expect(table?.type).toBe("table");
+    if (table?.type === "table") {
+      expect(table.rows).toHaveLength(3);
+      expect(table.rows[0]?.[0]?.header).toBe(true);
+      expect(table.rows[0]?.[0]?.plainText).toBe("Spalte");
+      expect(table.rows[1]?.[0]?.rowSpan).toBe(2);
+      expect(
+        table.rows[1]?.[0]?.inlines.some((i) => i.type === "line-break"),
+      ).toBe(true);
+      expect(richTable.sections["text"]).toContain("Spalte");
+    }
+  });
+
+  it("derives listDepth from explicit ebene and from nesting without ebene", () => {
+    const withEbene = parseBody(
+      '<ziffernliste ebene="2"><listelem ct="text">Eintrag mit Ebene</listelem></ziffernliste>',
+    );
+    const withoutEbene = parseBody(
+      '<aufzaehlung><aufzaehlung><listelem ct="text">Verschachtelt</listelem></aufzaehlung></aufzaehlung>',
+    );
+    const first = withEbene.documentAst.blocks[0];
+    const second = withoutEbene.documentAst.blocks[0];
+    expect(first?.type === "paragraph" ? first.listDepth : undefined).toBe(2);
+    expect(second?.type === "paragraph" ? second.listDepth : undefined).toBe(2);
+  });
 });
