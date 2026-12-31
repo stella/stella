@@ -79,6 +79,8 @@ type TransferIntent = {
 
 /** The items a move left in place until the person decides about each. */
 type LossesStep = {
+  /** Counts the questions of this opening: each one is read anew. */
+  round: number;
   /** They move once the person accepts what they lose. */
   items: TransferItem[];
   /** They can only be copied. */
@@ -441,7 +443,7 @@ type LossesQuestionProps = {
 };
 
 const LossesQuestion = ({
-  step: { items, refused, destination, matterName, movedNames },
+  step: { round, items, refused, destination, matterName, movedNames },
   sourceWorkspaceId,
   named,
   submitting,
@@ -453,8 +455,8 @@ const LossesQuestion = ({
     <DialogFormState dirty={false} onDiscard={onBack} submitting={submitting} />
     <TransferLossesStep
       items={items}
-      // What is left after a move is read anew.
-      key={movedNames.length}
+      // A list that changed under the same title is still a new question.
+      key={round}
       matterName={matterName}
       movedNames={movedNames}
       named={named}
@@ -646,7 +648,8 @@ const CopyToMatterForm = ({
         onOpenChange(false);
         return;
       }
-      setStep({
+      setStep((previous) => ({
+        round: (previous?.round ?? 0) + 1,
         items,
         refused,
         destination: waiting ? waiting.destination : intent.destination,
@@ -657,7 +660,7 @@ const CopyToMatterForm = ({
             .filter(({ entityId }) => moved.includes(entityId))
             .map(({ entityName }) => entityName),
         ],
-      });
+      }));
     });
   };
   const submit = async () => {

@@ -59,13 +59,14 @@ export const TransferLossesStep = ({
     ({ losses }) => losses.droppedColumns !== null,
   );
   const onlyLinks = !losesValues && refused.length === 0;
+  const plainVariant = onlyLinks ? "default" : "outline";
   const moveButton = (
     <Button
       disabled={submitting}
       disabledReason={t("common.loading")}
       key="move"
       onClick={onMove}
-      variant={losesValues ? "destructive" : "default"}
+      variant={losesValues ? "destructive" : plainVariant}
     >
       <MoveLabel
         count={refused.length > 0 ? items.length : undefined}
@@ -154,7 +155,9 @@ type MoveLabelProps = {
 const MoveLabel = ({ count, losesValues }: MoveLabelProps) => {
   const t = useTranslations();
   if (!losesValues) {
-    return t("workspaces.copyToMatter.moveButton");
+    return count === undefined
+      ? t("workspaces.copyToMatter.moveButton")
+      : t("workspaces.copyToMatter.moveCount", { count });
   }
   return count === undefined
     ? t("workspaces.copyToMatter.moveAndDelete")
@@ -294,7 +297,9 @@ const Losses = ({
         <div className="space-y-1">
           {refused.length > 0 && (
             <p className="text-muted-foreground">
-              {t("workspaces.copyToMatter.valuesGroup")}
+              {losesValues
+                ? t("workspaces.copyToMatter.valuesGroup")
+                : t("workspaces.copyToMatter.taskLinksDescriptionSeveral")}
             </p>
           )}
           <ItemsWithLosses items={items} />

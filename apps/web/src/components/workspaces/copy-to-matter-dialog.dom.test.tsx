@@ -734,7 +734,10 @@ const secondStep = async ({ view }: Transfer) =>
 
 const answerStep = async (transfer: Transfer, name: string) => {
   const dialog = await secondStep(transfer);
-  fireEvent.click(within(dialog).getByRole("button", { name }));
+  const button = within(dialog).getByRole("button", { name });
+  // A press takes the focus along, which a bare click event does not.
+  button.focus();
+  fireEvent.click(button);
 };
 
 const closed = async ({ view }: Transfer) => {
@@ -899,6 +902,8 @@ test("a move asks before it deletes values, and again when the list has changed"
     await waitFor(() =>
       expect(view.getByRole("dialog").textContent).toContain("Court"),
     );
+    // The new list is a new question: it is read from its title on.
+    expect(document.activeElement?.textContent).toBe(labels.lossTitle);
     await answerStep(transfer, labels.moveAndDelete);
     await closed(transfer);
     expect(transfers.at(0)).not.toHaveProperty("confirmedDroppedColumns");
@@ -1176,6 +1181,87 @@ test("what cannot move stays in question after the rest has moved", async () => 
     await closed(transfer);
     expect(transfers).toHaveLength(3);
     expect(add).toHaveBeenCalledTimes(1);
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("an item that loses only task links beside a refused file is not said to lose information", async () => {
+  const transfer = await renderTransfer(["first-item", "second-item"]);
+  const { view, queryClient } = transfer;
+  const labels = messages.workspaces.copyToMatter;
+  const answers = [
+    linksRefusal(2),
+    valuesRefusal({ type: "files", count: 1, files: [ANNEX] }),
+    Response.json(TRANSFERRED),
+  ];
+  transferResponse = async () =>
+    answers.shift() ?? panic("One transfer too many");
+  try {
+    await startMove(transfer);
+    const { textContent } = await secondStep(transfer);
+    expect(textContent).toContain(labels.taskLinksDescriptionSeveral);
+    expect(textContent).toContain("2 task links");
+    expect(textContent).not.toContain(labels.valuesGroup);
+    // The button says that only one of the two goes.
+    await answerStep(transfer, "Move 1 item");
+    await waitFor(() =>
+      expect(view.getByRole("dialog").textContent).toContain(
+        "Already moved: \u2068first-item\u2069",
+      ),
+    );
+    expect(transfers.at(2)).toMatchObject({
+      confirmedTaskLinks: 2,
+      entityId: "first-item",
+    });
+  } finally {
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("an item that fails while a file still waits is named, and nothing is lost from sight", async () => {
+  const transfer = await renderTransfer([
+    "first-item",
+    "second-item",
+    "third-item",
+  ]);
+  const { view, queryClient } = transfer;
+  const answers = [
+    valuesRefusal(JUDGE),
+    valuesRefusal({ type: "files", count: 1, files: [ANNEX] }),
+    valuesRefusal(JUDGE),
+    // The red button: the first item moves, the third is in use by now.
+    Response.json(TRANSFERRED),
+    Response.json({ code: "entity_transfer_source_in_use" }, { status: 409 }),
+  ];
+  transferResponse = async () =>
+    answers.shift() ?? panic("One transfer too many");
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    await startMove(transfer);
+    await answerStep(transfer, "Move 2 items and delete information");
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.lastCall?.[0]).toMatchObject({
+      title: "1 item was not moved",
+      type: "warning",
+      // It stays until the person closes it.
+      timeout: 0,
+    });
+    expect(lastDescription(add)).toBe(
+      `third-item: ${messages.workspaces.copyToMatter.sourceInUse}`,
+    );
+    const step = view.getByRole("dialog");
+    await waitFor(() =>
+      expect(step.textContent).toContain(
+        "Already moved: \u2068first-item\u2069",
+      ),
+    );
+    expect(step.textContent).toContain("second-item");
+    expect(step.textContent).toContain("annex.pdf");
+    expect(transfers).toHaveLength(5);
   } finally {
     add.mockRestore();
     view.unmount();
