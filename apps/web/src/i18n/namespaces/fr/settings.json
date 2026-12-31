@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Groupes de partage des connaissances",
       "knowhowGroupsEmpty": "Aucun groupe pour le moment.",
       "lawSuggestions": {
-        "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation, au plus 5 fois par jour. Rien ne change tant que personne n’a approuvé la suggestion. Elle est rédigée sur l’ordinateur d’un membre qui a donné son accord, sinon avec la clé d’IA propre à votre organisation.",
+        "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation. Votre organisation reçoit au maximum {limit, plural, one {# nouvelle suggestion} many {# nouvelles suggestions} other {# nouvelles suggestions}} par jour. Rien ne change tant que personne n’a approuvé la suggestion. Elle est rédigée sur l’ordinateur d’un membre qui a donné son accord, sinon avec la clé d’IA propre à votre organisation.",
         "nobodyAgreed": "Aucune suggestion n’est rédigée : votre organisation n’a pas de clé d’IA propre et aucun membre n’a accepté l’utilisation de son ordinateur.",
         "summary": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation. Rien ne change tant que personne n’a approuvé la suggestion.",
         "title": "Suggérer des modifications si la loi change",
         "unavailable": "Ajoutez la clé d’IA de votre cabinet ou autorisez les actions d’IA sur les ordinateurs des membres.",
-        "usedUpToday": "Les {limit} suggestions du jour sont épuisées. Les prochaines arriveront demain."
+        "usedUpToday": "Dès demain, stella pourra proposer d’autres formulations."
       },
       "leaveOnly": "Quitter l’organisation",
       "leaveOrDelete": "Quitter ou supprimer l’organisation",

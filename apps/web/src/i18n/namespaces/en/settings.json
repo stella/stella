@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Knowhow groups",
       "knowhowGroupsEmpty": "No groups yet.",
       "lawSuggestions": {
-        "description": "When a provision cited in a skill changes, stella suggests new wording, at most 5 times a day. Nothing changes until someone approves it. It is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
+        "description": "When a provision cited in a skill changes, stella suggests new wording. Your organization gets at most {limit, plural, one {# new suggestion} other {# new suggestions}} a day. Nothing changes until someone approves it. Each suggestion is written on the computer of a member who agreed, otherwise with your organization's own AI key.",
         "nobodyAgreed": "No suggestions are being written: your organization has no AI key of its own and no member has agreed to use their computer.",
         "summary": "When a provision cited in a skill changes, stella suggests new wording. Nothing changes until someone approves it.",
         "title": "Suggest edits when the law changes",
         "unavailable": "Add your firm's AI key or allow AI actions on members' computers.",
-        "usedUpToday": "Today's {limit} suggestions have been used. The next ones will follow tomorrow."
+        "usedUpToday": "stella can draft more new wording tomorrow."
       },
       "leaveOnly": "Leave the organization",
       "leaveOrDelete": "Leave or delete the organization",

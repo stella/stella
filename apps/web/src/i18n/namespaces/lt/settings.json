@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Dalijimosi žiniomis grupės",
       "knowhowGroupsEmpty": "Grupių dar nėra.",
       "lawSuggestions": {
-        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę, daugiausia 5 kartus per dieną. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Jis rašomas sutikusio nario kompiuteryje, o kitu atveju – naudojant jūsų organizacijos DI raktą.",
+        "description": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę. Jūsų organizacija per dieną gauna ne daugiau kaip {limit, plural, one {# naują pasiūlymą} few {# naujus pasiūlymus} many {# naujo pasiūlymo} other {# naujų pasiūlymų}}. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo. Jis rašomas sutikusio nario kompiuteryje, o kitu atveju – naudojant jūsų organizacijos DI raktą.",
         "nobodyAgreed": "Pasiūlymai nerašomi: jūsų organizacija neturi savo DI rakto ir nė vienas narys nesutiko, kad būtų naudojamas jo kompiuteris.",
         "summary": "Pasikeitus įgūdyje cituojamai nuostatai, stella pasiūlo naują formuluotę. Niekas nepasikeičia, kol kas nors nepatvirtina pasiūlymo.",
         "title": "Siūlyti pataisas pasikeitus įstatymui",
         "unavailable": "Pridėkite savo kontoros DI raktą arba leiskite DI veiksmus narių kompiuteriuose.",
-        "usedUpToday": "Šiandienos {limit} pasiūlymai išnaudoti. Kiti bus pateikti rytoj."
+        "usedUpToday": "Kitus formuluočių pasiūlymus stella galės parengti rytoj."
       },
       "leaveOnly": "Išeiti iš organizacijos",
       "leaveOrDelete": "Išeiti iš organizacijos arba ją ištrinti",

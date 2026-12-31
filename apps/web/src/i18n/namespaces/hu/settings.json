@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "lawSuggestions": {
-        "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol, naponta legfeljebb öt alkalommal. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. A javaslat egy ehhez hozzájáruló tag számítógépén készül, egyébként a szervezet saját AI-kulcsával.",
+        "description": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol. A szervezet naponta legfeljebb {limit, plural, one {# új javaslatot} other {# új javaslatot}} kap. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot. A javaslat egy ehhez hozzájáruló tag számítógépén készül, egyébként a szervezet saját AI-kulcsával.",
         "nobodyAgreed": "Nem készülnek javaslatok: a szervezetnek nincs saját AI-kulcsa, és egyetlen tag sem járult hozzá a számítógépe használatához.",
         "summary": "Ha megváltozik egy készségben hivatkozott rendelkezés, a stella új szöveget javasol. Semmi sem változik, amíg valaki jóvá nem hagyja a javaslatot.",
         "title": "Módosítások javaslata jogszabályváltozáskor",
         "unavailable": "Adja hozzá az iroda AI-kulcsát, vagy engedélyezze az AI-műveleteket a tagok számítógépein.",
-        "usedUpToday": "A mai {limit} javaslat elfogyott. A következők holnap érkeznek."
+        "usedUpToday": "A stella legközelebb holnap tud újabb szövegváltozatokat javasolni."
       },
       "leaveOnly": "Kilépés a szervezetből",
       "leaveOrDelete": "Kilépés a szervezetből vagy a szervezet törlése",

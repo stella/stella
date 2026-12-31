@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Gruppi di condivisione delle conoscenze",
       "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "lawSuggestions": {
-        "description": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione, al massimo 5 volte al giorno. Nulla cambia finché qualcuno non approva il suggerimento. Viene scritto sul computer di un membro che ha acconsentito, altrimenti con la chiave AI della tua organizzazione.",
+        "description": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione. La tua organizzazione riceve al massimo {limit, plural, one {# nuovo suggerimento} many {# nuovi suggerimenti} other {# nuovi suggerimenti}} al giorno. Nulla cambia finché qualcuno non approva il suggerimento. Viene scritto sul computer di un membro che ha acconsentito, altrimenti con la chiave AI della tua organizzazione.",
         "nobodyAgreed": "Non viene scritto alcun suggerimento: la tua organizzazione non ha una propria chiave AI e nessun membro ha acconsentito all’uso del proprio computer.",
         "summary": "Quando cambia una disposizione citata in una skill, stella suggerisce una nuova formulazione. Nulla cambia finché qualcuno non approva il suggerimento.",
         "title": "Suggerisci modifiche quando cambia la legge",
         "unavailable": "Aggiungi la chiave AI del tuo studio o consenti le azioni AI sui computer dei membri.",
-        "usedUpToday": "I {limit} suggerimenti di oggi sono esauriti. I prossimi arriveranno domani."
+        "usedUpToday": "Da domani stella potrà suggerire altre formulazioni."
       },
       "leaveOnly": "Lascia l’organizzazione",
       "leaveOrDelete": "Lascia o elimina l’organizzazione",

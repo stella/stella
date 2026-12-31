@@ -1214,12 +1214,12 @@
       "knowhowGroups": "Know-how-Gruppen",
       "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "lawSuggestions": {
-        "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor, höchstens fünfmal am Tag. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Er entsteht auf dem Computer eines Mitglieds, das zugestimmt hat, sonst mit dem eigenen KI-Schlüssel Ihrer Organisation.",
+        "description": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Ihre Organisation erhält pro Tag höchstens {limit, plural, one {# neuen Vorschlag} other {# neue Vorschläge}}. Nichts ändert sich, bis jemand den Vorschlag genehmigt. Er entsteht auf dem Computer eines Mitglieds, das zugestimmt hat, sonst mit dem eigenen KI-Schlüssel Ihrer Organisation.",
         "nobodyAgreed": "Es entstehen keine Vorschläge: Ihre Organisation hat keinen eigenen KI-Schlüssel, und kein Mitglied hat der Nutzung seines Computers zugestimmt.",
         "summary": "Ändert sich eine in einem Skill zitierte Vorschrift, schlägt stella eine neue Formulierung vor. Nichts ändert sich, bis jemand den Vorschlag genehmigt.",
         "title": "Bei Gesetzesänderungen Anpassungen vorschlagen",
         "unavailable": "Fügen Sie den KI-Schlüssel Ihrer Kanzlei hinzu oder erlauben Sie KI-Aktionen auf den Computern der Mitglieder.",
-        "usedUpToday": "Die heutigen {limit} Vorschläge sind aufgebraucht. Die nächsten folgen morgen."
+        "usedUpToday": "Ab morgen kann stella weitere Formulierungen vorschlagen."
       },
       "leaveOnly": "Organisation verlassen",
       "leaveOrDelete": "Organisation verlassen oder löschen",
