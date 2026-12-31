@@ -1016,7 +1016,7 @@ const IdealEditor = ({
         >
           <SelectTrigger
             aria-label={t("knowledge.playbooks.idealLanguage")}
-            className="h-6 w-28 min-w-0 text-xs"
+            className="h-6 w-fit max-w-full min-w-28 text-xs"
           >
             <SelectValue />
           </SelectTrigger>

@@ -194,9 +194,9 @@ export const PlaybookEditorToolbar = ({
           )}
           {details}
           {isDirty && save.type === "button" && (
-            <span className="text-muted-foreground text-xs">
-              {t("common.unsavedChanges")}
-            </span>
+            // Save in its place says it to the eye; words here would wrap the
+            // line on a phone and move the page at the first letter typed.
+            <span className="sr-only">{t("common.unsavedChanges")}</span>
           )}
         </div>
       </div>
