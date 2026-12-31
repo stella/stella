@@ -37,7 +37,10 @@ import { publicCountryUnavailable } from "@stll/api-contract/public-country-capa
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
-import { wordingDayOf } from "@stll/api-contract/statute-version";
+import {
+  lastCoveredDay,
+  wordingDayOf,
+} from "@stll/api-contract/statute-version";
 import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { AppliedAnchor, Block } from "@stll/legal-ast/document-ast";
@@ -585,8 +588,15 @@ const inconsistentVersionEnd = (version: LegislationInconsistentVersion) => {
   switch (end.type) {
     case "ended":
       return `exclusive end ${end.on}`;
-    case "stated-until":
-      return `stated until ${end.on}`;
+    case "stated-until": {
+      const lastDay = lastCoveredDay({
+        versionValidFrom: version.versionValidFrom,
+        on: end.on,
+      });
+      return lastDay === null
+        ? "force unknown from the stated start"
+        : `stated until ${lastDay}`;
+    }
     case "open":
     case "not-stated":
       return "exclusive end unknown";

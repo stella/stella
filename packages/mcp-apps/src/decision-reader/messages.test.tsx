@@ -26,6 +26,7 @@ const MessageSample = () => {
       <p>{messages.provisionEffectiveFrom(DATE)}</p>
       <p>{messages.wordingStatedUntil({ from: DATE, date: "2027-01-01" })}</p>
       <p>{messages.statedUntil("2027-01-01")}</p>
+      <p>{messages.forceUnknownFrom("2028-01-01")}</p>
       <p>{messages.provisionPartTextUnavailable(PROVISION_LABEL)}</p>
       <p>{messages.openWithQuote(ANSWER_LABEL, QUOTE)}</p>
       <p>{messages.textGapPage(PAGE)}</p>
@@ -59,6 +60,7 @@ for (const locale of UI_LOCALES) {
     expect(html).toContain(PROVISION_LABEL);
     expect(html).toContain(DATE);
     expect(html).toContain("2027-01-01");
+    expect(html).toContain("2028-01-01");
     expect(html).not.toContain("{from}");
     expect(html).not.toContain("{provisionLabel}");
     expect(html).not.toContain("{date}");

@@ -72,7 +72,10 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
-import { closingDayOf } from "@stll/api-contract/statute-version";
+import {
+  closingDayOf,
+  lastCoveredDay,
+} from "@stll/api-contract/statute-version";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -3971,9 +3974,13 @@ const describeStatuteWindow = ({
         })
       : null;
   if (end.type === "stated-until") {
+    const from = versionValidFrom ?? "unknown";
+    const lastDay = lastCoveredDay({ versionValidFrom, on: end.on });
     return [
       ...(eligible ? [] : [INELIGIBLE_WINDOW_LINES[windowDisposition]]),
-      `From ${versionValidFrom ?? "unknown"}, stated until ${end.on}. Force unknown from then on.`,
+      lastDay === null
+        ? `Force unknown from ${from} on; no last day is stated.`
+        : `From ${from}, stated until ${lastDay}. Force unknown from ${end.on} on.`,
     ];
   }
   return eligible

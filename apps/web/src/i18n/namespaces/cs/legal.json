@@ -2113,6 +2113,7 @@
       "promulgatedNotice": "Původní znění, jak bylo vyhlášeno. Tento text nezachycuje pozdější novely ani zrušení předpisu a může se lišit od účinného znění.",
       "withdrawn": "Vydavatel již neuvádí"
     },
+    "forceUnknownFrom": "není známo, zda je od {from} účinné",
     "inForceSince": "Účinné od {date}",
     "inForceSinceAtLeast": "Účinné nejpozději od {date}",
     "ineligibleVersion": "{range} ({label})",

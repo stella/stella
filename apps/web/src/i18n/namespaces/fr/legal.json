@@ -2113,6 +2113,7 @@
       "promulgatedNotice": "Version initiale, telle que publiée. Ce texte ne tient pas compte des modifications ultérieures ni d'une éventuelle abrogation et peut différer du droit en vigueur.",
       "withdrawn": "N'est plus publié par l'éditeur"
     },
+    "forceUnknownFrom": "on ne sait pas si le texte est en vigueur à partir du {from}",
     "inForceSince": "En vigueur depuis le {date}",
     "inForceSinceAtLeast": "En vigueur au moins depuis le {date}",
     "ineligibleVersion": "{range} ({label})",

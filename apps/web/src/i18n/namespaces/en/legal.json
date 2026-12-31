@@ -2113,6 +2113,7 @@
       "promulgatedNotice": "Original wording as published. This text does not show later amendments or repeal, and it may differ from the law in force.",
       "withdrawn": "No longer listed by the publisher"
     },
+    "forceUnknownFrom": "not known if in force from {from}",
     "inForceSince": "In force since {date}",
     "inForceSinceAtLeast": "In force since {date} or earlier",
     "ineligibleVersion": "{range} ({label})",

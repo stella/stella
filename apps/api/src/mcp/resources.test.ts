@@ -430,6 +430,9 @@ describe("MCP resources", () => {
     expect(content.text).toContain("`documentId`");
     expect(content.text).toContain("`nextTextCursor`");
     expect(content.text).toContain("`text_cursor`");
+    expect(content.text).toContain(
+      "`windowEnd.on` is the first day without a claim",
+    );
     // Applicability takes both fields, and a promulgated entry never applied.
     expect(content.text).toContain(
       "only when both hold: `windowDisposition` is `effective` and " +

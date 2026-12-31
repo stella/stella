@@ -27,6 +27,7 @@ export const useStatuteWindowFormat = () => {
       from === null
         ? t("statutes.statedUntil", { date })
         : t("statutes.wordingStatedUntil", { from, date }),
+    "force-unknown": (from: string) => t("statutes.forceUnknownFrom", { from }),
     "not-stated": t("statutes.endNotStated"),
   };
   const versionRange = (

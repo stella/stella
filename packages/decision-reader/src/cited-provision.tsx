@@ -90,12 +90,11 @@ const useProvisionHeaderMeta = ({
 }: CitedProvisionTarget): PeekMetaPart[] => {
   const messages = useReaderMessages();
   const actText = messages.provisionActText(provision);
-  const date = messages.formatValidityDate(provision.versionValidFrom);
   return [
     ...(actText === "" ? [] : [{ part: "act", text: actText }]),
     {
       part: "date",
-      text: wordingFromLabel(messages, date, windowEnd),
+      text: wordingFromLabel(messages, provision.versionValidFrom, windowEnd),
     },
   ];
 };

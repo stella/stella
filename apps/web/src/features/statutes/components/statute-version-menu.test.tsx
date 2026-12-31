@@ -115,6 +115,7 @@ const useStatuteWindowFormat = () => {
     open: t("statutes.openEnded"),
     "not-stated": t("statutes.endNotStated"),
     "stated-until": (date: string) => t("statutes.statedUntil", { date }),
+    "force-unknown": (from: string) => t("statutes.forceUnknownFrom", { from }),
   };
   return {
     validityRange: (window: StatuteWindow): string =>
@@ -177,12 +178,17 @@ test("a stated limit names its exact day across past and future versions", async
     "a stated limit names its exact day across past and future versions",
     fc.property(versionWindow, (window) => {
       const label = labelOf({ ...window, claimCutoff: "2027-01-01" });
-      if (window.versionValidTo === null) {
-        expect(label).toContain("stated until Jan 1, 2027");
-        expect(label).not.toMatch(/in force|present/iu);
-      } else {
+      if (window.versionValidTo !== null) {
         expect(label).toBe(labelOf(window));
+        return;
       }
+      if (window.versionValidFrom === "2999-01-01") {
+        // A version that opens after the limit has no day the claim covers.
+        expect(label).toBe("not known if in force from Jan 1, 2999");
+        return;
+      }
+      expect(label).toContain("stated until Dec 31, 2026");
+      expect(label).not.toMatch(/in force|present/iu);
     }),
   );
 });

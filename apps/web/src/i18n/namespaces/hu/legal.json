@@ -2113,6 +2113,7 @@
       "promulgatedNotice": "Eredeti szöveg, ahogyan kihirdették. Ez a szöveg nem tartalmazza a későbbi módosításokat, és nem jelzi a hatályon kívül helyezést, ezért eltérhet a hatályos jogtól.",
       "withdrawn": "A kiadó már nem közli"
     },
+    "forceUnknownFrom": "{from} napjától a hatály nem ismert",
     "inForceSince": "Hatályos {date} óta",
     "inForceSinceAtLeast": "Hatályos legkésőbb {date} óta",
     "ineligibleVersion": "{range} ({label})",

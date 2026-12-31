@@ -24,7 +24,7 @@ export const PrintedWordingDateLine = ({
   if (date !== null && type !== null) {
     label =
       type === "from"
-        ? wordingFromLabel(messages, date, stated.windowEnd)
+        ? wordingFromLabel(messages, stated.date, stated.windowEnd)
         : `– ${date}`;
   }
   return (
