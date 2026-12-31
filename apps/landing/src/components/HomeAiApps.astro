@@ -98,7 +98,7 @@ const groups = [
       </div>
     ))}
     <footer>
-      <p>{t("apps.permissions")} <a href={productHref("cli-mcp", locale)}>{t("apps.explore")} ↗</a></p>
+      <p>{t("apps.permissions")} <a href={productHref("cli-mcp", locale)}>{t("apps.explore")} <span aria-hidden="true" class="rtl:inline-block rtl:-scale-x-100">→</span></a></p>
       <div class="controls">
         <button type="button" disabled aria-label={t("apps.previous")}><b>←</b></button>
         <button type="button" aria-label={t("apps.next")}><b>→</b></button>
