@@ -610,6 +610,29 @@ test("the floating bar says that stella AI is awaited", async ({ page }) => {
   await expect(speech).toHaveCount(0);
 });
 
+for (const [stage, cloudWaiting] of [
+  ["finishing", false],
+  ["cleaningUp", false],
+  ["cleaningUp", true],
+] as const) {
+  test(`a long dictation shows whole lines above its status (${stage}, waiting ${String(cloudWaiting)})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "dark", {
+      stage,
+      cloudWaiting,
+      text: `${"The parties agree. ".repeat(30)}By Friday.`,
+      anchor: "bottom",
+      floating: true,
+      skipKey: "taken",
+    });
+    await expect(page.locator('[data-slot="dictation-status"]')).toBeVisible();
+    const words = page.locator(".dictation-preview-text");
+    await expect(words).toContainText("By Friday.");
+    expect((await words.boundingBox())?.height).toBe(36);
+  });
+}
+
 for (const language of ["cs", "de", "hu", "lt"] as const) {
   test(`the clean-up status is one quiet line under the words (${language})`, async ({
     page,
@@ -1384,7 +1407,17 @@ test("stays empty and quiet while mounted idle ahead of a dictation", async ({
   }
 });
 
-for (const language of ["cs", "de", "fr", "hu", "lt", "pl"] as const) {
+for (const language of [
+  "ar",
+  "cs",
+  "de",
+  "en",
+  "fr",
+  "hu",
+  "lt",
+  "pl",
+  "sk",
+] as const) {
   test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
     page,
   }) => {
@@ -1459,6 +1492,10 @@ for (const language of ["cs", "de", "fr", "hu", "lt", "pl"] as const) {
               capsule
                 .querySelector('[data-action="finish"]')
                 ?.getBoundingClientRect().left ?? 0,
+            finishRight:
+              capsule
+                .querySelector('[data-action="finish"]')
+                ?.getBoundingClientRect().right ?? 0,
             capsuleLeft: capsule.getBoundingClientRect().left,
           };
         });
@@ -1471,15 +1508,34 @@ for (const language of ["cs", "de", "fr", "hu", "lt", "pl"] as const) {
       expect(rest!.chooserWidth).toBeGreaterThanOrEqual(48);
       expect(rest!.chevronRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
 
+      const name = await trigger.boundingBox();
       await bar.hover();
       await expect(buttons).toBeVisible();
+      // Whoever goes for the middle of the name still reaches it.
+      const reached = await page.evaluate(
+        ([x, y]) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[data-microphone-trigger]") instanceof HTMLElement,
+        [
+          (name?.x ?? 0) + (name?.width ?? 0) / 2,
+          (name?.y ?? 0) + (name?.height ?? 0) / 2,
+        ] as const,
+      );
+      expect(reached).toBe(true);
 
       const hovered = await measure();
       expect(hovered).not.toBeNull();
       expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
-      expect(hovered!.controlsRight).toBeLessThanOrEqual(
-        hovered!.finishLeft + 0.5,
-      );
+      if (language === "ar") {
+        expect(hovered!.controlsLeft).toBeGreaterThanOrEqual(
+          hovered!.finishRight - 0.5,
+        );
+      } else {
+        expect(hovered!.controlsRight).toBeLessThanOrEqual(
+          hovered!.finishLeft + 0.5,
+        );
+      }
       // Hovering moves neither the bar nor Finish.
       for (const edge of [
         "capsuleLeft",
@@ -1498,6 +1554,11 @@ for (const language of ["cs", "de", "fr", "hu", "lt", "pl"] as const) {
             args: { id: lockedSilent.id, open: true },
           },
         ]);
+
+      await answer(page, { ...lockedSilent, menuOpen: true });
+      await expect(page.locator("#microphone-menu")).toBeVisible();
+      await expect(bar.locator('[data-action="finish"]')).toBeVisible();
+      expect((await measure())?.finishLeft).toBe(rest!.finishLeft);
     }
   });
 }

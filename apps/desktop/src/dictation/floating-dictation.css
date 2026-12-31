@@ -37,6 +37,12 @@
   max-height: 54px;
 }
 
+/* The window has room for two whole lines above a status line. */
+[data-slot="dictation-speech"]:has([data-slot="dictation-status"])
+  .dictation-preview-text {
+  max-height: 36px;
+}
+
 [data-slot="dictation-speech"] p:has(kbd) {
   line-height: 24px;
 }
@@ -199,6 +205,13 @@
   justify-content: center;
   min-width: 0;
   visibility: hidden;
+}
+
+/* The name takes all the width that pause and discard leave. */
+[data-slot="dictation-buttons"] [data-microphone-trigger] {
+  flex: 1;
+  justify-content: flex-start;
+  margin-inline: 4px;
 }
 
 [data-slot="dictation-capsule"]:is(:hover[data-outside="false"], :focus-within)

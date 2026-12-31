@@ -115,8 +115,8 @@ export const FloatingDictationBar = ({
     onRegions({ id, regions, dragging: previous.current !== null });
   });
 
-  // Hover changes the capsule width without a React render. The viewport
-  // can also move both surfaces without changing either one's dimensions.
+  // A warning's text changes the capsule width, and the viewport can move both
+  // surfaces without changing either one's dimensions.
   useLayoutSyncEffect(() => {
     if (!acceptsPointer || !capsule.current) {
       return undefined;
@@ -149,6 +149,13 @@ export const FloatingDictationBar = ({
     reportRegions();
   });
 
+  const warningText =
+    switchFailure === "microphone"
+      ? "dictation.preview.switchFailed"
+      : "dictation.preview.noSound";
+  // On hover the name stays on the side where the sentence has it, so pause
+  // and discard do not come under a pointer that was on its way to it.
+  const nameEndsWarning = String(t.raw(warningText)).endsWith("</device>");
   const microphone = warning ? (
     <Button
       aria-label={noSoundDevice}
@@ -242,18 +249,13 @@ export const FloatingDictationBar = ({
               )}
               {warning ? (
                 <span data-slot="dictation-no-sound">
-                  {t.rich(
-                    switchFailure === "microphone"
-                      ? "dictation.preview.switchFailed"
-                      : "dictation.preview.noSound",
-                    { device: () => microphone },
-                  )}
+                  {t.rich(warningText, { device: () => microphone })}
                 </span>
               ) : null}
             </div>
             {controls ? (
               <div data-slot="dictation-buttons">
-                {microphone}
+                {nameEndsWarning ? null : microphone}
                 {([paused ? "resume" : "pause", "discard"] as const).map(
                   (action) => (
                     <BarButton
@@ -264,10 +266,11 @@ export const FloatingDictationBar = ({
                     />
                   ),
                 )}
+                {nameEndsWarning ? microphone : null}
               </div>
             ) : null}
           </div>
-          {controls ? (
+          {interactive ? (
             <BarButton action="finish" id={id} control={control} />
           ) : null}
         </section>

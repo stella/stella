@@ -1244,7 +1244,7 @@
       "pause": "Mettre la dictée en pause",
       "paused": "Dictée en pause",
       "resume": "Reprendre la dictée",
-      "skipHint": "<key>Échap</key> Ignorer",
+      "skipHint": "<key>Échap</key> Passer",
       "switchFailed": "Changement impossible · <device></device>",
       "tapHint": "Appuyez deux fois sur <key></key> pour dicter en mode mains libres",
       "waiting": "En attente de stella AI…"

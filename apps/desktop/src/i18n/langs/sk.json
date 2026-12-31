@@ -1240,7 +1240,7 @@
       "listFailed": "Nepodarilo sa načítať mikrofóny",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
-      "noSound": "Zo zariadenia <device></device> nejde žiadny zvuk",
+      "noSound": "Z <device></device> nejde žiadny zvuk",
       "pause": "Pozastaviť diktovanie",
       "paused": "Diktovanie pozastavené",
       "resume": "Pokračovať v diktovaní",

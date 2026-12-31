@@ -1240,7 +1240,7 @@
       "listFailed": "Mikrofony se nepodařilo načíst",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "noSound": "Ze zařízení <device></device> nejde žádný zvuk",
+      "noSound": "Z <device></device> nejde žádný zvuk",
       "pause": "Pozastavit diktování",
       "paused": "Diktování pozastaveno",
       "resume": "Pokračovat v diktování",
