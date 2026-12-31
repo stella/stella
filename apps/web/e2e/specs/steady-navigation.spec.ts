@@ -226,7 +226,7 @@ const SCREEN_KINDS = {
     use: { hasTouch: true, viewport: { width: 1280, height: 720 } },
   },
   phone: {
-    order: "newest",
+    order: "oldest",
     use: { hasTouch: true, viewport: { width: 390, height: 844 } },
   },
 } as const satisfies Record<
