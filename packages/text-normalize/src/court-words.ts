@@ -4,23 +4,20 @@
 // Reviewed whole tokens in publisher markup before any spacing repair.
 // Unlike INLINE_WORDS these cannot license chunk repair or a neighbouring join.
 export const COURT_WORDS = {
-  // Constitutional Court sk-us-*.content.json.gz (decoded XHTML) and Slov-Lex HTML acts 40/1964, 513/1991, 311/2001, 300/2005 and 160/2015.
+  // Constitutional Court sk-us-*.content.json.gz (decoded XHTML spans).
   sk: [
     "bude",
     "budú",
     "dopĺňa",
     "dovolanie",
-    "hlavné",
     "konania",
     "nahradiť",
     "napadnuté",
-    "nedotýka",
     "nemajú",
     "náhrada",
     "náhradu",
     "nárok",
     "návrh",
-    "odkladá",
     "odvolanie",
     "odňatia",
     "poučenie",
@@ -28,7 +25,6 @@ export const COURT_WORDS = {
     "povinnosť",
     "povinné",
     "povinných",
-    "preraďuje",
     "preto",
     "pripúšťa",
     "priznané",
@@ -47,17 +43,12 @@ export const COURT_WORDS = {
     "trestu",
     "trov",
     "uznesenie",
-    "vinného",
-    "vyhovuje",
     "vylučuje",
-    "vyzýva",
     "zakazuje",
     // sk-us-ii-us-111-2015.content.json.gz, decoded XHTML line 85.
     "zamietol",
-    "zaplatenia",
     "zaplatiť",
     "zaraďuje",
-    "znáša",
     "zostáva",
     "žaloba",
     "žalobu",
@@ -75,6 +66,8 @@ export const COURT_WORDS = {
     "zrušil",
     // cz-ns-29-odo-231-2002.web.html.gz:129.
     "uložil",
+    // cz-plenary-pl-us-18-15.html.gz:90, visible decision text.
+    "vyhovuje",
   ],
   // pl-tk-*.html.gz and HTML body of pl-kis-detail-07-wis-zm.json.gz.
   pl: [

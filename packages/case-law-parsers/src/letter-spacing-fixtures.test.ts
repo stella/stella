@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 /**
  * Letter-spaced emphasis in recorded decisions, read the one way the owner
@@ -20,6 +21,7 @@ import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll
 import { load } from "@stll/html";
 import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
 
+import { COURT_WORDS } from "../../text-normalize/src/court-words";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
 
 const parseNsDecisionHtml = guardParser(uncheckedParseNsDecisionHtml);
@@ -247,4 +249,38 @@ describe("Polish courts read spaced headings and verbs as words", () => {
     expect(text).toContain("Uzasadnienie");
     expect(unreadRuns(read(documentAst.blocks))).toEqual([]);
   });
+});
+
+test("whole Slovak words occur in the recorded XHTML before spacing repair", async () => {
+  const originals = new Bun.Glob("sk-us-*.content.json.gz");
+  const words = new Set<string>();
+  for (const file of originals.scanSync({ cwd: FIXTURES.pathname })) {
+    // db-await-in-loop: decode one original at a time to bound fixture memory.
+    const payload: unknown = JSON.parse(await textOf(file));
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      !("content" in payload) ||
+      typeof payload.content !== "string"
+    ) {
+      return panic("Expected recorded XHTML content");
+    }
+    const $ = load(Buffer.from(payload.content, "base64").toString("utf-8"));
+    for (const span of $("span").toArray()) {
+      for (const word of $(span)
+        .text()
+        .toLowerCase()
+        .matchAll(/[\p{L}\p{M}]+/gu)) {
+        words.add(word[0]);
+      }
+    }
+  }
+  expect(COURT_WORDS.sk.filter((word) => !words.has(word))).toEqual([]);
+});
+
+test("the Czech plenary decision prints vyhovuje as one word", async () => {
+  const $ = load(await textOf("cz-plenary-pl-us-18-15.html.gz"));
+  expect(/(?<!\p{L})vyhovuje(?!\p{L})/iu.test($(".DocContent").text())).toBe(
+    true,
+  );
 });
