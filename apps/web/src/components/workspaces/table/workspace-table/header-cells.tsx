@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
-import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
-import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge";
+import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/disable-native-drag-preview";
 import { flexRender } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
@@ -18,27 +17,21 @@ import type {
   TableRowData,
 } from "@/components/workspaces/table/types";
 import { WorkspaceGridHead } from "@/components/workspaces/table/workspace-grid";
-import type { ColumnDropEdge } from "@/components/workspaces/table/workspace-grid-order";
 import { PinnedBoundary } from "@/components/workspaces/table/workspace-table/internals";
 import {
   addPropertyColId,
-  getColumnDragData,
   getColumnPinningGroup,
   getEndFillerGridColumn,
   getGridPinningStyles,
   isPinnedBoundaryColumn,
   selectColId,
   TABLE_COLUMN_DRAG_TYPE,
-  toColumnDropEdge,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import type {
   ColumnDragData,
   EndFillerInput,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
+import { draggable } from "@/lib/drag-and-drop/element-registration";
 
 type DraggableHeaderCellProps<TRow extends TableRowData> = {
   header: TableHeader<TRow>;
@@ -64,8 +57,6 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
 }: DraggableHeaderCellProps<TRow>) => {
   const headerRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
-  const [closestEdge, setClosestEdge] = useState<ColumnDropEdge | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const canReorderColumn =
     !header.isPlaceholder &&
     header.column.id !== selectColId &&
@@ -76,76 +67,20 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
   useExternalSyncEffect(() => {
     const element = headerRef.current;
     const dragHandle = dragHandleRef.current;
-    if (!element) {
+    if (!element || !canReorderColumn || !dragHandle) {
       return undefined;
     }
-
-    const cleanups = [
-      dropTargetForElements({
-        element,
-        canDrop: ({ source }) => {
-          const dragData = getColumnDragData(source.data);
-          return Boolean(
-            canReorderColumn &&
-            dragData &&
-            dragData.columnId !== header.column.id &&
-            dragData.pinning === pinning,
-          );
-        },
-        getData: ({ input, element: targetElement }) =>
-          attachClosestEdge(
-            {
-              columnId: header.column.id,
-              pinning,
-            },
-            {
-              input,
-              element: targetElement,
-              allowedEdges: ["left", "right"],
-            },
-          ),
-        onDragEnter: ({ self, source }) => {
-          const dragData = getColumnDragData(source.data);
-          if (!dragData || dragData.columnId === header.column.id) {
-            return;
-          }
-          setClosestEdge(toColumnDropEdge(extractClosestEdge(self.data)));
-        },
-        onDrag: ({ self, source }) => {
-          const dragData = getColumnDragData(source.data);
-          if (!dragData || dragData.columnId === header.column.id) {
-            return;
-          }
-          const nextEdge = toColumnDropEdge(extractClosestEdge(self.data));
-          setClosestEdge((prev) => (prev === nextEdge ? prev : nextEdge));
-        },
-        onDragLeave: () => setClosestEdge(null),
-        onDrop: () => setClosestEdge(null),
+    return draggable({
+      element,
+      dragHandle,
+      getInitialData: (): ColumnDragData => ({
+        type: TABLE_COLUMN_DRAG_TYPE,
+        columnId: header.column.id,
+        pinning,
       }),
-    ];
-
-    if (canReorderColumn && dragHandle) {
-      cleanups.push(
-        draggable({
-          element,
-          dragHandle,
-          getInitialData: (): ColumnDragData => ({
-            type: TABLE_COLUMN_DRAG_TYPE,
-            columnId: header.column.id,
-            pinning,
-          }),
-          onDragStart: () => setIsDragging(true),
-          onDrop: () => setIsDragging(false),
-        }),
-      );
-    }
-
-    return () => {
-      for (const cleanup of cleanups) {
-        cleanup();
-      }
-    };
-  }, [canReorderColumn, header.column, pinning]);
+      onGenerateDragPreview: disableNativeDragPreview,
+    });
+  }, [canReorderColumn, header.column.id, pinning]);
 
   let headerContent: ReactNode = null;
   if (headerTrigger !== undefined) {
@@ -183,12 +118,12 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
           // A pinned head covers the heads scrolled beneath it.
           header.column.getIsPinned() === false &&
           "opacity-80 transition-opacity duration-150 hover:opacity-95",
-        isDragging && "opacity-50",
-        closestEdge && "overflow-visible",
         header.column.getIsResizing() &&
           "after:bg-info after:pointer-events-none after:absolute after:top-0 after:right-0 after:bottom-0 after:z-50 after:w-px",
       )}
       data-add-property-surface={isAddPropertyColumn ? true : undefined}
+      data-reorder-column={canReorderColumn ? header.column.id : undefined}
+      data-reorder-group={canReorderColumn ? pinning : undefined}
       ref={headerRef}
       style={{
         gridColumn: isAddPropertyColumn ? undefined : index + 1,
@@ -196,14 +131,6 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
       }}
     >
       <PinnedBoundary column={header.column} />
-      {closestEdge && !isDragging && (
-        <span
-          className={cn(
-            "bg-primary pointer-events-none absolute inset-y-1 z-50 w-0.5 rounded-full",
-            closestEdge === "left" ? "left-0" : "right-0",
-          )}
-        />
-      )}
       {canReorderColumn && (
         <div
           aria-hidden="true"
