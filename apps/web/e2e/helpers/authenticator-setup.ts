@@ -20,7 +20,7 @@ export const setUpAuthenticator = async (page: Page, email: string) => {
   });
   await dialog
     .getByRole("button", {
-      name: "Send verification code",
+      name: "Send code by email",
       exact: true,
     })
     .click(ready);

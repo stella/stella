@@ -60,7 +60,7 @@ const beginDeletion = async (page: Page) => {
   await expect(phrase).toBeVisible(ready);
   const send = dialog.getByRole("button", {
     exact: true,
-    name: "Send verification code",
+    name: catalogue.settings.account.sendOtpCode,
   });
   await expect(send, "nothing goes on without the phrase").toBeDisabled();
   await phrase.fill(PHRASE);
@@ -210,11 +210,12 @@ test(
       };
       const sendCode = async () => {
         const { dialog, send } = await beginDeletion(theirs);
-        await expect(
-          dialog.getByText(
-            "Unsaved changes to documents are deleted too, unless a legal hold applies. Download what you want to keep first.",
-          ),
-        ).toBeVisible(ready);
+        for (const text of [
+          catalogue.settings.account.deleteAccountConfirmDescription,
+          catalogue.settings.account.deleteAccountWarningExplanation,
+        ]) {
+          await expect(dialog.getByText(text)).toBeVisible(ready);
+        }
         await chooseSuccessor(dialog);
         await send.click(ready);
         const code = dialog.getByRole("textbox", { name: "Verification code" });

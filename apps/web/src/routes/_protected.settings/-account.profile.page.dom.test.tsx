@@ -51,14 +51,23 @@ const SWITCH = { name: messages.settings.account.checkCitationsWhileWriting };
 const session = memberSessionFor({ userId: "user_1", locale: "en" });
 const { activeOrganizationId } = session.session;
 
+const OPEN_TASK = {
+  assigneeId: "assignee_1",
+  entityId: "task_1",
+  role: "assignee",
+  taskName: "Review the lease",
+  workspaceId: "matter_1",
+  workspaceName: "Lease",
+};
+
 /** The account as the server keeps it. */
-const serveAccount = () => {
+const serveAccount = (tasks: readonly (typeof OPEN_TASK)[] = []) => {
   const account = { checkCitationsWhileWriting: true };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       if (request.url.endsWith("/me/delete/pending-tasks")) {
-        return Response.json({ tasks: [], members: [] });
+        return Response.json({ tasks, members: [] });
       }
       if (request.url.endsWith("/me/delete/send-otp")) {
         return Response.json({ success: true });
@@ -348,6 +357,27 @@ test("deleting an account requires the full confirmation phrase", async () => {
   fireEvent.click(send);
   const code = await view.findByRole("textbox", { name: account.enterOtp });
   await waitFor(() => expect(document.activeElement === code).toBe(true));
+});
+
+test("with open tasks the dialog says what goes and what stays, then the tasks, then the phrase", async () => {
+  serveAccount([OPEN_TASK]);
+  const view = await renderProfile("enabled");
+  const { account } = messages.settings;
+  fireEvent.click(view.getByRole("button", { name: messages.common.delete }));
+  await view.findByText(OPEN_TASK.taskName);
+  const dialog = view.getByRole("dialog", {
+    name: account.deleteAccountTasksTitle,
+  });
+  const text = dialog.textContent;
+  const places = [
+    account.deleteAccountConfirmDescription,
+    account.deleteAccountWarningExplanation,
+    account.deleteAccountTasksDescription,
+    OPEN_TASK.taskName,
+    account.deleteAccountConfirmationPhrase,
+  ].map((part) => text.indexOf(part));
+  expect(places).not.toContain(-1);
+  expect(places).toEqual(places.toSorted((left, right) => left - right));
 });
 
 test("the loading page offers no delete action", async () => {

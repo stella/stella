@@ -512,7 +512,7 @@
       "dangerZone": "Danger zone",
       "datesAndNumbers": "Dates and numbers",
       "deleteAccount": "Delete account",
-      "deleteAccountConfirmDescription": "Your chats, shared ones too, are deleted with all their files, as are your files in other chats and unpublished document changes (under a legal hold, after it ends). Documents and finished tasks stay in their matters.",
+      "deleteAccountConfirmDescription": "Your chats and their files are deleted. Colleagues lose the chats you share with them. Your files in their chats, document changes others can’t see yet, and what stella remembers only for you are deleted too. If your organization must keep any of this, for example for a court case, it is deleted afterwards.",
       "deleteAccountConfirmationPhrase": "Deletion is irreversible",
       "deleteAccountOtpDescription": "We sent a 6-digit verification code to your email. Enter it below to confirm deletion.",
       "deleteAccountSuccess": "Your account has been successfully deleted.",
@@ -524,7 +524,7 @@
       "deleteAccountTasksUnassignedNotice": "Tasks without a selected member will stay in their matter with no assignee.",
       "deleteAccountTitle": "Delete account?",
       "deleteAccountWarning": "Deletion is irreversible. Your login and private account data will be removed.",
-      "deleteAccountWarningExplanation": "First download what you want to keep.",
+      "deleteAccountWarningExplanation": "Documents and finished tasks stay in their matters. Download what you want to keep first.",
       "desktop": "Desktop",
       "desktopAccountConflict": "stella desktop on this computer is connected to another stella account. Switching asks you to confirm in stella desktop first.",
       "desktopAppDescription": "Recall anything you copy, and open stella documents in the desktop apps you already use.",
@@ -629,7 +629,7 @@
         "unknownLocation": "Location unknown",
         "yourData": "Your data"
       },
-      "sendOtpCode": "Send verification code",
+      "sendOtpCode": "Send code by email",
       "signInMethods": {
         "confirmDescription": "Enter a fresh code sent to your email to disconnect this sign-in method.",
         "confirmTitle": "Disconnect {provider}?",

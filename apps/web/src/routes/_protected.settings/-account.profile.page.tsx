@@ -453,7 +453,7 @@ function ProfilePageBody() {
             </DialogTitle>
             <DialogDescription>
               {dialogDescription}
-              {dialogStep === "confirm" && (
+              {(dialogStep === "tasks" || dialogStep === "confirm") && (
                 <span className="mt-2 block">
                   {t("settings.account.deleteAccountWarningExplanation")}
                 </span>

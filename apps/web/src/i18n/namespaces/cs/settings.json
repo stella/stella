@@ -512,7 +512,7 @@
       "dangerZone": "Nebezpečná zóna",
       "datesAndNumbers": "Data a čísla",
       "deleteAccount": "Smazat účet",
-      "deleteAccountConfirmDescription": "Smažou se vaše chaty, i sdílené, se všemi soubory, vaše soubory v jiných chatech a nezveřejněné změny dokumentů (při právním pozastavení až po jeho skončení). Dokumenty a dokončené úkoly zůstanou ve spisech.",
+      "deleteAccountConfirmDescription": "Smažou se vaše chaty i se soubory. Kolegové přijdou o chaty, které s nimi sdílíte. Smažou se také vaše soubory v jejich chatech, změny dokumentů, které ostatní ještě nevidí, a co si stella pamatuje jen pro vás. Pokud něco z toho musí organizace uchovat, například kvůli soudnímu sporu, smaže se to až poté.",
       "deleteAccountConfirmationPhrase": "Smazání je nezvratný krok",
       "deleteAccountOtpDescription": "Na váš e-mail jsme odeslali 6místný ověřovací kód. Pro potvrzení smazání jej zadejte níže.",
       "deleteAccountSuccess": "Váš účet byl úspěšně smazán.",
@@ -524,7 +524,7 @@
       "deleteAccountTasksUnassignedNotice": "Úkoly bez vybraného člena zůstanou ve spisu bez řešitele.",
       "deleteAccountTitle": "Smazat účet?",
       "deleteAccountWarning": "Smazání je nezvratný krok. Přihlašovací údaje a soukromá data účtu budou odstraněny.",
-      "deleteAccountWarningExplanation": "Co si chcete ponechat, si nejdřív stáhněte.",
+      "deleteAccountWarningExplanation": "Dokumenty a dokončené úkoly zůstanou ve spisech. Co si chcete ponechat, si nejdřív stáhněte.",
       "desktop": "Aplikace pro počítač",
       "desktopAccountConflict": "Aplikace stella desktop na tomto počítači je připojená k jinému účtu stella. Před přepnutím vás požádá o potvrzení.",
       "desktopAppDescription": "Vraťte se k čemukoli, co zkopírujete, a otevírejte dokumenty z aplikace stella v aplikacích, které už používáte.",
@@ -629,7 +629,7 @@
         "unknownLocation": "Poloha neznámá",
         "yourData": "Vaše data"
       },
-      "sendOtpCode": "Odeslat ověřovací kód",
+      "sendOtpCode": "Poslat kód e-mailem",
       "signInMethods": {
         "confirmDescription": "Zadejte nový kód zaslaný na e-mail, abyste tento způsob přihlášení odpojili.",
         "confirmTitle": "Odpojit {provider}?",
