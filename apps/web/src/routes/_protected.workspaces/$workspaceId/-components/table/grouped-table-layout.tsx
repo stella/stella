@@ -229,8 +229,8 @@ export const GroupedTableLayout = ({
     [classifierPropertyId, properties],
   );
   // A column can wait for a name its type no longer has, so the sections need
-  // to know what the names mean. They stay in their loading state until then:
-  // a column that appears later would move the others.
+  // to know what the names mean. They stay in their loading state until then,
+  // so no column appears beside rows somebody already reads.
   const typeNames = useDocumentTypeNames({
     enabled: gateLabelsByColumnId.size > 0,
   });
@@ -423,6 +423,7 @@ const NO_TYPE_NAMES: readonly NamedDocumentType[] = [];
 /** The organization's document types with the names they have and had. Where
  *  they could not be read, `feedback` says so and a name means only itself. */
 const useDocumentTypeNames = ({ enabled }: { enabled: boolean }) => {
+  const t = useTranslations();
   const { activeOrganizationId } = useAuthenticatedUser();
   const query = useQuery({
     ...documentTypesOptions(activeOrganizationId),
@@ -434,7 +435,12 @@ const useDocumentTypeNames = ({ enabled }: { enabled: boolean }) => {
     settled: !enabled || view.type !== "pending",
     feedback:
       enabled && view.type !== "pending" ? (
-        <QueryViewFeedback view={view} />
+        <QueryViewFeedback
+          view={view}
+          message={t("workspaces.partLoadNamed", {
+            name: t("settings.organization.documentTypes.title"),
+          })}
+        />
       ) : null,
   };
 };

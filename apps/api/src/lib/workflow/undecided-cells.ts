@@ -7,7 +7,7 @@ import {
   readDocumentTypeColumn,
 } from "@/api/lib/workflow/generate-batch-shared";
 import type { PropertyBatch } from "@/api/lib/workflow/get-execution-plan";
-import { isAnswer } from "@/api/lib/workflow/utils";
+import { isAnsweredContent } from "@/api/lib/workflow/utils";
 
 type LeaveUndecidedAnswersOptions = {
   organizationId: SafeId<"organization">;
@@ -33,7 +33,7 @@ export const leaveUndecidedAnswers = async ({
 }: LeaveUndecidedAnswersOptions): Promise<PropertyBatch> => {
   const atRisk = batch.properties.filter(
     ({ id, dependencies }) =>
-      isAnswer(contentTypes.get(id)) &&
+      isAnsweredContent(contentTypes.get(id)) &&
       dependencies.some(({ condition }) => condition !== null),
   );
   if (atRisk.length === 0) {
