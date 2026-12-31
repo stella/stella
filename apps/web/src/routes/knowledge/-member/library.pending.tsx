@@ -110,6 +110,15 @@ const LibraryToolbarPending = ({ canCreate }: { canCreate: boolean }) => {
   );
 };
 
+/** The books' rows before their books. */
+export const LibraryBooksPending = () => (
+  <ul aria-hidden="true" className="divide-y">
+    {ROW_KEYS.map((key, index) => (
+      <ListItemSkeleton index={index} key={key} />
+    ))}
+  </ul>
+);
+
 /** The books page before its books: every book, the newest change first. */
 export const LibraryPending = framePendingView(() => {
   const cache = usePendingCache();
@@ -164,11 +173,7 @@ export const LibraryPending = framePendingView(() => {
               </span>
             }
           />
-          <ul aria-hidden="true" className="divide-y">
-            {ROW_KEYS.map((key, index) => (
-              <ListItemSkeleton index={index} key={key} />
-            ))}
-          </ul>
+          <LibraryBooksPending />
         </div>
       </div>
     </div>
