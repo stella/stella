@@ -1,0 +1,468 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { plugin } from "bun";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+
+import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
+import messages from "@/i18n/langs/en.json";
+import { keysOf } from "@/lib/arrays";
+import { toSafeId } from "@/lib/safe-id";
+import type {
+  WorkspaceCellMetadata,
+  WorkspaceEntity,
+  WorkspaceJustification,
+  WorkspaceProperty,
+} from "@/lib/types";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+// Match Vite's asset URL transform; no worker or PDF is executed by a cell.
+plugin({
+  name: "table-column-cells-dom-worker-url",
+  setup(build) {
+    build.onLoad({ filter: /\?worker&url$/u }, () => ({
+      contents: 'export default "/worker.js";',
+      loader: "js",
+    }));
+  },
+});
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { resolveActionCapabilities } =
+  await import("@/lib/organization/feature-access/action-capabilities.logic");
+const { ActionCapabilitiesProvider } =
+  await import("@/lib/organization/feature-access/capability-actions");
+const { CALLER_FEATURE } =
+  await import("@/lib/organization/feature-access/surfaces");
+const { useWorkspaceStore } = await import("@/lib/workspaces/store");
+const { organizationSettingsKeys } =
+  await import("@/queries/organization-settings");
+const { TableCellOpen } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement");
+const { PropertyCell } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/table-column-cells");
+
+const ENTITY_ID = toSafeId<"entity">(Bun.randomUUIDv7());
+const FILE_PROPERTY_ID = toSafeId<"property">(Bun.randomUUIDv7());
+const FILE_FIELD_ID = toSafeId<"field">(Bun.randomUUIDv7());
+const FIRST_ANSWER = {
+  id: toSafeId<"field">(Bun.randomUUIDv7()),
+  value: "Thirty days",
+};
+const OTHER_ANSWER = {
+  id: toSafeId<"field">(Bun.randomUUIDv7()),
+  value: "Ninety days",
+};
+const DRAFT = "Sixty days by registered mail";
+const SOURCE_TEXT = "Either party may give notice.";
+const CREATED_AT = "2026-01-01T00:00:00Z";
+
+const property = {
+  id: toSafeId<"property">(Bun.randomUUIDv7()),
+  name: "Notice period",
+  createdAt: CREATED_AT,
+  workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
+  status: "fresh",
+  kinds: null,
+  content: { version: 1, type: "text" },
+  tool: { version: 1, type: "ai-model", prompt: "Notice", dependencies: [] },
+} as const satisfies WorkspaceProperty;
+
+type Answer = typeof FIRST_ANSWER;
+
+const OVERRIDDEN: WorkspaceCellMetadata = {
+  version: 1,
+  manualFlags: [],
+  override: {
+    machine: {
+      content: { type: "text", version: 1, value: "Ten days" },
+      settledAt: CREATED_AT,
+    },
+    editedBy: "member",
+    editedByName: "Member",
+    editedByImage: null,
+    editedAt: CREATED_AT,
+    reason: null,
+  },
+};
+
+type EntityOptions = {
+  answer: Answer;
+  file?: "attached" | "none";
+  metadata?: WorkspaceCellMetadata | undefined;
+};
+
+const entityWith = ({
+  answer,
+  file = "attached",
+  metadata,
+}: EntityOptions): WorkspaceEntity => ({
+  entityId: ENTITY_ID,
+  kind: "document",
+  name: "Agreement",
+  parentId: null,
+  createdAt: CREATED_AT,
+  createdBy: null,
+  createdByUserId: null,
+  createdByImage: null,
+  createdByDeletedAt: null,
+  updatedAt: null,
+  version: 1,
+  currentVersionReference: null,
+  status: null,
+  priority: null,
+  listItemType: null,
+  dueDate: null,
+  agendaKind: "task",
+  startAt: null,
+  endAt: null,
+  occurredAt: null,
+  remindAt: null,
+  allDay: false,
+  timeZone: null,
+  location: null,
+  onlineMeetingUrl: null,
+  availability: null,
+  sensitivity: null,
+  organizer: null,
+  attendees: null,
+  recurrence: null,
+  agendaSource: "manual",
+  externalSource: null,
+  externalId: null,
+  externalChangeKey: null,
+  externalICalUid: null,
+  readOnly: false,
+  sortOrder: null,
+  activeEditBy: null,
+  assignees: [],
+  cellMetadata: metadata === undefined ? {} : { [property.id]: metadata },
+  fields: {
+    ...(file === "attached" && {
+      [FILE_PROPERTY_ID]: {
+        entityId: ENTITY_ID,
+        id: FILE_FIELD_ID,
+        propertyId: FILE_PROPERTY_ID,
+        content: {
+          type: "file",
+          version: 1,
+          id: "file",
+          fileName: "agreement.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 1,
+          sha256Hex: "",
+          encrypted: false,
+          pdfFileId: null,
+        },
+      },
+    }),
+    [property.id]: {
+      entityId: ENTITY_ID,
+      id: answer.id,
+      propertyId: property.id,
+      content: { type: "text", version: 1, value: answer.value },
+    },
+  },
+});
+
+const sourceOf = (answer: Answer): WorkspaceJustification => ({
+  id: toSafeId<"justification">(answer.id),
+  fieldId: answer.id,
+  fileFieldIds: [FILE_FIELD_ID],
+  boundingBoxes: null,
+  content: {
+    version: 1,
+    blocks: [
+      {
+        kind: "pdf-bates",
+        fileFieldId: FILE_FIELD_ID,
+        statements: [
+          {
+            text: SOURCE_TEXT,
+            citations: [{ bates: "F0-0001", pageNumber: 1 }],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+const user = {
+  activeOrganizationId: Bun.randomUUIDv7(),
+  id: Bun.randomUUIDv7(),
+  email: "member@example.test",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
+const capabilities = resolveActionCapabilities({
+  role: "member",
+  ai: true,
+  deepl: false,
+  ocr: undefined,
+  desktop: "none",
+  settings: undefined,
+});
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(() => {
+  cleanup();
+  restoreRealTimers();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  useWorkspaceStore.getState().clearJustifications();
+  globalThis.fetch = originalFetch;
+});
+afterAll(unregisterDomEnvironment);
+
+const setSource = (answer: Answer | null) => {
+  act(() => {
+    const store = useWorkspaceStore.getState();
+    store.clearJustifications();
+    if (answer !== null) {
+      store.syncJustifications([sourceOf(answer)]);
+    }
+  });
+};
+
+const setup = (initial: EntityOptions, { open = true } = {}) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  client.setQueryData(
+    organizationSettingsKeys.byCaller({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }),
+    {
+      declaredFeatureIds: [CALLER_FEATURE.tableAnalysis.id],
+      capabilities: {
+        [CALLER_FEATURE.tableAnalysis.id]: { status: "enabled" },
+      },
+      deploymentFeatures: {},
+    },
+  );
+  const saved = Promise.withResolvers<Response>();
+  const writes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | Request | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith(`/entity/${ENTITY_ID}`)) {
+        return Response.json({
+          fields: [
+            {
+              id: initial.answer.id,
+              propertyId: property.id,
+              content: { type: "text", value: initial.answer.value },
+            },
+          ],
+        });
+      }
+      if (path.endsWith("/organization-settings/ai-availability")) {
+        return Response.json(aiUnavailableResponse());
+      }
+      if (
+        request.method === "POST" &&
+        path === `/v1/fields/${property.workspaceId}`
+      ) {
+        writes.push(await request.json());
+        return await saved.promise;
+      }
+      if (path.endsWith("/metadata")) {
+        return Response.json({});
+      }
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const cell = (options: EntityOptions) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider user={user}>
+            <ActionCapabilitiesProvider value={capabilities}>
+              <TableCellOpen value={open}>
+                <PropertyCell
+                  entity={entityWith(options)}
+                  property={property}
+                />
+              </TableCellOpen>
+            </ActionCapabilitiesProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const ui = render(cell(initial));
+  const show = (options: EntityOptions) => ui.rerender(cell(options));
+  /** Opens the editor and types over the answer without leaving it. */
+  const typeDraft = async () => {
+    fireEvent.click(ui.getByRole("button", { name: initial.answer.value }));
+    const editor = await ui.findByRole("textbox");
+    fireEvent.change(editor, { target: { value: DRAFT } });
+    return editor;
+  };
+  const expectDraftKept = (editor: HTMLElement) => {
+    // The element itself, or focus, caret and undo history would be gone.
+    expect(ui.queryByDisplayValue(DRAFT) === editor).toBe(true);
+    expect(document.activeElement === editor).toBe(true);
+    expect(writes).toEqual([]);
+  };
+  return { client, expectDraftKept, saved, show, typeDraft, ui, writes };
+};
+
+const CARDS = {
+  none: { source: null, metadata: undefined },
+  source: { source: FIRST_ANSWER, metadata: undefined },
+  override: { source: null, metadata: OVERRIDDEN },
+  "source over override": { source: FIRST_ANSWER, metadata: OVERRIDDEN },
+};
+type CardName = keyof typeof CARDS;
+
+const enter = (name: CardName, show: (options: EntityOptions) => void) => {
+  const { source, metadata } = CARDS[name];
+  setSource(source);
+  show({ answer: FIRST_ANSWER, metadata });
+};
+
+for (const from of keysOf(CARDS)) {
+  for (const to of keysOf(CARDS).filter((name) => name !== from)) {
+    test(`an open draft survives its cell's card going from ${from} to ${to}`, async () => {
+      const { expectDraftKept, show, typeDraft } = setup({
+        answer: FIRST_ANSWER,
+      });
+      enter(from, show);
+      const editor = await typeDraft();
+      enter(to, show);
+      expectDraftKept(editor);
+    });
+  }
+}
+
+test("an open draft survives its document's file going away", async () => {
+  const { expectDraftKept, show, typeDraft } = setup({ answer: FIRST_ANSWER });
+  setSource(FIRST_ANSWER);
+  const editor = await typeDraft();
+  show({ answer: FIRST_ANSWER, file: "none" });
+  expectDraftKept(editor);
+});
+
+test("a draft over an answer someone replaced stays, and saving it cannot overwrite theirs", async () => {
+  const { expectDraftKept, saved, show, typeDraft, ui, writes } = setup({
+    answer: FIRST_ANSWER,
+  });
+  setSource(FIRST_ANSWER);
+  const editor = await typeDraft();
+
+  show({ answer: OTHER_ANSWER });
+  expectDraftKept(editor);
+  setSource(OTHER_ANSWER);
+  expectDraftKept(editor);
+
+  fireEvent.blur(editor);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  // The save names the answer that was opened, so the server refuses it.
+  expect(writes).toMatchObject([
+    { expectedFieldId: FIRST_ANSWER.id, content: { value: DRAFT } },
+  ]);
+  saved.resolve(Response.json({ message: "Changed" }, { status: 409 }));
+  const reopened = await ui.findByDisplayValue(DRAFT);
+  expect(writes).toHaveLength(1);
+
+  fireEvent.keyDown(reopened, { key: "Escape" });
+  await ui.findByRole("button", { name: OTHER_ANSWER.value });
+});
+
+test("a correction being saved while its source arrives is saved once and shown", async () => {
+  const { client, saved, show, typeDraft, ui, writes } = setup({
+    answer: FIRST_ANSWER,
+  });
+  const editor = await typeDraft();
+  fireEvent.blur(editor);
+  await waitFor(() => expect(writes).toHaveLength(1));
+
+  setSource(FIRST_ANSWER);
+  expect(ui.getByRole("button", { name: DRAFT })).toBeDefined();
+
+  const corrected = { id: OTHER_ANSWER.id, value: DRAFT };
+  await act(async () => {
+    saved.resolve(Response.json({ fieldId: corrected.id }));
+  });
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  show({ answer: corrected });
+  expect(ui.getByRole("button", { name: DRAFT })).toBeDefined();
+  expect(ui.queryByRole("textbox")).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+test("only an answer with a source or an override shows a card on hover", async () => {
+  jest.useFakeTimers();
+  const { show, ui } = setup({ answer: FIRST_ANSWER }, { open: false });
+  const frame = ui.container.firstElementChild;
+  if (!(frame instanceof HTMLElement)) {
+    panic("The answer has no frame");
+  }
+  const card = () =>
+    document.querySelector("[data-slot='preview-card-content']");
+  const hover = async () => {
+    fireEvent.pointerEnter(frame, { pointerType: "mouse" });
+    fireEvent.mouseEnter(frame);
+    fireEvent.mouseMove(frame);
+    // Past the card's own delay.
+    await act(async () => {
+      jest.advanceTimersByTime(750);
+    });
+  };
+  const leave = async () => {
+    fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+    fireEvent.mouseLeave(frame);
+    // The close delay, then the frame that ends the exit transition.
+    for (const ms of [200, 50]) {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    }
+    expect(card()).toBeNull();
+  };
+  const mark = () =>
+    ui.queryByRole("img", { name: messages.common.edited }) !== null;
+
+  await hover();
+  expect(card()).toBeNull();
+  expect(mark()).toBe(false);
+  await leave();
+
+  enter("source", show);
+  await hover();
+  expect(card()?.textContent).toContain(SOURCE_TEXT);
+  expect(mark()).toBe(false);
+
+  // A card on screen goes with its source, and comes back with it.
+  enter("none", show);
+  expect(card()).toBeNull();
+  await leave();
+  enter("source", show);
+  await hover();
+  expect(card()?.textContent).toContain(SOURCE_TEXT);
+  await leave();
+
+  enter("override", show);
+  await hover();
+  expect(card()?.textContent).toContain("Ten days");
+  expect(mark()).toBe(true);
+});

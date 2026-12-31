@@ -1,0 +1,103 @@
+import { useRef, useState } from "react";
+import type { MouseEvent, PropsWithChildren } from "react";
+
+import { PreviewCard, PreviewCardTrigger } from "@stll/ui/preview-card";
+import { cn } from "@stll/ui/utils";
+
+import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
+import { AICellSourcePopup } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card";
+import type { AICellSource } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card";
+import {
+  CellOverrideMark,
+  CellOverridePopup,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/cell-override-card";
+import type { CellOverrideDetails } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-override-card";
+
+export type AnswerCard =
+  | { type: "none" }
+  | ({ type: "source"; onOpen: () => void } & AICellSource)
+  | ({ type: "override" } & CellOverrideDetails);
+
+type AiAnswerFrameProps = PropsWithChildren<{
+  card: AnswerCard;
+  entity: WorkspaceEntity;
+  property: WorkspaceProperty;
+  onClick: (event: MouseEvent) => void;
+}>;
+
+/**
+ * The element an AI answer sits in, and the card shown while it is hovered.
+ * An answer's source loads after the answer, and a live update can take it
+ * away again, so every card shares one element tree: the answer below keeps
+ * its place, and an editor open in it keeps its draft.
+ */
+export const AiAnswerFrame = ({
+  card,
+  children,
+  entity,
+  onClick,
+  property,
+}: AiAnswerFrameProps) => {
+  const [open, setOpen] = useState(false);
+  // A press on the cell (to edit it) dismisses the source until the pointer
+  // leaves, also when the source loads after the press.
+  const pressedRef = useRef(false);
+
+  return (
+    <PreviewCard
+      onOpenChange={(next) => {
+        const blocked =
+          card.type === "none" ||
+          (card.type === "source" && pressedRef.current);
+        if (!next || !blocked) {
+          setOpen(next);
+        }
+      }}
+      open={open}
+    >
+      <PreviewCardTrigger
+        closeDelay={100}
+        delay={650}
+        onClick={onClick}
+        onPointerDown={() => {
+          pressedRef.current = true;
+          if (card.type === "source") {
+            setOpen(false);
+          }
+        }}
+        onPointerLeave={() => {
+          pressedRef.current = false;
+        }}
+        render={
+          <div
+            className={cn(
+              "min-w-0 text-start",
+              card.type === "source" ? "peer/source flex-1" : "w-full",
+              // The mark is absent while its feature is off.
+              "has-[>[data-override-mark]]:relative",
+            )}
+          />
+        }
+      >
+        {children}
+        {card.type === "override" && <CellOverrideMark />}
+      </PreviewCardTrigger>
+      {card.type === "source" && (
+        <AICellSourcePopup
+          cellMetadata={card.cellMetadata}
+          entity={entity}
+          justification={card.justification}
+          onOpen={card.onOpen}
+        />
+      )}
+      {card.type === "override" && (
+        <CellOverridePopup
+          entity={entity}
+          metadata={card.metadata}
+          override={card.override}
+          property={property}
+        />
+      )}
+    </PreviewCard>
+  );
+};

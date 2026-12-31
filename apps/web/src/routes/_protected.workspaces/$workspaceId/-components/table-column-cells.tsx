@@ -1,10 +1,4 @@
-import {
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-  useContext,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -41,8 +35,10 @@ import type { TranslationKey } from "@/i18n/types";
 import { answerSourceIn } from "@/lib/citations";
 import { detached } from "@/lib/detached";
 import type {
+  WorkspaceCellMetadata,
   WorkspaceEntity,
   WorkspaceField,
+  WorkspaceJustification,
   WorkspaceProperty,
 } from "@/lib/types";
 import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
@@ -51,18 +47,18 @@ import {
   useWorkspaceStore,
 } from "@/lib/workspaces/store";
 import { ActiveEditBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/active-edit-badge";
+import { AiAnswerFrame } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-answer-frame";
+import type { AnswerCard } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-answer-frame";
 import { AICellSourceCard } from "@/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card";
 import {
   CellMetadataFlags,
   useCellMetadataFlags,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags";
-import { CellOverrideCard } from "@/routes/_protected.workspaces/$workspaceId/-components/cell-override-card";
 import { useRetryCell } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell";
 import {
-  type AIExtractionTarget,
+  type AIExtractionProperty,
   isAIExtractionProperty,
   resolveAiCellTargets,
-  type SourceFileTarget,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/table-column.logic";
 import { AnswerSource } from "@/routes/_protected.workspaces/$workspaceId/-components/table/answer-source";
 import {
@@ -101,20 +97,6 @@ const PropertyCellContent = ({
   const justification = useWorkspaceStore((s) =>
     selectJustificationByFieldId(s.justifications, field?.id),
   );
-  const override = cellMetadata?.override;
-  const withOverride = (cell: ReactElement): ReactElement =>
-    override === undefined || cellMetadata === undefined ? (
-      cell
-    ) : (
-      <CellOverrideCard
-        entity={entity}
-        metadata={cellMetadata}
-        override={override}
-        property={property}
-      >
-        {cell}
-      </CellOverrideCard>
-    );
   const extractionPreview = useWorkspaceStore((s) =>
     fieldContent?.type === "pending"
       ? s.getExtractionPreview(entity.entityId, property.id)
@@ -224,89 +206,21 @@ const PropertyCellContent = ({
 
   // AI-model property: click opens peek PDF with justification
   if (isAIExtractionProperty(property) && field !== undefined) {
-    const targets = resolveAiCellTargets({
-      entity,
-      extractionField: field,
-      extractionProperty: property,
-      justificationFileFieldId: justification?.fileFieldIds.at(0),
-    });
-
-    if (targets) {
-      const cell = (
-        <WithOpenEntityButton
-          extraction={targets.extraction}
-          retryLabelKey={aiCellRetryLabelKey(field)}
-          retryBlockerKey={cellRetryBlockerKey({
-            readOnly: entity.readOnly,
-            locked: cellMetadata?.locked === true,
-          })}
-          sourceFile={targets.sourceFile}
-        >
-          {reviewControls}
-          <EditableField
-            content={fieldContent}
-            displayVariant="table"
-            entityId={entity.entityId}
-            entityKind={entity.kind}
-            fieldId={field.id}
-            onManualSave={() => flags.setLocked(true)}
-            property={property}
-            propertyId={property.id}
-            showDateIcon={false}
-            workspaceId={property.workspaceId}
-          />
-        </WithOpenEntityButton>
-      );
-
-      // Figures line up whether or not their row names a page.
-      const numeric =
-        property.content.type === "int" || property.content.type === "money";
-      if (!justification) {
-        return (
-          <>
-            {withOverride(cell)}
-            <AnswerSource engaged={engaged} numeric={numeric} source={null} />
-          </>
-        );
-      }
-      const openSource = () =>
-        useInspectorTabsStore.getState().openFile({
-          id: targets.sourceFile.fieldId,
-          entityId: entity.entityId,
-          label: targets.sourceFile.label,
-          fileName: targets.sourceFile.fileName,
-          mimeType: targets.sourceFile.mimeType,
-          pdfFileId: targets.sourceFile.pdfFileId,
-          justificationFieldId: field.id,
-          propertyId: targets.sourceFile.propertyId,
-          workspaceId: property.workspaceId,
-        });
-      const source = answerSourceIn({
-        content: justification.content,
-        fileFieldId: targets.sourceFile.fieldId,
-      });
-      return (
-        <>
-          <AICellSourceCard
-            cellMetadata={cellMetadata}
-            entity={entity}
-            justification={justification}
-            onOpen={openSource}
-            triggerClassName="peer/source min-w-0 flex-1"
-          >
-            {cell}
-          </AICellSourceCard>
-          <AnswerSource
-            engaged={engaged}
-            numeric={numeric}
-            source={source && { onOpen: openSource, place: source }}
-          />
-        </>
-      );
-    }
+    return (
+      <AiAnswer
+        cellMetadata={cellMetadata}
+        engaged={engaged}
+        entity={entity}
+        field={field}
+        justification={justification}
+        onManualSave={() => flags.setLocked(true)}
+        property={property}
+        reviewControls={reviewControls}
+      />
+    );
   }
 
-  return withOverride(
+  return (
     <>
       {reviewControls}
       <EditableField
@@ -320,7 +234,7 @@ const PropertyCellContent = ({
         showDateIcon={false}
         workspaceId={property.workspaceId}
       />
-    </>,
+    </>
   );
 };
 
@@ -582,41 +496,84 @@ const cellRetryBlockerKey = ({ readOnly, locked }: CellRetryBlockerOptions) => {
   return locked ? "workspaces.properties.unlockFieldToRetry" : undefined;
 };
 
-type WithOpenEntityButtonProps = {
-  extraction: AIExtractionTarget;
-  retryLabelKey: ReturnType<typeof aiCellRetryLabelKey>;
-  retryBlockerKey: ReturnType<typeof cellRetryBlockerKey>;
-  sourceFile: SourceFileTarget;
+type AnswerCardOptions = {
+  cellMetadata: WorkspaceCellMetadata | undefined;
+  justification: WorkspaceJustification | undefined;
+  /** Opens the cited document; `null` when the row has none. */
+  onOpen: (() => void) | null;
 };
 
-/** Shows a peek PDF preview in the inspector with the AI justification visible. */
-const WithOpenEntityButton = ({
-  extraction,
-  retryBlockerKey,
-  retryLabelKey,
-  sourceFile,
-  children,
-}: PropsWithChildren<WithOpenEntityButtonProps>) => {
+const answerCard = ({
+  cellMetadata,
+  justification,
+  onOpen,
+}: AnswerCardOptions): AnswerCard => {
+  if (justification && onOpen) {
+    return { type: "source", cellMetadata, justification, onOpen };
+  }
+  if (cellMetadata?.override) {
+    const { override } = cellMetadata;
+    return { type: "override", metadata: cellMetadata, override };
+  }
+  return { type: "none" };
+};
+
+type AiAnswerProps = {
+  cellMetadata: WorkspaceCellMetadata | undefined;
+  engaged: boolean;
+  entity: WorkspaceEntity;
+  field: WorkspaceField;
+  justification: WorkspaceJustification | undefined;
+  onManualSave: () => void;
+  property: AIExtractionProperty;
+  reviewControls: ReactNode;
+};
+
+/** An AI answer, with its source and its own actions. */
+const AiAnswer = ({
+  cellMetadata,
+  engaged,
+  entity,
+  field,
+  justification,
+  onManualSave,
+  property,
+  reviewControls,
+}: AiAnswerProps) => {
   const t = useTranslations();
   const isOpen = useContext(TableCellOpen);
-  const workspaceId = extraction.property.workspaceId;
+  const workspaceId = property.workspaceId;
+  const sourceFile =
+    resolveAiCellTargets({
+      entity,
+      extractionField: field,
+      extractionProperty: property,
+      justificationFileFieldId: justification?.fileFieldIds.at(0),
+    })?.sourceFile ?? null;
   const openFile = useInspectorTabsStore((s) => s.openFile);
   const isFileAlreadyOpen = useInspectorTabsStore((s) =>
-    s.tabs.some((tab) => tab.type === "pdf" && tab.id === sourceFile.fieldId),
+    s.tabs.some((tab) => tab.type === "pdf" && tab.id === sourceFile?.fieldId),
   );
   const retryCell = useRetryCell(workspaceId);
   const [isRetrying, setIsRetrying] = useState(false);
+  const retryBlockerKey = cellRetryBlockerKey({
+    readOnly: entity.readOnly,
+    locked: cellMetadata?.locked === true,
+  });
   const disabledReasonKey = isRetrying ? "common.retrying" : retryBlockerKey;
 
   const handleOpenPreview = () => {
+    if (sourceFile === null) {
+      return;
+    }
     openFile({
       id: sourceFile.fieldId,
-      entityId: extraction.entityId,
+      entityId: entity.entityId,
       label: sourceFile.label,
       fileName: sourceFile.fileName,
       mimeType: sourceFile.mimeType,
       pdfFileId: sourceFile.pdfFileId,
-      justificationFieldId: extraction.fieldId,
+      justificationFieldId: field.id,
       propertyId: sourceFile.propertyId,
       workspaceId,
     });
@@ -657,8 +614,8 @@ const WithOpenEntityButton = ({
     // try syntax inside compiled components; rejection behavior is unchanged.
     detached(
       retryCell({
-        entityId: extraction.entityId,
-        propertyId: extraction.property.id,
+        entityId: entity.entityId,
+        propertyId: property.id,
       }).finally(() => setIsRetrying(false)),
       "table-column-cells.retry-cell",
     );
@@ -667,51 +624,93 @@ const WithOpenEntityButton = ({
   const inlineActionClass =
     "text-foreground-ghost hover:text-foreground opacity-70 hover:opacity-100";
 
+  const place =
+    justification && sourceFile
+      ? answerSourceIn({
+          content: justification.content,
+          fileFieldId: sourceFile.fieldId,
+        })
+      : null;
+
   return (
-    // The wrapper onClick is a click-only enhancement: when the
-    // referenced file is already open in the inspector, clicking
-    // anywhere in the cell pushes that cell's justification onto
-    // the open tab. Keyboard users have a fully equivalent path via
-    // the inline Preview button rendered below.
-    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see comment above
-    <div className="w-full min-w-0 text-start" onClick={handleCellClick}>
-      {children}
-      {/* Built for the open cell only: every answer would carry them unseen. */}
-      {isOpen && (
-        <div
-          className="absolute end-1.5 bottom-1.5 flex items-center gap-1"
-          data-row-expansion-ignore
-        >
-          <Button
-            aria-label={t("common.preview")}
-            className={inlineActionClass}
-            onClick={(event) => {
-              event.stopPropagation();
-              handleOpenPreview();
-            }}
-            size="icon-xs"
-            variant="ghost"
+    <>
+      {/* The frame's onClick is a click-only enhancement: when the
+        referenced file is already open in the inspector, clicking
+        anywhere in the cell pushes that cell's justification onto
+        the open tab. Keyboard users have a fully equivalent path via
+        the inline Preview button rendered below. */}
+      <AiAnswerFrame
+        card={answerCard({
+          cellMetadata,
+          justification,
+          onOpen: sourceFile && handleOpenPreview,
+        })}
+        entity={entity}
+        onClick={handleCellClick}
+        property={property}
+      >
+        {reviewControls}
+        <EditableField
+          content={field.content}
+          displayVariant="table"
+          entityId={entity.entityId}
+          entityKind={entity.kind}
+          fieldId={field.id}
+          {...(sourceFile && { onManualSave })}
+          property={property}
+          propertyId={property.id}
+          showDateIcon={false}
+          workspaceId={workspaceId}
+        />
+        {/* Built for the open cell only: every answer would carry them unseen. */}
+        {isOpen && sourceFile && (
+          <div
+            className="absolute end-1.5 bottom-1.5 flex items-center gap-1"
+            data-row-expansion-ignore
           >
-            <EyeIcon className="size-3.5" />
-          </Button>
-          <Button
-            aria-label={t(retryLabelKey)}
-            className={inlineActionClass}
-            disabled={disabledReasonKey !== undefined}
-            disabledReason={
-              disabledReasonKey === undefined ? undefined : t(disabledReasonKey)
-            }
-            onClick={(event) => {
-              event.stopPropagation();
-              handleRetry();
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <RefreshCwIcon className="size-3.5" />
-          </Button>
-        </div>
+            <Button
+              aria-label={t("common.preview")}
+              className={inlineActionClass}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleOpenPreview();
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <EyeIcon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t(aiCellRetryLabelKey(field))}
+              className={inlineActionClass}
+              disabled={disabledReasonKey !== undefined}
+              disabledReason={
+                disabledReasonKey === undefined
+                  ? undefined
+                  : t(disabledReasonKey)
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                handleRetry();
+              }}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <RefreshCwIcon className="size-3.5" />
+            </Button>
+          </div>
+        )}
+      </AiAnswerFrame>
+      {sourceFile && (
+        <AnswerSource
+          engaged={engaged}
+          // Figures line up whether or not their row names a page.
+          numeric={
+            property.content.type === "int" || property.content.type === "money"
+          }
+          source={place && { onOpen: handleOpenPreview, place }}
+        />
       )}
-    </div>
+    </>
   );
 };
