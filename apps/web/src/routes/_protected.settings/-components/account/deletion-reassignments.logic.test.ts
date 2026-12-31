@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { validAccountDeletionReassignments } from "./deletion-reassignments.logic";
+import {
+  currentAccountDeletionReassignments,
+  validAccountDeletionReassignments,
+} from "./deletion-reassignments.logic";
 
 const tasks = [
   { entityId: "task", workspaceId: "matter" },
@@ -28,6 +31,19 @@ test("account erasure permits default and partial handoff", () => {
       reassignments: { task: "member" },
     }),
   ).toBe(true);
+});
+test("a choice stands as long as its task and its member do", () => {
+  expect(
+    currentAccountDeletionReassignments({
+      tasks,
+      members,
+      reassignments: {
+        task: "member",
+        second: "outsider",
+        finished: "member",
+      },
+    }),
+  ).toEqual({ task: "member" });
 });
 test("an explicit handoff must name a current member of that matter", () => {
   expect(

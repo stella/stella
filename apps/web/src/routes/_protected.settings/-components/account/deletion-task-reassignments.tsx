@@ -1,10 +1,11 @@
+import { useId } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Heading } from "@stll/ui/heading";
-import { TaskName } from "@stll/ui/task-name";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
@@ -53,6 +54,7 @@ export const DeletionTaskReassignments = ({
   onReassignmentsChange,
 }: DeletionTaskReassignmentsProps) => {
   const t = useTranslations();
+  const id = useId();
   // The bulk picker names a member once every task in the matter goes to them.
   const sharedReassignment = (tasks: readonly PendingTask[]): string | null => {
     const chosen = new Set(tasks.map((task) => reassignments[task.entityId]));
@@ -64,9 +66,16 @@ export const DeletionTaskReassignments = ({
     <div className="flex flex-col gap-6">
       {groups.map((group) => {
         const candidates = reassignmentOptions(group.members);
+        const headingId = `${id}-${group.workspaceId}`;
         return (
-          <section className="flex flex-col gap-3" key={group.workspaceId}>
-            <Heading level={3} tone="muted" variant="note">
+          // Two matters may have tasks of the same name.
+          <div
+            aria-labelledby={headingId}
+            className="flex flex-col gap-3"
+            key={group.workspaceId}
+            role="group"
+          >
+            <Heading id={headingId} level={3} tone="muted" variant="note">
               <BidiText as="span">{group.workspaceName}</BidiText>
             </Heading>
             {candidates.length > 0 && group.tasks.length > 1 && (
@@ -110,7 +119,7 @@ export const DeletionTaskReassignments = ({
                 )}
               </RecipientRow>
             ))}
-          </section>
+          </div>
         );
       })}
     </div>
@@ -120,7 +129,7 @@ export const DeletionTaskReassignments = ({
 type RecipientRowProps = {
   candidates: readonly MemberOption[];
   children: ReactNode;
-  /** What the picker is called when it is read out. */
+  /** What the picker is called when it is read out; a task may have no name. */
   label: string;
   onValueChange: (userId: string | null) => void;
   value: string | null;
@@ -135,6 +144,7 @@ const RecipientRow = ({
   value,
 }: RecipientRowProps) => {
   const t = useTranslations();
+  const { label: name } = useTaskDisplayName(label);
   return (
     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1 text-sm wrap-anywhere">{children}</div>
@@ -146,7 +156,7 @@ const RecipientRow = ({
         ) : (
           <MemberCombobox
             choice={{ type: MEMBER_CHOICE.member }}
-            label={label}
+            label={name}
             members={candidates}
             onValueChange={onValueChange}
             placeholder={t(

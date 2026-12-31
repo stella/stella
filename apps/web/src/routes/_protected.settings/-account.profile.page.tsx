@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import {
   useMutation,
@@ -77,7 +78,10 @@ import { CheckCitationsWhileWritingRow } from "@/routes/_protected.settings/-com
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 
-import { validAccountDeletionReassignments } from "./-components/account/deletion-reassignments.logic";
+import {
+  currentAccountDeletionReassignments,
+  validAccountDeletionReassignments,
+} from "./-components/account/deletion-reassignments.logic";
 import {
   ProfileChoice,
   ProfileHint,
@@ -222,11 +226,18 @@ function ProfilePageBody() {
     Record<string, string | null>
   >({});
   const deleteDialog = useRef<HTMLDivElement>(null);
-  // The control in focus goes with its step; focus stays in the dialog, and a
-  // field of the next step may take it.
+  // Where no field of the next step takes the focus, the dialog does, once it
+  // carries that step's title.
   const goToStep = (next: typeof step) => {
-    deleteDialog.current?.focus();
-    setStep(next);
+    const before = document.activeElement;
+    flushSync(() => setStep(next));
+    const { activeElement } = document;
+    if (
+      activeElement === before ||
+      deleteDialog.current?.contains(activeElement) !== true
+    ) {
+      deleteDialog.current?.focus();
+    }
   };
 
   const {
@@ -333,11 +344,14 @@ function ProfilePageBody() {
     }
     group.tasks.push(task);
   }
-  const selectedTaskReassignmentsAreValid = validAccountDeletionReassignments({
+  const handover = {
     tasks: activeTasks,
     members: activeTaskMembers,
     reassignments,
-  });
+  };
+  const currentReassignments = currentAccountDeletionReassignments(handover);
+  const selectedTaskReassignmentsAreValid =
+    validAccountDeletionReassignments(handover);
   let dialogStep:
     "loading" | "tasks" | "confirm" | "otp" | "pendingTasksError" = step;
   if (step === "loading" && pendingTasksError) {
@@ -503,6 +517,9 @@ function ProfilePageBody() {
               setOtpCode("");
               setReassignments({});
             }}
+            submitting={
+              sendOtpMutation.isPending || verifyDeleteMutation.isPending
+            }
           />
           <DialogHeader>
             <div className="flex items-center">
@@ -555,6 +572,8 @@ function ProfilePageBody() {
                     loading={isPendingTasksFetching}
                     variant="outline"
                     onClick={() => {
+                      // The button leaves once the tasks are there.
+                      deleteDialog.current?.focus();
                       detached(
                         refetchPendingTasks(),
                         "settings-account-profile.refetch-pending-tasks",
@@ -569,7 +588,7 @@ function ProfilePageBody() {
                 <DeletionTaskReassignments
                   groups={activeTaskGroups}
                   onReassignmentsChange={setReassignments}
-                  reassignments={reassignments}
+                  reassignments={currentReassignments}
                 />
               )}
               {dialogStep === "confirm" && (
@@ -644,11 +663,11 @@ function ProfilePageBody() {
               main={
                 dialogStep === "tasks" ? (
                   <Button
-                    disabled={!selectedTaskReassignmentsAreValid}
-                    disabledReason={t(
-                      "settings.account.checkTaskReassignments",
-                    )}
-                    onClick={() => goToStep("confirm")}
+                    onClick={() => {
+                      // What goes on is what the pickers show.
+                      setReassignments(currentReassignments);
+                      goToStep("confirm");
+                    }}
                   >
                     {t("onboarding.continue")}
                   </Button>
