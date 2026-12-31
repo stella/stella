@@ -1245,7 +1245,7 @@ const notesIn = async (
     })
     .from(fields)
     .where(eq(fields.workspaceId, workspaceId));
-  const notes: Record<string, (string | null)[][]> = {};
+  const notes: Record<string, Notes> = {};
   for (const { id, name } of versions) {
     const ofVersion = columns.map((column) => {
       const content = values.find(
