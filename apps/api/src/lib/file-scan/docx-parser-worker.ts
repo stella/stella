@@ -58,7 +58,7 @@ type WorkerRequest =
       readonly id: number;
       readonly op: "extractDocumentStyleSet";
       readonly docxBytes: Uint8Array;
-      readonly options?: Parameters<typeof extractDocumentStyleSetFromDocx>[1];
+      readonly options: Parameters<typeof extractDocumentStyleSetFromDocx>[1];
     }
   | {
       readonly id: number;
@@ -189,10 +189,10 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
     case "readBilingualDocx":
       return await readBilingualDocx(bytes);
     case "extractDocumentStyleSet":
-      return await extractDocumentStyleSetFromDocx(
-        bytes,
-        request.options ?? { name: "Document" },
-      );
+      if (request.options === undefined) {
+        return panic("extractDocumentStyleSet requires options");
+      }
+      return await extractDocumentStyleSetFromDocx(bytes, request.options);
     case "openCheck":
       await FolioDocxReviewer.fromBuffer(bytes, { session: "canonical" });
       return { ok: true };
