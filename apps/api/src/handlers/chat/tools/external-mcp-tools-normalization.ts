@@ -12,8 +12,15 @@ import {
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { namespaceMcpToolName } from "@/api/lib/mcp-upstream/namespace";
 import { logger } from "@/api/lib/observability/logger";
-import type { NullUnionStrategy } from "@/api/lib/provider-safe-json-schema";
-import { projectToProviderSafeJsonSchema } from "@/api/lib/provider-safe-json-schema";
+import type {
+  NullUnionStrategy,
+  ProviderSafeJsonSchemaProjectionOptions,
+} from "@/api/lib/provider-safe-json-schema";
+import {
+  projectBoundedJsonSchema,
+  PROVIDER_SCHEMA_DIALECTS,
+  SERVICE_SCHEMA_MAX_SIZE,
+} from "@/api/lib/provider-safe-json-schema";
 import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isStandardSchemaInput } from "@/api/lib/tanstack-ai-schema";
 
@@ -26,16 +33,51 @@ import { isStandardSchemaInput } from "@/api/lib/tanstack-ai-schema";
 const isPlainJsonSchema = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** What the schemas of one service's tools may take together. All of stella's
+ *  own tools take about 200,000, once here and once in each dialect. */
+const SERVICE_TOOLS_MAX_SIZE = 10_000_000;
+
+type SchemaRoom = { left: number };
+
+type ChatToolSchema =
+  | { status: "ready"; schema: ToolSchemaInput | undefined }
+  | { status: "too-large" };
+
+const projectWithin = (
+  schema: Record<string, unknown>,
+  options: ProviderSafeJsonSchemaProjectionOptions,
+  room: SchemaRoom,
+) => {
+  const maxSize = Math.min(SERVICE_SCHEMA_MAX_SIZE, room.left);
+  const projection = projectBoundedJsonSchema(schema, { ...options, maxSize });
+  room.left -= projection.status === "too-large" ? maxSize : projection.size;
+  return projection;
+};
+
+/**
+ * Projected once more for its provider, a schema may take more. It has to fit
+ * every provider's dialect here, where the tool is offered or not: later the
+ * turn has named it to its model.
+ */
 const toChatToolSchema = (
   schema: Record<string, unknown> | undefined,
   nullUnionStrategy: NullUnionStrategy,
-): ToolSchemaInput | undefined => {
+  room: SchemaRoom,
+): ChatToolSchema => {
   if (schema === undefined || isStandardSchemaInput(schema)) {
-    return schema;
+    return { status: "ready", schema };
   }
 
-  const { schema: projected, droppedKeywords } =
-    projectToProviderSafeJsonSchema(schema, { nullUnionStrategy });
+  const projection = projectWithin(schema, { nullUnionStrategy }, room);
+  if (projection.status === "too-large") {
+    return projection;
+  }
+  const { schema: projected, droppedKeywords } = projection;
+  for (const dialect of PROVIDER_SCHEMA_DIALECTS) {
+    if (projectWithin(projected, dialect, room).status === "too-large") {
+      return { status: "too-large" };
+    }
+  }
   if (droppedKeywords.length > 0) {
     // Telemetry only: never throw. External MCP metadata is user-configured, so
     // log only aggregate projection data.
@@ -43,7 +85,7 @@ const toChatToolSchema = (
       "schema.dropped_keyword_count": droppedKeywords.length,
     });
   }
-  return projected;
+  return { status: "ready", schema: projected };
 };
 
 /**
@@ -62,40 +104,54 @@ const isExternalSchema = (
   value === undefined || isPlainJsonSchema(value);
 
 /**
- * The chat-side tool, or `null` when a schema is neither an object nor absent:
- * the chat loop cannot carry such a schema, so the tool is not offered.
+ * The chat-side tool. Without one the tool is not offered: a schema is neither
+ * an object nor absent, which the chat loop cannot carry, or it is too large.
  */
 const projectExternalMcpTool = ({
   connectorSlug,
   exposedToolName,
   nullUnionStrategy,
+  room,
   tool,
 }: {
   connectorSlug: string;
   exposedToolName: string;
   nullUnionStrategy: NullUnionStrategy;
+  room: SchemaRoom;
   tool: ExternalMcpTool;
-}): ChatTool | null => {
+}):
+  | { status: "offered"; tool: ChatTool }
+  | { status: "not-an-object" | "too-large" } => {
   const { execute, inputSchema, outputSchema } = tool;
   if (!isExternalSchema(inputSchema) || !isExternalSchema(outputSchema)) {
     // Telemetry only, and no tool name: external MCP metadata is user-configured.
     logger.warn("Skipped external MCP tool with a non-object schema");
-    return null;
+    return { status: "not-an-object" };
+  }
+
+  const input = toChatToolSchema(inputSchema, nullUnionStrategy, room);
+  if (input.status === "too-large") {
+    return input;
+  }
+  const output = toChatToolSchema(outputSchema, nullUnionStrategy, room);
+  if (output.status === "too-large") {
+    return output;
   }
 
   // Results from a third-party server reach the model fenced as untrusted
   // data with their provenance, on the same object the live source executes.
   const provenance = { connectorSlug, toolName: tool.name };
-  return {
+  const chatTool: ChatTool = {
     ...tool,
     ...(execute
       ? { execute: fenceExternalMcpToolExecute(provenance, execute) }
       : {}),
     name: exposedToolName,
     lazy: true,
-    inputSchema: toChatToolSchema(inputSchema, nullUnionStrategy),
-    outputSchema: toChatToolSchema(outputSchema, nullUnionStrategy),
+    inputSchema: input.schema,
+    outputSchema: output.schema,
   };
+  return { status: "offered", tool: chatTool };
 };
 
 /**
@@ -144,6 +200,8 @@ export const normalizeExternalMcpToolsForChat = ({
   const loadedToolEntries = new Map<string, ChatToolMap[string]>();
   const readOnlyByExposedName = new Map<string, boolean>();
   const toolNames: string[] = [];
+  const room: SchemaRoom = { left: SERVICE_TOOLS_MAX_SIZE };
+  let tooLargeCount = 0;
 
   for (const toolDefinition of tools) {
     const rawToolName = toolDefinition.name;
@@ -160,21 +218,31 @@ export const normalizeExternalMcpToolsForChat = ({
       connectorSlug,
       toolName: rawToolName,
     });
-    const chatTool = projectExternalMcpTool({
+    const projection = projectExternalMcpTool({
       connectorSlug,
       exposedToolName,
       nullUnionStrategy,
+      room,
       tool: toolDefinition,
     });
-    if (chatTool === null) {
+    if (projection.status !== "offered") {
+      tooLargeCount += projection.status === "too-large" ? 1 : 0;
       continue;
     }
     toolNames.push(rawToolName);
-    loadedToolEntries.set(exposedToolName, chatTool);
+    loadedToolEntries.set(exposedToolName, projection.tool);
     // Keep read-only status bound to the surviving entry on name collisions:
     // if a write tool overwrites a read-only tool with the same exposed name,
     // the exposed name must NOT remain classified as read-only.
     readOnlyByExposedName.set(exposedToolName, readOnly);
+  }
+
+  if (tooLargeCount > 0) {
+    // Counts only: names and schemas come from the service.
+    logger.warn("Skipped external MCP tools with too large schemas", {
+      "tool.count": tools.length,
+      "tool.skipped_count": tooLargeCount,
+    });
   }
 
   const readOnlyExposedToolNames = Array.from(readOnlyByExposedName.entries())

@@ -5,6 +5,10 @@ import * as fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
+import {
+  projectBoundedJsonSchema,
+  SERVICE_SCHEMA_MAX_SIZE,
+} from "@/api/lib/provider-safe-json-schema";
 import { isRecord } from "@/api/lib/type-guards";
 import { ownJsonKey, ownKeyJsonObject } from "@/api/tests/helpers/own-key-json";
 
@@ -96,4 +100,101 @@ test("external tool normalization retains every execution input entry", async ()
       }
     }),
   );
+});
+
+/** Definitions that each name the next one twice. */
+const doublingSchema = (steps: number) => ({
+  type: "object",
+  properties: { root: { $ref: "#/$defs/Step0" } },
+  $defs: Object.fromEntries(
+    Array.from({ length: steps }, (_, step) => {
+      const next = { $ref: `#/$defs/Step${step + 1}` };
+      return [
+        `Step${step}`,
+        step === steps - 1
+          ? { type: "string" }
+          : { type: "object", properties: { left: next, right: next } },
+      ];
+    }),
+  ),
+});
+
+const plainTool = (name: string) => ({
+  name,
+  description: "Lookup",
+  inputSchema: { type: "object", properties: { query: { type: "string" } } },
+});
+
+test.each(["inputSchema", "outputSchema"])(
+  "a tool whose %s is too large is not offered, and the service's others are",
+  (field) => {
+    const normalized = normalizeExternalMcpToolsForChat({
+      allowedTools: null,
+      connectorSlug: "fixture",
+      nullUnionStrategy: "json-schema",
+      tools: [
+        plainTool("first"),
+        { ...plainTool("large"), [field]: doublingSchema(30) },
+        plainTool("last"),
+      ],
+    });
+    expect(normalized.toolNames).toEqual(["first", "last"]);
+    expect(Object.keys(normalized.tools)).toEqual([
+      "mcp__fixture__first",
+      "mcp__fixture__last",
+    ]);
+  },
+);
+
+test("a tool too large for one provider's dialect is not offered for any", () => {
+  // Projected for one dialect this fits; for another every branch also says
+  // that it may be null.
+  const branches = Array.from({ length: 60_000 }, () => ({}));
+  const inputSchema = {
+    type: "object",
+    properties: { value: { anyOf: [{ type: "null" }, { anyOf: branches }] } },
+  };
+  expect(
+    projectBoundedJsonSchema(inputSchema, {
+      maxSize: SERVICE_SCHEMA_MAX_SIZE,
+      nullUnionStrategy: "json-schema",
+    }).status,
+  ).toBe("projected");
+  const normalized = normalizeExternalMcpToolsForChat({
+    allowedTools: null,
+    connectorSlug: "fixture",
+    nullUnionStrategy: "json-schema",
+    tools: [plainTool("first"), { ...plainTool("large"), inputSchema }],
+  });
+  expect(normalized.toolNames).toEqual(["first"]);
+  expect(Object.keys(normalized.tools)).toEqual(["mcp__fixture__first"]);
+});
+
+test("the tools of one service share a bounded amount of work", () => {
+  let looks = 0;
+  const large = doublingSchema(30);
+  const first = large.$defs["Step0"] ?? panic("expected a first step");
+  const counted = {
+    ...large,
+    $defs: {
+      ...large.$defs,
+      get Step0() {
+        looks += 1;
+        return first;
+      },
+    },
+  };
+  const normalized = normalizeExternalMcpToolsForChat({
+    allowedTools: null,
+    connectorSlug: "fixture",
+    nullUnionStrategy: "json-schema",
+    tools: Array.from({ length: 200 }, (_, index) => ({
+      ...plainTool(`large${index}`),
+      inputSchema: counted,
+    })),
+  });
+  expect(normalized.toolNames).toEqual([]);
+  // Each of the first tools takes all it may; the rest find no room.
+  expect(looks).toBeGreaterThan(0);
+  expect(looks).toBeLessThan(50);
 });

@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { arrayOrEmpty } from "@/api/lib/array";
 
 /**
@@ -17,7 +19,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
  * Everything outside the allowlist is dropped and recorded with a dotted path
  * so logs are actionable.
  *
- * Keep this module dependency-free: it operates on plain JSON objects and is
+ * Keep this module to plain helpers: it operates on plain JSON objects and is
  * imported by both the first-party valibot funnel and the external-MCP
  * normalization seam.
  */
@@ -149,6 +151,13 @@ const VALUE_CONSTRAINT_KEYWORDS = new Set<string>(
 );
 const ANNOTATION_KEYWORDS = new Set<string>(ANNOTATION_JSON_SCHEMA_KEYWORDS);
 
+/** Keywords outside the allowlist that the projection lowers into it. */
+const LOWERED_KEYWORDS = new Set(["$ref", "allOf", "const", "oneOf"]);
+
+/** Keywords that hold schemas, which the projection goes into. */
+const SCHEMA_LIST_KEYWORDS = new Set(["allOf", "anyOf", "items", "oneOf"]);
+const SCHEMA_KEYWORDS = new Set(["additionalProperties", "items"]);
+
 const VALUE_CONSTRAINT_DESCRIPTIONS = {
   minimum: "Minimum value (inclusive)",
   maximum: "Maximum value (inclusive)",
@@ -191,15 +200,31 @@ export type ProviderSafeJsonSchemaProjectionOptions = {
   valueConstraintStrategy?: ValueConstraintStrategy;
 };
 
+type SchemaDialect = "google" | "openrouter" | "other";
+
+const SCHEMA_DIALECTS = {
+  google: { enumValueStrategy: "string-only", nullUnionStrategy: "openapi" },
+  openrouter: {
+    enumValueStrategy: "string-only",
+    nullUnionStrategy: "json-schema",
+  },
+  other: { enumValueStrategy: "json-schema", nullUnionStrategy: "json-schema" },
+} as const satisfies Record<
+  SchemaDialect,
+  ProviderSafeJsonSchemaProjectionOptions
+>;
+
+/** Every dialect a tool's schema may be projected to. */
+export const PROVIDER_SCHEMA_DIALECTS = Object.values(SCHEMA_DIALECTS);
+
+const schemaDialectOf = (provider: string): SchemaDialect =>
+  provider === "google" || provider === "openrouter" ? provider : "other";
+
 export const providerSafeJsonSchemaOptionsForTanStackProvider = (
   provider: string,
   purpose: ProviderJsonSchemaPurpose,
 ): ProviderSafeJsonSchemaProjectionOptions => ({
-  enumValueStrategy:
-    provider === "google" || provider === "openrouter"
-      ? "string-only"
-      : "json-schema",
-  nullUnionStrategy: provider === "google" ? "openapi" : "json-schema",
+  ...SCHEMA_DIALECTS[schemaDialectOf(provider)],
   // Constrained-decoding compilers reject value constraints outright
   // (Anthropic: HTTP 400 `For 'array' type, property 'maxItems' is not
   // supported`) or count them against an undocumented schema complexity
@@ -250,7 +275,113 @@ const resolveLocalJsonPointer = (root: JsonObject, ref: string): unknown => {
   return current;
 };
 
+/**
+ * What a projection may still take, in about the characters of JSON it reads
+ * and writes. References, unions and type lists copy what they hold, so a
+ * short schema can stand for a long one. One budget serves a whole projection.
+ */
+type SizeBudget = { left: number };
+
+/** What one schema of a connected service may take: twelve times the largest
+ *  of stella's own, which takes about 40,000. */
+export const SERVICE_SCHEMA_MAX_SIZE = 500_000;
+/** For stella's own schemas. A service's pass here too, for their provider:
+ *  they were found to fit its dialect, and only placeholders for names can
+ *  have made their texts longer since. */
+const OWN_SCHEMA_MAX_SIZE = 20 * SERVICE_SCHEMA_MAX_SIZE;
+
+/** Whether there was room. Once there is none the projection winds up, and
+ *  its result is not used. */
+const take = (budget: SizeBudget, size: number): boolean => {
+  budget.left -= size;
+  return budget.left >= 0;
+};
+
+/** Takes a value and everything in it. */
+const takeWhole = (budget: SizeBudget, value: unknown): boolean => {
+  const waiting = [value];
+  while (waiting.length > 0) {
+    const next = waiting.pop();
+    const isText = typeof next === "string" || typeof next === "number";
+    if (!take(budget, isText ? String(next).length + 1 : 1)) {
+      return false;
+    }
+    if (isUnknownArray(next)) {
+      for (const entry of next) {
+        waiting.push(entry);
+      }
+    } else if (isJsonObject(next)) {
+      for (const [key, entry] of Object.entries(next)) {
+        take(budget, key.length);
+        waiting.push(entry);
+      }
+    }
+  }
+  return true;
+};
+
+/** What a look at a value's own entries takes. */
+const entryCount = (value: unknown): number => {
+  if (isUnknownArray(value)) {
+    return value.length;
+  }
+  return isJsonObject(value) ? Object.keys(value).length : 0;
+};
+
+/** Takes one schema without the schemas in it, which are taken in turn. The
+ *  branches of a union are looked at first, and some go no further. */
+const takeSchema = (budget: SizeBudget, schema: JsonObject): boolean => {
+  for (const [key, value] of Object.entries(schema)) {
+    take(budget, key.length + 1);
+    if (key === "properties" && isJsonObject(value)) {
+      for (const name of Object.keys(value)) {
+        take(budget, name.length + 1);
+      }
+    } else if (SCHEMA_LIST_KEYWORDS.has(key) && isUnknownArray(value)) {
+      for (const branch of value) {
+        take(budget, 1 + entryCount(branch));
+        if (isJsonObject(branch)) {
+          take(budget, entryCount(branch["enum"]) + entryCount(branch["type"]));
+        }
+      }
+    } else if (SCHEMA_KEYWORDS.has(key) && isJsonObject(value)) {
+      continue;
+    } else if (ALLOWED_KEYWORDS.has(key) || key === "const") {
+      takeWhole(budget, value);
+    }
+    if (budget.left < 0) {
+      return false;
+    }
+  }
+  return take(budget, 1);
+};
+
+/** Takes the merging of two schemas: a copy of the first, the entries the
+ *  second adds, and what both hold under one keyword, which is compared. */
+const takeMerge = (
+  budget: SizeBudget,
+  target: JsonObject,
+  source: JsonObject,
+): boolean => {
+  if (budget.left < 0) {
+    return false;
+  }
+  take(budget, Object.keys(target).length);
+  for (const [key, value] of Object.entries(source)) {
+    take(budget, 1 + entryCount(value));
+    if (Object.hasOwn(target, key)) {
+      takeWhole(budget, value);
+      takeWhole(budget, target[key]);
+    }
+    if (budget.left < 0) {
+      return false;
+    }
+  }
+  return budget.left >= 0;
+};
+
 type ProjectionContext = {
+  budget: SizeBudget;
   root: JsonObject;
   dropped: string[];
   enumValueStrategy: EnumValueStrategy;
@@ -286,6 +417,10 @@ const withBranchSiblings = ({
   path,
 }: MergeBranchSiblingsOptions): unknown => {
   if (!isJsonObject(branch)) {
+    return branch;
+  }
+
+  if (!takeMerge(context.budget, siblings, branch)) {
     return branch;
   }
 
@@ -473,8 +608,9 @@ const mergeEnum = (target: JsonObject, value: unknown): boolean => {
     return false;
   }
 
+  const incoming = new Set(value.map((entry) => JSON.stringify(entry)));
   const intersection = existing.filter((entry) =>
-    value.some((candidate) => jsonValueEquals(candidate, entry)),
+    incoming.has(JSON.stringify(entry)),
   );
   if (intersection.length === 0) {
     return false;
@@ -722,7 +858,10 @@ const normalizeAllOfKeyword = ({
       context.dropped.length = droppedKeywordCount;
       return next;
     }
-    if (!mergeJsonSchemaObject(candidate, projectedBranch)) {
+    if (
+      !takeMerge(context.budget, candidate, projectedBranch) ||
+      !mergeJsonSchemaObject(candidate, projectedBranch)
+    ) {
       context.dropped.length = droppedKeywordCount;
       return next;
     }
@@ -752,9 +891,6 @@ const isNullOnlySchema = (entry: JsonObject): boolean => {
     entryEnum.every((value) => value === null)
   );
 };
-
-/** Keywords outside the allowlist that the projection lowers into it. */
-const LOWERED_KEYWORDS = new Set(["$ref", "allOf", "const", "oneOf"]);
 
 /** Whether the projection of `branch` accepts every value. */
 const constrainsNothing = (branch: unknown): boolean =>
@@ -944,7 +1080,13 @@ const normalizeTypeKeyword = ({
   const branchSiblings = { ...next };
   delete branchSiblings["type"];
   delete next["type"];
-  if (!("anyOf" in next)) {
+  if (
+    !("anyOf" in next) &&
+    take(
+      context.budget,
+      typeBranches.length * (Object.keys(branchSiblings).length + 1),
+    )
+  ) {
     return { anyOf: branchesForTypes(typeBranches, branchSiblings) };
   }
 
@@ -961,6 +1103,10 @@ const normalizeSchemaDialect = ({
   context,
   seenRefs,
 }: NormalizeSchemaDialectParams): JsonObject => {
+  if (!takeSchema(context.budget, node)) {
+    return {};
+  }
+
   const next: JsonObject = { ...node };
 
   normalizeLiteralKeywords({ context, next, path });
@@ -1064,12 +1210,22 @@ const resolveReferencedNode = ({
   seenRefs: ReadonlySet<string>;
 }): ProjectNodeParams | null => {
   const ref = node["$ref"];
-  if (typeof ref !== "string" || seenRefs.has(ref)) {
+  if (
+    typeof ref !== "string" ||
+    !take(context.budget, ref.length + seenRefs.size) ||
+    seenRefs.has(ref)
+  ) {
     return null;
   }
 
   const referenced = resolveLocalJsonPointer(context.root, ref);
-  if (!isJsonObject(referenced)) {
+  if (
+    !isJsonObject(referenced) ||
+    !take(
+      context.budget,
+      Object.keys(referenced).length + Object.keys(node).length,
+    )
+  ) {
     return null;
   }
 
@@ -1144,7 +1300,12 @@ const projectNode = ({
   context,
   seenRefs,
 }: ProjectNodeParams): unknown => {
+  if (context.budget.left < 0) {
+    return {};
+  }
+
   if (typeof node === "boolean") {
+    take(context.budget, 1);
     if (!node) {
       context.dropped.push(path);
     }
@@ -1152,6 +1313,7 @@ const projectNode = ({
   }
 
   if (!isJsonObject(node)) {
+    takeWhole(context.budget, node);
     return node;
   }
 
@@ -1190,16 +1352,27 @@ const withRootShape = (schema: JsonObject): JsonObject =>
     ? schema
     : { ...schema, type: "object" };
 
+type BoundedSchemaProjection =
+  | (ProviderSafeJsonSchemaProjection & {
+      status: "projected";
+      /** What the projection took of its size. */
+      size: number;
+    })
+  | { status: "too-large" };
+
 /**
  * Project a JSON Schema into the provider-safe subset. Pure: returns a fresh
- * schema plus the dotted paths of every keyword that was dropped.
+ * schema plus the dotted paths of every keyword that was dropped, or says that
+ * the schema stands for more than `maxSize`. It is never shortened to fit.
  */
-export const projectToProviderSafeJsonSchema = (
+export const projectBoundedJsonSchema = (
   schema: Record<string, unknown>,
-  options: ProviderSafeJsonSchemaProjectionOptions = {},
-): ProviderSafeJsonSchemaProjection => {
+  options: ProviderSafeJsonSchemaProjectionOptions & { maxSize: number },
+): BoundedSchemaProjection => {
   const nullUnionStrategy = options.nullUnionStrategy ?? "json-schema";
+  const budget = { left: options.maxSize };
   const context: ProjectionContext = {
+    budget,
     root: schema,
     dropped: [],
     enumValueStrategy:
@@ -1214,8 +1387,30 @@ export const projectToProviderSafeJsonSchema = (
     context,
     seenRefs: new Set(),
   });
-  const safeSchema = isJsonObject(projected)
-    ? withRootShape(projected)
-    : schema;
-  return { schema: safeSchema, droppedKeywords: context.dropped };
+  if (budget.left < 0) {
+    return { status: "too-large" };
+  }
+  return {
+    status: "projected",
+    schema: isJsonObject(projected) ? withRootShape(projected) : schema,
+    droppedKeywords: context.dropped,
+    size: options.maxSize - budget.left,
+  };
+};
+
+/** The projection of a schema stella wrote or has projected before, so one
+ *  that is too large is a mistake in it. */
+export const projectToProviderSafeJsonSchema = (
+  schema: Record<string, unknown>,
+  options: ProviderSafeJsonSchemaProjectionOptions = {},
+): ProviderSafeJsonSchemaProjection => {
+  const projection = projectBoundedJsonSchema(schema, {
+    ...options,
+    maxSize: OWN_SCHEMA_MAX_SIZE,
+  });
+  if (projection.status === "too-large") {
+    return panic("A tool schema stands for more than its size limit");
+  }
+  const { droppedKeywords, schema: projected } = projection;
+  return { droppedKeywords, schema: projected };
 };
