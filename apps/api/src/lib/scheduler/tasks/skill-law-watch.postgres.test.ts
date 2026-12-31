@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { SIGNAL_KIND, SIGNAL_VIEW } from "@stll/api-contract/signals";
@@ -11,6 +11,7 @@ import { member } from "@/api/db/auth-schema";
 import {
   agentSkillCitations,
   agentSkillLawJobs,
+  agentSkillRevisions,
   agentSkills,
   legislationWorkChanges,
   signals,
@@ -18,6 +19,7 @@ import {
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
+  insertSkillCitationRows,
   prepareSkillCitations,
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
@@ -64,13 +66,27 @@ const addCitingSkills = async (
         contentHash: "1".repeat(64),
       })),
     );
-    for (const skillId of ids) {
-      await rewriteSkillCitations(tx, {
-        organizationId,
-        skillId,
-        prepared,
-      });
-    }
+    // Each newly inserted skill has a single revision. Seed large queues in bulk.
+    const revisions = await tx
+      .select({
+        skillId: agentSkillRevisions.skillId,
+        revisionId: agentSkillRevisions.id,
+      })
+      .from(agentSkillRevisions)
+      .where(
+        and(
+          eq(agentSkillRevisions.organizationId, organizationId),
+          inArray(agentSkillRevisions.skillId, ids),
+        ),
+      )
+      .limit(ids.length);
+    expect(revisions).toHaveLength(ids.length);
+    await insertSkillCitationRows(
+      tx,
+      revisions.flatMap((revision) =>
+        prepared.rows.map((row) => ({ ...row, ...revision, organizationId })),
+      ),
+    );
   });
 };
 
@@ -96,7 +112,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 db,
                 logger,
                 signal: new AbortController().signal,
-                now: new Date(minute),
+                clock: () => Date.parse(minute),
                 config: schedulerBackfillConfig({
                   ...defaultConfig,
                   busyWindows: [
@@ -204,100 +220,141 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
-    test("a capped organization cannot block the next one behind a full page", async () => {
-      await withGatedTestClients(
-        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
-        async ({ openClient }) => {
-          const { db } = openClient({ max: 4 });
-          const owner = await seedSkillMonitorScaling(db, 1);
-          const other = await seedSkillMonitorScaling(db, 1);
-          const { organizationId } = owner;
-          const history = await seedSkillLawHistory(db);
-          const legislationDb = transactionScopedDb(db);
-          try {
-            await takeLawSuggestions(db, organizationId);
-            const body = "§ 204/1 o. s. ř.";
-            const prepared = await prepareSkillCitations(body, legislationDb);
-            expect(prepared.rows).toHaveLength(1);
-            await addCitingSkills(owner, 12, prepared);
-            await takeLawSuggestions(db, other.organizationId);
-            await addCitingSkills(other, 1, prepared);
-            await db
-              .update(agentSkillCitations)
-              .set({ id: "ffffffff-ffff-4fff-8fff-ffffffffffff" })
-              .where(
-                eq(agentSkillCitations.organizationId, other.organizationId),
-              );
-            const latest = "(1) Lhůta je třicet dní.";
-            await history.publish({ text: latest });
-            const nextWork = async () => {
-              const [row] = await db
-                .select()
-                .from(legislationWorkChanges)
-                .where(eq(legislationWorkChanges.eli, history.eli))
-                .orderBy(desc(legislationWorkChanges.id))
+    test.each([
+      { ahead: 30, minutes: 1 },
+      { ahead: 64, minutes: 2 },
+      { ahead: 200, minutes: 4 },
+    ])(
+      "another organization behind $ahead capped citations is reached on minute $minutes",
+      async ({ ahead, minutes }) => {
+        await withGatedTestClients(
+          process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+          async ({ openClient }) => {
+            const { db } = openClient({ max: 4 });
+            const owner = await seedSkillMonitorScaling(db, 1);
+            const other = await seedSkillMonitorScaling(db, 1);
+            const { organizationId } = owner;
+            const history = await seedSkillLawHistory(db);
+            const legislationDb = transactionScopedDb(db);
+            try {
+              await takeLawSuggestions(db, organizationId);
+              const body = "§ 204/1 o. s. ř.";
+              const prepared = await prepareSkillCitations(body, legislationDb);
+              expect(prepared.rows).toHaveLength(1);
+              await addCitingSkills(owner, ahead + 3, prepared);
+              await takeLawSuggestions(db, other.organizationId);
+              await addCitingSkills(other, 1, prepared);
+              await db
+                .update(agentSkillCitations)
+                .set({ id: "ffffffff-ffff-4fff-8fff-ffffffffffff" })
+                .where(
+                  eq(agentSkillCitations.organizationId, other.organizationId),
+                );
+              const latest = "(1) Lhůta je třicet dní.";
+              await history.publish({ text: latest });
+              const nextWork = async () => {
+                const [row] = await db
+                  .select()
+                  .from(legislationWorkChanges)
+                  .where(eq(legislationWorkChanges.eli, history.eli))
+                  .orderBy(desc(legislationWorkChanges.id))
+                  .limit(1);
+                return row ?? panic("Expected waiting citations");
+              };
+              const run = async () =>
+                await processSkillLawChange(
+                  db,
+                  await nextWork(),
+                  legislationDb,
+                );
+              expect(await run()).toMatchObject({ inserted: 3 });
+              const [firstWaiting] = await db
+                .select({ skillId: agentSkillCitations.skillId })
+                .from(agentSkillCitations)
+                .where(eq(agentSkillCitations.organizationId, organizationId))
+                .orderBy(agentSkillCitations.id)
+                .offset(3)
                 .limit(1);
-              return row ?? panic("Expected waiting citations");
-            };
-            const run = async () =>
-              await processSkillLawChange(db, await nextWork(), legislationDb);
-            expect(await run()).toMatchObject({ inserted: 3 });
-            expect(await run()).toMatchObject({ inserted: 1, deferred: 1 });
-            expect(
-              await db.$count(
-                signals,
-                eq(signals.organizationId, other.organizationId),
-              ),
-            ).toBe(1);
-            expect(
-              await db.$count(
-                signals,
-                eq(signals.organizationId, organizationId),
-              ),
-            ).toBe(3);
-            await db
-              .update(signals)
-              .set({ createdAt: sql`now() - interval '1 day'` })
-              .where(eq(signals.organizationId, organizationId));
-            expect(await run()).toMatchObject({ inserted: 3 });
-            // The return point for A must survive B spanning two version pages.
-            await history.publish({
-              from: "2097-01-01",
-              text: "(1) Lhůta je deset dní.",
-            });
-            await history.publish({
-              from: "2098-01-01",
-              text: "(1) Lhůta je dvacet dní.",
-            });
-            expect(await run()).toMatchObject({ inserted: 2, deferred: 1 });
-            expect((await nextWork()).skillVersion).toHaveProperty("pending");
-            expect(await run()).toMatchObject({ inserted: 0, deferred: 1 });
-            await db
-              .update(signals)
-              .set({ createdAt: sql`now() - interval '1 day'` })
-              .where(eq(signals.organizationId, organizationId));
-            expect(await run()).toMatchObject({ inserted: 2 });
-            expect(await run()).toMatchObject({ inserted: 1 });
-            expect(
-              await db.$count(
-                signals,
-                eq(signals.organizationId, organizationId),
-              ),
-            ).toBe(9);
-            expect(
-              await db.$count(
-                signals,
-                eq(signals.organizationId, other.organizationId),
-              ),
-            ).toBe(3);
-          } finally {
-            await other.cleanup();
-            await owner.cleanup();
-            await history.cleanup();
-          }
-        },
-      );
-    });
+              const start = await nextWork();
+              let previous = start;
+              for (let minute = 1; minute < minutes; minute++) {
+                expect(await run()).toMatchObject({ inserted: 0, deferred: 1 });
+                const checkpoint = await nextWork();
+                expect(checkpoint.skillCursor).not.toBe(previous.skillCursor);
+                expect(checkpoint.skillVersion).toMatchObject({
+                  pending: { skillCursor: start.skillCursor },
+                });
+                previous = checkpoint;
+              }
+              expect(await run()).toMatchObject({ inserted: 1, deferred: 1 });
+              expect(
+                await db.$count(
+                  signals,
+                  eq(signals.organizationId, other.organizationId),
+                ),
+              ).toBe(1);
+              expect(
+                await db.$count(
+                  signals,
+                  eq(signals.organizationId, organizationId),
+                ),
+              ).toBe(3);
+              await db
+                .update(signals)
+                .set({ createdAt: sql`now() - interval '1 day'` })
+                .where(eq(signals.organizationId, organizationId));
+              expect(await run()).toMatchObject({ inserted: 3 });
+              expect(
+                await db.$count(
+                  agentSkillLawJobs,
+                  eq(
+                    agentSkillLawJobs.skillId,
+                    firstWaiting?.skillId ?? panic("Missing waiting citation"),
+                  ),
+                ),
+              ).toBe(1);
+              if (minutes > 1) {
+                return;
+              }
+              // The return point for A must survive B spanning two version pages.
+              await history.publish({
+                from: "2097-01-01",
+                text: "(1) Lhůta je deset dní.",
+              });
+              await history.publish({
+                from: "2098-01-01",
+                text: "(1) Lhůta je dvacet dní.",
+              });
+              expect(await run()).toMatchObject({ inserted: 2, deferred: 1 });
+              expect((await nextWork()).skillVersion).toHaveProperty("pending");
+              expect(await run()).toMatchObject({ inserted: 0, deferred: 1 });
+              await db
+                .update(signals)
+                .set({ createdAt: sql`now() - interval '1 day'` })
+                .where(eq(signals.organizationId, organizationId));
+              expect(await run()).toMatchObject({ inserted: 2 });
+              expect(await run()).toMatchObject({ inserted: 1 });
+              expect(
+                await db.$count(
+                  signals,
+                  eq(signals.organizationId, organizationId),
+                ),
+              ).toBe(9);
+              expect(
+                await db.$count(
+                  signals,
+                  eq(signals.organizationId, other.organizationId),
+                ),
+              ).toBe(3);
+            } finally {
+              await other.cleanup();
+              await owner.cleanup();
+              await history.cleanup();
+            }
+          },
+        );
+      },
+    );
 
     test("a full citation page publishes three distinct skills per UTC day, waits through restarts and replaces pending wording", async () => {
       await withGatedTestClients(

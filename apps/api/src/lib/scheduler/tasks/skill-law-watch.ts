@@ -9,7 +9,6 @@ import {
   gte,
   inArray,
   isNull,
-  not,
   sql,
 } from "drizzle-orm";
 
@@ -19,12 +18,12 @@ import {
   SIGNAL_SEVERITY,
   SIGNAL_STATUSES,
 } from "@stll/api-contract/signals";
-import { compareCodeUnit } from "@stll/collation";
 import { decideStart, type Signal } from "@stll/db-load-gate/health";
 
 import {
   BACKFILL_TABLE_CONTENTION,
   createDatabaseLoadVerdictReader,
+  databaseLoadClock,
 } from "@/api/db/backfill-runtime";
 import {
   agentSkillCitations as citations,
@@ -67,6 +66,7 @@ import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
 export const SKILL_LAW_WATCH_TASK = "agentSkills.watchLawChanges";
 export const WORK_PAGE = 256;
 const CITATION_PAGE = 8;
+const SCAN_PAGE = 64;
 // The corpus reader returns at most two successive changes per citation.
 const PROPOSAL_PAGE = CITATION_PAGE * VERSION_CHANGE_COMPARISON_BATCH_MAX;
 const LOCK_WAIT_MS = 500;
@@ -151,9 +151,8 @@ const scanPosition = ({ skillCursor, skillVersion }: Work) => ({
 });
 type Position = ReturnType<typeof scanPosition>;
 
-const workMatch = (db: SchedulerDb, work: Work) =>
+const workMatch = (work: Work) =>
   and(
-    watchedCitation(db),
     eq(citations.country, work.country),
     eq(citations.eli, work.eli),
     work.skillCursor === null
@@ -195,7 +194,6 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
                   and(
                     eq(citations.country, changes.country),
                     eq(citations.eli, changes.eli),
-                    watchedCitation(tx),
                   ),
                 ),
             ).mapWith(Boolean),
@@ -233,8 +231,8 @@ const positionBeforeWaiting = (
     : { skillCursor: work.skillCursor, skillVersion: work.skillVersion };
 };
 
-// Read the first skipped citation and the eligible page in one snapshot.
-// An organization at its limit cannot fill the page or delay another one.
+// Keep eligibility out of WHERE in both the queue probe and the scan.
+// Even when every organization is capped the work index stops at SCAN_PAGE.
 const readCitationPage = async (db: SchedulerDb, work: Work) => {
   const capped = exists(
     db
@@ -244,28 +242,40 @@ const readCitationPage = async (db: SchedulerDb, work: Work) => {
       .offset(DAILY_HINTS - 1)
       .limit(1),
   );
-  const selectPage = (skip: boolean) =>
+  const rows = await readLeading(
     db
       .select({
         citation: citations,
-        skipped: sql<boolean>`${skip}::boolean`.as("skipped"),
+        watched: watchedCitation(db).mapWith(Boolean),
+        capped: capped.mapWith(Boolean),
       })
       .from(citations)
-      .where(and(workMatch(db, work), skip ? capped : not(capped)))
-      .orderBy(asc(citations.id))
-      .limit(skip ? 1 : CITATION_PAGE + 1);
-  const rows = await selectPage(false).unionAll(selectPage(true));
-  const eligible = rows
-    .filter((row) => !row.skipped)
-    .map((row) => row.citation)
-    .toSorted((a, b) => compareCodeUnit(a.id, b.id));
-  const last = eligible[CITATION_PAGE];
+      .where(workMatch(work))
+      .orderBy(asc(citations.id)),
+    SCAN_PAGE,
+  );
+  const batch: Citation[] = [];
+  let skipped = false;
+  let scanned = 0;
+  for (const row of rows) {
+    scanned++;
+    if (!row.watched) {
+      continue;
+    }
+    if (row.capped) {
+      skipped = true;
+      continue;
+    }
+    batch.push(row.citation);
+    if (batch.length === CITATION_PAGE) {
+      break;
+    }
+  }
+  const more = scanned < rows.length || rows.length === SCAN_PAGE;
   return {
-    batch: eligible.slice(0, CITATION_PAGE),
-    more: !!last,
-    skipped: rows.some(
-      (row) => row.skipped && (!last || row.citation.id < last.id),
-    ),
+    batch,
+    skipped,
+    nextCursor: more ? rows[scanned - 1]?.citation.id : undefined,
   };
 };
 
@@ -275,7 +285,7 @@ const observePage = async (
   legislationDb: LegislationReadDb,
 ) => {
   const position = scanPosition(work);
-  const { batch, more, skipped } = await readCitationPage(db, work);
+  const { batch, nextCursor, skipped } = await readCitationPage(db, work);
   const pendingStart =
     (work.skillVersion && "pending" in work.skillVersion
       ? work.skillVersion.pending
@@ -310,9 +320,9 @@ const observePage = async (
   const nextPosition = (waiting: ReadonlySet<string>) => {
     if (waiting.size) {
       resume = positionBeforeWaiting(batch, waiting, position);
-    } else if (!resume && more) {
+    } else if (!resume && nextCursor) {
       resume = {
-        skillCursor: batch.at(-1)?.id ?? panic("Missing page"),
+        skillCursor: nextCursor,
         skillVersion: null,
       };
     }
@@ -519,18 +529,18 @@ export const runLawWatchBatch = async ({
   db,
   logger,
   signal,
-  now,
+  clock,
   config = schedulerBackfillConfig(),
   readEbsSignal,
 }: Pick<Parameters<SchedulerTask>[0], "db" | "logger" | "signal"> & {
-  now: Date;
+  clock: () => number;
   config?: ReturnType<typeof schedulerBackfillConfig>;
   readEbsSignal?: () => Promise<Signal>;
 }) => {
   const verdict = await createDatabaseLoadVerdictReader({
     tableContention: BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH,
     warn: logger.warn,
-    clock: () => now.getTime(),
+    clock,
     config,
     ...(readEbsSignal ? { readEbsSignal } : {}),
   })();
@@ -567,7 +577,12 @@ export const runSkillLawWatch: SchedulerTask = async ({
   signal,
 }) => {
   const now = dueAt.claimedAtDate();
-  const batch = await runLawWatchBatch({ db, logger, signal, now });
+  const batch = await runLawWatchBatch({
+    db,
+    logger,
+    signal,
+    clock: databaseLoadClock,
+  });
   if (batch.isErr()) {
     return Result.err(batch.error);
   }

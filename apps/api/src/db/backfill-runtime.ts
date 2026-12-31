@@ -990,10 +990,13 @@ type TableLoad = {
 type DatabaseLoadVerdictReaderOptions = LoadVerdictSettings &
   (TableFreeLoad | TableLoad);
 
+/** Sample current load at read time, even when a scheduled run was claimed earlier. */
+export const databaseLoadClock = () => Temporal.Now.instant().epochMilliseconds;
+
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */
 export const createDatabaseLoadVerdictReader = ({
   config = loadGateHealthConfig(),
-  clock = () => Temporal.Now.instant().epochMilliseconds,
+  clock = databaseLoadClock,
   readEbsSignal,
   warn,
   whenDenied = "hold",
