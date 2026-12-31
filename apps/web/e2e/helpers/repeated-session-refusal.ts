@@ -461,13 +461,20 @@ export const watchOwnSwitches = (
     () => started,
     () => navigated,
   );
+  // The page changes its address before it loads the next document, and may
+  // still read in between: only the load itself ends it.
+  let isLoading = false;
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url() === activate) {
       started += 1;
     }
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      isLoading = true;
+    }
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) {
+    if (frame === page.mainFrame() && isLoading) {
+      isLoading = false;
       navigated = started;
     }
   });
