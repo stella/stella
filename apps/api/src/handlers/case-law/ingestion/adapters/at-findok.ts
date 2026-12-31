@@ -880,8 +880,7 @@ type FindokIdentityField = "stammnr" | "behoerde" | "day" | "docket" | "ecli";
 
 type FindokIdentityComparison = "agrees" | "missing" | "conflicts";
 
-type FindokDocketComparison =
-  FindokIdentityComparison | "partial" | "unreadable";
+type FindokDocketComparison = FindokIdentityComparison | "unreadable";
 
 type FindokIdentityMismatchOutcome = "mismatch" | "unreadable-docket";
 
@@ -1213,6 +1212,8 @@ const normalizeSingleDocketDelimiters = (value: string): string =>
     .replaceAll(" -", "-")
     .trim();
 
+const REAL_DOCKET_IN_LINE = /[a-z]{1,4}\/\d/u;
+
 const normalizeDocketLineForExactEquality = (value: string): string =>
   normalizeSingleDocketDelimiters(normalizedFieldText(value)).toLocaleLowerCase(
     "de-AT",
@@ -1478,25 +1479,15 @@ const splitWholeDocketParts = (stripped: string): string[] => {
     .filter((chunk) => chunk !== "");
   const parts: string[] = [];
   for (const chunk of chunks) {
-    // Split space- or " - "-separated whole dockets only after a complete docket
-    // has already been accumulated, so office tokens like "W/02" in
-    // "RV/0123 - W/02, RV/0124 - W/02" are never split off.
+    // Split space-separated whole dockets only after a complete docket has
+    // already been accumulated, so office tokens like "W/02" in
+    // "RV/0123 - W/02, RV/0124 - W/02" are never split off. Ranges combined
+    // with commas or other separators stay unsplit and become unreadable.
     const tokens = chunk.split(" ");
     let current = "";
-    for (let index = 0; index < tokens.length; index += 1) {
-      const token = tokens[index] ?? "";
-      const next = tokens[index + 1] ?? "";
+    for (const token of tokens) {
       const currentIsComplete =
         current !== "" && parseWholeFindokDocket(current) !== null;
-      if (
-        token === "-" &&
-        currentIsComplete &&
-        /^[A-Za-z]{1,4}\/\d/u.test(next)
-      ) {
-        parts.push(current);
-        current = "";
-        continue;
-      }
       if (currentIsComplete && /^[A-Za-z]{1,4}\/\d/u.test(token)) {
         parts.push(current);
         current = token;
@@ -1646,15 +1637,14 @@ const compareDocketSets = (
   if (left.size === 0 || right.size === 0) {
     return "missing";
   }
-  if (isSubsetOf(left, right) || isSubsetOf(right, left)) {
-    return "agrees";
+  if (left.size === 1 || right.size === 1) {
+    return isSubsetOf(left, right) || isSubsetOf(right, left)
+      ? "agrees"
+      : "conflicts";
   }
-  for (const token of left) {
-    if (right.has(token)) {
-      return "partial";
-    }
-  }
-  return "conflicts";
+  return left.size === right.size && isSubsetOf(left, right)
+    ? "agrees"
+    : "conflicts";
 };
 
 const compareFindokDocketSides = (
@@ -1886,10 +1876,10 @@ type EvaluateFindokGrundkOptions = {
   listedRawDockets: readonly string[];
 };
 
-const exactDocketLinesAgree = (
+const exactDocketLinesOutcome = (
   listedRawDockets: readonly string[],
   xmlRawDockets: readonly string[],
-): boolean => {
+): "agrees" | "missing" | "none" => {
   const listed = listedRawDockets
     .map(normalizeDocketLineForExactEquality)
     .filter((value) => value !== "");
@@ -1897,10 +1887,15 @@ const exactDocketLinesAgree = (
     .map(normalizeDocketLineForExactEquality)
     .filter((value) => value !== "");
   if (listed.length === 0 || xml.length === 0) {
-    return false;
+    return "none";
   }
   const listedSet = new Set(listed);
-  return xml.every((value) => listedSet.has(value));
+  if (!xml.every((value) => listedSet.has(value))) {
+    return "none";
+  }
+  return xml.every((value) => REAL_DOCKET_IN_LINE.test(value))
+    ? "agrees"
+    : "missing";
 };
 
 const evaluateFindokGrundk = ({
@@ -1938,28 +1933,22 @@ const evaluateFindokGrundk = ({
       : "conflicts";
   }
   // First rule: identical whole lines (after normal spacing, dashes, and case)
-  // always agree regardless of docket form; form parsing runs only when lines differ.
-  const rawDocket: FindokDocketComparison = exactDocketLinesAgree(
+  // agree when they hold a real docket number; identical placeholders such as
+  // "unbekannt", "k.A.", or "-" carry no docket proof and count as missing.
+  const exactOutcome = exactDocketLinesOutcome(
     listedRawDockets,
     grundk.dockets,
-  )
-    ? "agrees"
-    : compareFindokDocketSides(
-        listedDockets,
-        parseFindokDocketSide(grundk.dockets),
-      );
+  );
+  const rawDocket: FindokDocketComparison =
+    exactOutcome !== "none"
+      ? exactOutcome
+      : compareFindokDocketSides(
+          listedDockets,
+          parseFindokDocketSide(grundk.dockets),
+        );
   const unreadableDocket = rawDocket === "unreadable";
-  let docket: FindokIdentityComparison;
-  if (rawDocket === "unreadable") {
-    docket = "conflicts";
-  } else if (rawDocket === "partial") {
-    docket =
-      day === "agrees" && (stammnr === "agrees" || behoerde === "agrees")
-        ? "agrees"
-        : "conflicts";
-  } else {
-    docket = rawDocket;
-  }
+  const docket: FindokIdentityComparison =
+    rawDocket === "unreadable" ? "conflicts" : rawDocket;
   const ecliDockets = [...listedRawDockets, ...grundk.dockets];
   const ecli: FindokIdentityComparison = grundk.eclis.some(
     (value) =>
@@ -2145,7 +2134,12 @@ const checkFindokFiscalIdentity = (
     return {
       type: "mismatch",
       fields: [...allConflicts],
-      outcome: anyUnreadableDocket ? "unreadable-docket" : "mismatch",
+      outcome:
+        anyUnreadableDocket &&
+        allConflicts.size === 1 &&
+        allConflicts.has("docket")
+          ? "unreadable-docket"
+          : "mismatch",
     };
   }
   if (anyUnidentified) {

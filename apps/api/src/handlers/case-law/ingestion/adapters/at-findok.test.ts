@@ -2729,7 +2729,7 @@ describe("Austrian Findok adapter", () => {
       expect(ok.fulltext).toBeTruthy();
     }
 
-    // "miterledigt" list of two whole dockets.
+    // "miterledigt" list of two whole dockets: single docket accepted, secondary-only overlap refused.
     expect(
       parseFindokDocketLine("RV/2914-W/09, miterledigt RV/2915-W/09"),
     ).toEqual({
@@ -2746,6 +2746,139 @@ describe("Austrian Findok adapter", () => {
     );
     expect(miterledigtOk.isListingOnly).not.toBe(true);
     expect(miterledigtOk.fulltext).toBeTruthy();
+
+    // Rule 2 (list vs list): only a secondary docket in common must be refused in both directions;
+    // same dockets in reversed order must be accepted.
+    for (const [rowGz, xmlGz] of [
+      [
+        "RV/2914-W/09, miterledigt RV/2915-W/09",
+        "RV/7777-W/09, miterledigt RV/2915-W/09",
+      ],
+      [
+        "RV/7777-W/09, miterledigt RV/2915-W/09",
+        "RV/2914-W/09, miterledigt RV/2915-W/09",
+      ],
+    ] as const) {
+      const refused = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(refused).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    }
+    const reorderedListOk = await buildFromFixtureXml(
+      { gz: "RV/2914-W/09, miterledigt RV/2915-W/09" },
+      (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => "<gz>RV/2915-W/09, RV/2914-W/09</gz>",
+        ),
+    );
+    expect(reorderedListOk.isListingOnly).not.toBe(true);
+    expect(reorderedListOk.fulltext).toBeTruthy();
+
+    // Rule 3 (range plus anything else in one line): unreadable, never promoted to first endpoint.
+    expect(
+      parseFindokDocketLine(
+        "RV/7500368/2026 - RV/7500372/2025, RV/7500399/2026",
+      ),
+    ).toEqual({
+      type: "unreadable",
+      raw: "RV/7500368/2026 - RV/7500372/2025, RV/7500399/2026",
+    });
+    for (const [rowGz, xmlGz] of [
+      [
+        "RV/7500368/2026 - RV/7500372/2025, RV/7500399/2026",
+        "RV/7500368-7500372/2026",
+      ],
+      [
+        "RV/7500368-7500372/2026",
+        "RV/7500368/2026 - RV/7500372/2025, RV/7500399/2026",
+      ],
+      ["RV/7500368-7500372/2026, RV/7500399/2026", "RV/7500368-7500372/2026"],
+      [
+        "RV/7500368-7500372/2026 und RV/7500399/2026",
+        "RV/7500368-7500372/2026",
+      ],
+    ] as const) {
+      const refused = await buildFromFixtureXml({ gz: rowGz }, (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${xmlGz}</gz>`,
+        ),
+      );
+      expect(refused).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-unreadable-docket" },
+      });
+    }
+
+    // Rule 1 (placeholder identical lines): "unbekannt", "k.A.", "-" on both sides
+    // are treated as missing docket, never positive proof without stammnr.
+    for (const placeholder of ["unbekannt", "k.A.", "-"] as const) {
+      const noProof = await buildFromFixtureXml({ gz: placeholder }, (xml) =>
+        stripEcliAndStammnr(xml).replace(
+          "<gz>RV/7500368/2026</gz>",
+          () => `<gz>${placeholder}</gz>`,
+        ),
+      );
+      expect(noProof).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-missing" },
+      });
+      expect(noProof.fulltext).toBeUndefined();
+
+      // With matching stammnr, the other proofs still decide (accepted).
+      const withStammnr = await buildFromFixtureXml(
+        { gz: placeholder },
+        (xml) =>
+          xml
+            .replace(/<ecli>[^<]*<\/ecli>/gu, "")
+            .replace(
+              "<gz>RV/7500368/2026</gz>",
+              () => `<gz>${placeholder}</gz>`,
+            ),
+      );
+      expect(withStammnr.isListingOnly).not.toBe(true);
+      expect(withStammnr.fulltext).toBeTruthy();
+    }
+  });
+
+  it("refuses ten placeholder 'unbekannt' rows served the same XML without stammnr (none complete)", async () => {
+    const sharedXml = (await xmlFixture())
+      .replace(/<ecli>[^<]*<\/ecli>/gu, "")
+      .replace(/<stammnr>[^<]*<\/stammnr>/gu, "")
+      .replace("<gz>RV/7500368/2026</gz>", () => "<gz>unbekannt</gz>");
+    const manifestRows = Array.from({ length: 10 }, (_, idx) => ({
+      ...MANIFEST_ITEM,
+      dokumentId: `c68202a0-55e4-4dea-9e93-971f0b71ae${String(idx + 10).padStart(2, "0")}`,
+      stammNr: 152_257 + idx,
+      pathZip: `99/${152_257 + idx}/${152_257 + idx}.zip`,
+      pathPdf: `99/${152_257 + idx}/${152_257 + idx}.1.pdf`,
+      gz: "unbekannt",
+    }));
+    const manifest = parseFindokManifest(
+      "bfg",
+      JSON.stringify({
+        generierungsdatum: "07.08.2026 06:16",
+        data: manifestRows,
+      }),
+    );
+    for (const item of manifest.items) {
+      const decision = assembleAtFindokDecision(
+        { collection: "bfg", item },
+        { documentXml: sharedXml },
+      );
+      expect(decision).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-missing" },
+      });
+      expect(decision.fulltext).toBeUndefined();
+    }
   });
 
   it("does not stop the source when a full page of ten rows carries unreadable dockets", async () => {
@@ -2880,16 +3013,16 @@ describe("Austrian Findok adapter", () => {
       "RV/2914-W/09, miterledigt RV/2915-W/09",
       "RV/7500368/2025 + RV/7500372/2025",
       "RV/7500370/2026 + RV/7500371/2026",
-      // Unreadable / fragments / empty XML boundary (9)
+      // Unreadable / fragments / placeholders (9 — all non-empty so all 3,025 pairs run through the matcher)
       "w/02",
       "RV/7500368",
       "7500372/2025",
       "RV/7500368 ua 7500372/2025",
       "RV/7500368/2026 bis RV/7500372/2025",
       "RV/7500372 - 7500368/2026",
-      "RV/7500368 - 7500372",
+      "RV/7500368/2026 - RV/7500372/2025, RV/7500399/2026",
       "unbekannt",
-      "",
+      "k.A.",
     ] as const;
     expect(spellings.length).toBe(55);
 
@@ -2922,9 +3055,6 @@ describe("Austrian Findok adapter", () => {
 
     const parsed = spellings.map((value) => parseFindokDocketLine(value));
     const itemBySpelling = spellings.map((gz) => {
-      if (gz === "") {
-        return null;
-      }
       const manifest = parseFindokManifest(
         "bfg",
         JSON.stringify({
@@ -2958,10 +3088,10 @@ describe("Austrian Findok adapter", () => {
         if (right === undefined || documentXml === undefined) {
           continue;
         }
-        checkedPairs += 1;
         if (item?.type !== "document") {
           continue;
         }
+        checkedPairs += 1;
         const decision = assembleAtFindokDecision(
           { collection: "bfg", item },
           { documentXml },
@@ -2970,13 +3100,14 @@ describe("Austrian Findok adapter", () => {
         if (accepted) {
           acceptedPairs += 1;
           // Every accepted pair through the real matcher must either be:
-          // (a) exact normalized line equality (First Rule),
+          // (a) exact normalized line equality holding a real docket number (Rule 1),
           // (b) identical (prefix, first, last, year) range, or
-          // (c) share at least one whole canonical docket (never a fragment or wrong year).
+          // (c) 1-vs-list/range membership or equal list sets (Rule 2).
           const exactSame =
             leftRaw !== "" &&
             rightRaw !== "" &&
-            normalizeExact(leftRaw) === normalizeExact(rightRaw);
+            normalizeExact(leftRaw) === normalizeExact(rightRaw) &&
+            /[a-z]{1,4}\/\d/u.test(normalizeExact(leftRaw));
           if (!exactSame) {
             expect(left.type).not.toBe("unreadable");
             expect(right.type).not.toBe("unreadable");
@@ -3002,10 +3133,13 @@ describe("Austrian Findok adapter", () => {
                       `${right.prefix}/${right.last}/${right.year}`,
                     ],
               );
-              const shared = [...leftSet].filter((token) =>
-                rightSet.has(token),
-              );
-              expect(shared.length).toBeGreaterThan(0);
+              const validSetMatch =
+                leftSet.size === 1 || rightSet.size === 1
+                  ? [...leftSet].every((t) => rightSet.has(t)) ||
+                    [...rightSet].every((t) => leftSet.has(t))
+                  : leftSet.size === rightSet.size &&
+                    [...leftSet].every((t) => rightSet.has(t));
+              expect(validSetMatch).toBe(true);
             }
           }
         } else {
