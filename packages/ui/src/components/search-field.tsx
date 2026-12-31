@@ -95,7 +95,12 @@ const SearchField = ({
           // A disabled field cannot be edited, so it cannot be cleared either.
           disabled={props.disabled}
           disabledReason={disabledReason}
-          onClick={() => {
+          onClick={(event) => {
+            // The button leaves with the text, so the focus goes to the field.
+            event.currentTarget
+              .closest<HTMLElement>("[data-slot=input-group]")
+              ?.querySelector("input")
+              ?.focus();
             onValueChange("");
           }}
           // The compact field's clear action fits inside its line, so
