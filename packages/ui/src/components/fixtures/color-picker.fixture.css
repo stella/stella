@@ -6,6 +6,6 @@ body {
 }
 
 @theme {
-  --color-foreground: #161616;
-  --color-foreground-muted: #666;
+  --color-foreground: var(--color-neutral-900);
+  --color-foreground-muted: var(--color-neutral-500);
 }
