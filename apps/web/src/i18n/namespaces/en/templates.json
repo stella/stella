@@ -151,6 +151,7 @@
     "applyingReviewDecision": "Saving the review decision…",
     "barLabel": "Suggestion review",
     "blockedCollaboration": "The shared editing session is still opening. Try again in a moment.",
+    "blockedOlderVersion": "This is an older version. Only the current version can be edited.",
     "blockedOpening": "The document is still opening. Try again in a moment.",
     "blockedReadOnly": "This shared document is open for viewing only.",
     "change": {

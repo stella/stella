@@ -2089,6 +2089,7 @@ function renderFileTab(
       kind: "document",
       name: tab.label,
       currentVersionId: ENTITY_VERSION_ID,
+      currentVersionNumber: 1,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
       hasUnsavedCopies: false,

@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Conversar sobre {title}",
     "sourcePlaceholderAction": "Conversar sobre",
+    "sourceVersion": "a versão {version, number}",
     "sources": "Fontes:",
     "steerPrompt": "Enviar à IA enquanto ela trabalha",
     "steerRefused": {

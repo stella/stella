@@ -33,14 +33,21 @@ import {
 import { InspectorRestoreHold } from "@/components/inspector/inspector-restore-hold";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import type { LegalFilePdfView } from "@/components/inspector/legal-file-pdf-view";
+import {
+  isClickIntoText,
+  useLockedEditAttemptStore,
+} from "@/components/inspector/locked-edit-attempt";
 import { MarkdownFileViewer } from "@/components/inspector/markdown-file-viewer";
+import { OlderVersionNotice } from "@/components/inspector/older-version-notice";
 import { PlainTextFileViewer } from "@/components/inspector/plain-text-file-viewer";
+import { useIsCurrentVersion } from "@/components/inspector/shown-version";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import type { DocxEditorBindings } from "@/components/inspector/use-docx-editor-bindings";
 import type { EmailAttachmentSelection } from "@/components/inspector/use-email-attachment-selection";
 import type { FileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import type { MarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
+import { isOfficeEditIntentKey } from "@/components/office/office-edit-intent";
 import {
   PeekPdfControls,
   PeekPdfViewer,
@@ -437,6 +444,68 @@ const DocxFilePreview = ({
   );
 };
 
+/** Text already typed over a version that has become older stays editable. */
+const MarkdownTabViewer = ({
+  canUpdateEntity,
+  markdown,
+  tab,
+}: Pick<FileTabViewerProps, "canUpdateEntity" | "markdown" | "tab">) => {
+  const isCurrentVersion = useIsCurrentVersion({
+    workspaceId: tab.workspaceId,
+    entityId: tab.entityId,
+    fieldId: tab.id,
+  });
+  const isLocked = !isCurrentVersion && !markdown.isDirty;
+  const report = useLockedEditAttemptStore((state) => state.report);
+  const reportAttempt = () => {
+    if (isLocked) {
+      report(tab.id);
+    }
+  };
+  return (
+    <div
+      className="contents"
+      onClickCapture={({ target }) => {
+        if (isClickIntoText(target)) {
+          reportAttempt();
+        }
+      }}
+      onKeyDownCapture={({ nativeEvent }) => {
+        if (isOfficeEditIntentKey(nativeEvent)) {
+          reportAttempt();
+        }
+      }}
+      onPasteCapture={reportAttempt}
+      role="presentation"
+    >
+      <MarkdownFileViewer
+        draft={markdown}
+        readOnly={!canUpdateEntity || isLocked}
+        tabId={tab.id}
+      />
+    </div>
+  );
+};
+
+/** What the file on screen is, said above it. */
+const FileTabNotices = ({
+  entity,
+  tab,
+}: Pick<FileTabViewerProps, "entity" | "tab">) => (
+  <>
+    <EmailFilingNotice
+      refusal={entity.query.data?.emailFilingRefusal}
+      fieldId={tab.id}
+    />
+    <OlderVersionNotice
+      entityId={tab.entityId}
+      fieldId={tab.id}
+      filePropertyId={entity.filePropertyId}
+      workspaceId={tab.workspaceId}
+    />
+  </>
+);
+
 const FileTabViewerComponent = ({
   canUpdateEntity,
   closeAll,
@@ -472,7 +541,6 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const refusal = entity.query.data?.emailFilingRefusal;
   const handlePdfWheelZoom = (deltaY: number) =>
     handleWheelZoom(tab.id, deltaY);
   const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
@@ -609,10 +677,10 @@ const FileTabViewerComponent = ({
         );
       case "markdown":
         return (
-          <MarkdownFileViewer
-            draft={markdown}
-            readOnly={!canUpdateEntity}
-            tabId={tab.id}
+          <MarkdownTabViewer
+            canUpdateEntity={canUpdateEntity}
+            markdown={markdown}
+            tab={tab}
           />
         );
       case "text":
@@ -714,7 +782,7 @@ const FileTabViewerComponent = ({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <EmailFilingNotice refusal={refusal} fieldId={tab.id} />
+        <FileTabNotices entity={entity} tab={tab} />
         {tab.justificationFieldId && !isEmailDisplay && !isMarkdownDisplay && (
           <Suspense
             fallback={

@@ -40,7 +40,7 @@ import { api } from "@/lib/api";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { isVersionConflict, toAPIError } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -342,12 +342,22 @@ export const useEditSession = ({
     const response = await entitiesApi["desktop-edit-sessions"].open.post({
       entityId: toSafeId<"entity">(entityId),
       propertyId: toSafeId<"property">(propertyId),
+      shownFieldId: toSafeId<"field">(fieldId),
       onExpiry: "finalize",
       ...(force && { force }),
     });
 
     if (response.error) {
       if (!isMounted()) {
+        return false;
+      }
+      if (isVersionConflict(toAPIError(response.error))) {
+        setState({ status: "error", reason: "olderVersion", source: "open" });
+        await invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
+        });
         return false;
       }
       setState(

@@ -1082,6 +1082,7 @@
     },
     "sourcePlaceholder": "Chatovat o {title}",
     "sourcePlaceholderAction": "Chatovat o",
+    "sourceVersion": "verzi {version, number}",
     "sources": "Zdroje:",
     "steerPrompt": "Poslat AI během práce",
     "steerRefused": {
