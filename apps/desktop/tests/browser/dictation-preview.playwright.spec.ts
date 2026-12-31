@@ -224,6 +224,27 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+test("the live bubble keeps its wave size when speech ends", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    ...HIDDEN,
+    text: "Dear Counsel,",
+    stage: "listening",
+  });
+  const wave = page.locator("section canvas");
+  await expect(wave).toBeVisible();
+  const size = async () =>
+    await wave.evaluate(({ clientWidth, clientHeight }) => [
+      clientWidth,
+      clientHeight,
+    ]);
+  const listeningSize = await size();
+  await answer(page, { ...HIDDEN, text: "Dear Counsel,", stage: "finishing" });
+  await expect(card(page)).toContainText("Finishing…");
+  expect(await size()).toEqual(listeningSize);
+});
+
 for (const language of UI_LOCALES) {
   test(`every status stands on one line beside the waves (${language})`, async ({
     page,

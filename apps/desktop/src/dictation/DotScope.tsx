@@ -12,6 +12,7 @@ import {
   recentSpeech,
   SPEECH_FRAME_MS,
 } from "@stll/ui/speech-level";
+import { cn } from "@stll/ui/utils";
 
 import {
   advanceDotScope,
@@ -301,13 +302,9 @@ const TransitionScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
   return (
     <canvas
       aria-hidden="true"
-      className={className}
+      className={cn("object-contain", className)}
       height={DEFAULT_DOT_SCOPE_CONFIG.height}
       ref={canvasRef}
-      style={{
-        height: `${DEFAULT_DOT_SCOPE_CONFIG.height}px`,
-        width: `${DEFAULT_DOT_SCOPE_CONFIG.width}px`,
-      }}
       width={DEFAULT_DOT_SCOPE_CONFIG.width}
     />
   );
