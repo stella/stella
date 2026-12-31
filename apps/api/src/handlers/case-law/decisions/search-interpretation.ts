@@ -19,9 +19,9 @@ import type { searchDecisionsBodySchema } from "@/api/handlers/case-law/decision
 import { caseLawSearchWarnings } from "@/api/lib/case-law/search-warnings";
 import { caseLawQueryLanguage } from "@/api/lib/legal-search/corpus-index-read-contract";
 import {
-  formatCorpusQueryTokens,
+  formatCorpusQueryWords,
   partitionCorpusQueryTokens,
-  tokenizeCorpusFreeText,
+  readCorpusQueryWords,
 } from "@/api/lib/legal-search/corpus-query";
 import {
   type CorpusIndexQueryVariant,
@@ -183,7 +183,7 @@ export const interpretDecisionQuery = ({
   const {
     partition: { dropped, required },
   } = partitionCorpusQueryTokens({
-    tokens: tokenizeCorpusFreeText(body.query),
+    tokens: readCorpusQueryWords(body.query),
     functionWords,
     queryVariant,
     jurisdiction: body.country,
@@ -194,7 +194,7 @@ export const interpretDecisionQuery = ({
     // changed nothing reports itself back byte for byte rather than a
     // re-tokenised spelling of itself.
     queryUsed:
-      dropped.length === 0 ? body.query : formatCorpusQueryTokens(required),
+      dropped.length === 0 ? body.query : formatCorpusQueryWords(required),
     droppedFunctionWords: dropped,
     functionWords,
     // Normalized again here because the request comes from a client: only

@@ -180,6 +180,104 @@ export const tokenizeCorpusFreeText = (raw: string) =>
   readCorpusFreeText(raw).primary.tokens;
 
 /**
+ * A query word and, where the reader typed it in spaced letters, those
+ * letters: `xyzq` typed as `x y z q`. A decision may hold either, so whoever
+ * asks for the word or reports it has to accept both.
+ */
+export type CorpusQueryWord = CorpusQueryToken & {
+  /** The letters as typed, themselves readable as a query. */
+  printed?: string;
+};
+
+/** The typed pieces each joined word was read from, in order. */
+const printedPieces = (
+  joined: readonly string[],
+  pieces: readonly string[],
+): string[][] => {
+  let next = 0;
+  return joined.map((word) => {
+    const group: string[] = [];
+    let spelled = "";
+    while (next < pieces.length && spelled !== word) {
+      const piece = pieces[next] ?? "";
+      group.push(piece);
+      spelled = normalizeUnicode(spelled + piece, "NFC");
+      next += 1;
+    }
+    return group;
+  });
+};
+
+/**
+ * Words written back with their letters apart. A wide gap keeps spaced
+ * letters off the word beside them, so they read back as the same word.
+ */
+const spellPieces = (groups: readonly (readonly string[])[]): string =>
+  groups
+    .map((group, index) => {
+      const apart =
+        group.length > 1 || (groups[index - 1]?.length ?? 0) > 1 ? "  " : " ";
+      return `${index === 0 ? "" : apart}${group.join(" ")}`;
+    })
+    .join("");
+
+/** The query's words as {@link tokenizeCorpusFreeText} reads them. */
+export const readCorpusQueryWords = (raw: string): CorpusQueryWord[] => {
+  const { primary, printed } = readCorpusFreeText(raw);
+  if (printed === primary) {
+    return primary.tokens;
+  }
+  // A phrase is one piece here: both readings cut the text at its quotes.
+  const typed = printed.tokens;
+  let offset = 0;
+  const wordsOf = ({ type, value }: CorpusQueryToken) =>
+    type === "phrase" ? value.replaceAll(" ", "") : value;
+  const groups = printedPieces(primary.tokens.map(wordsOf), typed.map(wordsOf));
+  return primary.tokens.map((token, index): CorpusQueryWord => {
+    const group = groups[index] ?? [];
+    const phrase = typed[offset]?.value ?? token.value;
+    offset += group.length;
+    if (token.type === "term") {
+      return group.length > 1 ? { ...token, printed: group.join(" ") } : token;
+    }
+    return phrase === token.value
+      ? token
+      : {
+          ...token,
+          printed: `"${spellPieces(printedPieces(token.value.split(" "), phrase.split(" ")))}"`,
+        };
+  });
+};
+
+/**
+ * What an excerpt marks: each word as read, and its letters where they stand
+ * side by side as typed.
+ */
+export const corpusExcerptTokens = (raw: string): CorpusQueryToken[] =>
+  readCorpusQueryWords(raw).flatMap((word): CorpusQueryToken[] =>
+    word.printed === undefined
+      ? [word]
+      : [
+          { type: word.type, value: word.value },
+          { type: "phrase", value: corpusTokens(word.printed).join(" ") },
+        ],
+  );
+
+/** Every word once, in input order, with its typed letters where any had them. */
+export const distinctCorpusQueryWords = (
+  words: readonly CorpusQueryWord[],
+): CorpusQueryWord[] => {
+  const distinct = new Map<string, CorpusQueryWord>();
+  for (const word of words) {
+    const known = distinct.get(word.value);
+    if (known === undefined || known.printed === undefined) {
+      distinct.set(word.value, word);
+    }
+  }
+  return [...distinct.values()];
+};
+
+/**
  * What a query requires and what it stopped requiring.
  *
  * `dropped` carries the words as the reader wrote them, not their comparison
@@ -187,9 +285,11 @@ export const tokenizeCorpusFreeText = (raw: string) =>
  * and quoting a normalised form at someone who typed something else reads as
  * a different query than the one they ran.
  */
-export type CorpusQueryPartition = {
+export type CorpusQueryPartition<
+  Token extends CorpusQueryToken = CorpusQueryToken,
+> = {
   /** The tokens the clause is built from, in input order. */
-  required: readonly CorpusQueryToken[];
+  required: readonly Token[];
   /** Term tokens left out as function words, in input order. */
   dropped: readonly string[];
 };
@@ -211,14 +311,14 @@ export type CorpusQueryPartition = {
  * strict as it is today, because a clause built from nothing is not a
  * broader search, it is no search.
  */
-export const partitionCorpusFunctionWords = (
-  tokens: readonly CorpusQueryToken[],
+export const partitionCorpusFunctionWords = <Token extends CorpusQueryToken>(
+  tokens: readonly Token[],
   functionWords: ReadonlySet<string> | null,
-): CorpusQueryPartition => {
+): CorpusQueryPartition<Token> => {
   if (functionWords === null) {
     return { required: tokens, dropped: [] };
   }
-  const required: CorpusQueryToken[] = [];
+  const required: Token[] = [];
   const dropped: string[] = [];
   for (const token of tokens) {
     if (
@@ -236,27 +336,27 @@ export const partitionCorpusFunctionWords = (
   return { required, dropped };
 };
 
-type PartitionCorpusQueryTokensOptions = {
-  tokens: readonly CorpusQueryToken[];
+type PartitionCorpusQueryTokensOptions<Token extends CorpusQueryToken> = {
+  tokens: readonly Token[];
   functionWords: ReadonlySet<string> | null;
   queryVariant: CorpusIndexQueryVariant;
   jurisdiction: string | undefined;
 };
 
-type PartitionCorpusQueryTokensResult = {
-  baseline: CorpusQueryPartition;
-  partition: CorpusQueryPartition;
+type PartitionCorpusQueryTokensResult<Token extends CorpusQueryToken> = {
+  baseline: CorpusQueryPartition<Token>;
+  partition: CorpusQueryPartition<Token>;
   profile: JurisdictionProfile | null;
   mentions: readonly CorpusProvisionMention[];
 };
 
 /** Share original provision spans between clause construction and query reporting. */
-export const partitionCorpusQueryTokens = ({
+export const partitionCorpusQueryTokens = <Token extends CorpusQueryToken>({
   tokens,
   functionWords,
   queryVariant,
   jurisdiction,
-}: PartitionCorpusQueryTokensOptions): PartitionCorpusQueryTokensResult => {
+}: PartitionCorpusQueryTokensOptions<Token>): PartitionCorpusQueryTokensResult<Token> => {
   const profile =
     CORPUS_QUERY_VARIANT_POLICY[queryVariant].provisions &&
     jurisdiction !== undefined
@@ -268,7 +368,7 @@ export const partitionCorpusQueryTokens = ({
   if (mentions.length === 0 || baseline.dropped.length === 0) {
     return { baseline, partition: baseline, profile, mentions };
   }
-  const retained = new Set(baseline.required);
+  const retained = new Set<Token>(baseline.required);
   for (const { consumedRange } of mentions) {
     for (const token of tokens.slice(consumedRange.start, consumedRange.end)) {
       retained.add(token);
@@ -300,6 +400,37 @@ export const formatCorpusQueryTokens = (
       token.type === "phrase" ? `"${token.value}"` : token.value,
     )
     .join(" ");
+
+/**
+ * The words a search requires, written back as a query that asks for all the
+ * original asked for: spaced letters stay apart, since a query holding only
+ * the word they join to would no longer reach a decision that holds them.
+ */
+export const formatCorpusQueryWords = (
+  words: readonly CorpusQueryWord[],
+): string =>
+  words
+    .map((word, index) => {
+      const apart =
+        word.printed !== undefined || words[index - 1]?.printed !== undefined;
+      const gap = apart ? "  " : " ";
+      return `${index === 0 ? "" : gap}${word.printed ?? formatCorpusQueryTokens([word])}`;
+    })
+    .join("");
+
+/**
+ * One query that a decision matches when it holds the word, joined or in the
+ * letters typed. `queryFor` builds the engine query of one text.
+ */
+export const corpusWordQuery = (
+  word: CorpusQueryWord,
+  queryFor: (text: string) => string,
+): string => {
+  const joined = queryFor(formatCorpusQueryTokens([word]));
+  return word.printed === undefined
+    ? joined
+    : `(${joined}) OR (${queryFor(word.printed)})`;
+};
 
 /**
  * Extra surface forms to accept alongside a term the reader typed, most

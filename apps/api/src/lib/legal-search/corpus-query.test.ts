@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
@@ -25,13 +25,19 @@ import {
   caseLawCorpusQuery,
   CORPUS_QUERY_LEAF_BUDGET,
   corpusDecisionTypeClause,
+  corpusExcerptTokens,
   corpusFreeTextClause,
   type CorpusFreeTextOptions,
   type CorpusQueryToken,
   type CorpusStemming,
   type CorpusTermExpander,
+  corpusWordQuery,
+  distinctCorpusQueryWords,
+  formatCorpusQueryWords,
   partitionCorpusQueryTokens,
   quoteCorpusValue,
+  readCorpusFreeText,
+  readCorpusQueryWords,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -1539,4 +1545,87 @@ test("published reading uses available stems", () => {
   expect(
     corpusFreeTextClause("j e p o v i n n ý", { stemming: SK_STEMMING }),
   ).toContain(joined ?? panic("Expected joined stems"));
+});
+
+describe("words typed in spaced letters", () => {
+  test("keep their letters beside the word they join to", () => {
+    expect(readCorpusQueryWords("dluh na  x y z q")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "na" },
+      { type: "term", value: "xyzq", printed: "x y z q" },
+    ]);
+    expect(readCorpusQueryWords('dluh "x y z q" soud')).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "phrase", value: "xyzq", printed: '"x y z q"' },
+      { type: "term", value: "soud" },
+    ]);
+    expect(readCorpusQueryWords("dluh nájemném")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "nájemném" },
+    ]);
+  });
+
+  test("are asked for in both spellings, one word at a time", () => {
+    const [, word] = readCorpusQueryWords("dluh  x y z q");
+    const query = corpusWordQuery(
+      word ?? panic("Expected the spaced word"),
+      (text) =>
+        corpusFreeTextClause(text) ?? panic("Expected a clause for the word"),
+    );
+    expect(query).toStartWith('(("xyzq")) OR (');
+    expect(query).toContain('"x" AND "y" AND "z" AND "q"');
+  });
+
+  test("are marked in an excerpt only where they stand side by side", () => {
+    expect(corpusExcerptTokens("dluh  x y z q")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "xyzq" },
+      { type: "phrase", value: "x y z q" },
+    ]);
+  });
+
+  test("a word met twice keeps the letters of either place", () => {
+    expect(
+      distinctCorpusQueryWords(readCorpusQueryWords("xyzq soud  x y z q")),
+    ).toEqual([
+      { type: "term", value: "xyzq", printed: "x y z q" },
+      { type: "term", value: "soud" },
+    ]);
+  });
+
+  test("a query written back asks for every word it was read from", async () => {
+    const letters = fc
+      .array(fc.constantFrom("x", "y", "q", "ž", "í", "e\u0301", "a", "v"), {
+        minLength: 2,
+        maxLength: 8,
+      })
+      .map((parts) => parts.join(" "));
+    const part = fc.oneof(
+      letters,
+      fc.constantFrom("dluh", "na", "§ 2", "soud,", "se"),
+      letters.map((phrase) => `"${phrase}"`),
+      letters.map((phrase) => `„dluh  ${phrase}“`),
+    );
+    const text = fc
+      .array(fc.tuple(part, fc.constantFrom(" ", "  ")), {
+        minLength: 1,
+        maxLength: 5,
+      })
+      .map((parts) => parts.flat().join(""));
+    await assertProperty(
+      "a query written back asks for every word it was read from",
+      fc.property(text, (raw) => {
+        const words = readCorpusQueryWords(raw);
+        expect(words.map(({ type, value }) => ({ type, value }))).toEqual([
+          ...tokenizeCorpusFreeText(raw),
+        ]);
+        const printed = (query: string) =>
+          readCorpusFreeText(query).printed.tokens;
+        const written = formatCorpusQueryWords(words);
+        const letterOf = (query: string) =>
+          printed(query).flatMap(({ value }) => value.split(" "));
+        expect(letterOf(written)).toEqual(letterOf(raw));
+      }),
+    );
+  });
 });
