@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Įtraukta į vaidmenį",
       "changeRole": "Keisti rolę",
       "confirmRoleChangeDescription": "{email} vaidmuo bus pakeistas {oldRole, select, owner {iš savininko vaidmens} admin {iš administratoriaus vaidmens} member {iš nario vaidmens} intern {iš praktikanto vaidmens} external {iš išorinio bendradarbio vaidmens} other {}} {newRole, select, owner {į savininko vaidmenį} admin {į administratoriaus vaidmenį} member {į nario vaidmenį} intern {į praktikanto vaidmenį} external {į išorinio bendradarbio vaidmenį} other {}}.",
-      "confirmRoleChangeTitle": "Keisti {email} rolę?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Keisti {member} rolę?",
       "joined": "Prisijungė",
       "moreActions": "Daugiau veiksmų",
       "noMembersFound": "Narių nerasta",
-      "removeTitle": "Pašalinti {email} iš organizacijos?"
+      "removeTitle": "Pašalinti {member} iš organizacijos?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nauja organizacija",
     "newOrganizationDescription": "Sukurkite organizaciją, kurios savininkas būsite jūs.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} iš {max, number}",
         "deleteSelected": "{count, plural, one {Pašalinti # žodį} few {Pašalinti # žodžius} many {Pašalinti # žodžio} other {Pašalinti # žodžių}}",
         "deleteSelectedDescription": "Diktavimas nustos juos naudoti visai komandai.",
-        "deleteSelectedInput": "Patvirtinkite įvesdami {number}",
         "deleteSelectedTitle": "{count, plural, one {Pašalinti # žodį?} few {Pašalinti # žodžius?} many {Pašalinti # žodžio?} other {Pašalinti # žodžių?}}",
         "deleteWord": "Pašalinti {word}",
         "deletedToast": "{count, plural, one {Pašalintas # žodis.} few {Pašalinti # žodžiai.} many {Pašalinta # žodžio.} other {Pašalinta # žodžių.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Paskutinį kartą tikrinta {checkedAt}. Įrašas dar nerastas.",
           "pending": "Laukiama DNS įrašo",
           "recordNotFound": "DNS TXT įrašas dar nerastas. Sklaida gali užtrukti kelias minutes.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Pašalinti domeną {domain}?",
           "title": "Domenai",
           "verified": "Domenas patvirtintas"

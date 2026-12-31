@@ -693,9 +693,20 @@ describe("DestructiveConfirmDialog", () => {
     const dialog = page().getByRole("alertdialog", {
       name: "Delete Example matter?",
     });
-    expect(within(dialog).queryAllByText(/^Example/u).length).toBe(0);
+    // The empty field shows it as a hint, which only eyes meet: a placeholder
+    // would be read out after the title.
+    const hint = within(dialog).getByText("Example matter");
+    expect(hint.closest("[aria-hidden]")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
     const name = page().getByRole("textbox");
     expect(name.getAttribute("placeholder")).toBeNull();
+    expect(name).toHaveProperty("value", "");
+    expect(isDisabledControl(button("Delete matter"))).toBe(true);
+    fireEvent.change(name, { target: { value: "E" } });
+    expect(within(dialog).queryAllByText("Example matter").length).toBe(0);
+    fireEvent.change(name, { target: { value: "" } });
+    expect(within(dialog).queryAllByText("Example matter").length).toBe(1);
     expect(
       name.compareDocumentPosition(page().getByText("The list has changed.")),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

@@ -413,8 +413,9 @@ type DestructiveConfirmContentProps = {
   cancelLabel: React.ReactNode;
   /** The verb and its object: "Delete rate table", never "Confirm". */
   confirmLabel: React.ReactNode;
-  /** What goes with the item, and whether it can come back. */
-  description: React.ReactNode;
+  /** What goes with the item, and whether it can come back; leave it out where
+   *  nothing does. */
+  description?: React.ReactNode;
   /** Says why a rejected action failed. */
   describeFailure: DescribeFailure;
   /** Another way on, between Cancel and the action. */
@@ -439,6 +440,28 @@ type DestructiveConfirmProps = DestructiveConfirmContentProps &
         onOpenChange: (open: boolean) => void;
       }
   );
+
+type ConfirmWordsProps = {
+  description: React.ReactNode | undefined;
+  open: boolean;
+  title: React.ReactNode;
+};
+
+/** The question and what follows from it, kept as they were while the dialog
+ *  fades out: callers forget the item as it closes. */
+const ConfirmWords = React.memo(
+  ({ description, title }: ConfirmWordsProps) => (
+    <AlertDialogHeader>
+      <AlertDialogTitle className="leading-snug wrap-anywhere">
+        {title}
+      </AlertDialogTitle>
+      {description === undefined ? null : (
+        <AlertDialogDescription>{description}</AlertDialogDescription>
+      )}
+    </AlertDialogHeader>
+  ),
+  (_, next) => !next.open,
+);
 
 /**
  * Asks once before one item is deleted. `DestructiveConfirmDialog` is for the
@@ -489,12 +512,7 @@ const DestructiveConfirm = ({
         }}
       >
         <ConfirmText>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="leading-snug wrap-anywhere">
-              {title}
-            </AlertDialogTitle>
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-          </AlertDialogHeader>
+          <ConfirmWords description={description} open={isOpen} title={title} />
         </ConfirmText>
         {phase.type === "failed" ? (
           <AlertDialogPanel>

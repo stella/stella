@@ -4,8 +4,8 @@ import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 
 /** What the field is called where the dialog's title holds the text to type. */
 const FIELD_LABELS = {
-  email: messages.common.typeEmailToConfirm,
   matter: messages.workspaces.deleteMatter.typeName,
+  member: messages.organization.members.typeNameToConfirm,
   name: messages.common.typeNameToConfirm,
 } as const;
 

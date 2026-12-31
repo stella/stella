@@ -144,12 +144,13 @@ test(
         .click(ready);
       const question = typedConfirmation({
         action: "Remove member",
-        field: "email",
+        field: "member",
         page,
-        text: email,
+        text: COLLEAGUE,
       });
+      await expect(question.dialog).toContainText(email, ready);
       await expect(question.confirm).toBeDisabled(ready);
-      await question.field.fill(email);
+      await question.field.fill(COLLEAGUE);
       await question.confirm.click(ready);
       await expect(page.getByText("Member removed").first()).toBeVisible(ready);
       await expect(memberRow).toHaveCount(0, ready);

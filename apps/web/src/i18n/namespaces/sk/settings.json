@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Zahrnuté v role",
       "changeRole": "Zmeniť rolu",
       "confirmRoleChangeDescription": "Rola používateľa {email} sa zmení {oldRole, select, owner {z vlastníka} admin {z administrátora} member {z člena} intern {zo stážistu} external {z externého spolupracovníka} other {}} {newRole, select, owner {na vlastníka} admin {na administrátora} member {na člena} intern {na stážistu} external {na externého spolupracovníka} other {}}.",
-      "confirmRoleChangeTitle": "Zmeniť rolu člena {email}?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Zmeniť rolu člena {member}?",
       "joined": "Pripojil/a sa",
       "moreActions": "Ďalšie akcie",
       "noMembersFound": "Neboli nájdení žiadni členovia",
-      "removeTitle": "Odstrániť {email} z organizácie?"
+      "removeTitle": "Odstrániť {member} z organizácie?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nová organizácia",
     "newOrganizationDescription": "Vytvorte organizáciu, ktorej budete vlastníkom.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} z {max, number}",
         "deleteSelected": "{count, plural, one {Odobrať # slovo} few {Odobrať # slová} many {Odobrať # slova} other {Odobrať # slov}}",
         "deleteSelectedDescription": "Diktovanie ich prestane používať pre celý tím.",
-        "deleteSelectedInput": "Na potvrdenie napíšte {number}",
         "deleteSelectedTitle": "{count, plural, one {Odobrať # slovo?} few {Odobrať # slová?} many {Odobrať # slova?} other {Odobrať # slov?}}",
         "deleteWord": "Odobrať {word}",
         "deletedToast": "{count, plural, one {Odobrané # slovo.} few {Odobrané # slová.} many {Odobratých # slova.} other {Odobratých # slov.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Naposledy overené {checkedAt}. Záznam sa zatiaľ nenašiel.",
           "pending": "Čaká sa na záznam DNS",
           "recordNotFound": "Záznam DNS TXT sa zatiaľ nenašiel. Šírenie môže trvať niekoľko minút.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Odstrániť doménu {domain}?",
           "title": "Domény",
           "verified": "Doména bola overená"

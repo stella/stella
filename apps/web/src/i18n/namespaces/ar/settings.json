@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "مشمول في الدور",
       "changeRole": "تغيير الدور",
       "confirmRoleChangeDescription": "سيتغير دور {email} من {oldRole, select, owner {مالك} admin {مسؤول} member {عضو} intern {متدرب} external {متعاون خارجي} other {}} إلى {newRole, select, owner {مالك} admin {مسؤول} member {عضو} intern {متدرب} external {متعاون خارجي} other {}}.",
-      "confirmRoleChangeTitle": "هل تريد تغيير دور {email}؟",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "هل تريد تغيير دور {member}؟",
       "joined": "تاريخ الانضمام",
       "moreActions": "المزيد من الإجراءات",
       "noMembersFound": "لم يُعثر على أعضاء",
-      "removeTitle": "هل تريد إزالة {email} من المؤسسة؟"
+      "removeTitle": "هل تريد إزالة {member} من المؤسسة؟",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "مؤسسة جديدة",
     "newOrganizationDescription": "أنشئ مؤسسة ستكون مالكها.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} من {max, number}",
         "deleteSelected": "{count, plural, zero {إزالة # كلمة} one {إزالة كلمة واحدة} two {إزالة كلمتين} few {إزالة # كلمات} many {إزالة # كلمة} other {إزالة # كلمة}}",
         "deleteSelectedDescription": "سيتوقف الإملاء عن استخدامها للفريق كله.",
-        "deleteSelectedInput": "اكتب {number} للتأكيد",
         "deleteSelectedTitle": "{count, plural, zero {إزالة # كلمة؟} one {إزالة كلمة واحدة؟} two {إزالة كلمتين؟} few {إزالة # كلمات؟} many {إزالة # كلمة؟} other {إزالة # كلمة؟}}",
         "deleteWord": "إزالة {word}",
         "deletedToast": "{count, plural, zero {تمت إزالة # كلمة.} one {تمت إزالة كلمة واحدة.} two {تمت إزالة كلمتين.} few {تمت إزالة # كلمات.} many {تمت إزالة # كلمة.} other {تمت إزالة # كلمة.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "آخر تحقق: {checkedAt}. لم يتم العثور على السجل بعد.",
           "pending": "بانتظار سجل DNS",
           "recordNotFound": "لم يتم العثور على سجل DNS TXT بعد. قد يستغرق الانتشار بضع دقائق.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "هل تريد إزالة النطاق {domain}؟",
           "title": "النطاقات",
           "verified": "تم توثيق النطاق"

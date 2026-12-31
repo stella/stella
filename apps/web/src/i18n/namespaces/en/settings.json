@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Included in role",
       "changeRole": "Change role",
       "confirmRoleChangeDescription": "{email}'s role will change from {oldRole, select, owner {owner} admin {admin} member {member} intern {intern} external {external collaborator} other {}} to {newRole, select, owner {owner} admin {admin} member {member} intern {intern} external {external collaborator} other {}}.",
-      "confirmRoleChangeTitle": "Change the role of {email}?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Change the role of {member}?",
       "joined": "Joined",
       "moreActions": "More actions",
       "noMembersFound": "No members found",
-      "removeTitle": "Remove {email} from the organization?"
+      "removeTitle": "Remove {member} from the organization?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "New organization",
     "newOrganizationDescription": "Create an organization that you will own.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} of {max, number}",
         "deleteSelected": "{count, plural, one {Remove # word} other {Remove # words}}",
         "deleteSelectedDescription": "Dictation stops using them for the whole team.",
-        "deleteSelectedInput": "Type {number} to confirm",
         "deleteSelectedTitle": "{count, plural, one {Remove # word?} other {Remove # words?}}",
         "deleteWord": "Remove {word}",
         "deletedToast": "{count, plural, one {Removed # word.} other {Removed # words.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Last checked {checkedAt}. The record has not been found yet.",
           "pending": "Waiting for DNS record",
           "recordNotFound": "DNS TXT record not found yet. Propagation can take a few minutes.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Remove domain {domain}?",
           "title": "Domains",
           "verified": "Domain verified"

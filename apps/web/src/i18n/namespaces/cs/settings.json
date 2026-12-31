@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Zahrnuto v roli",
       "changeRole": "Změnit roli",
       "confirmRoleChangeDescription": "Role uživatele {email} se změní {oldRole, select, owner {z vlastníka} admin {z administrátora} member {z člena} intern {ze stážisty} external {z externího spolupracovníka} other {}} {newRole, select, owner {na vlastníka} admin {na administrátora} member {na člena} intern {na stážistu} external {na externího spolupracovníka} other {}}.",
-      "confirmRoleChangeTitle": "Změnit roli člena {email}?",
+      "confirmRoleChangeEndsAi": "Může přijít o připojené AI aplikace. Vrácením role se samy nepřipojí.",
+      "confirmRoleChangeTitle": "Změnit roli člena {member}?",
       "joined": "Připojil/a se",
       "moreActions": "Další akce",
       "noMembersFound": "Nebyli nalezeni žádní členové",
-      "removeTitle": "Odebrat {email} z organizace?"
+      "removeTitle": "Odebrat člena {member} z organizace?",
+      "typeNameToConfirm": "Pro potvrzení napište jméno člena"
     },
     "newOrganization": "Nová organizace",
     "newOrganizationDescription": "Vytvořte organizaci, jejímž vlastníkem budete.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} z {max, number}",
         "deleteSelected": "{count, plural, one {Odebrat # slovo} few {Odebrat # slova} many {Odebrat # slova} other {Odebrat # slov}}",
         "deleteSelectedDescription": "Diktování je přestane používat pro celý tým.",
-        "deleteSelectedInput": "Pro potvrzení napište {number}",
         "deleteSelectedTitle": "{count, plural, one {Odebrat # slovo?} few {Odebrat # slova?} many {Odebrat # slova?} other {Odebrat # slov?}}",
         "deleteWord": "Odebrat {word}",
         "deletedToast": "{count, plural, one {Odebráno # slovo.} few {Odebrána # slova.} many {Odebráno # slova.} other {Odebráno # slov.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Naposledy zkontrolováno {checkedAt}. Záznam zatím nebyl nalezen.",
           "pending": "Čeká na záznam DNS",
           "recordNotFound": "Záznam DNS TXT zatím nebyl nalezen. Projevení změny v DNS může trvat několik minut.",
+          "removeDescription": "Noví lidé s adresou @{domain} se přes SSO nepřihlásí. Kdo se přes SSO už přihlašuje, může dál. Když doménu přidáte znovu, bude třeba ji znovu ověřit.",
           "removeTitle": "Odebrat doménu {domain}?",
           "title": "Domény",
           "verified": "Doména byla ověřena"

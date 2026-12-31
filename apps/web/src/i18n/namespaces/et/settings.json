@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Rollis sisalduv",
       "changeRole": "Muuda rolli",
       "confirmRoleChangeDescription": "Kasutaja {email} roll muutub: {oldRole, select, owner {omanikust} admin {administraatorist} member {liikmest} intern {praktikandist} external {välisest koostööpartnerist} other {}} saab {newRole, select, owner {omanik} admin {administraator} member {liige} intern {praktikant} external {väline koostööpartner} other {}}.",
-      "confirmRoleChangeTitle": "Kas muuta kasutaja {email} rolli?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Kas muuta kasutaja {member} rolli?",
       "joined": "Liitunud",
       "moreActions": "Veel toiminguid",
       "noMembersFound": "Liikmeid ei leitud",
-      "removeTitle": "Kas eemaldada {email} organisatsioonist?"
+      "removeTitle": "Kas eemaldada {member} organisatsioonist?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Uus organisatsioon",
     "newOrganizationDescription": "Looge organisatsioon, mille omanikuks saate teie.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} / {max, number}",
         "deleteSelected": "{count, plural, one {Eemalda # sõna} other {Eemalda # sõna}}",
         "deleteSelectedDescription": "Dikteerimine lõpetab nende kasutamise kogu meeskonna jaoks.",
-        "deleteSelectedInput": "Kinnitamiseks sisestage {number}",
         "deleteSelectedTitle": "{count, plural, one {Kas eemaldada # sõna?} other {Kas eemaldada # sõna?}}",
         "deleteWord": "Eemalda {word}",
         "deletedToast": "{count, plural, one {Eemaldati # sõna.} other {Eemaldati # sõna.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Viimati kontrollitud {checkedAt}. Kirjet pole veel leitud.",
           "pending": "Ootab DNS-kirjet",
           "recordNotFound": "DNS TXT-kirjet pole veel leitud. Levimine võib võtta mõne minuti.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Kas eemaldada domeen {domain}?",
           "title": "Domeenid",
           "verified": "Domeen kinnitatud"

@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "A szerepkör tartalmazza",
       "changeRole": "Szerepkör módosítása",
       "confirmRoleChangeDescription": "{email} szerepköre {oldRole, select, owner {tulajdonosról} admin {adminisztrátorról} member {tagról} intern {gyakornokról} external {külső együttműködőről} other {}} {newRole, select, owner {tulajdonosra} admin {adminisztrátorra} member {tagra} intern {gyakornokra} external {külső együttműködőre} other {}} módosul.",
-      "confirmRoleChangeTitle": "Módosítja {email} szerepkörét?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Módosítja {member} szerepkörét?",
       "joined": "Csatlakozott",
       "moreActions": "További műveletek",
       "noMembersFound": "Nincsenek tagok",
-      "removeTitle": "Eltávolítja a szervezetből: {email}?"
+      "removeTitle": "Eltávolítja a szervezetből: {member}?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Új szervezet",
     "newOrganizationDescription": "Hozzon létre egy szervezetet, amelynek Ön lesz a tulajdonosa.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} / {max, number}",
         "deleteSelected": "{count, plural, one {# szó eltávolítása} other {# szó eltávolítása}}",
         "deleteSelectedDescription": "A diktálás az egész csapatnál abbahagyja a használatukat.",
-        "deleteSelectedInput": "A megerősítéshez írja be: {number}",
         "deleteSelectedTitle": "{count, plural, one {# szó eltávolítása?} other {# szó eltávolítása?}}",
         "deleteWord": "{word} eltávolítása",
         "deletedToast": "{count, plural, one {# szó eltávolítva.} other {# szó eltávolítva.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Utolsó ellenőrzés: {checkedAt}. A rekord még nem található.",
           "pending": "DNS-rekordra vár",
           "recordNotFound": "A DNS TXT rekord még nem található. A propagálás néhány percig is eltarthat.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Eltávolítja a(z) {domain} domaint?",
           "title": "Domainek",
           "verified": "Domain ellenőrizve"

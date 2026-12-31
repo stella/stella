@@ -180,6 +180,9 @@ const SsoConnections = ({
   const pendingDeleteLabel =
     pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
   const providerName = isolatedText(pendingDeleteLabel);
+  // An early connection can have an id only, which nobody should type.
+  const isUnnamed = pendingDelete !== null && !pendingDelete.displayName;
+  const confirmation = isUnnamed ? t("common.remove") : pendingDeleteLabel;
   const capabilities = useQuery({
     ...authCapabilitiesOptions,
     enabled: pendingDelete !== null,
@@ -314,7 +317,7 @@ const SsoConnections = ({
       )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
-        confirmation={pendingDeleteLabel}
+        confirmation={confirmation}
         confirmLabel={t("common.remove")}
         description={
           <>
@@ -342,7 +345,11 @@ const SsoConnections = ({
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("common.typeNameToConfirm")}
+        inputLabel={
+          isUnnamed
+            ? t("common.typeWordsToConfirm", { words: confirmation })
+            : t("common.typeNameToConfirm")
+        }
         loading={deleteProviderMutation.isPending}
         onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
@@ -351,7 +358,7 @@ const SsoConnections = ({
           }
         }}
         open={pendingDelete !== null}
-        phrase="in-title"
+        phrase={isUnnamed ? "in-label" : "in-title"}
         title={t("settings.organization.sso.active.removeProviderTitle", {
           name: providerName,
         })}

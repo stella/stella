@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Incluso nel ruolo",
       "changeRole": "Cambia ruolo",
       "confirmRoleChangeDescription": "Il ruolo di {email} passerà da {oldRole, select, owner {proprietario} admin {amministratore} member {membro} intern {stagista} external {collaboratore esterno} other {}} a {newRole, select, owner {proprietario} admin {amministratore} member {membro} intern {stagista} external {collaboratore esterno} other {}}.",
-      "confirmRoleChangeTitle": "Cambiare il ruolo di {email}?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Cambiare il ruolo di {member}?",
       "joined": "Membro dal",
       "moreActions": "Altre azioni",
       "noMembersFound": "Nessun membro trovato",
-      "removeTitle": "Rimuovere {email} dall’organizzazione?"
+      "removeTitle": "Rimuovere {member} dall’organizzazione?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nuova organizzazione",
     "newOrganizationDescription": "Crea un’organizzazione di cui sarai il proprietario.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} di {max, number}",
         "deleteSelected": "{count, plural, one {Rimuovi # parola} many {Rimuovi # parole} other {Rimuovi # parole}}",
         "deleteSelectedDescription": "La dettatura smette di usarle per l’intero team.",
-        "deleteSelectedInput": "Digita {number} per confermare",
         "deleteSelectedTitle": "{count, plural, one {Rimuovere # parola?} many {Rimuovere # parole?} other {Rimuovere # parole?}}",
         "deleteWord": "Rimuovi {word}",
         "deletedToast": "{count, plural, one {Rimossa # parola.} many {Rimosse # parole.} other {Rimosse # parole.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Ultimo controllo: {checkedAt}. Il record non è ancora stato trovato.",
           "pending": "In attesa del record DNS",
           "recordNotFound": "Record DNS TXT non ancora trovato. La propagazione può richiedere alcuni minuti.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Rimuovere il dominio {domain}?",
           "title": "Domini",
           "verified": "Dominio verificato"

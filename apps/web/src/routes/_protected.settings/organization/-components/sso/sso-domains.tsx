@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { directedLine } from "@stll/api-contract/display-name";
 import type { OrganizationSsoDomainSummary } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -136,15 +136,20 @@ export const SsoDomains = ({
 
       <AddDomain hasDomains={domains.length > 0} onChanged={onChanged} />
 
-      <DestructiveConfirmDialog
+      <DestructiveConfirm
         cancelLabel={t("common.cancel")}
-        confirmation={pendingDeleteDomain}
         confirmLabel={t("common.remove")}
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t("common.typeDomainToConfirm")}
-        loading={deleteDomainMutation.isPending}
+        // Nobody signs in through a domain that is not verified yet.
+        description={
+          pendingDelete?.status === "verified"
+            ? t("settings.organization.sso.domains.removeDescription", {
+                domain: pendingDeleteDomain,
+              })
+            : undefined
+        }
         onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
           if (!open) {
@@ -152,7 +157,6 @@ export const SsoDomains = ({
           }
         }}
         open={pendingDelete !== null}
-        phrase="in-title"
         title={t("settings.organization.sso.domains.removeTitle", {
           domain: directedLine(pendingDeleteDomain, "ltr"),
         })}

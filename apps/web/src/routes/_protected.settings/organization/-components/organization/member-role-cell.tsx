@@ -2,9 +2,12 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { directedLine } from "@stll/api-contract/display-name";
+import { directedLine, isolatedText } from "@stll/api-contract/display-name";
 import { assignableRoles } from "@stll/permissions";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import {
+  DestructiveConfirm,
+  DestructiveConfirmDialog,
+} from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
   Select,
@@ -17,12 +20,18 @@ import {
 import type { Role } from "@/lib/auth-client";
 import { describeUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
+import { memberNameToType } from "@/lib/organization/member-name.logic";
 import { useUpdateMemberRole } from "@/lib/organization/mutations";
-import { roleAssignmentOptions } from "@/lib/organization/role-assignment.logic";
+import {
+  endsOrganizationManagement,
+  isLastingRoleChange,
+  roleAssignmentOptions,
+} from "@/lib/organization/role-assignment.logic";
 
 type RoleCellProps = {
   memberId: string;
   memberEmail: string;
+  memberName: string;
   memberRole: Role;
   currentUserRole: Role;
   isSelf: boolean;
@@ -31,12 +40,16 @@ type RoleCellProps = {
 export const RoleCell = ({
   memberId,
   memberEmail,
+  memberName,
   memberRole,
   currentUserRole,
   isSelf,
 }: RoleCellProps) => {
   const t = useTranslations();
-  const [pendingRole, setPendingRole] = useState<Role | null>(null);
+  const [asking, setAsking] = useState(false);
+  // Both roles as they were asked about: the member's own changes under the
+  // open question once the new one is saved.
+  const [asked, setAsked] = useState({ from: memberRole, to: memberRole });
 
   const offeredRoles = assignableRoles(currentUserRole);
   const editable = !isSelf && offeredRoles.includes(memberRole);
@@ -57,12 +70,38 @@ export const RoleCell = ({
     value,
   }));
 
-  const handleConfirm = async (): Promise<DestructiveConfirmOutcome> => {
-    if (pendingRole) {
-      await updateRole.mutateAsync(pendingRole);
-      setPendingRole(null);
-    }
-    return "done";
+  const nameToType = memberNameToType(memberName);
+  const question = {
+    cancelLabel: t("common.cancel"),
+    confirmLabel: t("organization.members.changeRole"),
+    describeFailure: (error: unknown) =>
+      describeUserError(error, t("errors.actionFailed")),
+    description: (
+      <>
+        {t("organization.members.confirmRoleChangeDescription", {
+          email: memberEmail,
+          oldRole: asked.from,
+          newRole: asked.to,
+        })}
+        {endsOrganizationManagement(asked) && (
+          <span className="mt-1 block">
+            {t("organization.members.confirmRoleChangeEndsAi")}
+          </span>
+        )}
+      </>
+    ),
+    onConfirm: async (): Promise<DestructiveConfirmOutcome> => {
+      await updateRole.mutateAsync(asked.to);
+      return "done";
+    },
+    onOpenChange: setAsking,
+    open: asking,
+    title: t("organization.members.confirmRoleChangeTitle", {
+      member:
+        nameToType === null
+          ? directedLine(memberEmail, "ltr")
+          : isolatedText(nameToType),
+    }),
   };
 
   return (
@@ -71,7 +110,8 @@ export const RoleCell = ({
         disabled={updateRole.isPending}
         onValueChange={(value) => {
           if (value && offeredRoles.includes(value) && value !== memberRole) {
-            setPendingRole(value);
+            setAsked({ from: memberRole, to: value });
+            setAsking(true);
           }
         }}
         value={memberRole}
@@ -99,36 +139,16 @@ export const RoleCell = ({
         </SelectPopup>
       </Select>
 
-      <DestructiveConfirmDialog
-        cancelLabel={t("common.cancel")}
-        confirmation={memberEmail}
-        confirmLabel={t("organization.members.changeRole")}
-        description={
-          pendingRole === null
-            ? ""
-            : t("organization.members.confirmRoleChangeDescription", {
-                email: memberEmail,
-                oldRole: memberRole,
-                newRole: pendingRole,
-              })
-        }
-        describeFailure={(error) =>
-          describeUserError(error, t("errors.actionFailed"))
-        }
-        inputLabel={t("common.typeEmailToConfirm")}
-        loading={updateRole.isPending}
-        onConfirm={handleConfirm}
-        onOpenChange={(open) => {
-          if (!open) {
-            setPendingRole(null);
-          }
-        }}
-        open={pendingRole !== null}
-        phrase="in-title"
-        title={t("organization.members.confirmRoleChangeTitle", {
-          email: directedLine(memberEmail, "ltr"),
-        })}
-      />
+      {nameToType !== null && isLastingRoleChange(asked) ? (
+        <DestructiveConfirmDialog
+          {...question}
+          confirmation={nameToType}
+          inputLabel={t("organization.members.typeNameToConfirm")}
+          phrase="in-title"
+        />
+      ) : (
+        <DestructiveConfirm {...question} />
+      )}
     </>
   );
 };

@@ -153,12 +153,18 @@ test(
           .click(ready);
         const { confirm, dialog, field } = typedConfirmation({
           action: "Change role",
-          field: "email",
+          field: "member",
           page,
-          text: deputy.email,
+          text: DEPUTY,
         });
-        await expect(confirm).toBeDisabled(ready);
-        await field.fill(deputy.email);
+        if (to === "member") {
+          // Losing the administration is what the name is typed for.
+          await expect(confirm).toBeDisabled(ready);
+          await field.fill(DEPUTY);
+        } else {
+          await expect(confirm).toBeEnabled(ready);
+          await expect(field).toHaveCount(0);
+        }
         await confirm.click(ready);
         await expect(dialog).toBeHidden(ready);
         await expect(role).toHaveText(to === "admin" ? "Admin" : "Member", {

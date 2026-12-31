@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import {
   queryOptions,
@@ -12,7 +12,7 @@ import { useTranslations } from "use-intl";
 import type { OrganizationAutoConnectIssuer } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
 import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
@@ -28,9 +28,9 @@ import {
   trustOrgAutoConnectIssuer,
 } from "@/features/auto-connect/auto-connect-api";
 import { useTextSubmission } from "@/hooks/use-text-submission";
+import { useFormatter } from "@/i18n/formatting-context";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { SettingsFoldTrigger } from "@/routes/_protected.settings/-components/settings-fold";
@@ -135,10 +135,22 @@ const TrustedIssuers = ({
   onChanged: () => Promise<void>;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   const queryClient = useQueryClient();
   const [pendingRemove, setPendingRemove] =
     useState<OrganizationAutoConnectIssuer | null>(null);
-  const pendingIssuer = pendingRemove?.issuer ?? "";
+  const addedLine = ({
+    createdAt,
+    createdByName,
+  }: OrganizationAutoConnectIssuer) => {
+    const date = format.dateTime(new Date(createdAt), { dateStyle: "medium" });
+    return createdByName === null
+      ? t("settings.organization.autoConnect.addedOn", { date })
+      : t("settings.organization.autoConnect.addedByOn", {
+          name: createdByName,
+          date,
+        });
+  };
 
   const removeMutationFn = resourceMutation({
     mutation: "removeOrganizationAutoConnectIssuer",
@@ -175,16 +187,7 @@ const TrustedIssuers = ({
       <SettingsSection title={t("settings.organization.autoConnect.listTitle")}>
         {issuers.map((issuer) => (
           <SettingsRow
-            description={
-              issuer.createdByName === null
-                ? t("settings.organization.autoConnect.addedOn", {
-                    date: formatFullTimestamp(issuer.createdAt),
-                  })
-                : t("settings.organization.autoConnect.addedByOn", {
-                    name: issuer.createdByName,
-                    date: formatFullTimestamp(issuer.createdAt),
-                  })
-            }
+            description={addedLine(issuer)}
             key={issuer.id}
             title={issuer.issuer}
           >
@@ -201,19 +204,22 @@ const TrustedIssuers = ({
           </SettingsRow>
         ))}
       </SettingsSection>
-      <DestructiveConfirmDialog
+      <DestructiveConfirm
         cancelLabel={t("common.cancel")}
-        confirmation={pendingIssuer}
         confirmLabel={t("common.remove")}
-        description={t("settings.organization.autoConnect.removeDescription")}
+        description={
+          <>
+            {t("settings.organization.autoConnect.removeDescription")}
+            {/* stella knows no name for it; who added it, and when, tells
+                it from the others. */}
+            <span className="mt-1 block">
+              {pendingRemove !== null && addedLine(pendingRemove)}
+            </span>
+          </>
+        }
         describeFailure={(error) =>
           describeUserError(error, t("errors.actionFailed"))
         }
-        inputLabel={t.rich("common.typeAddressToConfirm", {
-          address: pendingIssuer,
-          bdi: () => <IssuerAddress issuer={pendingIssuer} />,
-        })}
-        loading={removeMutation.isPending}
         onConfirm={confirmRemove}
         onOpenChange={(open) => {
           if (!open) {
@@ -221,28 +227,11 @@ const TrustedIssuers = ({
           }
         }}
         open={pendingRemove !== null}
-        phrase="in-label"
         title={t("settings.organization.autoConnect.removeTitle")}
       />
     </>
   );
 };
-
-/**
- * An address inside a sentence: read left to right in every language, and a
- * line can break after a slash. `<wbr>` adds no character, so a selection
- * copies the address as it is.
- */
-const IssuerAddress = ({ issuer }: { issuer: string }) => (
-  <bdi dir="ltr">
-    {Array.from(issuer.matchAll(/(?:^[a-z]+:\/\/)?[^/]+\/?|\//giu), (part) => (
-      <Fragment key={part.index}>
-        {part.index > 0 && <wbr />}
-        {part[0]}
-      </Fragment>
-    ))}
-  </bdi>
-);
 
 const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
   const t = useTranslations();

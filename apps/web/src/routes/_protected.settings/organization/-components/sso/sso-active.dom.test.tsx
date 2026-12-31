@@ -507,9 +507,17 @@ test("removing a provider members still need says to make SSO an option first", 
   );
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
-  fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: isolatedText(provider.providerId) },
+  // It has no name, and an id is nothing to type: the app's own word is.
+  const field = within(dialog).getByRole("textbox", {
+    name: t("common.typeWordsToConfirm", { words: messages.common.remove }),
   });
+  fireEvent.change(field, { target: { value: provider.providerId } });
+  expect(
+    isDisabledControl(
+      within(dialog).getByRole("button", { name: messages.common.remove }),
+    ),
+  ).toBe(true);
+  fireEvent.change(field, { target: { value: messages.common.remove } });
   expect(
     isDisabledControl(
       within(dialog).getByRole("button", { name: messages.common.remove }),

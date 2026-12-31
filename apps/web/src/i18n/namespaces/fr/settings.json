@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Inclus dans le rôle",
       "changeRole": "Modifier le rôle",
       "confirmRoleChangeDescription": "Le rôle de {email} passera {oldRole, select, owner {de propriétaire} admin {d'administrateur} member {de membre} intern {de stagiaire} external {de collaborateur externe} other {}} {newRole, select, owner {à propriétaire} admin {à administrateur} member {à membre} intern {à stagiaire} external {à collaborateur externe} other {}}.",
-      "confirmRoleChangeTitle": "Modifier le rôle du membre {email} ?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Modifier le rôle du membre {member} ?",
       "joined": "Membre depuis",
       "moreActions": "Autres actions",
       "noMembersFound": "Aucun membre trouvé",
-      "removeTitle": "Retirer {email} de l’organisation ?"
+      "removeTitle": "Retirer {member} de l’organisation ?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nouvelle organisation",
     "newOrganizationDescription": "Créez une organisation dont vous serez propriétaire.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} sur {max, number}",
         "deleteSelected": "{count, plural, =0 {Retirer # mots} one {Retirer # mot} many {Retirer # mots} other {Retirer # mots}}",
         "deleteSelectedDescription": "La dictée cessera de les utiliser pour toute l’équipe.",
-        "deleteSelectedInput": "Saisissez {number} pour confirmer",
         "deleteSelectedTitle": "{count, plural, =0 {Retirer # mots ?} one {Retirer # mot ?} many {Retirer # mots ?} other {Retirer # mots ?}}",
         "deleteWord": "Retirer {word}",
         "deletedToast": "{count, plural, =0 {# mots retirés.} one {# mot retiré.} many {# mots retirés.} other {# mots retirés.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Dernière vérification : {checkedAt}. L'enregistrement n'a pas encore été trouvé.",
           "pending": "En attente de l'enregistrement DNS",
           "recordNotFound": "Enregistrement DNS TXT introuvable pour le moment. La propagation peut prendre quelques minutes.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Supprimer le domaine {domain} ?",
           "title": "Domaines",
           "verified": "Domaine vérifié"

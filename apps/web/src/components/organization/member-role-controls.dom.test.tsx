@@ -91,7 +91,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { act } = await import("react");
+const { act, useState } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, useQuery } =
@@ -408,14 +408,15 @@ describe("mounted membership role controls", () => {
             isSelf={false}
             memberEmail="member@example.com"
             memberId="member-row"
+            memberName="Eva Example"
             memberRole={memberRole}
           />,
         );
         await chooseRole(await openPicker(), targetRole);
         await screen.findByRole("alertdialog");
-        fireEvent.change(screen.getByRole("textbox"), {
-          target: { value: "member@example.com" },
-        });
+        for (const field of screen.queryAllByRole("textbox")) {
+          fireEvent.change(field, { target: { value: "Eva Example" } });
+        }
         const confirmation = screen.getByRole("button", {
           name: messages.organization.members.changeRole,
         });
@@ -447,6 +448,7 @@ describe("mounted membership role controls", () => {
             isSelf={false}
             memberEmail="member@example.com"
             memberId="member-row"
+            memberName="Eva Example"
             memberRole={memberRole}
           />,
         );
@@ -469,10 +471,89 @@ describe("mounted membership role controls", () => {
           isSelf
           memberEmail="member@example.com"
           memberId="member-row"
+          memberName="Eva Example"
           memberRole={actorRole}
         />,
       );
       expect(view.queryByRole("combobox")).toBeNull();
+    });
+  }
+
+  test("the question stays the same when the saved role arrives under it", async () => {
+    const cell = (memberRole: Role) => (
+      <RoleCell
+        currentUserRole="owner"
+        isSelf={false}
+        memberEmail="member@example.com"
+        memberId="member-row"
+        memberName="Eva Example"
+        memberRole={memberRole}
+      />
+    );
+    const Saved = () => {
+      const [role, setRole] = useState<Role>("admin");
+      return (
+        <>
+          {cell(role)}
+          <button onClick={() => setRole("member")} type="button">
+            {messages.common.save}
+          </button>
+        </>
+      );
+    };
+    mount("owner", <Saved />);
+    await chooseRole(await openPicker(), "member");
+    const field = await screen.findByRole("textbox");
+    const asked = screen.getByRole("alertdialog").textContent;
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.common.save));
+    });
+    expect(
+      screen.getByRole("combobox", { hidden: true }).textContent,
+    ).toContain(messages.organization.roles.member);
+    expect(screen.getByRole("textbox") === field).toBe(true);
+    expect(screen.getByRole("alertdialog").textContent).toBe(asked);
+  });
+
+  for (const [from, to, memberName, asks] of [
+    ["member", "admin", "Eva Example", "plain"],
+    ["admin", "member", "Eva Example", "name"],
+    ["member", "owner", "Eva Example", "name"],
+    ["owner", "admin", "Eva Example", "name"],
+    // Nobody types an address: without a name the question is plain.
+    ["admin", "member", "", "plain"],
+    ["owner", "admin", "member@example.com", "plain"],
+  ] as const) {
+    test(`${from} to ${to} for “${memberName}” asks: ${asks}`, async () => {
+      mount(
+        "owner",
+        <RoleCell
+          currentUserRole="owner"
+          isSelf={false}
+          memberEmail="member@example.com"
+          memberId="member-row"
+          memberName={memberName}
+          memberRole={from}
+        />,
+      );
+      await chooseRole(await openPicker(), to);
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toContain("member@example.com");
+      expect(
+        dialog.textContent.includes(
+          messages.organization.members.confirmRoleChangeEndsAi,
+        ),
+      ).toBe(to === "member");
+      expect(within(dialog).queryAllByRole("textbox").length).toBe(
+        asks === "name" ? 1 : 0,
+      );
+      expect(
+        isDisabledControl(
+          within(dialog).getByRole("button", {
+            name: messages.organization.members.changeRole,
+          }),
+        ),
+      ).toBe(asks === "name");
     });
   }
 });

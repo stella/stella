@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Iekļauts lomā",
       "changeRole": "Mainīt lomu",
       "confirmRoleChangeDescription": "{email} loma tiks mainīta {oldRole, select, owner {no īpašnieka lomas} admin {no administratora lomas} member {no dalībnieka lomas} intern {no praktikanta lomas} external {no ārējā sadarbības partnera lomas} other {}} {newRole, select, owner {uz īpašnieka lomu} admin {uz administratora lomu} member {uz dalībnieka lomu} intern {uz praktikanta lomu} external {uz ārējā sadarbības partnera lomu} other {}}.",
-      "confirmRoleChangeTitle": "Vai mainīt {email} lomu?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Vai mainīt {member} lomu?",
       "joined": "Pievienojās",
       "moreActions": "Citas darbības",
       "noMembersFound": "Dalībnieki nav atrasti",
-      "removeTitle": "Vai noņemt {email} no organizācijas?"
+      "removeTitle": "Vai noņemt {member} no organizācijas?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Jauna organizācija",
     "newOrganizationDescription": "Izveidojiet organizāciju, kuras īpašnieks būsiet jūs.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} no {max, number}",
         "deleteSelected": "{count, plural, zero {Noņemt # vārdus} one {Noņemt # vārdu} other {Noņemt # vārdus}}",
         "deleteSelectedDescription": "Diktēšana pārstās tos izmantot visai komandai.",
-        "deleteSelectedInput": "Lai apstiprinātu, ierakstiet {number}",
         "deleteSelectedTitle": "{count, plural, zero {Noņemt # vārdus?} one {Noņemt # vārdu?} other {Noņemt # vārdus?}}",
         "deleteWord": "Noņemt {word}",
         "deletedToast": "{count, plural, zero {Noņemti # vārdi.} one {Noņemts # vārds.} other {Noņemti # vārdi.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Pēdējoreiz pārbaudīts {checkedAt}. Ieraksts vēl nav atrasts.",
           "pending": "Gaida DNS ierakstu",
           "recordNotFound": "DNS TXT ieraksts vēl nav atrasts. Izplatīšanās var aizņemt dažas minūtes.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Vai noņemt domēnu {domain}?",
           "title": "Domēni",
           "verified": "Domēns apstiprināts"

@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Zawarte w roli",
       "changeRole": "Zmień rolę",
       "confirmRoleChangeDescription": "Rola użytkownika {email} zmieni się {oldRole, select, owner {z właściciela} admin {z administratora} member {z członka} intern {z praktykanta} external {ze współpracownika zewnętrznego} other {}} {newRole, select, owner {na właściciela} admin {na administratora} member {na członka} intern {na praktykanta} external {na współpracownika zewnętrznego} other {}}.",
-      "confirmRoleChangeTitle": "Zmienić rolę użytkownika {email}?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "Zmienić rolę użytkownika {member}?",
       "joined": "Dołączył/a",
       "moreActions": "Więcej działań",
       "noMembersFound": "Nie znaleziono członków",
-      "removeTitle": "Usunąć {email} z organizacji?"
+      "removeTitle": "Usunąć {member} z organizacji?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nowa organizacja",
     "newOrganizationDescription": "Utwórz organizację, której będziesz właścicielem.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} z {max, number}",
         "deleteSelected": "{count, plural, one {Usuń # słowo} few {Usuń # słowa} many {Usuń # słów} other {Usuń # słowa}}",
         "deleteSelectedDescription": "Dyktowanie przestanie ich używać w całym zespole.",
-        "deleteSelectedInput": "Wpisz {number}, aby potwierdzić",
         "deleteSelectedTitle": "{count, plural, one {Usunąć # słowo?} few {Usunąć # słowa?} many {Usunąć # słów?} other {Usunąć # słowa?}}",
         "deleteWord": "Usuń {word}",
         "deletedToast": "{count, plural, one {Usunięto # słowo.} few {Usunięto # słowa.} many {Usunięto # słów.} other {Usunięto # słowa.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Ostatnie sprawdzenie: {checkedAt}. Rekordu jeszcze nie znaleziono.",
           "pending": "Oczekiwanie na rekord DNS",
           "recordNotFound": "Nie znaleziono jeszcze rekordu DNS TXT. Propagacja może potrwać kilka minut.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "Usunąć domenę {domain}?",
           "title": "Domeny",
           "verified": "Domena zweryfikowana"

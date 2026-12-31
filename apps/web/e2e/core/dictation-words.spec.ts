@@ -6,7 +6,6 @@ import { apiAnswer } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
-import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
@@ -185,15 +184,14 @@ test(
     await page
       .getByRole("button", { name: "Remove 2 words", exact: true })
       .click(ready);
-    const { confirm, field } = typedConfirmation({
-      action: "Delete",
-      field: "fixed-word",
-      page,
-      question: "Remove 2 words?",
-      text: "2",
-    });
-    await field.fill("2", ready);
-    await saved("DELETE", async () => await confirm.click(ready));
+    await saved(
+      "DELETE",
+      async () =>
+        await page
+          .getByRole("alertdialog", { name: "Remove 2 words?", exact: true })
+          .getByRole("button", { name: "Delete", exact: true })
+          .click(ready),
+    );
     await page.reload({ waitUntil: "commit" });
     await expectEmpty();
   },

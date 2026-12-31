@@ -4,8 +4,6 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
-
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/sso",
 });
@@ -35,7 +33,7 @@ const Issuers = () => (
   <AutoConnectSection settingsQuery={useAutoConnectSettingsQuery()} />
 );
 
-test("the address to type stands once, in the label, and can break after a slash", async () => {
+test("removing a trusted organization asks once and says who added it, without its address", async () => {
   const removed: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,7 +50,7 @@ test("the address to type stands once, in the label, and can break after a slash
                     id: "issuer_1",
                     issuer: ISSUER,
                     createdAt: "2026-01-05T10:00:00.000Z",
-                    createdByName: null,
+                    createdByName: "Eva Example",
                   },
                 ],
         });
@@ -86,24 +84,16 @@ test("the address to type stands once, in the label, and can break after a slash
     name: autoConnect.removeTitle,
   });
 
-  // Without a character added, a selection copies the address itself.
-  expect(dialog.textContent.split(ISSUER)).toHaveLength(2);
-  const address = dialog.querySelector("bdi");
-  expect(address?.getAttribute("dir")).toBe("ltr");
-  expect(address?.innerHTML.split("<wbr>")).toEqual([
-    "https://identity.example.test/",
-    "issuers/",
-    "01a2c932-4a40-761d-8120-344691415247",
-  ]);
+  expect(within(dialog).queryAllByRole("textbox").length).toBe(0);
+  expect(dialog.textContent).not.toContain(ISSUER);
+  expect(dialog.textContent).toContain(autoConnect.removeDescription);
+  // The day it was added, without the time.
+  expect(dialog.textContent).toContain("Eva Example on Jan 5, 2026");
+  expect(dialog.textContent).not.toContain("10:00");
 
-  const field = within(dialog).getByRole("textbox");
-  const remove = within(dialog).getByRole("button", {
-    name: messages.common.remove,
-  });
-  fireEvent.change(field, { target: { value: ISSUER.slice(0, -1) } });
-  expect(isDisabledControl(remove)).toBe(true);
-  fireEvent.change(field, { target: { value: ISSUER } });
-  fireEvent.click(remove);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: messages.common.remove }),
+  );
   await waitFor(() => expect(removed).toEqual(["issuer_1"]));
   await waitFor(() =>
     expect(screen.queryAllByRole("alertdialog").length).toBe(0),

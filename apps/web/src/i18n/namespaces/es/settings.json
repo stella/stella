@@ -444,11 +444,13 @@
       "billingAccessIncludedInRole": "Incluido en el rol",
       "changeRole": "Cambiar rol",
       "confirmRoleChangeDescription": "El rol de {email} cambiará {oldRole, select, owner {de propietario} admin {de administrador} member {de miembro} intern {de pasante} external {de colaborador externo} other {}} {newRole, select, owner {a propietario} admin {a administrador} member {a miembro} intern {a pasante} external {a colaborador externo} other {}}.",
-      "confirmRoleChangeTitle": "¿Cambiar el rol de {email}?",
+      "confirmRoleChangeEndsAi": "They may lose their connected AI apps. Giving the role back does not reconnect them.",
+      "confirmRoleChangeTitle": "¿Cambiar el rol de {member}?",
       "joined": "Se unió",
       "moreActions": "Más acciones",
       "noMembersFound": "No se encontraron miembros",
-      "removeTitle": "¿Eliminar a {email} de la organización?"
+      "removeTitle": "¿Eliminar a {member} de la organización?",
+      "typeNameToConfirm": "Type the member's name to confirm"
     },
     "newOrganization": "Nueva organización",
     "newOrganizationDescription": "Crea una organización de la que serás propietario.",
@@ -1156,7 +1158,6 @@
         "count": "{total, number} de {max, number}",
         "deleteSelected": "{count, plural, one {Quitar # palabra} many {Quitar # palabras} other {Quitar # palabras}}",
         "deleteSelectedDescription": "El dictado dejará de usarlas para todo el equipo.",
-        "deleteSelectedInput": "Escriba {number} para confirmar",
         "deleteSelectedTitle": "{count, plural, one {¿Quitar # palabra?} many {¿Quitar # palabras?} other {¿Quitar # palabras?}}",
         "deleteWord": "Quitar {word}",
         "deletedToast": "{count, plural, one {Se quitó # palabra.} many {Se quitaron # palabras.} other {Se quitaron # palabras.}}",
@@ -1370,6 +1371,7 @@
           "lastChecked": "Última comprobación: {checkedAt}. El registro aún no se ha encontrado.",
           "pending": "Esperando el registro DNS",
           "recordNotFound": "Aún no se ha encontrado el registro DNS TXT. La propagación puede tardar unos minutos.",
+          "removeDescription": "New people with an @{domain} address cannot sign in through SSO. People who already do can continue. If you add the domain again, you will need to verify it again.",
           "removeTitle": "¿Eliminar el dominio {domain}?",
           "title": "Dominios",
           "verified": "Dominio verificado"
