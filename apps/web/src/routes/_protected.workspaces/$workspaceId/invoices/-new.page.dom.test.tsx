@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -25,6 +25,7 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
@@ -195,6 +196,7 @@ afterEach(async () => {
   saveReplies.length = 0;
   saves.length = 0;
   onlineManager.setOnline(true);
+  mock.restore();
 });
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -478,9 +480,15 @@ const openIssueStep = async () => {
 test("after a lost reply the chosen work stays and is sent again as the same request", async () => {
   saveReplies.push("lost", "saved");
   const client = await openIssueStep();
+  const notice = spyOn(stellaToast, "add").mockReturnValue("notice");
   await press(client, messages.billing.invoiceComposer.saveDraft);
   expect(saves).toHaveLength(1);
   expect(reads).toBe(2);
+  // The invoice may exist by now, so nothing says it was not saved.
+  expect(notice).toHaveBeenCalledTimes(1);
+  expect(notice.mock.calls.at(0)?.at(0)).toMatchObject({
+    title: messages.common.networkError,
+  });
   await press(client, messages.billing.invoiceComposer.saveDraft);
   await screen.findByRole("heading", {
     name: messages.billing.invoiceComposer.draftSavedTitle,

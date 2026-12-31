@@ -74,8 +74,6 @@ export const useUpdateTemplate = () => {
       .getMutationCache()
       .build(queryClient, {
         scope: { id: templateFieldsScopeId(templateId) },
-        // Offline, the save fails with its message instead of waiting unseen.
-        networkMode: "always",
         ...(meta && { meta: submission }),
         mutationFn: async (variables: TemplatePatch) => {
           submission.draftRevision ??= version.current;

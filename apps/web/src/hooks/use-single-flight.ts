@@ -88,8 +88,6 @@ export const useSharedFlight = (key: MutationKey): SharedFlight => {
   const isPending = () => queryClient.isMutating(filters) > 0;
   const { mutateAsync: hold } = useMutation({
     mutationKey: filters.mutationKey,
-    // Offline, the write itself fails; the flight must not outlast it.
-    networkMode: "always",
     mutationFn: async (write: Promise<unknown>) => {
       await Promise.allSettled([write]);
     },

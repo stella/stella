@@ -418,8 +418,7 @@ const CopyToMatterForm = ({
     resource: { mutation: "transferEntities" },
     mutationKey,
     mutationFn: handleSubmit,
-    // Never replay a partially completed batch after a reconnect.
-    networkMode: "always",
+    // Never replay a partially completed batch.
     retry: false,
   });
   const send = async (intent: TransferIntent, othersMoved: boolean) => {
