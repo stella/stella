@@ -289,3 +289,44 @@ test("@webkit Cancel keeps focus as the main action appears and disappears", asy
   await expect(controls).toHaveText(["Cancel"]);
   await expect(cancel).toBeFocused();
 });
+
+for (const width of [390, 1280]) {
+  test.describe(`simple confirmation at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    for (const mode of ["trigger", "controlled"]) {
+      test.describe("keyboard", () => {
+        test.use({ hasTouch: false, isMobile: false });
+
+        test(`@webkit ${mode} opens on Cancel and a second Enter cancels`, async ({
+          page,
+        }) => {
+          await page.goto(`${path}?confirm&${mode}`);
+          await page.getByRole("button", { name: "Remove" }).press("Enter");
+          const dialog = page.getByRole("alertdialog");
+          await expect(
+            dialog.getByRole("button", { name: "Archive" }),
+          ).toBeVisible();
+          await expect(
+            dialog.getByRole("button", { name: "Cancel" }),
+          ).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(dialog).toBeHidden();
+          await expect(page.locator("output")).toHaveText("Unchanged");
+        });
+      });
+
+      test(`@webkit ${mode} opens on the dialog after a tap`, async ({
+        page,
+      }) => {
+        await page.goto(`${path}?confirm&${mode}`);
+        await page.getByRole("button", { name: "Remove" }).tap();
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog).toBeFocused();
+        await page.keyboard.press("Space");
+        await expect(dialog).toBeVisible();
+        await expect(page.locator("output")).toHaveText("Unchanged");
+      });
+    }
+  });
+}
