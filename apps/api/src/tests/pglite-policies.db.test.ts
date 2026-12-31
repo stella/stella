@@ -57,34 +57,73 @@ test("the test database holds exactly the policies the schema declares", async (
   }).toEqual({ heldOnly: [], declaredOnly: [] });
 });
 
-type PolicyText = Pick<CatalogPolicy, "using" | "withCheck">;
+const POLICY_PROPERTIES = [
+  "command",
+  "roles",
+  "permissive",
+  "using",
+  "withCheck",
+] as const satisfies readonly (keyof CatalogPolicy)[];
+
+const CHANGE = {
+  schemaDiffers:
+    "in src/db/schema, give the policy what the migrations hold; for a new rule, write its migration first",
+  schemaLacks: "declare the policy in src/db/schema, as the migrations hold it",
+  migrationsLack:
+    "generate the migration that creates the policy, or remove it from src/db/schema",
+} as const;
+
 type PolicyDifference = {
-  schema: PolicyText | "missing";
-  migrations: PolicyText | "missing";
+  change: (typeof CHANGE)[keyof typeof CHANGE];
+  differs?: Partial<Record<string, { schema: unknown; migrations: unknown }>>;
 };
 
-const policyTexts = (policies: readonly CatalogPolicy[]) =>
-  new Map<string, PolicyText>(
-    policies.map(({ schema, table, policy, using, withCheck }) => [
-      `${schema}.${table}: ${policy}`,
-      { using, withCheck },
-    ]),
-  );
+const policyName = ({ schema, table, policy }: CatalogPolicy) =>
+  `${schema}.${table}: ${policy}`;
 
-const textDifferences = (
+const byName = (policies: readonly CatalogPolicy[]) =>
+  new Map(policies.map((policy) => [policyName(policy), policy]));
+
+const policyDifference = (
+  schema: CatalogPolicy | undefined,
+  migrations: CatalogPolicy | undefined,
+): PolicyDifference | undefined => {
+  if (schema === undefined) {
+    return { change: CHANGE.schemaLacks };
+  }
+  if (migrations === undefined) {
+    return { change: CHANGE.migrationsLack };
+  }
+  const differing = POLICY_PROPERTIES.filter(
+    (property) => !Bun.deepEquals(schema[property], migrations[property]),
+  );
+  return differing.length === 0
+    ? undefined
+    : {
+        change: CHANGE.schemaDiffers,
+        differs: Object.fromEntries(
+          differing.map((property) => [
+            property,
+            { schema: schema[property], migrations: migrations[property] },
+          ]),
+        ),
+      };
+};
+
+const policyDifferences = (
   schemaPolicies: readonly CatalogPolicy[],
   migratedPolicies: readonly CatalogPolicy[],
 ): Record<string, PolicyDifference> => {
-  const inSchema = policyTexts(schemaPolicies);
-  const inMigrations = policyTexts(migratedPolicies);
+  const inSchema = byName(schemaPolicies);
+  const inMigrations = byName(migratedPolicies);
   const names = new Set([...inSchema.keys(), ...inMigrations.keys()]);
   return Object.fromEntries(
     [...names].toSorted().flatMap((name) => {
-      const schema = inSchema.get(name) ?? "missing";
-      const migrations = inMigrations.get(name) ?? "missing";
-      return Bun.deepEquals(schema, migrations)
-        ? []
-        : [[name, { schema, migrations }]];
+      const difference = policyDifference(
+        inSchema.get(name),
+        inMigrations.get(name),
+      );
+      return difference === undefined ? [] : [[name, difference]];
     }),
   );
 };
@@ -92,43 +131,62 @@ const textDifferences = (
 /**
  * The census is what a migrated Postgres prints, which
  * role-privilege-census.db.test.ts proves; this database is built from the
- * schema. Names, commands, roles and whether row security is on are compared
- * in role-policy-schema.test.ts.
+ * schema. Whether row security is on is compared in
+ * role-policy-schema.test.ts.
  *
  * Not covered here, because the schema has no words for them: who owns a table
  * and whether row security is forced on its owner. The migrated FORCED state is
  * pinned by the census and by security/table-policy-settings.test.ts.
  */
-test("every policy has the same USING and WITH CHECK in the schema and the migrations", async () => {
+test("every policy is the same in the schema and the migrations", async () => {
   const held = await readCatalogPolicies(client);
 
-  expect(held).toHaveLength(policyCensus.length);
-  expect(textDifferences(held, policyCensus)).toEqual({});
+  // Two policies under one name would hide one of them.
+  expect(byName(held).size).toBe(held.length);
+  expect(byName(policyCensus).size).toBe(policyCensus.length);
+  expect(policyDifferences(held, policyCensus)).toEqual({});
 });
 
-test("a changed USING and a missing policy are reported by table and name", () => {
-  const changed =
-    policyCensus.find(({ using }) => using !== null) ??
-    panic("No policy in the census has a USING text");
-  const missing =
-    policyCensus.findLast((row) => row !== changed) ??
-    panic("The policy census has a single row");
-  const using = `NOT (${changed.using})`;
-  const migrated = policyCensus
-    .filter((row) => row !== missing)
-    .map((row) => (row === changed ? { ...row, using } : row));
+const samplePolicy = (): CatalogPolicy =>
+  policyCensus.find(
+    ({ using, withCheck, permissive }) =>
+      using !== null && withCheck !== null && permissive === "RESTRICTIVE",
+  ) ?? panic("No restrictive policy in the census has both expressions");
 
-  const nameOf = ({ schema, table, policy }: CatalogPolicy) =>
-    `${schema}.${table}: ${policy}`;
-  const { withCheck } = changed;
-  expect(textDifferences(policyCensus, migrated)).toEqual({
-    [nameOf(changed)]: {
-      schema: { using: changed.using, withCheck },
-      migrations: { using, withCheck },
-    },
-    [nameOf(missing)]: {
-      schema: { using: missing.using, withCheck: missing.withCheck },
-      migrations: "missing",
-    },
+test.each([
+  { property: "command", value: "SELECT" },
+  { property: "roles", value: ["public"] },
+  { property: "permissive", value: "PERMISSIVE" },
+  { property: "using", value: "true" },
+  { property: "withCheck", value: null },
+] as const)(
+  "a policy with another $property is reported by table and name",
+  ({ property, value }) => {
+    const sample = samplePolicy();
+    expect(sample[property]).not.toEqual(value);
+    const migrated = policyCensus.map((row) =>
+      row === sample ? { ...row, [property]: value } : row,
+    );
+
+    expect(policyDifferences(policyCensus, migrated)).toEqual({
+      [policyName(sample)]: {
+        change: CHANGE.schemaDiffers,
+        differs: {
+          [property]: { schema: sample[property], migrations: value },
+        },
+      },
+    });
+  },
+);
+
+test("a policy missing on either side is reported by table and name", () => {
+  const sample = samplePolicy();
+  const without = policyCensus.filter((row) => row !== sample);
+
+  expect(policyDifferences(policyCensus, without)).toEqual({
+    [policyName(sample)]: { change: CHANGE.migrationsLack },
+  });
+  expect(policyDifferences(without, policyCensus)).toEqual({
+    [policyName(sample)]: { change: CHANGE.schemaLacks },
   });
 });
