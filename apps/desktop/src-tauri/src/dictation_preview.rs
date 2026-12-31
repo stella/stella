@@ -507,7 +507,9 @@ impl Preview {
       Stage::Hidden => false,
       Stage::TapHint | Stage::Locked | Stage::CleaningUp => true,
       Stage::Listening | Stage::Finishing => {
-        self.snapshot.floating || !self.snapshot.text.is_empty()
+        self.snapshot.floating
+          || self.snapshot.cloud_waiting
+          || !self.snapshot.text.is_empty()
       }
     }
   }
@@ -2422,5 +2424,26 @@ mod tests {
     assert!(preview.cloud_waiting(true));
     assert!(preview.end());
     assert!(!preview.snapshot().cloud_waiting);
+  }
+
+  #[test]
+  fn waiting_before_the_first_words_opens_the_card() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.visible());
+
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.visible());
+    preview.release();
+    assert!(preview.visible());
+
+    assert!(preview.cloud_waiting(false));
+    assert!(!preview.visible());
+
+    // A password field hides the card although stella AI still waits.
+    preview.start();
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.block());
+    assert!(!preview.visible());
   }
 }

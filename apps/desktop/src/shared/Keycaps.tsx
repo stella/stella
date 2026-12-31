@@ -29,7 +29,8 @@ const SIZE_CLASSES = {
 } as const satisfies Record<NonNullable<KeycapsProps["size"]>, string>;
 
 /** Keyboard keys as keycaps, in reading order. Keys keep source order in
- *  right-to-left layouts: a shortcut is pressed, not read. */
+ *  right-to-left layouts: a shortcut is pressed, not read. A label made of
+ *  words ("⌘ الأيمن") still reads in its own direction. */
 export const Keycaps = ({ caps, className, size = "sm" }: KeycapsProps) => (
   <span className={cn("inline-flex gap-1", className)} dir="ltr">
     {caps.map((cap) => (
@@ -39,6 +40,7 @@ export const Keycaps = ({ caps, className, size = "sm" }: KeycapsProps) => (
           SIZE_CLASSES[size],
           STATE_CLASSES[cap.state ?? "idle"],
         )}
+        dir="auto"
         key={cap.id}
       >
         {cap.label}

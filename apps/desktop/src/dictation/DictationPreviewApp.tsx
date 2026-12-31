@@ -350,6 +350,8 @@ const DictationPreviewApp = () => {
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
   const shownText = stage === "hidden" ? "" : snapshot.text;
+  const showsWaiting =
+    snapshot.cloudWaiting && stage !== "hidden" && !asksToCancel;
   const footer = (() => {
     if (asksToCancel) {
       return {
@@ -409,7 +411,7 @@ const DictationPreviewApp = () => {
   const hasContentAboveFooter =
     stage !== "hidden" ||
     noSoundDevice !== null ||
-    (snapshot.cloudWaiting && !asksToCancel) ||
+    showsWaiting ||
     shownText !== "";
   if (snapshot.floating) {
     return (
@@ -497,7 +499,7 @@ const DictationPreviewApp = () => {
                 })}
               </TruncatedText>
             ) : null}
-            {snapshot.cloudWaiting && !asksToCancel ? (
+            {showsWaiting ? (
               <p className="text-muted-foreground mt-0.5 shrink-0 text-xs">
                 {t("waiting")}
               </p>

@@ -534,6 +534,76 @@ test("Arabic RTL orders the footer pairs right-to-left with key before label", a
   ).toBeLessThanOrEqual(1);
 });
 
+test("a key named in Arabic words starts with its symbol on the right", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "light",
+    { stage: "locked", text: "", anchor: "top", finishKey: "⌘ الأيمن" },
+    "ar",
+  );
+  const key = page.locator('[data-slot="dictation-footer"] kbd').first();
+  await expect(key).toHaveText("⌘ الأيمن");
+  const { symbol, word } = await key.evaluate((cap) => {
+    const text = cap.firstChild;
+    const left = (start: number, end: number) => {
+      const range = document.createRange();
+      if (text) {
+        range.setStart(text, start);
+        range.setEnd(text, end);
+      }
+      return range.getBoundingClientRect().left;
+    };
+    return { symbol: left(0, 1), word: left(2, 8) };
+  });
+  expect(symbol).toBeGreaterThan(word);
+});
+
+for (const stage of ["listening", "finishing"] as const) {
+  test(`the waiting line opens the card before the first words (${stage})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "light", {
+      stage,
+      text: "",
+      anchor: "top",
+      cloudWaiting: true,
+    });
+    await expect(card(page)).toContainText("Waiting for stella AI…");
+    await answer(page, { stage, text: "", anchor: "top" });
+    await expect(card(page)).toHaveCount(0);
+  });
+}
+
+test("a warning beside a password field does not mention waiting", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    stage: "hidden",
+    text: "",
+    anchor: "top",
+    noSoundDevice: "AirPods Pro 3",
+    cloudWaiting: true,
+  });
+  await expect(card(page)).toContainText("AirPods Pro 3");
+  await expect(card(page)).not.toContainText("Waiting for stella AI…");
+});
+
+test("the floating bar says that stella AI is awaited", async ({ page }) => {
+  const waiting = {
+    stage: "listening",
+    text: "",
+    anchor: "top",
+    floating: true,
+  } as const satisfies Snapshot;
+  await openPanel(page, "light", { ...waiting, cloudWaiting: true });
+  const speech = page.locator('[data-slot="dictation-speech"]');
+  await expect(speech).toHaveText("Waiting for stella AI…");
+  await answer(page, waiting);
+  await expect(speech).toHaveCount(0);
+});
+
 for (const text of ["", "The hearing is on Thursday."]) {
   test(`cleanup says how to skip it ${text === "" ? "without" : "under"} a preview`, async ({
     page,
