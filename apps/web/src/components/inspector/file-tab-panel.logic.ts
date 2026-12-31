@@ -7,12 +7,6 @@ import { getDesktopEditFileType } from "@/lib/desktop-edit-formats";
 import { hasFullScreenViewer } from "@/lib/file-open.logic";
 import { nativeFilePreviewKind } from "@/lib/files/preview-kind";
 
-// Sidepeek shows every facet, including Preview (the file viewer
-// itself). Fullscreen drops Preview entirely — the main view IS
-// the preview, so a duplicate chip would be confusing; the
-// FullViewPreviewGuard handles users who land in Full view with a
-// stale "preview" facet by swapping to Metadata + flashing the
-// Minimize button.
 export const FACETS: readonly Facet[] = FILE_FACETS;
 export const FULLVIEW_FACETS: readonly Facet[] = FILE_FACETS.filter(
   (facet) => facet !== "preview",
