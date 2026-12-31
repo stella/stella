@@ -2202,6 +2202,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/case-law/citation-vocabulary.ts",
       "apps/api/src/lib/case-law/search-warnings.ts",
       "apps/api/src/lib/files/converter-settings.ts",
+      "apps/api/src/lib/load/request-time-limits.ts",
       "apps/api/src/lib/search/pagination-outcome-projection.ts",
       "apps/api/src/lib/json-schema/**",
       "packages/mcp-apps/src/manifest.ts",

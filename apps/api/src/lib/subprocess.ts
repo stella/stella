@@ -345,14 +345,14 @@ const watchWorkerMemory = ({
         if (rss.bytes > maxRssBytes) {
           onExceeded();
         }
-        return;
+        break;
       }
       case "exited": {
-        return;
+        break;
       }
       case "unreadable": {
         onExceeded();
-        return;
+        break;
       }
       default: {
         rss satisfies never;
