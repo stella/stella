@@ -19,7 +19,6 @@ import { cn } from "@stll/ui/utils";
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
-import type * as Feedback from "@/components/feedback-dialog";
 import { focusHeading } from "@/components/focus-heading";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
@@ -52,7 +51,10 @@ import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
 
-const loadFeedback = async () => await import("@/components/feedback-dialog");
+const loadFeedback = async () => {
+  const { RouteFeedbackDialog } = await import("@/components/feedback-dialog");
+  return RouteFeedbackDialog;
+};
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
@@ -351,15 +353,16 @@ const RouteErrorDetails = ({
 
 export const ReportProblem = ({
   errorReference,
-  load,
+  load = loadFeedback,
 }: {
   errorReference: ErrorReference;
-  load: typeof loadFeedback;
+  load?: typeof loadFeedback;
 }) => {
   const analytics = useAnalytics();
   const t = useTranslations();
   const [reportOpen, setReportOpen] = useState(false);
-  const [dialog, setDialog] = useState<typeof Feedback>();
+  const [Dialog, setDialog] =
+    useState<Awaited<ReturnType<typeof loadFeedback>>>();
   const [failures, setFailures] = useState(0);
   const needsReload = failures >= 2;
   const [opening, startOpening] = useTransition();
@@ -378,7 +381,7 @@ export const ReportProblem = ({
         });
         return;
       }
-      setDialog(loaded.value);
+      setDialog(() => loaded.value);
       setFailures(0);
       analytics.captureFeedbackDialogOpened({
         source: "route_error",
@@ -406,8 +409,8 @@ export const ReportProblem = ({
       >
         {failures ? recoveryLabel : t("routeError.reportProblem")}
       </Button>
-      {dialog && (
-        <dialog.RouteFeedbackDialog
+      {Dialog && (
+        <Dialog
           errorReference={errorReference}
           onOpenChange={setReportOpen}
           open={reportOpen}
@@ -527,10 +530,7 @@ const UnexpectedRouteError = ({
             />
           </div>
           {support.type === "report" && errorReference !== null && (
-            <ReportProblem
-              errorReference={errorReference}
-              load={loadFeedback}
-            />
+            <ReportProblem errorReference={errorReference} />
           )}
         </>
       }

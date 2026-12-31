@@ -4,6 +4,7 @@ import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import { intlErrorHandlers } from "@/i18n/intl-errors";
 // The fallback views render before the root has loaded a locale, so they
 // render here against the shell (`core`) alone: a key from any other domain
@@ -13,6 +14,7 @@ import en from "@/i18n/namespaces/en/core.json";
 import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-lifecycle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
+Object.assign(globalThis, { __APP_VERSION__: "test" });
 const { fireEvent, render, cleanup } = await import("@testing-library/react");
 const { registerUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -72,6 +74,43 @@ test("not found renders a message and a route back without redirecting", () => {
   ).toBe("/workspaces");
 });
 
+test("the report button opens the loaded feedback dialog with the error reference", async () => {
+  const { default: messages } = await import("@/i18n/langs/en.json");
+  const client = new QueryClient();
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
+  });
+  const reference = "ERR-1234-5678-90AB";
+  try {
+    const page = render(
+      <QueryClientProvider client={client}>
+        <RouterContextProvider router={router}>
+          <IntlProvider
+            locale="en"
+            messages={messages}
+            timeZone="UTC"
+            {...intlErrorHandlers("en")}
+          >
+            <ReportProblem errorReference={reference} />
+          </IntlProvider>
+        </RouterContextProvider>
+      </QueryClientProvider>,
+    );
+    await pressWhenEnabled(() =>
+      page.getByRole("button", { name: en.routeError.reportProblem }),
+    );
+    const dialog = await page.findByRole("dialog", { name: en.feedback.title });
+    expect(within(dialog).getByLabelText(en.feedback.subject)).toHaveProperty(
+      "value",
+      en.feedback.errorTitle.replace("{reference}", () => reference),
+    );
+  } finally {
+    cleanup();
+    client.clear();
+  }
+});
+
 for (const dirty of [true, false]) {
   test(`a second report dialog failure offers reload with unsaved work = ${dirty}`, async () => {
     const load = mock(async () => {
@@ -95,17 +134,17 @@ for (const dirty of [true, false]) {
       fireEvent.click(
         page.getByRole("button", { name: en.routeError.reportProblem }),
       );
-      fireEvent.click(
-        await page.findByRole("button", { name: en.common.retry }),
+      await pressWhenEnabled(() =>
+        page.getByRole("button", { name: en.common.retry }),
       );
-      const action = await page.findByRole("button", {
-        name: en.common.reload,
-      });
+      await page.findByRole("button", { name: en.common.reload });
       expect(page.getByRole("alert").textContent).toBe(
         `${en.common.partLoadFailed} ${dirty ? en.common.partSaveReload : en.common.partReload}`,
       );
       expect(reload).not.toHaveBeenCalled();
-      fireEvent.click(action);
+      await pressWhenEnabled(() =>
+        page.getByRole("button", { name: en.common.reload }),
+      );
       expect(reload).toHaveBeenCalledTimes(1);
       expect(load).toHaveBeenCalledTimes(2);
     } finally {

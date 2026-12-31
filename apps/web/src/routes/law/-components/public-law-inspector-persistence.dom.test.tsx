@@ -8,6 +8,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { browserStorage } from "@/lib/account/browser-storage";
 
@@ -365,11 +366,11 @@ test("the public sidebar rail can reveal and retry a failed member menu", async 
     </IntlProvider>,
     { onCaughtError: () => undefined },
   );
-  const toggle = await view.findByRole("button", {
-    name: en.inspector.showPane,
-  });
+  await view.findByRole("button", { name: en.inspector.showPane });
   expect(view.queryByRole("alert")).toBeNull();
-  fireEvent.click(toggle);
+  await pressWhenEnabled(() =>
+    view.getByRole("button", { name: en.inspector.showPane }),
+  );
   fireEvent.click(await view.findByRole("button", { name: en.common.retry }));
   await view.findByText(en.common.done);
   expect(attempts).toBe(2);
