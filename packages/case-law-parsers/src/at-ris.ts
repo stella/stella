@@ -21,7 +21,6 @@ import { pushEach } from "@stll/collections";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 /** Parse the publisher-structured XML served by Austria's RIS. */
 import { load } from "@stll/html";
-import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   type Block,
   type DocumentAst,
@@ -466,22 +465,78 @@ const resolveXmlMarginNumbers = (
   };
 };
 
+const LEADING_BRACKET_MARGIN_RE = /^\[(?<num>[1-9]\d{0,3})\]\s+/u;
+
+const isBracketBodyParagraph = (block: Block): block is ParagraphBlock =>
+  block.type === "paragraph" &&
+  block.role !== "closing" &&
+  block.role !== "signature" &&
+  block.role !== "publisher-note" &&
+  block.role !== "intro" &&
+  block.role !== "case-number" &&
+  !isApparatusRole(block.role);
+
+/**
+ * Extract strict OGH `[N]` margin numbers directly from printed brackets.
+ * Never synthesizes numbers for unnumbered or dot-numbered paragraphs, ignores
+ * trailing endnotes (`[1]`, `[2]` after unnumbered reasoning paragraphs), and
+ * flags doubt on any gap, late start, jump, or restarted series.
+ */
 const applyBracketMarginNumbers = (
   blocks: readonly Block[],
 ): { blocks: Block[]; doubt: boolean } => {
-  const numbering = extractCourtParagraphNumbers(blocks);
-  if (numbering.type !== "numbered" || numbering.style !== "bracket") {
+  const candidates: { blockIndex: number; number: number }[] = [];
+  let unnumberedBodyBeforeFirst = 0;
+
+  for (const [blockIndex, block] of blocks.entries()) {
+    if (!isBracketBodyParagraph(block)) {
+      continue;
+    }
+    const match = LEADING_BRACKET_MARGIN_RE.exec(block.plainText);
+    const num = match?.groups?.["num"];
+    if (
+      match !== null &&
+      num !== undefined &&
+      block.plainText.slice(match[0].length).trim() !== ""
+    ) {
+      candidates.push({ blockIndex, number: Number(num) });
+    } else if (candidates.length === 0 && block.role === "argumentation") {
+      unnumberedBodyBeforeFirst += 1;
+    }
+  }
+
+  if (candidates.length < 2) {
     return { blocks: [...blocks], doubt: false };
   }
-  const values = numbering.blocks.flatMap((block) =>
-    block.type === "paragraph" && block.number !== undefined
-      ? [block.number]
-      : [],
-  );
+  const values = candidates.map(({ number }) => number);
   if (!isStrictSequenceFromOne(values)) {
     return { blocks: [...blocks], doubt: true };
   }
-  return { blocks: numbering.blocks, doubt: false };
+  // Trailing endnotes `[1]`, `[2]` appear only after unnumbered reasoning.
+  if (unnumberedBodyBeforeFirst >= 2) {
+    return { blocks: [...blocks], doubt: false };
+  }
+
+  const byIndex = new Map(
+    candidates.map(({ blockIndex, number }) => [blockIndex, number]),
+  );
+  const numbered = blocks.map((block, index): Block => {
+    const num = byIndex.get(index);
+    if (num === undefined || block.type !== "paragraph") {
+      return block;
+    }
+    const inlines = stripInlineLinePrefix(
+      normalizeInlineLine(block.inlines),
+      LEADING_BRACKET_MARGIN_RE,
+    ).line.inlines;
+    return {
+      ...block,
+      number: num,
+      inlines,
+      plainText: plainTextOf(inlines),
+    };
+  });
+  return { blocks: numbered, doubt: false };
 };
 
 const buildTableBlock = (

@@ -574,4 +574,75 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       ),
     ).toBe(true);
   });
+
+  it("never synthesizes a missing [N] number, ignores trailing [1]/[2] notes, and flags doubt on jumps or restarts", () => {
+    const missingFirst = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">Einleitender Absatz ohne Nummer.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zweiter Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[3] Dritter Absatz.</absatz>',
+    );
+    expect(missingFirst.marginNumberDoubt).toBe(true);
+    expect(
+      missingFirst.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const mixedDot = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Erster Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zweiter Absatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">3. Kein Klammerabsatz.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[4] Vierter Absatz.</absatz>',
+    );
+    expect(mixedDot.marginNumberDoubt).toBe(true);
+    expect(
+      mixedDot.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const trailingNotes = parseBody(
+      "<ueberschrift>Begründung</ueberschrift>" +
+        '<absatz ct="begruendung">Erster unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">Zweiter unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">Dritter unnummerierter Absatz der Begründung.</absatz>' +
+        '<absatz ct="begruendung">[1] Erste Endnote zur Literatur.</absatz>' +
+        '<absatz ct="begruendung">[2] Zweite Endnote zur Literatur.</absatz>',
+    );
+    expect(
+      trailingNotes.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const jumped = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zwei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[3] Drei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[9] Neun.</absatz>',
+    );
+    expect(jumped.marginNumberDoubt).toBe(true);
+    expect(
+      jumped.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+
+    const restarted = parseBody(
+      "<ueberschrift>Rechtliche Beurteilung</ueberschrift>" +
+        '<absatz ct="rechtlichebeurteilung">[1] Eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Zwei.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[1] Neustart eins.</absatz>' +
+        '<absatz ct="rechtlichebeurteilung">[2] Neustart zwei.</absatz>',
+    );
+    expect(restarted.marginNumberDoubt).toBe(true);
+    expect(
+      restarted.documentAst.blocks.every(
+        (b) => b.type !== "paragraph" || b.number === undefined,
+      ),
+    ).toBe(true);
+  });
 });
