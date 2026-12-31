@@ -775,6 +775,32 @@ const sendWithPublishedField = async (
   }
 };
 
+type FileTranscriptOptions = {
+  fileFieldId: string | undefined;
+  hasThreadContent: boolean;
+  shownBesideFile: boolean;
+};
+
+const useFileTranscript = ({
+  fileFieldId,
+  hasThreadContent,
+  shownBesideFile,
+}: FileTranscriptOptions) => {
+  // Open on the first answer, but leave the document clear when the same
+  // conversation is already visible beside it. Manual toggles last until
+  // the conversation changes presentation.
+  const autoOpen = hasThreadContent && !shownBesideFile;
+  // Each reveal gets a fresh request, including repeated clicks on the
+  // same passage. Allow reopening the transcript between reveals.
+  const passage = useInspectorCommandStore(({ pdfPassage }) =>
+    pdfPassage?.tabId === fileFieldId ? pdfPassage : null,
+  );
+  return useKeyedState(
+    passage ? [autoOpen, passage] : autoOpen,
+    autoOpen && passage === null,
+  );
+};
+
 const OpenFileChatOverlay = ({
   workspaceId,
   chatThreadId,
@@ -1142,11 +1168,12 @@ const OpenFileChatOverlay = ({
   });
   const shownBesideFile = inMain || inSide;
   const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
-  // Open on the first answer, but leave the document clear when the same
-  // conversation is already visible beside it. Manual toggles last until
-  // the conversation changes presentation.
-  const autoOpen = hasThreadContent && !shownBesideFile;
-  const [panelOpen, setPanelOpen] = useKeyedState(autoOpen, autoOpen);
+  const activeFileFieldId = activeFile?.fileFieldId;
+  const [panelOpen, setPanelOpen] = useFileTranscript({
+    fileFieldId: activeFileFieldId,
+    hasThreadContent,
+    shownBesideFile,
+  });
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
     getCreateDocumentDraftPersistence(activeDraft.toolCallId).status ===
@@ -1731,7 +1758,6 @@ const OpenFileChatOverlay = ({
   const pendingFileChatDraft = useInspectorCommandStore(
     (state) => state.pendingFileChatDraft,
   );
-  const activeFileFieldId = activeFile?.fileFieldId;
   const fileChatDraft =
     pendingFileChatDraft !== null &&
     activeFileFieldId !== undefined &&

@@ -872,6 +872,24 @@ test("moving a file chat to main restores Preview with the conversation tucked a
   );
   testing.fireEvent.keyDown(window, { key: "Escape" });
   expect(reopenButton()).not.toBeNull();
+
+  const reveal = (tabId: string) =>
+    testing.act(() => {
+      useInspectorCommandStore
+        .getState()
+        .requestPdfPassage({ tabId, text: "lease term" });
+    });
+  for (let click = 0; click < 2; click++) {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.chat.aiThread }),
+    );
+    if (click === 0) {
+      reveal("another-file");
+    }
+    expect(testing.screen.queryByRole("button", hide)).not.toBeNull();
+    reveal(leaseFile.id);
+    expect(reopenButton()).not.toBeNull();
+  }
 });
 
 test("a letter typed as a document's new chat opens is kept with the new chat", async () => {
