@@ -1,9 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { SIGNAL_KIND, SIGNAL_VIEW } from "@stll/api-contract/signals";
+import { defaultConfig } from "@stll/db-load-gate/health";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member } from "@/api/db/auth-schema";
@@ -20,7 +21,11 @@ import {
   prepareSkillCitations,
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
+import { createSafeId } from "@/api/lib/branded-types";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import { DECLARED_SCHEDULER_JOBS } from "@/api/lib/scheduler/jobs";
 import { signalListConditions } from "@/api/lib/signals/read";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { takeLawSuggestions } from "@/api/tests/helpers/law-suggestions";
@@ -29,11 +34,213 @@ import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
-import { processSkillLawChange } from "./skill-law-watch";
+import {
+  processSkillLawChange,
+  runLawWatchBatch,
+  SKILL_LAW_WATCH_TASK,
+  WORK_PAGE,
+} from "./skill-law-watch";
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill law watch",
   () => {
+    test("the scheduler owner waits for disk, then drains a full page on the next minute without ingestion SELECT", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient();
+          const [access] =
+            await db.execute(sql`SELECT current_user = pg_get_userbyid(relowner) AS owner,
+          has_table_privilege('stella_ingestion', oid,'SELECT') AS readable
+          FROM pg_class WHERE oid='public.legislation_work_changes'::regclass`);
+          expect(access).toMatchObject({ owner: true, readable: false });
+          const start = -2_000_000;
+          await db.execute(sql`INSERT INTO legislation_work_changes(id,country,eli) OVERRIDING SYSTEM VALUE
+          SELECT ${start}::integer+n,'CZE','fixture/load-watch/'||n FROM generate_series(1,${WORK_PAGE}::integer)n`);
+          const run = async (minute: string, value: number) =>
+            await runLawWatchBatch({
+              db,
+              logger,
+              signal: new AbortController().signal,
+              now: new Date(minute),
+              config: schedulerBackfillConfig({
+                ...defaultConfig,
+                busyWindows: [
+                  { start: "09:00", end: "09:01", timeZone: "UTC" },
+                ],
+              }),
+              readEbsSignal: async () => ({
+                indicator: "ebs_balance",
+                kind: value < 65 ? "stop" : "normal",
+                value,
+                threshold: 65,
+                observedAt: minute,
+                reason: "Fixture disk balance",
+              }),
+            });
+          try {
+            expect(
+              DECLARED_SCHEDULER_JOBS.find(
+                (job) => job.task === SKILL_LAW_WATCH_TASK,
+              )?.schedule,
+            ).toEqual({ type: "interval", everyMs: 60_000 });
+            expect(await run("2026-12-31T08:59:00Z", 10)).toBeNull();
+            expect(await run("2026-12-31T09:00:00Z", 100)).toBeNull();
+            expect(await run("2026-12-31T09:01:00Z", 100)).toMatchObject({
+              acknowledged: WORK_PAGE,
+              inserted: 0,
+            });
+          } finally {
+            await db
+              .delete(legislationWorkChanges)
+              .where(
+                sql`${legislationWorkChanges.id} BETWEEN ${start + 1} AND ${start + WORK_PAGE}`,
+              );
+          }
+        },
+      );
+    });
+
+    test("a full citation page publishes three distinct skills per UTC day, waits through restarts and replaces pending wording", async () => {
+      await withGatedTestClients(
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+        async ({ openClient }) => {
+          const { db } = openClient({ max: 4 });
+          const owner = await seedSkillMonitorScaling(db, 1);
+          const { organizationId, userId } = owner;
+          const history = await seedSkillLawHistory(db);
+          const legislationDb = transactionScopedDb(db);
+          try {
+            await takeLawSuggestions(db, organizationId);
+            const body = "§ 204/1 o. s. ř.";
+            const prepared = await prepareSkillCitations(body, legislationDb);
+            expect(prepared.rows).toHaveLength(1);
+            const ids = Array.from({ length: 8 }, () =>
+              createSafeId<"agentSkill">(),
+            );
+            await owner.scopedDb(async (tx) => {
+              await tx.insert(agentSkills).values(
+                ids.map((id, i) => ({
+                  id,
+                  userId,
+                  organizationId,
+                  body,
+                  scope: "team" as const,
+                  origin: "authored" as const,
+                  slug: `watch-${String(i)}`,
+                  name: `Watch ${String(i)}`,
+                  description: "Exercise",
+                  contentHash: "1".repeat(64),
+                })),
+              );
+              for (const skillId of ids) {
+                await rewriteSkillCitations(tx, {
+                  organizationId,
+                  skillId,
+                  prepared,
+                });
+              }
+            });
+            await history.publish({
+              from: "2097-01-01",
+              text: "(1) Lhůta je deset dní.",
+            });
+            await history.publish({
+              from: "2098-01-01",
+              text: "(1) Lhůta je dvacet dní.",
+            });
+            const latest = "(1) Lhůta je třicet dní.";
+            await history.publish({ text: latest });
+            const nextWork = async () => {
+              const [row] = await db
+                .select()
+                .from(legislationWorkChanges)
+                .where(eq(legislationWorkChanges.eli, history.eli))
+                .orderBy(desc(legislationWorkChanges.id))
+                .limit(1);
+              return row ?? panic("Expected waiting citations");
+            };
+            const emitted = async () =>
+              await db
+                .select({ evidence: signals.evidence })
+                .from(signals)
+                .where(eq(signals.organizationId, organizationId));
+            const run = async () =>
+              await processSkillLawChange(db, await nextWork(), legislationDb);
+            const work = await nextWork();
+            const first = await Promise.all([
+              processSkillLawChange(db, work, legislationDb),
+              processSkillLawChange(db, work, legislationDb),
+            ]);
+            expect(
+              first.map((r) => r.inserted).toSorted((a, b) => a - b),
+            ).toEqual([0, 3]);
+            expect(await run()).toMatchObject({ inserted: 0, deferred: 1 });
+            const dayOne = await emitted();
+            expect(dayOne).toHaveLength(3);
+            expect(
+              new Set(
+                dayOne.map(
+                  ({ evidence }) =>
+                    evidence.kind === SIGNAL_KIND.LAW_CHANGE &&
+                    evidence.skillId,
+                ),
+              ).size,
+            ).toBe(3);
+            for (const row of dayOne) {
+              expect(row.evidence).toMatchObject({ now: latest });
+            }
+            const advance = async () =>
+              await db
+                .update(signals)
+                .set({
+                  createdAt: sql`${signals.createdAt} - interval '1 day'`,
+                })
+                .where(eq(signals.organizationId, organizationId));
+            // The first three have seen the old notice. The pending five
+            // must get the corrected text, even from the original queue item.
+            const waiting = await nextWork();
+            const corrected = "(1) Lhůta je čtyřicet dní.";
+            await history.publish({ text: corrected });
+            await advance();
+            expect(
+              await processSkillLawChange(db, waiting, legislationDb),
+            ).toMatchObject({ inserted: 3, deferred: 1 });
+            expect(await run()).toMatchObject({ inserted: 0, deferred: 1 });
+            await advance();
+            expect(await run()).toMatchObject({ inserted: 2, acknowledged: 1 });
+            const all = await emitted();
+            expect(all).toHaveLength(8);
+            expect(
+              new Set(
+                all.map(
+                  ({ evidence }) =>
+                    evidence.kind === SIGNAL_KIND.LAW_CHANGE &&
+                    evidence.skillId,
+                ),
+              ).size,
+            ).toBe(8);
+            expect(
+              all.filter(
+                ({ evidence }) =>
+                  evidence.kind === SIGNAL_KIND.LAW_CHANGE &&
+                  evidence.now === corrected,
+              ),
+            ).toHaveLength(5);
+            expect(
+              await db.$count(
+                agentSkillLawJobs,
+                eq(agentSkillLawJobs.organizationId, organizationId),
+              ),
+            ).toBe(8);
+          } finally {
+            await owner.cleanup();
+            await history.cleanup();
+          }
+        },
+      );
+    });
+
     test.each(["dated", "undated"] as const)(
       "%s changes follow the active skill and its managers",
       async (kind) => {

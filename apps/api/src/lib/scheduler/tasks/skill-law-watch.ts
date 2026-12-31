@@ -9,22 +9,30 @@ import {
   gte,
   inArray,
   isNull,
+  sql,
 } from "drizzle-orm";
 
 import {
   SCOUT_KEY,
   SIGNAL_KIND,
   SIGNAL_SEVERITY,
+  SIGNAL_STATUSES,
 } from "@stll/api-contract/signals";
-import { decideStart } from "@stll/db-load-gate/health";
+import { decideStart, type Signal } from "@stll/db-load-gate/health";
 
-import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import {
+  BACKFILL_TABLE_CONTENTION,
+  createDatabaseLoadVerdictReader,
+} from "@/api/db/backfill-runtime";
 import {
   agentSkillCitations as citations,
   agentSkillLawJobs,
   legislationWorkChanges as changes,
   organizationSettings,
+  signals,
 } from "@/api/db/schema";
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
+import type { Transaction } from "@/api/db/types";
 import {
   lawChangeDedupeKey,
   provisionKey,
@@ -33,6 +41,7 @@ import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
 import { runDueSkillLawPublication } from "@/api/lib/agent-skills/law-proposals";
 import { lawSuggestionsRun } from "@/api/lib/agent-skills/law-suggestions";
 import {
+  lockOrganizationSettingsWrites,
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -53,6 +62,8 @@ import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
 export const SKILL_LAW_WATCH_TASK = "agentSkills.watchLawChanges";
 export const WORK_PAGE = 256;
 const CITATION_PAGE = 8;
+const LOCK_WAIT_MS = 500;
+const DAILY_HINTS = 3;
 type Work = typeof changes.$inferSelect;
 type Citation = typeof citations.$inferSelect;
 type LawJob = typeof agentSkillLawJobs.$inferInsert;
@@ -60,6 +71,55 @@ type LawJob = typeof agentSkillLawJobs.$inferInsert;
 type OrganizationProposals = {
   signals: NewSignal[];
   jobs: Map<string, Pick<LawJob, "skillId" | "citationId">>;
+};
+
+// The same UTC day as the law model-call budget. Count all statuses.
+// Exclude repeats before taking places so a replay can reach the next hint.
+const publishWithinDay = async (
+  tx: Transaction,
+  organizationId: Citation["organizationId"],
+  proposed: NewSignal[],
+) => {
+  const seen = await readLeading(
+    tx
+      .select({ key: signals.dedupeKey })
+      .from(signals)
+      .where(
+        and(
+          eq(signals.organizationId, organizationId),
+          inArray(
+            signals.dedupeKey,
+            proposed.map((item) => item.dedupeKey),
+          ),
+        ),
+      ),
+    CITATION_PAGE,
+  );
+  const fresh = proposed.filter(
+    (item) => !seen.some((row) => row.key === item.dedupeKey),
+  );
+  const today = await readLeading(
+    tx
+      .select({ id: signals.id })
+      .from(signals)
+      .where(
+        and(
+          eq(signals.organizationId, organizationId),
+          eq(signals.kind, SIGNAL_KIND.LAW_CHANGE),
+          // Use the organization/status/created-at index for today alone.
+          inArray(signals.status, SIGNAL_STATUSES),
+          gte(signals.createdAt, sql`date_trunc('day',now(),'UTC')`),
+        ),
+      ),
+    DAILY_HINTS,
+  );
+  const remaining = DAILY_HINTS - today.length;
+  const { inserted } = await emitSignals({
+    tx,
+    organizationId,
+    signals: fresh.slice(0, remaining),
+  });
+  return { inserted, waiting: fresh[remaining]?.dedupeKey };
 };
 
 /** The citations of organizations that take law suggestions now. */
@@ -103,6 +163,7 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
   const { work, acknowledged } = await withAggregateTransaction(
     db,
     async (tx) => {
+      await setSharedLockTimeout(tx, LOCK_WAIT_MS);
       // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
       const page = await readLeading(
         tx
@@ -140,6 +201,20 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
   return { ...result, acknowledged: acknowledged + result.acknowledged };
 };
 
+// Resume just before the earliest waiting citation. Re-read its wording
+// so later amendments cannot keep restarting this page at the first skill.
+const positionBeforeWaiting = (
+  batch: readonly Citation[],
+  waiting: ReadonlySet<string>,
+  work: Work,
+) => {
+  const index = batch.findIndex((row) => waiting.has(row.id));
+  const before = index > 0 ? batch[index - 1] : undefined;
+  return before
+    ? { skillCursor: before.id, skillVersion: null }
+    : { skillCursor: work.skillCursor, skillVersion: work.skillVersion };
+};
+
 export const processSkillLawChange = async (
   db: SchedulerDb,
   work: Work,
@@ -162,7 +237,6 @@ export const processSkillLawChange = async (
       changes: Awaited<ReturnType<typeof readSkillLawChanges>>;
     }
   >();
-  let resume: Pick<Work, "skillCursor" | "skillVersion"> | undefined;
   for (const citation of batch) {
     const key = provisionKey(citation);
     if (!observations.has(key)) {
@@ -170,19 +244,16 @@ export const processSkillLawChange = async (
       const result = await readSkillLawChanges(
         citation,
         legislationDb,
-        citation.id === work.skillCursor ? work.skillVersion : null,
+        "latest",
       );
       observations.set(key, { citation, changes: result });
       if (result.isErr()) {
         break;
       }
-      if (result.value.next) {
-        resume = { skillCursor: citation.id, skillVersion: result.value.next };
-        break;
-      }
     }
   }
   return await withAggregateTransaction(db, async (tx) => {
+    await setSharedLockTimeout(tx, LOCK_WAIT_MS);
     // audit: skip - the queue checkpoint is ephemeral. emitSignals records the durable events in this transaction.
     const [claimed] = await tx
       .delete(changes)
@@ -211,6 +282,9 @@ export const processSkillLawChange = async (
         ),
       ),
     ];
+    // Two workers can claim different work for the same organization.
+    // Serialize the budget check and publication, including a settings change.
+    await lockOrganizationSettingsWrites({ tx, organizationIds });
     const enabled = await readBounded(
       tx
         .select({
@@ -237,11 +311,11 @@ export const processSkillLawChange = async (
       Citation["organizationId"],
       OrganizationProposals
     >();
-    let deferred = false;
+    const waiting = new Set<string>();
     for (const { citation, changes: result } of observations.values()) {
       if (result.isErr()) {
         // Rotate a failed item behind other pending works, preserving its progress.
-        deferred = true;
+        waiting.add(citation.id);
         break;
       }
       const { organizationId, skillId, provision, anchor, country, eli } =
@@ -315,11 +389,17 @@ export const processSkillLawChange = async (
     }
     for (const [organizationId, proposed] of proposals) {
       // db-await-in-loop: one emission, and one announcement, per organization
-      const emitted = await emitSignals({
+      const emitted = await publishWithinDay(
         tx,
         organizationId,
-        signals: proposed.signals,
-      });
+        proposed.signals,
+      );
+      if (emitted.waiting !== undefined) {
+        const blocked =
+          proposed.jobs.get(emitted.waiting) ??
+          panic("Missing citation for waiting hint");
+        waiting.add(blocked.citationId);
+      }
       for (const { id: signalId, dedupeKey } of emitted.inserted) {
         const job =
           proposed.jobs.get(dedupeKey) ??
@@ -331,23 +411,44 @@ export const processSkillLawChange = async (
       await tx.insert(agentSkillLawJobs).values(pending);
       inserted = pending.length;
     }
-    if (deferred) {
-      await requeue({
-        skillCursor: work.skillCursor,
-        skillVersion: work.skillVersion,
-      });
+    if (waiting.size) {
+      await requeue(positionBeforeWaiting(batch, waiting, work));
       return { acknowledged: 0, inserted, deferred: 1 };
     }
     const last = batch.at(-1);
-    if (!resume && batchRead.type === "partial" && last) {
-      resume = { skillCursor: last.id, skillVersion: null };
-    }
-    if (resume) {
-      await requeue(resume);
+    if (batchRead.type === "partial" && last) {
+      await requeue({ skillCursor: last.id, skillVersion: null });
       return { acknowledged: 0, inserted, deferred: 0 };
     }
     return { acknowledged: 1, inserted, deferred: 0 };
   });
+};
+
+export const runLawWatchBatch = async ({
+  db,
+  logger,
+  signal,
+  now,
+  config = schedulerBackfillConfig(),
+  readEbsSignal,
+}: Pick<Parameters<SchedulerTask>[0], "db" | "logger" | "signal"> & {
+  now: Date;
+  config?: ReturnType<typeof schedulerBackfillConfig>;
+  readEbsSignal?: () => Promise<Signal>;
+}) => {
+  const verdict = await createDatabaseLoadVerdictReader({
+    tableContention: BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH,
+    warn: logger.warn,
+    clock: () => now.getTime(),
+    config,
+    ...(readEbsSignal ? { readEbsSignal } : {}),
+  })();
+  if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
+    logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
+    return null;
+  }
+  signal.throwIfAborted();
+  return await watchSkillLawChanges(db);
 };
 
 export const runSkillLawWatch: SchedulerTask = async ({
@@ -358,25 +459,14 @@ export const runSkillLawWatch: SchedulerTask = async ({
   runId,
   signal,
 }) => {
-  const config = schedulerBackfillConfig();
-  const verdict = await createDatabaseLoadVerdictReader({
-    db: {
-      transaction: async (work) => await withAggregateTransaction(db, work),
-    },
-    warn: logger.warn,
-    tableName: "legislation_work_changes",
-    config,
-  })();
-  if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
-    logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
+  const now = dueAt.claimedAtDate();
+  const result = await runLawWatchBatch({ db, logger, signal, now });
+  if (!result) {
     return Result.ok();
   }
-  signal.throwIfAborted();
-  const result = await watchSkillLawChanges(db);
   // audit: skip — queue observations are recorded by the signal event owner
   logger.info("scheduler.skill_law_watch", result);
   signal.throwIfAborted();
-  const now = dueAt.claimedAtDate();
   const outcome = await runDueSkillLawPublication({ db, now });
   logger.info("scheduler.skill_law_publication", { outcome });
   signal.throwIfAborted();

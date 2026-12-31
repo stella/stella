@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, inArray, or, sql } from "drizzle-orm";
 
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
@@ -295,7 +295,7 @@ const PAGE_SIZE = VERSION_CHANGE_COMPARISON_BATCH_MAX;
 export const readSkillLawChanges = async (
   citation: Citation,
   legislationDb: LegislationReadDb,
-  cursor: VersionCursor | null = null,
+  after: VersionCursor | null | "latest" = null,
 ): Promise<
   Result<
     { items: SkillLawChange[]; next: VersionCursor | null },
@@ -375,6 +375,11 @@ export const readSkillLawChanges = async (
     return panic("Missing dated citation version");
   }
 
+  // The watch compares the skill directly with the newest eligible text.
+  // Never publish an intermediate wording while a later page is waiting.
+  const latest = after === "latest";
+  const cursor = latest ? null : after;
+  const order = latest ? desc : asc;
   const candidates = await legislationDb(
     async (tx) =>
       await tx
@@ -399,10 +404,10 @@ export const readSkillLawChanges = async (
           ]),
         )
         .orderBy(
-          asc(legislationDocuments.versionValidFrom),
-          asc(legislationDocuments.id),
+          order(legislationDocuments.versionValidFrom),
+          order(legislationDocuments.id),
         )
-        .limit(PAGE_SIZE + 1),
+        .limit(latest ? 1 : PAGE_SIZE + 1),
   );
 
   const page = candidates.slice(0, PAGE_SIZE);
