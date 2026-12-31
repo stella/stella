@@ -1034,12 +1034,16 @@ const DocxBrowserEditorErrorFallback = ({
 };
 
 const DraftConflictDialog = ({
+  diverged,
   file,
   resolve,
 }: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
   const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
+  const draftDescription = diverged
+    ? t("folio.unsentNewerVersion")
+    : t("folio.unsavedCopyOnlyInWindow");
   const downloadAction = (
     <Button
       key="download"
@@ -1067,7 +1071,7 @@ const DraftConflictDialog = ({
           <AlertDialogDescription>
             {textOnly
               ? t("folio.unsavedCopyNotKeptDescription")
-              : t("workspaces.files.desktopEdit.draftConflict")}
+              : draftDescription}
             {downloadRequested && textOnly && (
               <span className="block">
                 {t("folio.unsavedCopyDownloadText")}
@@ -1088,14 +1092,7 @@ const DraftConflictDialog = ({
               textOnly ? (
                 downloadAction
               ) : (
-                <Button
-                  variant="destructive"
-                  disabled={!downloadRequested}
-                  disabledReason={t(
-                    "workspaces.files.desktopEdit.draftConflict",
-                  )}
-                  onClick={() => resolve(true)}
-                >
+                <Button variant="destructive" onClick={() => resolve(true)}>
                   {t("folio.discardChanges")}
                 </Button>
               )

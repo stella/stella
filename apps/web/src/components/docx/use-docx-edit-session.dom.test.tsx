@@ -852,6 +852,7 @@ for (const discard of [false, true]) {
     });
     await waitFor(() => expect(session().conflict).not.toBeNull());
     const conflict = session().conflict;
+    expect(conflict?.diverged).toBe(true);
     expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
     await act(async () => {
       conflict?.resolve(discard);

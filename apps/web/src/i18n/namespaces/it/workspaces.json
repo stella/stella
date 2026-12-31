@@ -902,7 +902,6 @@
         "action": "Modifica nell’app desktop",
         "authRequiredDescription": "Aggiorna stella e accedi di nuovo prima di usare la modifica desktop.",
         "authRequiredTitle": "La tua sessione è scaduta",
-        "draftConflict": "Scarica la bozza e verifica che la copia si apra prima di eliminare la bozza.",
         "editInApplication": "Modifica in <bdi>{application}</bdi>",
         "editLocallyPrompt": "Modifica questo file in locale e sincronizza le modifiche con stella.",
         "notOpenedDescription": "stella desktop non ha confermato l’apertura di <bdi>{application}</bdi>. Avvia stella desktop e riprova.",

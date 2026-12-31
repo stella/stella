@@ -14,6 +14,7 @@ export type FileTab = {
   justificationFieldId?: string | undefined;
   justificationRequestSeq?: number | undefined;
   propertyId?: string | undefined;
+  filePropertiesOpen?: boolean;
   metadataLane?: "closed" | "expanded" | undefined;
   facet?: FileFacet | undefined;
   facetPulseSeq?: number | undefined;
