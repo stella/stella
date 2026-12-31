@@ -1742,7 +1742,28 @@ const renderBlocksWithHoldingZone = ({
 
 const NO_ANNOTATION_ANCHORS: readonly AnnotationAnchorSource[] = [];
 
-export const DecisionText = ({
+/**
+ * What a decision's stored text gives the page. Read by `DecisionText`
+ * and handed to the page as a prop, so the React Compiler keeps it while the
+ * page redraws: the link targets reach every block through a context.
+ */
+const storedDecisionBody = ({
+  documentAst,
+  fulltext,
+  textFields,
+}: Pick<ReaderDecision, "documentAst" | "fulltext" | "textFields">) => {
+  const ast = parseDocumentAst(documentAst);
+  const admittedBody = decisionBodyContent({ ast, fulltext, textFields });
+  const renderedBlocks = decisionDrawnBlocks(admittedBody);
+  return {
+    admittedBody,
+    ast,
+    renderedBlocks,
+    targets: documentTargets(renderedBlocks),
+  };
+};
+
+const DecisionPage = ({
   renderAiHeadnotes,
   annotationAnchors = NO_ANNOTATION_ANCHORS,
   decision,
@@ -1755,15 +1776,12 @@ export const DecisionText = ({
   sectionMap,
   articleRef,
   placements,
-}: DecisionTextProps) => {
+  stored: { admittedBody, ast, renderedBlocks, targets },
+}: DecisionTextProps & {
+  stored: ReturnType<typeof storedDecisionBody>;
+}) => {
   const messages = useReaderMessages();
 
-  const ast = parseDocumentAst(decision.documentAst);
-  const admittedBody = decisionBodyContent({
-    ast,
-    fulltext: decision.fulltext,
-    textFields: decision.textFields,
-  });
   const addsPlaintext =
     admittedBody.supplementDiagnostic === null &&
     admittedBody.content.type === "fulltext" &&
@@ -1777,7 +1795,6 @@ export const DecisionText = ({
   const bodyBlocks = primary.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
-  const renderedBlocks = decisionDrawnBlocks(admittedBody);
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -2062,7 +2079,7 @@ export const DecisionText = ({
       ]}
     >
       <div className="reader-case-law">
-        <ReaderDocumentTargets value={documentTargets(renderedBlocks)}>
+        <ReaderDocumentTargets value={targets}>
           <AnswerActivationProvider activate={onAnnotationActivate}>
             {body}
           </AnswerActivationProvider>
@@ -2075,6 +2092,10 @@ export const DecisionText = ({
     </SourceLinkPolicyProvider>
   );
 };
+
+export const DecisionText = (props: DecisionTextProps) => (
+  <DecisionPage {...props} stored={storedDecisionBody(props.decision)} />
+);
 
 const DissentByline = ({ judges }: { judges: ReaderDecision["judges"] }) => {
   const messages = useReaderMessages();
