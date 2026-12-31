@@ -59,6 +59,7 @@ import {
   euEcjFixture,
   huBhgyFixture,
   italianCrawlFixture,
+  PL_UOKIK_RULING_PDF,
   plKioFixture,
   plKisFixture,
   plNcourtFixture,
@@ -2465,6 +2466,11 @@ const documentTransport = async (key: AdapterKey) => {
         }),
     );
   }
+  // Every replay reads the file again, so the long decision gives way to a one-page ruling.
+  const { buildDecision } =
+    key === "pl-uokik"
+      ? plUokikFixture({ file: PL_UOKIK_RULING_PDF })
+      : CASE_LAW_CONFORMANCE_FIXTURES[key]();
   let transport: typeof fetch | undefined;
   await withTestFetch(
     asFetchMock(async () => panic("Missing document mock")),
@@ -2472,7 +2478,7 @@ const documentTransport = async (key: AdapterKey) => {
       await withTestFetchInterceptor(async (input, init, delegate) => {
         transport = delegate;
         return await delegate(input, init);
-      }, CASE_LAW_CONFORMANCE_FIXTURES[key]().buildDecision),
+      }, buildDecision),
   );
   const enrolled = transport ?? panic(`Missing document transport for ${key}`);
   if (key === "cz-nss") {
