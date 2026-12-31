@@ -6050,16 +6050,21 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
             bun --filter @stll/web test:e2e -- --grep-invert='route-smoke' "${args[@]}" || status=$?
           if [[ "$E2E_MODE" == full ]]; then
-            # Shard the uniform-cost geometry matrix independently; cheap tests
-            # must not displace its cases onto one shard. Both batches share the
-            # measured wall-time budget, including container overhead.
-            # Preserve both blob reports, including when geometry fails.
+            # Shard the uniform-cost matrices independently, geometry and then
+            # steady arrival; cheap tests must not displace their cases onto one
+            # shard. All batches share the measured wall-time budget, including
+            # container overhead.
+            # Preserve every blob report, including when a batch fails.
             shopt -s nullglob
-            trap 'mkdir -p apps/web/e2e/test-results/blob-report; for report in apps/web/e2e/test-results/geometry/blob-report/*.zip; do cp "$report" apps/web/e2e/test-results/blob-report/; done' EXIT
+            trap 'mkdir -p apps/web/e2e/test-results/blob-report; for report in apps/web/e2e/test-results/{geometry,steady}/blob-report/*.zip; do cp "$report" apps/web/e2e/test-results/blob-report/; done' EXIT
             E2E_OUTPUT_DIR=test-results/geometry \
               PLAYWRIGHT_JSON_OUTPUT_FILE="$GITHUB_WORKSPACE/.cache/playwright-timings/run-geometry-shard.json" \
               bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
               bun --filter @stll/web test:e2e -- --project=docked-chat-geometry --shard=${{ matrix.shard }}/${{ steps.e2e-shards.outputs.count }} || status=$?
+            E2E_OUTPUT_DIR=test-results/steady \
+              PLAYWRIGHT_JSON_OUTPUT_FILE="$GITHUB_WORKSPACE/.cache/playwright-timings/run-steady-shard.json" \
+              bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
+              bun --filter @stll/web test:e2e -- --project=steady-navigation --shard=${{ matrix.shard }}/${{ steps.e2e-shards.outputs.count }} || status=$?
           fi
           bun --preload ./scripts/offline-network-preload.ts scripts/e2e-shard-deadline.ts --check ${{ matrix.shard }} "$SECONDS" || status=$?
           exit "$status"

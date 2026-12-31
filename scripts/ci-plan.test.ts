@@ -4782,6 +4782,14 @@ test.each([1, 2, 3, 4])(
       "--",
       "--project=docked-chat-geometry",
       `--shard=${shard}/4`,
+      `${nodePath.resolve(import.meta.dir, "..")}/.github/actions/setup-playwright/run-in-image.sh`,
+      "bun",
+      "--filter",
+      "@stll/web",
+      "test:e2e",
+      "--",
+      "--project=steady-navigation",
+      `--shard=${shard}/4`,
     ]);
   },
 );
@@ -4816,7 +4824,7 @@ test("every production Playwright shard total comes from the matrix shard source
   const invocationLines = steps.flatMap(({ run }) =>
     (run ?? "").split("\n").filter((line) => line.includes("--shard=")),
   );
-  expect(invocationLines).toHaveLength(2);
+  expect(invocationLines).toHaveLength(3);
   expect(invocationLines.every((line) => line.includes(shardArgument))).toBe(
     true,
   );

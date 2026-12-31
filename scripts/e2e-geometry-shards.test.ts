@@ -42,7 +42,7 @@ const reportSchema = v.object({
   errors: v.array(v.unknown()),
 });
 
-const listGeometry = (args: string[]) => {
+const listCases = (specFile: string, args: string[]) => {
   const reportFileEnv = new Set([
     "PLAYWRIGHT_JSON_OUTPUT_FILE",
     "PLAYWRIGHT_JSON_OUTPUT_NAME",
@@ -78,7 +78,7 @@ const listGeometry = (args: string[]) => {
   const collect = (suites: ListedSuite[], ancestors: string[]) => {
     for (const suite of suites) {
       const titles = [...ancestors, suite.title];
-      if (suite.file.endsWith("docked-chat-geometry.spec.ts")) {
+      if (suite.file.endsWith(specFile)) {
         cases.push(
           ...suite.specs.map(({ title }) => [...titles, title].join(" > ")),
         );
@@ -89,6 +89,11 @@ const listGeometry = (args: string[]) => {
   collect(report.suites, []);
   return cases;
 };
+
+const listGeometry = (args: string[]) =>
+  listCases("docked-chat-geometry.spec.ts", args);
+const listSteady = (args: string[]) =>
+  listCases("steady-navigation.spec.ts", args);
 
 const productionShardRun = () => {
   const workflow = v.parse(
@@ -171,14 +176,42 @@ test("production shards split every geometry viewport evenly without losing host
   }
 }, 75_000);
 
+// timeout: It lists the production Playwright suite six times, one process each.
+test("production shards split every kind of screen's arrivals evenly", () => {
+  const run = productionShardRun();
+  expect(
+    listSteady(["--project=chromium", "--project=heap-growth-canary"]),
+  ).toEqual([]);
+  expect(run).toContain(
+    `--project=steady-navigation --shard=\${{ matrix.shard }}/\${{ steps.e2e-shards.outputs.count }}`,
+  );
+  const project = ["--project=steady-navigation"];
+  const allCases = listSteady(project);
+  const shards = Array.from({ length: E2E_SHARD_COUNT }, (_, index) =>
+    listSteady([...project, `--shard=${index + 1}/${E2E_SHARD_COUNT}`]),
+  );
+  const combined = shards.flat();
+  expect(combined.toSorted()).toEqual(allCases.toSorted());
+  expect(new Set(combined).size).toBe(combined.length);
+  // Playwright rounds each shard up, which leaves the last one the rest.
+  const counts = shards.map((cases) => cases.length);
+  expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(2);
+  const kinds = ["on a desktop", "on a tablet", "on a phone"].map(
+    (kind) => allCases.filter((name) => name.includes(` > ${kind} > `)).length,
+  );
+  expect(kinds.at(0)).toBeGreaterThan(0);
+  expect(kinds).toEqual(kinds.map(() => allCases.length / kinds.length));
+}, 75_000);
+
 test.each([
-  { generalStatus: 0, geometryStatus: 0, expectedStatus: 0 },
-  { generalStatus: 1, geometryStatus: 0, expectedStatus: 1 },
-  { generalStatus: 0, geometryStatus: 2, expectedStatus: 2 },
-  { generalStatus: 1, geometryStatus: 2, expectedStatus: 2 },
+  { generalStatus: 0, geometryStatus: 0, steadyStatus: 0, expectedStatus: 0 },
+  { generalStatus: 1, geometryStatus: 0, steadyStatus: 0, expectedStatus: 1 },
+  { generalStatus: 0, geometryStatus: 2, steadyStatus: 0, expectedStatus: 2 },
+  { generalStatus: 1, geometryStatus: 2, steadyStatus: 0, expectedStatus: 2 },
+  { generalStatus: 0, geometryStatus: 0, steadyStatus: 3, expectedStatus: 3 },
 ])(
-  "geometry runs and retains reports with phase statuses $generalStatus/$geometryStatus",
-  ({ generalStatus, geometryStatus, expectedStatus }) => {
+  "every batch runs and retains reports with statuses $generalStatus/$geometryStatus/$steadyStatus",
+  ({ generalStatus, geometryStatus, steadyStatus, expectedStatus }) => {
     const workspace = mkdtempSync(
       path.join(tmpdir(), "geometry-shard-phases-"),
     );
@@ -203,6 +236,12 @@ case "$*" in
     mkdir -p apps/web/e2e/test-results/geometry/blob-report
     echo geometry > apps/web/e2e/test-results/geometry/blob-report/report-geometry.zip
     exit "$GEOMETRY_STATUS"
+    ;;
+  *--project=steady-navigation*)
+    echo steady >> phases.log
+    mkdir -p apps/web/e2e/test-results/steady/blob-report
+    echo steady > apps/web/e2e/test-results/steady/blob-report/report-steady.zip
+    exit "$STEADY_STATUS"
     ;;
   *)
     echo general >> phases.log
@@ -231,14 +270,15 @@ esac
             E2E_MODE: "full",
             GENERAL_STATUS: String(generalStatus),
             GEOMETRY_STATUS: String(geometryStatus),
+            STEADY_STATUS: String(steadyStatus),
           },
         },
       );
       expect(result.exitCode, result.stderr.toString()).toBe(expectedStatus);
       expect(readFileSync(path.join(workspace, "phases.log"), "utf-8")).toBe(
-        "general\ngeometry\n",
+        "general\ngeometry\nsteady\n",
       );
-      for (const phase of ["general", "geometry"]) {
+      for (const phase of ["general", "geometry", "steady"]) {
         expect(
           readFileSync(
             path.join(
