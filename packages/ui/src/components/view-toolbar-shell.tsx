@@ -118,7 +118,7 @@ export const ViewFilterButtonFace = () => (
 /** The shared border, surface and height around a toolbar chip's actions. */
 export const ViewToolbarChip = ({ children }: { children: ReactNode }) => (
   <span
-    className="bg-muted/50 inline-flex shrink-0 items-center rounded-md border"
+    className="bg-muted-subtle inline-flex shrink-0 items-center rounded-md border"
     data-slot="view-toolbar-chip"
   >
     {children}

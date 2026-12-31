@@ -166,7 +166,7 @@ const PreviewKanbanColumn = ({
   status,
   children,
 }: PreviewKanbanColumnProps) => (
-  <div className="bg-muted/50 flex min-w-0 flex-1 flex-col gap-1.5 rounded-md p-1.5">
+  <div className="bg-muted-subtle flex min-w-0 flex-1 flex-col gap-1.5 rounded-md p-1.5">
     <span className="flex items-center gap-1.5 px-1 text-xs font-medium">
       <span
         className="size-2 shrink-0 rounded-full"
@@ -274,7 +274,7 @@ const PreviewStatusChip = ({ status }: { status: TaskStatus }) => {
   const Icon = STATUS_ICONS[status];
 
   return (
-    <span className="bg-muted/60 text-muted-foreground flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none">
+    <span className="bg-muted text-muted-foreground flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none">
       <Icon className={cn("size-3 shrink-0", STATUS_COLORS[status])} />
       <TruncatedText>{t(labelKey)}</TruncatedText>
     </span>
@@ -496,7 +496,7 @@ const CorrespondencePreview = () => (
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className={cn("bg-muted h-1.5 rounded-full", row.subject)} />
-            <div className="bg-muted/60 h-1 w-1/3 rounded-full" />
+            <div className="bg-muted h-1 w-1/3 rounded-full" />
           </div>
           <div className="bg-muted h-1 w-6 rounded-full" />
         </div>

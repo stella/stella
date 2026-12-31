@@ -74,7 +74,7 @@ export const AnalysisLayers = ({
   }
 
   return (
-    <div className="border-border/60 border-b pb-3">
+    <div className="border-border-subtle border-b pb-3">
       <Layer label={t("caseLaw.analysis.treatment")}>
         <BidiText
           className="text-muted-foreground text-xs leading-relaxed"

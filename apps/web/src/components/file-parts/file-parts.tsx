@@ -320,7 +320,7 @@ const FilePartListItem = ({
         onClick={() => onOpen(row.part)}
         variant="plain"
       >
-        <span className="hover:bg-muted/60 flex min-h-12 w-full min-w-0 items-center gap-3 rounded-s-lg px-3 py-2 text-start">
+        <span className="hover:bg-muted flex min-h-12 w-full min-w-0 items-center gap-3 rounded-s-lg px-3 py-2 text-start">
           <DocumentIcon
             className="size-5 shrink-0"
             fileName={fileName}
@@ -535,7 +535,7 @@ export const FilePartViewer = ({
       </div>
       <div
         className={cn(
-          "bg-muted/30 flex min-h-0 flex-1 flex-col p-2",
+          "bg-muted-subtle flex min-h-0 flex-1 flex-col p-2",
           bottomClearance && "pb-40",
         )}
       >

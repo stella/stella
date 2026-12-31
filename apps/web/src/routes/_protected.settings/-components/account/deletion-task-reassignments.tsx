@@ -104,7 +104,7 @@ export const DeletionTaskReassignments = ({
               {group.tasks.map((task) => (
                 <div
                   key={task.assigneeId}
-                  className="bg-muted/20 flex flex-col gap-1 rounded-md p-3"
+                  className="bg-muted-subtle flex flex-col gap-1 rounded-md p-3"
                 >
                   <div className="text-muted-foreground flex text-xs">
                     <span className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-mono capitalize">

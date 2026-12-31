@@ -10,7 +10,7 @@ import { BillingLeadPending, BillingSection } from "./billing-page.pending";
 
 /** Parts the approved work, which may still be returned, from what waits. */
 export const ApprovedBand = ({ children }: { children: ReactNode }) => (
-  <div className="bg-muted/50 border-y px-4 py-2 first:border-t-0">
+  <div className="bg-muted-subtle border-y px-4 py-2 first:border-t-0">
     <Heading level={4} tone="muted" variant="note">
       {children}
     </Heading>

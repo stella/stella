@@ -46,7 +46,7 @@ export const AnonymizedExportNotice = ({
   return (
     <div
       role="alert"
-      className="bg-muted/40 text-foreground rounded-md px-3 py-2 text-xs"
+      className="bg-muted-subtle text-foreground rounded-md px-3 py-2 text-xs"
     >
       <p>
         {mixed

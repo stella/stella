@@ -64,7 +64,7 @@ export const MattersPreview = ({
         const Icon = TASK_STATUS_ICONS[column.status];
         return (
           <div
-            className="bg-muted/50 flex min-w-0 flex-col gap-1.5 rounded-md pb-1.5"
+            className="bg-muted-subtle flex min-w-0 flex-col gap-1.5 rounded-md pb-1.5"
             key={column.status}
           >
             <KanbanColumnHeader
@@ -115,7 +115,7 @@ const PreviewTaskCard = ({ task, locale }: PreviewTaskCardProps) => {
           </span>
         )}
         <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 leading-none">
-          <span className="bg-muted/60 flex min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5 whitespace-nowrap tabular-nums">
+          <span className="bg-muted flex min-w-0 items-center gap-1 rounded-sm px-1.5 py-0.5 whitespace-nowrap tabular-nums">
             <CalendarIcon className="size-3 shrink-0" />
             {formatPreviewDate({
               locale,

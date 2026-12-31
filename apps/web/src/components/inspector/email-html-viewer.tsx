@@ -292,7 +292,7 @@ export const EmailHtmlViewer = ({
     return (
       <div
         aria-label={t("common.loading")}
-        className="bg-muted/30 flex min-h-0 flex-1 flex-col gap-2 p-3"
+        className="bg-muted-subtle flex min-h-0 flex-1 flex-col gap-2 p-3"
         role="status"
       >
         <Skeleton className="h-24 w-full rounded-sm" />
@@ -454,7 +454,7 @@ export const EmailHtmlViewer = ({
                     }}
                     variant="plain"
                   >
-                    <span className="bg-muted/50 hover:bg-muted inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs">
+                    <span className="bg-muted-subtle hover:bg-muted inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs">
                       <DocumentIcon
                         className="text-muted-foreground size-4 shrink-0"
                         fileName={
@@ -488,7 +488,7 @@ export const EmailHtmlViewer = ({
           <CertifiedEmailEnvelope envelope={preview.certified} />
         </div>
       ) : null}
-      <div className="bg-muted/30 min-w-0 shrink-0 p-2">
+      <div className="bg-muted-subtle min-w-0 shrink-0 p-2">
         <iframe
           className="bg-background w-full border-0"
           onLoad={(event) => {

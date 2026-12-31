@@ -207,7 +207,7 @@ export const LeaveChatThreadDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {draftText.length > 0 && (
-          <div className="bg-muted/50 mx-6 rounded-lg border p-3 text-start">
+          <div className="bg-muted-subtle mx-6 rounded-lg border p-3 text-start">
             <ScrollArea axis="vertical" className="max-h-32">
               <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
                 {draftText}

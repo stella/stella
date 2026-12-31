@@ -51,7 +51,7 @@ describe("KanbanVirtualCell", () => {
     const active = renderCell({ ...empty, active: true });
 
     expect(resting).toContain("min-h-20");
-    expect(resting).not.toContain("bg-muted/20");
+    expect(resting).not.toContain("bg-muted-subtle");
     expect(resting).not.toContain("background-color");
     expect(active).toContain("background-color:color-mix");
     expect(active).toContain("box-shadow");
@@ -60,9 +60,9 @@ describe("KanbanVirtualCell", () => {
   test("paints the neutral surface of an empty cell with an add action", () => {
     expect(
       renderCell({ rows: [], footer: <button type="button">Add card</button> }),
-    ).toContain("bg-muted/20");
+    ).toContain("bg-muted-subtle");
     expect(renderCell({ rows: [], footer: false })).not.toContain(
-      "bg-muted/20",
+      "bg-muted-subtle",
     );
   });
 
@@ -131,7 +131,7 @@ describe("KanbanVirtualCell footer placement", () => {
     expect(sticky).toContain(KANBAN_STICKY_TOP_CLASS);
     // Cards pass behind the action: the cell's surface over an opaque base.
     expect(sticky).toContain("bg-background");
-    expect(surface).toContain("bg-muted/20");
+    expect(surface).toContain("bg-muted-subtle");
     // The action leads the rows, and keeps their bottom padding so nothing
     // below it shifts.
     expect(surface).toContain("pb-2");
@@ -153,7 +153,7 @@ describe("KanbanVirtualCell footer placement", () => {
     const { surface } = readPinned(markup);
 
     expect(surface).toContain("bg-(--kanban-cell-surface)");
-    expect(surface).not.toContain("bg-muted/20");
+    expect(surface).not.toContain("bg-muted-subtle");
   });
 
   test("pins no empty row when the cell has no action", () => {

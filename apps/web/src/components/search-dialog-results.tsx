@@ -190,7 +190,7 @@ export const SearchSummaryItem = ({
         </span>
       </div>
       <CapabilityActionChrome action={CONTINUE_IN_CHAT_ACTION}>
-        <div className="border-border/70 mt-2 border-t pt-2">
+        <div className="border-border mt-2 border-t pt-2">
           <CapabilityAction action={CONTINUE_IN_CHAT_ACTION} surface="control">
             {(capabilityProps) => (
               <Button

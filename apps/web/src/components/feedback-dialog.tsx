@@ -452,7 +452,7 @@ const FeedbackReceipt = ({ onClose, response }: FeedbackReceiptProps) => {
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3">
-        <div className="border-border bg-muted/40 flex items-center justify-between gap-3 rounded-xl border p-3">
+        <div className="border-border bg-muted-subtle flex items-center justify-between gap-3 rounded-xl border p-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="text-muted-foreground text-xs">
               {t("feedback.receiptLabel")}
