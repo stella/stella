@@ -4732,7 +4732,7 @@ export const caseLawPopulationCounts = p.pgTable(
     p.pgPolicy("public_law_reader_access", {
       for: "select",
       to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS population_source WHERE population_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`population_source.descriptor`)})`,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS s WHERE s.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)})`,
     }),
   ],
 );
@@ -4769,7 +4769,7 @@ export const caseLawPopulationDeltas = p.pgTable(
     p.pgPolicy("public_law_reader_access", {
       for: "select",
       to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS population_source WHERE population_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`population_source.descriptor`)})`,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS s WHERE s.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)})`,
     }),
   ],
 );
@@ -4817,7 +4817,7 @@ export const caseLawPopulationProjections = p.pgTable(
     p.pgPolicy("public_law_reader_access", {
       for: "select",
       to: stellaPublicLawReader,
-      using: sql`${t.publication} = 'published' AND EXISTS (SELECT 1 FROM ${caseLawSources} AS population_source WHERE population_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`population_source.descriptor`)})`,
+      using: sql`${t.publication} = 'published' AND EXISTS (SELECT 1 FROM ${caseLawSources} AS s WHERE s.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)})`,
     }),
     p.pgPolicy("case_law_population_projection_owner_access", {
       for: "all",
@@ -4909,7 +4909,7 @@ export const caseLawCalendarCounts = p.pgTable(
     p.pgPolicy("public_law_reader_access", {
       for: "select",
       to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS s WHERE s.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)})`,
     }),
   ],
 );
@@ -4941,7 +4941,7 @@ export const caseLawCalendarDeltas = p.pgTable(
     p.pgPolicy("public_law_reader_access", {
       for: "select",
       to: stellaPublicLawReader,
-      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS calendar_source WHERE calendar_source.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`calendar_source.descriptor`)})`,
+      using: sql`EXISTS (SELECT 1 FROM ${caseLawSources} AS s WHERE s.id = ${t.sourceId} AND ${redistributableCaseLawSourceFor(sql`s.descriptor`)})`,
     }),
   ],
 );
@@ -6389,9 +6389,9 @@ export const caseLawDecisionCitationStats = p.pgTable(
       for: "select",
       to: stellaPublicLawReader,
       using: sql`CASE WHEN ${t.relatedSourceId} IS NULL THEN true ELSE EXISTS (
-        SELECT 1 FROM ${caseLawSources} AS citation_stats_source
-        WHERE citation_stats_source.id = ${t.relatedSourceId}
-          AND ${redistributableCaseLawSourceFor(sql`citation_stats_source.descriptor`)}
+        SELECT 1 FROM ${caseLawSources} AS source
+        WHERE source.id = ${t.relatedSourceId}
+          AND ${redistributableCaseLawSourceFor(sql`source.descriptor`)}
       ) END`,
     }),
   ],

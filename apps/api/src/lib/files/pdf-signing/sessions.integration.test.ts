@@ -14,6 +14,7 @@ import { DESKTOP_HANDOFF_FAILURE } from "@stll/api-contract/desktop-handoff";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member } from "@/api/db/auth-schema";
+import { SETTING_WORKSPACE_IDS } from "@/api/db/rls";
 import type { rootDb, Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
@@ -72,6 +73,16 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+/** As `db/scoped.ts` opens a transaction for a caller who reaches no matter. */
+const enterApplicationRoleWithoutMatters = async (
+  tx: Transaction,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT set_config(${SETTING_WORKSPACE_IDS}, '{}', true)`,
+  );
+  await tx.execute(sql`SET LOCAL ROLE stella`);
+};
 
 setDefaultTimeout(120_000);
 
@@ -1230,8 +1241,8 @@ describe("pdf signing session row security", () => {
           );
           await tx.execute(sql`SET LOCAL ROLE pdf_signing_owner_probe`);
         } else {
-          // No matter settings: only an owner policy could show a row.
-          await tx.execute(sql`SET LOCAL ROLE stella`);
+          // No matter in scope: only an owner policy could show a row.
+          await enterApplicationRoleWithoutMatters(tx);
         }
         await run(tx);
         throw rolledBack;
@@ -1311,7 +1322,7 @@ describe("pdf signing token scopes", () => {
     workspace_id: string;
   };
 
-  /** Call a lookup as the application role, with no tenant settings. */
+  /** Call a lookup as the application role, with no matter in scope. */
   const asApplicationRole = async (
     lookup: ReturnType<typeof sql>,
   ): Promise<ScopeRow[]> => {
@@ -1319,7 +1330,7 @@ describe("pdf signing token scopes", () => {
     let rows: ScopeRow[] = [];
     const outcome = await db
       .transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL ROLE stella`);
+        await enterApplicationRoleWithoutMatters(tx);
         rows = executedRows(await tx.execute(lookup)).filter(
           (row): row is ScopeRow => typeof row === "object" && row !== null,
         );

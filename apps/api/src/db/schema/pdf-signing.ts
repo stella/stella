@@ -9,13 +9,13 @@ import {
 } from "../entity-feature-gate-columns";
 import {
   jsonb,
+  namedWorkspacePolicies,
   pUuid,
   safeUuid,
   safeWorkspaceId,
   sql,
   timestamptz,
   user,
-  wsPolicies,
 } from "./common";
 import { workspaces } from "./contacts";
 import { entities, entityVersions } from "./entities";
@@ -237,7 +237,7 @@ export const pdfSigningSessions = p.pgTable(
         name: "pdf_signing_sessions_finalized_version_fk",
       })
       .onDelete("set null"),
-    ...wsPolicies({
+    ...namedWorkspacePolicies({
       columns: table,
       references: new Map([
         [

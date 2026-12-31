@@ -127,8 +127,8 @@ const CUT_OVER_POLICY = `(CASE WHEN tablename = 'entities' THEN coalesce(
   ELSE coalesce(qual LIKE '%entity_feature_gate%', false) END)
   AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND 'stella' = ANY(roles)`;
 
-const readCutOver = async (
-  connection: OnlineMigrationConnection,
+export const readCutOver = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
   tableName: string,
 ): Promise<boolean> => {
   const row = (

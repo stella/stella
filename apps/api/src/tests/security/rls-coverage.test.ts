@@ -408,6 +408,20 @@ const isUnownedRowPolicyExpression = (table: string, expr: string) =>
 // Policy existence: every scoped table has policies
 // ════════════════════════════════════════════════════════
 
+/**
+ * Tables whose migrations admit the workspaces the session names and no more.
+ * A new table takes `wsPolicies`, which also reads the access view.
+ */
+const NAMED_WORKSPACES_TABLES: ReadonlySet<string> = new Set([
+  "folio_collab_contributions",
+  "folio_collab_publications",
+  "folio_collab_room_tokens",
+  "folio_collab_rooms",
+  "legislation_matter_links",
+  "pdf_signing_sessions",
+]);
+const NAMED_WORKSPACES_PREDICATE = `(workspace_id = ANY ((( SELECT current_setting('${SETTING_WORKSPACE_IDS}'::text, true) AS current_setting))::uuid[]))`;
+
 describe("policy coverage", () => {
   test("recorded payment insert classification requires its complete restrictive fence", () => {
     const policy = {
@@ -1125,7 +1139,11 @@ describe("policy coverage", () => {
         }
         expect(expr).toContain("workspace_id");
         expect(expr).toContain(SETTING_WORKSPACE_IDS);
-        expect(expr).toContain(WORKSPACE_ACCESS_VIEW_NAME);
+        if (NAMED_WORKSPACES_TABLES.has(table)) {
+          expect(expr).toBe(NAMED_WORKSPACES_PREDICATE);
+        } else {
+          expect(expr).toContain(WORKSPACE_ACCESS_VIEW_NAME);
+        }
         expect(expr).not.toContain("stella_workspace_is_authorized");
       }
     }

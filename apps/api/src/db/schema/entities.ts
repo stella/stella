@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
 import type {
@@ -45,6 +46,7 @@ import {
   isNotNull,
   jsonb,
   LIST_ITEM_TYPES,
+  namedWorkspacePolicies,
   organization,
   organizationCheck,
   pUuid,
@@ -1012,7 +1014,7 @@ export const folioCollabRooms = p.pgTable(
       ],
       name: "folio_collab_rooms_source_version_entity_workspace_fk",
     }),
-    ...wsPolicies({
+    ...namedWorkspacePolicies({
       columns: table,
       references: new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
@@ -1134,7 +1136,7 @@ export const folioCollabRoomTokens = p.pgTable(
       "folio_collab_room_tokens_generation_check",
       sql`${table.generation} >= 0`,
     ),
-    ...wsPolicies({
+    ...namedWorkspacePolicies({
       columns: table,
       references: new Map([
         [table.roomId, { kind: "owned-by-parent", parent: folioCollabRooms }],
@@ -1190,7 +1192,7 @@ export const folioCollabContributions = p.pgTable(
         name: "folio_collab_contributions_version_entity_workspace_fk",
       })
       .onDelete("cascade"),
-    ...wsPolicies({
+    ...namedWorkspacePolicies({
       columns: table,
       references: new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
@@ -1260,7 +1262,7 @@ export const folioCollabPublications = p.pgTable(
         name: "folio_collab_publications_version_entity_workspace_fk",
       })
       .onDelete("cascade"),
-    ...wsPolicies({
+    ...namedWorkspacePolicies({
       columns: table,
       references: new Map([
         [table.entityId, { target: "entities", kind: "owned-content" }],
@@ -1540,12 +1542,11 @@ export const bufferObjectCleanupIntents = p.pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => {
-    const ownerScopeAccess = sql`((
+    const objectKeyOwner = sql`pg_catalog.split_part(${table.objectKey}, '/', 1)`;
+    const currentUser = sql`(SELECT pg_catalog.current_setting('app.user_id', true))`;
+    const chatObjectAccess = (keyOwnerCheck: SQL) => sql`(
       ${table.chatThreadId} IS NOT NULL
-      AND pg_catalog.split_part(${table.objectKey}, '/', 1) IN (
-        ${table.organizationId},
-        (SELECT pg_catalog.current_setting('app.user_id', true))
-      )
+      AND ${keyOwnerCheck}
       AND EXISTS (
         SELECT 1 FROM chat_threads ct
         WHERE ct.id = ${table.chatThreadId}
@@ -1556,17 +1557,19 @@ export const bufferObjectCleanupIntents = p.pgTable(
             OR (${table.workspaceId} IS NOT NULL AND (ct.workspace_id = ${table.workspaceId} OR ct.data_workspace_ids @> ARRAY[${table.workspaceId}]::uuid[]))
           )
       )
-    ) OR (
+    )`;
+    const workspaceObjectAccess = sql`(
       ${table.chatThreadId} IS NULL
       AND ${table.workspaceId} IS NOT NULL
       AND ${workspaceCheck}
-      AND pg_catalog.split_part(${table.objectKey}, '/', 1) = ${table.organizationId}
+      AND ${objectKeyOwner} = ${table.organizationId}
       AND pg_catalog.split_part(${table.objectKey}, '/', 2) = ${table.workspaceId}::text
-    ))`;
-    const writerSettlementAccess = sql`
-      ${table.writerUserId} = (SELECT pg_catalog.current_setting('app.user_id', true))
-    `;
-    const scopedAccess = sql`${organizationCheck} AND (${ownerScopeAccess} OR ${writerSettlementAccess})`;
+    )`;
+    const ownerScopeAccess = sql`(${chatObjectAccess(sql`${objectKeyOwner} IN (${table.organizationId}, ${currentUser})`)} OR ${workspaceObjectAccess})`;
+    const writerSettlementAccess = sql`${table.writerUserId} = ${currentUser}`;
+    // A chat object under the organization's key is settled by its writer
+    // alone; the thread's owner reaches only objects under their own key.
+    const scopedAccess = sql`${organizationCheck} AND (${writerSettlementAccess} OR ${chatObjectAccess(sql`${objectKeyOwner} = ${currentUser}`)} OR ${workspaceObjectAccess})`;
     // Template writers reserve only new attempt keys beneath an existing,
     // tenant-visible template. Settlement remains exclusive to the stamped
     // writer; this does not grant another member access to its live intent.
