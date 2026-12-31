@@ -253,3 +253,10 @@ test("keeps the short words of separated court phrases distinct", () => {
     "Text Malo ch ová text",
   );
 });
+
+test("consecutive hard tracking gaps can alternate with ordinary tracking", () => {
+  expect(collapsePrintedSpacing("P o\u00a0u\u00a0č e n í :")).toBe("Poučení:");
+  expect(collapsePrintedSpacing("Text b\u00a0u d e text")).not.toContain(
+    "bude",
+  );
+});

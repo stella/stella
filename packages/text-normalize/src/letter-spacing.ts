@@ -1177,7 +1177,12 @@ export const collapsePrintedSpacing = (
     : text;
   const printed = hardTracking
     ? known.replaceAll(/\u00a0/gu, (gap: string, offset: number) =>
-        squeezedGap(gap, offset, known) === "  " ? gap : " ",
+        printedWordGap(
+          known.slice(Math.max(0, offset - 12), offset),
+          known.slice(offset + 1, offset + 13),
+        ) === "  "
+          ? gap
+          : " ",
       )
     : known;
   const read =
