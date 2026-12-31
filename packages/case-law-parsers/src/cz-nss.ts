@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: read the same ordered chunks by index without allocating iterator pairs.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
@@ -174,7 +175,14 @@ const walkInlines = (
   $: cheerio.CheerioAPI,
   el: cheerio.Cheerio<AnyNode>,
 ): Inline[] =>
-  walkInlinesShared($, el, { parseImgAlt: true, parseSpanStyle: true });
+  walkInlinesShared($, el, {
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
+    parseImgAlt: true,
+    parseSpanStyle: true,
+  });
 
 // ── Chunk extraction ───────────────────────────────────────
 

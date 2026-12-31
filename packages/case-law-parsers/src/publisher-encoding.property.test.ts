@@ -135,6 +135,10 @@ const polishPrinted = fc
 
 const plDecision = (content: string) =>
   parsePlDecisionContent({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     caseNumber: "KIO 1/26",
     ecli: undefined,
     court: "Krajowa Izba Odwoławcza",
@@ -195,6 +199,10 @@ test("a common court portal document is decoded once after its XML layer", async
         expect(html).toMatch(/<[a-z][\s\S]*>/iu);
         const parsed = parsePlCommonCourtDecision(
           {
+            scripts: {
+              sup: "unwrap-output-unchanged",
+              sub: "unwrap-output-unchanged",
+            },
             caseNumber: "I C 1/26",
             ecli: undefined,
             court: "Sąd Rejonowy",

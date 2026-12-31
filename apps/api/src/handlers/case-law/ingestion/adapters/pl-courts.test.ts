@@ -302,6 +302,10 @@ describe("pl-courts document the parser cannot read", () => {
   test("keeps the stripped text and reports the parse", async () => {
     expect(() =>
       parsePlDecisionContent({
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
         caseNumber: "II Ca 236/18",
         ecli: undefined,
         court: "Sąd Okręgowy",

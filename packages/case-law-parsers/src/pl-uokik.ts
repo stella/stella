@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: body and note lines are appended one at a time instead of spread into push; same lines, same order.
 // parser-output-unchanged: Map and narrow-union lookup refactor preserves identical runtime output
@@ -182,7 +183,7 @@ export const parsePlUokikDocument = async (
     sourceUrl: input.sourceUrl,
     documentUrl: input.documentUrl ?? "",
     content: pdfParagraphsToHtml(paragraphs),
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     boldSubheadings: true,
     footnoteIds: noteBlocks.map(({ note }) => note.noteId),
     keywords: input.keywords,

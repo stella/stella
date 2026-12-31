@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: [pl-ncourt] The adapter imports only ruling type constants from this module. The XML renderer escapes text and wraps blocks in HTML before shared parsing.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
@@ -1580,7 +1581,7 @@ export const buildPlDecision = ({
           keywords,
           statutes,
           documentId: upstreamId ?? String(saosId ?? caseNumber),
-          superscripts: true,
+          scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
         },
         "pl-courts",
       );

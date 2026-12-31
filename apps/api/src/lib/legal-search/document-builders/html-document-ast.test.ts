@@ -38,6 +38,10 @@ const SOURCE = {
 
 const build = (body: string): DocumentAst =>
   buildHtmlDocumentAst({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     html: `<html><body><nav>Menu</nav><article id="text">${body}</article></body></html>`,
     contentRoot: "#text",
     baseUrl: SOURCE.webUrl,
@@ -361,6 +365,10 @@ describe("the HTML builder", () => {
   test("fails when the content root is missing or empty", () => {
     const failureOf = (html: string) => {
       const result = buildHtmlDocumentAst({
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
         html,
         contentRoot: "#text",
         baseUrl: SOURCE.webUrl,

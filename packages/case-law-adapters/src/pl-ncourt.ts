@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [pl-ncourt] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -1031,7 +1032,7 @@ const parseDocument = ({
           statutes,
           documentId: id,
           sourceSystem: PL_NCOURT_SOURCE_SYSTEM,
-          superscripts: true,
+          scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
         },
         "pl-ncourt",
       ),
