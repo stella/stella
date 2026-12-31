@@ -1,9 +1,14 @@
 import { panic } from "better-result";
 import { afterEach, mock } from "bun:test";
 
+import { chatSafePromptText } from "@/api/handlers/chat/chat-prompt";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
 import type { ChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import type { streamChat } from "@/api/handlers/chat/stream-chat";
+import {
+  guardModelSystemPrompt,
+  matterIdsWithheldFrom,
+} from "@/api/lib/chat/model-ingress-guard";
 import { sseResponse } from "@/api/lib/sse";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 
@@ -57,6 +62,17 @@ export const createChatStreamMock = (
   afterEach(settleRuns);
   const stream = mock<StreamChat>(async (props) => {
     runs.add(props.run);
+    // The stub replaces the module the guard runs in, so it applies it: a send
+    // the real stream refuses is refused here too.
+    guardModelSystemPrompt({
+      system: `${chatSafePromptText(props.systemSafe)}${props.systemUntrusted}`,
+      workspaceIds: matterIdsWithheldFrom(
+        props.place.type === "computer"
+          ? { type: "local_run", scopedMatterIds: props.scopedMatterIds }
+          : { type: "cloud" },
+        props.tenantWorkspaceIds,
+      ),
+    });
     return await respond(props);
   });
   return Object.assign(stream, { settleRuns });
