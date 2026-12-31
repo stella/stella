@@ -1168,7 +1168,7 @@ const collectFindokSegmentScopes = (
   return [...scopes.values()];
 };
 
-export type FindokDocketRange = {
+type FindokDocketRange = {
   prefix: string;
   first: string;
   last: string;
