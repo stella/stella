@@ -38,7 +38,10 @@ export const AiAnswerFrame = ({
   onClick,
   property,
 }: AiAnswerFrameProps) => {
-  const [open, setOpen] = useState(false);
+  // The card the pointer opened. It closes when the answer shows another one
+  // or none, and the next press or leave forgets it, so a card that returns
+  // never covers an editor opened meanwhile.
+  const [openCard, setOpenCard] = useState<AnswerCard["type"] | null>(null);
   // A press on the cell (to edit it) dismisses the source until the pointer
   // leaves, also when the source loads after the press.
   const pressedRef = useRef(false);
@@ -50,10 +53,10 @@ export const AiAnswerFrame = ({
           card.type === "none" ||
           (card.type === "source" && pressedRef.current);
         if (!next || !blocked) {
-          setOpen(next);
+          setOpenCard(next ? card.type : null);
         }
       }}
-      open={open}
+      open={openCard === card.type}
     >
       <PreviewCardTrigger
         closeDelay={100}
@@ -61,12 +64,15 @@ export const AiAnswerFrame = ({
         onClick={onClick}
         onPointerDown={() => {
           pressedRef.current = true;
-          if (card.type === "source") {
-            setOpen(false);
+          if (card.type !== "override") {
+            setOpenCard(null);
           }
         }}
         onPointerLeave={() => {
           pressedRef.current = false;
+          if (openCard !== card.type) {
+            setOpenCard(null);
+          }
         }}
         render={
           <div

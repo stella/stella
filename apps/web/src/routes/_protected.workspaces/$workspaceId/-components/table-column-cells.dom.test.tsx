@@ -428,15 +428,18 @@ test("only an answer with a source or an override shows a card on hover", async 
       jest.advanceTimersByTime(750);
     });
   };
-  const leave = async () => {
-    fireEvent.pointerLeave(frame, { pointerType: "mouse" });
-    fireEvent.mouseLeave(frame);
-    // The close delay, then the frame that ends the exit transition.
+  // The close delay, then the frame that ends the exit transition.
+  const settle = async () => {
     for (const ms of [200, 50]) {
       await act(async () => {
         jest.advanceTimersByTime(ms);
       });
     }
+  };
+  const leave = async () => {
+    fireEvent.pointerLeave(frame, { pointerType: "mouse" });
+    fireEvent.mouseLeave(frame);
+    await settle();
     expect(card()).toBeNull();
   };
   const mark = () =>
@@ -452,8 +455,14 @@ test("only an answer with a source or an override shows a card on hover", async 
   expect(card()?.textContent).toContain(SOURCE_TEXT);
   expect(mark()).toBe(false);
 
-  // A card on screen goes with its source, and comes back with it.
+  // A card on screen goes with its source, and opens again only on a new
+  // hover: a source that returns must not cover an editor opened meanwhile.
   enter("none", show);
+  expect(card()).toBeNull();
+  fireEvent.pointerDown(frame, { pointerType: "mouse" });
+  await settle();
+  enter("source", show);
+  await settle();
   expect(card()).toBeNull();
   await leave();
   enter("source", show);
