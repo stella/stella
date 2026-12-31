@@ -4,6 +4,7 @@ import {
   InfiniteQueryObserver,
   matchQuery,
   MutationCache,
+  onlineManager,
   QueryCache,
   QueryClient,
   QueryObserver,
@@ -31,6 +32,7 @@ import {
   isCancellation,
   serverApiRetryDelayMs,
   shouldRetryAPIRequest,
+  toAPIError,
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -508,6 +510,31 @@ export const createAppQueryClient = () => {
   });
   endReadsWithRequest(queryClient);
   return queryClient;
+};
+
+/**
+ * Reads through the query cache for somebody waiting on the answer. Without a
+ * connection the cache holds the read back and says nothing, so this fails at
+ * once, as the request itself would. The read stays in the cache and arrives
+ * once the connection is back.
+ */
+export const readUnlessOffline = async <T>(
+  read: () => Promise<T>,
+): Promise<T> => {
+  const offline = Promise.withResolvers<never>();
+  const failWhenOffline = () => {
+    if (!onlineManager.isOnline()) {
+      offline.reject(toAPIError({ kind: "network", status: 0, value: null }));
+    }
+  };
+  const unsubscribe = onlineManager.subscribe(failWhenOffline);
+  const answer = Promise.race([read(), offline.promise]);
+  failWhenOffline();
+  try {
+    return await answer;
+  } finally {
+    unsubscribe();
+  }
 };
 
 type SubscribeQueryCacheKeyOptions = {

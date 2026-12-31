@@ -25,8 +25,13 @@ const previousFetch = globalThis.fetch;
 
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, queryOptions, useQuery } =
-  await import("@tanstack/react-query");
+const {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  queryOptions,
+  useQuery,
+} = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { startChatThread } = await import("@/features/chat/chat-started-here");
@@ -357,6 +362,33 @@ test("a send after a lost write shows the place the server holds, and goes there
   expect(result.current.runTarget).toEqual(IN_CLOUD);
 
   readsAs(Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }));
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
+});
+
+test("a send right after the connection is back does not go where the lost write left the composer", async () => {
+  const server = serve();
+  const { queryKey, result } = await renderReadyComposer();
+  act(() => {
+    result.current.models.selectModel({
+      model: CLOUD_MODEL,
+      reasoningEffort: null,
+    });
+  });
+  const lost = result.current.awaitRunTarget(canRunAnywhere);
+  onlineManager.setOnline(false);
+  try {
+    await server.loseNext();
+    expect(await lost).toBeNull();
+  } finally {
+    storedReads.set(
+      queryKey[2],
+      Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }),
+    );
+    onlineManager.setOnline(true);
+  }
+
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
   await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);

@@ -141,6 +141,7 @@ import {
   playbookDetailOptions,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { usePlaybookNavStore } from "@/stores/knowledge/playbook-nav-store";
@@ -444,7 +445,9 @@ const readEditorServer = async ({
         queryKey: options.queryKey,
         exact: true,
       });
-      return await queryClient.query({ ...options, staleTime: 0 });
+      return await readUnlessOffline(
+        async () => await queryClient.query({ ...options, staleTime: 0 }),
+      );
     },
     catch: (error) => error,
   });

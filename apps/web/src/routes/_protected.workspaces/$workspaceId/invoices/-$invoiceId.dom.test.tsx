@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   afterAll,
   afterEach,
+  describe,
   expect,
   setSystemTime,
   spyOn,
@@ -34,8 +35,9 @@ const bootstrapFetch = Object.assign(async () => Response.json(null), {
 
 globalThis.fetch = bootstrapFetch;
 
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const { cleanup, render, waitFor, fireEvent, act, within } =
   await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
@@ -325,7 +327,11 @@ const mountInvoice = async (
     { preconnect: () => undefined },
   );
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    defaultOptions: {
+      // Without a connection a write fails at once, as in the app.
+      ...createAppQueryClient().getDefaultOptions(),
+      queries: { retry: false, staleTime: Infinity },
+    },
   });
   client.setQueryData(roleOptions.queryKey, role);
   client.setQueryData(activeMemberOptions.queryKey, {
@@ -635,6 +641,39 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   });
   view.unmount();
   client.clear();
+});
+
+test("an edit whose answer is lost names the connection and keeps what was typed", async () => {
+  const { client, view } = await openEditForm();
+  const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+  const answer = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "PATCH") {
+        throw new TypeError("Failed to fetch");
+      }
+      return await answer(request);
+    },
+    { preconnect: () => undefined },
+  );
+  try {
+    const reference = view.getByLabelText(messages.common.reference);
+    fireEvent.change(reference, { target: { value: "PO-42" } });
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+    });
+
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls.at(0)?.[0]).toMatchObject({
+      title: messages.common.networkError,
+    });
+    expect(view.getByDisplayValue("PO-42")).toBe(reference);
+  } finally {
+    toast.mockRestore();
+    view.unmount();
+    client.clear();
+  }
 });
 
 test("a field put back to its opening value keeps a colleague's newer one", async () => {
@@ -1157,6 +1196,91 @@ test("an unconfirmed transition that a later read finds undone reports it once",
   } finally {
     page.close();
   }
+});
+
+describe("finalising while the connection goes", () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  /** Drops the connection at one moment of the finalising. */
+  const finaliseLosing = async (
+    page: Awaited<ReturnType<typeof mountStatusActions>>,
+    moment: "click" | "write" | "read",
+  ) => {
+    const answer = page.server.answer.bind(page.server);
+    const back = Promise.withResolvers<undefined>();
+    const reads: ("online" | "offline")[] = [];
+    if (moment === "read") {
+      page.server.held = back.promise;
+    }
+    spyOn(page.server, "answer").mockImplementation(async (request) => {
+      if (request.method === "GET") {
+        reads.push(onlineManager.isOnline() ? "online" : "offline");
+      }
+      if ((request.method === "GET") === (moment === "read")) {
+        onlineManager.setOnline(false);
+      }
+      return await answer(request);
+    });
+    if (moment === "click") {
+      onlineManager.setOnline(false);
+    }
+    await page.press(messages.billing.invoices.finalize);
+    return {
+      reads,
+      reconnect: async () =>
+        await act(async () => {
+          back.resolve(undefined);
+          onlineManager.setOnline(true);
+        }),
+    };
+  };
+
+  test("without one at the click says so at once, then that it did not happen", async () => {
+    const page = await mountStatusActions("draft");
+    page.server.lostReply = "before_commit";
+    try {
+      const { reads, reconnect } = await finaliseLosing(page, "click");
+      await page.view.findByRole("alert");
+      await page.settled();
+      expect(reads).toEqual([]);
+      expect(page.toast).not.toHaveBeenCalled();
+
+      await reconnect();
+      await waitFor(() => expect(page.toast).toHaveBeenCalledTimes(1));
+      expect(page.view.queryByRole("alert")).toBeNull();
+      expect(page.server.actions).toEqual(["finalize"]);
+      expect(page.server.status).toBe("draft");
+    } finally {
+      page.close();
+    }
+  });
+
+  test.each([{ moment: "write" }, { moment: "read" }] as const)(
+    "lost during the $moment says so at once, then shows the new status",
+    async ({ moment }) => {
+      const page = await mountStatusActions("draft");
+      page.server.lostReply = "after_commit";
+      try {
+        const { reconnect } = await finaliseLosing(page, moment);
+        await page.view.findByRole("alert");
+        await page.settled();
+
+        await reconnect();
+        expect(
+          await page.view.findByText(STATUS_LABELS.finalized, {
+            selector: STATUS,
+          }),
+        ).toBeDefined();
+        expect(page.view.queryByRole("alert")).toBeNull();
+        expect(page.server.actions).toEqual(["finalize"]);
+        expect(page.toast).not.toHaveBeenCalled();
+      } finally {
+        page.close();
+      }
+    },
+  );
 });
 
 test("a transition the automatic refresh finds undone is reported too", async () => {

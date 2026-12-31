@@ -14,6 +14,7 @@ import {
   type SkillBuild,
   threadSkillBuildOptions,
 } from "@/lib/knowledge/skill-build-queries";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
@@ -96,7 +97,9 @@ export const useSkillBuildEdit = ({
       if (Result.isOk(first)) {
         return first.value;
       }
-      const latest = await queryClient.query({ ...options, staleTime: 0 });
+      const latest = await readUnlessOffline(
+        async () => await queryClient.query({ ...options, staleTime: 0 }),
+      );
       return await writeEdit({ build: latest.build, edit, threadId });
     },
   });

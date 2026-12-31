@@ -31,7 +31,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
-import { subscribeQueryCacheKey } from "@/lib/react-query";
+import { readUnlessOffline, subscribeQueryCacheKey } from "@/lib/react-query";
 import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -168,10 +168,13 @@ export const readCurrentInvoice = async ({
   invoiceId,
 }: ReadCurrentInvoiceOptions): Promise<InvoiceDetail> => {
   await settleInvoiceReads(queryClient, workspaceId, invoiceId);
-  return await queryClient.query({
-    ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
-    staleTime: 0,
-  });
+  return await readUnlessOffline(
+    async () =>
+      await queryClient.query({
+        ...invoiceByIdOptions(grant, { workspaceId, invoiceId }),
+        staleTime: 0,
+      }),
+  );
 };
 
 /** When the cached invoice was last read; 0 when it never was. */
