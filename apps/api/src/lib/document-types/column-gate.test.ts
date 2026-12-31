@@ -2,14 +2,14 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import type { ConditionNode } from "@stll/conditions";
 import { assertProperty } from "@stll/property-testing";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 import { areColumnGatesOpen } from "@/api/lib/document-types/column-gate";
 import type { DocumentTypeColumn } from "@/api/lib/document-types/column-gate";
-import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
-import { renameDocumentType } from "@/api/lib/document-types/type-names";
+import { renameDocumentType } from "@/api/lib/document-types/rename-type";
 
 const COLUMN = "document-type-column";
 

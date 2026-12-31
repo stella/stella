@@ -1,5 +1,3 @@
-import { LIMITS } from "@/api/lib/limits";
-
 /**
  * What a document type's name means. A classified document, a playbook's
  * column and a condition each store the name of a type, not its id, so after a
@@ -15,14 +13,16 @@ export type NamedDocumentType = {
 /** Names are typed by people: spaces around them and case make no other type. */
 const foldName = (name: string): string => name.trim().toLowerCase();
 
-const isSameName = (left: string, right: string): boolean =>
+/** Whether two names are written alike; whether they mean one type is for
+ *  `isSameDocumentType`. */
+export const isSameDocumentTypeName = (left: string, right: string): boolean =>
   foldName(left) === foldName(right);
 
 /** Whether the type is called so today, not only before. */
 export const isDocumentTypeCalled = (
   { label }: Pick<NamedDocumentType, "label">,
   name: string,
-): boolean => isSameName(label, name);
+): boolean => isSameDocumentTypeName(label, name);
 
 /**
  * The types a name means: those called so today, then those called so before.
@@ -39,7 +39,7 @@ export const documentTypesNamed = <TType extends NamedDocumentType>(
   const before = types.filter(
     (type) =>
       !isDocumentTypeCalled(type, name) &&
-      type.formerNames.some((former) => isSameName(former, name)),
+      type.formerNames.some((former) => isSameDocumentTypeName(former, name)),
   );
   return [...today, ...before];
 };
@@ -90,11 +90,6 @@ export const isOnlyAmongDocumentTypes = (
   );
 };
 
-type DocumentTypeRename<TType extends NamedDocumentType> =
-  | { type: "renamed"; label: string; formerNames: string[] }
-  | { type: "name-taken"; by: TType }
-  | { type: "former-names-full" };
-
 /**
  * The type another one would take its name from: a name, today's or a former
  * one, leads to one type only.
@@ -103,33 +98,3 @@ export const documentTypeHoldingName = <TType extends NamedDocumentType>(
   types: readonly TType[],
   name: string,
 ): TType | undefined => documentTypesNamed(types, name).at(0);
-
-/** What a rename stores: the new name, and the old one among the former. */
-export const renameDocumentType = <TType extends NamedDocumentType>(
-  types: readonly TType[],
-  renamed: TType,
-  label: string,
-): DocumentTypeRename<TType> => {
-  // Saving the name a type already has stays possible, also where an older
-  // type shares it.
-  if (label === renamed.label) {
-    return { type: "renamed", label, formerNames: [...renamed.formerNames] };
-  }
-  const by = documentTypeHoldingName(
-    types.filter(({ id }) => id !== renamed.id),
-    label,
-  );
-  if (by !== undefined) {
-    return { type: "name-taken", by };
-  }
-  // Each name once: a stored list can hold today's name already, because
-  // `label` may have been written without it.
-  const formerNames = [...renamed.formerNames, renamed.label].filter(
-    (former, index, names) =>
-      !isSameName(former, label) &&
-      names.findIndex((name) => isSameName(name, former)) === index,
-  );
-  return formerNames.length > LIMITS.documentTypeFormerNamesCount
-    ? { type: "former-names-full" }
-    : { type: "renamed", label, formerNames };
-};

@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { isNameOfDocumentType } from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import { pushEach } from "@stll/collections";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -23,8 +25,6 @@ import {
   readClassifiedTypeNames,
   readDocumentTypes,
 } from "@/api/lib/document-types/read-types";
-import { isNameOfDocumentType } from "@/api/lib/document-types/type-names";
-import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { WorkflowStartStatus } from "@/api/lib/workflow-queue";

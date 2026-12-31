@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { documentTypeHoldingName } from "@stll/api-contract/document-type-names";
+
 import { documentTypes } from "@/api/db/schema";
 import {
   slugifyDocumentTypeKey,
@@ -13,7 +15,6 @@ import { createDocumentTypeBodySchema } from "@/api/handlers/document-types/sche
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { documentTypeHoldingName } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";

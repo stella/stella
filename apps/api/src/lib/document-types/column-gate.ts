@@ -1,3 +1,8 @@
+import {
+  isOnlyAmongDocumentTypes,
+  isSameDocumentType,
+} from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
 import { foldCondition } from "@stll/conditions";
 import type {
   CompareNode,
@@ -7,11 +12,6 @@ import type {
 } from "@stll/conditions";
 
 import type { FieldContent } from "@/api/db/schema-validators";
-import {
-  isOnlyAmongDocumentTypes,
-  isSameDocumentType,
-} from "@/api/lib/document-types/type-names";
-import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
 import { evaluateGatingCondition } from "@/api/lib/workflow/utils";
 
 /** The matter's column that says each document's type, and what the names in

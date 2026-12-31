@@ -1,8 +1,9 @@
+import { isDocumentTypeCalled } from "@stll/api-contract/document-type-names";
+
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOrganizationDocumentTypes } from "@/api/lib/db/aggregate-lock";
 import { readDocumentTypes } from "@/api/lib/document-types/read-types";
-import { isDocumentTypeCalled } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 

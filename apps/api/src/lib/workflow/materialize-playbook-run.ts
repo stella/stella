@@ -4,6 +4,11 @@ import type { SQL } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import {
+  isNameOfDocumentType,
+  isSameDocumentType,
+} from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
+import {
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
   isFileProperty,
 } from "@stll/api-contract/property-policy";
@@ -30,11 +35,6 @@ import { loadLatestApprovedVersions } from "@/api/lib/document-review/approved-p
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { resolvePlaybookPin } from "@/api/lib/document-review/resolve-playbook-pin";
 import { readDocumentTypes } from "@/api/lib/document-types/read-types";
-import {
-  isNameOfDocumentType,
-  isSameDocumentType,
-} from "@/api/lib/document-types/type-names";
-import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
 import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
 import { createDefaultTool } from "@/api/lib/properties/create-schema";

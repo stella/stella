@@ -295,7 +295,7 @@ export const documentTypes = p.pgTable(
     /**
      * The names the type had before, oldest first. Documents and playbook
      * columns keep the name they were given, so these still lead to the type
-     * (`lib/document-types/type-names.ts`). They go with the type.
+     * (`@stll/api-contract/document-type-names`). They go with the type.
      */
     formerNames: jsonb("former_names").$type<string[]>().notNull().default([]),
     sortOrder: p.integer("sort_order").notNull().default(0),

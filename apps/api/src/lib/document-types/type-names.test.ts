@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
-
 import {
   documentTypeHoldingName,
   documentTypesNamed,
   isSameDocumentType,
-  renameDocumentType,
-} from "@/api/lib/document-types/type-names";
-import type { NamedDocumentType } from "@/api/lib/document-types/type-names";
+} from "@stll/api-contract/document-type-names";
+import type { NamedDocumentType } from "@stll/api-contract/document-type-names";
+import { assertProperty } from "@stll/property-testing";
+
+import { renameDocumentType } from "@/api/lib/document-types/rename-type";
 import { LIMITS } from "@/api/lib/limits";
 
 const type = (
