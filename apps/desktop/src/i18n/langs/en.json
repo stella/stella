@@ -1245,7 +1245,8 @@
       "paused": "Dictation paused",
       "resume": "Resume dictation",
       "switchFailed": "Couldn’t switch · <device></device>",
-      "tapHint": "Press {key} twice to dictate hands-free"
+      "tapHint": "Press {key} twice to dictate hands-free",
+      "waiting": "Waiting for stella AI…"
     },
     "removeFailed": "The speech model could not be removed. Try again.",
     "removeModel": "Remove",

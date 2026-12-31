@@ -345,7 +345,15 @@ const GLYPHS = {
 } satisfies Record<Action, React.ReactNode>;
 
 const PreviewMessage = ({
-  snapshot: { stage, text, cancel, finishKey, skipKey, switchFailure },
+  snapshot: {
+    stage,
+    text,
+    cancel,
+    cloudWaiting,
+    finishKey,
+    skipKey,
+    switchFailure,
+  },
   warning,
 }: Pick<FloatingDictationBarProps, "snapshot"> & { warning: boolean }) => {
   const t = useTranslations("dictation.preview");
@@ -373,12 +381,13 @@ const PreviewMessage = ({
     );
   }
   const busy = stage === "finishing" || stage === "cleaningUp";
-  if (stage === "hidden" || (!text && !busy)) {
+  if (stage === "hidden" || (!text && !busy && !cloudWaiting)) {
     return null;
   }
   return (
     <div data-slot="dictation-speech">
-      {busy ? (
+      {cloudWaiting ? <p className="opacity-70">{t("waiting")}</p> : null}
+      {busy && !cloudWaiting ? (
         <p>
           {translate(STAGE_LABELS[stage])}{" "}
           {stage === "cleaningUp" && skipKey === "taken"

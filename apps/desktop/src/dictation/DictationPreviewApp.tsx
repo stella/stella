@@ -66,6 +66,8 @@ export type PreviewSnapshot = {
   /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
   noSoundDevice: string | null;
+  /** stella AI does not answer at the moment; what was said waits for it. */
+  cloudWaiting: boolean;
   menuOpen: boolean;
   switchFailure: SwitchFailure | null;
   activeChoice: string | null;
@@ -85,6 +87,7 @@ const HIDDEN: PreviewSnapshot = {
   anchor: "top",
   finishKey: null,
   noSoundDevice: null,
+  cloudWaiting: false,
   menuOpen: false,
   switchFailure: null,
   activeChoice: null,
@@ -106,6 +109,8 @@ const isSwitchFailure = (value: unknown): value is SwitchFailure | null =>
   (typeof value === "string" && Object.keys(SWITCH_FAILURES).includes(value));
 
 const hasMicrophoneState = (value: object) =>
+  "cloudWaiting" in value &&
+  typeof value.cloudWaiting === "boolean" &&
   "activeChoice" in value &&
   (value.activeChoice === null || typeof value.activeChoice === "string") &&
   "menuOpen" in value &&
@@ -178,6 +183,7 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
 
 const isPreviewVisible = ({
   cancel,
+  cloudWaiting,
   floating,
   noSoundDevice,
   stage,
@@ -185,6 +191,7 @@ const isPreviewVisible = ({
 }: PreviewSnapshot): boolean =>
   cancel === CANCEL_PROMPTS.pressAgain ||
   noSoundDevice !== null ||
+  (cloudWaiting && stage !== "hidden") ||
   (floating && stage !== "hidden") ||
   STAGE_SHOWS_WITHOUT_TEXT[stage] ||
   (stage !== "hidden" && text !== "");
@@ -410,6 +417,11 @@ const DictationPreviewApp = () => {
                   device: `\u2068${noSoundDevice}\u2069`,
                 })}
               </TruncatedText>
+            ) : null}
+            {snapshot.cloudWaiting && !asksToCancel ? (
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                {t("waiting")}
+              </p>
             ) : null}
             {asksToCancel ? (
               <p className="text-destructive mt-0.5 text-xs font-medium">
