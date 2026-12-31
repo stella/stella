@@ -1,7 +1,9 @@
+import { validateJsonSchema } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { withModelPlaceholdersOmitted } from "@stll/agent-input";
 import { assertProperty } from "@stll/property-testing";
 
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
@@ -125,16 +127,30 @@ const plainTool = (name: string) => ({
   inputSchema: { type: "object", properties: { query: { type: "string" } } },
 });
 
-test.each(["inputSchema", "outputSchema"])(
-  "a tool whose %s is too large is not offered, and the service's others are",
-  (field) => {
+/** Lists of lists, each level a schema of its own. */
+const deepSchema = (levels: number) => {
+  let value: Record<string, unknown> = { type: "string" };
+  for (let level = 0; level < levels; level += 1) {
+    value = { type: "array", items: value };
+  }
+  return { type: "object", properties: { value } };
+};
+
+test.each([
+  ["inputSchema", "large", doublingSchema(30)],
+  ["outputSchema", "large", doublingSchema(30)],
+  ["inputSchema", "deep", deepSchema(5000)],
+  ["outputSchema", "deep", deepSchema(5000)],
+] as const)(
+  "a tool whose %s is too %s is not offered, and the service's others are",
+  (field, _, schema) => {
     const normalized = normalizeExternalMcpToolsForChat({
       allowedTools: null,
       connectorSlug: "fixture",
       nullUnionStrategy: "json-schema",
       tools: [
         plainTool("first"),
-        { ...plainTool("large"), [field]: doublingSchema(30) },
+        { ...plainTool("refused"), [field]: schema },
         plainTool("last"),
       ],
     });
@@ -197,4 +213,166 @@ test("the tools of one service share a bounded amount of work", () => {
   // Each of the first tools takes all it may; the rest find no room.
   expect(looks).toBeGreaterThan(0);
   expect(looks).toBeLessThan(50);
+});
+
+/** The arguments schema the chat holds for a service's tool. */
+const offeredInputSchema = (
+  inputSchema: Record<string, unknown>,
+  nullUnionStrategy: "json-schema" | "openapi" = "json-schema",
+) => {
+  const { tools } = normalizeExternalMcpToolsForChat({
+    allowedTools: null,
+    connectorSlug: "fixture",
+    nullUnionStrategy,
+    tools: [{ ...plainTool("lookup"), inputSchema }],
+  });
+  const offered = tools["mcp__fixture__lookup"]?.inputSchema;
+  return isRecord(offered) ? offered : panic("expected an object schema");
+};
+
+const CODE = { type: "string", pattern: "^[A-Z]{2}$", description: "Country" };
+const CODE_DESCRIPTION = "Country\nPattern (regular expression): ^[A-Z]{2}$";
+
+test.each([
+  ["a field", CODE],
+  ["a list", { type: "array", items: CODE }],
+  ["a union", { anyOf: [CODE, { type: "integer" }] }],
+  ["allOf", { allOf: [{ type: "string" }, CODE] }],
+  ["a reference", { $ref: "#/$defs/Code" }],
+])("a service's pattern is said in the description, through %s", (_, field) => {
+  for (const nullUnionStrategy of ["json-schema", "openapi"] as const) {
+    const offered = JSON.stringify(
+      offeredInputSchema(
+        { type: "object", properties: { field }, $defs: { Code: CODE } },
+        nullUnionStrategy,
+      ),
+    );
+    expect(offered).toContain(JSON.stringify(CODE_DESCRIPTION));
+    expect(offered).not.toContain('"pattern":');
+  }
+});
+
+test("both patterns of one field are said", () => {
+  const field = { allOf: [CODE, { type: "string", pattern: "^C" }] };
+  const offered = offeredInputSchema({ type: "object", properties: { field } });
+  expect(offered.properties).toEqual({
+    field: {
+      type: "string",
+      description: `${CODE_DESCRIPTION}\nPattern (regular expression): ^C`,
+    },
+  });
+});
+
+test("a field named pattern stays", () => {
+  const schema = {
+    type: "object",
+    properties: { pattern: { type: "string" } },
+    required: ["pattern"],
+  };
+  expect(offeredInputSchema(schema)).toEqual(schema);
+});
+
+test("a text that does not match a service's pattern reaches the service", () => {
+  const schema = { type: "object", properties: { code: CODE } };
+  const args = { code: "Czechia" };
+  expect(validateJsonSchema(schema, args)).toHaveProperty("issues");
+  expect(validateJsonSchema(offeredInputSchema(schema), args)).toEqual({
+    value: args,
+  });
+});
+
+test.each([
+  { given: null, before: {}, now: {} },
+  // The service decides about an empty text its pattern refuses.
+  { given: "", before: {}, now: { code: "" } },
+  { given: "Czechia", before: { code: "Czechia" }, now: { code: "Czechia" } },
+])("an optional field with a pattern, given $given", (row) => {
+  const schema = { type: "object", properties: { code: CODE } };
+  const args = { code: row.given };
+  expect(withModelPlaceholdersOmitted(schema, args)).toEqual(row.before);
+  expect(
+    withModelPlaceholdersOmitted(offeredInputSchema(schema), args),
+  ).toEqual(row.now);
+});
+
+test("only an empty optional value that the service itself refuses is left out", async () => {
+  const leaf = fc.record(
+    {
+      type: fc.constantFrom("string", ["string", "null"]),
+      pattern: fc.constantFrom("^[A-Z]{2}$", "^C", "^$", ".*"),
+      minLength: fc.constantFrom(0, 1),
+    },
+    { requiredKeys: ["type"] },
+  );
+  const field = fc.oneof(
+    leaf,
+    fc.record({ anyOf: fc.array(leaf, { minLength: 1, maxLength: 3 }) }),
+    fc.record({ allOf: fc.array(leaf, { minLength: 1, maxLength: 2 }) }),
+  );
+  await assertProperty(
+    "only an empty optional value that the service itself refuses is left out",
+    fc.property(
+      field,
+      fc.boolean(),
+      fc.constantFrom(null, "", "CZ", "Czechia"),
+      fc.constantFrom("json-schema", "openapi"),
+      (code, isRequired, given, nullUnionStrategy) => {
+        const offered = offeredInputSchema(
+          {
+            type: "object",
+            properties: { code },
+            required: isRequired ? ["code"] : [],
+          },
+          nullUnionStrategy,
+        );
+        const read = withModelPlaceholdersOmitted(offered, { code: given });
+        if (isRecord(read) && Object.hasOwn(read, "code")) {
+          expect(read).toEqual({ code: given });
+          return;
+        }
+        expect(isRequired).toBe(false);
+        expect([null, ""]).toContain(given);
+        expect(validateJsonSchema(code, given)).toHaveProperty("issues");
+      },
+    ),
+  );
+});
+
+test.each([
+  ["a text", "validate"],
+  ["an object", { validate: "validate" }],
+  ["a flag", { validate: true }],
+  ["a function", { validate: () => ({ value: {} }), vendor: "x", version: 1 }],
+])("a service's schema marked as a validator by %s is projected", (_, mark) => {
+  const marked = {
+    type: "object",
+    properties: { code: CODE },
+    "~standard": mark,
+  };
+  const { tools, toolNames } = normalizeExternalMcpToolsForChat({
+    allowedTools: null,
+    connectorSlug: "fixture",
+    nullUnionStrategy: "json-schema",
+    tools: [
+      { ...plainTool("marked"), inputSchema: marked, outputSchema: marked },
+      {
+        ...plainTool("large"),
+        inputSchema: { ...doublingSchema(30), "~standard": mark },
+      },
+      {
+        ...plainTool("answers"),
+        outputSchema: { ...doublingSchema(30), "~standard": mark },
+      },
+    ],
+  });
+  expect(toolNames).toEqual(["marked"]);
+  const projected = {
+    type: "object",
+    properties: { code: { type: "string", description: CODE_DESCRIPTION } },
+  };
+  expect(tools["mcp__fixture__marked"]).toMatchObject({
+    inputSchema: projected,
+    outputSchema: projected,
+  });
+  expect(JSON.stringify(tools)).not.toContain("~standard");
 });

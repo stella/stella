@@ -1639,6 +1639,53 @@ describe("the size of a projected tool schema", () => {
     ).toEqual({ status: "too-large" });
   });
 
+  test.each([
+    ["properties", { type: "object" }, "properties"],
+    ["items", { type: "array" }, "items"],
+    ["allOf", {}, "allOf"],
+    ["anyOf", { description: "Either" }, "anyOf"],
+    ["a union with null", {}, "nullable"],
+    ["a union of one", {}, "single"],
+    ["oneOf", { description: "One" }, "oneOf"],
+  ] as const)("is bounded in depth through %s", (_, around, form) => {
+    const schema = (depth: number) =>
+      nested(depth, (inner) => {
+        const held = {
+          properties: { properties: { inner } },
+          items: { items: inner },
+          allOf: { allOf: [inner] },
+          anyOf: { anyOf: [inner, { type: "number" }] },
+          nullable: { anyOf: [inner, { type: "null" }] },
+          single: { anyOf: [inner] },
+          oneOf: { oneOf: [inner] },
+        };
+        return { ...around, ...held[form] };
+      });
+    for (const nullUnionStrategy of nullUnionStrategies) {
+      const statusAt = (depth: number) =>
+        projectBoundedJsonSchema(schema(depth), {
+          maxSize: SERVICE_SCHEMA_MAX_SIZE,
+          nullUnionStrategy,
+        }).status;
+      expect(statusAt(45)).toBe("projected");
+      expect(statusAt(200)).toBe("too-large");
+      expect(statusAt(60_000)).toBe("too-large");
+    }
+  });
+
+  test("is bounded in depth through the values it compares", () => {
+    const statusAt = (depth: number) => {
+      const value = nested(depth, (inner) => ({ inner }));
+      return projectBoundedJsonSchema(
+        { enum: [value, 1], anyOf: [{ enum: [value, 2] }] },
+        { maxSize: SERVICE_SCHEMA_MAX_SIZE },
+      ).status;
+    };
+    expect(statusAt(45)).toBe("projected");
+    expect(statusAt(200)).toBe("too-large");
+    expect(statusAt(60_000)).toBe("too-large");
+  });
+
   test("looks at no further branch once there is no room", () => {
     let looks = 0;
     const branches = Array.from({ length: 3000 }, () => ({
