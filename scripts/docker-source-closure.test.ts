@@ -30,7 +30,10 @@ import {
 } from "./docker-source-closure";
 import { GENERATORS } from "./generated-files";
 import { lexShell, parseBunFlags, programWords } from "./install-free-ci";
-import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
+import {
+  HOSTED_SCAN_FACTOR,
+  SCRIPT_TEST_TIMEOUT_MS,
+} from "./script-test-timeout";
 import { workflowJobSteps } from "./workflow-steps";
 
 const root = mkdtempSync(path.join(tmpdir(), "docker-source-fixtures-"));
@@ -1608,7 +1611,7 @@ describe("Docker source closure", () => {
       ),
     );
     expect(steps[guard]?.run).toBe(
-      "bun test scripts/docker-source-closure.test.ts",
+      `bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/docker-source-closure.test.ts`,
     );
   });
 

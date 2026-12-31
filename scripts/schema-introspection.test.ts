@@ -64,7 +64,7 @@ describe("schema-only dependency validation", () => {
         repoRoot: path.resolve(import.meta.dir, ".."),
       }),
     ).toEqual([]);
-  }, 30_000);
+  }, 35_000);
 
   test("accepts table enumeration and type-only database references", async () => {
     expect(

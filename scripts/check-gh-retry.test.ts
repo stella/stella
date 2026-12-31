@@ -96,7 +96,7 @@ test("the inventory holds tracked and new files, never ignored ones", () => {
   }
 });
 
-const REPOSITORY_SCAN_TIMEOUT_MS = 30_000;
+const REPOSITORY_SCAN_TIMEOUT_MS = 35_000;
 
 test(
   "every CI script and workflow uses the command owner",

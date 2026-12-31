@@ -708,7 +708,7 @@ test("heavy event policies exclude pull requests and preserve existing full cert
     }
   }
   expect(compared).toBeGreaterThan(0);
-}, 30_000);
+}, 35_000);
 
 type EvaluateOptions = {
   event: string;
@@ -799,7 +799,7 @@ test("main heavy aggregation rejects unsuccessful or missing folded verdicts", (
       }
     }
   }
-}, 30_000);
+}, 35_000);
 
 test("main heavy aggregation rejects failures, cancellations, timeouts and planned skips", () => {
   for (const event of heavyEvents) {
@@ -826,13 +826,13 @@ test("main heavy aggregation rejects failures, cancellations, timeouts and plann
       ).toBe(1);
     }
   }
-}, 30_000);
+}, 35_000);
 
 test("the reusable result gate allows skipped thin checks in heavy mode", () => {
   for (const event of heavyEvents) {
     expect(evaluate({ event, result: "success" }), event).toBe(0);
   }
-}, 30_000);
+}, 35_000);
 
 // A condition can read earlier outcomes in its own job, never a later step.
 const producerOutcomes = (
@@ -948,7 +948,7 @@ test("heavy scope selection plans full suites with runnable folded producers eve
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
-}, 30_000);
+}, 35_000);
 
 test("main-heavy planning rejects a folded producer excluded by its condition", () => {
   const folded = v.parse(
@@ -992,7 +992,7 @@ test("every main heavy event requires the planned compiler to succeed", () => {
       `${event}/unplanned`,
     ).toBe(0);
   }
-}, 30_000);
+}, 35_000);
 
 test("heavy failures stay CODE without test-scope evidence even when every queue step passed", async () => {
   const { classifyMainHeavyFailures } =

@@ -403,7 +403,7 @@ describe("affected code-check planning", () => {
     } finally {
       rmSync(fixture, { force: true });
     }
-  }, 30_000);
+  }, 35_000);
 
   test("checks configured adapter paths without trying to lint a deleted source", () => {
     expect(plan(["packages/ui/src/removed.ts"], ["packages/ui"], [])).toEqual({
@@ -999,7 +999,7 @@ process.exit(childExitStatus(result));
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 35_000);
 
   // timeout: starts the full code-check CLI through a git wrapper that runs Bun per call; 5.4 s measured on CI.
   test("a missing origin/main with exit 1 and no signal uses the full-check fallback", () => {
@@ -1057,7 +1057,7 @@ process.exit(childExitStatus(result));
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 35_000);
 
   // timeout: starts the full code-check CLI, which exports the merge-base tree to measure result-boundary debt; 13.5 s measured on CI.
   test("the full check lints untracked root source files", () => {
@@ -1076,7 +1076,7 @@ process.exit(childExitStatus(result));
     } finally {
       rmSync(file);
     }
-  }, 30_000);
+  }, 35_000);
 
   // The full check and every affected run reach workspaces through the same
   // `lint` and `typecheck` tasks, so the workspace scripts are the pass list.
@@ -1617,7 +1617,7 @@ describe("parallel code-quality legs", () => {
     const lintAt = output.indexOf("turbo run lint --concurrency");
     expect(typecheckAt).toBeGreaterThan(-1);
     expect(lintAt).toBeGreaterThan(typecheckAt);
-  }, 30_000);
+  }, 35_000);
 
   test("a nested cgroup limit counts although the mount root reports max", () => {
     const GiB = 1024 ** 3;

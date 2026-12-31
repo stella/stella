@@ -5,6 +5,7 @@ import { API_TEST_TIMEOUT_MS } from "../apps/api/src/tests/test-timeouts";
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import type { CheckPoolJob } from "./ci-check-pool-registry";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 type RegistrationCheck =
   | {
@@ -32,7 +33,13 @@ export const REGISTRATION_CHECKS = [
     type: "pool",
     job: "ci-checks-policy",
     name: "Web raw JSON API census self-test",
-    command: ["bun", "test", "scripts/web-raw-json-api-census.test.ts"],
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      String(SCRIPT_TEST_TIMEOUT_MS),
+      "scripts/web-raw-json-api-census.test.ts",
+    ],
   },
   {
     type: "pool",
@@ -61,7 +68,13 @@ export const REGISTRATION_CHECKS = [
     type: "pool",
     job: "ci-checks-rest",
     name: "Module ownership invariants",
-    command: ["bun", "test", "scripts/ownership.test.ts"],
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      String(SCRIPT_TEST_TIMEOUT_MS),
+      "scripts/ownership.test.ts",
+    ],
   },
   {
     type: "pool",

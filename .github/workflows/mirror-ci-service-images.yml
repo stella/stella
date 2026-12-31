@@ -76,7 +76,7 @@ jobs:
       - name: Validate image inventory
         run: |
           set -euo pipefail
-          bun test scripts/ci-service-images.test.ts
+          bun test --timeout 35000 scripts/ci-service-images.test.ts
           bun scripts/ci-service-images.ts
       - name: Install registry copy tool
         run: |

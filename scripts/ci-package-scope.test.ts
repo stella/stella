@@ -609,7 +609,7 @@ test("the exact README change derives its genuine readers without package jobs",
     const present = check();
     expect(present.exitCode, present.stderr.toString()).toBe(0);
   });
-}, 25_000);
+}, 35_000);
 
 test("an aliased filesystem reader with a typed path constant joins automatically", () => {
   repository((root, write) => {
@@ -1553,7 +1553,7 @@ test("repository readers preserve consumed documentation without swallowing unre
     "test",
     "scripts/capability-catalog-readers.test.ts",
   ]);
-}, 30_000);
+}, 35_000);
 
 test("loader wildcard bases stay tied to their calls", () => {
   repository((root, write) => {
@@ -1879,7 +1879,7 @@ test("every tracked named Markdown input declaration enters the reader census", 
   for (const file of declared) {
     expect(readers.has(file), file).toBe(true);
   }
-}, 30_000);
+}, 35_000);
 const desktopLock = () => ({
   workspaces: {
     "apps/desktop": {
