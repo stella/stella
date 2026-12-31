@@ -31,6 +31,7 @@ import {
   appendTextInline,
   inlinesToPlainText,
 } from "@stll/case-law-parsers/shared-inlines";
+import { decodeHtmlReferencesOnce } from "@stll/case-law-parsers/strip-html";
 import {
   buildValidationHtml,
   validateAst,
@@ -100,6 +101,26 @@ const listDepthOf = (depth: number): ParagraphListDepth | undefined => {
 };
 
 const collapse = (text: string): string => text.replace(/\s+/gu, " ");
+
+/**
+ * The decision XML with its text as printed. The portal writes some characters
+ * as references inside already escaped text (`&amp;amp;` for `&`), so reading
+ * the XML leaves one reference to decode.
+ */
+const loadDecisionXml = (xml: string): cheerio.CheerioAPI => {
+  const $ = load(xml, { xml: true });
+  const decode = (nodes: readonly AnyNode[]): void => {
+    for (const node of nodes) {
+      if (isText(node)) {
+        node.data = decodeHtmlReferencesOnce(node.data);
+      } else if (isTag(node) || isCDATA(node)) {
+        decode(node.children);
+      }
+    }
+  };
+  decode($.root().contents().toArray());
+  return $;
+};
 
 const childElements = (node: Element, tagName: string): Element[] =>
   node.children.filter(
@@ -648,7 +669,7 @@ const sourceTextsOf = ($: cheerio.CheerioAPI, root: Element): string[] => {
 
 /** What the validator measures a parse against, read from the XML alone. */
 export const plUodoSourceTexts = (xml: string): string[] => {
-  const $ = load(xml, { xml: true });
+  const $ = loadDecisionXml(xml);
   const root = $("xPart").get(0);
   return root === undefined ? [] : sourceTextsOf($, root);
 };
@@ -656,7 +677,7 @@ export const plUodoSourceTexts = (xml: string): string[] => {
 export const parsePlUodoDecisionXml = (
   input: ParsePlUodoDecisionInput,
 ): Result<ParsePlUodoDecisionOutput, ParseXmlError> => {
-  const $ = load(input.xml, { xml: true });
+  const $ = loadDecisionXml(input.xml);
   const root = $("xPart").get(0);
   if (root === undefined) {
     return Result.err(

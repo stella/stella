@@ -113,6 +113,17 @@ describe("pl-uodo retention projection", () => {
     expect(result.ok).toBe(true);
   });
 
+  test("a character the source escapes twice is measured as the character", async () => {
+    const xml =
+      "<xPart><xName>Decyzja</xName><xBlock><xUnit><xText>Spółka A &amp;amp; B</xText></xUnit></xBlock></xPart>";
+    const decision = build(await recordOf(DECISION_URN), xml);
+    expect(await projectionOf(decision)).toEqual({
+      type: "source",
+      source: { type: "paragraphs", paragraphs: ["Decyzja", "Spółka A & B"] },
+    });
+    expect((await retentionOf(decision)).ok).toBe(true);
+  });
+
   test("a decision stored without its body has no publisher text", async () => {
     expect(
       await projectionOf(build(await recordOf(DECISION_URN), undefined)),
