@@ -107,6 +107,18 @@ test("a chat taken out of the page and put back stays where it was", () => {
   expect(chat.scrollTop).toBe(300);
 });
 
+test("a chat at its newest message stays there in a narrower place", () => {
+  const { chat } = open(VERSION_2);
+  chat.scrollTop = HEIGHT - VIEW;
+  fireEvent.scroll(chat);
+  const longer = HEIGHT + 900;
+  Object.defineProperty(chat, "scrollHeight", { value: longer });
+  chat.scrollTop = 0;
+  restoreThreadScroll(document.body);
+
+  expect(chat.scrollTop).toBe(longer);
+});
+
 test("the place is gone once another chat was open", () => {
   leaveAt(300);
   open(ANNEX).close();

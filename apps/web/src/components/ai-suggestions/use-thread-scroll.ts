@@ -21,18 +21,21 @@ type ReadingPlace = ShownThread & { scrollTop: number };
  * screen builds the chat anew, and it goes on from here. */
 let readingPlace: ReadingPlace | null = null;
 
+const AT_NEWEST = "newest";
+
 /** How far each box was scrolled when that was last known: a box taken out of
- * the page forgets it without a word. */
-const scrolledTo = new WeakMap<Element, number>();
+ * the page forgets it without a word. The newest message is no number, since
+ * the same chat is longer in a narrower place. */
+const scrolledTo = new WeakMap<Element, number | typeof AT_NEWEST>();
 
 /** Scrolls the chat in `container` back after the container moved. */
 export const restoreThreadScroll = (container: HTMLElement) => {
   const scrollBox = container.querySelector(
     `[data-slot="${CHAT_THREAD_SCROLL_SLOT}"]`,
   );
-  const scrollTop = scrollBox === null ? undefined : scrolledTo.get(scrollBox);
-  if (scrollBox !== null && scrollTop !== undefined) {
-    scrollBox.scrollTop = scrollTop;
+  const place = scrollBox === null ? undefined : scrolledTo.get(scrollBox);
+  if (scrollBox !== null && place !== undefined) {
+    scrollBox.scrollTop = place === AT_NEWEST ? scrollBox.scrollHeight : place;
   }
 };
 
@@ -74,7 +77,7 @@ export const useThreadScroll = (shown: ShownThread) => {
       behavior: "instant",
       top: scrollTop ?? scrollBox.scrollHeight,
     });
-    scrolledTo.set(scrollBox, scrollBox.scrollTop);
+    scrolledTo.set(scrollBox, scrollTop ?? AT_NEWEST);
   }, [lastMessageId, scrollBox, shownRef]);
   // While pinned to the bottom, follow every content growth — streaming tokens
   // during "preparation" steps, the reasoning block expanding, and the async
@@ -89,9 +92,12 @@ export const useThreadScroll = (shown: ShownThread) => {
     let frame = 0;
     const onScroll = () => {
       const { clientHeight, scrollHeight, scrollTop } = scrollBox;
-      scrolledTo.set(scrollBox, scrollTop);
       stickToBottomRef.current =
         scrollHeight - scrollTop - clientHeight <= NEAR_BOTTOM_PX;
+      scrolledTo.set(
+        scrollBox,
+        stickToBottomRef.current ? AT_NEWEST : scrollTop,
+      );
       readingPlace = stickToBottomRef.current
         ? null
         : { ...shownRef.current, scrollTop };

@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -20,7 +19,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useShowVersionFile } from "@/components/inspector/use-show-version-file";
 import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
 import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
@@ -40,10 +39,6 @@ import {
   entityVersionsKeys,
 } from "@/lib/workspaces/queries/entity-versions";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-import {
-  getCurrentWorkspaceDocument,
-  useWorkspaceViewParams,
-} from "@/lib/workspaces/use-workspace-view-params";
 
 import {
   COMPARE_CHANGE_KIND_LABEL_KEYS,
@@ -134,11 +129,8 @@ export const CompareVersionsPanel = ({
   workspaceId,
 }: CompareVersionsPanelProps) => {
   const t = useTranslations();
-  const navigate = useNavigate();
-  const router = useRouter();
-  const viewParams = useWorkspaceViewParams(workspaceId);
+  const showVersionFile = useShowVersionFile({ workspaceId, entityId });
   const queryClient = useQueryClient();
-  const openFileForEntity = useInspectorTabsStore((s) => s.openFileForEntity);
   const outcomeOptions = compareOutcomeOptions({
     entityId,
     workspaceId,
@@ -203,36 +195,7 @@ export const CompareVersionsPanel = ({
       result,
       redlineStatus: "opened",
     });
-    openFileForEntity({
-      id: file.fieldId,
-      entityId,
-      label: file.fileName,
-      fileName: file.fileName,
-      mimeType: file.mimeType,
-      pdfFileId: null,
-      propertyId: file.propertyId,
-      workspaceId,
-      facet: "preview",
-    });
-
-    const onDocumentRoute =
-      getCurrentWorkspaceDocument(router.state.matches)?.workspaceId ===
-      workspaceId;
-    if (!onDocumentRoute) {
-      return;
-    }
-    await navigate({
-      to: "/workspaces/$workspaceId/$viewId/document",
-      params: viewParams,
-      replace: true,
-      search: (previous) => ({
-        ...previous,
-        editing: undefined,
-        entity: entityId,
-        field: file.fieldId,
-        pdfPage: undefined,
-      }),
-    });
+    await showVersionFile(file, { sidePanelFacet: "preview" });
   };
 
   const requestComparison = async ({
