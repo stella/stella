@@ -161,6 +161,134 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       );
     });
 
+    test.each(["full", "duplicate", "abort", "slow", "busy"] as const)(
+      "forty unwatched acts before one watched act: %s",
+      async (mode) => {
+        await withGatedTestClients(
+          process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
+          async ({ openClient }) => {
+            const controller = new AbortController();
+            let now = Date.parse("2026-12-31T12:00:00Z");
+            let scanning = false;
+            let scans = 0;
+            const { db } = openClient({
+              logger: {
+                logQuery(query) {
+                  if (
+                    scanning &&
+                    query.includes('from "agent_skill_citations"') &&
+                    query.includes('order by "agent_skill_citations"."id"')
+                  ) {
+                    scans++;
+                    if (scans === 2) {
+                      if (mode === "slow") {
+                        now += 2001;
+                      }
+                      if (mode === "abort") {
+                        controller.abort();
+                      }
+                    }
+                  }
+                },
+              },
+            });
+            const off = await seedSkillMonitorScaling(db, 1);
+            const on = await seedSkillMonitorScaling(db, 1);
+            const history = await seedSkillLawHistory(db);
+            const start = -3_000_000;
+            const acts = Array.from(
+              { length: 40 },
+              (_, i) => `fixture/disabled/${String(i)}`,
+            );
+            try {
+              await takeLawSuggestions(db, on.organizationId);
+              const prepared = await prepareSkillCitations(
+                "§ 204/1 o. s. ř.",
+                transactionScopedDb(db),
+              );
+              const row = prepared.rows[0] ?? panic("Missing law");
+              await addCitingSkills(off, 1, {
+                ...prepared,
+                rows: acts.map((eli) => ({ ...row, eli })),
+              });
+              await addCitingSkills(on, 1, prepared);
+              await history.publish({ text: "(1) Lhůta je třicet dní." });
+              await db.execute(sql`INSERT INTO legislation_work_changes(id,country,eli) OVERRIDING SYSTEM VALUE
+                SELECT ${start}::integer+n,'CZE',CASE WHEN n=40 THEN ${history.eli} WHEN n=1 AND ${mode === "duplicate"}::boolean THEN 'fixture/disabled/0' ELSE 'fixture/disabled/'||n END FROM generate_series(0,40)n`);
+              const remaining = () =>
+                db.$count(
+                  legislationWorkChanges,
+                  sql`${legislationWorkChanges.id} BETWEEN ${start} AND ${start + 40}`,
+                );
+              const tick = async (signal: AbortSignal) => {
+                let checks = 0;
+                scanning = true;
+                const result = await runLawWatchBatch({
+                  db,
+                  logger,
+                  signal,
+                  clock: () => now,
+                  config: schedulerBackfillConfig({
+                    ...defaultConfig,
+                    busyWindows: [],
+                  }),
+                  readEbsSignal: async () => {
+                    checks++;
+                    const busy = mode === "busy" && scans === 2 && checks > 1;
+                    return {
+                      indicator: "ebs_balance",
+                      kind: busy ? "stop" : "normal",
+                      value: busy ? 10 : 100,
+                      threshold: 65,
+                      observedAt: new Date(now).toISOString(),
+                      reason: "Fixture disk balance",
+                    };
+                  },
+                });
+                scanning = false;
+                now += 60_000;
+                return result.unwrap();
+              };
+              const first = await tick(controller.signal);
+              if (mode === "duplicate") {
+                expect(
+                  await db.$count(
+                    legislationWorkChanges,
+                    eq(legislationWorkChanges.id, start + 1),
+                  ),
+                ).toBe(1);
+              }
+              const interrupted = mode !== "full" && mode !== "duplicate";
+              if (interrupted) {
+                expect(scans).toBe(2);
+                expect(await remaining()).toBe(39);
+                await tick(new AbortController().signal);
+              } else {
+                expect(first?.queuedAtStart).toBeGreaterThanOrEqual(41);
+              }
+              expect(await remaining()).toBe(interrupted ? 23 : 25);
+              await tick(new AbortController().signal);
+              expect(await remaining()).toBe(interrupted ? 7 : 9);
+              expect(await tick(new AbortController().signal)).toMatchObject({
+                inserted: 1,
+              });
+              expect(await remaining()).toBe(0);
+              expect(scans).toBe(41);
+            } finally {
+              await db
+                .delete(legislationWorkChanges)
+                .where(
+                  sql`${legislationWorkChanges.id} BETWEEN ${start} AND ${start + 40}`,
+                );
+              await on.cleanup();
+              await off.cleanup();
+              await history.cleanup();
+            }
+          },
+        );
+      },
+    );
+
     test.each(["changed", "restored", "removed"] as const)(
       "today's wording precedes a future version with the provision %s",
       async (future) => {

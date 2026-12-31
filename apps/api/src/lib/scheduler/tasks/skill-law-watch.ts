@@ -67,6 +67,8 @@ export const SKILL_LAW_WATCH_TASK = "agentSkills.watchLawChanges";
 export const WORK_PAGE = 256;
 const CITATION_PAGE = 8;
 const SCAN_PAGE = 64;
+const MAX_PAGES = 16;
+const SCAN_MS = 2000;
 // The corpus reader returns at most two successive changes per citation.
 const PROPOSAL_PAGE = CITATION_PAGE * VERSION_CHANGE_COMPARISON_BATCH_MAX;
 const LOCK_WAIT_MS = 500;
@@ -176,8 +178,11 @@ const unchangedCursor = (work: Work) =>
 
 /** Queue ids are allocated before commit. A watermark could skip a late commit,
  * so only acknowledge the exact rows observed, with a cursor inside large works. */
-export const watchSkillLawChanges = async (db: SchedulerDb) => {
-  const { work, acknowledged } = await withAggregateTransaction(
+export const watchSkillLawChanges = async (
+  db: SchedulerDb,
+  nextPage?: () => Promise<"held" | "done" | "continue">,
+) => {
+  const { works, acknowledged, queuedAtStart } = await withAggregateTransaction(
     db,
     async (tx) => {
       await setSharedLockTimeout(tx, LOCK_WAIT_MS);
@@ -206,15 +211,56 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
       if (empty.length) {
         await tx.delete(changes).where(inArray(changes.id, empty));
       }
-      const citedWork = page.find((row) => row.cited)?.work;
-      return { work: citedWork, acknowledged: empty.length };
+      return {
+        works: page.filter((row) => row.cited).map((row) => row.work),
+        acknowledged: empty.length,
+        queuedAtStart: page.length,
+      };
     },
   );
-  if (!work) {
-    return { acknowledged, inserted: 0, deferred: 0 };
+  // Only the initial queue window is visited. A checkpoint requeued at the
+  // tail cannot consume a second turn here, even with multiple publications.
+  const totals = {
+    acknowledged,
+    inserted: 0,
+    deferred: 0,
+    queuedAtStart,
+    queueMayHaveMore: queuedAtStart === WORK_PAGE,
+  };
+  const seen = new Set<string>();
+  for (const work of works) {
+    const key = JSON.stringify([work.country, work.eli]);
+    if (seen.has(key)) {
+      continue;
+    }
+    if (seen.size >= MAX_PAGES) {
+      break;
+    }
+    if (seen.size > 0) {
+      // db-await-in-loop: check admission between independently committed pages
+      const decision = await nextPage?.();
+      if (decision === "held") {
+        return { ...totals, held: true };
+      }
+      if (decision !== "continue") {
+        break;
+      }
+    }
+    seen.add(key);
+    // db-await-in-loop: stop at the first page that reads legal text
+    const result = await processSkillLawChange(
+      db,
+      work,
+      legislationPublicReadDb,
+    );
+    totals.acknowledged += result.acknowledged;
+    totals.inserted += result.inserted;
+    totals.deferred += result.deferred;
+    if (result.readCorpus) {
+      break;
+    }
   }
-  const result = await processSkillLawChange(db, work, legislationPublicReadDb);
-  return { ...result, acknowledged: acknowledged + result.acknowledged };
+  return { ...totals, held: false };
 };
 
 // Resume just before the earliest waiting citation. Re-read its wording
@@ -357,7 +403,7 @@ export const processSkillLawChange = async (
     work,
     legislationDb,
   );
-  return await withAggregateTransaction(db, async (tx) => {
+  const checkpoint = await withAggregateTransaction(db, async (tx) => {
     await setSharedLockTimeout(tx, LOCK_WAIT_MS);
     // audit: skip - the queue checkpoint is ephemeral. emitSignals records the durable events in this transaction.
     const [claimed] = await tx
@@ -523,6 +569,7 @@ export const processSkillLawChange = async (
     }
     return { acknowledged: 1, inserted, deferred: 0 };
   });
+  return { ...checkpoint, readCorpus: observations.size > 0 };
 };
 
 export const runLawWatchBatch = async ({
@@ -537,24 +584,42 @@ export const runLawWatchBatch = async ({
   config?: ReturnType<typeof schedulerBackfillConfig>;
   readEbsSignal?: () => Promise<Signal>;
 }) => {
-  const verdict = await createDatabaseLoadVerdictReader({
+  const readVerdict = createDatabaseLoadVerdictReader({
     tableContention: BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH,
     warn: logger.warn,
     clock,
     config,
     ...(readEbsSignal ? { readEbsSignal } : {}),
-  })();
-  if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
-    logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
+  });
+  const admitted = async () => {
+    const verdict = await readVerdict();
+    if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
+      logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
+      return false;
+    }
+    return true;
+  };
+  if (!(await admitted())) {
     return Result.ok(null);
   }
   signal.throwIfAborted();
+  const deadline = clock() + SCAN_MS;
+  const withinBudget = () => !signal.aborted && clock() < deadline;
   const batch = await Result.tryPromise({
-    try: async () => await watchSkillLawChanges(db),
+    try: async () =>
+      await watchSkillLawChanges(db, async () => {
+        if (!withinBudget()) {
+          return "done";
+        }
+        if (!(await admitted())) {
+          return "held";
+        }
+        return withinBudget() ? "continue" : "done";
+      }),
     catch: schedulerFailureCause,
   });
   if (batch.isOk()) {
-    return Result.ok(batch.value);
+    return Result.ok(batch.value.held || signal.aborted ? null : batch.value);
   }
   if (isPgError(batch.error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
     logger.info("scheduler.skill_law_watch_held", { verdict: "lock_wait" });
