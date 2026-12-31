@@ -275,10 +275,12 @@ test("thread copies retain the title origin without copying other slots", () => 
     titleSource: "ai",
     generationProvenance: { version: 1, slots: { title } },
   });
-  const authored = copyThreadArtefactTitle({ ...source, titleSource: "user" });
-  expect(readArtefactOrigin(authored.generationProvenance, "title")).toEqual({
-    type: "authored",
-  });
+  for (const titleSource of ["user", "copied"] as const) {
+    const authored = copyThreadArtefactTitle({ ...source, titleSource });
+    expect(readArtefactOrigin(authored.generationProvenance, "title")).toEqual({
+      type: "authored",
+    });
+  }
   expect(
     copyThreadArtefactTitle({ ...source, generationProvenance: null })
       .generationProvenance,

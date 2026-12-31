@@ -676,4 +676,29 @@ describe.skipIf(!enabled)("chats in the personal file", () => {
       });
     });
   });
+
+  test("a title recorded as copied is left out and counted like one the copy took over before", async () => {
+    await withPeople(async (fixture) => {
+      const source = await seedChat(fixture, {
+        owner: "author",
+        text: "Written by the author",
+      });
+      const copy = await copyChat(fixture, {
+        by: "author",
+        threadId: source.threadId,
+      });
+      await fixture.db
+        .update(chatThreads)
+        .set({ titleSource: CHAT_TITLE_SOURCE.COPIED })
+        .where(eq(chatThreads.id, copy));
+
+      const file = await personalFileOf(fixture, "author");
+      expect(file.titles.get(copy)).toBeNull();
+      expect(file.leftOut).toEqual({
+        ...NOTHING,
+        copiedMessages: 1,
+        copiedChatTitles: 1,
+      });
+    });
+  });
 });

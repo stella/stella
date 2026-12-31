@@ -15,6 +15,7 @@ import type {
   legalReaderAnswers,
   skillBuilds,
 } from "@/api/db/schema";
+import { titleWasTyped } from "@/api/lib/ai-generation/thread-title";
 import { readArtefactOrigin } from "@/api/lib/chat/artefact-provenance";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -218,7 +219,7 @@ export class WithdrawnCopyProjection {
     subjectDecisionId?: string | null;
     generationProvenance: unknown;
   }): string | null {
-    if (row.titleSource === "user") {
+    if (titleWasTyped(row.titleSource)) {
       return null;
     }
     const origin = readArtefactOrigin(row.generationProvenance, "title");

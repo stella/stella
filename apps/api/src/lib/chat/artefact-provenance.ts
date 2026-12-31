@@ -1,7 +1,8 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_TITLE_SOURCE, chatThreads } from "@/api/db/schema";
+import { chatThreads } from "@/api/db/schema";
+import { titleWasTyped } from "@/api/lib/ai-generation/thread-title";
 
 /** One slot fits a bounded source lookup; larger input sets must be split. */
 export const ARTEFACT_SOURCE_DECISION_LIMIT = 1024;
@@ -54,10 +55,9 @@ export const copyThreadArtefactTitle = (
     "title" | "titleSource" | "generationProvenance"
   >,
 ) => {
-  const origin =
-    row.titleSource === CHAT_TITLE_SOURCE.USER
-      ? ({ type: "authored" } as const)
-      : readArtefactOrigin(row.generationProvenance, "title");
+  const origin = titleWasTyped(row.titleSource)
+    ? ({ type: "authored" } as const)
+    : readArtefactOrigin(row.generationProvenance, "title");
   return {
     title: row.title,
     titleSource: row.titleSource,
