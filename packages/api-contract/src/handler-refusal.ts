@@ -203,6 +203,15 @@ export type HandlerErrorDroppedColumns =
   | ({ type: "files" } & DroppedFiles);
 
 /**
+ * The options a change would take from a column while the conditions of other
+ * columns use them, each with the names of those columns.
+ */
+export type HandlerErrorOptionsInUse = {
+  option: string;
+  columns: string[];
+}[];
+
+/**
  * What a credit note over its original's total could still credit: the
  * largest net amount of one of its lines, the others unchanged; 0 when none
  * fits. The line is the one the request changed, or the note's last.
@@ -295,6 +304,9 @@ export type SafeErrorBody = {
   /** What a move has no place for (see HandlerErrorDroppedColumns).
    *  Optional everywhere. */
   droppedColumns?: HandlerErrorDroppedColumns;
+  /** The column options a change would take from conditions that use them (see
+   *  HandlerErrorOptionsInUse). Optional everywhere. */
+  optionsInUse?: HandlerErrorOptionsInUse;
   /** The saved text a deletion would end (see EndingText).
    *  Optional everywhere. */
   endingText?: EndingText;

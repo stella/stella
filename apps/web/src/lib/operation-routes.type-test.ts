@@ -145,6 +145,7 @@ type AddedRefusalFields = {
         count: number;
         files: { columnName: string; documentName: string; fileName: string }[];
       });
+  optionsInUse?: { option: string; columns: string[] }[];
   unsavedText?: AddedUnsavedText;
   endingText?: {
     confirmation: string;
