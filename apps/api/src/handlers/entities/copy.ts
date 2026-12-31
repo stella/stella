@@ -275,8 +275,9 @@ const findClassifierId = (
  * matching it by name would drop the file field and leave the copy with no
  * clickable, typed file.
  *
- * A cell holds one value, so only one source column gets a target column: the
- * columns with values come first, and a second one stays without a place.
+ * A cell holds one value, so a target column serves one source column. Columns
+ * of one name are paired in their own order. Where the target has fewer of
+ * them, the columns with values come first and the rest stay without a place.
  */
 const buildPropertyIdMap = (
   { sourceProperties, targetProperties }: TransferColumns,
@@ -293,7 +294,6 @@ const buildPropertyIdMap = (
       propertyIdMap.set(sourceId, targetId);
     }
   };
-  const targetByKey = new Map<string, SafeId<"property">>();
   let targetSystemFileId: SafeId<"property"> | undefined;
   const sourceClassifierId = findClassifierId(sourceProperties);
   const targetClassifierId = findClassifierId(targetProperties);
@@ -301,7 +301,6 @@ const buildPropertyIdMap = (
     if (prop.system && prop.content.type === "file") {
       targetSystemFileId = prop.id;
     }
-    targetByKey.set(`${prop.name}:${prop.content.type}`, prop.id);
   }
   if (targetSystemFileId === undefined) {
     // Every workspace is created with a system file property (see
@@ -319,12 +318,35 @@ const buildPropertyIdMap = (
       byName.push(sourceProp);
     }
   }
-  for (const { id, name, content } of [
-    ...byName.filter((prop) => valuedPropertyIds.has(prop.id)),
-    ...byName.filter((prop) => !valuedPropertyIds.has(prop.id)),
-  ]) {
-    pair(id, targetByKey.get(`${name}:${content.type}`));
-  }
+  const nameAndKind = ({ name, content }: PropertyMappingRow) =>
+    `${name}:${content.type}`;
+  const pairByName = (targetColumns: readonly PropertyMappingRow[]) => {
+    const targetsByKey = Map.groupBy(targetColumns, nameAndKind);
+    const unplaced = byName.filter(({ id }) => !propertyIdMap.has(id));
+    for (const [key, sources] of Map.groupBy(unplaced, nameAndKind)) {
+      const targets = targetsByKey.get(key);
+      if (targets === undefined) {
+        continue;
+      }
+      const placed = new Set(
+        [
+          ...sources.filter(({ id }) => valuedPropertyIds.has(id)),
+          ...sources.filter(({ id }) => !valuedPropertyIds.has(id)),
+        ].slice(0, targets.length),
+      );
+      for (const [index, { id }] of sources
+        .filter((source) => placed.has(source))
+        .entries()) {
+        pair(id, targets.at(index)?.id);
+      }
+    }
+  };
+  // AI fills in a document type column, so it only serves what is left over.
+  const isDocumentType = (prop: PropertyMappingRow) =>
+    prop.id === targetClassifierId || isLegacyClassifier(prop);
+  const free = targetProperties.filter(({ id }) => !taken.has(id));
+  pairByName(free.filter((prop) => !isDocumentType(prop)));
+  pairByName(free.filter(isDocumentType));
   return propertyIdMap;
 };
 
