@@ -143,6 +143,7 @@ let transitionAnswer: Response | null = null;
 /** What the stored invoice is worth when it is read. */
 let storedAmount = 20_000;
 /** Holds back every read of the invoice after the first. */
+let holdFirstRead: Promise<undefined> | undefined;
 let holdLaterReads: Promise<undefined> | undefined;
 let invoiceReads = 0;
 /** When the issue request loses its reply. */
@@ -236,9 +237,7 @@ globalThis.fetch = Object.assign(
       path.endsWith(`/invoices/${WORKSPACE_ID}/${INVOICE_ID}`)
     ) {
       invoiceReads += 1;
-      if (invoiceReads > 1) {
-        await holdLaterReads;
-      }
+      await (invoiceReads === 1 ? holdFirstRead : holdLaterReads);
       if (!invoiceReadable) {
         throw new TypeError("Connection lost while reading the invoice");
       }
@@ -278,6 +277,7 @@ afterEach(async () => {
   transitionAnswer = null;
   lostReply = null;
   storedAmount = 20_000;
+  holdFirstRead = undefined;
   holdLaterReads = undefined;
   invoiceReads = 0;
   lostAs = "connection";
@@ -1036,14 +1036,30 @@ test("refreshing a saved cash draft confirms its method without saving again", a
   await click(cash);
   storedInstruction = "cash";
   invoiceReadable = false;
+  const first = Promise.withResolvers<undefined>();
+  holdFirstRead = first.promise;
+  const create = `PUT /v1/invoices/${WORKSPACE_ID}/payment-instructions`;
+  const detail = `GET /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}`;
   await click(copy.saveDraft);
+  try {
+    await waitFor(() => expect(requests).toEqual([create, detail]));
+    expect(
+      screen.queryByRole("button", { name: messages.common.refresh }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: copy.draftSavedTitle }),
+    ).toBeNull();
+  } finally {
+    await act(async () => {
+      first.resolve(undefined);
+      await first.promise;
+    });
+  }
 
   await screen.findByRole("heading", { name: copy.draftSavedTitle });
   expect(screen.getByRole("link", { name: copy.openInvoice })).toBeDefined();
   expect(screen.queryByText(cash)).toBeNull();
   expect(screen.queryByText(card)).toBeNull();
-  const create = `PUT /v1/invoices/${WORKSPACE_ID}/payment-instructions`;
-  const detail = `GET /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}`;
   expect(requests).toEqual([create, detail]);
   await waitFor(() =>
     expect(
