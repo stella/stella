@@ -48,11 +48,24 @@ hold_stop_signals() {
   trap ':' TERM INT
   trap - EXIT
 }
+# A TERM that lands just before the watchdog's `wait` blocks is handled only once
+# its timer ends. Ending the timer itself needs no trap. The watchdog records the
+# timer before it looks for the stop file, so one of the two always sees the other.
+stop_watchdog_timer() {
+  local timer_pid=''
+  : >"$scratch/stop-watchdog"
+  { read -r timer_pid <"$scratch/watchdog-timer"; } 2>/dev/null || true
+  [[ -z "$timer_pid" ]] || kill -KILL "$timer_pid" 2>/dev/null || true
+}
 stop_owned_jobs() {
   hold_stop_signals
   local owned_jobs pid status
   # A startup TERM can be lost while GNU Bash initializes subshell traps.
-  : >"$scratch/stop-watchdog"
+  if ((BASH_SUBSHELL > 0)); then
+    : >"$scratch/stop-watchdog"
+  else
+    stop_watchdog_timer
+  fi
   # Capture jobs before PID assignment too; cancellation can arrive after fork.
   until owned_jobs=$(jobs -p); do :; done
   for pid in $owned_jobs; do
@@ -273,7 +286,7 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
   fi
   # REST requests and recovery share a wall budget (60 seconds by default). High-level
   # first attempts keep their normal lifetime (watching/uploading artifacts).
-  rm -f "$scratch/stop-watchdog"
+  rm -f "$scratch/stop-watchdog" "$scratch/watchdog-timer"
   if [[ "${args[0]}" == public-get ]]; then
     # -q must be first: never load credentials or extra flags from .curlrc.
     curl -q --silent --proto '=https' --suppress-connect-headers --dump-header - \
@@ -301,8 +314,12 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
       trap 'stop_owned_jobs; exit 0' TERM INT
       sleep "$remaining" &
       timer=$!
+      printf '%s\n' "$timer" >"$scratch/watchdog-timer"
       [[ ! -e "$scratch/stop-watchdog" ]] || exit 0
-      wait "$timer"
+      wait "$timer" 2>/dev/null || true
+      # The timer is collected: its number may soon name another process.
+      : >"$scratch/watchdog-timer"
+      [[ ! -e "$scratch/stop-watchdog" ]] || exit 0
       : >"$scratch/deadline"
       kill "$command_pid" 2>/dev/null || true
     ) </dev/null >/dev/null 2>&1 &
@@ -311,7 +328,7 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
   if wait "$command_pid"; then status=0; else status=$?; fi
   command_pid=''
   if [[ -n "$watchdog" ]]; then
-    : >"$scratch/stop-watchdog"
+    stop_watchdog_timer
     kill "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
     watchdog=''
