@@ -105,6 +105,180 @@ pub fn speaker_languages(
   }
 }
 
+/// Maps a lowercase token (ISO 639-1, ISO 639-2/B, ISO 639-2/T, ISO 639-3,
+/// or English language name) to a canonical lowercase ISO 639-1 code.
+fn canonical_code(token: &str) -> Option<&'static str> {
+  Some(match token {
+    "en" | "eng" | "english" => "en",
+    "de" | "deu" | "ger" | "german" => "de",
+    "fr" | "fra" | "fre" | "french" => "fr",
+    "es" | "spa" | "spanish" => "es",
+    "it" | "ita" | "italian" => "it",
+    "pt" | "por" | "portuguese" => "pt",
+    "ru" | "rus" | "russian" => "ru",
+    "uk" | "ukr" | "ukrainian" => "uk",
+    "hr" | "hrv" | "croatian" => "hr",
+    "sl" | "slv" | "slovenian" | "slovene" => "sl",
+    "lv" | "lav" | "latvian" => "lv",
+    "lt" | "lit" | "lithuanian" => "lt",
+    "et" | "est" | "estonian" => "et",
+    "fi" | "fin" | "finnish" => "fi",
+    "sv" | "swe" | "swedish" => "sv",
+    "da" | "dan" | "danish" => "da",
+    "nl" | "nld" | "dut" | "dutch" => "nl",
+    "pl" | "pol" | "polish" => "pl",
+    "cs" | "ces" | "cze" | "czech" => "cs",
+    "sk" | "slk" | "slo" | "slovak" => "sk",
+    "hu" | "hun" | "hungarian" => "hu",
+    "ro" | "ron" | "rum" | "romanian" => "ro",
+    "bg" | "bul" | "bulgarian" => "bg",
+    "el" | "ell" | "gre" | "greek" => "el",
+    "mt" | "mlt" | "maltese" => "mt",
+    // Non-local-model languages that cloud models may report.
+    "ar" | "ara" | "arabic" => "ar",
+    "zh" | "zho" | "chi" | "cmn" | "chinese" | "mandarin" => "zh",
+    "ja" | "jpn" | "japanese" => "ja",
+    "ko" | "kor" | "korean" => "ko",
+    "hi" | "hin" | "hindi" => "hi",
+    "tr" | "tur" | "turkish" => "tr",
+    "vi" | "vie" | "vietnamese" => "vi",
+    "th" | "tha" | "thai" => "th",
+    "he" | "iw" | "heb" | "hebrew" => "he",
+    "id" | "in" | "ind" | "indonesian" => "id",
+    "no" | "nb" | "nn" | "nor" | "nob" | "nno" | "norwegian" | "norwegian bokmal"
+    | "norwegian nynorsk" => "no",
+    "ca" | "cat" | "catalan" => "ca",
+    "sr" | "srp" | "serbian" => "sr",
+    "be" | "bel" | "belarusian" => "be",
+    "mk" | "mkd" | "mac" | "macedonian" => "mk",
+    "bs" | "bos" | "bosnian" => "bs",
+    "sq" | "sqi" | "alb" | "albanian" => "sq",
+    "is" | "isl" | "ice" | "icelandic" => "is",
+    "ga" | "gle" | "irish" => "ga",
+    "cy" | "cym" | "wel" | "welsh" => "cy",
+    "eu" | "eus" | "baq" | "basque" => "eu",
+    "gl" | "glg" | "galician" => "gl",
+    "af" | "afr" | "afrikaans" => "af",
+    "fa" | "fas" | "per" | "persian" | "farsi" => "fa",
+    "ur" | "urd" | "urdu" => "ur",
+    "bn" | "ben" | "bengali" => "bn",
+    "ta" | "tam" | "tamil" => "ta",
+    "te" | "tel" | "telugu" => "te",
+    "ms" | "msa" | "may" | "malay" => "ms",
+    "tl" | "tgl" | "fil" | "tagalog" | "filipino" => "tl",
+    "kk" | "kaz" | "kazakh" => "kk",
+    "az" | "aze" | "azerbaijani" => "az",
+    "ka" | "kat" | "geo" | "georgian" => "ka",
+    "hy" | "hye" | "arm" | "armenian" => "hy",
+    "uz" | "uzb" | "uzbek" => "uz",
+    "mn" | "mon" | "mongolian" => "mn",
+    "la" | "lat" | "latin" => "la",
+    "sw" | "swa" | "swahili" => "sw",
+    "yi" | "ji" | "yid" | "yiddish" => "yi",
+    _ => return None,
+  })
+}
+
+/// Normalizes a server-reported `detectedLanguage` (ISO 639-1, ISO 639-2/3,
+/// BCP-47 tag, or English language name) to a lowercase ISO 639-1 code.
+/// Unknown or empty values return `None`.
+pub fn normalize_detected(raw: Option<&str>) -> Option<&'static str> {
+  let trimmed = raw?.trim();
+  if trimmed.is_empty() {
+    return None;
+  }
+  let lowered = trimmed.to_ascii_lowercase();
+  if let Some(code) = canonical_code(&lowered) {
+    return Some(code);
+  }
+  let primary = lowered.split(['-', '_']).next().unwrap_or_default();
+  canonical_code(primary)
+}
+
+/// The speaker's languages for Automatic cloud dictation: the inferred
+/// languages plus stella's interface language, with English last. Empty when
+/// a language was explicitly chosen or no languages were inferred.
+pub fn automatic_speaker_languages(
+  choice: &Choice,
+  inferred: &[&'static str],
+  interface_locale: &str,
+) -> Vec<&'static str> {
+  if !matches!(choice, Choice::Automatic) || inferred.is_empty() {
+    return Vec::new();
+  }
+  let mut languages = inferred.to_vec();
+  if let Some(ui) = normalize_detected(Some(interface_locale))
+    && !languages.contains(&ui)
+  {
+    languages.push(ui);
+  }
+  languages.sort_by_key(|language| *language == ENGLISH);
+  languages
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Script {
+  Latin,
+  Cyrillic,
+  Greek,
+  Arabic,
+  Hebrew,
+  Cjk,
+  Other,
+}
+
+fn char_script(ch: char) -> Script {
+  match ch as u32 {
+    0x0041..=0x007A
+    | 0x00C0..=0x024F
+    | 0x1E00..=0x1EFF
+    | 0x2C60..=0x2C7F
+    | 0xA720..=0xA7FF => Script::Latin,
+    0x0400..=0x052F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => Script::Cyrillic,
+    0x0370..=0x03FF | 0x1F00..=0x1FFF => Script::Greek,
+    0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF => Script::Arabic,
+    0x0590..=0x05FF => Script::Hebrew,
+    0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF => {
+      Script::Cjk
+    }
+    _ => Script::Other,
+  }
+}
+
+fn language_uses_script(language: &str, script: Script) -> bool {
+  match language {
+    "ru" | "uk" | "bg" | "be" | "mk" | "kk" | "mn" => script == Script::Cyrillic,
+    "sr" | "uz" => matches!(script, Script::Cyrillic | Script::Latin),
+    "el" => script == Script::Greek,
+    "ar" | "fa" | "ur" => script == Script::Arabic,
+    "he" | "yi" => script == Script::Hebrew,
+    "zh" | "ja" | "ko" => script == Script::Cjk,
+    "hi" | "bn" | "ta" | "te" | "th" | "ka" | "hy" => script == Script::Other,
+    _ => script == Script::Latin,
+  }
+}
+
+/// Whether `text` is mostly written in a script that none of `allowed_languages`
+/// uses (for example Cyrillic or Greek when the speaker's languages are Latin).
+pub fn text_mostly_foreign_script(text: &str, allowed_languages: &[&str]) -> bool {
+  let mut total = 0usize;
+  let mut foreign = 0usize;
+  for ch in text.chars() {
+    if !ch.is_alphabetic() {
+      continue;
+    }
+    total += 1;
+    let script = char_script(ch);
+    if !allowed_languages
+      .iter()
+      .any(|language| language_uses_script(language, script))
+    {
+      foreign += 1;
+    }
+  }
+  total > 0 && foreign * 2 > total
+}
+
 /// Each model language in its own name, the way a language menu lists it
 /// whatever the interface language.
 pub const fn autonym(language: &str) -> Option<&'static str> {
@@ -330,5 +504,68 @@ mod tests {
         1
       );
     }
+  }
+
+  #[test]
+  fn normalize_detected_handles_iso639_1_iso639_3_names_tags_and_unknown() {
+    assert_eq!(normalize_detected(Some("cs")), Some("cs"));
+    assert_eq!(normalize_detected(Some("CS")), Some("cs"));
+    assert_eq!(normalize_detected(Some("ces")), Some("cs"));
+    assert_eq!(normalize_detected(Some("cze")), Some("cs"));
+    assert_eq!(normalize_detected(Some("czech")), Some("cs"));
+    assert_eq!(normalize_detected(Some(" Czech ")), Some("cs"));
+    assert_eq!(normalize_detected(Some("cs-CZ")), Some("cs"));
+    assert_eq!(normalize_detected(Some("pt_BR")), Some("pt"));
+    assert_eq!(normalize_detected(Some("ukr")), Some("uk"));
+    assert_eq!(normalize_detected(Some("ukrainian")), Some("uk"));
+    assert_eq!(normalize_detected(Some("eng")), Some("en"));
+    assert_eq!(normalize_detected(Some("English")), Some("en"));
+    assert_eq!(normalize_detected(Some("slk")), Some("sk"));
+    assert_eq!(normalize_detected(Some("slovak")), Some("sk"));
+    assert_eq!(normalize_detected(Some("ell")), Some("el"));
+    assert_eq!(normalize_detected(Some("greek")), Some("el"));
+    assert_eq!(normalize_detected(Some("jpn")), Some("ja"));
+    assert_eq!(normalize_detected(Some("japanese")), Some("ja"));
+    assert_eq!(normalize_detected(None), None);
+    assert_eq!(normalize_detected(Some("")), None);
+    assert_eq!(normalize_detected(Some("   ")), None);
+    assert_eq!(normalize_detected(Some("unknown-lang")), None);
+  }
+
+  #[test]
+  fn automatic_speaker_languages_adds_interface_and_requires_automatic_with_inferred() {
+    assert_eq!(
+      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "en"),
+      vec!["cs", "en"]
+    );
+    assert_eq!(
+      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "sk"),
+      vec!["cs", "sk", "en"]
+    );
+    assert_eq!(
+      automatic_speaker_languages(&Choice::Automatic, &["en"], "cs"),
+      vec!["cs", "en"]
+    );
+    assert_eq!(
+      automatic_speaker_languages(&Choice::Automatic, &["cs", "en"], "pt-BR"),
+      vec!["cs", "pt", "en"]
+    );
+    assert!(automatic_speaker_languages(&Choice::Automatic, &[], "cs").is_empty());
+    assert!(
+      automatic_speaker_languages(&Choice::Language("cs"), &["cs", "en"], "en")
+        .is_empty()
+    );
+  }
+
+  #[test]
+  fn text_mostly_foreign_script_detects_cyrillic_and_greek_for_latin_speakers() {
+    assert!(text_mostly_foreign_script("Привіт світ", &["cs", "en"]));
+    assert!(text_mostly_foreign_script("Γεια σας", &["cs", "en"]));
+    assert!(!text_mostly_foreign_script("Dobrý den", &["cs", "en"]));
+    assert!(!text_mostly_foreign_script("Привіт світ", &["uk", "en"]));
+    assert!(!text_mostly_foreign_script("Γεια σας", &["el", "en"]));
+    assert!(!text_mostly_foreign_script("test α", &["cs", "en"]));
+    assert!(!text_mostly_foreign_script("12345 ...", &["cs", "en"]));
+    assert!(!text_mostly_foreign_script("", &["cs", "en"]));
   }
 }

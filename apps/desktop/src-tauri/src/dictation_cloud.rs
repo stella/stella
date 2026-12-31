@@ -527,9 +527,31 @@ async fn cloud_account_within(
   }
 }
 
+/// One transcribed cloud chunk and its normalized detected language, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CloudTranscript {
+  pub text: String,
+  pub detected_language: Option<&'static str>,
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Transcript {
   text: String,
+  #[serde(default)]
+  detected_language: Option<String>,
+}
+
+fn parse_transcript(body: &[u8]) -> Result<CloudTranscript, String> {
+  // A serde error is never logged with its message: it can quote the text.
+  serde_json::from_slice::<Transcript>(body)
+    .map(|transcript| CloudTranscript {
+      text: transcript.text,
+      detected_language: crate::dictation_language::normalize_detected(
+        transcript.detected_language.as_deref(),
+      ),
+    })
+    .map_err(|_error| FAILURE.to_string())
 }
 
 /// Where a chunk goes besides its audio: the model, the language, the
@@ -582,7 +604,7 @@ async fn send_chunk(
   account: &AccountRequest,
   wav: Vec<u8>,
   chunk: ChunkRequest<'_>,
-) -> Result<String, String> {
+) -> Result<CloudTranscript, String> {
   let permission = permission.for_audio();
   if !permission.allows(&account.local_data_namespace()) {
     return Err(UNAVAILABLE.to_string());
@@ -597,7 +619,7 @@ async fn send_chunk(
       request_cause_logged(AWAY),
     )
     .await?;
-  chunk_text(response).await
+  chunk_transcript(response).await
 }
 
 async fn send_recording_chunk(
@@ -621,15 +643,16 @@ async fn send_recording_chunk(
   .send()
   .await
   .map_err(request_cause_logged(AWAY))?;
-  chunk_text(response).await
+  chunk_transcript(response)
+    .await
+    .map(|transcript| transcript.text)
 }
 
-async fn chunk_text(response: reqwest::Response) -> Result<String, String> {
+async fn chunk_transcript(
+  response: reqwest::Response,
+) -> Result<CloudTranscript, String> {
   let body = read_chunk_answer(response).await?;
-  // A serde error is never logged with its message: it can quote the text.
-  serde_json::from_slice::<Transcript>(&body)
-    .map(|transcript| transcript.text)
-    .map_err(|_error| FAILURE.to_string())
+  parse_transcript(&body)
 }
 
 fn deadline_after(limit: Duration) -> tokio::time::Instant {
@@ -680,33 +703,65 @@ where
 }
 
 /// Sends `pieces` in order, acquiring a budget slot via `acquire_slot` before
-/// each piece outside any upload timeout.
-async fn upload_with_slots<SF, F>(
+/// each piece outside any upload timeout, preserving the normalized detected
+/// language.
+async fn upload_transcripts_with_slots<SF, F>(
   pieces: Vec<Vec<u8>>,
   allowed: impl Fn() -> bool,
   mut acquire_slot: impl FnMut() -> SF,
+  mut send: impl FnMut(Vec<u8>) -> F,
+) -> Result<CloudTranscript, String>
+where
+  SF: Future<Output = Result<(), String>>,
+  F: Future<Output = Result<CloudTranscript, String>>,
+{
+  let mut texts = Vec::with_capacity(pieces.len());
+  let mut detected_language = None;
+  for piece in pieces {
+    acquire_slot().await?;
+    if !allowed() {
+      return Err(STOPPED.to_string());
+    }
+    let transcript = send(piece).await?;
+    if detected_language.is_none() {
+      detected_language = transcript.detected_language;
+    }
+    texts.push(transcript.text.trim().to_string());
+  }
+  Ok(CloudTranscript {
+    text: texts
+      .into_iter()
+      .filter(|text| !text.is_empty())
+      .collect::<Vec<_>>()
+      .join(" "),
+    detected_language,
+  })
+}
+
+/// Sends `pieces` in order, acquiring a budget slot via `acquire_slot` before
+/// each piece outside any upload timeout.
+#[cfg(test)]
+async fn upload_with_slots<SF, F>(
+  pieces: Vec<Vec<u8>>,
+  allowed: impl Fn() -> bool,
+  acquire_slot: impl FnMut() -> SF,
   mut send: impl FnMut(Vec<u8>) -> F,
 ) -> Result<String, String>
 where
   SF: Future<Output = Result<(), String>>,
   F: Future<Output = Result<String, String>>,
 {
-  let mut texts = Vec::with_capacity(pieces.len());
-  for piece in pieces {
-    acquire_slot().await?;
-    if !allowed() {
-      return Err(STOPPED.to_string());
+  upload_transcripts_with_slots(pieces, allowed, acquire_slot, |piece| {
+    let fut = send(piece);
+    async move {
+      fut.await.map(|text| CloudTranscript {
+        text,
+        detected_language: None,
+      })
     }
-    let text = send(piece).await?;
-    texts.push(text.trim().to_string());
-  }
-  Ok(
-    texts
-      .into_iter()
-      .filter(|text| !text.is_empty())
-      .collect::<Vec<_>>()
-      .join(" "),
-  )
+  })
+  .await
+  .map(|transcript| transcript.text)
 }
 
 /// The model a dictation uses: the stored one while the region still offers
@@ -953,27 +1008,33 @@ impl CloudSession {
     Ok(pieces)
   }
 
-  /// The text of one stretch of 16 kHz audio, or an error that names no
-  /// audio and no text. When `limit` is `Some`, the entire attempt (including
-  /// any extra piece or model-refusal retry) is bounded to at most `limit`.
-  pub(crate) fn transcribe(
+  /// The text and normalized detected language of one stretch of 16 kHz audio,
+  /// or an error that names no audio and no text. When `limit` is `Some`, the
+  /// entire attempt (including any extra piece or model-refusal retry) is
+  /// bounded to at most `limit`. When `language_override` is `Some`, it
+  /// overrides this session's default language hint for this call only.
+  pub(crate) fn transcribe_with_language(
     &mut self,
     samples: &[f32],
     limit: Option<Duration>,
-  ) -> Result<String, CloudError> {
+    language_override: Option<&'static str>,
+  ) -> Result<CloudTranscript, CloudError> {
     let pieces = Self::prepare_pieces(&self.cancelled, samples)?;
     if pieces.is_empty() {
-      return Ok(String::new());
+      return Ok(CloudTranscript {
+        text: String::new(),
+        detected_language: None,
+      });
     }
     let cancelled = Arc::clone(&self.cancelled);
-    let text = tauri::async_runtime::block_on(run_cancellable(
+    let transcript = tauri::async_runtime::block_on(run_cancellable(
       &cancelled,
-      self.send_within(limit, pieces),
+      self.send_within(limit, pieces, language_override),
     ));
-    match text {
-      Ok(text) => {
+    match transcript {
+      Ok(transcript) => {
         self.auth_refreshed = false;
-        Ok(text)
+        Ok(transcript)
       }
       Err(err) => Err(classify_transcribe_error(
         err,
@@ -1067,7 +1128,8 @@ impl CloudSession {
     &mut self,
     limit: Option<Duration>,
     pieces: Vec<Vec<u8>>,
-  ) -> Result<String, String> {
+    language_override: Option<&'static str>,
+  ) -> Result<CloudTranscript, String> {
     let deadline = limit.map(deadline_after);
     let model = RefCell::new(
       run_timed(ACCOUNT_TIMEOUT + MODELS_TIMEOUT, deadline, |_| self.model()).await?,
@@ -1075,7 +1137,7 @@ impl CloudSession {
     let may_read_again = Cell::new(!self.read_again);
     let replacement = RefCell::new(None);
     let app = &self.app;
-    let language = self.language;
+    let language = language_override.or(self.language);
     let words = &self.vocabulary;
     let stored = self.stored_model.as_deref();
     let refused_model = model.borrow().clone();
@@ -1100,7 +1162,7 @@ impl CloudSession {
         }
       }
     };
-    let text = upload_with_slots(
+    let transcript = upload_transcripts_with_slots(
       pieces,
       || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
       take_extra_slot,
@@ -1133,7 +1195,7 @@ impl CloudSession {
     if let Some((choice, offered)) = replacement.into_inner() {
       self.adopt(&choice, &offered)?;
     }
-    text
+    transcript
   }
 }
 
@@ -1334,17 +1396,17 @@ fn replacement_choice(
 /// and the list may still be read again, `replace` reads it once; if it
 /// gives another model, the piece goes again with that one, which becomes
 /// `model`, and what came with it is kept in `replaced`.
-async fn send_replacing<X, S, F, R, G>(
+async fn send_replacing<T, X, S, F, R, G>(
   piece: Vec<u8>,
   model: &RefCell<ChosenModel>,
   may_read_again: &Cell<bool>,
   replaced: &RefCell<Option<X>>,
   mut send: S,
   replace: R,
-) -> Result<String, String>
+) -> Result<T, String>
 where
   S: FnMut(Vec<u8>, ChosenModel) -> F,
-  F: Future<Output = Result<String, String>>,
+  F: Future<Output = Result<T, String>>,
   R: FnOnce() -> G,
   G: Future<Output = Result<Option<(ChosenModel, X)>, String>>,
 {
@@ -1376,13 +1438,13 @@ async fn send_piece(
   language: Option<&str>,
   words: &[String],
   timeout: Duration,
-) -> Result<String, String> {
+) -> Result<CloudTranscript, String> {
   let gates = app.try_state::<FeatureGates>().ok_or(UNAVAILABLE)?;
   let permission = Permission::obtain(&gates, binding)
     .await
     .ok_or(UNAVAILABLE)?;
   let account = cloud_account(app).await?;
-  let text = send_chunk(
+  let transcript = send_chunk(
     permission,
     &account,
     piece,
@@ -1397,7 +1459,7 @@ async fn send_piece(
   )
   .await;
   drop(account);
-  text
+  transcript
 }
 
 /// The error for a dictation with no model; a withdrawn one tells the
@@ -3095,5 +3157,29 @@ mod tests {
         Duration::from_secs(4),
       ]
     );
+  }
+
+  #[test]
+  fn parse_transcript_normalizes_detected_language_in_one_place() {
+    let ces =
+      parse_transcript(r#"{"text":"Dobrý den","detectedLanguage":"ces"}"#.as_bytes())
+        .expect("valid json");
+    assert_eq!(ces.text, "Dobrý den");
+    assert_eq!(ces.detected_language, Some("cs"));
+
+    let full = parse_transcript(
+      r#"{"text":"Привіт","detectedLanguage":"ukrainian"}"#.as_bytes(),
+    )
+    .expect("valid json");
+    assert_eq!(full.detected_language, Some("uk"));
+
+    let null_lang =
+      parse_transcript(r#"{"text":"Hello","detectedLanguage":null}"#.as_bytes())
+        .expect("valid json");
+    assert_eq!(null_lang.detected_language, None);
+
+    let omitted =
+      parse_transcript(r#"{"text":"Hello"}"#.as_bytes()).expect("valid json");
+    assert_eq!(omitted.detected_language, None);
   }
 }
