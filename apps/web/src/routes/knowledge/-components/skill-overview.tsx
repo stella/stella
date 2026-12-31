@@ -1,12 +1,13 @@
-import { type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { SkillCitationCheckState } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
-import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
+import { ChevronRightIcon, PencilLineIcon } from "@stll/ui/icons";
 import {
   List,
   ListItem,
@@ -18,8 +19,11 @@ import {
 } from "@stll/ui/list";
 import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
+import { TabsPanel } from "@stll/ui/tabs";
+import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { ExpandableText } from "@/features/knowledge/expandable-text";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillMonitorOptions } from "@/lib/knowledge/queries";
@@ -34,37 +38,69 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { SkillCitationReview } from "./skill-citation-review";
 import { SkillIconPicker } from "./skill-icon-picker";
 import {
+  SKILL_EDITOR_WIDTH_CLASS,
   SKILL_OVERVIEW_CLASS,
   SKILL_OVERVIEW_ICON_CLASS,
   SKILL_OVERVIEW_TITLE_CLASS,
   SKILL_TITLE_SLOT,
+  SKILL_TOOLS_CLASS,
 } from "./skill-page-shape";
 
 type OverviewView = "monitor" | "settings" | "tests";
 
-type SkillOverviewProps = {
+type OverviewPanelProps = {
   boundClientId: string | null;
   boundWorkspaceId: string | null;
   /** Whether the reader may see the skill's record. */
   canViewRecord: boolean;
   contentHash: string;
   editingText: boolean;
-  description: string;
-  detailsOpen: boolean;
   enabled: boolean;
+  onOpen: (view: OverviewView) => void;
+  onEditCitation: (path: string) => void;
+  onToggleDetails: () => void;
+  published: boolean;
+  scope: "private" | "team";
+  skillId: string;
+};
+
+type SkillOverviewProps = OverviewPanelProps & {
+  tools: ReactNode;
+  description: string;
+  descriptionField: ReactElement | null;
+  detailsOpen: boolean;
   icon: SkillIconName;
   name: string;
   /** Null where the reader may not change the skill. */
   onChangeIcon: ((icon: SkillIconName) => void) | null;
-  onOpen: (view: OverviewView) => void;
-  onEditCitation: (path: string) => void;
-  onToggleDetails: () => void;
   onUse: () => void;
-  published: boolean;
-  scope: "private" | "team";
-  skillId: string;
   /** Publishing is the page's main action while something waits for it. */
   waitsForPublishing: boolean;
+};
+
+const SkillDescription = ({
+  description,
+  descriptionField,
+}: Pick<SkillOverviewProps, "description" | "descriptionField">) => {
+  const t = useTranslations();
+  const [writingDescription, setWritingDescription] = useState(false);
+  return writingDescription && descriptionField !== null ? (
+    descriptionField
+  ) : (
+    <div className="text-muted-foreground flex items-start gap-2">
+      <ExpandableText key={description} text={description} lines={3} />
+      {descriptionField !== null && (
+        <Button
+          aria-label={t("common.description")}
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setWritingDescription(true)}
+        >
+          <PencilLineIcon />
+        </Button>
+      )}
+    </div>
+  );
 };
 
 const CITATIONS = {
@@ -79,26 +115,84 @@ const CITATIONS = {
 /** What a skill is before anyone reads its text: what it does, whether it is
  *  good, and who has it. */
 export const SkillOverview = ({
+  tools,
+  description,
+  descriptionField,
+  detailsOpen,
+  icon,
+  name,
+  onChangeIcon,
+  onUse,
+  waitsForPublishing,
+  ...summary
+}: SkillOverviewProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
+        <div className="flex flex-col gap-2">
+          <div className={SKILL_OVERVIEW_TITLE_CLASS}>
+            <div className={SKILL_OVERVIEW_ICON_CLASS}>
+              {onChangeIcon === null ? (
+                <SkillMark icon={icon} size={32} />
+              ) : (
+                // The button's own padding must not push the icon off the edge.
+                <div className="-ms-3">
+                  <SkillIconPicker
+                    icon={icon}
+                    onPick={onChangeIcon}
+                    skill={{ description, name }}
+                  />
+                </div>
+              )}
+            </div>
+            <Heading
+              data-slot={SKILL_TITLE_SLOT}
+              level={1}
+              tabIndex={-1}
+              variant="title"
+            >
+              <bdi className="wrap-anywhere">{name}</bdi>
+            </Heading>
+          </div>
+          <SkillDescription
+            key={detailsOpen ? "text" : "summary"}
+            description={description}
+            descriptionField={descriptionField}
+          />
+        </div>
+        <div className={SKILL_TOOLS_CLASS}>
+          <Button
+            size="sm"
+            onClick={onUse}
+            variant={waitsForPublishing ? "outline" : "default"}
+          >
+            {t("catalogue.useInChat")}
+          </Button>
+          {tools}
+        </div>
+      </section>
+      <TabsPanel value="overview" className="min-h-0">
+        <OverviewPanel {...summary} />
+      </TabsPanel>
+    </>
+  );
+};
+
+const OverviewPanel = ({
   boundClientId,
   boundWorkspaceId,
   canViewRecord,
   contentHash,
   editingText,
-  description,
-  detailsOpen,
   enabled,
-  icon,
-  name,
-  onChangeIcon,
   onOpen,
   onEditCitation,
   onToggleDetails,
-  onUse,
   published,
   scope,
   skillId,
-  waitsForPublishing,
-}: SkillOverviewProps) => {
+}: OverviewPanelProps) => {
   const t = useTranslations();
   const tOverview = useTranslations("knowledge.agentSkills.overview");
   const [reviewing, setReviewing] = useState(false);
@@ -130,52 +224,20 @@ export const SkillOverview = ({
     );
   }
   return (
-    <section className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview">
-      <div className={SKILL_OVERVIEW_TITLE_CLASS}>
-        <div className={SKILL_OVERVIEW_ICON_CLASS}>
-          {onChangeIcon === null ? (
-            <SkillMark icon={icon} size={32} />
-          ) : (
-            // The button's own padding must not push the icon off the edge.
-            <div className="-ms-3">
-              <SkillIconPicker
-                icon={icon}
-                onPick={onChangeIcon}
-                skill={{ description, name }}
-              />
-            </div>
-          )}
-        </div>
-        <Heading
-          data-slot={SKILL_TITLE_SLOT}
-          level={1}
-          tabIndex={-1}
-          variant="title"
-        >
-          <bdi>{description}</bdi>
-        </Heading>
-      </div>
+    <div className={cn("mx-auto w-full pt-2", SKILL_EDITOR_WIDTH_CLASS)}>
       <List>
         {canViewRecord && (
-          <TestRow onOpen={() => onOpen("tests")} skillId={skillId} />
+          <TestRow skillId={skillId} onOpen={() => onOpen("tests")} />
         )}
         <CitationsRow
           contentHash={editingText ? null : contentHash}
           onReview={() => setReviewing(true)}
           published={published}
-          onRead={detailsOpen ? null : onToggleDetails}
+          onRead={onToggleDetails}
           skillId={skillId}
         />
         <OverviewRow
-          action={
-            <Button
-              onClick={() => onOpen("settings")}
-              size="sm"
-              variant="outline"
-            >
-              {t("common.settings")}
-            </Button>
-          }
+          onOpen={() => onOpen("settings")}
           title={
             published && !enabled
               ? t("knowledge.agentSkills.settingsPage.off")
@@ -189,30 +251,12 @@ export const SkillOverview = ({
                 )
           }
           tone={published && enabled ? "success" : "neutral"}
-        >
-          {canViewRecord && published ? (
-            <UsageLine onOpen={() => onOpen("monitor")} skillId={skillId} />
-          ) : null}
-        </OverviewRow>
+        />
+        {canViewRecord && published ? (
+          <UsageLine onOpen={() => onOpen("monitor")} skillId={skillId} />
+        ) : null}
       </List>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          aria-expanded={detailsOpen}
-          className="-ms-3"
-          onClick={onToggleDetails}
-          variant="muted"
-        >
-          {tOverview("text")}
-          <DisclosureChevron open={detailsOpen} />
-        </Button>
-        <Button
-          onClick={onUse}
-          variant={waitsForPublishing ? "outline" : "default"}
-        >
-          {t("catalogue.useInChat")}
-        </Button>
-      </div>
-    </section>
+    </div>
   );
 };
 
@@ -239,29 +283,45 @@ const audienceKey = ({
 
 type OverviewRowProps = {
   action?: ReactNode;
+  onOpen?: () => void;
   children?: ReactNode;
   title: string;
   tone: "neutral" | "success" | "warning";
 };
 
-const OverviewRow = ({ action, children, title, tone }: OverviewRowProps) => (
-  <ListItem layout="wrap">
+const OverviewRow = ({
+  action,
+  children,
+  title,
+  tone,
+  onOpen,
+}: OverviewRowProps) => (
+  <ListItem
+    layout="wrap"
+    render={onOpen ? <Button variant="plain" onClick={onOpen} /> : undefined}
+  >
     <ListItemStatus tone={tone} />
     <ListItemContent>
       <ListItemTitle variant="statement">{title}</ListItemTitle>
       {children}
     </ListItemContent>
+    {onOpen && (
+      <DirectionalIcon
+        className="text-muted-foreground size-4"
+        icon={ChevronRightIcon}
+      />
+    )}
     {action !== undefined && <ListItemActions>{action}</ListItemActions>}
   </ListItem>
 );
 
 /** The newest finished test says how good the skill is. */
 const TestRow = ({
-  onOpen,
   skillId,
+  onOpen,
 }: {
-  onOpen: () => void;
   skillId: string;
+  onOpen: () => void;
 }) => {
   const tOverview = useTranslations("knowledge.agentSkills.overview");
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -277,11 +337,7 @@ const TestRow = ({
     null;
   return (
     <OverviewRow
-      action={
-        <Button onClick={onOpen} size="sm" variant="outline">
-          {tOverview(score === null ? "tryIt" : "seeTest")}
-        </Button>
-      }
+      onOpen={onOpen}
       title={
         score === null
           ? tOverview("testNone")
@@ -313,8 +369,7 @@ const CitationsRow = ({
 }: Pick<SkillOverviewProps, "published"> & {
   onReview: () => void;
   contentHash: string | null;
-  /** Opens the text; null while it is open. */
-  onRead: (() => void) | null;
+  onRead: () => void;
   skillId: string;
 }) => {
   const tOverview = useTranslations("knowledge.agentSkills.overview");
@@ -401,11 +456,11 @@ const CitationsRow = ({
         </Button>
       );
     }
-    return onRead !== null ? (
+    return (
       <Button onClick={onRead} size="sm" variant="outline">
         {tOverview("citationsRead")}
       </Button>
-    ) : undefined;
+    );
   };
   return (
     <OverviewRow
@@ -456,18 +511,18 @@ const UsageLine = ({
   }
   const { totalUses, uniqueUsers } = view.items;
   return (
-    <ListItemDescription variant="paragraph">
-      {totalUses === 0 ? (
-        tOverview("usageNone", { days: USAGE_DAYS })
-      ) : (
-        <Button onClick={onOpen} size="inline" variant="link">
-          {tOverview("usage", {
-            days: USAGE_DAYS,
-            people: uniqueUsers,
-            times: totalUses,
-          })}
-        </Button>
-      )}
-    </ListItemDescription>
+    <OverviewRow
+      tone="neutral"
+      onOpen={onOpen}
+      title={
+        totalUses === 0
+          ? tOverview("usageNone", { days: USAGE_DAYS })
+          : tOverview("usage", {
+              days: USAGE_DAYS,
+              people: uniqueUsers,
+              times: totalUses,
+            })
+      }
+    />
   );
 };

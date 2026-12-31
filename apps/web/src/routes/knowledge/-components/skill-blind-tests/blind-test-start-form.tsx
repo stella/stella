@@ -274,6 +274,7 @@ export const BlindTestStartForm = ({
         <BlindTestPlaceNote organizationId={organizationId} userId={userId} />
         <div className="flex gap-2">
           <Button
+            variant="outline"
             disabled={!ready}
             disabledReason={tTests("startNeeds")}
             type="submit"

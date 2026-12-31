@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -27,12 +26,6 @@ import type { SkillBodyReview } from "./use-skill-body-review";
 type SkillBodyWorkspaceProps = {
   /** Changes when the editor has to start from the text anew. */
   editorKey: string;
-  /**
-   * The skill's description. It is stored in the frontmatter the editor
-   * hides, but readers meet it as the opening of the instructions, so it
-   * sits above the body, and above a proposal under review.
-   */
-  description?: ReactNode;
   review: SkillBodyReview;
   skillId: string;
   /** The copy of the skill `liveMarkdown` comes from. */
@@ -63,7 +56,6 @@ const SettledFeedback = <TData, TError>({
  * it, which keeps the client's affordances in step with what the API allows.
  */
 export const SkillBodyWorkspace = ({
-  description,
   editorKey,
   skillId,
   state,
@@ -178,15 +170,13 @@ export const SkillBodyWorkspace = ({
         }}
       >
         <SkillFileScroll>
-          {/* Mounted in both modes: the description saves on blur, so a proposal
-          opening must not unmount it mid-edit. */}
-          {description}
           {openProposalId === null ? (
             <SettledSkillBody settled={settled} text={liveMarkdown}>
               {liveBody}
             </SettledSkillBody>
           ) : (
             <ProposalReview
+              canSend={review.detail?.scope === "team"}
               key={openProposalId}
               onClose={(adoptedBody) =>
                 detached(

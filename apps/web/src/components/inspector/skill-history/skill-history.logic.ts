@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   shownSkillCopy,
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
@@ -54,15 +56,69 @@ export const PROPOSAL_STATUS_LABEL_KEY = {
   rejected: "skillHistory.statusRejected",
 } as const satisfies Record<SkillProposalStatus, TranslationKey>;
 
-/** Still awaiting a decision, so it counts towards the header's open badge. */
+/** Still open for changes by its author. */
 export const isOpenProposalStatus = (status: SkillProposalStatus): boolean =>
   status === "draft" || status === "proposed";
 
-/** How many proposals still wait for a decision. */
-export const countOpenProposals = (
-  proposals: readonly Pick<SkillProposalSummary, "status">[],
-): number =>
-  proposals.filter(({ status }) => isOpenProposalStatus(status)).length;
+/** Only another person's submitted proposal can wait for my decision. */
+const awaitsMyReview = (
+  proposal: Pick<SkillProposalSummary, "status" | "authorId">,
+  userId: string,
+  canReview: boolean,
+) =>
+  canReview && proposal.status === "proposed" && proposal.authorId !== userId;
+
+export const proposalGroups = (
+  proposals: readonly SkillProposalSummary[],
+  userId: string,
+  canReview: boolean,
+) => {
+  const mine: SkillProposalSummary[] = [];
+  const waiting: SkillProposalSummary[] = [];
+  const sent: SkillProposalSummary[] = [];
+  const scheduled: SkillProposalSummary[] = [];
+  const finished: SkillProposalSummary[] = [];
+  const others = new Map<
+    SkillProposalSummary["authorId"],
+    SkillProposalSummary[]
+  >();
+  for (const proposal of proposals) {
+    switch (proposal.status) {
+      case "draft": {
+        if (proposal.authorId === userId) {
+          mine.push(proposal);
+          break;
+        }
+        const drafts = others.get(proposal.authorId);
+        if (drafts === undefined) {
+          others.set(proposal.authorId, [proposal]);
+        } else {
+          drafts.push(proposal);
+        }
+        break;
+      }
+      case "proposed":
+        if (awaitsMyReview(proposal, userId, canReview)) {
+          waiting.push(proposal);
+        } else {
+          sent.push(proposal);
+        }
+        break;
+      case "scheduled":
+        scheduled.push(proposal);
+        break;
+      case "stale":
+      case "accepted":
+      case "rejected":
+        finished.push(proposal);
+        break;
+      default:
+        proposal.status satisfies never;
+        return panic("Unknown proposal status");
+    }
+  }
+  return { mine, waiting, sent, scheduled, finished, others };
+};
 
 /** Only a proposal its author submitted for review can be accepted or rejected. */
 export const isReviewableProposalStatus = (

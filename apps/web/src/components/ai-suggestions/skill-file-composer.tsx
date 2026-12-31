@@ -49,6 +49,7 @@ import {
   proposedFiles,
   SkillFileChanges,
 } from "./skill-file-changes";
+import { useSkillFileInstruction } from "./skill-file-instruction";
 
 export type SkillFileContext = {
   skillId: string;
@@ -81,7 +82,7 @@ const runBusy = async (
 
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
-  const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
+  const label = useSkillFileInstruction(file.path);
   const { ensureAIAvailable } = useAIKeyGate("skills.rewrite-resource");
   const user = useAuthenticatedUser();
   const { skillId, path, state } = file;

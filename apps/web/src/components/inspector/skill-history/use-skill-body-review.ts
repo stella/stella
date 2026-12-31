@@ -25,10 +25,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import type { SkillProposalNavigation } from "./skill-history.logic";
 import {
   canCommentOnSkill,
-  countOpenProposals,
   createMemberNameLookup,
   hasDraftInstructions,
   isProposableOrigin,
+  proposalGroups,
 } from "./skill-history.logic";
 import type { SkillNoteActions } from "./skill-note-list";
 import {
@@ -217,6 +217,7 @@ export const useSkillBodyReview = ({
     fallback: t("common.unknownUser"),
   });
   const canComment = canManage && canCommentOnSkill(memberRole);
+  const groups = proposalGroups(rowsOf(proposalsView), user.id, canManage);
   return {
     actions,
     authorName,
@@ -252,10 +253,8 @@ export const useSkillBodyReview = ({
       notes.find(({ id, place }) => id === openNoteId && place === "text") ??
       null,
     closeNote: () => setOpenNoteId(null),
-    /** Proposals waiting for a decision, and notes nobody has resolved. */
-    openCount:
-      countOpenProposals(rowsOf(proposalsView)) +
-      notes.filter(isOpenNote).length,
+    groups,
+    openCount: groups.waiting.length,
     openProposalId: mode.type === "proposal" ? mode.proposalId : null,
     proposals: rowsOf(proposalsView),
     revisions: visibleRevisions,

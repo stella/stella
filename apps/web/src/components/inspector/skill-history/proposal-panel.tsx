@@ -4,8 +4,11 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
@@ -19,6 +22,7 @@ import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 import type {
   MemberNameLookup,
+  proposalGroups,
   SkillProposalDecision,
   SkillProposalDetail,
   SkillProposalStatus,
@@ -26,70 +30,133 @@ import type {
 } from "./skill-history.logic";
 import {
   isOpenProposalStatus,
-  isReviewableProposalStatus,
   PROPOSAL_STATUS_LABEL_KEY,
   proposalBarActions,
 } from "./skill-history.logic";
 
 type ProposalListProps = {
-  proposals: readonly SkillProposalSummary[];
+  groups: ReturnType<typeof proposalGroups>;
   openProposalId: string | null;
   authorName: MemberNameLookup;
   onOpenProposal: (proposalId: string) => void;
 };
 
-/** The proposals waiting for a decision, beside every one raised before. */
 export const ProposalList = ({
-  proposals,
+  groups,
   openProposalId,
   authorName,
   onOpenProposal,
 }: ProposalListProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  return (
+  const [expanded, setExpanded] = useState(false);
+  const rows = (items: readonly SkillProposalSummary[], action: string) => (
     <ul className="divide-y">
-      {proposals.map((proposal) => (
-        <li key={proposal.id}>
+      {items.map((proposal) => {
+        const { id, createdAt, authorId, summary, status, publishAt } =
+          proposal;
+        const meta = t("skillHistory.proposalMeta", {
+          author: authorName(authorId),
+          date: format.dateTime(new Date(createdAt), {
+            day: "numeric",
+            month: "short",
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+        });
+        const detail = () => {
+          if (status === "scheduled" && publishAt !== null) {
+            return t("skillHistory.appearsOn", {
+              date: formatValidityDate(publishAt, format) ?? publishAt,
+            });
+          }
+          if (status === "accepted" || status === "rejected") {
+            return t(PROPOSAL_STATUS_LABEL_KEY[status]);
+          }
+          if (!proposal.baseIsCurrent || status === "stale") {
+            return t("skillHistory.changedMeanwhile");
+          }
+          if (status === "proposed" && items === groups.sent) {
+            return t("skillHistory.awaitingReview");
+          }
+          return null;
+        };
+        return (
+          <li key={id}>
+            <Button
+              aria-current={id === openProposalId ? "true" : undefined}
+              className="h-auto w-full justify-between"
+              onClick={() => onOpenProposal(id)}
+              selected={id === openProposalId}
+              size="row"
+              variant="ghost"
+            >
+              <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-start">
+                <TruncatedText className="max-w-full">
+                  {summary.trim().split(/(?<=[.!?؟])\s+/u, 1)[0] ||
+                    t("skillHistory.instructionChange")}
+                </TruncatedText>
+                <TruncatedText className="text-muted-foreground max-w-full text-xs font-normal">
+                  {meta}
+                </TruncatedText>
+                <span className="text-muted-foreground text-xs font-normal whitespace-normal empty:hidden">
+                  {detail()}
+                </span>
+              </span>
+              <span className="text-primary shrink-0 text-xs">{action}</span>
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const section = (
+    items: readonly SkillProposalSummary[],
+    title: string,
+    action: string,
+  ) =>
+    items.length > 0 && (
+      <section>
+        <Heading className="mx-3 mt-3" level={3} tone="muted" variant="note">
+          {title}
+        </Heading>
+        {rows(items, action)}
+      </section>
+    );
+  const open = t("common.open");
+  return (
+    <>
+      {section(
+        groups.waiting,
+        t("skillHistory.waitingForYou"),
+        t("skillHistory.reviewProposal"),
+      )}
+      {section(
+        groups.mine,
+        t("skillHistory.inProgress"),
+        t("skillHistory.resumeProposal"),
+      )}
+      {section(groups.sent, t("skillHistory.sentProposals"), open)}
+      {section(groups.scheduled, t("skillHistory.statusScheduled"), open)}
+      {Array.from(groups.others, ([id, items]) => (
+        <div key={id ?? "former"}>{section(items, authorName(id), open)}</div>
+      ))}
+      {groups.finished.length > 0 && (
+        <>
           <Button
-            aria-current={proposal.id === openProposalId ? "true" : undefined}
-            className="h-auto flex-col items-start px-3"
-            layout="wrap"
-            onClick={() => {
-              onOpenProposal(proposal.id);
-            }}
-            selected={proposal.id === openProposalId}
             size="row"
             variant="ghost"
+            className="w-full justify-start"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
           >
-            <span className="flex w-full flex-col gap-0.5 font-normal">
-              <span className="flex items-center gap-1.5">
-                <ProposalStatusBadge proposal={proposal} />
-                <TruncatedText className="text-muted-foreground text-2xs">
-                  {t("skillHistory.proposalMeta", {
-                    author: authorName(proposal.authorId),
-                    date: format.dateTime(new Date(proposal.createdAt), {
-                      day: "numeric",
-                      month: "short",
-                    }),
-                  })}
-                </TruncatedText>
-              </span>
-              <span className="text-foreground text-xs wrap-anywhere">
-                {proposal.summary === ""
-                  ? t("skillHistory.proposalNoSummary")
-                  : proposal.summary}
-              </span>
-              <span className="text-muted-foreground text-2xs">
-                {proposal.baseIsCurrent
-                  ? t("skillHistory.basedOnCurrent")
-                  : t("common.outOfDate")}
-              </span>
-            </span>
+            <DisclosureChevron open={expanded} />
+            {t("skillHistory.finishedProposals")}
           </Button>
-        </li>
-      ))}
-    </ul>
+          {expanded && rows(groups.finished, open)}
+        </>
+      )}
+    </>
   );
 };
 
@@ -125,6 +192,7 @@ const STATUS_TONE = {
 } as const satisfies Record<SkillProposalStatus, ReviewStatusTone>;
 
 type ProposalTakeOverProps = {
+  canAccept: boolean;
   onTakeOver: () => void;
   state: SkillProposalDetail["takeOver"];
   takingOver: boolean;
@@ -132,6 +200,7 @@ type ProposalTakeOverProps = {
 
 /** Puts the proposed text into the draft, or says why it cannot go there. */
 const ProposalTakeOver = ({
+  canAccept,
   onTakeOver,
   state,
   takingOver,
@@ -141,10 +210,10 @@ const ProposalTakeOver = ({
     case "available":
       return (
         <Button
+          variant={canAccept ? "outline" : "default"}
           loading={takingOver}
           onClick={onTakeOver}
           size="xs"
-          variant="outline"
         >
           {t("skillHistory.takeOver")}
         </Button>
@@ -228,7 +297,8 @@ type ProposalActionBarProps = {
   updatingBase?: boolean;
   takingOver?: boolean;
   onSummaryChange: (summary: string) => void;
-  onSubmitForReview: () => void;
+  canSend: boolean;
+  onChangeStatus: (status: "draft" | "proposed") => void;
   onDelete: () => Promise<DestructiveConfirmOutcome>;
   onUpdateToCurrent: () => void;
   onTakeOver: () => void;
@@ -247,7 +317,8 @@ export const ProposalActionBar = ({
   updatingBase = false,
   takingOver = false,
   onSummaryChange,
-  onSubmitForReview,
+  canSend,
+  onChangeStatus,
   onDelete,
   onUpdateToCurrent,
   onTakeOver,
@@ -273,7 +344,6 @@ export const ProposalActionBar = ({
     canManage: canReview,
     isStale: !baseIsCurrent,
   });
-  const blocked = lawChange && !baseIsCurrent;
   const scheduleDate =
     canSchedule && actions.accept
       ? formatValidityDate(publishAt, format)
@@ -283,12 +353,30 @@ export const ProposalActionBar = ({
     ? t("skillHistory.publishNow")
     : t("common.accept");
 
+  const takeOver = (
+    <ProposalTakeOver
+      canAccept={actions.accept}
+      onTakeOver={onTakeOver}
+      state={proposal.takeOver}
+      takingOver={takingOver}
+    />
+  );
+  const sendAction = canSend && isAuthor && status === "draft" && (
+    <Button
+      key="send"
+      variant={proposal.takeOver === "available" ? "ghost" : "default"}
+      size="xs"
+      onClick={() => onChangeStatus("proposed")}
+    >
+      {t("skillHistory.submitForReview")}
+    </Button>
+  );
   return (
-    <div className="bg-muted-subtle flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 border-b px-3 py-2">
       <ProposalStatusBadge proposal={proposal} />
-      {blocked && isReviewableProposalStatus(status) && (
+      {!baseIsCurrent && isOpen && (
         <span className="text-warning-foreground text-xs">
-          {t("common.outOfDate")}
+          {t("skillHistory.changedMeanwhile")}
         </span>
       )}
       {isAuthor && isOpen ? (
@@ -308,14 +396,9 @@ export const ProposalActionBar = ({
           className="text-muted-foreground min-w-40 flex-1 text-xs"
           render={<p />}
         >
-          {summary === "" ? t("skillHistory.proposalNoSummary") : summary}
+          {summary === "" ? t("skillHistory.instructionChange") : summary}
         </TruncatedText>
       )}
-      {isAuthor && status === "draft" ? (
-        <Button onClick={onSubmitForReview} size="xs">
-          {t("skillHistory.submitForReview")}
-        </Button>
-      ) : null}
       {actions.updateToCurrent && !lawChange ? (
         <Button
           loading={updatingBase}
@@ -327,11 +410,6 @@ export const ProposalActionBar = ({
         </Button>
       ) : null}
       <ProposalWrittenOn writtenOn={proposal.writtenOn} />
-      <ProposalTakeOver
-        onTakeOver={onTakeOver}
-        state={proposal.takeOver}
-        takingOver={takingOver}
-      />
       {actions.reject ? (
         <>
           {scheduleDate !== null && (
@@ -365,30 +443,53 @@ export const ProposalActionBar = ({
           />
         </>
       ) : null}
-      {isAuthor && isOpen ? (
-        <DestructiveConfirm
-          cancelLabel={t("common.cancel")}
-          confirmLabel={t("skillHistory.deleteProposal")}
-          description={t("skillHistory.deleteProposalConsequence")}
-          describeFailure={(error) =>
-            describeUserError(error, t("common.unexpectedError"))
-          }
-          onConfirm={onDelete}
-          title={
-            summary === ""
-              ? t("skillHistory.deleteProposalTitle")
-              : t("common.deleteNamedTitle", { name: summary })
-          }
-          trigger={
-            <Button size="xs" variant="destructive-outline">
-              {t("common.delete")}
+      <DecisionBar
+        cancel={
+          <Button onClick={onBack} size="xs" variant="ghost">
+            {t("skillHistory.backToCurrent")}
+          </Button>
+        }
+        destructive={
+          isAuthor && isOpen ? (
+            <DestructiveConfirm
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("skillHistory.deleteProposal")}
+              description={t("skillHistory.deleteProposalConsequence")}
+              describeFailure={(error) =>
+                describeUserError(error, t("common.unexpectedError"))
+              }
+              onConfirm={onDelete}
+              title={
+                summary === ""
+                  ? t("skillHistory.deleteProposalTitle")
+                  : t("common.deleteNamedTitle", {
+                      name: summary.trimEnd().replace(/\.$/u, ""),
+                    })
+              }
+              trigger={
+                <Button size="xs" variant="ghost">
+                  {t("common.delete")}
+                </Button>
+              }
+            />
+          ) : null
+        }
+        others={[
+          isAuthor && status === "proposed" && (
+            <Button
+              key="withdraw"
+              variant="outline"
+              size="xs"
+              onClick={() => onChangeStatus("draft")}
+            >
+              {t("skillHistory.withdrawProposal")}
             </Button>
-          }
-        />
-      ) : null}
-      <Button onClick={onBack} size="xs" variant="ghost">
-        {t("skillHistory.backToCurrent")}
-      </Button>
+          ),
+          proposal.takeOver === "available" && sendAction,
+        ]}
+        main={proposal.takeOver === "available" ? takeOver : sendAction}
+      />
+      {proposal.takeOver !== "available" && takeOver}
     </div>
   );
 };

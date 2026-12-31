@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
@@ -239,6 +239,8 @@ export const SkillPageHeader = ({
   const room = isPhone ? "narrow" : measured;
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const waiting = review.openCount > 0;
   const [reviewing, setReviewing] = useState(false);
   const { pending, run, settleTyped } = useSkillPublishing({
     copyVersion: detail.copyVersion,
@@ -248,7 +250,7 @@ export const SkillPageHeader = ({
     typed,
   });
   const reviewActions = useSkillReviewActions(review, {
-    onOpenReview: isPhone ? () => setReviewing(true) : null,
+    onOpenReview: waiting && !isPhone ? null : () => setReviewing(true),
   });
   const editable = access === "content";
   const draft = editable ? detail.draft : null;
@@ -308,7 +310,7 @@ export const SkillPageHeader = ({
         <SkillStateButton
           changes={shown === "published" ? null : changes}
           detail={detail}
-          iconOnly={isPhone && publishes}
+          iconOnly={isPhone ? publishes : waiting && room !== "wide"}
           review={review}
           room={room}
         />
@@ -321,8 +323,12 @@ export const SkillPageHeader = ({
             {t(draftSwitch.label)}
           </Button>
         )}
-        {!isPhone && fullScreen !== null && (
-          <SkillReviewMenu compact={room !== "wide"} review={review} />
+        {!isPhone && (
+          <SkillReviewMenu
+            compact={false}
+            review={review}
+            page={{ more, open: reviewing, setOpen: setReviewing }}
+          />
         )}
         {onEnable !== null && !isPhone && (
           <EnableSkillButton onEnable={onEnable} saving={saving} />
@@ -342,7 +348,7 @@ export const SkillPageHeader = ({
             {t("knowledge.agentSkills.publishing.publish")}
           </Button>
         )}
-        <EntityActionsButton size="sm" />
+        <EntityActionsButton ref={more} size="sm" />
         {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
       </div>
       {isPhone && (
@@ -465,7 +471,7 @@ const SkillStateButton = ({
                       ? []
                       : [formatRelativeTime(state.at)]),
                   ].join(" · ")
-                : t(state.short)}
+                : t(publication === "unpublished" ? state.label : state.short)}
             </span>
           ) : (
             t("common.history")

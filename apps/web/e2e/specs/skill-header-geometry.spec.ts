@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
-import { apiDelete, apiPost } from "../helpers/api";
-import { openSkillText } from "../helpers/skill-page";
+import { apiDelete, apiGet, apiPost } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 const createdSkillSchema = v.object({ id: v.string() });
-const VIEWS = ["Configure", "Monitor", "Tests", "Settings"] as const;
+const VIEWS = ["Overview", "Edit", "Tests", "Monitor", "Settings"] as const;
 const WIDTHS = [1440, 390, 360] as const;
 
 /** What keeps the row's controls from standing on one line, whole. */
@@ -36,10 +36,68 @@ const misplacedControls = (row: Element) => {
     ...(Math.abs(centre(box) - centre(first.box)) > 0.5
       ? [`${name}: centre`]
       : []),
-    ...(box.left < 0 || box.right > innerWidth ? [`${name}: outside`] : []),
+
+    ...(row.getAttribute("role") !== "tablist" &&
+    (box.left < 0 || box.right > innerWidth)
+      ? [`${name}: outside`]
+      : []),
     ...(cut ? [`${name}: cut`] : []),
   ]);
 };
+
+test("the breadcrumb reopens either file from Settings", async ({
+  page,
+  request,
+}) => {
+  const { id } = v.parse(
+    createdSkillSchema,
+    await apiPost(request, "/skills", {
+      body: "Read the guide.",
+      description: "Checks an agreement.",
+      name: `File navigation ${randomUUID().slice(0, 8)}`,
+      scope: "private",
+    }),
+  );
+  const path = `/skills/${id}`;
+  try {
+    const { copyVersion } = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      request,
+      `${path}?state=draft`,
+    );
+    await apiPost(request, `${path}/resources`, {
+      path: "references/guide.md",
+      content: "Review the terms.",
+      expectedCopyVersion: copyVersion,
+    });
+    await page.goto(
+      `/knowledge/tools/skills/${id}?file=references%2Fguide.md`,
+      { waitUntil: "commit" },
+    );
+    const header = page
+      .locator("header")
+      .filter({ has: page.getByRole("button", { name: "Switch file" }) });
+    const file = header.getByText("guide.md", { exact: true });
+    await expect(file).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    for (const name of ["guide.md", "SKILL.md"]) {
+      await page.getByRole("tab", { name: "Settings", exact: true }).click();
+      await expect(file).toBeHidden();
+      await page.getByRole("button", { name: "Switch file" }).click();
+      const option = page.getByRole("option").filter({ hasText: name });
+      await expect(option).not.toHaveAttribute("aria-current", "page");
+      await option.click();
+      await expect(page.getByRole("tabpanel", { name: "Edit" })).toBeVisible();
+      if (name === "guide.md") {
+        await expect(file).toBeVisible();
+      } else {
+        await expect(page).toHaveURL(/\?view=text$/u);
+      }
+    }
+  } finally {
+    await apiDelete(request, path);
+  }
+});
 
 for (const width of WIDTHS) {
   test.describe(`at ${width} px`, () => {
@@ -72,19 +130,50 @@ for (const width of WIDTHS) {
           await header.evaluate(misplacedControls),
           `top bar at ${width} px`,
         ).toEqual([]);
-        // The views stand over the text, once it is opened.
-        await openSkillText(page);
-        const row = page.locator('[data-slot="skill-page-tools"]');
+        const row = page
+          .locator('[data-slot="skill-page-tools"]')
+          .getByRole("tablist");
+        const overview = row.getByRole("tab", { name: "Overview" });
+        await overview.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(row.getByRole("tab", { name: "Edit" })).toBeFocused();
+        await expect(overview).toHaveAttribute("aria-selected", "true");
+        await page.keyboard.press("Enter");
+        await expect(
+          page.getByRole("tabpanel", { name: "Edit" }),
+        ).toBeVisible();
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("Space");
+        await expect(overview).toHaveAttribute("aria-selected", "true");
+        await page
+          .getByRole("button", { name: /Not tried on a finished matter/u })
+          .click();
+        await expect(
+          row.getByRole("tab", { name: "Tests", selected: true }),
+        ).toBeFocused();
+        await expect(page).toHaveURL(/\?view=tests$/u);
+        await page.goBack();
+        await expect(overview).toHaveAttribute("aria-selected", "true");
+        await page.goForward();
+        await expect(
+          page.getByRole("tabpanel", { name: "Tests" }),
+        ).toBeVisible();
         for (const view of VIEWS) {
-          await row.getByRole("combobox").click();
-          await page.getByRole("option", { exact: true, name: view }).click();
-          await expect(row.getByRole("combobox")).toHaveText(view);
+          const tab = row.getByRole("tab", { name: view, exact: true });
+          await tab.click();
+          await expect(tab).toHaveAttribute("aria-selected", "true");
+          await expect(
+            page.getByRole("tabpanel", { name: view, exact: true }),
+          ).toBeVisible();
           await waitForStableGeometry(page, row);
+          await expect(tab).toBeInViewport({ ratio: 0.99 });
+          expect(await row.evaluate(misplacedControls), view).toEqual([]);
           expect(
-            await row.evaluate(misplacedControls),
-            `${view} at ${width} px`,
-          ).toEqual([]);
-          await expect(page.getByText(name, { exact: true })).toHaveCount(1);
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          await expect(
+            page.getByRole("heading", { level: 1, name, exact: true }),
+          ).toHaveCount(1);
         }
       } finally {
         await apiDelete(request, `/skills/${id}`);
