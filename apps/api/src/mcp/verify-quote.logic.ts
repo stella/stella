@@ -319,7 +319,7 @@ const closestSpan = (text: string, query: string) => {
   };
 };
 
-export const ONLY_GAPS_DIFFER_NOTE =
+const ONLY_GAPS_DIFFER_NOTE =
   "The stored text has the same letters; only the gaps between words differ. This does not verify the quote: compare both texts with the publisher's page.";
 
 type VerifyQuoteOptions = {
