@@ -1462,6 +1462,18 @@ pub fn remember_last(app: &AppHandle, last: LastDictation) {
   }
 }
 
+/// Whether the screen is locked now.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn screen_is_locked() -> bool {
+  stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked
+}
+
+/// Other targets have no dictation to keep.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const fn screen_is_locked() -> bool {
+  false
+}
+
 /// Current temporary-retention epoch, captured when a dictation starts and
 /// checked inside `store_temporary_last` so a sign-out, lock, quit, or newer
 /// dictation invalidates any pending temporary store.
@@ -1484,8 +1496,7 @@ pub fn remember_temporary_last(
   use std::sync::atomic::{AtomicU64, Ordering};
   static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
   // Called from the dictation-engine worker thread (never the main thread).
-  let screen_locked =
-    stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked;
+  let screen_locked = screen_is_locked();
   let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
   let (first, expires_at) = app.state::<DictationState>().store_temporary_last(
     expected_epoch,
@@ -1516,10 +1527,9 @@ pub fn remember_temporary_last(
       if !still_held {
         break;
       }
-      let locked = tokio::task::spawn_blocking(stella_desktop_macos::screen_state)
+      let locked = tokio::task::spawn_blocking(screen_is_locked)
         .await
-        .unwrap_or(stella_desktop_macos::ScreenState::On)
-        == stella_desktop_macos::ScreenState::Locked;
+        .unwrap_or(false);
       if locked || std::time::Instant::now() >= expires_at {
         drop_temporary_generation(&watch_app, generation);
         break;
@@ -1574,8 +1584,7 @@ pub fn temporary_last_generation(app: &AppHandle) -> Option<u64> {
   let LastSource::Temporary { generation, .. } = source else {
     return None;
   };
-  let locked =
-    stella_desktop_macos::screen_state() == stella_desktop_macos::ScreenState::Locked;
+  let locked = screen_is_locked();
   if dictation_retype::should_drop_temporary(&source, std::time::Instant::now(), locked)
   {
     drop_temporary_generation(app, generation);
@@ -1613,8 +1622,7 @@ pub fn last_dictation(app: &AppHandle) -> Option<LastDictation> {
       None
     }
     LastSource::Temporary { generation, .. } => {
-      let locked = stella_desktop_macos::screen_state()
-        == stella_desktop_macos::ScreenState::Locked;
+      let locked = screen_is_locked();
       if dictation_retype::should_drop_temporary(
         &last.source,
         std::time::Instant::now(),
