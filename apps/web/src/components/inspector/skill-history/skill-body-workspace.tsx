@@ -160,45 +160,45 @@ export const SkillBodyWorkspace = ({
       <SettledFeedback view={views.organization} />
       <SettledFeedback view={views.revisions} />
       <SettledFeedback view={views.proposals} />
-      {/* Mounted in both modes: the description saves on blur, so a proposal
+      <FileViewerWithAI
+        className="flex h-auto min-h-0 flex-1 flex-col"
+        overlayActivation={
+          openProposalId === null && settled && canCompose && !compareRevisionId
+            ? FILE_CHAT_OVERLAY_ACTIVATION.active
+            : FILE_CHAT_OVERLAY_ACTIVATION.deferred
+        }
+        activeSkillFile={{
+          skillId,
+          path: SKILL_FILE_NAME,
+          content: liveMarkdown,
+          state,
+        }}
+      >
+        <SkillFileScroll>
+          {/* Mounted in both modes: the description saves on blur, so a proposal
           opening must not unmount it mid-edit. */}
-      {description}
-      {openProposalId === null ? (
-        <FileViewerWithAI
-          className="flex h-auto min-h-0 flex-1 flex-col"
-          overlayActivation={
-            settled && canCompose && !compareRevisionId
-              ? FILE_CHAT_OVERLAY_ACTIVATION.active
-              : FILE_CHAT_OVERLAY_ACTIVATION.deferred
-          }
-          activeSkillFile={{
-            skillId,
-            path: SKILL_FILE_NAME,
-            content: liveMarkdown,
-            state,
-          }}
-        >
-          <SkillFileScroll>
+          {description}
+          {openProposalId === null ? (
             <SettledSkillBody settled={settled} text={liveMarkdown}>
               {liveBody}
             </SettledSkillBody>
-          </SkillFileScroll>
-        </FileViewerWithAI>
-      ) : (
-        <ProposalReview
-          key={openProposalId}
-          onClose={(adoptedBody) =>
-            detached(
-              closeProposal(adoptedBody !== null),
-              "skill-history.close-proposal",
-            )
-          }
-          organizationId={user.activeOrganizationId}
-          proposalId={openProposalId}
-          skillId={skillId}
-          userId={user.id}
-        />
-      )}
+          ) : (
+            <ProposalReview
+              key={openProposalId}
+              onClose={(adoptedBody) =>
+                detached(
+                  closeProposal(adoptedBody !== null),
+                  "skill-history.close-proposal",
+                )
+              }
+              organizationId={user.activeOrganizationId}
+              proposalId={openProposalId}
+              skillId={skillId}
+              userId={user.id}
+            />
+          )}
+        </SkillFileScroll>
+      </FileViewerWithAI>
     </>
   );
 };

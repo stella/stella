@@ -109,6 +109,13 @@ const composerPaint = (child: Element) => {
   if (!column || !veil || !bar) {
     throw new TypeError("Incomplete docked composer");
   }
+  // The inspector inherits the matter tint. Compare the actual colour with
+  // a bare shared veil on that ground, outside any composer-specific CSS.
+  const sample = document.createElement("div");
+  sample.className = "soft-veil";
+  column.before(sample);
+  const expected = getComputedStyle(sample).backgroundColor;
+  sample.remove();
   const paint = (node: Element, pseudo?: string) => {
     const style = getComputedStyle(node, pseudo);
     return {
@@ -122,7 +129,11 @@ const composerPaint = (child: Element) => {
   };
   return {
     column: paint(column),
-    veil: paint(veil),
+    veil: {
+      ...paint(veil),
+      background: getComputedStyle(veil).backgroundColor === expected,
+      tint: getComputedStyle(veil).getPropertyValue("--soft-veil-tint"),
+    },
     bar: paint(bar),
     surface: paint(bar, "::before"),
   };
@@ -248,6 +259,7 @@ const expectSkillReaderGeometry = async (
     )
     .toBe(true);
   const reference = await input.evaluate(composerPaint);
+  expect(reference.veil.background).toBe(true);
   expect(reference.veil.display).not.toBe("none");
   expect(reference.veil.filter).toContain("blur(");
   expect(reference.veil.mask).toContain("linear-gradient");
