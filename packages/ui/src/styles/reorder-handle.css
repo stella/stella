@@ -1,0 +1,13 @@
+/* Leave the button in the tab order and keep its place. Only a pointer
+   that can hover can discover a hidden grip. */
+@media (hover: hover) and (pointer: fine) {
+  [data-reorder-handle] {
+    opacity: 0;
+  }
+
+  [data-reorder-row]:is(:hover, :has(:focus-visible), [data-reordering])
+    [data-reorder-handle],
+  [data-reorder-handle]:focus-visible {
+    opacity: 1;
+  }
+}

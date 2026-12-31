@@ -5,7 +5,11 @@ import type { PointerEvent, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
 
-import { useKeyedState, useLayoutSyncEffect } from "../effects/effects";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLayoutSyncEffect,
+} from "../effects/effects";
 import { GripVerticalIcon } from "../icons";
 import { Button } from "./button";
 import { Menu, MenuAnchor, MenuItem, MenuPopup } from "./menu";
@@ -118,6 +122,18 @@ const Handle = ({
   const lastConfirmation = useRef(order.confirmedMove);
   const handled = useRef<MoveRequest | null>(null);
   const revision = JSON.stringify(itemIds);
+  // The row may contain the grip several levels down. Its ref is attached
+  // after the child's layout effects, so mark it once refs are in place.
+  useExternalSyncEffect(() => {
+    const row = rowRef.current;
+    if (!row || disabled) {
+      return;
+    }
+    row.dataset.reorderRow = "";
+    return () => {
+      delete row.dataset.reorderRow;
+    };
+  }, [rowRef, disabled]);
   useLayoutSyncEffect(() => {
     rows.set(itemId, rowRef);
     return () => {
@@ -214,6 +230,7 @@ const Handle = ({
   return (
     <>
       <Button
+        data-reorder-handle={disabled || open ? undefined : ""}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={label}
@@ -348,7 +365,10 @@ const beginGesture = (
     draw: (point, order, from) => {
       clearTarget?.();
       state.destination = null;
-      restoreSurface ??= liftSurface(row);
+      if (!restoreSurface) {
+        row.dataset.reordering = "";
+        restoreSurface = liftSurface(row);
+      }
       Object.assign(row.style, {
         position: "relative",
         zIndex: "1",
@@ -385,6 +405,7 @@ const beginGesture = (
       view?.removeEventListener("blur", cancel);
       restoreSurface?.();
       clearTarget?.();
+      delete row.dataset.reordering;
       if (state.active) {
         Object.assign(row.style, { translate, zIndex, position, boxShadow });
       }
