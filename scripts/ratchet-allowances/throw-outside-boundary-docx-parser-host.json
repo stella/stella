@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 10,
+  "reason": "docx-parser-host.ts sits behind document-parsers.ts wrappers whose callers expect throwing folio-core/WorkRefusal/DocumentParserLimitError semantics, matching the extraction worker pattern."
+}

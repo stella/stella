@@ -90,17 +90,21 @@ export const parseScannedDocxReadOnly = async (
 ): Promise<ReadOnlyParsedDocx> => {
   recordReadWork("astParses");
   if (isDocxParserInProcessFallback()) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- branding read-only parsed DOCX at the boundary
-    return (await parseDocx(file.bytes, options)) as ReadOnlyParsedDocx;
+    return {
+      ...(await parseDocx(file.bytes, options)),
+      [READ_ONLY_PARSED_DOCX]: true as const,
+    };
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- branding read-only parsed DOCX at the boundary
-  return (await getDocxLightWorkerHost().execute({
-    op: "parseDocx",
-    bytes: file.bytes,
-    options,
-    priority,
-    signal,
-  })) as ReadOnlyParsedDocx;
+  return {
+    ...(await getDocxLightWorkerHost().execute({
+      op: "parseDocx",
+      bytes: file.bytes,
+      options,
+      priority,
+      signal,
+    })),
+    [READ_ONLY_PARSED_DOCX]: true as const,
+  };
 };
 
 export const scannedDocxToMarkdown = async (

@@ -146,8 +146,7 @@ const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
   switch (refusal.kind) {
     case "DocxArchiveError":
       return new DocxArchiveError({
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- closed refusal reason union from docx-utils
-        reason: refusal.reason as DocxArchiveError["reason"],
+        reason: refusal.reason,
         message: "Invalid archive",
       });
     case "DocxEncryptionError":
@@ -162,8 +161,7 @@ const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
       });
     case "FolioDocxPackageInspectionError":
       return new FolioDocxPackageInspectionError({
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- closed inspection error code union from folio-core
-        code: refusal.code as FolioDocxPackageInspectionError["code"],
+        code: refusal.code,
         message: "Document package inspection failed",
       });
     case "InvalidBilingualDocumentOptionsError":
@@ -190,9 +188,12 @@ const reconstructRefusal = (refusal: SerializedDocxRefusal): Error | null => {
 const isResponseEnvelope = (value: unknown): value is WorkerResponseEnvelope =>
   typeof value === "object" &&
   value !== null &&
-  typeof (value as { id?: unknown }).id === "number" &&
-  typeof (value as { ok?: unknown }).ok === "boolean" &&
-  typeof (value as { rssBytes?: unknown }).rssBytes === "number";
+  "id" in value &&
+  typeof value.id === "number" &&
+  "ok" in value &&
+  typeof value.ok === "boolean" &&
+  "rssBytes" in value &&
+  typeof value.rssBytes === "number";
 
 const putBounded = <K, V>(
   map: Map<K, V>,

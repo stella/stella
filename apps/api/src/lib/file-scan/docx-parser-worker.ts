@@ -31,26 +31,52 @@ import { createBinaryFrameReader } from "@/api/lib/binary-frame-reader";
  * as `{ kind: "unknown" }` so the host reports them as 500 crashes.
  */
 
-type DocxLightOp =
-  | "parseDocx"
-  | "docxToMarkdown"
-  | "extractDocxText"
-  | "readBilingualDocx"
-  | "extractDocumentStyleSet"
-  | "openCheck";
-
-type WorkerRequest = {
-  readonly id: number;
-  readonly op: DocxLightOp;
-  readonly docxBytes: Uint8Array;
-  readonly options?: unknown;
-};
+type WorkerRequest =
+  | {
+      readonly id: number;
+      readonly op: "parseDocx";
+      readonly docxBytes: Uint8Array;
+      readonly options?: Parameters<typeof parseDocx>[1];
+    }
+  | {
+      readonly id: number;
+      readonly op: "docxToMarkdown";
+      readonly docxBytes: Uint8Array;
+      readonly options?: Parameters<typeof docxToMarkdown>[1];
+    }
+  | {
+      readonly id: number;
+      readonly op: "extractDocxText";
+      readonly docxBytes: Uint8Array;
+    }
+  | {
+      readonly id: number;
+      readonly op: "readBilingualDocx";
+      readonly docxBytes: Uint8Array;
+    }
+  | {
+      readonly id: number;
+      readonly op: "extractDocumentStyleSet";
+      readonly docxBytes: Uint8Array;
+      readonly options?: Parameters<typeof extractDocumentStyleSetFromDocx>[1];
+    }
+  | {
+      readonly id: number;
+      readonly op: "openCheck";
+      readonly docxBytes: Uint8Array;
+    };
 
 export type SerializedDocxRefusal =
-  | { readonly kind: "DocxArchiveError"; readonly reason: string }
+  | {
+      readonly kind: "DocxArchiveError";
+      readonly reason: DocxUtilsArchiveError["reason"];
+    }
   | { readonly kind: "DocxEncryptionError"; readonly code: string }
   | { readonly kind: "DocxParseError" }
-  | { readonly kind: "FolioDocxPackageInspectionError"; readonly code: string }
+  | {
+      readonly kind: "FolioDocxPackageInspectionError";
+      readonly code: FolioDocxPackageInspectionError["code"];
+    }
   | {
       readonly kind: "InvalidBilingualDocumentOptionsError";
       readonly option: "tableLayout" | "targetStyleSuffix";
@@ -147,35 +173,21 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
   const bytes = toArrayBuffer(request.docxBytes);
   switch (request.op) {
     case "parseDocx":
-      return await parseDocx(
-        bytes,
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- structured-clone IPC boundary for typed folio-core options
-        request.options as Parameters<typeof parseDocx>[1],
-      );
+      return await parseDocx(bytes, request.options);
     case "docxToMarkdown":
-      return await docxToMarkdown(
-        bytes,
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- structured-clone IPC boundary for typed folio-core options
-        request.options as Parameters<typeof docxToMarkdown>[1],
-      );
+      return await docxToMarkdown(bytes, request.options);
     case "extractDocxText":
       return await extractDocxText(bytes);
     case "readBilingualDocx":
       return await readBilingualDocx(bytes);
     case "extractDocumentStyleSet":
-      return await extractDocumentStyleSetFromDocx(
-        bytes,
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- structured-clone IPC boundary for typed folio-core options
-        request.options as Parameters<
-          typeof extractDocumentStyleSetFromDocx
-        >[1],
-      );
+      return await extractDocumentStyleSetFromDocx(bytes, request.options);
     case "openCheck":
       await FolioDocxReviewer.fromBuffer(bytes, { session: "canonical" });
       return { ok: true };
     default: {
-      request.op satisfies never;
-      return panic(`Unsupported DOCX worker op: ${String(request.op)}`);
+      request satisfies never;
+      return panic("Unsupported DOCX worker op");
     }
   }
 };
@@ -183,9 +195,12 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
 const isWorkerRequest = (value: unknown): value is WorkerRequest =>
   typeof value === "object" &&
   value !== null &&
-  typeof (value as { id?: unknown }).id === "number" &&
-  typeof (value as { op?: unknown }).op === "string" &&
-  (value as { docxBytes?: unknown }).docxBytes instanceof Uint8Array;
+  "id" in value &&
+  typeof value.id === "number" &&
+  "op" in value &&
+  typeof value.op === "string" &&
+  "docxBytes" in value &&
+  value.docxBytes instanceof Uint8Array;
 
 const MAX_INCOMING_FRAME_BYTES = 256 * 1024 * 1024;
 

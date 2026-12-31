@@ -1,7 +1,6 @@
 import { Panic, Result, UnhandledException } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
-import { SERVICE_BUSY_CODE } from "@stll/api-contract/error";
 
 import { DocxArchiveError } from "@/api/lib/docx-archive";
 import {
@@ -141,7 +140,7 @@ export const docxParserRefusalHandlerError = (
     ) {
       return new HandlerError({
         status: 503,
-        code: SERVICE_BUSY_CODE,
+        code: "service_busy",
         message:
           "Documents are taking longer than usual. Try again in a moment.",
         retryable: true,

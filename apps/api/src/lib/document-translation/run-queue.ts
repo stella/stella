@@ -393,15 +393,21 @@ const failRedeliveredRun = async (actor: RunActor): Promise<boolean> =>
     return failed.length === 1;
   });
 
-const setRunFailed = async (
-  actor: RunActor,
-  errorCode: DocumentTranslationRunErrorCode,
+const updateActiveRunStatus = async (
+  actor: Pick<RunActor, "runId" | "writeDb">,
+  patch:
+    | { status: "queued" }
+    | {
+        status: "failed";
+        errorCode: DocumentTranslationRunErrorCode;
+        finishedAt: Date;
+      },
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — lifecycle bookkeeping on the run audited at create.
     await tx
       .update(documentTranslationRuns)
-      .set({ status: "failed", errorCode, finishedAt: new Date() })
+      .set(patch)
       .where(
         and(
           eq(documentTranslationRuns.id, actor.runId),
@@ -410,6 +416,17 @@ const setRunFailed = async (
           ]),
         ),
       );
+  });
+};
+
+const setRunFailed = async (
+  actor: Pick<RunActor, "runId" | "writeDb">,
+  errorCode: DocumentTranslationRunErrorCode,
+): Promise<void> => {
+  await updateActiveRunStatus(actor, {
+    status: "failed",
+    errorCode,
+    finishedAt: new Date(),
   });
 };
 
@@ -1460,20 +1477,7 @@ export const handleTransientParserFailure = async ({
   const delays = isBusy ? BUSY_RETRY_DELAYS_MS : TIMEOUT_RETRY_DELAYS_MS;
   const delayMs = delays[parserRetries];
   if (delayMs !== undefined && delayJob !== undefined) {
-    await actor.writeDb(async (tx) => {
-      // audit: skip — lifecycle bookkeeping on the run audited at create.
-      await tx
-        .update(documentTranslationRuns)
-        .set({ status: "queued" })
-        .where(
-          and(
-            eq(documentTranslationRuns.id, actor.runId),
-            inArray(documentTranslationRuns.status, [
-              ...DOCUMENT_TRANSLATION_RUN_ACTIVE_STATUSES,
-            ]),
-          ),
-        );
-    });
+    await updateActiveRunStatus(actor, { status: "queued" });
     // Move THIS SAME job (keeping the single deterministic jobId) to
     // delayed via BullMQ moveToDelayed + DelayedError so worker.on("failed")
     // does not fire and the reconciler sees a queue-owned delayed job.
@@ -1483,24 +1487,7 @@ export const handleTransientParserFailure = async ({
     });
     return;
   }
-  await actor.writeDb(async (tx) => {
-    // audit: skip — lifecycle bookkeeping on the run audited at create.
-    await tx
-      .update(documentTranslationRuns)
-      .set({
-        status: "failed",
-        errorCode: isBusy ? "internal" : "unsupported_format",
-        finishedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(documentTranslationRuns.id, actor.runId),
-          inArray(documentTranslationRuns.status, [
-            ...DOCUMENT_TRANSLATION_RUN_ACTIVE_STATUSES,
-          ]),
-        ),
-      );
-  });
+  await setRunFailed(actor, isBusy ? "internal" : "unsupported_format");
 };
 
 export const processDocumentTranslationRun = async (
