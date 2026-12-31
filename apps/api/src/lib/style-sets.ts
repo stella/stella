@@ -21,6 +21,7 @@ import {
   storedObject,
 } from "@/api/lib/file-scan/stored-object";
 import type { ScannedObject } from "@/api/lib/file-scan/stored-object";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 const DOCX_EXTENSION = ".docx";
@@ -74,6 +75,7 @@ export const scanStyleSetPackage = async (
 export const extractStyleSetFile = async (
   file: File,
   name: string,
+  budget?: RequestBudget,
 ): Promise<Result<ScannedFile, HandlerError>> => {
   const validated = validateStyleSource(file);
   if (Result.isError(validated)) {
@@ -89,20 +91,34 @@ export const extractStyleSetFile = async (
     return scanned;
   }
 
+  let deadlineAtMs: number | undefined;
+  if (budget !== undefined) {
+    const remaining = budget.remaining();
+    if (Result.isError(remaining)) {
+      return Result.err(remaining.error);
+    }
+    deadlineAtMs = performance.now() + remaining.value;
+  }
+
   const built = await Result.tryPromise({
     try: async () =>
       await createTemplateBuffer({
         type: "style-source",
         file: scanned.value,
         name,
+        signal: budget?.signal,
+        deadlineAtMs,
       }),
-    catch: (cause) =>
-      docxParserRefusalHandlerError(cause) ??
-      new HandlerError({
-        status: 400,
-        message: "Could not extract styles from the DOCX file.",
-        cause,
-      }),
+    catch: (cause) => {
+      const error =
+        docxParserRefusalHandlerError(cause) ??
+        new HandlerError({
+          status: 400,
+          message: "Could not extract styles from the DOCX file.",
+          cause,
+        });
+      return budget ? budget.explain(error) : error;
+    },
   });
   if (Result.isError(built)) {
     return Result.err(built.error);

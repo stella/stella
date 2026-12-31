@@ -14,7 +14,9 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -79,6 +81,7 @@ export const createTemplateVersionSummarize = (
     config,
     async function* ({
       modelAdmission,
+      request,
       scopedDb,
       session,
       params,
@@ -86,6 +89,10 @@ export const createTemplateVersionSummarize = (
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
         aiWorkSettings(await getOrgAISettings());
 
@@ -99,13 +106,17 @@ export const createTemplateVersionSummarize = (
               organizationId,
               templateId: params.templateId,
               versionId: params.versionId,
+              budget,
             }),
           catch: (cause) =>
-            new HandlerError({
-              status: 500,
-              message: "Failed to compute version diff",
-              cause,
-            }),
+            docxParserRefusalHandlerError(cause) ??
+            budget.explain(
+              new HandlerError({
+                status: 500,
+                message: "Failed to compute version diff",
+                cause,
+              }),
+            ),
         }),
       );
 
@@ -136,6 +147,7 @@ export const createTemplateVersionSummarize = (
           safeDb,
           userId: user.id,
           workspaceId: null,
+          budget,
         }),
       );
 

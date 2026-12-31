@@ -17,10 +17,12 @@ import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
+import type { RequestBudget } from "@/api/lib/load/request-budget";
 
 type LoadEntityVersionDiffSourcesOptions = {
   safeDb: SafeDb;
@@ -28,6 +30,7 @@ type LoadEntityVersionDiffSourcesOptions = {
   organizationId: SafeId<"organization">;
   entityId: SafeId<"entity">;
   versionId: SafeId<"entityVersion">;
+  budget?: RequestBudget | undefined;
 };
 
 const findDocxFile = (
@@ -51,6 +54,7 @@ export const loadEntityVersionDiffSources = async function* ({
   organizationId,
   entityId,
   versionId,
+  budget,
 }: LoadEntityVersionDiffSourcesOptions) {
   const loaded = yield* Result.await(
     safeDb(async (tx) => {
@@ -143,9 +147,20 @@ export const loadEntityVersionDiffSources = async function* ({
       )
     : null;
 
-  const sharedDeadlineAtMs =
-    performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs;
-  const texts = yield* Result.await(
+  const readVersionError = (cause: unknown): HandlerError => {
+    const refusal = docxParserRefusalHandlerError(cause);
+    if (refusal !== null) {
+      return refusal;
+    }
+    const error = new HandlerError({
+      status: 500,
+      message: "Failed to read version content",
+      cause,
+    });
+    return budget ? budget.explain(error) : error;
+  };
+
+  const loadedFiles = yield* Result.await(
     Result.tryPromise({
       try: async () => {
         const loadStored = async (fileId: string) =>
@@ -157,6 +172,7 @@ export const loadEntityVersionDiffSources = async function* ({
               mimeType: DOCX_MIME_TYPE,
             }),
             mimeType: DOCX_MIME_TYPE,
+            ...(budget === undefined ? {} : { signal: budget.signal }),
           });
         const [currentStored, prevStored] = await Promise.all([
           loadStored(currentFile.id),
@@ -164,29 +180,46 @@ export const loadEntityVersionDiffSources = async function* ({
             ? Promise.resolve(null)
             : loadStored(previousFile.id),
         ]);
-        const currentExtracted = await extractDocxDocument(currentStored, {
-          deadlineAtMs: sharedDeadlineAtMs,
-        });
+        return { currentStored, prevStored };
+      },
+      catch: readVersionError,
+    }),
+  );
+
+  const sharedDeadlineAtMs =
+    budget === undefined
+      ? performance.now() + LIMITS.docxLightInteractiveTotalDeadlineMs
+      : performance.now() + (yield* budget.remaining());
+
+  const texts = yield* Result.await(
+    Result.tryPromise({
+      try: async () => {
+        const currentExtracted = await extractDocxDocument(
+          loadedFiles.currentStored,
+          {
+            signal: budget?.signal,
+            deadlineAtMs: sharedDeadlineAtMs,
+          },
+        );
         const currentText = currentExtracted.paragraphs
           .map((p) => p.text)
           .join("\n");
         let prevText = "";
         if (previousFile && previousFile.id === currentFile.id) {
           prevText = currentText;
-        } else if (prevStored !== null) {
-          const prevExtracted = await extractDocxDocument(prevStored, {
-            deadlineAtMs: sharedDeadlineAtMs,
-          });
+        } else if (loadedFiles.prevStored !== null) {
+          const prevExtracted = await extractDocxDocument(
+            loadedFiles.prevStored,
+            {
+              signal: budget?.signal,
+              deadlineAtMs: sharedDeadlineAtMs,
+            },
+          );
           prevText = prevExtracted.paragraphs.map((p) => p.text).join("\n");
         }
         return { currentText, prevText };
       },
-      catch: (cause) =>
-        new HandlerError({
-          status: 500,
-          message: "Failed to read version content",
-          cause,
-        }),
+      catch: readVersionError,
     }),
   );
 

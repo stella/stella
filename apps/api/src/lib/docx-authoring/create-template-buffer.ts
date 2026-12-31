@@ -9,7 +9,13 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 type CreateTemplateBufferOptions =
   | { type: "stella" }
-  | { type: "style-source"; file: ScannedFile; name: string };
+  | {
+      type: "style-source";
+      file: ScannedFile;
+      name: string;
+      signal?: AbortSignal | undefined;
+      deadlineAtMs?: number | undefined;
+    };
 
 /** Builds a content-free DOCX from Stella Style or an extracted style source. */
 export const createTemplateBuffer = async (
@@ -23,6 +29,10 @@ export const createTemplateBuffer = async (
         name: options.name,
       },
       "interactive",
+      {
+        signal: options.signal,
+        deadlineAtMs: options.deadlineAtMs,
+      },
     );
   }
 

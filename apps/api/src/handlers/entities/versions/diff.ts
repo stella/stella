@@ -4,6 +4,7 @@ import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-di
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -44,13 +45,18 @@ const config = {
  */
 const versionDiff = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params, session }) {
+  async function* ({ request, safeDb, workspaceId, params, session }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const sources = yield* loadEntityVersionDiffSources({
       safeDb,
       workspaceId,
       organizationId: session.activeOrganizationId,
       entityId: params.entityId,
       versionId: params.versionId,
+      budget,
     });
 
     return Result.ok({

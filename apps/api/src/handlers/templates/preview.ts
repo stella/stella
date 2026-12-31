@@ -9,6 +9,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { renderTemplatePreview } from "@/api/lib/docx/render-template-preview";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/load/request-budget";
+import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
@@ -25,22 +29,27 @@ type PreviewTemplateProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
+  budget: RequestBudget;
 };
 
 const previewTemplateHandler = async function* ({
   safeDb,
   organizationId,
   templateId,
+  budget,
 }: PreviewTemplateProps) {
   const template = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.templates.findFirst({
-        where: {
-          id: { eq: templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
-      }),
+    budget.read(
+      async () =>
+        await safeDb((tx) =>
+          tx.query.templates.findFirst({
+            where: {
+              id: { eq: templateId },
+              organizationId: { eq: organizationId },
+            },
+            columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+          }),
+        ),
     ),
   );
 
@@ -56,10 +65,17 @@ const previewTemplateHandler = async function* ({
       organizationId,
       row: template,
       fileName: template.fileName,
+      signal: budget.signal,
     }),
   );
 
-  return Result.ok(await renderTemplatePreview(file));
+  const remainingMs = yield* budget.remaining();
+  return Result.ok(
+    await renderTemplatePreview(file, {
+      signal: budget.signal,
+      deadlineAtMs: performance.now() + remainingMs,
+    }),
+  );
 };
 
 const config = {
@@ -90,11 +106,16 @@ const config = {
 
 const previewTemplate = createSafeRootHandler(
   config,
-  async function* ({ safeDb, session, params }) {
+  async function* ({ request, safeDb, session, params }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     return yield* previewTemplateHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       templateId: params.templateId,
+      budget,
     });
   },
 );

@@ -20,7 +20,7 @@ import {
   parseDocx,
   readBilingualDocx,
 } from "@stll/folio-core/server";
-import { waitFor } from "@stll/test-kit";
+import { settledWithin, waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { ChatError } from "@/api/handlers/chat/errors";
@@ -60,6 +60,7 @@ import {
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   acquireChildWorkerRss,
   readChildWorkerBudgetMetrics,
@@ -1669,7 +1670,7 @@ describe("docx-parser-host (binary light lane)", () => {
 
       for (const [kind, entry] of Object.entries(refusalCases)) {
         const serialized = serializeRefusal(entry.error);
-        expect(String(serialized.kind)).toBe(kind);
+        expect<string>(serialized.kind).toBe(kind);
         entry.check(reconstructRefusal(serialized));
       }
       expect(
@@ -1696,6 +1697,65 @@ describe("docx-parser-host (binary light lane)", () => {
       expect(Result.isOk(result)).toBe(true);
       if (Result.isOk(result)) {
         expect(v.parse(echoResponseSchema, result.value).echoed).toBe("IN_TX");
+      }
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("slow file read shortens the parser deadline from the shared request budget before the edge limit", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 2000, // timeout under test
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      // Warm the worker so cold-start latency does not distort the budget math.
+      const warm = await host.execute({ op: "parseDocx", bytes: toAb("WARM") });
+      expect(Result.isOk(warm)).toBe(true);
+
+      let nowMs = 0;
+      const budget = createRequestBudget({
+        workMs: 400, // timeout under test
+        signal: new AbortController().signal,
+        clock: {
+          now: () => nowMs,
+          expiry: (ms) => AbortSignal.timeout(ms),
+        },
+      });
+
+      // Simulate a slow storage read consuming 250 ms of the 400 ms request budget.
+      nowMs = 250;
+      const remaining = budget.remaining();
+      expect(Result.isOk(remaining)).toBe(true);
+      if (Result.isError(remaining)) {
+        return;
+      }
+      expect(remaining.value).toBe(150);
+
+      // Parse would succeed under the host's 2000 ms base limit, but the
+      // shortened budget deadline cuts it off before the edge limit and
+      // answers retryable busy.
+      const result = await settledWithin(
+        host.execute({
+          op: "parseDocx",
+          bytes: toAb("SLEEP:900"),
+          priority: "interactive",
+          signal: budget.signal,
+          deadlineAtMs: host.nowMonotonicMs() + remaining.value,
+        }),
+        {
+          description: "shortened parser deadline to answer before edge limit",
+          timeoutMs: 1200, // timeout under test
+        },
+      );
+
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        const handlerError = docxParserRefusalHandlerError(result.error);
+        expect(handlerError?.status).toBe(503);
+        expect(handlerError?.code).toBe("service_busy");
       }
     } finally {
       host.shutdown();

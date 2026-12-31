@@ -86,8 +86,17 @@ export const extractDocxDocument = async (
 
 export const extractTextForPreview = async (
   file: ScannedFile,
+  options?: {
+    readonly signal?: AbortSignal | undefined;
+    readonly deadlineAtMs?: number | undefined;
+  },
 ): Promise<ExtractedDocument> => {
-  const result = await extractScannedDocxText(file, "interactive");
+  const result = await extractScannedDocxText(
+    file,
+    "interactive",
+    options?.signal,
+    options?.deadlineAtMs,
+  );
   const extractedParagraphs: ExtractedDocxParagraph[] = [];
   for (const paragraph of result.paragraphs) {
     if (paragraph.tableRow === undefined) {

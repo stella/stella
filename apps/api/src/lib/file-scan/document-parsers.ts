@@ -211,6 +211,7 @@ export const readScannedBilingualDocx = async (
   file: ScannedFile,
   priority: DocxLightPriority,
   signal?: AbortSignal,
+  deadlineAtMs?: number,
 ): Promise<Awaited<ReturnType<typeof readBilingualDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await readBilingualDocx(file.bytes);
@@ -221,6 +222,7 @@ export const readScannedBilingualDocx = async (
       bytes: file.bytes,
       priority,
       signal,
+      deadlineAtMs,
     }),
   );
 };
@@ -229,11 +231,19 @@ export const extractScannedDocumentStyleSet = async (
   file: ScannedFile,
   options: Parameters<typeof extractDocumentStyleSetFromDocx>[1],
   priority: DocxLightPriority,
-  signal?: AbortSignal,
+  control?:
+    | AbortSignal
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly deadlineAtMs?: number | undefined;
+      },
 ): Promise<Awaited<ReturnType<typeof extractDocumentStyleSetFromDocx>>> => {
   if (isDocxParserInProcessFallback()) {
     return await extractDocumentStyleSetFromDocx(file.bytes, options);
   }
+  const signal = control instanceof AbortSignal ? control : control?.signal;
+  const deadlineAtMs =
+    control instanceof AbortSignal ? undefined : control?.deadlineAtMs;
   return unwrapHostResult(
     await getDocxLightWorkerHost().execute({
       op: "extractDocumentStyleSet",
@@ -241,6 +251,7 @@ export const extractScannedDocumentStyleSet = async (
       options,
       priority,
       signal,
+      deadlineAtMs,
     }),
   );
 };

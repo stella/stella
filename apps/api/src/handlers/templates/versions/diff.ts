@@ -4,7 +4,9 @@ import * as v from "valibot";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
@@ -52,7 +54,11 @@ const config = {
  */
 const templateVersionDiff = createSafeRootHandler(
   config,
-  async function* ({ scopedDb, session, params }) {
+  async function* ({ request, scopedDb, session, params }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const sources = yield* Result.await(
       Result.tryPromise({
         try: async () =>
@@ -61,13 +67,17 @@ const templateVersionDiff = createSafeRootHandler(
             organizationId: session.activeOrganizationId,
             templateId: params.templateId,
             versionId: params.versionId,
+            budget,
           }),
         catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Failed to compute version diff",
-            cause,
-          }),
+          docxParserRefusalHandlerError(cause) ??
+          budget.explain(
+            new HandlerError({
+              status: 500,
+              message: "Failed to compute version diff",
+              cause,
+            }),
+          ),
       }),
     );
 

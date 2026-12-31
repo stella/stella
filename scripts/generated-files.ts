@@ -3508,6 +3508,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/scripts/lib/case-law-fixture-reparse.ts",
       "apps/api/scripts/lib/case-law-fixture-analyses.ts",
       "apps/api/src/**",
+      "package.json",
       PACKAGE_INPUTS,
     ],
     write: ["bun", "apps/api/scripts/reparse-case-law-fixtures.ts", "--write"],
