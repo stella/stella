@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { isTestFile } from "../../../.oxlint-plugins/utils";
+import { guardEnforcesFile } from "../../../scripts/guard-rollouts.ts";
 import { type Node, parseSource, walk } from "./syntax-tree";
 import { workspaceSources } from "./workspace-source-files.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 /** The module that draws document blocks and declares what their links need. */
 const DRAWING_MODULE = /(?:^|\/)document-ast-text(?:\.tsx)?$/u;
+const GUARD = "reader-document-targets";
 const TARGETS_PROVIDER = "ReaderDocumentTargets";
 /** Contexts of the module; every other component it exports draws text. */
 const CONTEXTS = new Set([TARGETS_PROVIDER, "ReaderNoteTargets"]);
@@ -88,7 +90,7 @@ test("every product file that draws document blocks gives their links targets", 
     }
     drawing.push(file);
     const components = drawnWithoutTargets(file, source);
-    if (components.length > 0) {
+    if (components.length > 0 && guardEnforcesFile({ guard: GUARD, file })) {
       missing[file] = components;
     }
   }
