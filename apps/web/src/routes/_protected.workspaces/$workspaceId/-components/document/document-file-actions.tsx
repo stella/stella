@@ -40,7 +40,6 @@ import {
   type DownloadVariant,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
-import { TranslateDocumentDialog } from "@/components/translate-document-dialog";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
@@ -50,6 +49,7 @@ import {
   useDocxDocumentPeople,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
 import type { CollaborationPresenceUser } from "@/routes/_protected.workspaces/$workspaceId/-components/document/docx-document-people";
+import { TranslateDocumentDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog";
 import { usePrintFile } from "@/routes/_protected.workspaces/-components/use-print-file";
 
 type DocumentFileActionsProps = {
@@ -69,15 +69,17 @@ type DocumentFileActionsProps = {
  * rest. A phone keeps the "…" alone, with everything in it.
  */
 export const DocumentFileActions = (props: DocumentFileActionsProps) => {
-  const room = useDocxDocumentStatusStore(
-    (s) => s.reports[docxEditorHostKey(props.document)]?.room ?? null,
+  const report = useDocxDocumentStatusStore(
+    (s) => s.reports[docxEditorHostKey(props.document)],
   );
+  const room = report?.room ?? null;
+  const actions = report?.unreadable ? { ...props, onReview: null } : props;
   return (
     <ChromeHeaderActions>
       {room === null ? (
-        <FileActions {...props} leave={null} people={NOBODY} />
+        <FileActions {...actions} leave={null} people={NOBODY} />
       ) : (
-        <SharedFileActions {...props} room={room} />
+        <SharedFileActions {...actions} room={room} />
       )}
     </ChromeHeaderActions>
   );

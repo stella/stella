@@ -1,3 +1,6 @@
+import type { StreamChunk } from "@tanstack/ai";
+import { createMistralText } from "@tanstack/ai-mistral";
+import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -19,6 +22,7 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
+import { withProviderStreamContract } from "@/api/lib/chat/provider-stream-contract";
 import {
   ModelOutputIncompleteError,
   ModelOutputModeratedError,
@@ -29,6 +33,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import type { TanStackTextFinishPolicy } from "@/api/lib/tanstack-ai-generate";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -198,6 +203,7 @@ const generate = async (
   const result = await Result.tryPromise(
     async () =>
       await generateTanStackTextForTask({
+        analytics: testModelAnalytics(),
         admission: testModelAdmission(organizationId),
         caching: { enabled: false, reason: "org-disabled" },
         dataClass: "customer",
@@ -337,6 +343,59 @@ describe("an answer cut at its output ceiling", () => {
   });
 });
 
+describe("a Mistral stream that ends without a finish reason", () => {
+  const CEILING = 64;
+
+  /** How the contract ends the real adapter's stream over one answer chunk. */
+  const terminalOf = async (completionTokens: number) => {
+    const upstream = createMistralText("mistral-large-latest", "test-key");
+    Reflect.set(upstream, "fetchRawMistralStream", async function* () {
+      yield {
+        id: "completion-1",
+        model: upstream.model,
+        choices: [
+          {
+            index: 0,
+            delta: { content: "Reviewed the lease" },
+            finish_reason: null,
+          },
+        ],
+        usage: {
+          prompt_tokens: 1,
+          completion_tokens: completionTokens,
+          total_tokens: 1 + completionTokens,
+        },
+      };
+    });
+    const adapter = withProviderStreamContract(upstream, "mistral");
+    const chunks: StreamChunk[] = [];
+    for await (const chunk of adapter.chatStream({
+      logger: resolveDebugOption(false),
+      messages: [{ role: "user", content: "Summarize the lease." }],
+      model: adapter.model,
+      modelOptions: { max_tokens: CEILING },
+      threadId: "output-ceiling-thread",
+    })) {
+      chunks.push(chunk);
+    }
+    return chunks.at(-1);
+  };
+
+  test("reads as cut by the ceiling its usage shows spent", async () => {
+    expect(await terminalOf(CEILING)).toMatchObject({
+      type: "RUN_FINISHED",
+      finishReason: "length",
+    });
+  });
+
+  test("stays an incomplete stream below the ceiling", async () => {
+    expect(await terminalOf(CEILING - 1)).toMatchObject({
+      type: "RUN_ERROR",
+      code: "incomplete-stream",
+    });
+  });
+});
+
 /** A long legal thread: enough turns to cross the default trigger. */
 const longThread = (): ChatMessage[] =>
   Array.from({ length: 48 }, (_, turn) => [
@@ -374,6 +433,7 @@ const compactThread = async (keySource: keyof typeof KEY_SOURCES) => {
   const result = await compactChatMessagesForModel({
     abortSignal: AbortSignal.timeout(10_000),
     aiAnalytics: createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       analytics: {
         capture: () => undefined,
         flush: async () => undefined,

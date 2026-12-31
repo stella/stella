@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { ScalarPropertyContent } from "@/api/db/schema-validators";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -16,6 +17,7 @@ import { logger } from "@/api/lib/observability/logger";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 import type {
   PlaybookPositions,
   Position,
@@ -106,6 +108,7 @@ export type DeriveAskGenerate = (input: {
   admission: ModelDispatchAdmission;
   system: string;
   prompt: string;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
@@ -118,6 +121,7 @@ export type DeriveAskGenerate = (input: {
 export const defaultDeriveAskGenerate: DeriveAskGenerate = async (input) => {
   const {
     admission,
+    safeDb,
     system,
     prompt,
     organizationId,
@@ -132,6 +136,7 @@ export const defaultDeriveAskGenerate: DeriveAskGenerate = async (input) => {
     organizationId,
     orgAIConfig,
     modelTier: admission.modelTier,
+    usageMetering: uncountedUsage(admission, safeDb, noMatter("organization")),
     properties: { organization_id: organizationId },
     traceId: Bun.randomUUIDv7(),
   });
@@ -171,6 +176,7 @@ export const defaultDeriveAskGenerate: DeriveAskGenerate = async (input) => {
 export type DeriveAutoAsksDeps = {
   /** Admits the derivations of one save as one action, only when any runs. */
   admitModelAction: ModelActionAdmitter;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency | null;
@@ -250,6 +256,7 @@ const deriveOne = async ({
         position,
         {
           admission,
+          safeDb: deps.safeDb,
           organizationId: deps.organizationId,
           orgAIConfig: deps.orgAIConfig,
           managedAIResidency: deps.managedAIResidency,

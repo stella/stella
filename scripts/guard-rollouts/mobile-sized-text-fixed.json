@@ -1,0 +1,18 @@
+{
+  "id": "mobile-sized-text-fixed",
+  "rules": ["mobile-sized-text-fixed/mobile-sized-text-fixed"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mobile-sized-text-fixed/mobile-sized-text-fixed",
+    "apps/mobile/src"
+  ]
+}

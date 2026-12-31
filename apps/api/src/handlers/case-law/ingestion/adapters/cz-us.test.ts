@@ -61,6 +61,7 @@ type ResultRow = {
   sz: string;
   caseNumber: string;
   listedCaseNumber?: string | undefined;
+  hiddenCounter?: string;
   listedCounter?: string | null | undefined;
   date: string;
   ecli?: string | undefined;
@@ -397,7 +398,8 @@ const installSearchMock = ({
           const counterText =
             row === undefined
               ? undefined
-              : /_(?<counter>\d+)$/u.exec(row.sz)?.groups?.["counter"];
+              : (row.hiddenCounter ??
+                /_(?<counter>\d+)$/u.exec(row.sz)?.groups?.["counter"]);
           return Promise.resolve(
             row
               ? new Response(
@@ -770,6 +772,61 @@ describe("czUsAdapter.fetchPage", () => {
       ecli: "ECLI:CZ:US:2025:2.US.1032.25",
       legacyEcli: "ECLI:CZ:US:2025:2.US.1032.25.1",
     });
+  });
+
+  test.each([
+    ["listed counter", "2-3436-14_1", "2"],
+    ["sz", "2-3436-14_2", "1"],
+    ["both", "2-3436-14_2", "2"],
+  ])(
+    "omits a legacy ECLI when %s disagrees with the hidden counter",
+    async (_, sz, listedCounter) => {
+      installSearchMock({
+        rows: [
+          {
+            id: "2015",
+            sz,
+            hiddenCounter: "1",
+            caseNumber: "II.ÚS 3436/14",
+            date: "8. 9. 2016",
+            ecli: "ECLI:CZ:US:2016:2.US.3436.14",
+            listedCounter,
+          },
+        ],
+      });
+
+      const page = unwrap(
+        await czUsAdapter.fetchPage(historicalCursor(2016), {}),
+      );
+
+      expect(page.decisions.map(({ legacyEcli }) => legacyEcli)).toEqual([
+        undefined,
+      ]);
+    },
+  );
+
+  test("does not name a listing-only legacy ECLI when counters disagree", async () => {
+    installSearchMock({
+      rows: [
+        {
+          id: "2016",
+          sz: "2-3437-14_1",
+          caseNumber: "II.ÚS 3437/14",
+          date: "8. 9. 2016",
+          ecli: "ECLI:CZ:US:2016:2.US.3437.14",
+          listedCounter: "2",
+        },
+      ],
+      detailStatus: 404,
+    });
+
+    const page = unwrap(
+      await czUsAdapter.fetchPage(historicalCursor(2016), {}),
+    );
+
+    expect(page.decisions.map(({ legacyEcli }) => legacyEcli)).toEqual([
+      undefined,
+    ]);
   });
 
   test("stores the court the decision's own identifier names", async () => {

@@ -15,6 +15,7 @@ import type {
   TimeEntry,
   TimeEntrySuggestion,
 } from "@stll/api-contract/time-entry-types";
+import { Temporal } from "@stll/time";
 
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -64,6 +65,10 @@ export const draftTimeEntry = (overrides: Partial<TimeEntry> = {}): TimeEntry =>
 });
 
 const WRITE_BODY = v.record(v.string(), v.unknown());
+const ACCEPTED = v.object({
+  date: v.string(),
+  decision: v.object({ type: v.literal("accept") }),
+});
 
 type TimeEntryWrite = {
   method: string;
@@ -91,6 +96,9 @@ export const serveTimeEntries = ({
   suggestionsOf = () => [],
 }: ServeTimeEntriesOptions): TimeEntryWrite[] => {
   const writes: TimeEntryWrite[] = [];
+  const decided = new Set<unknown>();
+  const undecidedOn = (date: string) =>
+    suggestionsOf(date).filter(({ fingerprint }) => !decided.has(fingerprint));
   const answer = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname.replace(/^.*\/v1/u, "");
     if (path === "/organization-settings") {
@@ -113,6 +121,27 @@ export const serveTimeEntries = ({
             .at(-1) ?? null,
       });
     }
+    if (path === "/time-entries/me/suggestions") {
+      const range = new URL(request.url).searchParams;
+      const startDate = range.get("startDate") ?? "2026-01-05";
+      const endDate = range.get("endDate") ?? startDate;
+      const days = [];
+      for (
+        let day = Temporal.PlainDate.from(startDate);
+        Temporal.PlainDate.compare(day, endDate) <= 0;
+        day = day.add({ days: 1 })
+      ) {
+        const items = undecidedOn(day.toString());
+        // The API leaves out what has nothing pending.
+        if (items.length > 0) {
+          days.push({
+            date: day.toString(),
+            matters: [{ matter: TIME_ENTRY_MATTER, activeMinutes: 0, items }],
+          });
+        }
+      }
+      return Response.json({ startDate, endDate, days });
+    }
     if (/^\/time-entries\/[^/]+\/suggestions$/u.test(path)) {
       const date =
         new URL(request.url).searchParams.get("date") ?? "2026-01-05";
@@ -120,12 +149,22 @@ export const serveTimeEntries = ({
         date,
         activeMinutes: 0,
         loggedMinutes: 0,
-        items: suggestionsOf(date),
+        items: undecidedOn(date),
       });
     }
     if (/^\/time-entries\/[^/]+\/suggestions\/decisions$/u.test(path)) {
       const body = v.parse(WRITE_BODY, await request.json());
       writes.push({ method: "DECIDE", body });
+      decided.add(body["fingerprint"]);
+      const accepted = v.safeParse(ACCEPTED, body);
+      if (accepted.success) {
+        entries.push(
+          draftTimeEntry({
+            id: "entry-accepted",
+            dateWorked: accepted.output.date,
+          }),
+        );
+      }
       return Response.json({
         fingerprint: body["fingerprint"],
         status: "accepted",

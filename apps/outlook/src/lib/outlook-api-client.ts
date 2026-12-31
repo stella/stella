@@ -46,6 +46,15 @@ const refusalReason = (input: unknown): string | null => {
   return null;
 };
 
+/** The code a refusal carries, or null when it has none. */
+const refusalCode = (input: unknown): string | null =>
+  typeof input === "object" &&
+  input !== null &&
+  "code" in input &&
+  typeof input.code === "string"
+    ? input.code
+    : null;
+
 const signedOut = () =>
   new OutlookAPIError({ message: "Sign in to stella", status: UNAUTHORIZED });
 
@@ -98,6 +107,7 @@ export const createOutlookApiClient =
     );
     if (!response.ok) {
       const reason = Result.isOk(decoded) ? refusalReason(decoded.value) : null;
+      const code = Result.isOk(decoded) ? refusalCode(decoded.value) : null;
       const { status } = response;
       throw reason === null
         ? new OutlookAPIError({
@@ -105,7 +115,11 @@ export const createOutlookApiClient =
             message: "API request failed",
             status,
           })
-        : new OutlookAPIError({ message: reason, status });
+        : new OutlookAPIError({
+            ...(code === null ? {} : { code }),
+            message: reason,
+            status,
+          });
     }
     if (Result.isError(decoded)) {
       throw new OutlookAPIError({

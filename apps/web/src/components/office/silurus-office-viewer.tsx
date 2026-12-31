@@ -20,7 +20,16 @@ type OfficeViewerResourceLimits = {
   maxTotalInflatedBytes?: number;
 };
 
+export type SheetRows = {
+  source: ArrayBuffer;
+  name: string;
+  rows: readonly Row[];
+  text: (cell: Cell) => string;
+  visible: (column: number) => boolean;
+};
+
 export type OfficeViewerSpreadsheetSelection = {
+  row: number;
   cellReference: string;
   formula: string | null;
   value: string;
@@ -39,6 +48,7 @@ type SilurusOfficeFileViewerProps = {
   onNavigationApplied?: (sequence: number) => void;
   onNavigationError?: (error: Error) => void;
   onError?: (error: Error) => void;
+  onSheetRows?: ((sheet: SheetRows | null) => void) | undefined;
   onSpreadsheetSelectionChange?: (
     selection: OfficeViewerSpreadsheetSelection | null,
   ) => void;
@@ -84,6 +94,7 @@ export const SilurusOfficeFileViewer = ({
   onNavigationError,
   onError,
   onSpreadsheetSelectionChange,
+  onSheetRows,
   onStatusChange,
   presentationPaddingBottomPx,
   resourceLimits = DEFAULT_OFFICE_VIEWER_RESOURCE_LIMITS,
@@ -163,6 +174,7 @@ export const SilurusOfficeFileViewer = ({
 
     onStatusChange?.({ type: "loading" });
     onSpreadsheetSelectionChange?.(null);
+    onSheetRows?.(null);
 
     const reportError = (value: unknown) => {
       if (disposed) {
@@ -240,6 +252,7 @@ export const SilurusOfficeFileViewer = ({
                 }
                 const cell = findWorksheetCell(worksheet.rows, row, col);
                 onSpreadsheetSelectionChange?.({
+                  row,
                   cellReference: `${toSpreadsheetColumnName(col)}${String(row)}`,
                   formula: cell?.formula ?? null,
                   value: cell ? loadedWorkbook.cellText(worksheet, cell) : "",
@@ -263,6 +276,36 @@ export const SilurusOfficeFileViewer = ({
             selectionRequest += 1;
             onSpreadsheetSelectionChange?.(null);
             finishSpreadsheetLoad();
+            if (onSheetRows) {
+              onSheetRows(null);
+              detached(
+                loadedWorkbook
+                  .getWorksheet(sheetIndex)
+                  .then((sheet) => {
+                    if (disposed || currentSheetIndex !== sheetIndex) {
+                      return undefined;
+                    }
+                    const visible = (column: number) =>
+                      !sheet.colHidden?.[column] &&
+                      sheet.colWidths[column] !== 0;
+                    onSheetRows({
+                      source: documentBuffer,
+                      name: sheet.name,
+                      visible,
+                      rows: sheet.rows.filter(
+                        (row) =>
+                          !row.hidden &&
+                          row.height !== 0 &&
+                          row.cells.some((cell) => visible(cell.col)),
+                      ),
+                      text: (cell) => loadedWorkbook.cellText(sheet, cell),
+                    });
+                    return undefined;
+                  })
+                  .catch(reportError),
+                "silurus-office-viewer.sheet-rows",
+              );
+            }
           },
           resizable: true,
           showZoomSlider: true,
@@ -313,6 +356,7 @@ export const SilurusOfficeFileViewer = ({
     navigateToLatestRequest,
     onError,
     onSpreadsheetSelectionChange,
+    onSheetRows,
     onStatusChange,
     presentationPaddingBottomPx,
     resourceLimits,
@@ -429,7 +473,7 @@ const findWorksheetCell = (
   return undefined;
 };
 
-const toSpreadsheetColumnName = (columnIndex: number) => {
+export const toSpreadsheetColumnName = (columnIndex: number) => {
   let current = columnIndex;
   let name = "";
   while (current > 0) {

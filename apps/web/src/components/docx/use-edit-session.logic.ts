@@ -4,12 +4,114 @@
  * owns what a response means, so the mapping is testable without a session.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
-import type { APIError } from "@/lib/errors/api";
+import type { PageMember } from "@stll/api-contract/page-member";
+import {
+  mayHaveReachedServer,
+  STORAGE_FULL_CODE,
+} from "@stll/api-contract/request-delivery";
 
-import type { DocxDraft } from "./docx-draft-suggestions";
+import { isSameMember } from "@/lib/account/page-member";
+import {
+  type APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  retryAfterMsFrom,
+} from "@/lib/errors/api";
+
+import type { DocxDraft, DraftSuggestion } from "./docx-draft-suggestions";
 import type { UnsavedPart } from "./editor-snapshot";
+import type { HeldUnsavedCopy } from "./unsaved-copy-keeper";
+
+type DocumentMembership = {
+  owner: PageMember;
+  active: PageMember;
+  known: PageMember;
+  page: PageMember | null;
+  ending: boolean;
+  held: boolean;
+};
+
+export const documentSaveAccess = ({
+  owner,
+  active,
+  known,
+  page,
+  ending,
+  held,
+}: DocumentMembership) => {
+  if (
+    ending ||
+    owner.userId !== active.userId ||
+    known.userId !== owner.userId ||
+    (page && page.userId !== owner.userId)
+  ) {
+    return "ended";
+  }
+  return !held &&
+    active.organizationId === owner.organizationId &&
+    isSameMember(owner, known) &&
+    (!page || isSameMember(owner, page))
+    ? "allowed"
+    : "held";
+};
+
+/** A session refresh can belong to a different person or organization. */
+export const notifyReturningOwner = (
+  membership: DocumentMembership,
+  listener: (() => void) | null,
+) => {
+  if (documentSaveAccess(membership) === "allowed") {
+    listener?.();
+  }
+};
+
+/** One save: the document, and the AI suggestions its bytes contain. */
+export type Upload = {
+  sessionId: string;
+  file: File;
+  suggestions: readonly DraftSuggestion[];
+  /** The kept text these bytes contain. A resend names the same state of it. */
+  held: HeldUnsavedCopy | null;
+};
+
+const isSameHeldCopy = (one: Upload["held"], other: Upload["held"]) =>
+  one === null || other === null
+    ? one === other
+    : one.id === other.id && one.revision === other.revision;
+
+/**
+ * Whether storing `stored` stored `next` as well. Any doubt answers no: one
+ * upload too many is harmless, one too few loses text.
+ */
+export const isSameUpload = async (
+  stored: Upload,
+  next: Upload,
+): Promise<boolean> => {
+  if (
+    stored.sessionId !== next.sessionId ||
+    stored.file.name !== next.file.name ||
+    stored.file.size !== next.file.size ||
+    !isSameHeldCopy(stored.held, next.held) ||
+    JSON.stringify(stored.suggestions) !== JSON.stringify(next.suggestions)
+  ) {
+    return false;
+  }
+  const read = await Result.tryPromise(
+    async () =>
+      await Promise.all([stored.file.arrayBuffer(), next.file.arrayBuffer()]),
+  );
+  if (Result.isError(read)) {
+    return false;
+  }
+  const [before, after] = read.value.map((buffer) => new Uint8Array(buffer));
+  return (
+    before !== undefined &&
+    after !== undefined &&
+    before.length === after.length &&
+    before.every((byte, index) => byte === after[index])
+  );
+};
 
 /** Only the final locked snapshot may ask to discard the local copy. */
 type RecoverLocalDraft = { type: "recover"; recover: () => Promise<boolean> };
@@ -19,13 +121,26 @@ export type CheckpointOutcome =
   | RecoverLocalDraft
   | { type: "noSession" }
   | { type: "refused"; error: APIError }
-  | { type: "unreachable"; error: unknown };
+  | { type: "unreachable"; error: unknown }
+  /** Not stored, and nothing is wrong with it: the server wants a pause. */
+  | { type: "busy"; error: APIError; retryAfterMs: number | null };
 
-export const resolveCheckpointFailure = (error: APIError) => {
-  // The client resolves a failed transport with status zero. Only an HTTP
-  // response can refuse the checkpoint or establish that the lease was lost.
-  if (error.status === 0) {
+export const resolveCheckpointFailure = (
+  error: APIError,
+  headers: Headers | undefined,
+) => {
+  // The client resolves a failed transport with status zero, and a server that
+  // broke off may have stored the checkpoint. Only an answer of the server can
+  // refuse it or establish that the lease was lost.
+  if (mayHaveReachedServer(error.status)) {
     return { type: "unreachable", error } as const;
+  }
+  if (error.status === HTTP_TOO_MANY_REQUESTS) {
+    return {
+      type: "busy",
+      error,
+      retryAfterMs: (headers && retryAfterMsFrom(headers)) ?? null,
+    } as const;
   }
   if (
     error.status === 409 ||
@@ -36,6 +151,18 @@ export const resolveCheckpointFailure = (error: APIError) => {
   }
   return { type: "refused", error } as const;
 };
+
+/** Whether the save was refused only because the plan has no room for it. */
+export const isStorageFull = (
+  outcome: CheckpointOutcome | null,
+): outcome is Extract<CheckpointOutcome, { type: "refused" }> =>
+  outcome?.type === "refused" && outcome.error.code === STORAGE_FULL_CODE;
+
+/**
+ * The one notice about a document that could not be finished: a further
+ * failure takes its place, and the finish that succeeds closes it.
+ */
+export const finishNoticeId = (fieldId: string) => `docx-finish:${fieldId}`;
 
 /** What leaving the editor does once its final checkpoint has settled. */
 export type CheckpointLeaveAction =
@@ -71,6 +198,7 @@ export const checkpointLeaveAction = (
       return outcome;
     case "refused":
     case "unreachable":
+    case "busy":
       return { type: "report", error: outcome.error };
     default:
       outcome satisfies never;

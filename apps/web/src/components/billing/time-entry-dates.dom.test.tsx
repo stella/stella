@@ -49,10 +49,9 @@ const daysAgo = (days: number) =>
   Temporal.PlainDate.from(localISODate()).subtract({ days }).toString();
 
 const readableDate = (date: string) =>
-  createFormatter({ locale: "en-GB", timeZone: "UTC" }).dateTime(
-    plainDateEpoch(date),
-    MEDIUM_DATE,
-  );
+  createFormatter({ locale: "en-GB", timeZone: "UTC" })
+    .dateTime(plainDateEpoch(date), MEDIUM_DATE)
+    .replaceAll(" ", "\u00a0");
 
 const windowLimit = (days: number) =>
   `Time can be recorded up to ${days} days back, from ${readableDate(daysAgo(days))}. For older dates, ask an administrator.`;
@@ -138,7 +137,9 @@ describe("the days a time entry form allows", () => {
     await saveIt(save);
     await waitFor(() => expect(submitted).toEqual([dateWorked]));
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(windowLimit(90))).toBeNull();
+    expect(
+      screen.queryByText(windowLimit(90), { normalizer: (value) => value }),
+    ).toBeNull();
   });
 
   test("a 30-day organization refuses the 31st day and says the limit", async () => {
@@ -162,7 +163,11 @@ describe("the days a time entry form allows", () => {
       role: "member",
       settings: policySettings({ timeEditWindowDays: 30 }),
     });
-    expect(await screen.findByText(windowLimit(30))).toBeTruthy();
+    expect(
+      await screen.findByText(windowLimit(30), {
+        normalizer: (value) => value,
+      }),
+    ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     await saveIt(save);
     await waitFor(() => expect(submitted).toEqual([dateWorked]));
@@ -260,7 +265,9 @@ describe("editing an entry stored on a closed day", () => {
       settings: policySettings({ timeEditWindowDays: 30 }),
       recordedIn: Temporal.Now.timeZoneId(),
     });
-    expect(screen.getByLabelText(DATE_PICKER).tagName).not.toBe("OUTPUT");
+    expect(screen.getByRole("textbox", { name: DATE_PICKER }).tagName).toBe(
+      "INPUT",
+    );
     await saveIt(save);
     await waitFor(() => expect(submitted).toEqual([dateWorked]));
   });
@@ -323,7 +330,11 @@ describe("a browser on another calendar day than the zone sent", () => {
         });
         await screen.findByText(/30 days back/u);
         await act(async () => {
-          fireEvent.click(screen.getByLabelText(DATE_PICKER));
+          fireEvent.click(
+            screen.getByRole("button", {
+              name: (label) => label.startsWith(DATE_PICKER),
+            }),
+          );
         });
         await act(async () => {
           fireEvent.click(
@@ -372,7 +383,11 @@ test("the day that begins while the calendar is open is today and can be picked"
     });
     await screen.findByText(/30 days back/u);
     await act(async () => {
-      fireEvent.click(screen.getByLabelText(DATE_PICKER));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: (label) => label.startsWith(DATE_PICKER),
+        }),
+      );
     });
     const marked = async () =>
       await screen.findByRole("gridcell", { current: "date" });

@@ -16,6 +16,7 @@ import {
   countApprovalQueue,
 } from "@/api/lib/billing/approval-queue";
 import { timeEntryPageMoneyResponse } from "@/api/lib/billing/response-schemas";
+import { isTimekeeper } from "@/api/lib/billing/timekeeper-filter";
 import {
   selectTimekeeperNames,
   timekeeperIdsOf,
@@ -46,7 +47,6 @@ import {
   brandPersistedTimeEntryId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { validateOrgUserId } from "@/api/lib/validated-org-user-id";
 
 const queueColumns = {
   id: timeEntries.id,
@@ -175,7 +175,7 @@ const listApprovalQueue = createSafeRootHandler(
     moneyResponse: timeEntryPageMoneyResponse,
     contract: "patch",
     description:
-      "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
+      "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an approver who can decide them. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
     permissions: { timeEntry: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
@@ -235,25 +235,24 @@ const listApprovalQueue = createSafeRootHandler(
         ? { dateWorked: cursorDate, id: brandPersistedTimeEntryId(cursorId) }
         : null;
     const memberId = query.member ? brandPersistedUserId(query.member) : null;
-    const validatedMember = memberId
+    const known = memberId
       ? yield* Result.await(
           safeDb(
             async (tx) =>
-              await validateOrgUserId(
-                tx,
-                memberId,
-                session.activeOrganizationId,
-              ),
+              await isTimekeeper(tx, {
+                organizationId: session.activeOrganizationId,
+                userId: memberId,
+              }),
           ),
         )
-      : null;
-    if (memberId && !validatedMember) {
+      : true;
+    if (!known) {
       return Result.err(
         new HandlerError({
           status: 404,
           code: "not_found",
           message: "Member not found",
-          hint: "Use a member of the active organization.",
+          hint: "Use a member of the active organization, or a former one with time in it.",
         }),
       );
     }
@@ -270,7 +269,7 @@ const listApprovalQueue = createSafeRootHandler(
               memberRole,
               from: query.from,
               to: query.to,
-              member: validatedMember,
+              member: memberId,
               matter: query.matter,
             }),
             organizationId: session.activeOrganizationId,

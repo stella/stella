@@ -7,6 +7,7 @@ import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playb
 export const PLAYBOOK_RUN_FAILURE_CODE = {
   PROPERTIES_LIMIT: "properties_limit_reached",
   SCOPE_UNRESOLVED: "playbook_scope_unresolved",
+  DOCUMENT_TYPE_RENAMED: "playbook_document_type_renamed",
   FILE_PROPERTY_TYPE_IMMUTABLE: FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
 } as const;
 
@@ -21,6 +22,7 @@ export const playbookRunFailureDetails = (failure: PlaybookRunFailure) => {
   switch (failure.code) {
     case PLAYBOOK_RUN_FAILURE_CODE.PROPERTIES_LIMIT:
     case PLAYBOOK_RUN_FAILURE_CODE.SCOPE_UNRESOLVED:
+    case PLAYBOOK_RUN_FAILURE_CODE.DOCUMENT_TYPE_RENAMED:
     case PLAYBOOK_RUN_FAILURE_CODE.FILE_PROPERTY_TYPE_IMMUTABLE:
       return {
         status: failure.status,
@@ -28,6 +30,9 @@ export const playbookRunFailureDetails = (failure: PlaybookRunFailure) => {
         code: failure.code,
         ...("hint" in failure ? { hint: failure.hint } : {}),
         ...("retryable" in failure ? { retryable: failure.retryable } : {}),
+        ...("playbookType" in failure
+          ? { playbookType: failure.playbookType }
+          : {}),
       };
     default: {
       failure satisfies never;

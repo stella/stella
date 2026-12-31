@@ -15,7 +15,7 @@ covered by one, or through `read_capability` or
 A capability id is its handler path under `apps/api/src/handlers/`, joined
 with `.`: `<domain>[.<resource>…].<action>`. The action is one word:
 a canonical verb (`list`, `get`, `create`, `update`, `delete`)
-or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `publish`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
+or a domain verb (`add`, `approve`, `archive`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `publish`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
 A compound action is a nested resource: `clauses.categories.create`, not
 `clauses.categories-create`.
 
@@ -264,27 +264,13 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `fields.kanban-placement.update` | write | stella:documents_write | — | generic invoke → `stella capability fields kanban-placement-update` | `PATCH /v1/fields/:workspaceId/kanban-placement` |
 | `fields.upsert` | write | stella:documents_write | — | curated tool `set_field_value` | `POST /v1/fields/:workspaceId` |
 
-## flows
-
-| Capability | Access | Scope | Feature | Reachable via | Route |
-| --- | --- | --- | --- | --- | --- |
-| `flows.create` | write | stella:matters_write | — | generic invoke → `stella capability flows create` | `POST /v1/flows` |
-| `flows.delete` | write, destructive | stella:matters_write | — | generic invoke → `stella capability flows delete` | `DELETE /v1/flows/:flowId` |
-| `flows.get` | read | stella:read | — | generic invoke → `stella capability flows get` | `GET /v1/flows/:flowId` |
-| `flows.list` | read | stella:read | — | generic invoke → `stella capability flows list` | `GET /v1/flows` |
-| `flows.runs.cancel` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-cancel` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/cancel` |
-| `flows.runs.get` | read | stella:read | — | generic invoke → `stella capability flows runs-get` | `GET /v1/workspaces/:workspaceId/flows/runs/:runId` |
-| `flows.runs.list` | read | stella:read | — | generic invoke → `stella capability flows runs-list` | `GET /v1/workspaces/:workspaceId/flows/runs` |
-| `flows.runs.review` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-review` | `POST /v1/workspaces/:workspaceId/flows/runs/:runId/review` |
-| `flows.runs.start` | write | stella:matters_write | — | generic invoke → `stella capability flows runs-start` | `POST /v1/workspaces/:workspaceId/flows/runs` |
-| `flows.update` | write | stella:matters_write | — | generic invoke → `stella capability flows update` | `PUT /v1/flows/:flowId` |
-
 ## inbox
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
 | --- | --- | --- | --- | --- | --- |
 | `inbox.later.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox later-update` | `PUT /v1/inbox/later` |
 | `inbox.list` | read | stella:read | — | generic invoke → `stella capability inbox list` | `GET /v1/inbox` |
+| `inbox.passed-on.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox passed-on-update` | `PUT /v1/inbox/passed-on` |
 | `inbox.seen.update` | write | stella:matters_write | — | generic invoke → `stella capability inbox seen-update` | `PUT /v1/inbox/seen` |
 
 ## invoice-reports
@@ -309,6 +295,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `invoices.lines.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-delete` | `DELETE /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.lines.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices lines-update` | `PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId` |
 | `invoices.list` | read | stella:read | FEATURE_TIME_BILLING | curated tool `list_invoices` | `GET /v1/invoices/:workspaceId` |
+| `invoices.payment-instructions.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payment-instructions-create` | `PUT /v1/invoices/:workspaceId/payment-instructions` |
 | `invoices.payments.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-create` | `POST /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-list` | `GET /v1/invoices/:workspaceId/:invoiceId/payments` |
 | `invoices.payments.void` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability invoices payments-void` | `POST /v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void` |
@@ -492,6 +479,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `number-series.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series archive` | `POST /v1/number-series/:numberSeriesId/archive` |
 | `number-series.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series create` | `POST /v1/number-series` |
 | `number-series.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series default-update` | `POST /v1/number-series/:numberSeriesId/default` |
+| `number-series.draft.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series draft-preview` | `GET /v1/number-series/preview` |
 | `number-series.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series get` | `GET /v1/number-series/:numberSeriesId` |
 | `number-series.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series list` | `GET /v1/number-series` |
 | `number-series.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series preview` | `GET /v1/number-series/:numberSeriesId/preview` |
@@ -596,8 +584,10 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `rates.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-delete` | `DELETE /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-list` | `GET /v1/rates/:workspaceId/:rateTableId/entries` |
 | `rates.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-update` | `PATCH /v1/rates/:workspaceId/:rateTableId/entries` |
+| `rates.first.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates first-create` | `PUT /v1/rates/:workspaceId/first` |
 | `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` | `GET /v1/rates/:workspaceId` |
 | `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` | `GET /v1/rates/:workspaceId/resolve` |
+| `rates.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates suggestions-list` | `GET /v1/rates/:workspaceId/suggestions` |
 | `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` | `PATCH /v1/rates/:workspaceId` |
 
 ## recording-transcriptions
@@ -682,6 +672,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `signals.dismissals.create` | write | stella:matters_write | — | generic invoke → `stella capability signals dismissals-create` | `POST /v1/signals/:signalId/dismissals` |
 | `signals.get` | read | stella:read | — | generic invoke → `stella capability signals get` | `GET /v1/signals/:signalId` |
 | `signals.list` | read | stella:read | — | generic invoke → `stella capability signals list` | `GET /v1/signals` |
+| `signals.reopenings.create` | write | stella:matters_write | — | generic invoke → `stella capability signals reopenings-create` | `POST /v1/signals/:signalId/reopenings` |
 | `signals.requests.create` | write | stella:matters_write | — | generic invoke → `stella capability signals requests-create` | `POST /v1/signals/requests` |
 | `signals.snoozes.create` | write | stella:matters_write | — | generic invoke → `stella capability signals snoozes-create` | `POST /v1/signals/:signalId/snoozes` |
 
@@ -689,6 +680,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
 | --- | --- | --- | --- | --- | --- |
+| `skills.access.list` | read | stella:skills | — | generic invoke → `stella capability skills access-list` | `GET /v1/skills/access/list` |
+| `skills.access.remove` | write, destructive | stella:skills | — | generic invoke → `stella capability skills access-remove` | `POST /v1/skills/access/remove` |
+| `skills.access.update` | write | stella:skills | — | generic invoke → `stella capability skills access-update` | `POST /v1/skills/access/set` |
 | `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` | `GET /v1/skills/commands` |
 | `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` | `POST /v1/skills/:skillId/comments` |
 | `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` | `DELETE /v1/skills/:skillId/comments/:commentId` |
@@ -949,24 +943,24 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 8 |
 | agent_autonomy_ceiling | 8 |
 | assistant_chat | 31 |
-| auth_plumbing | 69 |
-| billing_ui | 1 |
-| chat_thread_ui | 64 |
+| auth_plumbing | 70 |
+| billing_ui | 2 |
+| chat_thread_ui | 69 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 31 |
+| document_processing | 38 |
 | health_infra | 2 |
-| hosted_billing | 7 |
-| human_confirmation | 5 |
+| hosted_billing | 9 |
+| human_confirmation | 8 |
 | mcp_transport | 12 |
 | native_device | 6 |
-| native_tool_ui | 27 |
+| native_tool_ui | 28 |
 | organization_export | 2 |
-| provider_secret | 49 |
+| provider_secret | 50 |
 | public_indexing | 15 |
 | realtime_stream | 13 |
 | search_ui | 28 |
 | session_token_exchange | 28 |
-| ui_navigation_state | 17 |
+| ui_navigation_state | 20 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

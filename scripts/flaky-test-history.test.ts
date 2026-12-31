@@ -1,6 +1,6 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +11,11 @@ import { assertProperty } from "@stll/property-testing";
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
 import {
+  FLAKE_REPORT_EVIDENCE,
+  HISTORY_WINDOW_DAYS,
+  quarantineArtifactName,
+} from "./flaky-test-evidence";
+import {
   buildHistory,
   collectEvidence,
   type Evidence,
@@ -20,15 +25,14 @@ import {
   GhCommandError,
   HISTORY_ARTIFACT,
   HISTORY_FILE,
-  HISTORY_WINDOW_DAYS,
   jobFamily,
   jobSummary,
+  MAX_UNREAD_READS,
   type Observation,
   PROPOSAL_THRESHOLD,
   proposalBody,
   PROPOSED_QUARANTINE_DAYS,
   proposeQuarantine,
-  quarantineArtifactName,
   quarantineCandidates,
   resolveOwners,
   resolveTestFile,
@@ -248,9 +252,9 @@ describe("flake evidence", () => {
     expect(jobFamily("ci-tests (api-1)")).toBe("ci-tests");
   });
 
-  test("a test is proposed only from commits it failed and later passed on", () => {
+  test("a test is proposed only from commits it failed and later passed on", async () => {
     const commit = fc.integer({ min: 1, max: 9 });
-    assertProperty(
+    await assertProperty(
       "a test is proposed only from commits it failed and later passed on",
       fc.property(
         fc.uniqueArray(commit),
@@ -529,18 +533,21 @@ describe("evidence collection", () => {
                   id: 1,
                   head_sha: sha(1),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 2,
                   head_sha: sha(2),
                   conclusion: "success",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
                 {
                   id: 3,
                   head_sha: sha(3),
                   conclusion: "failure",
+                  head_repository: { full_name: "stella/stella" },
                   run_started_at: at(1),
                 },
               ],
@@ -640,6 +647,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: createdAt(id),
               })),
             },
@@ -678,70 +686,74 @@ describe("evidence collection", () => {
     expect(downloads).toEqual(["1"]);
   });
 
-  test("a gate report is read by its judged runs, and an older one by all its runs", async () => {
-    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
-    roots.push(workdir);
-    const result = { file: "scripts/a.test.ts", runs: 5 };
-    const gh: Gh = async (args) => {
-      const dir = args.at(args.indexOf("--dir") + 1) ?? "";
-      if (args.at(0) === "run") {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-          path.join(dir, "flake-gate-report.json"),
-          JSON.stringify({
-            results: [
-              { ...result, judgedRuns: 4, failedTests: { always: 4 } },
-              { ...result, failedTests: { sometimes: 4 } },
-            ],
-          }),
-        );
-        return Result.ok("");
-      }
-      const url = args.at(-1) ?? "";
-      if (url.includes("name=flake-gate-report")) {
-        return Result.ok(artifacts([1]));
-      }
-      if (
-        url.includes("/workflows/ci.yml/runs") &&
-        url.includes("created=2026-10-15")
-      ) {
-        const run = {
-          id: 1,
-          head_sha: sha(1),
-          conclusion: "success",
-          run_started_at: at(1),
-        };
+  test.each([...FLAKE_REPORT_EVIDENCE.workflows])(
+    "a report of %s is read by its judged runs, and without them by all its runs",
+    async (workflow) => {
+      const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+      roots.push(workdir);
+      const result = { file: "scripts/a.test.ts", runs: 5 };
+      const gh: Gh = async (args) => {
+        const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        if (args.at(0) === "run") {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(
+            path.join(dir, "flake-gate-report.json"),
+            JSON.stringify({
+              results: [
+                { ...result, judgedRuns: 4, failedTests: { always: 4 } },
+                { ...result, failedTests: { sometimes: 4 } },
+              ],
+            }),
+          );
+          return Result.ok("");
+        }
+        const url = args.at(-1) ?? "";
+        if (url.includes("name=flake-gate-report")) {
+          return Result.ok(artifacts([1]));
+        }
+        if (
+          url.includes(`/workflows/${workflow}/runs`) &&
+          url.includes("created=2026-10-15")
+        ) {
+          const run = {
+            id: 1,
+            head_sha: sha(1),
+            conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
+            run_started_at: at(1),
+          };
+          return Result.ok(
+            JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          );
+        }
         return Result.ok(
-          JSON.stringify([{ total_count: 1, workflow_runs: [run] }]),
+          url.includes("/runs?")
+            ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
+            : artifacts([]),
         );
-      }
-      return Result.ok(
-        url.includes("/runs?")
-          ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
-          : artifacts([]),
-      );
-    };
-    const collected = (
-      await collectEvidence({
-        gh,
-        repository: "stella/stella",
-        now: NOW,
-        workdir,
-      })
-    ).unwrap();
-    expect(
-      collected.evidence.flakeReports.flatMap(({ results }) => results),
-    ).toEqual([
-      { ...result, runs: 4, failedTests: { always: 4 } },
-      { ...result, failedTests: { sometimes: 4 } },
-    ]);
-    // Failing in every judged run is no flake.
-    expect(
-      Object.keys(
-        buildHistory({ evidence: collected.evidence, exists: () => true }),
-      ),
-    ).toEqual([testId({ file: result.file, name: "sometimes" })]);
-  });
+      };
+      const collected = (
+        await collectEvidence({
+          gh,
+          repository: "stella/stella",
+          now: NOW,
+          workdir,
+        })
+      ).unwrap();
+      expect(
+        collected.evidence.flakeReports.flatMap(({ results }) => results),
+      ).toEqual([
+        { ...result, runs: 4, failedTests: { always: 4 } },
+        { ...result, failedTests: { sometimes: 4 } },
+      ]);
+      // Failing in every judged run is no flake.
+      expect(
+        Object.keys(
+          buildHistory({ evidence: collected.evidence, exists: () => true }),
+        ),
+      ).toEqual([testId({ file: result.file, name: "sometimes" })]);
+    },
+  );
 
   test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
@@ -792,6 +804,7 @@ describe("evidence collection", () => {
                 id,
                 head_sha: sha(id),
                 conclusion: "failure",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -825,19 +838,63 @@ describe("evidence collection", () => {
     expect(collected.isOk() ? collected.value.skipped : -1).toBe(0);
   });
 
-  test("a download that fails starts no further downloads", async () => {
+  /**
+   * A scan of runs that each failed a test and passed it on a re-run. `fails`
+   * says whether a read (`digest:1`, `jobs:1`, `quarantine:1`) fails on its
+   * nth try.
+   */
+  const scanWithFailures = async (
+    runIds: readonly number[],
+    fails: (read: string, attempt: number) => boolean,
+  ) => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
-    const runIds = Array.from({ length: 20 }, (_, index) => index + 1);
-    const downloaded: number[] = [];
+    const reads: string[] = [];
+    const answer = (
+      read: string,
+      respond: () => string,
+    ): Result<string, GhCommandError> => {
+      reads.push(read);
+      return fails(read, reads.filter((other) => other === read).length)
+        ? Result.err(new GhCommandError({ message: "HTTP 502" }))
+        : Result.ok(respond());
+    };
+    const digest: FailureRecord[] = [
+      {
+        job: "ci-tests (rest-web)",
+        step: "Test web",
+        kind: "test",
+        url: "",
+        lines: [],
+        tests: [
+          {
+            scope: "@stll/web",
+            file: "src/widget.test.ts",
+            name: "widget > renders",
+          },
+        ],
+      },
+    ];
+    const quarantineArtifact = quarantineArtifactName(
+      FULL_TEST_JOB_SHARDS.at(0) ?? panic("no test shards"),
+    );
     const gh: Gh = async (args) => {
       const [command, ...rest] = args;
       if (command === "run") {
-        const runId = Number(rest.at(1));
-        downloaded.push(runId);
-        return runId === 1
-          ? Result.err(new GhCommandError({ message: "artifact gone" }))
-          : Result.ok("");
+        const runId = rest.at(1) ?? "";
+        const name = rest.at(rest.indexOf("--name") + 1) ?? "";
+        const dir = rest.at(rest.indexOf("--dir") + 1) ?? "";
+        const isDigest = name === "ci-failures";
+        return answer(`${isDigest ? "digest" : "quarantine"}:${runId}`, () => {
+          mkdirSync(dir, { recursive: true });
+          if (isDigest) {
+            writeFileSync(
+              path.join(dir, "ci-failures.json"),
+              JSON.stringify(digestFile(digest, { GITHUB_RUN_ID: runId })),
+            );
+          }
+          return "";
+        });
       }
       const url = rest.at(-1) ?? "";
       if (
@@ -851,7 +908,8 @@ describe("evidence collection", () => {
               workflow_runs: runIds.map((id) => ({
                 id,
                 head_sha: sha(id),
-                conclusion: "failure",
+                conclusion: "success",
+                head_repository: { full_name: "stella/stella" },
                 run_started_at: at(1),
               })),
             },
@@ -863,23 +921,98 @@ describe("evidence collection", () => {
           JSON.stringify([{ total_count: 0, workflow_runs: [] }]),
         );
       }
+      const jobsOf = /\/actions\/runs\/(\d+)\/jobs/u.exec(url)?.at(1);
+      if (jobsOf !== undefined) {
+        return answer(`jobs:${jobsOf}`, () =>
+          JSON.stringify([
+            {
+              jobs: [
+                {
+                  name: "ci-tests (rest-web)",
+                  steps: [{ name: "Test web", conclusion: "success" }],
+                },
+              ],
+            },
+          ]),
+        );
+      }
       return Result.ok(
-        url.includes("name=ci-failures") ? artifacts(runIds) : artifacts([]),
+        url.includes("name=ci-failures") ||
+          url.includes(`name=${quarantineArtifact}&`)
+          ? artifacts(runIds)
+          : artifacts([]),
       );
     };
-
     const collected = await collectEvidence({
       gh,
       repository: "stella/stella",
       now: NOW,
       workdir,
     });
+    return { collected, reads };
+  };
 
-    expect(collected.isErr() ? collected.error.message : "").toBe(
-      "Failed to download ci-failures for run 1: artifact gone",
+  /** The commits a scan saw fail and then pass. */
+  const flakyCommits = (seen: Evidence) =>
+    (buildHistory({ evidence: seen, exists })[ID] ?? [])
+      .map(({ headSha }) => headSha)
+      .toSorted();
+
+  test.each(["digest", "jobs", "quarantine"])(
+    "a %s read that fails once is read again and nothing is lost",
+    async (kind) => {
+      const { collected } = await scanWithFailures(
+        [1, 2, 3],
+        (read, attempt) => read === `${kind}:2` && attempt === 1,
+      );
+      const scan = Result.unwrap(collected);
+      expect(scan.unread).toEqual([]);
+      expect(flakyCommits(scan.evidence)).toEqual([sha(1), sha(2), sha(3)]);
+    },
+  );
+
+  // Without its quarantine report a green run may hide the test's failure, so
+  // every lost read must take the commit out, never count it as passed.
+  test.each(["digest", "jobs", "quarantine"])(
+    "a %s read that keeps failing costs only its own run",
+    async (kind) => {
+      const { collected } = await scanWithFailures(
+        [1, 2, 3],
+        (read) => read === `${kind}:2`,
+      );
+      const scan = Result.unwrap(collected);
+      expect(scan.unread).toHaveLength(1);
+      expect(scan.unread.at(0)).toContain("run 2: HTTP 502");
+      expect(flakyCommits(scan.evidence)).toEqual([sha(1), sha(3)]);
+    },
+  );
+
+  test("an outage ends the scan without trying every read", async () => {
+    const runIds = Array.from(
+      { length: MAX_UNREAD_READS * 5 },
+      (_, index) => index + 1,
     );
-    // Only the downloads already in flight when the first one failed.
-    expect(downloaded).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const { collected, reads } = await scanWithFailures(runIds, () => true);
+    expect(collected.isErr() ? collected.error.message : "").toContain(
+      `More than ${MAX_UNREAD_READS} GitHub reads failed`,
+    );
+    // The reads over the limit, and those in flight beside the last of them.
+    expect(reads.length).toBeLessThanOrEqual(MAX_UNREAD_READS + 8);
+  });
+
+  test("reads lost in different kinds of evidence share one limit", async () => {
+    const runIds = Array.from(
+      { length: MAX_UNREAD_READS },
+      (_, index) => index + 1,
+    );
+    const half = MAX_UNREAD_READS / 2;
+    const { collected } = await scanWithFailures(runIds, (read) => {
+      const [kind, id] = read.split(":");
+      return kind === "digest"
+        ? Number(id) <= half
+        : kind === "quarantine" && Number(id) >= half;
+    });
+    expect(collected.isErr()).toBe(true);
   });
 
   test("quarantine reports are listed for every ci-tests matrix job", async () => {
@@ -948,6 +1081,42 @@ describe("evidence collection", () => {
     }
   });
 
+  test("lists only runs created before the scan started", async () => {
+    const ends: string[] = [];
+    const gh: Gh = async (args) => {
+      const url = args.at(-1) ?? "";
+      const end = /created=[^&]*\.\.([^&]+)/u.exec(url)?.[1];
+      if (end === undefined) {
+        return Result.ok(artifacts([]));
+      }
+      ends.push(end);
+      // A run that starts while the pages of a still open window are read
+      // moves the last run of one page to the next.
+      const isOpen = Date.parse(end) >= NOW.getTime();
+      const run = {
+        id: 1,
+        head_sha: "abc",
+        conclusion: "success",
+        head_repository: { full_name: "stella/stella" },
+        run_started_at: at(1),
+      };
+      return Result.ok(
+        JSON.stringify([
+          { total_count: 1, workflow_runs: [run] },
+          { total_count: 2, workflow_runs: isOpen ? [run] : [] },
+        ]),
+      );
+    };
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir: tmpdir(),
+    });
+    expect(collected.isOk()).toBe(true);
+    expect(ends).toContain("2026-10-17T11:59:00Z");
+  });
+
   test.each([1001, 2, 1000, 1002])(
     "checks the combined count after splitting a capped listing: %s",
     async (combinedCount) => {
@@ -970,6 +1139,7 @@ describe("evidence collection", () => {
               : Math.ceil(combinedCount / 2) + index + 1,
             head_sha: "abc",
             conclusion: "success",
+            head_repository: { full_name: "stella/stella" },
             run_started_at: firstHalf
               ? "2026-10-10T08:00:00Z"
               : "2026-10-10T20:00:00Z",
@@ -1086,7 +1256,9 @@ describe("evidence collection", () => {
     expect(collected.isOk()).toBe(true);
   });
 
-  test("the latest published history is read from its artifact", async () => {
+  const latestHistory = async (
+    pages: readonly (readonly { id: number; head: number; expired?: true }[])[],
+  ) => {
     const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
     roots.push(workdir);
     const history = {
@@ -1094,26 +1266,77 @@ describe("evidence collection", () => {
       tests: { [ID]: [retryPass(1)] },
       flakyChecks: [],
     };
+    const downloads: string[] = [];
+    let listings = 0;
     const gh: Gh = async (args) => {
       if (args.at(0) === "run") {
         const dir = args.at(args.indexOf("--dir") + 1) ?? "";
+        downloads.push(args.at(2) ?? "");
         mkdirSync(dir, { recursive: true });
         writeFileSync(path.join(dir, HISTORY_FILE), JSON.stringify(history));
         return Result.ok("");
       }
-      expect(args.at(-1)).toContain(`name=${HISTORY_ARTIFACT}`);
+      const query = new URL(args.at(-1) ?? "", "https://api.github.com/")
+        .searchParams;
+      expect(query.get("name")).toBe(HISTORY_ARTIFACT);
+      listings += 1;
       return Result.ok(
         JSON.stringify({
-          artifacts: [{ expired: false, workflow_run: { id: 7 } }],
+          artifacts: (pages.at(Number(query.get("page")) - 1) ?? []).map(
+            ({ id, head, expired = false }) => ({
+              expired,
+              workflow_run: { id, repository_id: 1, head_repository_id: head },
+            }),
+          ),
         }),
       );
     };
-    const fetched = await fetchLatestHistory({
-      gh,
-      repository: "stella/stella",
-      workdir,
-    });
-    expect(fetched.isOk() ? fetched.value : undefined).toEqual(history);
+    const fetched = (
+      await fetchLatestHistory({ gh, repository: "stella/stella", workdir })
+    ).unwrap();
+    return { downloads, isRead: Bun.deepEquals(fetched, history), listings };
+  };
+  const otherPage = Array.from({ length: 100 }, (_, index) => ({
+    id: 1000 + index,
+    head: 2,
+  }));
+
+  test("the latest history that a run of this repository's branches published is read", async () => {
+    expect(
+      await latestHistory([
+        [
+          { id: 5, head: 2 },
+          { id: 6, head: 1, expired: true },
+          { id: 7, head: 1 },
+          { id: 8, head: 1 },
+        ],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 1 });
+  });
+
+  test("the latest history is looked for page by page until one is found", async () => {
+    expect(
+      await latestHistory([
+        otherPage,
+        otherPage,
+        [{ id: 7, head: 1 }],
+        [{ id: 8, head: 1 }],
+      ]),
+    ).toEqual({ downloads: ["7"], isRead: true, listings: 3 });
+  });
+
+  test("without a history the lookup ends with the pages", async () => {
+    for (const [pages, listings] of [
+      [[], 1],
+      [[otherPage], 2],
+      [[otherPage, [{ id: 9, head: 2 }]], 2],
+    ] as const) {
+      expect(await latestHistory(pages)).toEqual({
+        downloads: [],
+        isRead: false,
+        listings,
+      });
+    }
   });
 });
 

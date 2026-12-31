@@ -132,12 +132,12 @@ export const CoverageHero = ({
   legend: ReactNode;
 }) => (
   <div
-    className="grid grid-cols-1 items-center gap-6 py-2 md:grid-cols-2"
+    className="grid grid-cols-1 items-center gap-5 py-2 md:grid-cols-2"
     data-slot="law-coverage-hero"
   >
     <div className="flex flex-col gap-5">
       <div>
-        <div className="text-5xl font-semibold tracking-tight tabular-nums sm:text-6xl">
+        <div className="text-5xl font-light tracking-tight tabular-nums sm:text-6xl">
           {headline}
         </div>
         <p className="text-muted-foreground mt-2 text-sm">{scope}</p>

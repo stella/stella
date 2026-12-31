@@ -1,6 +1,11 @@
 import type { organizationClient } from "better-auth/client/plugins";
 import { TaggedError } from "better-result";
 
+import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
+  SSO_SIGN_IN_METHOD_REQUIRED_CODE,
+} from "@stll/api-contract/sso-entry";
+
 import type { TranslationKey } from "@/i18n/types";
 import { APIError } from "@/lib/errors/api";
 import { AUTH_CLIENT_ERROR_TAG } from "@/lib/errors/api-tag";
@@ -101,7 +106,9 @@ const ORGANIZATION_ERROR_KEYS = {
 
 const AUTH_ERROR_KEYS = {
   ...ORGANIZATION_ERROR_KEYS,
+  [ORGANIZATION_SIGN_IN_REQUIRED_CODE]: "session.sso.different",
   DISPOSABLE_EMAIL_NOT_ALLOWED: "errors.apiCodes.disposableEmailNotAllowed",
+  [SSO_SIGN_IN_METHOD_REQUIRED_CODE]: "errors.apiCodes.ssoSignInMethodRequired",
 } as const satisfies Record<string, TranslationKey>;
 
 type AuthErrorCode = keyof typeof AUTH_ERROR_KEYS;

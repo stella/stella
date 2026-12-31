@@ -4,7 +4,10 @@ import { useTranslations } from "use-intl";
 
 import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -50,6 +53,7 @@ const StatuteView = (props: InspectorViewRenderProps<StatuteViewPayload>) => (
 // the citation and comes back finds the wording where it was.
 registerInspectorView<StatuteViewPayload>({
   type: STATUTE_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.public,
   render: StatuteView,
   railIcon: StatuteRailIcon,
   railIconInactive: "legible",

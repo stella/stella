@@ -16,7 +16,7 @@
     "startFree": "Začít zdarma"
   },
   "footer": {
-    "agent": "AI agent",
+    "agent": "AI chat",
     "anonymization": "Anonymizace",
     "connect": "Spojte se s námi",
     "contact": "Kontaktujte nás",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Aktivně vyvíjeno",
     "selfHost": "Self-hosting",
-    "subtitle": "<gh>Open source</gh> právní pracovní prostor: spisy, dokumenty, revize a AI agent, který odpovídá s citacemi.",
+    "subtitle": "<gh>Open source</gh> právní pracovní prostor: spisy, dokumenty, revize a odpovědi AI s citacemi.",
     "title": "Zapojte AI do každého spisu."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Přeneste aktuální kontext spisu do nástrojů, ve kterých pracujete.",
     "title": "Pracovní prostor teď rozumí MCP.",
     "toolsBody": "Vyhledávejte, čtěte a vyplňujte vzory přes stejný registr, ze kterého vychází CLI aplikace stella.",
-    "toolsTitle": "Nástroje pro AI agenty."
+    "toolsTitle": "Nástroje pro AI aplikace."
   },
   "meta": {
     "homeDescription": "AI pro právníky v open source aplikaci: správa spisů a dokumentů, revize smluv i právní rešerše. Provozujte sami či v cloudu. AI podle využití.",
@@ -89,16 +89,16 @@
     "product": "Produkt",
     "products": {
       "agent": {
-        "blurb": "Pracujte se svými spisy, dokumenty, rejstříky i připojenými nástroji v jednom chatu. AI agent si před akcí vyžádá schválení, ukazuje náhledy zdrojů, odpovědi opírá o citace a dá se rozšířit o dovednosti a externí konektory.",
-        "discover": "Objevte AI agenta",
-        "eyebrow": "AI agent",
-        "title": "AI agent, který pracuje s vašimi spisy, soubory i nástroji."
+        "blurb": "Pracujte se svými spisy, dokumenty, rejstříky i připojenými nástroji v jednom chatu. AI si před akcí vyžádá schválení, ukazuje náhledy zdrojů, odpovědi opírá o citace a dá se rozšířit o dovednosti a externí konektory.",
+        "discover": "Objevte AI chat",
+        "eyebrow": "AI chat",
+        "title": "AI pro práci s vašimi spisy, soubory i nástroji."
       },
       "anonymization": {
-        "blurb": "Odeberte jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI, a to přímo z chatu i z revize dokumentů. Výsledek si před dalším použitím zkontrolujete.",
+        "blurb": "Nahradí jména, organizace a identifikační údaje, které najde. Výsledek si před odesláním sami zkontrolujete.",
         "discover": "Objevte Anonymizaci",
         "eyebrow": "Anonymizace",
-        "title": "Připravte podklady pro AI bez odhalení identifikačních údajů."
+        "title": "Než dáte podklady AI, nahraďte v nich jména a další údaje."
       },
       "cli-mcp": {
         "blurb": "Vyhledávejte, čtěte a pracujte s aplikací stella z příkazové řádky nebo z libovolného klienta kompatibilního s MCP. Obě rozhraní sdílejí stejný registr schopností, oprávnění i data pracovního prostoru.",
@@ -113,7 +113,7 @@
         "title": "Upravujte wordové dokumenty v prohlížeči, aniž byste opustili spis."
       },
       "public-data": {
-        "blurb": "Judikatura a obchodní rejstříky z oficiálních veřejných zdrojů, které se zachovanou strukturou sbírá Legal Atlas aplikace stella. Přečtěte si rozhodnutí, vyhledejte společnost, sledujte citace a na cokoli z toho odkažte ve spisu nebo to předejte AI agentovi.",
+        "blurb": "Judikatura a obchodní rejstříky z oficiálních veřejných zdrojů, které se zachovanou strukturou sbírá Legal Atlas aplikace stella. Přečtěte si rozhodnutí, vyhledejte společnost, sledujte citace a na cokoli z toho odkažte ve spisu nebo to předejte AI.",
         "discover": "Objevte Veřejná data",
         "eyebrow": "Veřejná data",
         "title": "Právní data připravená pro vaši práci."
@@ -161,7 +161,7 @@
           "title": "Pracuje se všemi vašimi spisy"
         },
         "1": {
-          "body": "Vložte dokumenty do konverzace a požádejte AI agenta, aby je přečetl, porovnal nebo shrnul.",
+          "body": "Vložte dokumenty do konverzace a nechte je AI přečíst, porovnat nebo shrnout.",
           "title": "Přečte vaše soubory"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Připojené nástroje"
         },
         "3": {
-          "body": "AI agent se zeptá dřív, než něco udělá, takže každý krok máte pod kontrolou.",
+          "body": "AI se zeptá dřív, než něco udělá. Co smí bez ptaní, určujete vy a kdykoli to můžete změnit.",
           "title": "Schválení před akcí"
         },
         "4": {
-          "body": "U každého kroku vidíte v náhledu, co AI agent právě čte.",
+          "body": "U každého kroku vidíte v náhledu, co AI právě čte.",
           "title": "Náhledy zdrojů"
         },
         "5": {
@@ -182,41 +182,41 @@
         }
       },
       "cta": {
-        "heading": "Dejte AI agentovi skutečný spis."
+        "heading": "Vyzkoušejte AI chat na skutečném spisu."
       },
       "faqs": {
         "0": {
-          "answer": "Ne. Než něco udělá, požádá o schválení, a u toho, co čte, ukazuje náhled zdroje, takže každý krok sledujete a potvrdíte.",
-          "question": "Jedná AI agent sám od sebe?"
+          "answer": "Ne. Než něco udělá, požádá o schválení, pokud jste takovou akci předem nepovolili. U toho, co čte, ukazuje náhled zdroje.",
+          "question": "Jedná AI bez schválení?"
         },
         "1": {
-          "answer": "Přes dovednosti (znovupoužitelné pokyny a nástroje) a externí konektory kompatibilní s MCP. Obojí rozšiřuje dosah AI agenta, aniž by se měnil samotný chat.",
+          "answer": "Přes dovednosti (znovupoužitelné pokyny a nástroje) a externí konektory kompatibilní s MCP. Obojí rozšiřuje dosah AI, aniž by se měnil samotný chat.",
           "question": "Jak přidám nové schopnosti?"
         },
         "2": {
           "answer": "Z vašich spisů, souborů, rejstříků a připojených nástrojů. AI funkce běží na vašich vlastních klíčích od poskytovatelů a odpovědi jsou podložené citacemi zdroje.",
-          "question": "Odkud jeho odpovědi pocházejí?"
+          "question": "Odkud odpovědi pocházejí?"
         }
       },
-      "metaDescription": "Ptejte se svých spisů, dokumentů i rejstříků. AI agent jedná se schválením, opírá odpovědi o citace a rozšiřuje se o dovednosti i externí konektory.",
-      "metaTitle": "AI agent pro právníky a jejich spisy | stella",
+      "metaDescription": "Ptejte se svých spisů, dokumentů i rejstříků. AI jedná se schválením, opírá odpovědi o citace a rozšiřuje se o dovednosti i externí konektory.",
+      "metaTitle": "AI chat pro právníky a jejich spisy | stella",
       "quickAnswer": {
-        "answer": "AI agent odpovídá na otázky nad vašimi spisy, soubory, obchodními rejstříky i připojenými nástroji. Než něco udělá, požádá o schválení, u toho, co čte, ukazuje náhled zdroje, a odpovědi opírá o citace. Rozšíříte ho o znovupoužitelné dovednosti a externí konektory kompatibilní s MCP.",
-        "question": "Co AI agent umí?"
+        "answer": "AI chat odpovídá na otázky nad vašimi spisy, soubory, obchodními rejstříky i připojenými nástroji. Než něco udělá, požádá o schválení, pokud jste takovou akci předem nepovolili. U toho, co čte, ukazuje náhled zdroje a odpovědi opírá o citace. Rozšíříte ho o znovupoužitelné dovednosti a externí konektory kompatibilní s MCP.",
+        "question": "Co AI chat umí?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Chat nad spisy, dokumenty i kontakty v jedné konverzaci",
+            "0": "Spisy, dokumenty a kontakty v jednom chatu",
             "1": "Načtěte do stejného vlákna data o společnostech i z rejstříků",
-            "2": "Předejte AI agentovi tabulkovou revizi a ptejte se dál"
+            "2": "Předejte AI tabulkovou revizi a ptejte se dál"
           },
           "heading": "Zeptejte se jednou, napříč celým spisem"
         },
         "1": {
           "bullets": {
-            "0": "Každá akce čeká na vaše schválení",
-            "1": "Náhled zdroje ukazuje, co AI agent v každém kroku četl",
+            "0": "Každá akce čeká na vaše schválení, pokud jste ji předem nepovolili",
+            "1": "Náhled zdroje ukazuje, z čeho AI v každém kroku vychází",
             "2": "Citace otevřou zdrojový dokument přesně v dané pasáži"
           },
           "heading": "Kontrolu máte vy"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Dovednosti jsou pokyny a nástroje, které použijete opakovaně napříč spisy",
-            "1": "Externí konektory jsou kompatibilní s MCP, takže AI agent dosáhne na další nástroje",
+            "1": "Externí konektory jsou kompatibilní s MCP, takže AI dosáhne na další nástroje",
             "2": "Přidávejte schopnosti, aniž byste měnili způsob práce s chatem"
           },
           "heading": "Rozšiřte ho o dovednosti a konektory"
@@ -248,24 +248,24 @@
       },
       "capabilities": {
         "0": {
-          "body": "Odebere jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI.",
-          "title": "Identifikační údaje zůstanou stranou"
+          "body": "Nahradí jména, organizace a identifikační údaje, které najde.",
+          "title": "Nahradí jména a další údaje"
         },
         "1": {
           "body": "Běží přímo v chatu a v revizi dokumentů, ne v samostatném nástroji.",
           "title": "Funguje v chatu i v revizi"
         },
         "2": {
-          "body": "Přidejte vlastní výrazy a seznamy jmen své organizace, aby se vždy zachytila jména, na kterých vám záleží.",
+          "body": "Přidejte jména a slova, která má stella vždy hledat.",
           "title": "S vašimi vlastními výrazy"
         },
         "3": {
-          "body": "Ukáže anonymizovaný dokument v kontextu, takže si potvrdíte, co ze spisu odchází.",
+          "body": "Anonymizovaný dokument si před odesláním prohlédnete. Přesnost není stoprocentní.",
           "title": "Výsledek ke kontrole"
         }
       },
       "cta": {
-        "heading": "Udržte identifikační údaje mimo své postupy s AI."
+        "heading": "Nejdřív anonymizace, pak AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Je anonymizace dostupná už teď?"
         },
         "1": {
-          "answer": "S přípravou podkladů pro postupy s AI, aniž byste odhalili jména, organizace nebo identifikační údaje, a upravený výsledek přitom zůstává ke kontrole.",
+          "answer": "S přípravou podkladů pro AI. Nahradí jména a další údaje, které najde, a výsledek si před odesláním sami zkontrolujete.",
           "question": "S čím pomáhá?"
         }
       },
-      "metaDescription": "Odeberte jména, organizace a identifikační údaje dříve, než se podklady dostanou k AI, přímo z chatu i z revize dokumentů, s výsledkem ke kontrole.",
+      "metaDescription": "Nahradí jména, organizace a identifikační údaje, které najde. Přímo v chatu i v revizi dokumentů. Výsledek si před odesláním sami zkontrolujete.",
       "metaTitle": "Anonymizace dokumentů pro právní AI | stella",
       "quickAnswer": {
-        "answer": "Odebere jména, organizace a identifikační údaje dříve, než podklady vstoupí do pracovního postupu s AI, a ukáže vám upravený výsledek, takže si potvrdíte, co ze spisu odchází. Je zabudovaná přímo do chatu a revize dokumentů.",
+        "answer": "Než podklady odejdou do AI, stella v nich nahradí jména, organizace a identifikační údaje, které najde, a výsledek vám ukáže ke kontrole. Funguje to přímo v chatu i v revizi dokumentů.",
         "question": "Co je anonymizace v aplikaci stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Drží jména, organizace a identifikační údaje mimo kroky s AI",
+            "0": "Nahradí jména, organizace a identifikační údaje, které najde",
             "1": "Stavěno pro právní postupy s AI, ne pro obecné maskování dokumentů",
             "2": "Před dalším krokem zůstává upravený dokument ke kontrole"
           },
@@ -335,7 +335,7 @@
           "title": "Platí oprávnění pracovního prostoru"
         },
         "4": {
-          "body": "Příkazy vracejí strojově čitelný JSON pro skripty a AI agenty i čitelný výstup do terminálu pro lidi.",
+          "body": "Příkazy vracejí strojově čitelný JSON pro skripty a AI aplikace i čitelný výstup do terminálu pro lidi.",
           "title": "Strukturovaný výstup"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Vyhledávejte, čtěte a pracujte s aplikací stella z příkazové řádky nebo z klienta kompatibilního s MCP. Obě rozhraní sdílejí schopnosti, oprávnění i data.",
       "metaTitle": "MCP server a CLI pro advokátní kancelář | stella",
       "quickAnswer": {
-        "answer": "Dvě rozhraní ke stejným schopnostem aplikace stella. CLI zrcadlí registr nástrojů MCP jako příkazy, zatímco MCP server umožňuje kompatibilním AI agentům a nástrojům pracovat se spisy, dokumenty, vzory i veřejnými právními daty pod stejnou kontrolou přístupu.",
+        "answer": "Dvě rozhraní ke stejným schopnostem aplikace stella. CLI zrcadlí registr nástrojů MCP jako příkazy, zatímco MCP server umožňuje kompatibilním AI aplikacím a nástrojům pracovat se spisy, dokumenty, vzory i veřejnými právními daty pod stejnou kontrolou přístupu.",
         "question": "Co je CLI a MCP server aplikace stella?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Zpřístupněte spisy, dokumenty, judikaturu, vzory i další schválené nástroje",
             "1": "Katalog schopností i příkazy CLI se generují z jednoho registru",
-            "2": "Připojte kompatibilní AI agenty, aniž byste kopírovali právní data do jiného pracovního prostoru"
+            "2": "Připojte kompatibilní AI aplikace, aniž byste kopírovali právní data do jiného pracovního prostoru"
           },
           "heading": "Tytéž schopnosti přes MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Přidejte server a přihlaste se:"
           }
         },
-        "heading": "Připojte AI agenta",
-        "intro": "Nasměrujte libovolného klienta kompatibilního s MCP na adresu níže; při self-hostingu na cestu /mcp vašeho serveru. První připojení otevře přihlášení v prohlížeči a agent má jen ta oprávnění, která schválíte.",
+        "heading": "Připojte AI aplikaci",
+        "intro": "Nasměrujte libovolného klienta kompatibilního s MCP na adresu níže; při self-hostingu na cestu /mcp vašeho serveru. První připojení otevře přihlášení v prohlížeči a klient má jen ta oprávnění, která schválíte.",
         "outro": "Stejně se připojí každý klient, který umí Streamable HTTP s OAuth 2.1. Dáváte přednost terminálu? Nainstalujte CLI a přihlaste se:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Mohu tentýž dokument otevřít v Microsoft Wordu?"
         },
         "5": {
-          "answer": "Ano. Dokument je součástí spisu, takže AI agent si jej přečte a navrhne úpravy jako sledované změny přímo v něm.",
+          "answer": "Ano. Dokument je součástí spisu, takže AI si jej přečte a navrhne úpravy jako sledované změny přímo v něm.",
           "question": "Může AI v aplikaci stella pracovat s dokumentem, který upravuji?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Přecházejte mezi dokumentem a jeho spisem bez nahrávání kopií",
             "1": "Vlastnosti dokumentu i verze zůstávají u souboru",
             "2": "V případě potřeby otevřete tentýž dokument přes desktopový most",
-            "3": "Použijte dokument jako kontext pro AI agenta"
+            "3": "Použijte dokument jako kontext pro AI"
           },
           "heading": "Propojeno se zbytkem spisu"
         }
@@ -511,7 +511,7 @@
           "body": "Komunikujte napříč spisy, soubory i zdroji, se schvalováním a citacemi."
         },
         "product:anonymization": {
-          "body": "Připravte citlivé podklady pro AI bez odhalení identifikačních údajů."
+          "body": "Než dáte AI citlivé podklady, nahraďte v nich jména a další údaje."
         },
         "product:tabular-review": {
           "body": "Proměňte sadu dokumentů v revizní tabulku přímo ve spisu."
@@ -539,7 +539,7 @@
           "title": "Podle jurisdikce"
         },
         "5": {
-          "body": "Odkažte ve spisu na kterýkoli zdroj, aby odpovědi AI agenta zůstaly dohledatelné až k němu.",
+          "body": "Odkažte ve spisu na kterýkoli zdroj, aby odpovědi AI zůstaly dohledatelné až k němu.",
           "title": "Podklad pro AI"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Které jurisdikce a rejstříky jsou pokryté?"
         },
         "2": {
-          "answer": "Ano. Veřejná data, na která odkážete ze spisu, se stávají podloženým zdrojem: AI agent cituje původní rozhodnutí nebo záznam, takže jeho odpovědi zůstávají dohledatelné.",
+          "answer": "Ano. Veřejná data, na která odkážete ze spisu, se stávají podloženým zdrojem: AI cituje původní rozhodnutí nebo záznam, takže odpovědi zůstávají dohledatelné.",
           "question": "Může s těmito daty pracovat AI?"
         }
       },
       "metaDescription": "Judikatura a obchodní rejstříky z oficiálních veřejných zdrojů. Čtěte rozhodnutí, vyhledávejte společnosti, sledujte citace a načtěte je přímo do spisu.",
       "metaTitle": "Právní rešerše judikatury a obchodní rejstříky | stella",
       "quickAnswer": {
-        "answer": "Dvojí. Oficiální veřejnou judikaturu, kterou stella načítá se zachovanou strukturou, takže si rozhodnutí přečtete, vyhledáte v nich a projdete jejich citace. A přímý přístup do národních obchodních rejstříků, takže oficiální údaje o společnosti načtete přímo do spisu. Obojí je podložený zdroj, na který se AI agent může odkázat.",
+        "answer": "Dvojí. Oficiální veřejnou judikaturu, kterou stella načítá se zachovanou strukturou, takže si rozhodnutí přečtete, vyhledáte v nich a projdete jejich citace. A přímý přístup do národních obchodních rejstříků, takže oficiální údaje o společnosti načtete přímo do spisu. Obojí je podložený zdroj, na který se AI může odkázat.",
         "question": "Jaká veřejná data přináší stella?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Odkažte ze spisu na rozhodnutí nebo záznam o společnosti",
-            "1": "AI agent cituje původní zdroj, ne parafrázi",
+            "1": "AI cituje původní zdroj, ne parafrázi",
             "2": "Hledejte napříč zdroji, ne jen v jednom"
           },
-          "heading": "Jeden podložený zdroj pro AI agenta"
+          "heading": "Jeden podložený zdroj pro AI"
         }
       }
     },
@@ -602,7 +602,7 @@
           "body": "Komunikujte napříč spisy, soubory i připojenými zdroji, se schvalováním a náhledy zdrojů."
         },
         "product:anonymization": {
-          "body": "Připravte citlivé podklady pro AI bez odhalení identifikačních údajů."
+          "body": "Než dáte AI citlivé podklady, nahraďte v nich jména a další údaje."
         },
         "product:public-data": {
           "body": "Oficiální judikatura a obchodní rejstříky načtené do spisu."
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Revize patří ke spisu, hned vedle jeho souborů a chatu",
-            "1": "Předejte revizi AI agentovi a ptejte se dál",
+            "1": "Předejte revizi AI a ptejte se dál",
             "2": "Tabulku vyexportujte, nebo ji dál upravujte na místě"
           },
           "heading": "Je tam, kde je práce"
@@ -812,7 +812,7 @@
           "title": "Revize a rešerše"
         },
         "3": {
-          "body": "Mějte AI agenta i znalostní nástroje ve stejném pracovním prostoru jako své soubory.",
+          "body": "Mějte AI i znalostní nástroje ve stejném pracovním prostoru jako své soubory.",
           "title": "Chat a znalostní nástroje"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "AI agent prohledá spis, přečte relevantní text a odpoví s citacemi, které otevřou zdroj přesně v dané pasáži. Použijete ho přímo v aplikaci stella, nebo si ho připojíte k nástrojům, které už používáte.",
-    "agentEyebrow": "AI agent",
+    "agentBody": "AI prohledá spis, přečte relevantní text a odpoví s citacemi, které otevřou zdroj přesně v dané pasáži. Funguje přímo v aplikaci stella, nebo po připojení i v nástrojích, které už používáte.",
+    "agentEyebrow": "AI chat",
     "agentTitle": "Stačí se zeptat. Každá odpověď uvádí svůj zdroj.",
     "bringEditorToFront": "Přenést do popředí editor aplikace stella",
     "bringTerminalToFront": "Přenést do popředí terminál aplikace stella",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Rozhodnutí českého Nejvyššího soudu 27 Cdo 59/2022 s číslovanými odstavci, poznámkou AI k právní otázce, zvýrazněním, podtržením, komentářem právníka a chatem se dvěma otázkami a odpověďmi s citacemi.",
     "dataSupremeAlt": "Rozhodnutí českého Nejvyššího soudu 27 Cdo 1525/2025 s číslovanými odstavci, poznámkou AI k právní otázce, zvýrazněním, podtržením, komentářem právníka a chatem se dvěma otázkami a odpověďmi s citacemi.",
     "dataTitle": "Judikatura a rejstříky po ruce.",
-    "exploreAgent": "Prozkoumat AI agenta",
+    "exploreAgent": "Prozkoumat AI chat",
     "exploreAnonymization": "Prozkoumat anonymizaci",
     "explorePublicData": "Prozkoumat veřejná data",
     "exploreTabularReview": "Prozkoumat tabulkovou revizi",
     "exploreTemplates": "Prozkoumat vzory",
     "exploreWorkspace": "Prozkoumat pracovní prostor",
     "eyebrow": "Propojený pracovní prostor",
-    "intro": "Podklady, revize i výsledné dokumenty zůstávají ve spisu a navazují na sebe. Na spisu pracujete společně s AI agentem a každý jeho krok si můžete ověřit.",
+    "intro": "Podklady, revize i výsledné dokumenty zůstávají ve spisu a navazují na sebe. Na spisu pracujete s pomocí AI a každý krok si můžete ověřit.",
     "openEditor": "Otevřít editor",
     "proofByokBody": "Pro AI funkce používejte vlastní klíče od poskytovatelů.",
     "proofByokTitle": "Vlastní AI modely",

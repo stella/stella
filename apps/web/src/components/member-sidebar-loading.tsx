@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -59,7 +59,7 @@ const WaitingRow = ({ icon: Icon, label, size }: WaitingRowProps) => (
  * itself draws, in the same sidebar parts, so each one is already where it
  * stays. Routes work as links; what needs the member waits as a face.
  */
-export const MemberSidebarLoading = () => {
+export const MemberSidebarLoading = ({ notice }: { notice?: ReactNode }) => {
   const t = useTranslations();
   const { prefs } = usePresentationPrefs();
   const layout = useSidebarLayout();
@@ -68,8 +68,6 @@ export const MemberSidebarLoading = () => {
   const items = getWorkspacePrimaryNavItems({
     includeInbox: usePublicShellInboxEntryEnabled(),
     includePublicLaw: isPublicLawEnabled(),
-    // The app sidebar never lists the public tools catalogue.
-    includePublicTools: false,
     includeTimesheets: prefs.timeBillingHint,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -83,6 +81,7 @@ export const MemberSidebarLoading = () => {
     >
       <AppSidebarHeader />
       <SidebarContent>
+        {!isCollapsed && notice}
         <SidebarGroup className={SIDEBAR_GROUPS_CLASS}>
           {groups.map(({ id, rows }) => (
             <SidebarMenu key={id}>

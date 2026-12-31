@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import type { ConditionNode } from "@stll/template-conditions";
@@ -19,8 +19,8 @@ const paymentCondition = {
 } as const satisfies ConditionNode;
 
 describe("optional template placeholder defaults", () => {
-  test("defaults exactly omitted optional placeholders and is idempotent", () => {
-    assertProperty(
+  test("defaults exactly omitted optional placeholders and is idempotent", async () => {
+    await assertProperty(
       "defaults exactly omitted optional placeholders and is idempotent",
       fc.property(
         fc.uniqueArray(fieldPath, { maxLength: 30 }),
@@ -170,8 +170,8 @@ describe("isMissingRequiredFieldValue", () => {
     }
   });
 
-  test("property: matches required && user-entered && !aiFillable && (absent || empty)", () => {
-    assertProperty(
+  test("property: matches required && user-entered && !aiFillable && (absent || empty)", async () => {
+    await assertProperty(
       "property: matches required && user-entered && !aiFillable && (absent || empty)",
       fc.property(
         fieldPath,

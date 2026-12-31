@@ -18,6 +18,7 @@ import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { DocumentMessages, DocumentPrompt } from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import {
@@ -261,7 +262,7 @@ export const answerBlind = async (
               role: "user",
               parts: [{ type: "text", content: packet }],
             },
-          ],
+          ] satisfies DocumentMessages,
           tenantWorkspaceIds: [deps.actor.workspaceId],
           tools:
             skill === null
@@ -308,7 +309,7 @@ export const answerBlind = async (
 
 type StructuredStep<TSchema extends v.GenericSchema> = {
   system: string;
-  content: string;
+  content: DocumentPrompt;
   outputSchema: TSchema;
 };
 
@@ -371,7 +372,9 @@ const generateStep = async <TSchema extends v.GenericSchema>(
                 serviceTier: SERVICE_TIER,
                 tenantWorkspaceIds: [actor.workspaceId],
                 system,
-                messages: [{ role: "user", content }],
+                messages: [
+                  { role: "user", content },
+                ] satisfies DocumentMessages,
                 abortSignal: deps.abortSignal,
                 deadlineMs: CALL_TIMEOUT_MS,
                 outputTokenBudget: comparisonOutputBudget(

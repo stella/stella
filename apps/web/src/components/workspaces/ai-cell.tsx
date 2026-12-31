@@ -95,9 +95,9 @@ export const AiCell = ({
       return (
         <span
           data-ai-cell-state={state.type}
-          className="flex min-w-0 items-start gap-1"
+          className="flex min-w-0 items-center gap-1"
         >
-          <span className="text-destructive min-w-0 text-xs">
+          <TruncatedText className="text-destructive text-xs">
             {state.type === "refused"
               ? t("aiColumns.modelRefused")
               : (failure ??
@@ -106,7 +106,7 @@ export const AiCell = ({
                     ? "aiColumns.refusedBudget"
                     : "workspaces.fields.errored",
                 ))}
-          </span>
+          </TruncatedText>
           {onRetry !== undefined && (
             <Button
               size="icon-xs"

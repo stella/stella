@@ -325,7 +325,7 @@ const formatReleaseDate = (publishedAt: string) =>
     }
 
     :global(.changelog-feature-release) {
-      box-shadow: 0 24px 72px color-mix(in srgb, var(--foreground) 7%, transparent);
+      box-shadow: var(--landing-changelog-featured-shadow);
       overflow: hidden;
       position: relative;
     }
@@ -353,7 +353,7 @@ const formatReleaseDate = (publishedAt: string) =>
 
     :global(.changelog-feature-release .changelog-body > h3:first-of-type) {
       color: color-mix(in srgb, var(--foreground) 82%, var(--muted-foreground));
-      font-size: 1.25rem;
+      font-size: var(--text-xl);
       line-height: 1.5;
       text-wrap: balance;
     }
@@ -365,7 +365,7 @@ const formatReleaseDate = (publishedAt: string) =>
     :global(.changelog-patch-release:hover),
     :global(.changelog-patch-release[open]) {
       border-color: color-mix(in srgb, var(--foreground) 18%, var(--border));
-      box-shadow: 0 14px 44px color-mix(in srgb, var(--foreground) 5%, transparent);
+      box-shadow: var(--landing-changelog-card-shadow);
     }
 
     :global(.changelog-patch-release[open]) {
@@ -425,7 +425,7 @@ const formatReleaseDate = (publishedAt: string) =>
     }
 
     :global(.changelog-body h3) {
-      font-size: 1.125rem;
+      font-size: var(--text-lg);
       line-height: 1.45;
       color: var(--muted-foreground);
     }

@@ -36,7 +36,6 @@ const MODEL_REQUESTS_WITHOUT_CHAT_CONTENT = [
   "apps/api/src/lib/document-review/reference-grade.ts",
   "apps/api/src/lib/document-translation/ai.ts",
   "apps/api/src/lib/document-understanding/description-run.ts",
-  "apps/api/src/lib/flows/flow-executor.ts",
   "apps/api/src/lib/lists/verification/model-call.ts",
   "apps/api/src/lib/properties/column-prompt-suggestion.ts",
   "apps/api/src/lib/scouts/document-deadlines.ts",

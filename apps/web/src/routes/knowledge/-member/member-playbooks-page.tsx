@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -13,6 +14,8 @@ import {
   memberKnowledgeSource,
 } from "@/features/knowledge/member/member-knowledge";
 import { KnowledgeStatusMessage } from "@/features/knowledge/views/knowledge-status-message";
+import { usePermissions } from "@/hooks/use-permissions";
+import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { PlaybookList } from "@/routes/knowledge/-components/playbook-list";
 import { PlaybooksPending } from "@/routes/knowledge/-member/playbooks.pending";
@@ -80,6 +83,15 @@ export function MemberPlaybooksPage({
     isLoading,
     isError,
   } = memberKnowledgeSource.usePlaybooks(activeOrganizationId);
+  // Until the role is known, so is not whether they are offered.
+  const { isPending: rolePending } = useQuery(roleOptions);
+  // The ready-made ones stand under the organization's own, so both lists
+  // arrive together. The list reads them again, from the cache.
+  const canCreate = usePermissions({ playbook: ["create"] });
+  const starters = memberKnowledgeSource.usePlaybookStarters(
+    activeOrganizationId,
+    canCreate,
+  );
   const playbookActions =
     memberKnowledgeActions.usePlaybookActions(activeOrganizationId);
 
@@ -115,7 +127,7 @@ export function MemberPlaybooksPage({
     );
   }
 
-  if (isLoading) {
+  if (isLoading || rolePending || starters.status === "loading") {
     return <PlaybooksPending />;
   }
 

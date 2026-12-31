@@ -16,6 +16,8 @@ type AgendaTaskRow = typeof entities.$inferSelect;
 /** The task columns the agenda sends: what a row on the overview shows. */
 const AGENDA_TASK_COLUMNS = {
   id: true,
+  createdAt: true,
+  updatedAt: true,
   name: true,
   status: true,
   dueDate: true,
@@ -57,8 +59,6 @@ const UNPROJECTED_AGENDA_COLUMNS = [
   "readOnly", // The agenda has no editing actions.
   "sortOrder", // Agenda ordering is fixed by deadline and identifier.
   "metadata", // Link metadata is unrelated to tasks.
-  "createdAt", // The agenda orders by deadline, not creation.
-  "updatedAt", // Recent edits are the activity feed's concern.
 ] as const satisfies readonly (keyof AgendaTaskRow)[];
 
 type MissingAgendaColumn = UnprojectedColumns<
@@ -83,6 +83,7 @@ type ReadOverviewAgendaOptions = {
 type ReadOverviewAgendaResult = {
   items: {
     entityId: AgendaTaskRow["id"];
+    updatedAt: string;
     name: AgendaTaskRow["name"];
     status: AgendaTaskRow["status"];
     dueDate: AgendaTaskRow["dueDate"];
@@ -144,6 +145,7 @@ export const readOverviewAgenda = async ({
     const assignee = task.assignees.at(0)?.user;
     return {
       entityId: task.id,
+      updatedAt: (task.updatedAt ?? task.createdAt).toISOString(),
       name: task.name,
       status: task.status,
       dueDate: task.dueDate,

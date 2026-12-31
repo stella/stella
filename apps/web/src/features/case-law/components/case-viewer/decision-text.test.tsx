@@ -175,6 +175,7 @@ const renderStorageFulltext = async (
                 versionValidFrom: "2000-01-01",
               },
               preview: null,
+              windowEnd: { type: "open" },
               payload: {
                 documentId: "01a02a37-1111-7111-8111-111111111111",
                 eli: "/eli/cz/sb/2000/1",

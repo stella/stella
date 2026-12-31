@@ -614,6 +614,8 @@ const skillFixtureRow = ({
   name: string;
   slug: string;
 }): AvailableChatSkill => ({
+  command: null,
+  scope: "private",
   compatibility: null,
   description,
   displayName: name,

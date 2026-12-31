@@ -69,10 +69,16 @@ testRlsWriteWorkflow(
         timestampFormat: "iso",
         readStoredTimestamps: async (id) => {
           const [row] = await testDb
-            .select({ createdAt: entityViews.createdAt })
+            .select({
+              createdAt: entityViews.createdAt,
+              updatedAt: entityViews.updatedAt,
+            })
             .from(entityViews)
             .where(eq(entityViews.id, toSafeId<"workspaceView">(id)));
-          return { createdAt: row?.createdAt ?? new Date(Number.NaN) };
+          return {
+            updatedAt: row?.updatedAt ?? new Date(Number.NaN),
+            createdAt: row?.createdAt ?? new Date(Number.NaN),
+          };
         },
       },
       created: (id) => ({

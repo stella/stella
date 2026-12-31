@@ -216,8 +216,8 @@ test("knowledge open to everyone is not sure to keep the member's frame", async 
   });
   const leaves = (current: string, next: string) =>
     leavesAppFrame(routesById, {
-      current: { routeId: current },
-      next: { routeId: next },
+      current: { pathname: current, routeId: current },
+      next: { pathname: next, routeId: next },
     });
   expect(leaves("/matters", "/knowledge")).toBe(true);
   expect(leaves("/knowledge", "/matters")).toBe(false);

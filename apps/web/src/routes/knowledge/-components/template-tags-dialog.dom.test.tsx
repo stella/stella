@@ -27,6 +27,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 const TEMPLATE = {
+  updatedAt: "2026-12-01T09:00:00.000Z",
   id: "44444444-4444-4444-8444-444444444444",
   tags: ["lease"],
 };
@@ -41,7 +42,10 @@ test("a tag typed without confirming it is saved with the others", async () => {
         return Response.json(MEMBER_SESSION);
       }
       patches.push(await request.json());
-      return Response.json({ id: TEMPLATE.id });
+      return Response.json({
+        id: TEMPLATE.id,
+        updatedAt: "2026-12-02T09:00:00.000Z",
+      });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -69,5 +73,7 @@ test("a tag typed without confirming it is saved with the others", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
   await waitFor(() => expect(opens).toEqual([false]));
-  expect(patches).toEqual([{ tags: ["lease", "office"] }]);
+  expect(patches).toEqual([
+    { expectedUpdatedAt: TEMPLATE.updatedAt, tags: ["lease", "office"] },
+  ]);
 });

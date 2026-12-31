@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import { and, eq, sql } from "drizzle-orm";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { TaskStatus } from "@/api/lib/entity-constants";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
@@ -73,6 +74,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       startAt?: Date;
       occurredAt?: Date;
       dueDate?: string;
+      status?: TaskStatus;
       customStartDate?: string;
       customEndDate?: string;
     };
@@ -81,7 +83,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       name,
       customStartDate,
       customEndDate,
-      ...dates
+      ...columns
     }: SeedTaskOptions) => {
       const id = createSafeId<"entity">();
       await testDb.insert(entities).values({
@@ -91,7 +93,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
         name,
         createdAt: oldDate,
         updatedAt: oldDate,
-        ...dates,
+        ...columns,
       });
       const cells = [
         { propertyId: customStart, value: customStartDate },
@@ -343,6 +345,90 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       }
     });
 
+    test("answers a task with its own dates and only the date columns asked for", async () => {
+      // Far from the other tasks' days, so that it stands alone.
+      const taskId = await seedTask({
+        name: "Prepare hearing",
+        status: "open",
+        startAt: new Date("2027-05-03T09:00:00.000Z"),
+        dueDate: "2027-05-06",
+        customStartDate: "2027-05-04",
+        customEndDate: "2027-05-05",
+      });
+      const bareTaskId = await seedTask({
+        name: "File the motion",
+        startAt: new Date("2027-05-04T07:00:00.000Z"),
+      });
+
+      const result = await list({
+        dateFrom: "2027-05-03T00:00:00Z",
+        dateTo: "2027-05-04T23:59:59Z",
+        datePropertyIds: ["_start-date", customStart],
+      });
+
+      // Linking its version moved its change time; the answer follows the row.
+      const [stored] = await testDb
+        .select({ fieldId: fields.id, updatedAt: entities.updatedAt })
+        .from(entities)
+        .innerJoin(
+          fields,
+          eq(fields.entityVersionId, entities.currentVersionId),
+        )
+        .where(
+          and(eq(entities.id, taskId), eq(fields.propertyId, customStart)),
+        );
+      const tasks: unknown[] = "tasks" in result ? result.tasks : [];
+      expect(tasks).toHaveLength(2);
+      expect(tasks).toContainEqual({
+        taskId,
+        name: "Prepare hearing",
+        status: "open",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: stored?.updatedAt?.toISOString(),
+        dueDate: "2027-05-06T00:00:00.000Z",
+        startAt: "2027-05-03T09:00:00.000Z",
+        endAt: null,
+        occurredAt: null,
+        fields: [
+          {
+            id: stored?.fieldId,
+            entityId: taskId,
+            propertyId: customStart,
+            content: {
+              type: "date",
+              version: 1,
+              value: "2027-05-04T00:00:00.000Z",
+            },
+          },
+        ],
+      });
+      expect(tasks).toContainEqual({
+        taskId: bareTaskId,
+        name: "File the motion",
+        status: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        dueDate: null,
+        startAt: "2027-05-04T07:00:00.000Z",
+        endAt: null,
+        occurredAt: null,
+        fields: [],
+      });
+    });
+
+    test("rejects reversed instants on the same UTC day", async () => {
+      expect(
+        await list({
+          ...dayBody("_start-date"),
+          dateFrom: "2026-10-02T23:00:00Z",
+          dateTo: "2026-10-02T22:00:00Z",
+        }),
+      ).toEqual({
+        code: 400,
+        response: { message: "Invalid calendar date range" },
+      });
+    });
+
     test("includes spanning tasks through built-in and custom date bounds", async () => {
       const cases = [
         { primary: "_start-date", end: "_due-date", span: "built-in" },
@@ -406,7 +492,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
       );
       await assertProperty(
         "calendar-range-offset-invariance",
-        fc.asyncProperty(
+        fc.property(
           instant,
           instant,
           offset,
@@ -448,16 +534,6 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
         ),
         { numRuns: 30 },
       );
-    });
-
-    test("rejects reversed instants on the same UTC day", async () => {
-      expect(
-        await outcome({
-          ...dayBody("_start-date"),
-          dateFrom: "2026-10-02T23:00:00Z",
-          dateTo: "2026-10-02T22:00:00Z",
-        }),
-      ).toEqual({ type: "rejected", code: 400 });
     });
   });
 

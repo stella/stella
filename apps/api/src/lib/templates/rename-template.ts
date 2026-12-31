@@ -9,7 +9,6 @@
  */
 
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { templates } from "@/api/db/schema";
@@ -17,13 +16,16 @@ import type { SafeHandlerGenerator } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockTemplateForMetadataEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 type RenameStoredTemplateOptions = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
   name: string;
+  expectedUpdatedAt: string;
   /** The person renaming it, recorded as its last editor. */
   editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
@@ -40,30 +42,34 @@ export const renameStoredTemplate = async function* ({
   organizationId,
   templateId,
   name,
+  expectedUpdatedAt,
   editorId,
   recordAuditEvent,
 }: RenameStoredTemplateOptions): SafeHandlerGenerator<RenamedTemplate> {
   const updated = yield* Result.await(
     safeDb(async (tx) => {
-      const previous = await tx.query.templates.findFirst({
-        where: {
-          id: { eq: templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { name: true },
+      const locked = await lockTemplateForMetadataEdit(tx, {
+        organizationId,
+        templateId,
       });
+      const previous = locked.rows.at(0);
       if (!previous) {
         return null;
+      }
+      const conflict = enforceWritePrecondition({
+        type: "updatedAt",
+        field: "expectedUpdatedAt",
+        resource: "Template",
+        expectedUpdatedAt,
+        storedUpdatedAt: previous.updatedAt,
+      });
+      if (conflict) {
+        return { conflict };
       }
       const [row] = await tx
         .update(templates)
         .set({ name, updatedAt: new Date(), updatedBy: editorId })
-        .where(
-          and(
-            eq(templates.id, templateId),
-            eq(templates.organizationId, organizationId),
-          ),
-        )
+        .where(locked.where())
         .returning({
           id: templates.id,
           name: templates.name,
@@ -87,6 +93,9 @@ export const renameStoredTemplate = async function* ({
     return Result.err(
       new HandlerError({ status: 404, message: "Template not found" }),
     );
+  }
+  if ("conflict" in updated) {
+    return Result.err(updated.conflict);
   }
   return Result.ok(updated);
 };

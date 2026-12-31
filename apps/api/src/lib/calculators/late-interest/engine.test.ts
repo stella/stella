@@ -34,6 +34,7 @@ const request = (
   dueDate: "2024-06-20",
   endDate: "2024-08-15",
   payments: [],
+  expenses: [],
   ...overrides,
 });
 
@@ -135,12 +136,14 @@ describe("Czech statutory interest (§ 1970 OZ, § 2 NV 351/2013 Sb.)", () => {
       {
         date: "2025-04-30",
         amount: "10000.00",
+        toExpenses: "0.00",
         toInterest: "493.15",
         toPrincipal: "9506.85",
         order: "interest-first",
       },
     ]);
     expect(option.totals).toEqual({
+      expensesOutstanding: "0.00",
       interestAccrued: "1305.23",
       interestPaid: "493.15",
       interestOutstanding: "812.08",
@@ -166,6 +169,7 @@ describe("Czech statutory interest (§ 1970 OZ, § 2 NV 351/2013 Sb.)", () => {
       }),
     ).options;
     expect(option.totals).toEqual({
+      expensesOutstanding: "0.00",
       interestAccrued: "1295.34",
       interestPaid: "0.00",
       interestOutstanding: "1295.34",
@@ -328,6 +332,211 @@ describe("Slovak statutory interest", () => {
   });
 });
 
+describe("German statutory interest (§§ 247, 288 BGB)", () => {
+  test("commercial: nine points over the base rate of each half-year", () => {
+    // Default from 1 June 2025. June, 30 days at 2.27 + 9 = 11.27 %:
+    // 10 000 × 11.27 % × 30 / 365 = 92.6301 → 92.63. July and August, 62 days
+    // at 1.27 + 9 = 10.27 %: 174.4493; the total 267.0795 → 267.08.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-08-31",
+      }),
+    );
+    expect(result.options).toHaveLength(1);
+    const [option] = result.options;
+    expect(
+      option.periods.map(
+        ({ from, to, referenceRatePercent, ratePercent, interest }) => [
+          from,
+          to,
+          referenceRatePercent,
+          ratePercent,
+          interest,
+        ],
+      ),
+    ).toEqual([
+      ["2025-06-01", "2025-06-30", "2.27", "11.27", "92.63"],
+      ["2025-07-01", "2025-08-31", "1.27", "10.27", "174.45"],
+    ]);
+    expect(option.totals.interestAccrued).toBe("267.08");
+    expect(option.provisions.map(({ citation }) => citation)).toEqual([
+      "§ 288 Abs. 1 Satz 1 BGB",
+      "§ 288 Abs. 2 BGB",
+      "§ 247 Abs. 1 BGB",
+    ]);
+    expect(result.sources.map(({ id }) => id)).toEqual(["de-bundesbank-base"]);
+    expect(result.assumptions).toContainEqual({
+      code: "payment-for-goods-or-services",
+    });
+  });
+
+  test("consumer: a negative base rate lowers the five-point rate", () => {
+    // 1 to 30 January 2022 at −0.88 + 5 = 4.12 %:
+    // 1 000 × 4.12 % × 30 / 365 = 3.3863 → 3.39.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "1000",
+        dueDate: "2021-12-31",
+        endDate: "2022-01-30",
+      }),
+    );
+    expect(result.options[0].periods).toMatchObject([
+      { referenceRatePercent: "-0.88", ratePercent: "4.12", interest: "3.39" },
+    ]);
+    expect(result.assumptions).toContainEqual({ code: "not-consumer-loan" });
+    expect(result.assumptions).not.toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("a consumer's partial payment settles the interest first (§ 367 Abs. 1)", () => {
+    // June 2025, 30 days at 7.27 %: 10 000 × 7.27 % × 30 / 365 = 59.7534.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-06-30",
+        payments: [{ date: "2025-06-30", amount: "1000" }],
+      }),
+    );
+    expect(result.options[0].payments).toMatchObject([
+      { toInterest: "59.75", toPrincipal: "940.25", order: "interest-first" },
+    ]);
+    expect(result.options[0].provisions.at(-1)?.citation).toBe(
+      "§ 367 Abs. 1 BGB",
+    );
+    expect(result.assumptions).toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("a leap year spreads the rate over 366 days", () => {
+    // 31 days of December 2023 at 3.12 + 5: 10 000 × 8.12 % × 31 / 365 =
+    // 68.9644. 31 of January 2024 at 3.62 + 5: 10 000 × 8.62 % × 31 / 366 =
+    // 73.0109. The total 141.9753 rounds to 141.98.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2023-11-30",
+        endDate: "2024-01-31",
+      }),
+    );
+    expect(
+      result.options[0].periods.map(({ to, ratePercent, interest }) => [
+        to,
+        ratePercent,
+        interest,
+      ]),
+    ).toEqual([
+      ["2023-12-31", "8.12", "68.96"],
+      ["2024-01-31", "8.62", "73.02"],
+    ]);
+    expect(result.assumptions).toContainEqual({
+      code: "day-count-calendar-year",
+    });
+  });
+
+  test("a payment settles legal expenses, then interest, then principal", () => {
+    // Interest to 30 June 2025 is 59.75. Of 1 000, 480.85 settles the lawyer's
+    // letter and 59.75 the interest; 459.40 reduces the principal. The expense
+    // of 1 July arises after the payment and stays open.
+    const result = answer(
+      request({
+        jurisdiction: "DE",
+        relationship: "consumer",
+        currency: "EUR",
+        principal: "10000",
+        dueDate: "2025-05-31",
+        endDate: "2025-07-01",
+        payments: [{ date: "2025-06-30", amount: "1000" }],
+        expenses: [
+          { date: "2025-07-01", amount: "38" },
+          { date: "2025-06-10", amount: "480.85" },
+        ],
+      }),
+    );
+    expect(result.options[0].payments).toMatchObject([
+      { toExpenses: "480.85", toInterest: "59.75", toPrincipal: "459.40" },
+    ]);
+    expect(result.options[0].totals).toMatchObject({
+      principalOutstanding: "9540.60",
+      expensesOutstanding: "38.00",
+    });
+    expect(result.assumptions).toContainEqual({ code: "expenses-recoverable" });
+    expect(result.assumptions).not.toContainEqual({ code: "no-costs-owed" });
+  });
+
+  test("expenses are refused outside the default and outside Germany", () => {
+    const expenses = [{ date: "2025-05-31", amount: "0" }];
+    const german = {
+      jurisdiction: "DE",
+      currency: "EUR",
+      dueDate: "2025-05-31",
+      endDate: "2025-06-30",
+    } as const;
+    expect(refusal(request({ ...german, expenses }))).toMatchObject({
+      issues: [
+        { path: "expenses[0].date", code: "outside_default" },
+        { path: "expenses[0].amount", code: "invalid_amount" },
+      ],
+    });
+    expect(
+      refusal(
+        request({
+          ...german,
+          jurisdiction: "CZ",
+          expenses: [{ date: "2025-06-10", amount: "10" }],
+        }),
+      ),
+    ).toMatchObject({ issues: [{ path: "expenses", code: "not_supported" }] });
+  });
+
+  test("the EUR 40 lump sum is owed between businesses only", () => {
+    const lumpSum = (relationship: "commercial" | "civil" | "consumer") =>
+      answer(
+        request({
+          jurisdiction: "DE",
+          relationship,
+          currency: "EUR",
+          dueDate: "2025-05-31",
+          endDate: "2025-06-30",
+        }),
+      ).lumpSum;
+    expect(lumpSum("commercial")).toMatchObject({
+      amount: "40.00",
+      provision: { citation: "§ 288 Abs. 5 Satz 1 BGB" },
+    });
+    expect(lumpSum("civil")).toBeNull();
+    expect(lumpSum("consumer")).toBeNull();
+  });
+
+  test("the nine-point rate is refused for defaults before 29 July 2014", () => {
+    const early = {
+      jurisdiction: "DE",
+      currency: "EUR",
+      dueDate: "2014-07-27",
+      endDate: "2014-09-01",
+    } as const;
+    expect(refusal(request(early))).toMatchObject({
+      code: "regime_not_covered",
+      coveredFrom: "2014-07-29",
+    });
+    expect(
+      answer(request({ ...early, relationship: "consumer" })).options[0]
+        .periods[0]?.ratePercent,
+    ).toBe("4.27");
+  });
+});
+
 describe("missing official data is never guessed", () => {
   test("no stored history answers rate unavailable", () => {
     expect(refusal(request({}), {})).toMatchObject({
@@ -411,6 +620,6 @@ describe("input the calculator cannot use", () => {
 test("interest rounds half up to the minor unit", () => {
   // 10.00 at 18.25 % for one day is exactly half a minor unit and rounds
   // up; 9.99 falls just below the half and rounds down.
-  expect(roundedInterest(1000n * 182_500n)).toBe(1n);
-  expect(roundedInterest(999n * 182_500n)).toBe(0n);
+  expect(roundedInterest(1000n * 182_500n * 366n)).toBe(1n);
+  expect(roundedInterest(999n * 182_500n * 366n)).toBe(0n);
 });

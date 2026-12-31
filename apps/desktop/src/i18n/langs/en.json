@@ -51,10 +51,15 @@
     "aiUseOriginal": "Use original",
     "allActivity": "All activity",
     "appNameOnlyApps": "Apps recording names only",
+    "batchCheck": "Look in Timesheets",
+    "batchClosed": "Could not check these entries.",
     "batchCreated": "{count, plural, one {# draft created} other {# drafts created}}",
+    "batchDismiss": "Remove from this list",
+    "batchDismissDetails": "This removes the details from this computer. Nothing is deleted in Timesheets.",
     "batchFailed": "Drafts could not be created. Try again.",
     "batchMissingRate": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
     "batchMissingRateAskAdministrator": "No rate is set for this matter, person and date. Ask an administrator to set one, or log this time as non-billable.",
+    "batchUnconfirmed": "These time entries are not confirmed yet.",
     "billingDraftsForgetPreference": "Forget preference",
     "billingDraftsGranted": "Drafts the descriptions of your time entries.",
     "billingDraftsManaged": "Your organization has turned off stella AI drafts on this computer.",
@@ -143,7 +148,7 @@
     "deletionOnly": "Saved activity cannot be opened because the key that unlocks it is no longer on this computer. You can erase saved activity and unfinished drafts to start again.",
     "detailsManaged": "Your organization has turned off window titles and documents on this computer. App names are still recorded.",
     "detailsUnavailable": "Details are unavailable on this device. App names are still recorded.",
-    "detectCalls": "Record calls",
+    "detectCalls": "Track time on calls",
     "detectCallsDescription": "Counts microphone time in supported call apps and browsers. Audio is never recorded.",
     "disclosure": {
       "aiDraftInputs": {
@@ -159,26 +164,29 @@
         "titles": "recorded window titles and document names"
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
-      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day whenever you like.",
+      "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day.",
       "never": {
-        "audio": "Sound from the microphone",
-        "keystrokes": "Keystrokes or typed text",
-        "screen": "Screenshots or screen contents",
-        "webAddresses": "Full website addresses"
+        "audio": "Microphone sound",
+        "keystrokes": "Keystrokes",
+        "screen": "Screen contents",
+        "webAddresses": "Full web addresses"
       },
       "neverTitle": "Never recorded",
       "recorded": {
-        "activeTime": "Active time only; idle time is left out",
-        "app": "Which app is in front, every few seconds",
-        "browserTitles": "Tab titles and site domains, only in browsers you allow",
-        "calls": "Time on calls, unless you turn it off",
-        "detailsMac": "Window titles and the full path of each open document, folders included, only if you choose them",
-        "detailsPc": "Window titles, only if you choose them"
+        "activeTime": "Active time, not idle time",
+        "app": "The app in front",
+        "browserTitles": "Tab titles and site domains, in browsers you allow",
+        "calls": "Time on calls, unless turned off",
+        "detailsMac": "Window titles and document paths, if you choose",
+        "detailsPc": "Window titles, if you choose"
       },
       "recordedTitle": "What is recorded",
       "sent": {
-        "aiDrafts": "stella AI drafts you ask for, once allowed. For each, stella AI uses: {inputs}. All of it goes to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
-        "timeEntries": "Time entries you create: matter, date, duration, description (which may name windows and documents), billable status and any billing codes"
+        "aiDrafts": "AI drafts you ask for",
+        "aiDraftsDetail": "Once allowed, each draft sends: {inputs}. Sent to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
+        "aiDraftsTitle": "AI drafts",
+        "timeEntries": "Time entries you create",
+        "timeEntriesDetail": "Matter, date, duration, description (which may name windows and documents), billable status and any billing codes."
       },
       "sentTitle": "What leaves this computer",
       "storedMac": "Encrypted on this Mac, for your account only",
@@ -187,6 +195,16 @@
     "draftMarkerFailed": "The drafts were created, but this computer could not save a record of it. Try again to finish; no draft is created twice.",
     "draftedEntry": "Drafted",
     "draftedRange": "{range} · drafted",
+    "durationField": {
+      "hint": "For example 1:30, 1.5 or 90 min",
+      "hours": "Hours",
+      "minutes": "Minutes",
+      "notWhole": "This does not come to whole minutes.",
+      "pick": "Choose hours and minutes",
+      "tooLong": "One entry can hold 24 hours at most.",
+      "unclear": "Write a duration such as 1:30, 1.5 or 90 min.",
+      "zero": "Enter a duration greater than zero."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Under 1 min",
@@ -207,7 +225,7 @@
     "entryTimeRecorded": "{worked} recorded, bills {billed}",
     "entryTimeSelected": "{worked} selected, bills {billed}",
     "entryTimeSet": "{worked} worked, bills {billed}",
-    "entryWorked": "Minutes worked",
+    "entryWorked": "Time worked",
     "errorCopy": "The summary could not be copied. Try again.",
     "errorMatterSearch": "Matters could not be loaded. Try another search.",
     "errorRead": "Activity could not be loaded. Close this window and open it again.",
@@ -294,7 +312,6 @@
     "pendingRetry": "Retry draft creation",
     "previousDay": "Previous day",
     "rangeBreakdown": "Where this time was recorded",
-    "rangeDraftedLeftOut": "{duration}, not counting time already drafted",
     "rangeEmpty": "Nothing was recorded in this range.",
     "rangeEndBeforeStart": "Set an end time after the start.",
     "rangeMostlyUnmatched": "Most of this range belongs to no matter, so none is preselected.",
@@ -429,6 +446,7 @@
     "writeDescription": "Enter a description for this entry."
   },
   "agentSubscriptions": {
+    "actions": "Actions for {name}",
     "antigravity": {
       "checkAgain": "Check again",
       "checkFailed": "Couldn't check the sign-in. Check again in a moment.",
@@ -464,6 +482,10 @@
     },
     "continueAs": "Continue as {email}",
     "enterCallbackAddress": "Paste the full address from the sign-in browser tab.",
+    "expiredNotice": {
+      "body": "stella can use it again once you sign in.",
+      "title": "Sign in to {tool} again"
+    },
     "failure": {
       "browserUnavailable": "Your browser could not be opened. Try again.",
       "callbackUnavailable": "The sign-in could not be prepared on this computer. Try again.",
@@ -482,6 +504,7 @@
     "finishingSignIn": "Finishing sign-in…",
     "install": {
       "activeStays": "Version {version} stays in use.",
+      "cancel": "Cancel installation",
       "downloading": "Downloading {name} {version}: {percent}%",
       "failure": {
         "download": "{name} could not be downloaded. Check your internet connection and try again.",
@@ -495,8 +518,7 @@
       "verifying": "Checking {name} {version}"
     },
     "manageUsage": "Manage usage",
-    "needsReconnect": "Your ChatGPT connection has expired. Sign in again to keep using your plan.",
-    "notSignedIn": "Not signed in",
+    "needsReconnect": "Expired. Sign in again.",
     "notice": {
       "actionFailed": "That did not work. Try again.",
       "pasteRejected": "This address is not from the current sign-in. Copy the full address from the browser tab that opened.",
@@ -504,20 +526,19 @@
     },
     "pasteDescription": "If the browser shows an error page after you sign in, copy its address and paste it here.",
     "pasteSubmit": "Finish sign-in",
-    "sectionDescription": "Use your own AI plans for local agents in stella. Usage counts toward each plan, separately from your stella subscription.",
+    "sectionDescription": "Connect your existing subscriptions. Usage counts toward them, not your stella subscription.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signedIn": "Signed in",
-    "signedInAs": "Signed in as {email}",
     "signingIn": "Finish signing in in your browser.",
     "title": "AI subscriptions",
     "useDifferentAccount": "Use a different account"
   },
   "agentsEnding": {
-    "ending": "Stopping the agents on this computer…",
+    "ending": "Stopping AI tasks on this computer…",
     "notEndedBody": "stella could not stop it and keeps trying. To stop it now, restart the computer.",
-    "severalStillWorking": "Agents are still working on this computer.",
-    "stillWorking": "An agent is still working on this computer.",
+    "severalStillWorking": "AI tasks are still running on this computer.",
+    "stillWorking": "An AI task is still running on this computer.",
     "stopAllAndQuit": "Stop them and quit",
     "stopAndQuit": "Stop it and quit"
   },
@@ -541,6 +562,7 @@
     "copySelection": "Copy",
     "create": "Create",
     "createGroup": "New group",
+    "createGroupAction": "Create group",
     "creatingGroup": "Creating the group…",
     "deleteGroup": "Delete group",
     "deleteGroupConfirmation": "What should happen to the clips in “{groupName}”?",
@@ -573,6 +595,8 @@
     "groupEmpty": "This group is empty",
     "groupLimitReached": "You can create up to {max} groups.",
     "groupName": "Group name",
+    "groupNameTaken": "A group with this name already exists.",
+    "groupNameTooLong": "Use at most {limit, number} characters.",
     "groups": "Groups",
     "image": "Image",
     "imageCleanupPending": "Some deleted image data could not be removed. Cleanup will retry automatically.",
@@ -593,7 +617,6 @@
     "keepEditing": "Keep editing",
     "keyboardNavigate": "← → navigate",
     "link": "Link",
-    "loadingAutostart": "Checking whether the clipboard starts at sign-in…",
     "loadingClips": "Loading clips…",
     "local": "Local",
     "longClip": "{size}: pastes whole; leaves history within a day of its last copy unless named, grouped or kept from a deleted group",
@@ -612,6 +635,7 @@
     "moveGroupEarlier": "Move left",
     "moveGroupLater": "Move right",
     "moveToGroup": "Move to group",
+    "newGroupName": "Name the new group",
     "newGroupOption": "New group…",
     "noGroup": "No group",
     "noGroupMatches": "No matches in this group",
@@ -643,7 +667,6 @@
     },
     "plainText": "Plain text",
     "plainTextPreview": "Plain text preview",
-    "registryActiveTradeLicences": "Active trade licences",
     "registryAddCompanyFormat": "Add a company specification template",
     "registryAddRegistryFormat": "Add a registry result template",
     "registryClearDefaultFormat": "Clear my default format",
@@ -667,7 +690,6 @@
     "registryFormatting": "Formatting the registry result…",
     "registryIdentifierSearchHint": "Enter {identifiers}.",
     "registryLoading": "Loading registry connections…",
-    "registryNoActiveTradeLicences": "No active trade licences are listed in ARES.",
     "registryPreview": "Registry preview",
     "registryPreviewAddress": "Registered address",
     "registryPreviewCompact": "Compact",
@@ -683,8 +705,6 @@
     "registrySearchPlaceholder": "Company name or registration number",
     "registrySearching": "Searching…",
     "registrySelect": "Select registry",
-    "registryTradeLicence": "Trade licence",
-    "registryTradeRegisterUnavailable": "Trade register details are temporarily unavailable.",
     "registryUnavailable": "No registries are enabled for your practice jurisdictions.",
     "registryUseAsDefaultFormat": "Always use this format",
     "removeSourceAppExclusion": "Save new clips from <bdi>{source}</bdi> again",
@@ -696,7 +716,6 @@
     "retryImagePreview": "Retry image preview",
     "save": "Save",
     "saveAsNewClip": "Save as new clip",
-    "savingAutostart": "Saving the start-at-sign-in preference…",
     "savingChanges": "Saving changes…",
     "search": "Search clipboard history",
     "searchOptionExactPhrase": "Exact phrase",
@@ -707,7 +726,7 @@
     "searchOptionsReset": "Reset search options",
     "searchPlaceholder": "Search clipboard history",
     "selectionCount": "{count, plural, one {# clip selected} other {# clips selected}}",
-    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips with a name, in a group or kept from a deleted group stay. This cannot be undone.",
+    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips you name, put in a group or keep when deleting a group stay. This cannot be undone.",
     "showInRecordings": "Show in recordings",
     "strikethrough": "Strikethrough",
     "timeline": "Clipboard timeline",
@@ -718,15 +737,13 @@
     "unsavedTitle": "Discard your changes?",
     "welcomeCaptureDescription": "Text and images copied in any app appear here automatically.",
     "welcomeCaptureDescriptionTextOnly": "Text copied in any app appears here automatically.",
-    "welcomeCaptureTitle": "Copy as usual.",
-    "welcomeDescription": "stella keeps copied content close at hand, without interrupting your work.",
+    "welcomeExample": "Example",
     "welcomeHelp": "How the clipboard works",
-    "welcomeLocalDescription": "Your clipboard history stays on this computer.",
-    "welcomeLocalTitle": "Kept on this device.",
-    "welcomeShortcutDescription": "Press {shortcut} to browse your history and choose a clip.",
-    "welcomeShortcutTitle": "Open it anywhere.",
+    "welcomeHistory": "Your clipboard history",
+    "welcomePaused": "Shortcut paused",
     "welcomeStart": "Start copying",
-    "welcomeTitle": "Meet your clipboard"
+    "welcomeTitle": "Everything you copy, one shortcut away",
+    "welcomeUnavailable": "Shortcut unavailable"
   },
   "clipboardSettings": {
     "capture": "Save new clips",
@@ -735,13 +752,15 @@
     "excludedDescription": "Nothing you copy in these apps is saved.",
     "excludedEmpty": "To exclude an app, right-click one of its clips in the clipboard and choose to stop saving new clips from it.",
     "groupActions": "Actions for {groupName}",
+    "groupPosition": "{name}, {position} of {count}",
     "groupsDescription": "Drag a group to change where it appears in the clipboard.",
     "groupsEmpty": "Create a group, then drag clips into it in the clipboard.",
     "history": "History",
     "moveGroupDown": "Move down",
     "moveGroupUp": "Move up",
     "recordingsDescription": "Let screenshots, recordings and screen sharing show the clipboard.",
-    "retentionDescription": "Older clips are deleted. Clips in a group are kept."
+    "reorderGroup": "Reorder {name}",
+    "retentionDescription": "Older clips are deleted. Clips you name, put in a group or keep when deleting a group stay."
   },
   "dialog": {
     "accountEmail": "Account",
@@ -847,9 +866,10 @@
     "selfHostSubtitle": "Allow this stella site to open documents in stella desktop.",
     "selfHostTitle": "Connect this self-hosted stella?",
     "selfHostWindowTitle": "Connect self-hosted stella",
-    "switchConfirm": "Disconnect and connect",
-    "switchSubtitle": "stella desktop is connected to {currentEmail}. Disconnect it and connect {email} instead?",
-    "switchTitle": "Switch to another account?",
+    "switchConfirm": "Switch",
+    "switchPrivacy": "<detail>Transcripts</detail> from <owner>{account}</owner> stay private.",
+    "switchRetention": "They stay on this computer for {days} days after creation. Only this account can open them.",
+    "switchTitle": "Switch account?",
     "switchWindowTitle": "Switch account",
     "takeoverFile": "Office file",
     "takeoverRequester": "Someone",
@@ -862,11 +882,18 @@
     "webOrigin": "Website"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Floating",
+      "statusIconMac": "Under the menu bar icon",
+      "statusIconPc": "By the taskbar icon",
+      "title": "Dictation bar"
+    },
     "citations": {
       "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
     },
     "cleanup": {
+      "appType": "Shares the app type, never its name.",
       "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "title": "Clean up with AI",
@@ -887,12 +914,14 @@
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
     },
     "cleanupPlace": {
+      "appCloud": "Clean up sends your text to the cloud.",
+      "claudeAndCloud": "Your text goes to Claude Code and sometimes the cloud.",
       "cloud": "Cloud",
       "cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
-      "computer": "Your computer",
-      "computerDescription": "The text, not the audio, goes to your own Claude account through Claude Code on this computer, with your custom words, your instructions and what you share below. If Claude Code cannot be used or takes too long, the same is sent through stella to your organization’s AI provider; stella does not store it.",
+      "computerDescription": "Claude Code uses your own Claude account. If it gives no answer within 1.5 seconds or reports an error, stella also sends the text to your organization’s AI provider. Both may then have it. Only text is sent, along with your custom words, instructions and any context you share below. stella does not store it.",
       "lastInCloud": "The last cleanup ran in the cloud.",
-      "nowInCloud": "Cleanup runs in the cloud for now.",
+      "modelCloud": "With this model, your text goes to the cloud.",
+      "nowInCloud": "Your text goes to the cloud.",
       "reason": {
         "answerRefused": "The answer from Claude Code could not be used.",
         "failed": "Claude Code did not respond.",
@@ -900,6 +929,7 @@
         "notOffered": "Claude Code is not available for your account.",
         "notPermitted": "Your role in the organization does not include AI, so dictations are typed as heard.",
         "notReady": "Claude Code was not ready in time.",
+        "serverUpdate": "Clean up needs an update of your firm’s stella server. Until then, dictation is typed as heard.",
         "slower": "The cloud answered first.",
         "usageLimit": "Your Claude plan has reached its usage limit."
       },
@@ -927,17 +957,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Up to {limit, number} characters of the document you are in, so the dictation fits what you are writing.",
+        "summary": "Up to {limit, number} characters.",
         "title": "Share text before the cursor"
       },
       "windowTitle": {
         "description": "Helps tell a contract from a memo. Window titles can contain client or matter names.",
+        "summary": "Titles can contain client or matter names.",
         "title": "Share the window title"
       }
     },
     "customWords": {
       "add": "Add",
       "count": "{count, number} of {limit, number}",
-      "description": "Such as client names, or English terms you use while speaking another language. They are kept on this computer for this account and sent only with your dictation, to stella AI transcription and to AI cleanup. When the speech model on this computer transcribes and AI cleanup is off, stella corrects their spelling on this computer.",
+      "description": "Such as client names, or English terms you use while speaking another language. They are saved on this computer for this account. For dictations and recordings, stella sends them to stella AI transcription models that accept word lists and to AI cleanup when you use it. When the speech model on this computer transcribes and AI cleanup is off, stella corrects their spelling on this computer.",
       "duplicate": "This word is already in the list.",
       "failed": "The list could not be saved. Try again.",
       "full": "The list holds up to {limit, number} words. Remove one to add another.",
@@ -953,6 +985,7 @@
         "title": "Misheard forms of {word}"
       },
       "remove": "Remove {word}",
+      "summary": "AI may get these words with your dictations and recordings.",
       "title": "Words and names stella should spell correctly",
       "transfer": {
         "added": "New words: {count, number}",
@@ -970,6 +1003,7 @@
         "misheardLeftOut": "Misheard forms left out: {count, number}",
         "mode": "How to import",
         "notText": "The file is not a text or CSV file.",
+        "options": "Word options",
         "overLimit": "Past the limit of {limit, number} words, left out: {count, number}",
         "removed": "Leaving the list: {count, number}",
         "repeated": "Repeated in the file: {count, number}",
@@ -982,9 +1016,8 @@
         "unwritable": "The list could not be saved to that file. Choose another place and try again."
       }
     },
-    "description": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed on this computer and is not stored.",
-    "descriptionCloud": "Hold {shortcut} and speak. The text appears in the app you are using. Speech is transcribed by stella AI and is not stored by stella.",
     "destination": {
+      "audioLeaves": "Audio leaves this computer.",
       "chooseModel": "Choose a model",
       "cloud": "stella AI",
       "cloudDescription": "Audio leaves this computer: it is sent to stella and, through stella’s AI provider, to the provider of the selected model for transcription. stella does not store it.",
@@ -996,7 +1029,8 @@
       "outsideRegion": "Outside your region",
       "retainsData": "Keeps your audio",
       "retainsDataTitle": "{provider} keeps what you dictate",
-      "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Don’t dictate confidential or client information with it.",
+      "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Check {provider}’s terms of service.",
+      "retentionSummary": "{provider} keeps audio. Check its terms of service.",
       "title": "Transcribe with",
       "unavailable": "stella AI transcription is unavailable right now. Try again later.",
       "unavailableProvider": "Your organization’s AI provider does not offer transcription.",
@@ -1008,14 +1042,17 @@
     "downloading": "Downloading the speech model: {percent}%",
     "failure": {
       "accessibility": "Allow Accessibility access so stella can type into other apps.",
+      "aiNotPermitted": "Your role does not allow cloud dictation.",
       "cloudTranscription": "stella AI could not transcribe this dictation, and the speech model is not on this computer. Try again, or set “Transcribe with” to “This computer” and download the model.",
       "focusChanged": "You switched to another app before the text was ready, so nothing was typed. Try again.",
       "focusUnconfirmed": "stella could not confirm which app has focus, so nothing was typed. Try again.",
+      "lidClosed": "The built-in microphone hears nothing while the lid is closed. Choose another microphone.",
       "microphoneMac": "stella could not hear your microphone. Check Microphone access in System Settings.",
       "microphonePc": "stella could not hear your microphone. Check microphone access in Windows Settings.",
       "modelMissing": "Download the speech model first.",
       "nothingHeard": "stella did not hear any speech. Check the input device in Sound settings.",
       "passwordField": "A password field has focus, so the dictation was not kept or typed.",
+      "serverUpdate": "Your firm’s stella server needs an update for cloud dictation.",
       "shortcutHeld": "Release the shortcut keys to type. Nothing was typed; try again.",
       "transcription": "Transcription failed. Try again."
     },
@@ -1045,19 +1082,29 @@
       "writtenAs": "Written as"
     },
     "groups": {
+      "basics": "Basics",
       "cleanup": "Clean up",
       "shortcut": "Shortcut",
       "thisComputer": "On this computer",
-      "transcription": "Transcription"
+      "transcription": "Transcription",
+      "wordsAndFixes": "Words and fixes"
     },
     "holdKey": {
       "description": "Other shortcuts that use this key still work.",
+      "keyboardAction": "Set {shortcut} to “Do Nothing” in Keyboard settings.",
       "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
       "systemRespondsMac": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
       "title": "Key to hold",
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
+    },
+    "holdToSpeak": "Hold <key>{shortcut}</key> and speak.",
+    "insertText": {
+      "description": "Your previous clipboard comes back after a paste.",
+      "paste": "Paste it",
+      "title": "Insert text",
+      "type": "Type it"
     },
     "instructionPhrases": {
       "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
@@ -1084,6 +1131,7 @@
     "learnFromEdits": {
       "description": "Off unless you turn it on. For up to {seconds, number} seconds after a dictation, while its field keeps focus, stella reads that field again to see how you correct the dictated words. Never a password field or a stella window. What it reads stays on this computer and is then forgotten; only the corrected words are kept, with your other fixes.",
       "managed": "Your organization turned off learning from your edits.",
+      "summary": "Rereads the text field for up to {seconds, number} seconds after you dictate.",
       "title": "Learn from your edits"
     },
     "learned": {
@@ -1104,6 +1152,7 @@
       "checkAccess": "Check Microphone access",
       "hearing": "We hear you.",
       "hint": "Bluetooth headsets can take a moment to switch to their microphone and record at lower quality. The built-in microphone is usually clearer.",
+      "interrupted": "The test stopped early. Try again.",
       "level": "Input level",
       "noSound": "No sound from {device}.",
       "notConnected": "{name} (not connected)",
@@ -1124,10 +1173,14 @@
       "checkBodyPc": "Check microphone access in Windows Settings, then try again.",
       "chooseMicrophone": "Choose microphone…",
       "chooseModel": "Choose model…",
+      "cloudPartialBody": "stella AI did not answer. What it had already transcribed was inserted.",
+      "cloudPartialTitle": "The end of your dictation is missing",
       "dismiss": "Dismiss",
       "inputDevice": "Input: {device}",
       "instructionBody": "The text was typed without it: AI cleanup was off, unavailable or did not take it.",
       "instructionTitle": "Your spoken instruction was not applied",
+      "lidClosedBody": "The built-in microphone hears nothing while the lid is closed. Choose another microphone.",
+      "lidClosedTitle": "The lid is closed",
       "limitBody": "Everything you said until then was transcribed. Start a new dictation to continue.",
       "limitTitle": "Dictation reached its length limit",
       "missingBody": "Dictation is using {device} instead.",
@@ -1140,6 +1193,10 @@
       "openSettingsPc": "Open Settings",
       "openSoundMac": "Open Sound settings",
       "openSoundPc": "Open sound settings",
+      "pasteReplacedBody": "The clipboard changed during the paste. Check which words appeared before you dictate again.",
+      "pasteTitle": "Check your dictation",
+      "pasteUnreadBody": "Your text is on the clipboard. If it hasn’t appeared, press {shortcut} to paste it.",
+      "silentBody": "Choose another microphone, then try again.",
       "title": "stella could not hear your microphone"
     },
     "perApp": {
@@ -1174,11 +1231,21 @@
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
       "cleaningUpHint": "Press Esc to type the text as heard.",
+      "discard": "Discard",
+      "discardAgain": "Press again to discard",
+      "finish": "Finish dictation",
       "finishing": "Finishing…",
       "label": "What you have said so far",
+      "listFailed": "Couldn’t load microphones",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
-      "lockedHint": "Press {key} to finish, Esc to cancel."
+      "lockedHint": "Finish: {key} · Cancel: Esc",
+      "noSound": "No sound from <device></device>",
+      "pause": "Pause dictation",
+      "paused": "Dictation paused",
+      "resume": "Resume dictation",
+      "switchFailed": "Couldn’t switch · <device></device>",
+      "tapHint": "Press {key} twice to dictate hands-free"
     },
     "removeFailed": "The speech model could not be removed. Try again.",
     "removeModel": "Remove",
@@ -1210,6 +1277,7 @@
     "transcribeRecording": {
       "description": "Turn a voice memo or a meeting of up to 4 hours into text.",
       "failed": "The window could not be opened. Try again.",
+      "limit": "Up to four hours.",
       "open": "Open",
       "title": "Transcribe a recording"
     },
@@ -1238,21 +1306,21 @@
     }
   },
   "keepAwake": {
-    "description": "While a coding agent works on this computer, it does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A laptop may still go to sleep when you close its lid.",
-    "enabled": "Keep this computer awake while agents work",
+    "description": "While AI works on this computer, the computer does not go to sleep when left idle, so long tasks keep running. The display can still turn off. A laptop may still go to sleep when you close its lid.",
+    "enabled": "Keep this computer awake while AI works",
     "errorSave": "Could not save this setting. Try again.",
     "onBattery": "Also on battery",
-    "onBatteryDescription": "When this is off, the computer sleeps as usual on battery power, even while an agent works.",
+    "onBatteryDescription": "When this is off, the computer sleeps as usual on battery power, even while AI works.",
     "title": "Keep awake"
   },
   "localLinkedFolders": {
     "add": "Link folder",
-    "description": "Folders on this computer that a chat's coding agent can work in. A chat sees only a folder's name; its path stays on this computer.",
+    "description": "Folders on this computer that AI in a chat can work in. A chat sees only a folder's name; its path stays on this computer.",
     "notice": {
       "action_failed": "That did not work. Try again.",
       "network_folder": "This folder is on a network share. Link a folder on this computer's own disk.",
       "not_a_folder": "Choose a folder.",
-      "protected": "This folder holds stella's own data or a skill folder, so the agent cannot work in it.",
+      "protected": "This folder holds stella's own data or a skill folder, so AI cannot work in it.",
       "too_many": "This computer already has as many linked folders as it can keep. Unlink one first.",
       "unreadable": "This folder could not be read. Check that it still exists and that you can open it."
     },
@@ -1261,7 +1329,7 @@
     "state": {
       "moved": "This folder was moved, renamed or deleted. Unlink it and link it again.",
       "offline": "The drive this folder is on is not connected.",
-      "protected": "This folder holds stella's own data or a skill folder, so the agent cannot work in it.",
+      "protected": "This folder holds stella's own data or a skill folder, so AI cannot work in it.",
       "unreadable": "This folder could not be read. Check that it still exists and that you can open it."
     },
     "title": "Linked folders"
@@ -1270,7 +1338,7 @@
     "activityDescription": "Apps you connect can read recorded days, window titles and matters. Titles can name clients.",
     "activityTitle": "Share Activity timeline",
     "configCopied": "Config copied",
-    "configDescription": "Add this to Claude Desktop, Claude Code, Codex or Cursor so it can read the data you share here.",
+    "configDescription": "Add this to Claude Desktop, Claude Code or Codex so it can read the data you share here.",
     "configTitle": "App configuration",
     "copyConfig": "Copy config",
     "description": "Lets AI apps you set up on this computer read the data you turn on here. What they read may be sent to their AI provider.",
@@ -1326,24 +1394,30 @@
     "checkpointDelayedTitle": "Changes not synced yet",
     "diagnosticsCopiedBody": "Paste it into your support request when needed.",
     "diagnosticsCopiedTitle": "Diagnostics copied",
-    "editsSetAsideBody": "Unsaved edits were set aside. Reconnect the same account to open the recovery folder in Settings.",
+    "documentRemovedTitle": "Document moved or no longer available",
+    "earlierEditsKeptBody": "{fileName}: An older copy with unsaved edits may still be open. After you close it, find it in Settings › Set-aside edits and upload it to stella as a new version.",
+    "earlierEditsKeptTitle": "Earlier edits kept",
+    "editingEndedTitle": "Editing ended in stella",
+    "editsSetAsideBody": "Unsaved edits are kept on this computer in Settings › Set-aside edits, for the account you made them with. If the document is still in stella, open the folder there and upload the copy as a new version.",
     "editsSetAsideTitle": "Edits set aside",
     "finalizeDelayedPreserved": "Your copy on this computer is kept, and stella will try again",
     "finalizeDelayedResumed": "stella will try again shortly",
     "finalizeDelayedTitle": "Final version not saved yet",
     "openedBody": "{fileName} is ready to edit. {subtitle}",
+    "openedNewerVersion": "Your saved edits started from version {baseVersion}; version {currentVersion} is now current",
     "openedRecovered": "Recovered latest draft",
     "openedResumed": "Editing resumed on this device",
     "openedSaveNormally": "Save normally",
     "openedTitle": "Opened in stella desktop",
+    "permissionRevokedTitle": "You can no longer edit this document",
     "proxyBlockedBody": "For some connections, your system's proxy settings list only proxies stella cannot use. Add an HTTP, HTTPS or SOCKS proxy there or allow a direct connection, or ask your IT administrator.",
     "proxyBlockedTitle": "Your proxy settings block stella",
     "recoveryResetBody": "stella desktop could not read its recovery data and reset it. If you were editing a document, open it again from stella.",
     "recoveryResetTitle": "Recovery data was reset",
     "revisionCreatedBody": "{fileName} saved as version {versionNumber}. Desktop editing finished",
     "revisionCreatedTitle": "New version saved",
-    "sessionClosedSaved": "{fileName}: A copy is kept in Temporary working copies",
-    "sessionClosedUnsaved": "{fileName}: You have unsaved local edits. Find your copy in Temporary working copies.",
+    "sessionClosedSaved": "{fileName}: A copy is kept on this computer in Settings › Set-aside edits.",
+    "sessionClosedUnsaved": "{fileName}: Your unsaved edits are kept in Settings › Set-aside edits. Open the folder there and upload the copy to stella as a new version.",
     "takenOverBody": "{fileName}: Reopen from stella here to take editing back",
     "takenOverLocalError": "Desktop editing moved to another device. This local copy is preserved.",
     "takenOverTitle": "Editing moved to another device"
@@ -1484,9 +1558,13 @@
     "tryAgain": "Try again",
     "tryBody": "Copy some text, then press {shortcut}. What you copied earlier is there to paste again.",
     "tryChange": "Change shortcut",
+    "tryClipSelected": "Clip {index} of {total} selected: {clip}",
     "tryExtraModifier": "That is {pressed}. Use {shortcut}.",
     "tryKeepGoing": "Keep going…",
     "tryMissingModifiers": "Hold {modifiers} first, then press {key}.",
+    "tryPasted": "Pasted into the document. Press Continue when ready, or try the shortcut again.",
+    "tryPickClip": "Choose with ← →, then press Enter.",
+    "trySampleClipboard": "Sample clipboard",
     "tryTitle": "Get back anything you copied",
     "tryUnfocused": "Click here first. stella desktop sees keys only while this window is in front.",
     "tryWaiting": "Waiting for the shortcut",
@@ -1521,6 +1599,7 @@
     "email": "Email",
     "errorCopyDiagnostics": "The diagnostics could not be copied. Try again.",
     "errorDisconnectAccount": "Your account could not be disconnected. Check your internet connection and try again.",
+    "errorDisconnectSpace": "There isn't enough space on this computer to finish. Free some space, then try again.",
     "errorEmailSupport": "Your mail app could not be opened. Check that this computer has a default mail app, then try again.",
     "errorOpenStellaWeb": "stella web could not be opened. Check that this computer has a default browser, then try again.",
     "errorPermissions": "This permission could not be read or changed. Change it in your system settings.",
@@ -1555,7 +1634,7 @@
     "pages": {
       "about": "About",
       "activity": "Activity",
-      "agents": "AI and agents",
+      "agents": "AI",
       "clipboard": "Clipboard",
       "dictation": "Dictation",
       "general": "General",
@@ -1580,7 +1659,7 @@
     "reconnectHostDescription": "The link to {host} has to be renewed. Approve this computer again in your browser.",
     "reconnectNeeded": "Reconnect needed",
     "reconnectToStella": "Reconnect to stella web",
-    "recoveryBody": "Unsaved edits are kept here for your account. Open the folder to recover them.",
+    "recoveryBody": "Unsaved edits are kept here for your account. Open the folder and upload the copy you need to stella as a new version of its document.",
     "recoveryError": "The recovery folder did not open. Try again.",
     "recoveryFilePending": "Waiting to be set aside",
     "recoveryOpenFolder": "Open recovery folder",
@@ -1606,7 +1685,7 @@
     "updates": {
       "available": "Version {version} is available.",
       "checkFailed": "The check for updates did not work. Check your internet connection and try again.",
-      "deferredAgents": "Version {version} installs once no agent is working on this computer.",
+      "deferredAgents": "Version {version} installs once AI is no longer working on this computer.",
       "deferredEdits": "Version {version} installs once you close the documents open for editing.",
       "downloadProgress": "{percent}% downloaded",
       "downloading": "Downloading version {version}. stella desktop restarts once it is installed.",
@@ -1714,12 +1793,13 @@
       "cloud": "stella AI",
       "cloudDescription": "The audio is sent to stella and to the provider of the model chosen in Dictation settings for transcription. stella does not store it.",
       "cloudDescriptionModel": "The audio is sent to stella and to the provider of {model} for transcription. stella does not store it.",
+      "cloudDescriptionProvider": "With stella AI, stella sends your audio to a transcription service that uses {model} by {provider}. stella does not store your audio.",
       "loadingModel": "Checking the stella AI transcription model…",
       "localDescription": "The recording stays on this computer.",
       "localMissing": "Download the speech model in Settings, under Dictation, to transcribe on this computer.",
       "localMissingCloud": "Download the speech model in Settings, under Dictation, or transcribe with stella AI.",
       "modelFailed": "The stella AI model could not be read, so stella AI cannot transcribe right now. Try again, or transcribe on this computer.",
-      "retainsData": "Please note the terms of processing of {provider}.",
+      "retainsData": "{provider} stores the recording and transcript under its own terms, outside stella’s control. Check {provider}’s terms of service.",
       "thisComputer": "This computer",
       "title": "Transcribe with",
       "useLocal": "Choose this computer to transcribe the recording."
@@ -1738,6 +1818,7 @@
       "cloud": "stella AI could not transcribe part of the recording. The text so far is kept; try again later.",
       "load": "This window could not load. Try again.",
       "modelMissing": "The speech model is not on this computer. Download it in Settings, under Dictation.",
+      "recording": "The recording could not be transcribed. Save it before you close this window.",
       "start": "The transcription could not start. Try again.",
       "thisComputer": "The speech model on this computer could not transcribe part of the recording. The text so far is kept.",
       "tooLong": "The recording is longer than 4 hours. The text so far is kept.",
@@ -1758,7 +1839,6 @@
       "gone": "This transcript is no longer kept. Copy the text to keep your changes.",
       "goneDescription": "This transcript is no longer kept on this computer, so your latest changes cannot be kept. Copy the text first, or discard the changes and go on.",
       "keepFailed": "Your changes could not be kept on this computer.",
-      "keepOpen": "Keep open",
       "loadFailed": "Transcripts could not be loaded.",
       "new": "New transcription",
       "notCleaned": "This transcript was not cleaned up.",
@@ -1830,8 +1910,13 @@
       "matter": "matter {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "No speech was found in this recording.",
+      "recordingDelete": "Delete this recording?",
+      "recordingSaveFailed": "The recording could not be saved. Try again.",
+      "recordingSaved": "Recording saved.",
+      "recordingUnsaved": "You haven’t saved it.",
       "saveAs": "Save as",
       "saveFailed": "The transcript could not be copied or saved. Try again.",
+      "saveRecording": "Save recording",
       "saveRecordingToMatter": "Save recording and text to matter",
       "saveToMatter": "Save text to matter",
       "saveToMatterFailed": "The transcript could not be saved to the matter. Try again.",

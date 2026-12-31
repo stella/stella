@@ -15,6 +15,7 @@ const table = {
     "auth-client": ["/assets/auth-client.js"],
     "client-document-locale": ["/assets/client-document-locale.js"],
     "auth-frame-pickers": ["/assets/auth-frame-pickers.js"],
+    "knowledge-public-frame": ["/assets/knowledge-public-frame.js"],
   },
   catalogs: {
     en: ["/assets/auth.js", "/assets/core.js"],
@@ -72,6 +73,23 @@ describe("boot chain preload links", () => {
       "/assets/auth-frame-pickers.js",
       "/assets/auth.js",
       "/assets/core.js",
+    ]);
+  });
+
+  test("a published page adds the shell the server renders it in", () => {
+    expect(
+      bootChainPreloadHrefs({
+        table,
+        document: {
+          rendering: DOCUMENT_RENDERING.server,
+          frame: APP_FRAME_SCOPE.published,
+          locale: "en",
+        },
+      }),
+    ).toEqual([
+      "/assets/client-runtime.js",
+      "/assets/router.js",
+      "/assets/knowledge-public-frame.js",
     ]);
   });
 

@@ -144,7 +144,7 @@ const filterBranchesByDiscriminator = (
 };
 
 /** Expand `$ref`, `anyOf`, `oneOf`, and `allOf` through `schema.ts`'s `branchesOf`. */
-const schemaBranches = (
+export const schemaBranches = (
   schema: Record<string, unknown>,
   root: Record<string, unknown>,
   discriminator?: Readonly<Record<string, string>>,
@@ -154,6 +154,9 @@ const schemaBranches = (
   for (const node of expanded) {
     const allOf = node["allOf"];
     if (isUnknownArray(allOf)) {
+      if (isRecord(node["properties"])) {
+        all.push({ ...node, allOf: undefined });
+      }
       for (const member of allOf) {
         for (const sub of branchesOf(member, root)) {
           all.push(sub);

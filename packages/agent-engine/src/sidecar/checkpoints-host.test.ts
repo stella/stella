@@ -168,7 +168,7 @@ const runStart = (at: Place): SidecarRunStart => ({
   attachments: [],
   skillFolders: [],
   toolPath: [],
-  unreadablePaths: [],
+  unreadablePaths: [path.join(at.root, "runs")],
   session: { type: "fresh" },
   policy: {
     network: "open",

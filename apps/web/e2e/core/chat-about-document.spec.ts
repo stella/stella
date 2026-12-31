@@ -112,7 +112,7 @@ test(
 
     // What follows is the saved answer, not the one still on the page.
     await page.reload({ waitUntil: "commit" });
-    const citation = transcript.getByRole("button", {
+    const citation = transcript.getByRole("link", {
       name: CITATION_LABEL,
       exact: true,
     });
@@ -125,6 +125,17 @@ test(
       transcript.getByRole("button", { name: INVENTED_LABEL, exact: true }),
       "a quote the document does not hold must not open it",
     ).toHaveCount(0);
+    await expect(
+      transcript.getByRole("link", { name: INVENTED_LABEL, exact: true }),
+      "an unverified quote must not have a document address",
+    ).toHaveCount(0);
+    const chatUrl = page.url();
+    let pageLoads = 0;
+    page.on("request", (req) => {
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+        pageLoads += 1;
+      }
+    });
     await citation.click(ready);
 
     const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -133,17 +144,34 @@ test(
     await expect
       .poll(async () => (await runs.allTextContents()).join(""), ready)
       .toContain(DOCUMENT_PASSAGE);
+    expect(pageLoads).toBe(0);
+
+    await page
+      .locator('[data-slot="inspector"]')
+      .getByRole("button", { name: "Hide pane", exact: true })
+      .click(ready);
+    await expect(page.locator('[data-slot="inspector-dock"]')).toHaveAttribute(
+      "data-state",
+      "collapsed",
+      ready,
+    );
+    await expect(runs).toHaveCount(0, ready);
+    await composer.click(ready);
+    await expect(composer).toBeFocused(ready);
+    await expect(citation).toBeVisible(ready);
+    expect(page.url()).toBe(chatUrl);
+    expect(new URL(page.url()).pathname.split("/").at(-1)).toBe(threadId);
 
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;
+    const readHistory = async () =>
+      await apiGet<ApiOk<"v1/chat/threads/:threadId/messages", "get">>(
+        request,
+        `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
+      );
     await expect
       .poll(
         async () => {
-          const history = await apiGet<
-            ApiOk<"v1/chat/threads/:threadId/messages", "get">
-          >(
-            request,
-            `/chat/threads/${threadId}/messages?workspaceId=${matter.id}`,
-          );
+          const history = await readHistory();
           const assistantText = history.messages
             .filter(({ role }) => role === "assistant")
             .flatMap(({ parts }) =>
@@ -174,5 +202,50 @@ test(
         documentLinks: 1,
         refusedLinks: 1,
       });
+
+    const before = await readHistory();
+    const note = "Please check the notice clause.";
+    await transcript
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const discussion = transcript.locator("[data-chat-message-comments]");
+    await discussion
+      .getByRole("textbox", { name: "Add a comment" })
+      .click(ready);
+    await page.keyboard.insertText(note);
+    // The optimistic comment can appear before the browser receives the write.
+    const posted = page.waitForResponse((response) => {
+      const pathName = new URL(response.url()).pathname;
+      return (
+        response.request().method() === "POST" &&
+        pathName.startsWith(`/v1/chat/threads/${threadId}/messages/`) &&
+        pathName.endsWith("/comments")
+      );
+    }, ready);
+    await discussion
+      .getByRole("button", { name: "Comment", exact: true })
+      .click(ready);
+    const response = await posted;
+    expect(response.ok()).toBe(true);
+    await response.finished();
+    const savedNote = discussion.getByText(note, { exact: true });
+    await expect(savedNote).toBeVisible(ready);
+    await page.reload({ waitUntil: "commit" });
+    await expect(citation).toBeVisible(ready);
+    await expect(savedNote).toBeVisible(ready);
+
+    const comments = await apiGet<
+      ApiOk<"v1/chat/threads/:threadId/comments", "get">
+    >(request, `/chat/threads/${threadId}/comments`);
+    expect(
+      comments.items.map(({ body, messageId }) => ({ body, messageId })),
+    ).toEqual([
+      {
+        body: note,
+        messageId: before.messages.find(({ role }) => role === "assistant")?.id,
+      },
+    ]);
+    const after = await readHistory();
+    expect(after.messages).toEqual(before.messages);
   },
 );

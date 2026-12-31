@@ -72,18 +72,21 @@ const authorReaches = (
         ${skill}.organization_id, ${skill}.user_id, ${skill}.bound_workspace_id
       )`;
 
-const OWED = `agent_skills.scope = 'team' AND NOT ${GRANTS_ARE_MANAGED} AND (
+/** A team skill (`skill` names its row) without one of its default grants. */
+export const defaultSkillGrantsOwed = (skill: string) => `(
       NOT EXISTS (
         SELECT 1 FROM public.agent_skill_grants g
-         WHERE g.organization_id = agent_skills.organization_id
-           AND g.skill_id = agent_skills.id AND g.grantee_type = 'organization'
+         WHERE g.organization_id = ${skill}.organization_id
+           AND g.skill_id = ${skill}.id AND g.grantee_type = 'organization'
       )
-      OR (${authorReaches("agent_skills")} AND NOT EXISTS (
+      OR (${authorReaches(skill)} AND NOT EXISTS (
         SELECT 1 FROM public.agent_skill_grants g
-         WHERE g.organization_id = agent_skills.organization_id
-           AND g.skill_id = agent_skills.id AND g.grantee_user_id = agent_skills.user_id
+         WHERE g.organization_id = ${skill}.organization_id
+           AND g.skill_id = ${skill}.id AND g.grantee_user_id = ${skill}.user_id
       ))
     )`;
+
+const OWED = `agent_skills.scope = 'team' AND NOT ${GRANTS_ARE_MANAGED} AND ${defaultSkillGrantsOwed("agent_skills")}`;
 
 export const createSkillGrantBackfill = ({
   batchSize = BATCH,

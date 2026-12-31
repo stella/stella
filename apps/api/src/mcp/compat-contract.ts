@@ -28,6 +28,14 @@ const fetchMetadataCommonEntries = {
 
 const DOCUMENT_FETCH_METADATA = v.strictObject({
   kind: v.literal("document"),
+  missingText: v.nullable(
+    v.pipe(
+      v.string(),
+      v.description(
+        "Names the pages of the file that text has nothing of; null when it is whole.",
+      ),
+    ),
+  ),
   ...fetchMetadataCommonEntries,
   anonymized: v.optional(v.literal(true)),
   anonymizedEntityCount: v.optional(v.number()),

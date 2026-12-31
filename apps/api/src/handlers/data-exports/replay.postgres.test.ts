@@ -34,9 +34,7 @@ describe.skipIf(!enabled)("organization export replay (postgres)", () => {
         process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
         async ({ openClient }) => {
           const { db } = openClient();
-          const fixture = await flowReviewGateFixture(db, {
-            intermediate: false,
-          });
+          const fixture = await flowReviewGateFixture(db);
           const userId = mintAuthProviderId<"user">();
           const { organizationId } = fixture;
           await db.insert(user).values({

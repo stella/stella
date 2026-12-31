@@ -70,6 +70,26 @@ are rejected as invalid configuration. Removing the organization grant prevents 
 unavailable without deleting data. Public recipients need no account. Grant
 changes take effect when the configured parameter refresh is applied.
 
+Keep invoice payment instructions disabled for one full release after
+the readers and issue guards are present on all live and rollback targets.
+Check a rendered invoice, the warning before selection and the complete list
+of affected invoices in a refused XML export before enabling writes.
+
+Leave `FEATURE_INVOICE_PAYMENT_INSTRUCTIONS` off until every API instance
+and every rollback target supports the separate payment-instructions PUT,
+checks the requested method and reviewed version at issue, and preserves
+the method on replacement drafts. Install the invoice payment instruction
+migration and verify PDF and invoice link readers before enabling writes.
+A reader-only version can display these invoices but cannot enforce review
+when issuing one. Never roll back to that version once writes have begun.
+
+With time billing enabled, setting the flag to `true` lets members with
+billing and invoice permissions request cash or card on domestic CZK
+invoices for a single matter. The request replaces the bank details and
+payment QR code. It records no payment. XML exports are unavailable for
+these invoices. Turn the flag off to pause creation, issue and correction
+of invoices with these instructions. Existing documents remain readable.
+
 The optional layout preview for generated views is available only in stella's
 cloud; on a self-hosted instance the assistant is told the preview is
 unavailable and the view is still published.
@@ -367,8 +387,10 @@ a slot is returned or the window resets. Source-fetch work has its own 10/minute
 user budget.
 
 Every quota rejection emits a `rate_limit.rejected` structured log with `budget`,
-`budget.keyKind`, and `budget.windowMs`, plus a `RateLimitRejected` counter labelled
-by `budgetName`. These observations contain no caller identifiers or addresses.
+`budget.keyKind`, `budget.windowMs`, and `client.address_source` (`page_build` for a
+read made while the web server built a page), plus a `RateLimitRejected` counter
+labelled by `budgetName`. These observations contain no caller identifiers or
+addresses.
 
 | Environment variables                                                                                                            |       Default maximum |                                               Default window |
 | -------------------------------------------------------------------------------------------------------------------------------- | --------------------: | -----------------------------------------------------------: |
@@ -460,6 +482,10 @@ docker compose --env-file deploy/selfhost/.env \
   -f docker-compose.selfhost.yml run --rm --no-deps api \
   bun /app/apps/api/src/db/migrate.js
 ```
+
+When a migration stops, the line with `"event":"migrate.schema_step"` and
+`"outcome":"failed"` names it. From `v0.9.149`, `hint` in that line holds the
+instruction if the migration gives one.
 
 A database last migrated by a release before `v0.9.82` first needs `v0.9.141`:
 run the migration command with that image until it completes, then upgrade to

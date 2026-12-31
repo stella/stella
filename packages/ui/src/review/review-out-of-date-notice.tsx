@@ -24,7 +24,7 @@ type ReviewOutOfDateNoticeProps = {
   actionPending?: boolean;
   /** Why the action is not available now, shown on hover over it. */
   actionDisabledReason?: string | undefined;
-  /** Another way on, shown before the action; sized `xs` like it. */
+  /** Another way on, shown before the action or alone; sized `xs` like it. */
   secondaryAction?: ReactNode;
   tone?: ReviewOutOfDateTone;
   className?: string;
@@ -54,6 +54,8 @@ export const ReviewOutOfDateNotice = ({
       className={cn(
         "mb-2 rounded-lg border px-3 py-2",
         TONE_CLASS[tone],
+        // A named notice container opts into side-by-side actions.
+        "@3xl/notice:flex @3xl/notice:items-center @3xl/notice:justify-between @3xl/notice:gap-4",
         className,
       )}
       data-slot="review-out-of-date-notice"
@@ -63,19 +65,21 @@ export const ReviewOutOfDateNotice = ({
           <li key={reason.id}>{reason.label}</li>
         ))}
       </ul>
-      {onAction === undefined ? null : (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+      {(onAction !== undefined || secondaryAction !== undefined) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 @3xl/notice:mt-0 @3xl/notice:max-w-1/2 @3xl/notice:shrink-0 @3xl/notice:justify-end">
           {secondaryAction}
-          <Button
-            disabled={actionDisabledReason !== undefined}
-            disabledReason={actionDisabledReason}
-            loading={actionPending}
-            onClick={onAction}
-            size="xs"
-            variant="outline"
-          >
-            {actionLabel}
-          </Button>
+          {onAction !== undefined && (
+            <Button
+              disabled={actionDisabledReason !== undefined}
+              disabledReason={actionDisabledReason}
+              loading={actionPending}
+              onClick={onAction}
+              size="xs"
+              variant="outline"
+            >
+              {actionLabel}
+            </Button>
+          )}
         </div>
       )}
     </div>

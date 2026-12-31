@@ -82,6 +82,28 @@ const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
   (changed.unitPriceMinor !== undefined &&
     changed.unitPriceMinor !== line.unitPrice);
 
+type LineVatPatch = Pick<
+  v.InferOutput<typeof updateLineBodySchema>,
+  "vatRateBps" | "vatTreatment" | "exemptionReason"
+>;
+
+type StoredLineVat = Pick<
+  InvoiceLineDraft,
+  "vatRateBps" | "vatTreatment" | "exemptionReason"
+>;
+
+const changedLineVat = (
+  changed: LineVatPatch,
+  line: StoredLineVat,
+): StoredLineVat => ({
+  vatRateBps: changed.vatRateBps ?? line.vatRateBps,
+  vatTreatment: changed.vatTreatment ?? line.vatTreatment,
+  exemptionReason:
+    changed.exemptionReason === undefined
+      ? line.exemptionReason
+      : changed.exemptionReason,
+});
+
 type FixedLineChangeOptions = {
   billingMode: (typeof BILLING_ARRANGEMENT_MODES)[number];
   line: { source: InvoiceLineSource; unit: string | null };
@@ -238,14 +260,7 @@ const updateInvoiceLine = createSafeHandler(
               }
             : changed;
 
-          const vat = {
-            vatRateBps: changed.vatRateBps ?? line.vatRateBps,
-            vatTreatment: changed.vatTreatment ?? line.vatTreatment,
-            exemptionReason:
-              changed.exemptionReason === undefined
-                ? line.exemptionReason
-                : changed.exemptionReason,
-          };
+          const vat = changedLineVat(changed, line);
           let draft: InvoiceLineDraft = {
             description: values.description ?? line.description,
             quantity: line.quantity,
@@ -327,8 +342,12 @@ const updateInvoiceLine = createSafeHandler(
           // The new totals record their own invoice event.
           const totals = await recalculateInvoiceTotals(
             tx,
-            { invoiceId: params.invoiceId, workspaceId, lineChange },
-            now,
+            {
+              invoiceId: params.invoiceId,
+              workspaceId,
+              lineChange,
+              changedLineId: line.id,
+            },
             recordAuditEvent,
           );
 

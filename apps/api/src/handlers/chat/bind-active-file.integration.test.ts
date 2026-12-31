@@ -14,6 +14,7 @@ import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import type { ReadableShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -91,6 +92,7 @@ const seedDocument = async () => {
   documents.push(imported.entityId);
   return {
     entityId: imported.entityId,
+    storedFileName: `${itemId}.docx`,
     ...(await fileField(imported.entityId)),
   };
 };
@@ -175,12 +177,36 @@ const opened = ({
   docxEditSnapshot: SNAPSHOT,
 });
 
+/** The version on screen as the server checked it. */
+const shown = (
+  {
+    entityId,
+    fieldId,
+    storedFileName,
+    versionId,
+  }: Awaited<ReturnType<typeof seedDocument>>,
+  version: Pick<ReadableShownVersion, "type"> &
+    Partial<Pick<ReadableShownVersion, "mimeType">>,
+) => ({
+  shownVersion: {
+    entityId,
+    workspaceId: ids.wsA1,
+    fieldId,
+    versionId,
+    versionNumber: 1,
+    fileName: storedFileName,
+    mimeType: DOCX_MIME_TYPE,
+    ...version,
+  } satisfies ReadableShownVersion,
+});
+
 describe("binding an automatic edit of the active file", () => {
   test("the version the client read, still current, takes the edit", async () => {
     const document = await seedDocument();
 
     expect(await bind(opened(document))).toEqual({
       ...opened(document),
+      ...shown(document, { type: "current" }),
       currentVersionId: document.versionId,
     });
   });
@@ -194,12 +220,17 @@ describe("binding an automatic edit of the active file", () => {
       const document = await seedDocument();
       await open(fixture, document.entityId);
       const active = opened(document);
+      const version = shown(document, { type: "current" });
       expect(await bind(active)).toEqual({
         ...active,
+        ...version,
         supportsDocxEdits: false,
         automaticEditBlock: "edit-session-open",
       });
-      expect(await bind(active, CHAT_EDIT_APPLY_MODE.manual)).toEqual(active);
+      expect(await bind(active, CHAT_EDIT_APPLY_MODE.manual)).toEqual({
+        ...active,
+        ...version,
+      });
       const other = await seedDocument();
       expect(await bind(opened(other))).toMatchObject({
         currentVersionId: other.versionId,
@@ -207,16 +238,16 @@ describe("binding an automatic edit of the active file", () => {
     },
   );
 
-  test("a version written since the client read offers no automatic edit on the client's snapshot", async () => {
+  test("a version written since the client read offers no automatic edit and stays the file on screen", async () => {
     const document = await seedDocument();
     await saveNewerVersion(document.entityId);
-    const newer = await fileField(document.entityId);
 
     expect(await bind(opened(document))).toEqual({
       entityId: document.entityId,
-      fileFieldId: newer.fieldId,
+      fileFieldId: document.fieldId,
       fileName: "letter.docx",
       supportsDocxEdits: false,
+      ...shown(document, { type: "earlier" }),
     });
   });
 
@@ -234,6 +265,7 @@ describe("binding an automatic edit of the active file", () => {
       fileFieldId: document.fieldId,
       fileName: "letter.docx",
       supportsDocxEdits: false,
+      ...shown(document, { type: "current", mimeType: PDF_MIME_TYPE }),
     });
   });
 
@@ -246,15 +278,47 @@ describe("binding an automatic edit of the active file", () => {
       fileFieldId: stranger.fieldId,
       fileName: "letter.docx",
       supportsDocxEdits: false,
+      shownVersion: {
+        type: "unavailable",
+        entityId: document.entityId,
+        workspaceId: ids.wsA1,
+      },
     });
+  });
+
+  test("a file of another document is not the version on screen", async () => {
+    const document = await seedDocument();
+    const other = await seedDocument();
+
+    expect(
+      await bind(opened({ ...document, fieldId: other.fieldId })),
+    ).toMatchObject({
+      shownVersion: { type: "unavailable", entityId: document.entityId },
+    });
+  });
+
+  test("a file of another matter is not the version on screen", async () => {
+    const document = await seedDocument();
+    const elsewhere = { entityId: ids.entityB1, fieldId: ids.fileFieldB1 };
+
+    for (const named of [
+      elsewhere,
+      { ...elsewhere, entityId: document.entityId },
+    ]) {
+      expect(await bind(opened(named))).toMatchObject({
+        supportsDocxEdits: false,
+        shownVersion: { type: "unavailable", entityId: named.entityId },
+      });
+    }
   });
 
   test("a manual edit keeps the client's file as it was sent", async () => {
     const document = await seedDocument();
     await saveNewerVersion(document.entityId);
 
-    expect(await bind(opened(document), CHAT_EDIT_APPLY_MODE.manual)).toEqual(
-      opened(document),
-    );
+    expect(await bind(opened(document), CHAT_EDIT_APPLY_MODE.manual)).toEqual({
+      ...opened(document),
+      ...shown(document, { type: "earlier" }),
+    });
   });
 });

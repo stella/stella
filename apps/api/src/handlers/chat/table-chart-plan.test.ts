@@ -25,6 +25,10 @@ import {
 } from "@/api/lib/workflow/decisions/system-one";
 import type { ChoiceAnswer } from "@/api/lib/workflow/decisions/system-one";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import {
+  testModelAnalytics,
+  testUsageMetering,
+} from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -72,6 +76,7 @@ const askWith =
 
 const organizationId = toSafeId<"organization">("org-table-chart");
 const generation = {
+  analytics: testModelAnalytics(),
   task: "short-text",
   dataClass: "customer",
   userId: null,
@@ -96,6 +101,7 @@ const plan = async (decide: TableChartDecisionCaller) =>
     table,
     decide,
     decisionOptions: {
+      usageMetering: { ...testUsageMetering(), organizationId },
       orgAIConfig: null,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       generation,
@@ -179,6 +185,7 @@ describe("table chart decisions", () => {
         table: { ...table, rows: [["2024", "1,234"]] },
         decide: askWith(decisions()),
         decisionOptions: {
+          usageMetering: { ...testUsageMetering(), organizationId },
           orgAIConfig: null,
           orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
           generation,
@@ -200,6 +207,7 @@ describe("table chart decisions", () => {
         ],
       },
       decisionOptions: {
+        usageMetering: { ...testUsageMetering(), organizationId },
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         generation,
@@ -235,6 +243,7 @@ describe("table chart decisions", () => {
       table,
       decide: async () => await Promise.resolve(Result.err(refusal)),
       decisionOptions: {
+        usageMetering: { ...testUsageMetering(), organizationId },
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         generation,
@@ -252,6 +261,7 @@ describe("table chart decisions", () => {
       storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
       table,
       decisionOptions: {
+        usageMetering: { ...testUsageMetering(), organizationId },
         orgAIConfig: null,
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
         generation,
@@ -294,6 +304,7 @@ describe("table chart decisions", () => {
         storedChat: THREAD_STORED_CONTENT_SEND_MODE.raw,
         table: bounded,
         decisionOptions: {
+          usageMetering: { ...testUsageMetering(), organizationId },
           orgAIConfig: null,
           orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
           generation,

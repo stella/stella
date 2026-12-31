@@ -87,7 +87,13 @@ const CITATION_PAGE = {
 /** The first page, with one row more to tell whether another follows. */
 export const extractionWithCitationPreview = {
   extractedContent: {
-    columns: EXTRACTION_COLUMNS,
+    columns: {
+      ...EXTRACTION_COLUMNS,
+      charCount: true,
+      unreadPages: true,
+      unreadPagesExtractedAt: true,
+      unreadPagesReaderVersion: true,
+    },
     extras: EXTRACTION_TOKEN,
     with: {
       citations: {
@@ -168,6 +174,15 @@ type FileFieldRow = {
   id: SafeId<"field">;
   propertyId?: SafeId<"property"> | undefined;
 };
+
+/** The field that holds the file, among fields whose stored cell may be null. */
+export const findFieldOfFile = <T extends FileFieldRow>(
+  fields: readonly T[],
+  fileId: string,
+): T | undefined =>
+  fields.find(
+    ({ content }) => content?.type === "file" && content.id === fileId,
+  );
 
 const findOnlyFileField = <T extends FileFieldRow>(
   fields: readonly T[],
@@ -366,6 +381,9 @@ const resolveCurrentExtractedRowsFromDatabase = async (
       workspaceId: true,
       ciphertext: true,
       iv: true,
+      unreadPages: true,
+      unreadPagesExtractedAt: true,
+      unreadPagesReaderVersion: true,
       charCount: true,
       language: true,
       extractedAt: true,

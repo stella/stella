@@ -179,7 +179,8 @@ describe("which column becomes an opinion's text", () => {
       refused: ["xml_harvard/xml:no-visible-text"],
     },
     {
-      name: "Harvard XML preserves publisher-escaped literal tags",
+      name: "Harvard XML preserves publisher-escaped literal tags before comparison",
+      conflict: true,
       cluster: "5804213",
       columns: {
         xml_harvard:
@@ -225,11 +226,18 @@ describe("which column becomes an opinion's text", () => {
     },
   ] as const;
 
-  for (const { cluster, columns, name, refused, winner } of matrix) {
+  for (const entry of matrix) {
+    const { cluster, columns, name, refused, winner } = entry;
     test(name, () => {
-      const outcome = parsed(
-        composeCourtListenerText(mutated(cluster, columns)),
-      );
+      const outcome = composeCourtListenerText(mutated(cluster, columns));
+      if ("conflict" in entry) {
+        expect(outcome).toMatchObject({
+          status: "held",
+          reason: "columns hold different decisions",
+        });
+      } else {
+        expect(outcome.status).toBe("parsed");
+      }
       const [report] = outcome.opinions;
       if (report === undefined) {
         throw new Error("expected an opinion report");
@@ -249,7 +257,10 @@ describe("which column becomes an opinion's text", () => {
     const outcome = composeCourtListenerText(
       mutated("5094940", { html_with_citations: "<div><p>Opinion.</p></div>" }),
     );
-    expect(outcome.status).toBe("parsed");
+    expect(outcome).toMatchObject({
+      status: "held",
+      reason: "columns hold different decisions",
+    });
     expect(outcome.opinions[0]).toMatchObject({
       selection: "parsed",
       format: "html_with_citations",
@@ -516,22 +527,31 @@ describe("recorded opinions", () => {
 
   test("scope every opinion block exactly once and form a valid document", () => {
     for (const clusterId of RECORDED) {
-      const { blocks, citationScopes } = parsed(
-        composeCourtListenerText(fixture(clusterId)),
-      );
-      expect(
-        indexCitationScopes(
-          new CitationDocument({ blocks: [...blocks] }),
-          citationScopes,
-        ).isOk(),
-      ).toBe(true);
+      const outcome = parsed(composeCourtListenerText(fixture(clusterId)));
+      const document = new CitationDocument(outcome);
+      const blocks = document.allBlocks();
+      const { citationScopes } = outcome;
+      expect(indexCitationScopes(document, citationScopes).isOk()).toBe(true);
       const scoped = citationScopes.flatMap(({ blockIds }) => blockIds);
-      expect(scoped.toSorted()).toEqual(blocks.map(({ id }) => id).toSorted());
+      // Each primary is all opinion. The HTML printings also carry a caption.
+      const expected = blocks.filter(
+        (block, index) =>
+          index < outcome.blocks.length ||
+          block.type !== "paragraph" ||
+          block.role !== "front-matter",
+      );
+      expect(scoped.toSorted()).toEqual(
+        expected.map(({ id }) => id).toSorted(),
+      );
       expect(new Set(blocks.map(({ id }) => id)).size).toBe(blocks.length);
       expect(new Set(blocks.map(({ anchorId }) => anchorId)).size).toBe(
         blocks.length,
       );
-      expect(isDocumentAst(asDocument(blocks))).toBe(true);
+      const ast = asDocument(outcome.blocks);
+      if (outcome.furtherEditions) {
+        ast.furtherEditions = outcome.furtherEditions;
+      }
+      expect(isDocumentAst(ast)).toBe(true);
     }
   });
 
@@ -671,7 +691,7 @@ describe("principal text ownership", () => {
     const roles = outcome.blocks.map((block) =>
       block.type === "paragraph" ? block.role : null,
     );
-    expect(roles).toEqual(["argumentation", "argumentation", "unknown"]);
+    expect(roles).toEqual(["argumentation", "unknown", "dissent"]);
   });
 });
 

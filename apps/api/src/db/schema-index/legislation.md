@@ -42,7 +42,8 @@ legislation_documents.publisher_expression_id         varchar          null     
 legislation_documents.expression_kind                 varchar          default,not null  legislation.ts:288
 legislation_documents.window_disposition              varchar          default,not null  legislation.ts:296  Whether the stored window can answer a point-in-time read.
 legislation_documents.window_disposition_basis        varchar          null              legislation.ts:304  Why the version carries its disposition; see the pairing CHECK.
-legislation_documents.wording_publication             jsonb            null              legislation.ts:313  When the latest wording this version incorporates was published, and which act published it; null where the source states no such evidence.
+legislation_documents.claim_cutoff                    date             null              legislation.ts:308  First day an open version loses its in-force claim without closing its window.
+legislation_documents.wording_publication             jsonb            null              legislation.ts:313  Publication date and act of the latest incorporated wording, if stated.
 legislation_documents.binding_status                  varchar          default,not null  legislation.ts:320  Whether this text is the legally binding one, as its source states; `not-stated` where the source says nothing.
 legislation_documents.fulltext                        text             null              legislation.ts:325
 legislation_documents.sections                        jsonb            null              legislation.ts:326

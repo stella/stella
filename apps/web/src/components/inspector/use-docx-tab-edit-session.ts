@@ -8,6 +8,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getDocxEditBlockReason } from "@/components/docx/docx-browser-editor.logic";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type {
@@ -25,8 +26,8 @@ export const useDocxTabEditSession = ({
   const t = useTranslations();
   const [editingDocxTabId, setEditingDocxTabId] = useState<string | null>(null);
   const docxActionsRef = useRef(new Map<string, DocxBrowserEditorActions>());
-  const [docxScrollTopByTab, setDocxScrollTopByTab] = useState<
-    Map<string, number>
+  const [docxPositionByTab, setDocxPositionByTab] = useState<
+    Map<string, DocxReadingPosition>
   >(() => new Map());
   const [docxCompatibilityByTab, setDocxCompatibilityByTab] = useState<
     Map<string, DocxCompatibility>
@@ -107,10 +108,10 @@ export const useDocxTabEditSession = ({
 
   return {
     docxActionsRef,
-    docxScrollTopByTab,
+    docxPositionByTab,
     editingDocxTabId,
     setDocxCompatibilityByTab,
-    setDocxScrollTopByTab,
+    setDocxPositionByTab,
     setEditingDocxTabId,
   };
 };

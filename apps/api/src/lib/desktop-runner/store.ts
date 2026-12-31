@@ -54,10 +54,12 @@ import {
   type DesktopRunnerReasoningEffort,
   desktopRunnerServerMessageSchema,
   type DesktopRunnerSessionLossReason,
+  isDesktopRunnerCapability,
   networkAllowsApprovals,
   takesDesktopRunnerNetwork,
 } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   chatBrowserSiteGrants,
@@ -89,6 +91,7 @@ import {
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import type { AskedHashes } from "@/api/lib/desktop-runner/asked-calls";
 import {
   openedSessionOf,
   questionPauseOf,
@@ -105,6 +108,7 @@ import { runReachesItsMattersSql } from "@/api/lib/desktop-runner/run-matters";
 import type {
   MaskedRunMessage,
   SequencedRunMessage,
+  StoredRunMessage,
 } from "@/api/lib/desktop-runner/run-output-mask";
 import { DESKTOP_RUNNER_RUN_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import {
@@ -363,6 +367,7 @@ const tokenKindOf = (chatThreadId: string | null): AgentRunKind =>
 
 type HeldRun = {
   readonly runId: string;
+  readonly kind: typeof desktopRunnerRuns.$inferSelect.kind;
   readonly state: DesktopRunnerRunState;
   readonly ackSeq: number;
   readonly tokenKind: AgentRunKind;
@@ -673,6 +678,7 @@ export const claimRunnerSession = async (
       tx
         .select({
           runId: runs.runId,
+          kind: runs.kind,
           state: runs.state,
           ackSeq: runs.ackSeq,
           chatThreadId: runs.chatThreadId,
@@ -1565,6 +1571,8 @@ type PersistRunMessageOptions = {
   binding: RunnerBinding;
   /** Masked: what a run produced is stored without the credentials in it. */
   message: MaskedRunMessage;
+  /** What the message asks the member to approve (`askedHashesOf`). */
+  askedHashes?: AskedHashes | null;
   now: Date;
   leaseMs: number;
   limits: RunStorageLimits;
@@ -1577,10 +1585,19 @@ type PersistRunMessageOptions = {
  */
 export const persistRunMessage = async (
   db: DesktopRunnerDb,
-  { binding, message, now, leaseMs, limits }: PersistRunMessageOptions,
+  {
+    binding,
+    message,
+    askedHashes = null,
+    now,
+    leaseMs,
+    limits,
+  }: PersistRunMessageOptions,
 ): Promise<PersistedRunMessage> =>
   await withAggregateTransaction(db, async (tx) => {
-    const bytes = Buffer.byteLength(JSON.stringify(message));
+    const stored: StoredRunMessage =
+      askedHashes === null ? message : { ...message, askedHashes };
+    const bytes = Buffer.byteLength(JSON.stringify(stored));
     // audit: skip - runner socket bookkeeping; the run's caller audits the work
     const advanced =
       message.seq > limits.maxMessagesPerRun
@@ -1600,7 +1617,7 @@ export const persistRunMessage = async (
         seq: message.seq,
         type: message.type,
         requestId: requestIdOf(message),
-        message,
+        message: stored,
       });
       // A run's word on which steps it still has to send is recorded with
       // the event that carries it: both are stored, or neither is and the
@@ -1925,7 +1942,7 @@ export const cancelRunsNoOneReads = async (
             isNotNull(runs.chatThreadId),
             or(
               isNull(runs.chatTurnId),
-              inArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
+              lifecycleIn(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
             ),
           ),
           and(
@@ -2252,6 +2269,8 @@ export type ConnectedRunner = {
   readonly linkedFolders: readonly DesktopRunnerLinkedFolder[];
   /** Linked folders the member let runs work in. */
   readonly approvedFolderIds: readonly string[];
+  /** What the desktop said it can do beside running harnesses. */
+  readonly capabilities: readonly DesktopRunnerCapability[];
 };
 
 /** Whether the member a row of `owner`'s table names has a connected runner. */
@@ -2287,6 +2306,7 @@ export const readConnectedRunners = async (
       harnesses: runner.harnesses,
       linkedFolders: runner.linkedFolders,
       approvedFolderIds: runner.approvedFolderIds,
+      capabilities: runner.capabilities,
     })
     .from(runner)
     .where(
@@ -2303,6 +2323,7 @@ export const readConnectedRunners = async (
     ...row,
     harnesses: storedHarnessReports(row.harnesses),
     linkedFolders: storedLinkedFolders(row.linkedFolders),
+    capabilities: row.capabilities.filter(isDesktopRunnerCapability),
   }));
 };
 

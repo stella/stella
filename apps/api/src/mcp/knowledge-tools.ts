@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import * as v from "valibot";
 
@@ -257,11 +257,12 @@ const readClauseDetail = async ({
     const rawVersion = result.value;
     // Fail-closed (P7): a malformed version body aborts before any push runs,
     // exactly the Wave 4 fix — kept as inline control flow, unchanged.
-    if (!isClauseBody(rawVersion.body)) {
+    if (rawVersion.kind !== null || !isClauseBody(rawVersion.body)) {
       return { ok: false, refusal: unrecognizedClauseBody() };
     }
     const version = {
-      ...rawVersion,
+      id: rawVersion.id,
+      version: rawVersion.version,
       body: rawVersion.body,
       createdAt: rawVersion.createdAt.toISOString(),
     } satisfies ListedClause["version"];
@@ -288,7 +289,11 @@ const readClauseDetail = async ({
       refusal: internalFailureResult(result.error, "mcp.readClause"),
     };
   }
-  const { metadata: _metadata, ...rawClause } = result.value;
+  const {
+    metadata: _metadata,
+    autosaves: _autosaves,
+    ...rawClause
+  } = result.value;
   if (!isClauseBody(rawClause.body)) {
     return { ok: false, refusal: unrecognizedClauseBody() };
   }
@@ -298,7 +303,9 @@ const readClauseDetail = async ({
       return { ok: false, refusal: unrecognizedClauseBody() };
     }
     variants.push({
-      ...rawVariant,
+      id: rawVariant.id,
+      label: rawVariant.label,
+      sortOrder: rawVariant.sortOrder,
       body: rawVariant.body,
       createdAt: rawVariant.createdAt.toISOString(),
     });
@@ -445,7 +452,12 @@ const handleListClausesTool: TypedMcpToolHandler<
     );
   }
   let clauses: ListedClause[] = listed.value.items.map((item) => {
-    const { createdAt, updatedAt, ...clause } = withoutLibraryEditor(item);
+    const {
+      createdAt,
+      updatedAt,
+      preview: _preview,
+      ...clause
+    } = withoutLibraryEditor(item);
     return {
       ...clause,
       createdAt: createdAt.toISOString(),
@@ -458,7 +470,15 @@ const handleListClausesTool: TypedMcpToolHandler<
     if (found === undefined) {
       return notFoundResult("Clause not found");
     }
-    clauses = [{ ...found[0], ...full.value }];
+    // The full body and its token must come from the same read. A listing
+    // requested afterwards can already describe a more recent edit.
+    clauses = [
+      {
+        ...found[0],
+        ...full.value,
+        updatedAt: full.value.detail?.updatedAt ?? found[0].updatedAt,
+      },
+    ];
   }
 
   // Sequential await, not Promise.all: a single safeDb client cannot multiplex
@@ -647,6 +667,14 @@ const saveClauseArgsSchema = nullAsAbsent(
         ),
       ),
       body: v.optional(clauseBodyArgSchema),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "On update copy updatedAt from list_clauses with full detail",
+          ),
+        ),
+      ),
       expected_body: v.optional(
         v.pipe(
           nonEmptyArraySchema(
@@ -660,9 +688,7 @@ const saveClauseArgsSchema = nullAsAbsent(
               v.unknown(),
             ),
           ),
-          v.description(
-            "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving.",
-          ),
+          v.description("Require this exact body. Reread on conflict."),
         ),
       ),
       category_id: v.optional(
@@ -728,6 +754,15 @@ const saveClauseArgsSchema = nullAsAbsent(
         "body is required to create a clause",
       ),
       ["body"],
+    ),
+    v.forward(
+      v.partialCheck(
+        [["clause_id"], ["expected_updated_at"]],
+        ({ clause_id, expected_updated_at }) =>
+          clause_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a clause",
+      ),
+      ["expected_updated_at"],
     ),
     // A version snapshot only makes sense for an existing clause.
     v.forward(
@@ -876,6 +911,9 @@ const handleSaveClauseTool: TypedMcpToolHandler<
       editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(clauseBody === undefined ? {} : { body: clauseBody }),
         ...(input.expected_body === undefined
@@ -1713,9 +1751,9 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
         ...(description === null ? {} : { description }),
         ...(scope === null ? {} : { scope }),
         positions: { version: 3, items: merged.items },
-        ...(input.expected_updated_at === undefined
-          ? {}
-          : { expectedUpdatedAt: input.expected_updated_at }),
+        expectedUpdatedAt:
+          input.expected_updated_at ??
+          panic("A library update requires its version"),
       },
     }),
   );
@@ -1959,12 +1997,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a library clause. Omit clause_id to create (title and " +
-      "body required); include it to update. body contains ordered paragraphs. " +
-      "Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) " +
-      "in the template body. Clear category_id, language, description, usage_notes " +
-      "or metadata with null. Set snapshot_version true to append a body version " +
-      "on update. Returns the clause id.",
+      "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     inputSchema: saveClauseArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],

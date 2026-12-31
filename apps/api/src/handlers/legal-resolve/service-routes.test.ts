@@ -11,7 +11,10 @@ import { createHttpApp } from "@/api/http/app";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import {
+  McpAuthenticationError,
+  McpCredentialLimitedError,
+} from "@/api/mcp/errors";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 /** The legal resolve routes behind the error boundary, on a real server. */
@@ -288,6 +291,38 @@ test("token rejection carries no principal into response auditing", async () => 
   expect(response.status).toBe(401);
   expect(authentications).toBe(1);
   expect(audits).toHaveLength(0);
+});
+
+test("a limited API key reads how long to wait", async () => {
+  await using app = serveLegalResolve({
+    authenticate: async () =>
+      Result.err(
+        new McpCredentialLimitedError({
+          message: "Limited",
+          retryAfterMs: 1200,
+        }),
+      ),
+    publicLawEnabled: () => true,
+    recordAudit: async () => undefined,
+    rateLimitContext: new InMemoryRateLimitContext(),
+  });
+  const response = await app.fetch(
+    new Request(
+      "http://localhost/case/CZ/decisions/resolve?identifier=synthetic",
+      { headers: { authorization: "Bearer synthetic" } },
+    ),
+  );
+  expect({
+    status: response.status,
+    retryAfter: response.headers.get("Retry-After"),
+    challenged: response.headers.has("WWW-Authenticate"),
+    body: await response.json(),
+  }).toEqual({
+    status: 429,
+    retryAfter: "2",
+    challenged: false,
+    body: { error: "rate_limited" },
+  });
 });
 
 test("a resolved decision is read in the caller's own language first", async () => {

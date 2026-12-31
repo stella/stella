@@ -36,6 +36,7 @@ import {
   tierMatchSchema,
 } from "@/api/lib/workflow/verdict-engine";
 import type { GradeTierMatchArgs } from "@/api/lib/workflow/verdict-engine";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -200,6 +201,7 @@ describe("computeVerdictBatch — pre-v2 verdict row without tiers", () => {
     const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
 
     const result = await computeVerdictBatch({
+      usageMetering: testUsageMetering(),
       // A pre-aborted signal proves no external LLM call is attempted: the
       // empty-tiers guard returns before any AI/analytics setup.
       abortSignal: AbortSignal.abort(),
@@ -237,6 +239,7 @@ describe("computeVerdictBatch — pre-v2 verdict row without tiers", () => {
 describe("gradeTierMatches — batch grading", () => {
   test("decides empty-tier items without a model call and keeps their keys", async () => {
     const result = await gradeTierMatches({
+      usageMetering: testUsageMetering(),
       items: [
         {
           key: "position-a",
@@ -275,6 +278,7 @@ describe("gradeTierMatches — batch grading", () => {
 describe("gradeTierMatch — empty-tier lifted row", () => {
   test("forces deviation without an LLM call when nothing is authored", async () => {
     const result = await gradeTierMatch({
+      usageMetering: testUsageMetering(),
       askValue: "A present but ungradeable value.",
       tiers: { fallbacks: [], acceptableRules: [], notAcceptableRules: [] },
       passages: [],
@@ -379,6 +383,7 @@ describe("computeVerdictBatch — passages for the grader", () => {
       await read(transactionDouble(tx));
     const calls: GradeTierMatchArgs[] = [];
     const output = await computeVerdictBatch({
+      usageMetering: testUsageMetering(),
       abortSignal: new AbortController().signal,
       organizationId: toSafeId<"organization">("org_1"),
       admission: testModelAdmission(toSafeId<"organization">("org_1")),
@@ -531,6 +536,7 @@ describe("review instructions from a playbook position", () => {
       model.mockResolvedValue(verdict);
       const organizationId = toSafeId<"organization">("org_1");
       const result = await gradeTierMatch({
+        usageMetering: testUsageMetering(),
         tiers: tool.tiers,
         askValue: "Delaware.",
         passages: [],
@@ -822,6 +828,7 @@ describe("computeVerdictBatch — a failed extraction is not a missing clause", 
     };
     const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
     return await computeVerdictBatch({
+      usageMetering: testUsageMetering(),
       abortSignal,
       organizationId: toSafeId<"organization">("org"),
       admission: testModelAdmission(toSafeId<"organization">("org")),

@@ -334,7 +334,17 @@ const scopedDb: ScopedDb = async (callback) => {
           }
           if (table === caseLawDecisions && "citationKey" in selection) {
             return existingDecision
-              ? [{ ...existingDecision, holdsDocument: false }]
+              ? [
+                  {
+                    country: decision.country,
+                    court: decision.court,
+                    courtId: null,
+                    ecli: null,
+                    ...existingDecision,
+                    storedCaseNumber: existingDecision["caseNumber"],
+                    holdsDocument: false,
+                  },
+                ]
               : [];
           }
           if ("holdsDocument" in selection) {

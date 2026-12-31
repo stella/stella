@@ -24,8 +24,10 @@ import { lockBillingArrangement } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 
-const expectedRevision = v.optional(
-  v.pipe(v.number(), v.integer(), v.minValue(EMPTY_ARRANGEMENT_REVISION)),
+const expectedRevision = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(EMPTY_ARRANGEMENT_REVISION),
 );
 
 const updateBillingArrangement = createSafeHandler(
@@ -34,8 +36,8 @@ const updateBillingArrangement = createSafeHandler(
     moneyResponse: updatedArrangementMoneyResponse,
     contract: "replace",
     precondition: {
-      type: "deferred",
-      baselineId: "apps/api/src/handlers/rates/arrangement/update.ts",
+      type: "revision",
+      fields: ["revision"],
     },
     description:
       "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Pass the revision from rates.arrangement.get or 0 when arrangement is null to prevent replacing concurrent changes. Issued invoices retain their snapshots.",
@@ -109,7 +111,6 @@ const updateBillingArrangement = createSafeHandler(
           );
         }
         if (
-          body.revision !== undefined &&
           body.revision !== (previous?.revision ?? EMPTY_ARRANGEMENT_REVISION)
         ) {
           return Result.err(

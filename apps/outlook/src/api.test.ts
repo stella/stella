@@ -265,7 +265,9 @@ describe("presigned PUT", () => {
         }),
     );
 
+    // No text of ours or the storage's: the pane says it in its own language.
     expect(Result.isError(result) && result.error).toMatchObject({
+      explanation: "none",
       status: 403,
     });
     expect(api.calls).toEqual([

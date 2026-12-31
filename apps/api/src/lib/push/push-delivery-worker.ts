@@ -11,6 +11,7 @@ import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { readNotificationOverrides } from "@/api/lib/db/account-row";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import { readUnreadCountInTx } from "@/api/lib/notifications/notification-items";
 import { withoutMuted } from "@/api/lib/notifications/notification-mutes";
@@ -238,20 +239,21 @@ export const createPushDeliveryDeps = (
       .from(notifications)
       .where(eq(notifications.id, notificationId))
       .limit(1);
-    if (row === undefined) {
+    const live = row === undefined ? null : toLiveNotification(row);
+    if (live === null) {
       return null;
     }
-    const userId = brandPersistedUserId(row.userId);
+    const userId = brandPersistedUserId(live.userId);
     const overrides = await readNotificationOverrides(db, [userId]);
     return {
       userId,
-      organizationId: brandPersistedOrganizationId(row.organizationId),
+      organizationId: brandPersistedOrganizationId(live.organizationId),
       pushEnabled:
         notificationChannelEnabled(
           overrides.get(userId) ?? {},
-          row.kind,
+          live.kind,
           NOTIFICATION_CHANNEL.PUSH,
-        ) && (await withoutMuted(db, [{ ...row, userId }])).length > 0,
+        ) && (await withoutMuted(db, [{ ...live, userId }])).length > 0,
     };
   },
   // Read under the recipient's membership as it stands now: the same row
@@ -280,10 +282,11 @@ export const createPushDeliveryDeps = (
         .from(notifications)
         .where(and(eq(notifications.id, notificationId), unread))
         .limit(1);
-      if (row === undefined) {
+      const live = row === undefined ? null : toLiveNotification(row);
+      if (live === null) {
         return null;
       }
-      const { metadata, ...pointer } = row;
+      const { metadata, ...pointer } = live;
       return {
         notification: {
           ...pointer,

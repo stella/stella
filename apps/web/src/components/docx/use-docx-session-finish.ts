@@ -4,18 +4,22 @@ import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { sleep } from "@stll/concurrency/sleep";
+import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
-import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-session-writes";
+import {
+  hasReviewSessionWrites,
+  settleReviewSessionWrites,
+} from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
-import { getTranslator } from "@/i18n/translator";
-import type { TranslationKey } from "@/i18n/types";
+import type { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 import {
   checkpointBeforeLeave,
+  type FinishAfterCheckpoints,
   type FinishAfterDrain,
 } from "./checkpoint-protocol";
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
@@ -27,62 +31,45 @@ import type {
 import { finishDocxDraft } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { holdsUnwrittenChanges } from "./editor-snapshot";
-import type { SnapshotEditor } from "./editor-snapshot";
+import type { SnapshotEditor, SnapshotResult } from "./editor-snapshot";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
-import { activeDraft, checkpointLeaveAction } from "./use-edit-session.logic";
+import {
+  activeDraft,
+  checkpointLeaveAction,
+  finishNoticeId,
+  isStorageFull,
+} from "./use-edit-session.logic";
 
 /** Closing never waits longer than this for a decision being saved. */
 const PENDING_DECISIONS_WAIT_MS = 5000;
 
 /** Why the editor could not hand over a document to save. */
 class DocxSaveUnavailableError extends TaggedError("DocxSaveUnavailableError")<{
-  reason: "editorUnmounted" | "serializeFailed";
   message: string;
 }> {}
-
-const SAVE_UNAVAILABLE = {
-  editorUnmounted: {
-    message: "The editor closed before its changes were saved.",
-    title: "folio.saveEditorUnavailableTitle",
-    description: "folio.saveEditorUnavailableDescription",
-  },
-  serializeFailed: {
-    message: "The editor could not serialize the document.",
-    title: "folio.saveSerializeFailedTitle",
-    description: "folio.saveSerializeFailedDescription",
-  },
-} as const satisfies Record<
-  DocxSaveUnavailableError["reason"],
-  { message: string; title: TranslationKey; description: TranslationKey }
->;
-
-const notifySaveUnavailable = (reason: DocxSaveUnavailableError["reason"]) => {
-  const { message, title, description } = SAVE_UNAVAILABLE[reason];
-  const t = getTranslator();
-  notifyUserError(new DocxSaveUnavailableError({ reason, message }), t(title), {
-    description: t(description),
-  });
-};
 
 type UseDocxEditSessionOptions = {
   entityId: string;
   fieldId: string;
   finalizedBufferRef: RefObject<ArrayBuffer | null>;
-  onClose: () => void;
-  /** The edit ended in this version; told instead of `onClose`. */
-  onSaved: ((fieldId: string) => void) | undefined;
+  host: {
+    onClose: () => void;
+    /** The edit ended in this version; told instead of `onClose`. */
+    onSaved?: ((fieldId: string) => void) | undefined;
+    /**
+     * Writes each saved version to the document's SharePoint file, as a
+     * co-editing room's published version is. Required, so an editor cannot
+     * leave a saved version behind.
+     */
+    sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  };
   optimisticPreviewRef: RefObject<OptimisticPreviewFile | null>;
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
   previewFile: DocxPreviewFile | null;
   propertyId: string;
-  /**
-   * Writes each saved version to the document's SharePoint file, as a
-   * co-editing room's published version is. Required, so an editor cannot
-   * leave a saved version behind.
-   */
-  sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
+  setAutosaveStatus: (status: AutosaveStatus) => void;
   workspaceId: string;
 };
 
@@ -95,13 +82,12 @@ export const useDocxEditSession = ({
   entityId,
   fieldId,
   finalizedBufferRef,
-  onClose,
-  onSaved,
+  host: { onClose, onSaved, sharepoint },
   optimisticPreviewRef,
   preservedLoadedBufferRef,
   previewFile,
   propertyId,
-  sharepoint,
+  setAutosaveStatus,
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
@@ -142,17 +128,21 @@ export const useDocxEditSession = ({
         onClose();
       }
     },
+    onStorageFull: () => setAutosaveStatus("storageFull"),
   });
 
 export type UseDocxSessionFinishOptions = {
-  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
+  finishAfterCheckpoints: FinishAfterCheckpoints;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "state">;
+  editSession: Pick<
+    EditSession,
+    "finalize" | "isDirty" | "state" | "explainBlockedSave"
+  >;
   editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
@@ -197,33 +187,35 @@ export const useDocxSessionFinish = ({
 
   // The server owns the no-change decision. A resumed checkpoint can
   // contain edits even when this particular editor hasn't received input.
-  const commit = async () => {
+  const commit = async (): Promise<boolean> => {
     const result = await Result.tryPromise({
       try: holdingSharepointSave(entityId, finalizeActiveSession),
       catch: (error) => error,
     });
     if (Result.isError(result)) {
-      notifyUserError(result.error, t("common.networkError"));
+      notifyUserError(result.error, t("common.networkError"), {
+        id: finishNoticeId(fieldId),
+      });
       return false;
     }
     return result.value;
   };
 
+  const { leaveUnwritten, reportStorageFull } = useUnwrittenLeave({
+    commit,
+    explainBlockedSave: editSession.explainBlockedSave,
+    fieldId,
+    hasSessionChangesRef,
+    setAutosaveStatus,
+  });
+
+  // The document can change while the leave waits.
+  const isDirtyNow = useLatestCallback(() => isDirty);
+
   const finalize: FinishAfterDrain = async (prepare) => {
-    // Soft, non-blocking reminder: if AI suggestions are still pending
-    // for this entity, note it once before finalizing. Purely
-    // informational — finalize proceeds either way (the suggestions
-    // persist and can be reviewed after).
-    const pendingSuggestionCount =
-      useReviewStore
-        .getState()
-        .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;
-    if (pendingSuggestionCount > 0) {
-      stellaToast.info(
-        t("docxReview.finalizePendingNote", {
-          count: pendingSuggestionCount,
-        }),
-      );
+    const count = pendingSuggestionCount(entityId);
+    if (count > 0) {
+      stellaToast.info(t("docxReview.finalizePendingNote", { count }));
     }
 
     if (isCollaborativeEditing) {
@@ -243,23 +235,29 @@ export const useDocxSessionFinish = ({
     const ref = editorRef.current;
     if (
       !shouldFinalizeEditSession({
-        isDirty,
+        isDirty: isDirtyNow(),
         hasSessionChanges: hasSessionChangesRef.current,
         hasPendingEditorChanges: holdsUnwrittenChanges(ref),
       })
     ) {
       return await commit();
     }
-    const snapshot = await checkpointBeforeLeave(
-      prepare,
-      editorRef,
-      (reason) => {
-        setAutosaveStatus("failed");
-        notifySaveUnavailable(reason);
-      },
-    );
+    setAutosaveStatus("syncing");
+    const snapshot = await checkpointBeforeLeave(prepare, editorRef, () => {
+      setAutosaveStatus("failed");
+      notifyUserError(
+        new DocxSaveUnavailableError({
+          message: "The editor closed before its changes were saved.",
+        }),
+        t("folio.saveEditorUnavailableTitle"),
+        { description: t("folio.saveEditorUnavailableDescription") },
+      );
+    });
     if (!snapshot) {
       return false;
+    }
+    if (snapshot.type === "unwritten") {
+      return await leaveUnwritten(snapshot);
     }
     const { buffer } = snapshot;
     const leave = checkpointLeaveAction(snapshot, {
@@ -278,8 +276,16 @@ export const useDocxSessionFinish = ({
         setAutosaveStatus("failed");
         return false;
       case "report":
+        if (isStorageFull(snapshot.checkpoint)) {
+          reportStorageFull(snapshot.checkpoint.error);
+          return false;
+        }
         setAutosaveStatus("failed");
+        if (editSession.explainBlockedSave()) {
+          return false;
+        }
         notifyUserError(leave.error, t("folio.saveCheckpointFailedTitle"), {
+          id: finishNoticeId(fieldId),
           description: t("folio.saveCheckpointFailedDescription"),
         });
         return false;
@@ -309,19 +315,26 @@ export const useDocxSessionFinish = ({
   };
 
   return {
+    leaveWithCopy: async (leave: () => boolean) =>
+      await leaveConfirmedCopy(
+        {
+          state,
+          isCollaborativeEditing,
+          entityId,
+          finishAfterCheckpoints,
+          hasSessionChangesRef,
+        },
+        leave,
+      ),
     handleFinalize: async () => {
       if (state.status === "released" && state.reason === "ended") {
         // The server has the person's text, and there is no session to finish.
         onClose();
         return true;
       }
-      // A decision that comes back refused still changes the document, so one
-      // on its way gets a moment. The last save names an acceptance nobody has
-      // answered yet, and the version accepts it with its text.
-      await Promise.race([
-        settleReviewSessionWrites(entityId),
-        sleep(PENDING_DECISIONS_WAIT_MS),
-      ]);
+      const decisions = hasReviewSessionWrites(entityId)
+        ? waitForDecisions(entityId)
+        : undefined;
       const draft = activeDraft(state);
       return await finishAfterCheckpoints(
         draft === null
@@ -330,7 +343,139 @@ export const useDocxSessionFinish = ({
             // that save leaves the draft to the version as well.
             async (prepare) =>
               await finishDocxDraft(draft, async () => await finalize(prepare)),
+        decisions,
       );
     },
   };
 };
+
+type UnwrittenSnapshot = Extract<SnapshotResult, { type: "unwritten" }>;
+
+type UseUnwrittenLeaveOptions = Pick<
+  UseDocxSessionFinishOptions,
+  "fieldId" | "hasSessionChangesRef" | "setAutosaveStatus"
+> &
+  Pick<UseDocxSessionFinishOptions["editSession"], "explainBlockedSave"> & {
+    commit: () => Promise<boolean>;
+  };
+
+/** Leaving a document that was not stored: what the person can do differs. */
+const useUnwrittenLeave = ({
+  commit,
+  explainBlockedSave,
+  fieldId,
+  hasSessionChangesRef,
+  setAutosaveStatus,
+}: UseUnwrittenLeaveOptions) => {
+  const t = useTranslations();
+
+  const reportStorageFull = (error: APIError) => {
+    setAutosaveStatus("storageFull");
+    notifyUserError(error, t("folio.notSavedStorageFull"), {
+      id: finishNoticeId(fieldId),
+      description: t("folio.storageFullDescription"),
+    });
+  };
+
+  const leaveUnwritten = async ({
+    checkpoint,
+    text,
+  }: UnwrittenSnapshot): Promise<boolean> => {
+    if (text.type !== "kept" && isStorageFull(checkpoint)) {
+      reportStorageFull(checkpoint.error);
+      return text.type === "recover" && (await text.recover());
+    }
+    switch (text.type) {
+      case "kept": {
+        setAutosaveStatus("kept");
+        // The last checkpoint would publish an earlier draft, not this text.
+        if (text.end && typeof text.end === "object") {
+          text.end.ask();
+          return false;
+        }
+        if (text.end === null) {
+          if (!(await commit())) {
+            // Locking during finalization resets the status. The copy still holds the changes.
+            setAutosaveStatus("kept");
+            return false;
+          }
+        } else {
+          text.end();
+        }
+        hasSessionChangesRef.current = false;
+        stellaToast.add({
+          title: t("folio.unsavedCopyKeptTitle"),
+          description: t("folio.unsavedCopyKeptDescription"),
+          type: "warning",
+        });
+        return true;
+      }
+      case "recover":
+        setAutosaveStatus("failed");
+        return await text.recover();
+      case "onScreen":
+        setAutosaveStatus("failed");
+        if (explainBlockedSave()) {
+          return false;
+        }
+        notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
+          id: finishNoticeId(fieldId),
+          description: t("folio.unsavedCopyNotKeptDescription"),
+        });
+        return false;
+      default:
+        text satisfies never;
+        return panic("Unhandled unwritten text");
+    }
+  };
+
+  return { leaveUnwritten, reportStorageFull };
+};
+
+const leaveConfirmedCopy = async (
+  {
+    state,
+    isCollaborativeEditing,
+    entityId,
+    finishAfterCheckpoints,
+    hasSessionChangesRef,
+  }: Pick<
+    UseDocxSessionFinishOptions,
+    "entityId" | "finishAfterCheckpoints" | "hasSessionChangesRef"
+  > &
+    Pick<EditSession, "state"> &
+    Pick<DocxBrowserCollaboration, "isCollaborativeEditing">,
+  leave: () => boolean,
+) => {
+  if (
+    isCollaborativeEditing ||
+    state.status !== "editing" ||
+    hasReviewSessionWrites(entityId)
+  ) {
+    return false;
+  }
+  return await finishAfterCheckpoints(
+    async () =>
+      await finishDocxDraft(state.draft, async () => {
+        const left = leave();
+        if (left) {
+          hasSessionChangesRef.current = false;
+        }
+        return await Promise.resolve(left);
+      }),
+  );
+};
+
+// A refused decision can still change the document, so give pending writes
+// a moment to settle before the final snapshot.
+const waitForDecisions = async (entityId: string) =>
+  await Promise.race([
+    settleReviewSessionWrites(entityId),
+    sleep(PENDING_DECISIONS_WAIT_MS),
+  ]);
+
+// Pending suggestions remain available after the document is closed.
+const pendingSuggestionCount = (entityId: string) =>
+  useReviewStore
+    .getState()
+    .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;

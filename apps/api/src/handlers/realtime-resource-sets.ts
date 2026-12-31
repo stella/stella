@@ -1,4 +1,4 @@
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE, SKILL_ACCESS_RESOURCE_TYPES } from "@stll/api-contract";
 
 import {
   noResourceSetUpdates,
@@ -133,10 +133,6 @@ export const fieldRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.FIELD,
 );
 
-export const flowRunRealtimeUpdates = workspaceResourceSetUpdates(
-  RESOURCE_TYPE.FLOW_RUN,
-);
-
 export const invoiceRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.INVOICE,
 );
@@ -185,12 +181,14 @@ export const sharepointRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.ORGANIZATION,
 );
 
-export const skillRealtimeUpdates = organizationResourceSetUpdates([
-  RESOURCE_TYPE.AGENT_SKILL,
-  RESOURCE_TYPE.AGENT_SKILL_COMMENT,
-  RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
-  RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
-  RESOURCE_TYPE.AGENT_SKILL_REVISION,
+export const skillRealtimeUpdates = organizationResourceSetUpdates(
+  SKILL_ACCESS_RESOURCE_TYPES,
+);
+
+/** Whoever joins or leaves a group gets or loses the skills shared with it. */
+export const organizationGroupRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.ORGANIZATION,
+  ...SKILL_ACCESS_RESOURCE_TYPES,
 ]);
 
 export const styleSetRealtimeUpdates = organizationResourceSetUpdates(

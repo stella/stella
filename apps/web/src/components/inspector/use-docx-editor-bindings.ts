@@ -5,6 +5,7 @@ import type { DocxCompatibility } from "@stll/folio-react";
 import { useLatestCallback } from "@stll/ui/effects";
 
 import type { DocxEditorSlotBindings } from "@/components/docx/docx-editor-host.logic";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 
@@ -14,7 +15,9 @@ type UseDocxEditorBindingsOptions = {
   setDocxCompatibilityByTab: Dispatch<
     SetStateAction<Map<string, DocxCompatibility>>
   >;
-  setDocxScrollTopByTab: Dispatch<SetStateAction<Map<string, number>>>;
+  setDocxPositionByTab: Dispatch<
+    SetStateAction<Map<string, DocxReadingPosition>>
+  >;
   setEditingDocxTabId: Dispatch<SetStateAction<string | null>>;
   setScaleOffsets: Dispatch<SetStateAction<Map<string, number>>>;
   tabId: string;
@@ -28,7 +31,7 @@ export const useDocxEditorBindings = ({
   docxActionsRef,
   onError,
   setDocxCompatibilityByTab,
-  setDocxScrollTopByTab,
+  setDocxPositionByTab,
   setEditingDocxTabId,
   setScaleOffsets,
   tabId,
@@ -37,8 +40,8 @@ export const useDocxEditorBindings = ({
   // parsed) or failed: what a restored viewer waits for before settling.
   const [isDocumentReady, setIsDocumentReady] = useState(false);
 
-  const handleScrollTopChange = (scrollTop: number) => {
-    setDocxScrollTopByTab((prev) => {
+  const handleScrollTopChange = (scrollTop: DocxReadingPosition) => {
+    setDocxPositionByTab((prev) => {
       if (prev.get(tabId) === scrollTop) {
         return prev;
       }
@@ -75,7 +78,7 @@ export const useDocxEditorBindings = ({
     if (savedFieldId === tabId) {
       return;
     }
-    setDocxScrollTopByTab((prev) => {
+    setDocxPositionByTab((prev) => {
       const scrollTop = prev.get(tabId);
       if (scrollTop === undefined) {
         return prev;

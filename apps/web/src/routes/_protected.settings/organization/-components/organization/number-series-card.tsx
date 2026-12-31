@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -301,6 +302,8 @@ const NumberSeriesCardBody = ({
                     setPickedDate(next);
                   }
                 }}
+                yearlessDate="nearest"
+                variant="field"
               />
             ) : (
               <QueryViewFeedback view={today} />
@@ -338,33 +341,21 @@ const NumberSeriesCardBody = ({
                   </p>
                   <BidiText>{dialog.series.name}</BidiText>
                 </DialogPanel>
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    disabled={mutation.isPending}
-                    disabledReason={t("common.archiving")}
-                    onClick={close}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={mutation.isPending}
-                    disabledReason={t("common.archiving")}
-                    onClick={() =>
-                      detached(
-                        run({ type: "archive", id: dialog.series.id }),
-                        "number-series.archive",
-                      )
-                    }
-                  >
-                    {t("common.archive")}
-                  </Button>
-                </DialogFooter>
+                <ArchiveSeriesFooter
+                  close={close}
+                  pending={mutation.isPending}
+                  onConfirm={() =>
+                    detached(
+                      run({ type: "archive", id: dialog.series.id }),
+                      "number-series.archive",
+                    )
+                  }
+                />
               </>
             ) : (
               <NumberSeriesForm
                 key={dialog.type === "edit" ? dialog.series.id : "new"}
+                organizationId={organizationId}
                 {...(dialog.type === "edit" ? { series: dialog.series } : {})}
                 pending={mutation.isPending}
                 onCancel={close}
@@ -396,3 +387,42 @@ const SeriesPreviewCell = ({
   ) : (
     <NumberSeriesPreview {...series} date={date} />
   );
+
+const ArchiveSeriesFooter = ({
+  close,
+  pending,
+  onConfirm,
+}: {
+  close: () => void;
+  pending: boolean;
+  onConfirm: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <DialogFooter>
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            variant="outline"
+            disabled={pending}
+            disabledReason={t("common.archiving")}
+            onClick={close}
+          >
+            {t("common.cancel")}
+          </Button>
+        }
+        main={
+          <Button
+            variant="destructive"
+            disabled={pending}
+            disabledReason={t("common.archiving")}
+            onClick={onConfirm}
+          >
+            {t("common.archive")}
+          </Button>
+        }
+      />
+    </DialogFooter>
+  );
+};

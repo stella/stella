@@ -16,16 +16,9 @@ const playbookDefinitionFields = {
 
 export const playbookDefinitionBodySchema = v.object(playbookDefinitionFields);
 
-/**
- * Create's body plus the concurrency token. `expectedUpdatedAt` is optional
- * so scripted callers (MCP, CLI) that never loaded the definition in an
- * editor keep working; the editor always sends it and so gets the
- * stale-overwrite guard. Drop the optionality once every writer is an editor
- * round-trip.
- */
 export const updatePlaybookDefinitionBodySchema = v.object({
   ...playbookDefinitionFields,
-  expectedUpdatedAt: v.exactOptional(expectedUpdatedAtSchema),
+  expectedUpdatedAt: expectedUpdatedAtSchema,
 });
 
 export const approvePlaybookDefinitionBodySchema = v.object({

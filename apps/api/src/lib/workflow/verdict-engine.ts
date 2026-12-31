@@ -29,9 +29,11 @@ import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { UNTRUSTED_DOCUMENT_INSTRUCTION } from "@/api/lib/workflow/ai-prompts";
 import {
   buildPassageListMessage,
+  passageNamedBy,
   sharePassages,
   verifiedPassageTexts,
 } from "@/api/lib/workflow/cited-passages";
+import type { NamedPassage } from "@/api/lib/workflow/cited-passages";
 import type {
   AIJustification,
   AIResult,
@@ -415,6 +417,8 @@ type TierMatchVerdict = {
   tier: VerdictTier;
   rationale: string;
   matchedRef?: VerdictMatchedRef;
+  /** The one passage the ideal language stands in for, when one is named. */
+  deviatingPassage?: NamedPassage;
 };
 
 // Empty resolved tiers: no ideal, no fallbacks, no acceptable/red-line rules.
@@ -518,7 +522,7 @@ export type GradeTierMatchArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
 };
 
 export const gradeTierMatch = async ({
@@ -564,7 +568,7 @@ export const gradeTierMatch = async ({
     },
     sessionId: entityVersionId,
     traceId: Bun.randomUUIDv7(),
-    ...(usageMetering ? { usageMetering } : {}),
+    usageMetering,
   });
 
   return await Result.tryPromise({
@@ -624,7 +628,13 @@ const TIER_MATCH_BATCH_SYSTEM_PROMPT =
   "passages listed before the items are shared, and an item uses only the ones " +
   "it names. " +
   "Grade every item on its own, keep its item number, and return exactly one " +
-  "verdict per item.";
+  "verdict per item. " +
+  'When an item is a "deviation", has ideal language and names more than one ' +
+  "passage, set deviatingPassage to the label of the one passage the ideal " +
+  "language should replace in full. Omit it unless exactly one passage states " +
+  "the departing term, and replacing that passage would neither delete an " +
+  "unrelated term nor repeat or contradict what the item's other passages " +
+  "say. Never choose a heading.";
 
 /** Read by the structured-output role contract test. @public */
 export const tierMatchBatchSchema = v.strictObject({
@@ -632,6 +642,8 @@ export const tierMatchBatchSchema = v.strictObject({
     v.strictObject({
       item: v.pipe(v.number(), v.integer(), v.minValue(1)),
       ...tierMatchSchema.entries,
+      /** Label of the passage to replace, as the prompt lists it ("P2"). */
+      deviatingPassage: v.optional(v.string()),
     }),
   ),
 });
@@ -707,7 +719,7 @@ export const gradeTierMatches = async ({
     },
     sessionId: entityVersionId,
     traceId: Bun.randomUUIDv7(),
-    ...(usageMetering ? { usageMetering } : {}),
+    usageMetering,
   });
 
   return await Result.tryPromise({
@@ -734,6 +746,7 @@ export const gradeTierMatches = async ({
         outputSchema: tierMatchBatchSchema,
       });
 
+      const shared = sharePassages(pending);
       for (const verdict of result.verdicts) {
         const item = pending.at(verdict.item - 1);
         // A number outside the batch, or a second answer for one item, is
@@ -742,10 +755,16 @@ export const gradeTierMatches = async ({
           continue;
         }
         const matchedRef = resolveMatchedRef(verdict.matched, item.tiers);
+        const label = verdict.deviatingPassage?.trim();
+        const deviatingPassage =
+          label === undefined || label === ""
+            ? undefined
+            : passageNamedBy({ shared, itemIndex: verdict.item - 1, label });
         verdicts.set(item.key, {
           tier: verdict.tier,
           rationale: verdict.rationale,
           ...(matchedRef === undefined ? {} : { matchedRef }),
+          ...(deviatingPassage === undefined ? {} : { deviatingPassage }),
         });
       }
       return verdicts;
@@ -868,7 +887,7 @@ export type ComputeVerdictBatchArgs = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   /** External model-dispatch boundary; supplied by focused tests. */
   gradeTierMatch?: typeof gradeTierMatch | undefined;
 };

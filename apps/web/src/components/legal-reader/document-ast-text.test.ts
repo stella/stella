@@ -11,6 +11,11 @@ import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
+import {
+  STATUTE_MASTHEAD_CLASS_NAMES,
+  STATUTE_MASTHEAD_PENDING_REM,
+} from "@/features/statutes/components/statute-text.pending";
+
 import { renderReaderFixture as renderToStaticMarkup } from "../../../../../packages/decision-reader/tests/reader-adapters";
 
 // A statute is navigated by its containers (Část, Hlava, Díl, Oddíl) and
@@ -79,6 +84,25 @@ const weightOf = (level: HeadingLevel): number => {
 
   return found[1];
 };
+
+test("every masthead line follows the reader's text size", () => {
+  for (const [line, classes] of Object.entries(STATUTE_MASTHEAD_CLASS_NAMES)) {
+    if (line === "root") {
+      continue;
+    }
+    expect(classes, line).toMatch(SCALED_REM);
+  }
+});
+
+test("the loading masthead's lines are the size of the lines they stand for", () => {
+  const sizes = Object.fromEntries(
+    Object.entries(STATUTE_MASTHEAD_CLASS_NAMES).map(([line, classes]) => [
+      line,
+      Number(SCALED_REM.exec(classes)?.groups?.["rem"]),
+    ]),
+  );
+  expect(sizes).toMatchObject(STATUTE_MASTHEAD_PENDING_REM);
+});
 
 describe("statute heading emphasis", () => {
   test("size never grows with depth and bottoms out at the body size", () => {

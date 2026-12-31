@@ -1,12 +1,13 @@
 import type { ToolResultOutcome } from "@tanstack/ai";
 import {
   convertMessagesToModelMessages,
+  INTERRUPT_BINDING_METADATA_KEY,
   StreamProcessor,
   uiMessagesToWire,
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_RICH_PART_LIMITS,
@@ -423,8 +424,8 @@ describe("persisted chat message parts", () => {
     );
   });
 
-  test("stores a result that orders its output's keys another way as the output alone", () => {
-    assertProperty(
+  test("stores a result that orders its output's keys another way as the output alone", async () => {
+    await assertProperty(
       "stores a result that orders its output's keys another way as the output alone",
       fc.property(
         fc.oneof(toolFields, fc.array(toolFields), fc.jsonValue()),
@@ -449,8 +450,8 @@ describe("persisted chat message parts", () => {
     );
   });
 
-  test("keeps any other text of a result letter for letter", () => {
-    assertProperty(
+  test("keeps any other text of a result letter for letter", async () => {
+    await assertProperty(
       "keeps any other text of a result letter for letter",
       fc.property(
         toolFields.map((fields) => ({ ...fields, hits: 1, status: "found" })),
@@ -748,7 +749,13 @@ describe("persisted chat message parts", () => {
             name !== FOLIO_AGENT_TOOL_NAMES.readSelection &&
             name !== FOLIO_AGENT_TOOL_NAMES.scrollToBlock,
         )
-        .map((name) => ({ name, executor: "client" }) as const),
+        .map(
+          (name) =>
+            ({
+              name,
+              executor: "client",
+            }) as const,
+        ),
       ...(
         [
           ASK_USER_TOOL_NAME,
@@ -756,7 +763,13 @@ describe("persisted chat message parts", () => {
           REQUEST_SECRET_TOOL_NAME,
           BROWSER_CONTROL_TOOL_NAME,
         ] as const
-      ).map((name) => ({ name, executor: "client" }) as const),
+      ).map(
+        (name) =>
+          ({
+            name,
+            executor: "client",
+          }) as const,
+      ),
     ] as const;
     for (const { name, executor } of definitions) {
       const call = {
@@ -1341,8 +1354,8 @@ describe("chat attachment parts", () => {
     }
   });
 
-  test("persists only canonical rich output fields", () => {
-    assertProperty(
+  test("persists only canonical rich output fields", async () => {
+    await assertProperty(
       "persists only canonical rich output fields",
       fc.property(
         fc.jsonValue(),
@@ -1376,8 +1389,8 @@ describe("chat attachment parts", () => {
     );
   });
 
-  test("bounds every mixed rich-part sequence and reaches a fixed point", () => {
-    assertProperty(
+  test("bounds every mixed rich-part sequence and reaches a fixed point", async () => {
+    await assertProperty(
       "bounds every mixed rich-part sequence and reaches a fixed point",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 100 }),
@@ -1422,8 +1435,8 @@ describe("chat attachment parts", () => {
     expect(budgeted.droppedPartTypes.length).toBeGreaterThan(0);
   });
 
-  test("restores exactly the persisted server-owned sequence", () => {
-    assertProperty(
+  test("restores exactly the persisted server-owned sequence", async () => {
+    await assertProperty(
       "restores exactly the persisted server-owned sequence",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 20 }),
@@ -1580,4 +1593,88 @@ test("rejects unknown tool outcomes at the wire boundary", () => {
       type: "tool-result",
     }),
   ).toBe(false);
+});
+
+describe("the run a stored interrupt is read under", () => {
+  const messageId = toSafeId<"chatMessage">(
+    "00000000-0000-7000-8000-000000000001",
+  );
+  const TURN_RUN_ID = "run-1767000000000-b2c3d4";
+  const storedAnswer = (interruptedRunId: string | undefined) => {
+    const interrupt = {
+      id: "approval_call-1",
+      reason: "tool_call",
+      toolCallId: "call-1",
+      ...(interruptedRunId === undefined
+        ? {}
+        : {
+            metadata: {
+              kind: "approval",
+              [INTERRUPT_BINDING_METADATA_KEY]: {
+                v: 1,
+                interruptedRunId,
+                toolCallId: "call-1",
+              },
+            },
+          }),
+    };
+    return {
+      content: chatMessageContentFromMessage(
+        toPersistableChatMessage({
+          id: messageId,
+          metadata: {
+            resumeSnapshot: {
+              pendingInterrupts: [interrupt],
+              resumeState: {
+                runId: TURN_RUN_ID,
+                threadId: "00000000-0000-7000-8000-000000000002",
+              },
+            },
+          },
+          parts: [{ content: "Shall I?", type: "text" }],
+          role: "assistant",
+        }),
+      ),
+      id: messageId,
+      role: "assistant",
+    } as const;
+  };
+  const runOf = (stored: ReturnType<typeof storedAnswer>) =>
+    chatMessageFromPersisted(stored).metadata?.resumeSnapshot
+      ?.pendingInterrupts;
+
+  test.each([
+    { asked: "in the turn itself", storedUnder: TURN_RUN_ID },
+    {
+      asked: "before the turn went on in a run of its own",
+      storedUnder: "run-1766999999999-a1b2c3",
+    },
+    {
+      asked: "by a sub-agent, under the run that started it",
+      storedUnder: `${TURN_RUN_ID}:subagent-1767000000001-e5f6a7b`,
+    },
+    {
+      asked: "in a turn another task took over",
+      storedUnder: "chat-run-00000000-0000-7000-8000-000000000003",
+    },
+    { asked: "on the member's computer", storedUnder: undefined },
+  ])("stays as stored where it was asked $asked", ({ storedUnder }) => {
+    const stored = storedAnswer(storedUnder);
+    expect(runOf(stored)).toEqual(
+      stored.content.metadata?.resumeSnapshot?.pendingInterrupts,
+    );
+  });
+
+  test.each([
+    { attempt: "chat-1767000000000-k3x9q2a", offers: "no sub-agent" },
+    { attempt: "run-1767000000000", offers: "the browsing sub-agent" },
+  ])(
+    "is the turn's where an attempt of a turn that offers $offers asked",
+    ({ attempt }) => {
+      expect(runOf(storedAnswer(attempt))).toEqual(
+        storedAnswer(TURN_RUN_ID).content.metadata?.resumeSnapshot
+          ?.pendingInterrupts,
+      );
+    },
+  );
 });

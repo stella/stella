@@ -20,7 +20,6 @@ import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
 import {
   invitation,
   member,
-  organization,
   organizationSsoPolicy,
 } from "@/api/db/auth-schema";
 import {
@@ -31,7 +30,10 @@ import {
 import type { USAGE_POLICY_PRICE_BASES } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { countOrganizationActiveSeats } from "@/api/lib/db/sso-provisioning";
+import {
+  countOrganizationActiveSeats,
+  readOrganizationMemberCapacity,
+} from "@/api/lib/db/member-admission/member-limits";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isSyntheticPrincipal } from "@/api/lib/synthetic-principal/constants";
@@ -67,27 +69,6 @@ const readOrganizationAccessState = async (
       .where(eq(organizationAccessStates.organizationId, organizationId))
       .limit(1)
   ).at(0)?.state;
-
-/**
- * The organization's member capacity, or null when nothing bounds it: the
- * value the member insert trigger enforces. The capacity function executes
- * on the owner connection only.
- */
-export const readOrganizationMemberCapacity = async (
-  db: Pick<Transaction, "select">,
-  organizationId: SafeId<"organization">,
-): Promise<number | null> => {
-  const rows = await db
-    .select({
-      capacity: sql<
-        number | null
-      >`organization_member_capacity(${organization.id})`,
-    })
-    .from(organization)
-    .where(eq(organization.id, organizationId))
-    .limit(1);
-  return rows.at(0)?.capacity ?? null;
-};
 
 const countPendingInvitations = async (
   db: Pick<Transaction, "select">,

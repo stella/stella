@@ -2,11 +2,11 @@
  * Runtime-asset smoke for the API image.
  *
  * The container loads several runtimes and external assets lazily: the native
- * anonymization engine and the QuickJS sandbox WASM from bundle sidecars,
- * embedded file signatures, worker bundles with their sidecars and OCR
- * models. apps/api/Dockerfile bundles this entry like the server and
- * runs it in a throwaway stage on top of the runner filesystem; a missing or
- * unloadable dependency fails the image build.
+ * anonymization engine from a bundle sidecar, embedded file signatures,
+ * worker bundles with their sidecars and OCR models. apps/api/Dockerfile
+ * bundles this entry like the server and runs it in a throwaway stage on top
+ * of the runner filesystem; a missing or unloadable dependency fails the image
+ * build.
  *
  * Self-contained on purpose: no env module, no DB client. Each probe drives
  * the real loader, and every runtime worker is spawned for real on a sample
@@ -32,7 +32,6 @@ import {
 } from "@/api/lib/files/pdf-signing/stamp-font";
 import { layoutStampRow } from "@/api/lib/files/pdf-signing/stamp-layout";
 import { stampTextCheck } from "@/api/lib/files/pdf-signing/stamp-text";
-import { newQuickJsAsyncContext } from "@/api/lib/quickjs-runtime";
 import {
   RUNTIME_WORKER_FILES,
   RUNTIME_WORKER_SIDECAR_FILES,
@@ -48,17 +47,6 @@ const probe = async (label: string, run: () => Promise<void> | void) => {
 
 await probe("bundled template packs", async () => {
   await checkBundledPublicTemplates(process.env["TEMPLATE_PACKS_CONTENT_DIR"]);
-});
-
-await probe("quickjs sandbox wasm", async () => {
-  const context = await newQuickJsAsyncContext();
-  const handle = context.unwrapResult(context.evalCode("6 * 7"));
-  const value = context.getNumber(handle);
-  handle.dispose();
-  context.dispose();
-  if (value !== 42) {
-    panic(`quickjs evaluated 6 * 7 to ${value}`);
-  }
 });
 
 await probe("file signatures", async () => {

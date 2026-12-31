@@ -249,6 +249,17 @@ by the RC run.
    those from this release's tarballs, and they publish before the CLI, in
    dependency order. Dependencies npm already serves come from the registry,
    so a rerun after a partial publish resumes with what is left.
+   The CLI's standalone executables come first: all five platforms are built,
+   signed and started on a clean runner, then published together with their
+   checksums as the GitHub release `cli-v<version>`, and only then does the CLI
+   go to npm. One platform that fails holds that CLI version back on npm, and
+   the next cut's npm-publish-lag gate names the failed job. Rerun the failed
+   jobs when the cause was the runner or a service. A cause in the source needs
+   a new CLI version, because the publication builds the release commit: list
+   the version that stays unpublished, with the reason, in
+   `scripts/withheld-npm-versions.json`, which takes a maintainer's explicit
+   approval, and fix the source under the next version. The files of a public
+   `cli-v` release are never replaced.
    Stable CLI publication accepts the release commit only once the release
    pull request has merged into `main` from its release branch, with a head
    that is that commit or descends from it. While that pull request is
@@ -316,7 +327,34 @@ running, keeps the unit held. With the rollout stopped, it reruns the full migra
 entrypoint to prove a fixed point with
 every online repair checked, and checks schema parity. Its summary records the
 base release and timings. `scripts/rehearse-migration-upgrade.sh` runs the rehearsal locally
-against an empty database.
+against an empty database, from the release named in `REHEARSAL_BASE_REF`.
+
+The job asks production which release it serves
+(`scripts/migration-rehearsal-base.ts`): two reads in a row must name the
+commit of one stable tag, or the job fails before the rehearsal starts. It
+reads again at the end. A promotion in between is a warning on a pull request
+and in the merge queue, and fails the rehearsal of a release candidate. While
+production gives no usable answer, the repository variable
+`MIGRATION_REHEARSAL_BASE` can name the base as `vX.Y.Z until
+YYYY-MM-DDTHH:MM:SSZ`, at most 24 hours ahead; an expired value, a later one or
+an unknown tag fails the job, and the summary says when the variable was used.
+Only whoever runs the promotion sets it. In any other repository the committed
+release record names the base, and production is not asked.
+
+- The 24 hours are judged when the job runs: a value set further ahead fails
+  now and becomes valid once its end is within a day.
+- During a rollout production gives two different answers: the variable does not
+  apply, the job fails and must run again.
+- When the variable named the base and production still gives no usable answer
+  at the end, the job only warns. Whoever promotes must then compare the base
+  with the served release by hand.
+
+That record, `apps/landing/src/data/changelog-release-dates.json`, runs one
+release behind: a release enters it with the next release pull request.
+`scripts/check-online-migration-lifecycle.ts` reads it on purpose. Do not make
+that check punctual without also checking that the pending online drain has
+finished: it looks only at the release, and an entry must not be finalized
+while its work is still being built.
 
 The CLI coupling gate refuses a pending changeset naming `@stll/cli`, a CLI
 version behind npm's `latest`, or a version equal to `latest` whose generated
@@ -350,6 +388,50 @@ re-dispatch `release.yml` with `acknowledge_unhealthy_release` naming that previ
 release. Changing `packages/cli/package.json` on `main` does not publish the CLI;
 manual publication is recovery-only and requires the stable release currently
 served by production.
+
+### Desktop starts before publication
+
+For a new stable desktop build, the release workflow records the IDs and
+SHA-256 digests of the previous and candidate assets. It starts the signed
+versions in order on fresh macOS and Windows runners. Both must show a
+window at the expected version. The second launch must reuse the sample
+account and public device key, data directory and existing log. This check
+covers startup only. It does not exercise document or clipboard recovery.
+
+A runner that never reaches its first step gets one replacement. A failed
+application check stops publication. The previous updater feed and GitHub
+Latest remain in place. The candidate installers are available on the
+versioned release. Web and API deployment proceeds independently.
+
+If installer upload stops partway through, rerun the failed build jobs.
+Each platform reads the live updater feed immediately before upload. A
+partial upload can finish while the feed still serves the previous version.
+If the feed is unavailable, restore it before retrying. Once the feed serves
+the same or a newer desktop version, the build stops. Each channel uses
+its own feed. Only HTTP 404 indicates a first upload. Stable startup checks
+still require a previous signed release. Carry-forward skips the build.
+
+If the feed was already written, use `gh run rerun RUN_ID --failed` to
+finish the remaining steps without rebuilding installers. The stable
+publication step resumes invalidation for an identical version and platform
+map. Otherwise it requires the previous desktop version checked at startup.
+
+If a startup check stops publication, inspect the failed platform job.
+Use the numeric run ID from the Actions URL. Choose one command from a
+checkout of the workflow revision with GitHub CLI access to Actions.
+
+- To continue after addressing the cause, run
+  `bash scripts/desktop-starts/recover.sh continue RUN_ID`. This reruns
+  **Check desktop inputs** and its dependent jobs. Both platforms must pass
+  on the original assets and production must still serve the release.
+- To abandon this run, run
+  `bash scripts/desktop-starts/recover.sh drop RUN_ID`. This deletes its
+  check receipt. It leaves the signed assets and both public pointers alone.
+
+The receipt expires after 30 days. If it is missing, or an installer has
+changed, start a new release. These commands apply only before manifest
+publication. If GitHub runners are unavailable during an urgent release,
+the only way to change the check is a normal reviewed workflow pull request.
 
 ## Package Versions
 
@@ -470,3 +552,26 @@ days. The API then refuses it: its requests are answered with HTTP 426 and
   `apps/desktop/docs/managed-deployment.md`.
 - Desktop builds before 0.9.59 send no version and are not refused. A build made
   from a checkout reports the workspace version `0.0.1` and is always accepted.
+
+## Mobile preview
+
+Preview updates follow the production release when server code differs.
+Mobile Release Plan checks the production readiness commit against a published
+stable tag and selects the newest main snapshot with matching API inputs.
+A completed stable release requests another plan on main. The summary shows
+why an update waits when production or the release history cannot be verified.
+
+The comparison follows both Bun workspace graphs from `@stll/api`. It omits
+tests and documentation because they do not run in the service. Release
+preparation stamps workspace versions in manifests and the lockfile, the
+CLI's printed version, and the desktop support floor's minimum client version.
+These identify packages and desktop clients independently of the phone API.
+Other source, support policy fields, dependencies, resolutions, integrity
+hashes and patches still count.
+
+Preview TestFlight builds and over-the-air updates share one queue. Each
+checks the selected commit before checkout and again before upload, including
+manual runs. Successful runs record the built commit in the run title or,
+for a manual main build, the run's head SHA. A rollback leaves the newer
+preview in place and reports the mismatch. To inspect the current plan
+without releasing, leave the promotion field empty.

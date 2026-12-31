@@ -14,6 +14,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -23,6 +25,7 @@ import {
   CHAT_TOOL_GRANT_SCOPES,
   externalMcpConnectorSlugOf,
 } from "@stll/api-contract/chat-tool-grants";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { compareCodeUnit } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -115,6 +118,8 @@ type RecordedExchange = {
   page: RecordedPage;
   request: Record<string, unknown>;
   response: { body: string; status: number; turnId: string | null };
+  /** What the API answered for the input of each call that waits then. */
+  waitingInputs?: Record<string, ChatWaitingCallInput>;
 };
 type RecordedAction =
   | { messageId: string; text: string; type: "send" }
@@ -134,7 +139,10 @@ type RecordedAction =
   | { messageId: string; text: string; type: "continue" };
 type RecordedConversation = {
   initialPage: RecordedPage;
+  /** What the API answers for the calls that wait on `initialPage`. */
+  initialWaitingInputs?: RecordedExchange["waitingInputs"];
   scenario: string;
+  sendMode?: ChatSendMode;
   steps: { action: RecordedAction; exchanges: RecordedExchange[] }[];
   threadId: string;
 };
@@ -381,6 +389,30 @@ const createRecordedServer = (
     });
   };
 
+  /** The server keeps a call's input before its card reaches the page, so
+   *  the latest request's answers hold from its first event on. */
+  const waitingInputs = () =>
+    (
+      posted.at(-1)?.exchange ?? {
+        waitingInputs: recording.initialWaitingInputs,
+      }
+    ).waitingInputs ?? {};
+  const answerWaitingCall = (url: URL, method: string): Response | null => {
+    const call =
+      /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/waiting-calls\/(?<toolCallId>[^/]+)\/input$/u.exec(
+        url.pathname,
+      )?.groups;
+    if (
+      url.origin !== API_ORIGIN ||
+      method !== "GET" ||
+      call?.["threadId"] !== recording.threadId
+    ) {
+      return null;
+    }
+    const answer = waitingInputs()[call["toolCallId"] ?? ""];
+    return answer === undefined ? null : Response.json(answer);
+  };
+
   const fetch = async (
     input: string | URL | Request,
     init?: RequestInit,
@@ -413,6 +445,10 @@ const createRecordedServer = (
       url.pathname === `/v1/chat/threads/${recording.threadId}/queue`
     ) {
       return Response.json({ hold: null, items: [] });
+    }
+    const waitingCall = answerWaitingCall(url, method);
+    if (waitingCall !== null) {
+      return waitingCall;
     }
     if (
       url.origin === API_ORIGIN &&
@@ -515,6 +551,7 @@ const createRecordedServer = (
     /** Responses the page is still reading. */
     streaming: () => streaming,
     unexpected,
+    waitingInputs,
   };
 };
 
@@ -535,6 +572,7 @@ const openPage = async (
   } = {},
 ) =>
   await openChatThreadDomPage({
+    getSendMode: () => recording.sendMode ?? CHAT_SEND_MODE.rawOverride,
     organizationId,
     routeHandoff,
     threadId: recording.threadId,
@@ -649,6 +687,7 @@ const readScreen = (container: HTMLElement): ScreenState => {
 type PageToolCall = {
   approval?: { approved?: boolean; id: string } | undefined;
   id: string;
+  input?: unknown;
   name: string;
   output?: unknown;
   state: string;
@@ -831,9 +870,16 @@ const comparableRequests = (
     names.set(match, next);
     return next;
   };
+  // Whether the page has seen the chat stored is the tab's own knowledge, not
+  // part of the conversation: `chat-thread-presence` tests own it.
   return bodies.map((body): unknown =>
     JSON.parse(
-      withAliases(JSON.stringify(sortKeys(body)), idAliases)
+      withAliases(
+        JSON.stringify(sortKeys(body), (field, value: unknown) =>
+          field === "expectedThread" ? undefined : value,
+        ),
+        idAliases,
+      )
         .replaceAll(CLIENT_ID_PATTERN, rename)
         .replaceAll(INSTANT_PATTERN, "<instant>"),
     ),
@@ -877,15 +923,48 @@ const storedToolGrant = ({
   };
 };
 
+type SettledScreenOptions = {
+  check?: string;
+  container: HTMLElement;
+  expected: Partial<ScreenState>;
+};
+
+/**
+ * The screen once the page has settled. The page handles the end of an answer
+ * after the server has sent it, so a quiet server does not mean a settled
+ * page. This waits for what the page must show, lets the page finish, and
+ * reads again: a page that never gets there fails here, one that moves on
+ * fails the caller's own comparison.
+ */
+const readSettledScreen = async ({
+  check,
+  container,
+  expected,
+}: SettledScreenOptions): Promise<ScreenState> => {
+  await waitFor(() => {
+    expect(readScreen(container), check).toMatchObject(expected);
+  });
+  await flush();
+  return readScreen(container);
+};
+
+type ReadReloadOptions = {
+  check: string;
+  expected: ScreenState;
+  recording: RecordedConversation;
+};
+
 /** Opens a second tab on the thread as it is stored now and reads it. */
-const readReload = async (
-  recording: RecordedConversation,
-): Promise<ScreenState> => {
+const readReload = async ({
+  check,
+  expected,
+  recording,
+}: ReadReloadOptions): Promise<ScreenState> => {
   const reload = await openPage(recording, {
     organizationId: RELOAD_ORGANIZATION_ID,
   });
-  await flush();
-  const state = readScreen(reload.view.container);
+  const { container } = reload.view;
+  const state = await readSettledScreen({ check, container, expected });
   reload.view.unmount();
   return state;
 };
@@ -1134,6 +1213,41 @@ const finding = (
   where: string,
 ) => JSON.stringify({ oracle, where });
 
+/** Every text in a call's arguments. */
+const textsOf = (value: unknown): string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  return typeof value === "object" && value !== null
+    ? Object.values(value).flatMap(textsOf)
+    : [];
+};
+
+/** Each waiting card shows what its call will send: the arguments the server
+ *  keeps for it, or else the conversation's own. */
+const expectWaitingInputs = ({
+  check,
+  container,
+  server,
+}: {
+  check: string;
+  container: HTMLElement;
+  server: ReturnType<typeof createRecordedServer>;
+}) => {
+  const stored = server.page().messages.flatMap(partsOf).filter(isPageToolCall);
+  for (const [toolCallId, waiting] of Object.entries(server.waitingInputs())) {
+    const input =
+      waiting.type === "kept"
+        ? waiting.input
+        : stored.find(({ id }) => id === toolCallId)?.input;
+    const card = approvalCard(container, toolCallId).textContent;
+    expect(
+      textsOf(input).filter((text) => !card.includes(text)),
+      check,
+    ).toEqual([]);
+  }
+};
+
 /** Where a conversation's first message is typed. */
 const FIRST_SEND = {
   /** On the thread page, which then sends it. */
@@ -1225,26 +1339,39 @@ const replay = async (
     if (midStream) {
       continue;
     }
-    const shown = readScreen(container);
     const stored = expectedScreen(server.page());
     const cards = finding(RENDER_ORACLE.cardsMatchStored, where);
     if (exchanges.length === 0 && action.type === "approve") {
       // An answer inside a batch stays on the page until the batch is sent:
       // that card no longer asks, the others still do, and nothing runs yet.
       answeredLocally.push(action.toolCallId);
-      expect({ actionable: shown.actionable, busy: shown.busy }, cards).toEqual(
-        {
-          actionable: stored.actionable.filter(
-            (id) => !answeredLocally.includes(id),
-          ),
-          busy: false,
-        },
-      );
+      const expected = {
+        actionable: stored.actionable.filter(
+          (id) => !answeredLocally.includes(id),
+        ),
+        busy: false,
+      };
+      const { actionable, busy } = await readSettledScreen({
+        check: cards,
+        container,
+        expected,
+      });
+      expect({ actionable, busy }, cards).toEqual(expected);
       continue;
     }
     answeredLocally.length = 0;
+    const shown = await readSettledScreen({
+      check: cards,
+      container,
+      expected: stored,
+    });
     expect(shown, cards).toEqual(stored);
-    const reloaded = await readReload(recording);
+    expectWaitingInputs({ check: cards, container, server });
+    const reloaded = await readReload({
+      check: cards,
+      expected: stored,
+      recording,
+    });
     expect(reloaded, cards).toEqual(stored);
     expect(reloaded, finding(RENDER_ORACLE.reloadMatchesLive, where)).toEqual(
       shown,
@@ -1510,12 +1637,17 @@ describe("a recorded conversation, rendered", () => {
   test("a reopened thread whose waiting card a grant covers starts no tool call until the user answers", async () => {
     const recording = readRecording("conversation-grant");
     const [sent, ...later] = recording.steps;
-    const waiting =
-      sent?.exchanges.at(-1)?.page ??
+    const { page: waiting, waitingInputs: initialWaitingInputs = {} } =
+      sent?.exchanges.at(-1) ??
       expect.unreachable("The recording must start with a send");
     // The page opens the thread as the first turn left it: call-1 waits,
     // and the conversation grant covers its tool.
-    const reopened = { ...recording, initialPage: waiting, steps: later };
+    const reopened = {
+      ...recording,
+      initialPage: waiting,
+      initialWaitingInputs,
+      steps: later,
+    };
     const grants = grantPlan(recording).initial;
     // The fixture must reach the fault: a grant, and the page answered
     // the same card on its own while it watched the turn ask.
@@ -1534,7 +1666,11 @@ describe("a recorded conversation, rendered", () => {
       server.posted,
       finding(RENDER_ORACLE.requestsMatchRecorded, "reopen"),
     ).toEqual([]);
-    expect(readScreen(live.view.container).actionable).toEqual(["call-1"]);
+    const liveScreen = await readSettledScreen({
+      container: live.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(liveScreen.actionable).toEqual(["call-1"]);
 
     // The user's own click is what resumes the turn.
     fireEvent.click(
@@ -1566,7 +1702,11 @@ describe("a recorded conversation, rendered", () => {
       pendingActions,
     });
     await flush();
-    expect(readScreen(first.view.container).actionable).toEqual(["call-1"]);
+    const firstScreen = await readSettledScreen({
+      container: first.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(firstScreen.actionable).toEqual(["call-1"]);
     // The user leaves without answering; the registry keeps the runtime that
     // still waits on the card. Then a grant comes to cover its tool.
     first.view.unmount();
@@ -1579,7 +1719,11 @@ describe("a recorded conversation, rendered", () => {
       server.posted.length,
       finding(RENDER_ORACLE.requestsMatchRecorded, "reattach"),
     ).toBe(posted);
-    expect(readScreen(reopened.view.container).actionable).toEqual(["call-1"]);
+    const reopenedScreen = await readSettledScreen({
+      container: reopened.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(reopenedScreen.actionable).toEqual(["call-1"]);
   });
 
   test("a recording performs every action the page offers, or says why not", () => {

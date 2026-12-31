@@ -25,6 +25,7 @@ import {
   type TemplateFieldsCompletionDeps,
   toSuggestFieldsError,
 } from "@/api/lib/templates/suggest-template-fields";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const suggestFieldsBodySchema = v.object({
   text: v.pipe(v.string(), v.maxLength(200_000)),
@@ -113,7 +114,7 @@ export const createSuggestFields = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "templates.suggestFields",
         modelTask: "short-text",

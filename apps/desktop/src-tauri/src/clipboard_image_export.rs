@@ -68,7 +68,7 @@ impl ClipboardImageExports {
     Self::from_cache_dir(dirs::cache_dir())
   }
 
-  fn from_cache_dir(cache_dir: Option<PathBuf>) -> Self {
+  pub(crate) fn from_cache_dir(cache_dir: Option<PathBuf>) -> Self {
     Self {
       directory: cache_dir
         .map(|root| root.join(APP_DATA_DIR_NAME).join("clipboard-export")),

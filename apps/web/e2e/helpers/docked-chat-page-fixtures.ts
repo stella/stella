@@ -2,12 +2,18 @@ import type { Page } from "@playwright/test";
 
 import { E2E_API_ORIGIN } from "./api";
 import {
+  DOCKED_CHAT_CATALOGUE_PACK,
+  DOCKED_CHAT_CATALOGUE_PACKS,
+  DOCKED_CHAT_CATALOGUE_PREVIEW,
+  DOCKED_CHAT_CATALOGUE_TEMPLATE,
   DOCKED_CHAT_LIBRARY_EDITION_ID,
   DOCKED_CHAT_LIBRARY_SECTION_ID,
   dockedChatPagePayloads,
 } from "./docked-chat-page-payloads";
 import { apiJson, respond } from "./route-mock";
 import type { RouteReply } from "./route-mock";
+
+const CATALOGUE_PATH = "/v1/public/knowledge/template-packs";
 
 type DockedChatPageFixtureOptions = {
   workspaceId: string;
@@ -73,6 +79,30 @@ export const installDockedChatPageFixtures = async (
         "v1/library/editions/:editionId/sections/:sectionId/citations",
         "get",
         librarySectionCitations,
+      ),
+    ],
+    [
+      CATALOGUE_PATH,
+      apiJson(
+        "v1/public/knowledge/template-packs",
+        "get",
+        DOCKED_CHAT_CATALOGUE_PACKS,
+      ),
+    ],
+    [
+      `${CATALOGUE_PATH}/${DOCKED_CHAT_CATALOGUE_PACK.id}`,
+      apiJson(
+        "v1/public/knowledge/template-packs/:packId",
+        "get",
+        DOCKED_CHAT_CATALOGUE_PACK,
+      ),
+    ],
+    [
+      `${CATALOGUE_PATH}/${DOCKED_CHAT_CATALOGUE_PACK.id}/templates/${DOCKED_CHAT_CATALOGUE_TEMPLATE.id}/preview`,
+      apiJson(
+        "v1/public/knowledge/template-packs/:packId/templates/:templateId/preview",
+        "get",
+        DOCKED_CHAT_CATALOGUE_PREVIEW,
       ),
     ],
   ]);

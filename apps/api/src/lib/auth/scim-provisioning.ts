@@ -16,16 +16,24 @@ import { scim } from "@better-auth/scim";
 import { panic } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 
-import {
-  member,
-  organizationSsoPolicy,
-  scimUser,
-  user,
-} from "@/api/db/auth-schema";
+import { member, scimUser, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
+import { keepAddressInReplacement } from "@/api/lib/auth/scim-removal-address";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockAccountRow } from "@/api/lib/db/account-row";
+import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
+import {
+  admitMember,
+  lockAdmission,
+} from "@/api/lib/db/member-admission/admit-member";
+import type { AdmissionOutcome } from "@/api/lib/db/member-admission/admit-member";
 import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { endRunsWithoutAccessSoon } from "@/api/lib/desktop-runner/access-ended";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -36,6 +44,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { revokeUserSseAccess } from "@/api/lib/sse";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
@@ -130,12 +139,23 @@ const scimUserRequestOf = (
   return authenticatedScimConnection(ctx.context);
 };
 
+/** What the directory reads when it cannot add a person. */
+const DIRECTORY_REFUSAL_MESSAGE = {
+  account_deleted: "This person's account is being deleted.",
+  seat_limit_reached: "Organization seat limit reached.",
+  member_limit_reached:
+    "The organization has as many members as it can have. Remove a member first.",
+} as const satisfies Record<
+  Extract<AdmissionOutcome, { status: "refused" }>["reason"],
+  string
+>;
+
 /**
- * The directory connection removing a member. Reconciliation runs inside the
- * SCIM request that authenticated it; the server-only replay endpoints carry no
- * connection and are not used here.
+ * The directory connection adding or removing a member. Reconciliation runs
+ * inside the SCIM request that authenticated it; the server-only replay
+ * endpoints carry no connection and are not used here.
  */
-const removingScimConnection = (
+const reconcilingScimConnection = (
   organizationId: SafeId<"organization">,
 ): string => {
   const endpoint =
@@ -165,7 +185,8 @@ type ScimRequestSubject = {
   userId: SafeId<"user">;
   email: string;
   emailVerified: boolean;
-  memberOfOrganization: boolean;
+  /** Their role in the directory's organization, null without a membership. */
+  role: string | null;
 };
 
 /**
@@ -183,7 +204,7 @@ const readScimRequestSubject = async (
       userId: scimUser.userId,
       email: user.email,
       emailVerified: user.emailVerified,
-      memberId: member.id,
+      role: member.role,
     })
     .from(scimUser)
     .innerJoin(user, eq(user.id, scimUser.userId))
@@ -208,7 +229,7 @@ const readScimRequestSubject = async (
     userId: brandPersistedUserId(subject.userId),
     email: subject.email,
     emailVerified: subject.emailVerified,
-    memberOfOrganization: subject.memberId !== null,
+    role: subject.role,
   };
 };
 
@@ -237,10 +258,9 @@ export const refuseScimUserOutsideVerifiedDomains = async (
 
 /**
  * Better Auth `user.update.before` policy for SCIM writes. A directory may
- * change a user's email only into one of the organization's verified domains,
- * and only while the organization alone holds that identity: the user belongs
- * to no other organization, and is a member of this one or has never proven
- * the address themselves.
+ * correct a user's email until the person confirms it, only into one of the
+ * organization's verified domains, and only while the user belongs to no other
+ * organization. The email of an owner of this organization never changes here.
  */
 export const refuseScimEmailChangeOutsideOrganization = async (
   update: { email?: string | undefined },
@@ -253,22 +273,46 @@ export const refuseScimEmailChangeOutsideOrganization = async (
   if (request === null) {
     return;
   }
-  const { organizationId } = request;
+  const { connectionId, organizationId } = request;
   const tx = requireAuthAdapterTransaction();
-  const current = await readScimRequestSubject(tx, ctx, request);
+  const { userId, email: storedEmail } = await readScimRequestSubject(
+    tx,
+    ctx,
+    request,
+  );
   const email = normalizeEmail(update.email);
-  if (current.email === email) {
+  if (storedEmail === email) {
     return;
+  }
+  // A confirmation or a promotion at the same time decides first or waits, so
+  // the rule reads both under their locks: the account, then the membership.
+  await lockAccountRow(tx, userId);
+  await lockMemberAccessRow({
+    tx,
+    organizationId,
+    userId,
+    purpose: "target",
+    mode: "share",
+  });
+  const current = await readScimRequestSubject(tx, ctx, request);
+  if (current.emailVerified) {
+    throw scimRefusal(
+      "mutability",
+      "This person has confirmed their email address, so stella keeps it. A directory can change an email address only until the person confirms it.",
+    );
+  }
+  if (current.role === "owner") {
+    throw scimRefusal(
+      "mutability",
+      "This person is an owner of the organization, so stella keeps their email address. A directory cannot change the email address of an owner.",
+    );
   }
   await requireVerifiedDomain(tx, organizationId, email);
   const [elsewhere] = await tx
     .select({ id: member.id })
     .from(member)
     .where(
-      and(
-        eq(member.userId, current.userId),
-        ne(member.organizationId, organizationId),
-      ),
+      and(eq(member.userId, userId), ne(member.organizationId, organizationId)),
     )
     .limit(1);
   if (elsewhere !== undefined) {
@@ -277,12 +321,21 @@ export const refuseScimEmailChangeOutsideOrganization = async (
       "This user belongs to another organization; their email cannot be changed by this directory.",
     );
   }
-  if (!current.memberOfOrganization && current.emailVerified) {
-    throw scimRefusal(
-      "mutability",
-      "This user has confirmed their email and is not a member of this organization; their email cannot be changed by this directory.",
-    );
-  }
+  await createBackgroundAuditRecorder({
+    organizationId,
+    workspaceId: null,
+    userId: TENANT_SYSTEM_ACTOR.scimDirectory,
+    execution: {
+      performer: { type: "service", id: connectionId, name: null },
+      trigger: { type: "system", source: "directory_provisioning" },
+    },
+  })(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: organizationId,
+    changes: { email: { old: current.email, new: email } },
+    metadata: { change: "member-email-changed", userId },
+  });
 };
 
 export type CreateScimProvisioningPluginOptions = {
@@ -360,40 +413,36 @@ export const createScimProvisioningPlugin = ({
       if (existingMember) {
         return;
       }
-      // Acquire a row-level lock on the organization inside the SCIM
-      // transaction so concurrent provisioning requests cannot oversubscribe
-      // the configured seat limit.
-      await context.database.update({
-        model: "organization",
-        where: [{ field: "id", value: organizationId }],
-        update: { id: organizationId },
-      });
-      const [policy] = await requireAuthAdapterTransaction()
-        .select({ seatLimit: organizationSsoPolicy.seatLimit })
-        .from(organizationSsoPolicy)
-        .where(eq(organizationSsoPolicy.organizationId, organizationId))
-        .limit(1);
-      const seatLimit = policy?.seatLimit ?? null;
-      if (seatLimit !== null) {
-        const activeCount = await context.database.count({
-          model: "member",
-          where: [{ field: "organizationId", value: organizationId }],
-        });
-        if (activeCount >= seatLimit) {
-          throw new APIError("FORBIDDEN", {
-            message: "Organization seat limit reached.",
-          });
-        }
-      }
-      await context.database.create({
-        model: "member",
-        data: {
-          organizationId,
-          userId,
-          role: "member",
-          createdAt: new Date(),
+      const tx = requireAuthAdapterTransaction();
+      const admission = await lockAdmission(tx, {
+        organizationId,
+        userId,
+        heldBy: {
+          type: "directory_subject",
+          // Acquire a row-level lock on the organization inside the SCIM
+          // transaction so concurrent provisioning requests cannot
+          // oversubscribe the member limits.
+          holdOrganization: async () =>
+            await context.database.update({
+              model: "organization",
+              where: [{ field: "id", value: organizationId }],
+              update: { id: organizationId },
+            }),
         },
       });
+      const outcome = await admitMember(tx, {
+        admission,
+        route: {
+          type: "directory",
+          connectionId: reconcilingScimConnection(organizationId),
+        },
+        now: new Date(),
+      });
+      if (outcome.status === "refused") {
+        throw new APIError("FORBIDDEN", {
+          message: DIRECTORY_REFUSAL_MESSAGE[outcome.reason],
+        });
+      }
       return;
     }
 
@@ -415,7 +464,7 @@ export const createScimProvisioningPlugin = ({
       userId,
       actor: {
         type: "directory",
-        connectionId: removingScimConnection(organizationId),
+        connectionId: reconcilingScimConnection(organizationId),
       },
     });
     // Streams are authorized at connect time; close them once the removal
@@ -451,5 +500,13 @@ export const createScimProvisioningPlugin = ({
       "Managed SCIM schema missing when managedConnections is configured",
     );
   }
-  return plugin;
+  return {
+    ...plugin,
+    endpoints: {
+      ...plugin.endpoints,
+      replaceSCIMUser: keepAddressInReplacement(
+        plugin.endpoints.replaceSCIMUser,
+      ),
+    },
+  };
 };

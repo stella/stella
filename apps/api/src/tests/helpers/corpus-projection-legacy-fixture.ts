@@ -151,7 +151,7 @@ export const corpusProjectionLegacyFixture = (
   };
 
   /** One canonical row of the fixture's family, at projection epoch 1. */
-  const insertCanonical = async (entityId: string) => {
+  const insertCanonical = async (entityId: string, textS3Key?: string) => {
     if (family === "case_law") {
       await database().execute(sql`SELECT pg_sleep(0.002)`);
       await database()
@@ -167,6 +167,7 @@ export const corpusProjectionLegacyFixture = (
           court: "Nejvyšší správní soud",
           country: "CZE",
           language: "cs",
+          textS3Key,
           contentHash: fingerprint(4),
           projectionEpoch: 1n,
         });
@@ -640,6 +641,7 @@ export const corpusProjectionLegacyFixture = (
     installProjectionDdl,
     installServedCopyGuard,
     run,
+    insertCanonical,
     servedEntity,
     changeDesired,
     thisReleaseChanges,

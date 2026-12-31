@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
@@ -24,6 +24,7 @@ import {
 import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { InfoIcon, LogOutIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
@@ -125,48 +126,6 @@ export const ChatThreadReaderFooter = ({
 };
 
 /**
- * Where a chat stood once its share ended while it was open: the reader can
- * no longer read it, so the page says so and leads back to their chats.
- */
-export const ChatThreadShareEnded = ({
-  threadRef,
-}: {
-  threadRef?: ChatThreadRef | undefined;
-}) => {
-  const t = useTranslations();
-  const threadKey = threadRef ? getChatThreadKey(threadRef) : null;
-  const draft = useChatDraftStore((state) =>
-    threadKey === null ? null : (state.draftsByThreadKey[threadKey] ?? null),
-  );
-  const draftText = draft === null ? "" : chatDraftDocPlainText(draft.doc);
-
-  return (
-    <div
-      className="m-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center"
-      data-chat-share-ended=""
-      role="status"
-    >
-      <p className="text-sm text-pretty">{t("chat.share.noLongerShared")}</p>
-      {draftText.length > 0 && (
-        <div className="bg-muted/50 w-full rounded-lg border p-3 text-start">
-          <ScrollArea axis="vertical" className="max-h-40">
-            <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
-              {draftText}
-            </pre>
-          </ScrollArea>
-          <div className="mt-2 flex justify-end">
-            <CopyControl size="xs" text={draftText} variant="outline" />
-          </div>
-        </div>
-      )}
-      <Button render={<Link to="/chat/history" />} size="sm" variant="outline">
-        {t("chat.switcher.allChats")}
-      </Button>
-    </div>
-  );
-};
-
-/**
  * Leaves a chat shared with the reader by name, after one confirmation, and
  * takes them back to their chats: the thread is no longer theirs to open.
  */
@@ -260,25 +219,32 @@ export const LeaveChatThreadDialog = ({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={leave.isPending}
-            render={
-              <Button
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
                 disabled={leave.isPending}
-                disabledReason={t("chat.share.leaving")}
-                variant="ghost"
-              />
+                render={
+                  <Button
+                    disabled={leave.isPending}
+                    disabledReason={t("chat.share.leaving")}
+                    variant="outline"
+                  />
+                }
+              >
+                {t("common.cancel")}
+              </AlertDialogClose>
             }
-          >
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            loading={leave.isPending}
-            onClick={confirm}
-            variant="destructive"
-          >
-            {t("chat.share.leave")}
-          </Button>
+            main={
+              <Button
+                loading={leave.isPending}
+                onClick={confirm}
+                variant="destructive"
+              >
+                {t("chat.share.leave")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

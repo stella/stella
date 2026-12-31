@@ -1,15 +1,26 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { SOURCE_ABSENT_TEXT } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { assertProperty } from "@stll/property-testing";
+
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
 
 import {
   decisionBodyState,
   payloadCarriesDocument,
 } from "./decision-body-state";
 import { caseLawCanonicalPayload } from "./decision-payload";
+
+test("a late caption cannot establish an incoming decision body on its own", () => {
+  const payload = { ast: uohsCaption(), text: null, sections: null };
+  expect(payloadCarriesDocument(payload)).toBe(false);
+  expect(decisionBodyState(payload)).toEqual({
+    type: "absent",
+    reason: "empty",
+  });
+});
 
 test("the canonical writer refuses publisher markers and error pages across sources", () => {
   for (const text of [
@@ -81,8 +92,8 @@ const reason = fc
     return `${cased}${stop}`;
   });
 
-test("a short body without a status code or a page shell is kept as printed", () => {
-  assertProperty(
+test("a short body without a status code or a page shell is kept as printed", async () => {
+  await assertProperty(
     "a short body without a status code or a page shell is kept as printed",
     fc.property(
       fc.oneof(reason, fc.constantFrom("None", "Null", "NONE", "null.")),
@@ -125,8 +136,8 @@ test("the canonical writer distinguishes long status pages from decisions quotin
   expect(payloadCarriesDocument(retained)).toBe(true);
 });
 
-test("a server's default error page is refused as plain text or as a page shell", () => {
-  assertProperty(
+test("a server's default error page is refused as plain text or as a page shell", async () => {
+  await assertProperty(
     "a server's default error page is refused as plain text or as a page shell",
     fc.property(
       statusLine,

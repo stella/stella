@@ -61,12 +61,6 @@ export const KILL_SWITCHES = {
     offHint:
       "Workflow generation is turned off. Do not retry until it is turned back on.",
   },
-  flows: {
-    default: KILL_SWITCH_STATE.on,
-    owner: "apps/api/src/handlers/flows",
-    offHint:
-      "Flows are turned off. Do not retry until they are turned back on.",
-  },
   "search-assist": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/handlers/search",
@@ -235,9 +229,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "chat.thread-recap": "chat",
   "chat.background": "chat",
   "workflow.start": "workflows",
-  "flow.start": "flows",
   "workflow.background": "workflows",
-  "flow.background": "flows",
   "editor.autocomplete": "editor-autocomplete",
   "contacts.extract-power-of-attorney": "contact-extraction",
   "library.read-title-page": "library-title-page",

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   chmodSync,
   existsSync,
@@ -98,6 +98,7 @@ import {
 } from "./plan-output-codec";
 import { unlistedTests } from "./run-unlisted-script-tests";
 import { TEST_JOB_SHARDS, type TestShardId } from "./test-shards";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 // Ordinary events never run the main PR-depth caller and reuse nothing unless
@@ -591,8 +592,7 @@ test("the plan installs dependencies once and never generates sources", () => {
   ).steps;
   const installs = steps.filter(
     ({ uses, run }) =>
-      uses === "$/.github/actions/ci-install" ||
-      /\bbun (?:ci|install)\b/u.test(run ?? ""),
+      uses === CI_INSTALL_ACTION || /\bbun (?:ci|install)\b/u.test(run ?? ""),
   );
   expect(installs.map(({ name }) => name)).toEqual([
     "Install planner dependencies",
@@ -923,6 +923,10 @@ type EvaluateResultOptions = {
   cancellationEvidence?:
     "superseded" | "timeout" | "step-timeout" | "missing" | "wrong-group";
   apiFailure?: "current-run" | "runs" | "jobs" | "annotations";
+  /** Calls the fake gh without the retry wrapper, which starts several
+   *  processes per lookup. For loops over every job; the wrapper stays in the
+   *  tests of each kind of lookup and of failed lookups. */
+  directLookups?: boolean;
   newerRun?:
     | "same-group"
     | "none"
@@ -1132,6 +1136,13 @@ esac
 `,
   { mode: 0o755 },
 );
+// The evaluator runs its wrapper as `bash <script> <gh arguments>`.
+const directGhScript = nodePath.join(fakeGhDirectory, "direct-gh.sh");
+writeFileSync(directGhScript, 'exec gh "$@"\n');
+const lookupScript = (direct: boolean | undefined) =>
+  direct === true
+    ? directGhScript
+    : nodePath.resolve(import.meta.dir, "gh-retry.sh");
 afterAll(() => {
   rmSync(fakeGhDirectory, { force: true, recursive: true });
 });
@@ -1205,6 +1216,7 @@ const resultGateCase = ({
   suiteResults = {},
   cancellationEvidence = "timeout",
   apiFailure,
+  directLookups,
   missingJob = false,
   matrixTimeoutSibling = false,
   embeddedStepFailure = false,
@@ -1351,7 +1363,7 @@ const resultGateCase = ({
     }),
     args: [],
     env: {
-      GH_RETRY_SCRIPT: nodePath.resolve(import.meta.dir, "gh-retry.sh"),
+      GH_RETRY_SCRIPT: lookupScript(directLookups),
       EVENT: event,
       COVERAGE_PROFILE: "normal-v1",
       PILOT_FAST_JOBS: "[]",
@@ -1470,7 +1482,7 @@ const activeJobForEvent = (job: string, event: Event) => {
   return job;
 };
 
-test("the result gate evaluates every job in the workflow", () => {
+test("the result gate evaluates every job in the workflow", async () => {
   expect(new Set(resultJob.needs)).toEqual(
     new Set(
       Object.keys(ciJobs).filter(
@@ -1511,7 +1523,7 @@ test("the result gate evaluates every job in the workflow", () => {
     item: { label },
     exitCode,
   } of evaluateResults(
-    drawPropertySamples(failedGatedJobs, { numRuns: 100 }),
+    await drawPropertySamples(failedGatedJobs, { numRuns: 100 }),
     ({ value: [job, result, event] }) => ({
       event,
       results: {
@@ -1557,12 +1569,12 @@ const unsuccessfulFullDepthJobs = fc.tuple(
   fc.constantFrom(...FULL_DEPTH_EVENTS),
 );
 
-test("a full-depth run fails every planned job that did not succeed", () => {
+test("a full-depth run fails every planned job that did not succeed", async () => {
   for (const {
     item: { label },
     exitCode,
   } of evaluateResults(
-    drawPropertySamples(unsuccessfulFullDepthJobs, { numRuns: 100 }),
+    await drawPropertySamples(unsuccessfulFullDepthJobs, { numRuns: 100 }),
     ({ value: [job, result, event] }) => ({
       event,
       results: {
@@ -1686,7 +1698,12 @@ test.each(resultJob.needs)(
         results[failedJob] = "failure";
         gates.push({
           label: `${event} ${failedJob} ${cancellationEvidence}`,
-          options: { event, results, cancellationEvidence },
+          options: {
+            event,
+            results,
+            cancellationEvidence,
+            directLookups: true,
+          },
           exitCode: 1,
         });
       }
@@ -1716,26 +1733,46 @@ test("a self-cancelled merge group fails even when GitHub marks the failing job 
 test.each(resultJob.needs)(
   "cancelled %s passes only with a newer run in the same group and no timeout",
   (job) => {
-    for (const event of FAST_DEPTH_EVENTS) {
-      for (const cancellationEvidence of [
-        "superseded",
-        "timeout",
-        "missing",
-        "wrong-group",
-      ] as const) {
-        expect(
-          evaluateResult({
-            event,
-            results: { [activeJobForEvent(job, event)]: "cancelled" },
-            suiteDepth: SUITE_DEPTH.fast,
-            cancellationEvidence,
+    expectResultGates(
+      FAST_DEPTH_EVENTS.flatMap((event) =>
+        (["superseded", "timeout", "missing", "wrong-group"] as const).map(
+          (cancellationEvidence) => ({
+            label: `${job} ${event} ${cancellationEvidence}`,
+            options: {
+              event,
+              results: { [activeJobForEvent(job, event)]: "cancelled" },
+              suiteDepth: SUITE_DEPTH.fast,
+              cancellationEvidence,
+              directLookups: true,
+            },
+            exitCode: cancellationEvidence === "timeout" ? 1 : 0,
           }),
-          `${job} ${event} ${cancellationEvidence}`,
-        ).toBe(cancellationEvidence === "timeout" ? 1 : 0);
-      }
-    }
+        ),
+      ),
+    );
   },
 );
+
+test("lookups without the retry wrapper give the same verdict and output", () => {
+  for (const { lookup, exitCode } of [
+    { lookup: {}, exitCode: 0 },
+    { lookup: { apiFailure: "annotations" }, exitCode: 1 },
+  ] as const) {
+    const [wrapped, direct] = evaluateResults(
+      [false, true],
+      (directLookups) => ({
+        event: EVENT.pullRequest,
+        results: { "ci-tests": "cancelled" },
+        cancellationEvidence: "superseded",
+        ...lookup,
+        directLookups,
+      }),
+    );
+    expect(wrapped?.exitCode).toBe(exitCode);
+    expect(direct?.exitCode).toBe(wrapped?.exitCode);
+    expect(direct?.stdout).toBe(wrapped?.stdout ?? "missing");
+  }
+});
 
 test("ci-result diagnoses timeouts before main-heavy cancellation or supersession", () => {
   const cases = [false, true].flatMap((heavyOnly) => [
@@ -1866,6 +1903,7 @@ test("a run that passes as superseded records no completion evidence", () => {
               },
         suiteDepth: SUITE_DEPTH.fast,
         cancellationEvidence: "superseded",
+        directLookups: true,
       });
       return {
         ...base,
@@ -2943,6 +2981,8 @@ test("every file the Windows script job runs selects it", () => {
   for (const file of [
     ...files,
     ...files.map((name) => name.replace(".test.ts", ".ts")),
+    "scripts/desktop-starts/assets.py",
+    "scripts/retry.sh",
   ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",
@@ -2965,6 +3005,114 @@ test("PowerShell analysis inputs select the Windows script job", () => {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",
     ]);
+  }
+});
+
+test("the files of the Windows CLI compile select it and its job", () => {
+  for (const file of [
+    "packages/cli/src/commands/update.ts",
+    "packages/agent-input/src/numeric-token.ts",
+    "packages/mcp-apps/scripts/lib/plugin-filters.ts",
+    "packages/scripts/src/generated-output-cache.ts",
+    "scripts/prepare-mcp-apps.ts",
+    ".github/workflows/publish-npm.yml",
+  ]) {
+    expect(
+      runSelector([file], ["windows_scripts_required", "windows_cli_required"]),
+      file,
+    ).toEqual(["true", "true"]);
+  }
+  expect(
+    runSelector(
+      ["scripts/ci-install.ts"],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["true", "false"]);
+  expect(
+    runSelector(
+      [
+        "packages/cli/README.md",
+        "packages/cli/src/cli.test.ts",
+        "packages/mcp-apps/scripts/style-sources.test.ts",
+      ],
+      ["windows_scripts_required", "windows_cli_required"],
+    ),
+  ).toEqual(["false", "false"]);
+});
+
+test("the Windows installer steps run only for the installers and their tests", () => {
+  const outputs = [
+    "windows_scripts_required",
+    "windows_cli_required",
+    "windows_installer_required",
+  ];
+  for (const [file, expected] of Object.entries({
+    "apps/landing/public/install.ps1": ["true", "false", "true"],
+    "scripts/ci/test-windows-installer.ps1": ["true", "false", "true"],
+    "packages/cli/src/commands/update.ts": ["true", "true", "true"],
+    "packages/cli/src/commands/update.test.ts": ["true", "true", "true"],
+    "packages/cli/src/cli.ts": ["true", "true", "false"],
+    "apps/landing/public/install.sh": ["false", "false", "false"],
+  })) {
+    expect(runSelector([file], outputs), file).toEqual(expected);
+  }
+});
+
+test("the Windows CLI steps run the release's commands with its values", () => {
+  const release = v.parse(
+    v.looseObject({
+      jobs: v.looseObject({
+        "cli-native-build": v.looseObject({
+          strategy: v.looseObject({
+            matrix: v.looseObject({
+              include: v.array(
+                v.object({
+                  platform: v.string(),
+                  runner: v.string(),
+                  target: v.string(),
+                  aot: v.boolean(),
+                  extension: v.string(),
+                }),
+              ),
+            }),
+          }),
+          steps: v.array(v.looseObject({})),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(readFileSync(".github/workflows/publish-npm.yml", "utf-8")),
+  ).jobs["cli-native-build"];
+  const leg =
+    release.strategy.matrix.include.find(
+      ({ platform }) => platform === "windows-x64",
+    ) ?? panic("The release compiles no Windows CLI");
+  const stepNamed = (steps: readonly Record<string, unknown>[], name: string) =>
+    steps.find((step) => step["name"] === name);
+  const job = v.parse(
+    v.looseObject({ steps: v.array(v.looseObject({})) }),
+    ciJobs["windows-scripts"],
+  );
+  expect(job).toMatchObject({ "runs-on": leg.runner });
+  const asset = `stella-${leg.platform}${leg.extension}`;
+  const environments = {
+    "Compile standalone CLI": {
+      CLI_TARGET: leg.target,
+      CLI_AOT: String(leg.aot),
+      CLI_ASSET: asset,
+    },
+    "Smoke test standalone CLI": { CLI_ASSET: asset },
+  };
+  for (const [name, env] of Object.entries(environments)) {
+    const released = stepNamed(release.steps, name);
+    expect(released?.["run"], name).toBeString();
+    expect(
+      stepNamed(flattenWorkflowSteps(job.steps), name),
+      name,
+    ).toMatchObject({
+      env,
+      run: released?.["run"],
+      shell: released?.["shell"],
+    });
   }
 });
 
@@ -4153,17 +4301,19 @@ const annotate = (logs: { build?: string; smoke?: string }) => {
 };
 
 test("a failed API image run annotates the failing lines, escaped", () => {
-  expect(
-    annotate({
-      build: [
-        "#13 120.001 ::error title=install-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-        "#13 120.002 Install finished; exit 1; signal SIGKILL",
-        "#13 ERROR: process did not complete successfully: exit code: 1",
-      ].join("\n"),
-    }),
-  ).toEqual([
-    "::error title=infra-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-  ]);
+  for (const failure of ["install-stall", "install-transport"]) {
+    expect(
+      annotate({
+        build: [
+          `#13 120.001 ::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+          "#13 120.002 Install finished; exit 1; signal none",
+          "#13 ERROR: process did not complete successfully: exit code: 1",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      `::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+    ]);
+  }
   expect(
     annotate({
       smoke: [
@@ -5394,7 +5544,8 @@ test("Postgres service shards take their matrix and n from the plan", () => {
     shardWorkMinutes * 60 * 0.7,
   );
   expect(job.strategy["fail-fast"]).toBe(false);
-  expect(job["timeout-minutes"]).toBe(28);
+  // Reserve three more minutes for the first source checkout attempt.
+  expect(job["timeout-minutes"]).toBe(31);
   const steps = jobSteps(ciJobs["postgres-service-suites"]);
   const runner = steps.find(
     (step) => step.name === "Run Postgres-gated API suites",
@@ -5590,7 +5741,7 @@ test("split service suites preserve their scopes and independent verdicts", () =
     }
     // A suite runs after an earlier failure, once its checkout succeeded.
     expect(suite.if).toBe(
-      `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
+      `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (${predicate} && ${nonCorpusGate}) }}`,
     );
   }
   const collab = suites.find(({ run }) => run?.includes("@stll/collab"));
@@ -5687,7 +5838,7 @@ test("the UI playground plan consumes the changed-files output and exposes its s
   expect(step?.run).toContain("bun scripts/ui-playground-shards.ts");
 });
 
-test("Bun cache saves are main-only and trusted Turbo results remain readable", () => {
+test("the Bun setup stores no packages and trusted Turbo results remain readable", () => {
   const configured = v.parse(
     v.object({ env: v.record(v.string(), v.string()) }),
     Bun.YAML.parse(workflow),
@@ -5718,7 +5869,7 @@ test("Bun cache saves are main-only and trusted Turbo results remain readable", 
     );
   expect(cacheSteps.length).toBeGreaterThan(0);
   for (const step of cacheSteps) {
-    expect(step.with?.["save"]).toBe(`\${{ github.ref == 'refs/heads/main' }}`);
+    expect(step.with?.["install-cache"]).toBe("none");
   }
 });
 
@@ -6243,8 +6394,10 @@ test("service-suite scopes run on pull requests only for selected corpus coverag
 describe("drawn property samples match the shared runner", () => {
   // Compare both consumers under one seed, including the exploratory tier.
   const seed = 20_261_003;
-  const drawSamples = <T>(arbitrary: fc.Arbitrary<T>, numRuns: number) =>
-    drawPropertySamples(arbitrary, { numRuns, seed }).map(({ value }) => value);
+  const drawSamples = async <T>(arbitrary: fc.Arbitrary<T>, numRuns: number) =>
+    (await drawPropertySamples(arbitrary, { numRuns, seed })).map(
+      ({ value }) => value,
+    );
 
   // Each test calls assertProperty itself so its id stays its literal title.
   const recordDraws = <T>(arbitrary: fc.Arbitrary<T>) => {
@@ -6255,34 +6408,34 @@ describe("drawn property samples match the shared runner", () => {
     return { asserted, property };
   };
 
-  test("release files", () => {
+  test("release files", async () => {
     const { asserted, property } = recordDraws(releaseExtraFiles);
-    assertProperty("release files", property, { numRuns: 30, seed });
-    expect(drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
+    await assertProperty("release files", property, { numRuns: 30, seed });
+    expect(await drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
   });
-  test("document names", () => {
+  test("document names", async () => {
     const { asserted, property } = recordDraws(unrelatedDocNames);
-    assertProperty("document names", property, { numRuns: 30, seed });
-    expect(drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
+    await assertProperty("document names", property, { numRuns: 30, seed });
+    expect(await drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
   });
-  test("API siblings", () => {
+  test("API siblings", async () => {
     const { asserted, property } = recordDraws(apiSourceSiblings);
-    assertProperty("API siblings", property, { numRuns: 10, seed });
-    expect(drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
+    await assertProperty("API siblings", property, { numRuns: 10, seed });
+    expect(await drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
   });
-  test("failed jobs", () => {
+  test("failed jobs", async () => {
     const { asserted, property } = recordDraws(failedGatedJobs);
-    assertProperty("failed jobs", property, { numRuns: 100, seed });
-    expect(drawSamples(failedGatedJobs, 100)).toEqual(asserted);
+    await assertProperty("failed jobs", property, { numRuns: 100, seed });
+    expect(await drawSamples(failedGatedJobs, 100)).toEqual(asserted);
   });
-  test("full-depth jobs", () => {
+  test("full-depth jobs", async () => {
     const { asserted, property } = recordDraws(unsuccessfulFullDepthJobs);
-    assertProperty("full-depth jobs", property, { numRuns: 100, seed });
-    expect(drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
+    await assertProperty("full-depth jobs", property, { numRuns: 100, seed });
+    expect(await drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
   });
-  test("tuple arguments", () => {
+  test("tuple arguments", async () => {
     const separate: unknown[] = [];
-    assertProperty(
+    await assertProperty(
       "tuple arguments",
       fc.property(
         fc.constantFrom(...gatedJobs),
@@ -6294,7 +6447,7 @@ describe("drawn property samples match the shared runner", () => {
       ),
       { numRuns: 100, seed },
     );
-    expect(separate).toEqual(drawSamples(failedGatedJobs, 100));
+    expect(separate).toEqual(await drawSamples(failedGatedJobs, 100));
   });
 });
 
@@ -6413,7 +6566,7 @@ test("each split service step follows its own dependency scope and execution dep
     ({ name }) => name === "Run cross-replica collaboration suite",
   );
   expect(collaboration?.if).toBe(
-    `\${{ !cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
+    `\${{ !cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true'))) }}`,
   );
   const planned = Object.fromEntries(
     scopes.map((scope, index) => [scope, packagePlan.at(index)]),
@@ -6432,6 +6585,7 @@ test("each split service step follows its own dependency scope and execution dep
         ),
         "github.event_name": EVENT.mergeGroup,
         "steps.checkout.outcome": "success",
+        "steps.checkout-retry.outcome": "skipped",
         "steps.test-services.outcome": "success",
         "vars.CI_POSTGRES_PR_SELECTION": "off",
         "needs.ci-plan.outputs.queue_depth": "full",
@@ -6498,6 +6652,7 @@ test("corpus bypasses non-corpus service depth and PR opt-in gates", () => {
   );
   const commonValues = {
     "steps.checkout.outcome": "success",
+    "steps.checkout-retry.outcome": "skipped",
     "steps.test-services.outcome": "success",
     "needs.ci-plan.outputs.postgres_suites_required": "true",
     "needs.ci-plan.outputs.corpus_suites_required": "true",
@@ -8152,9 +8307,21 @@ test("Postgres plans are visible on PRs while execution requires explicit opt-in
 });
 
 test("Postgres planning generates ignored runtime inputs and widens when any stage fails", () => {
-  const planner = jobSteps(ciJobs["ci-plan"]).find(
+  const steps = jobSteps(ciJobs["ci-plan"]);
+  const generator = steps.find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = steps.find(
     (step) => step.name === "Select affected Postgres test files",
   );
+  const apiPlanner = steps.find(
+    (step) => step.name === "Select affected API test files",
+  );
+  for (const step of [planner, apiPlanner]) {
+    expect(step?.env?.["RUNTIME_SOURCES_READY"], step?.name).toBe(
+      `\${{ steps.api-runtime-sources.outputs.ready }}`,
+    );
+  }
   const commands = [
     "--cwd=packages/cli run codegen:runtime",
     "--cwd=apps/api run generate:capability-runtime",
@@ -8182,6 +8349,8 @@ bun() {
     printf '%s\\n' 'postgres_test_selection_encoded=selected-fixture' >> "$GITHUB_OUTPUT"
   fi
 }
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
 ${planner?.run ?? panic("Missing Postgres planner")}`,
         ],
         env: {
@@ -8204,6 +8373,111 @@ ${planner?.run ?? panic("Missing Postgres planner")}`,
         failedCommand === ""
           ? "postgres_test_selection_encoded=selected-fixture"
           : "postgres_test_selection_encoded=\n",
+      );
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("a merge group generates runtime sources unless the changed paths keep the full suite", () => {
+  const generator = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Select affected Postgres test files",
+  );
+  for (const [name, expression] of Object.entries({
+    EVENT_NAME: `\${{ github.event_name }}`,
+    API_SCOPE_UNKNOWN: `\${{ steps.changed-files.outputs.api_scope_unknown }}`,
+  })) {
+    expect(generator?.env?.[name], name).toBe(expression);
+    expect(planner?.env?.[name], name).toBe(expression);
+  }
+  const question = "scripts/ci-postgres-test-plan.ts --changed-paths-only";
+  const generation = [
+    "--cwd=packages/cli run codegen:runtime",
+    "--cwd=apps/api run generate:capability-runtime",
+  ];
+  const plan = "scripts/ci-postgres-test-plan.ts";
+  const notice = "API runtime sources not generated";
+  const directory = mkdtempSync(nodePath.join(tmpdir(), "runtime-sources-"));
+  try {
+    for (const { event, answer, exit, invoked, ready } of [
+      {
+        event: EVENT.mergeGroup,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [question, plan],
+        ready: "not-needed",
+      },
+      // A rule that does not decide, no answer, an unknown one, and a failure
+      // after an answer all generate.
+      ...(
+        [
+          ["graph", 0],
+          ["", 0],
+          ["full", 0],
+          ["", 1],
+          ["full-suite", 1],
+        ] as const
+      ).map(([text, code]) => ({
+        event: EVENT.mergeGroup,
+        answer: text,
+        exit: code,
+        invoked: [question, ...generation, plan],
+        ready: "true",
+      })),
+      // A pull request selects API tests by the same graph.
+      {
+        event: EVENT.pullRequest,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [...generation, plan],
+        ready: "true",
+      },
+    ]) {
+      const label = `${event}/${answer}/${exit}`;
+      const output = nodePath.join(directory, "output");
+      const trace = nodePath.join(directory, "trace");
+      writeFileSync(output, "");
+      writeFileSync(trace, "");
+      const result = Bun.spawnSync({
+        cmd: [
+          "bash",
+          "-e",
+          "-c",
+          `timeout() { shift 2; "$@"; }
+bun() {
+  printf '%s\\n' "$*" >> "$TRACE"
+  if [[ "$*" == "$QUESTION" ]]; then
+    printf '%s\\n' "$ANSWER"
+    return "$ANSWER_EXIT"
+  fi
+}
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
+${planner?.run ?? panic("Missing Postgres planner")}`,
+        ],
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          ANSWER: answer,
+          ANSWER_EXIT: String(exit),
+          EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+          QUESTION: question,
+          TRACE: trace,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode, label).toBe(0);
+      expect(readFileSync(trace, "utf-8").trim().split("\n"), label).toEqual(
+        invoked,
+      );
+      expect(readFileSync(output, "utf-8"), label).toBe(`ready=${ready}\n`);
+      expect(result.stdout.toString().split(notice).length - 1, label).toBe(
+        ready === "not-needed" ? 1 : 0,
       );
     }
   } finally {
@@ -10012,8 +10286,8 @@ test("both quick-check jobs use the identical shared step list", () => {
     ciJobs["ci-quick-checks"],
   );
   expect(gate.steps).toEqual(standalone.steps);
-  expect(gate["timeout-minutes"]).toBe(15);
-  expect(standalone["timeout-minutes"]).toBe(15);
+  expect(gate["timeout-minutes"]).toBe(18);
+  expect(standalone["timeout-minutes"]).toBe(18);
 });
 
 test("a failed PR quick check fails ci-result and skips a heavy suite", () => {

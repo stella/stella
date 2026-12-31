@@ -26,6 +26,7 @@ import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditAction, AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCellLock } from "@/api/lib/cell-lock";
 import { displayNameSchema, userIdSchema } from "@/api/lib/custom-schema";
@@ -394,7 +395,8 @@ export type WriteFieldValueProps = {
    * row by the time it is locked, someone wrote it meanwhile, and the write is
    * refused rather than replacing what the caller never saw.
    */
-  expectedFieldId?: SafeId<"field"> | undefined;
+  // A replaced field no longer exists. This is a comparison token, never a lookup.
+  expectedFieldId?: string | undefined;
   flushSearchRepairs?: boolean;
 };
 
@@ -411,6 +413,30 @@ const scheduleEntitySearchRepairFlush = (entityId: SafeId<"entity">): void => {
       "write-field.flush-entity-search-repairs",
     );
   });
+};
+
+const lockFieldEntity = async (
+  tx: Transaction,
+  entityId: SafeId<"entity">,
+  workspaceId: SafeId<"workspace">,
+) => {
+  // Lock acquisition order (entity row → advisory cell lock)
+  // must match update-cell-metadata.ts. Reversing here would
+  // deadlock against a concurrent manual-flag update on the
+  // same cell.
+  const entityRows = await tx
+    .select({
+      id: entities.id,
+      currentVersionId: entities.currentVersionId,
+      kind: entities.kind,
+      readOnly: entities.readOnly,
+    })
+    .from(entities)
+    .where(
+      and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
+    )
+    .for("update");
+  return entityRows.at(0);
 };
 
 /**
@@ -468,24 +494,7 @@ export const writeFieldValue = async function* ({
         return { status: "invalid-calendar-date" as const };
       }
 
-      // Lock acquisition order (entity row → advisory cell lock)
-      // must match update-cell-metadata.ts. Reversing here would
-      // deadlock against a concurrent manual-flag update on the
-      // same cell.
-      const entityRows = await tx
-        .select({
-          id: entities.id,
-          currentVersionId: entities.currentVersionId,
-          kind: entities.kind,
-          readOnly: entities.readOnly,
-        })
-        .from(entities)
-        .where(
-          and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
-        )
-        .for("update");
-      const entity = entityRows.at(0);
-
+      const entity = await lockFieldEntity(tx, entityId, workspaceId);
       if (!entity) {
         return { status: "entity-not-found" as const };
       }
@@ -510,7 +519,7 @@ export const writeFieldValue = async function* ({
       });
       if (
         expectedFieldId !== undefined &&
-        existingField?.id !== expectedFieldId
+        (existingField?.id ?? "empty") !== expectedFieldId
       ) {
         return { status: "cell-changed" as const };
       }
@@ -536,15 +545,17 @@ export const writeFieldValue = async function* ({
           ),
         );
 
+      let fieldId: SafeId<"field"> | null = null;
       if (storedContent !== null) {
+        fieldId = createSafeId<"field">();
         await tx.insert(fields).values({
+          id: fieldId,
           workspaceId,
           propertyId: property.id,
           entityVersionId,
           content: storedContent,
         });
       }
-
       await tx
         .update(entities)
         .set({ updatedAt: new Date() })
@@ -585,7 +596,7 @@ export const writeFieldValue = async function* ({
 
       await enqueueEntitySearchRepairs(tx, [entityId]);
 
-      return { status: "ok" as const };
+      return { status: "ok" as const, fieldId };
     }),
   );
 
@@ -644,5 +655,11 @@ export const writeFieldValue = async function* ({
   if (flushSearchRepairs) {
     scheduleEntitySearchRepairFlush(entityId);
   }
-  return Result.ok({});
+  // Deltas compose against the locked set. Replacements return the exact
+  // revision the next edit in a local queue may build on.
+  return Result.ok({
+    ...(content?.type !== "multi-select-change" && {
+      fieldId: writeResult.fieldId,
+    }),
+  });
 };

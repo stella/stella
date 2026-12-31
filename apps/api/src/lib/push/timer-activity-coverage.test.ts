@@ -43,14 +43,17 @@ const TIMER_WRITERS: Record<string, typeof ANNOUNCES | { reason: string }> = {
     reason:
       "Seeds the PostgreSQL workflow before the handler runs. No device is registered.",
   },
+  "lib/billing/departing-timers.ts": {
+    reason: "Runs inside the departure in lib/time-entry-offboarding.ts.",
+  },
   "lib/time-entry-offboarding.ts": {
     reason:
-      "Pauses a removed member's timers inside the removal; the member's app is signed out of the organization, which ends its activity.",
+      "Ends a removed member's timers inside the removal; the member's app is signed out of the organization, which ends its activity.",
   },
 };
 
 const WRITE_PATTERN =
-  /\bquickOwnedTimer\b|\bstartOwnedTimer\b|\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
+  /\bquickOwnedTimer\b|\bstartOwnedTimer\b|\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|consumeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

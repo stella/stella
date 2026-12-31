@@ -1,7 +1,6 @@
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "./api-date";
-import { FLOW_RUN_STATUSES, FLOW_RUN_STEP_STATUSES } from "./flow-status";
 import {
   isResourceRef,
   isResourceType,
@@ -17,7 +16,6 @@ export const REALTIME_EVENT_TYPE = {
   CHAT_RUNS_CHANGED: "chat-runs.changed",
   CHAT_THREADS_CHANGED: "chat-threads.changed",
   DESKTOP_EDIT_SESSION_CLOSED: "__desktop_edit_session_closed__",
-  FLOW_RUN_UPDATE: "flow-run-update",
   NEW_NOTIFICATION: "new-notification",
   RESOURCE_DELETED: "resource.deleted",
   RESOURCE_SET_UPDATED: "resource-set.updated",
@@ -119,28 +117,12 @@ const workflowExtractionPreviewEventSchema = v.object({
   }),
 });
 
-const flowRunUpdateEventSchema = v.object({
-  type: v.literal(REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE),
-  data: v.object({
-    runId: nonEmptyStringSchema,
-    status: v.picklist(FLOW_RUN_STATUSES),
-    currentStepIndex: v.number(),
-    steps: v.array(
-      v.object({
-        index: v.number(),
-        status: v.picklist(FLOW_RUN_STEP_STATUSES),
-      }),
-    ),
-  }),
-});
-
 const workspaceRealtimeEventSchema = v.variant("type", [
   resourceUpdatedEventSchema,
   resourceDeletedEventSchema,
   resourcesChangedEventSchema,
   resourceSetUpdatedEventSchema,
   workflowExtractionPreviewEventSchema,
-  flowRunUpdateEventSchema,
 ]);
 
 const organizationRealtimeEventSchema = resourceSetUpdatedEventSchema;

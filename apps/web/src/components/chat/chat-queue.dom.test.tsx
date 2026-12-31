@@ -239,6 +239,8 @@ const serve = ({
         model: null,
         olderCursor: null,
         reasoningEffort: null,
+        runTarget: { kind: "cloud", approvals: "ask" },
+        runTargetSource: "chat",
         access: { type: "owner" as const, sharing: "private" as const },
         authorship: { type: "owner" as const },
         threadExists: true,

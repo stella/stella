@@ -2,21 +2,26 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import {
+  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
+  LEGISLATION_WINDOW_DISPOSITION_BASES,
+} from "@stll/api-contract/legislation-expression";
+
+import { publicStatuteFixture } from "@/__fixtures__/route-shell/route-shell-public-fixtures";
+import {
   publicStatuteOptions,
   statuteBySlugOptions,
   statuteOptions,
   statutePageOptions,
 } from "@/features/statutes/queries/statutes";
 
-// A page read asks for the act's head; the browser's read of the rest asks
-// for the whole act. Each read answers as a miss: only what it asked for is
-// under test.
+const notFound = () => Response.json({ message: "Not found" }, { status: 404 });
+let reply = notFound;
 const originalFetch = globalThis.fetch;
 const requested: URL[] = [];
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     requested.push(new URL(new Request(input, init).url));
-    return Response.json({ message: "Not found" }, { status: 404 });
+    return reply();
   },
   { preconnect: originalFetch.preconnect },
 );
@@ -26,10 +31,11 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  reply = notFound;
   requested.length = 0;
 });
 
-const DOCUMENT_ID = "00000000-0000-4000-8000-000000000001";
+const DOCUMENT_ID = publicStatuteFixture.id;
 
 const windowOfOnlyRead = async (
   read: (client: QueryClient) => Promise<unknown>,
@@ -94,3 +100,47 @@ test("a page read and its page entry share one cache entry", () => {
     keyOf(publicStatuteOptions(DOCUMENT_ID)),
   );
 });
+
+test.each([undefined, "2027-01-01"])(
+  "page and gap reads normalize the wire cutoff %s",
+  async (claimCutoff) => {
+    const versions = [
+      null,
+      ...Object.values(LEGISLATION_WINDOW_DISPOSITION_BASES).flat(),
+    ].map((basis) => ({
+      id: DOCUMENT_ID,
+      language: "cs",
+      versionValidFrom: "2020-01-01",
+      versionValidTo: null,
+      basis,
+      ...(claimCutoff === undefined ? {} : { claimCutoff }),
+    }));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    reply = () =>
+      Response.json(
+        {
+          code: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
+          versions,
+        },
+        { status: 404 },
+      );
+    expect(
+      await client.query(statuteBySlugOptions({ country: "cze", slug: "act" })),
+    ).toEqual({
+      windowGap: versions.map((version) => ({
+        ...version,
+        claimCutoff: claimCutoff ?? null,
+      })),
+    });
+    const { claimCutoff: _cutoff, ...version } = publicStatuteFixture;
+    reply = () => Response.json({ ...version, claimCutoff });
+    const expected = { ...version, claimCutoff: claimCutoff ?? null };
+    expect(await client.query(publicStatuteOptions(DOCUMENT_ID))).toEqual(
+      expected,
+    );
+    expect(await client.query(statuteOptions(DOCUMENT_ID))).toEqual(expected);
+    client.clear();
+  },
+);

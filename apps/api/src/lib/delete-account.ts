@@ -17,25 +17,22 @@ import {
   assertUserIsNotSoleOrgOwner,
   clearWorkspaceLeadRole,
   collectUserOrganizationAndWorkspaceIds,
-  deleteChatThreadsAndFileLinks,
+  deleteAccountExports,
   deleteConnectedCredentialsAndOAuthState,
-  deleteDesktopEditSessionsAndHandoffs,
   deleteDesktopRunners,
   deleteFileComparisonUploads,
+  deleteHoldGovernedContent,
   deleteLibraryUsage,
-  deletePdfSigningSessions,
-  deletePendingUploads,
-  deletePersonalAiMemories,
   deletePersonalBillingRates,
   deletePersonalRecords,
   deletePersonalWorkspaceViewTemplatesAndAgentSkills,
   deletePrivateLegalReaderAnswers,
   deletePushDevices,
   deleteSearchHistory,
-  deleteUserFiles,
   endOrganizationPresence,
   readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
+  recordAccountDeletionRemainders,
   recordAccountDeletionRequest,
   resetFolioCollabUserState,
   revokeAuthCredentialsAndInvitations,
@@ -241,16 +238,21 @@ export const verifyAndDeleteUser = async (
           },
         },
         beforeConsume: async (tx) => {
-          // Directory rows, the account, then its organizations' hold fences.
+          // Directory rows, the account, then its organizations and their hold
+          // fences.
           await lockAccountDirectoryRows(tx, currentUserId);
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          await lockAccountHoldFences({
-            tx,
-            organizationIds,
-            userId: currentUserId,
-          });
+          if (
+            (await lockAccountHoldFences({
+              tx,
+              organizationIds,
+              userId: currentUserId,
+            })) === "busy"
+          ) {
+            abortTransaction(memberCleanupBusy());
+          }
           // Ownership check with SELECT FOR UPDATE locks on owner rows.
           await assertUserIsNotSoleOrgOwner(tx, currentUserId);
           // Organization membership -> the chats with the account's content ->
@@ -290,30 +292,22 @@ export const verifyAndDeleteUser = async (
               reassignments,
             });
 
-          await deleteDesktopEditSessionsAndHandoffs({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
-          await deletePdfSigningSessions({ tx, currentUserId });
-          await deletePendingUploads({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
           await deleteFileComparisonUploads({
             tx,
             currentUserId,
             s3KeysToDelete,
           });
-          const storageCleanupNotBefore = await deleteUserFiles({
+          const storageCleanupNotBefore = await deleteAccountExports({
             tx,
             currentUserId,
             s3KeysToDelete,
           });
-          await deleteChatThreadsAndFileLinks({ tx, currentUserId });
+          await deleteHoldGovernedContent({
+            tx,
+            currentUserId,
+            s3KeysToDelete,
+          });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
-          await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
             tx,
             currentUserId,
@@ -334,6 +328,7 @@ export const verifyAndDeleteUser = async (
           if (retained.type === "unfenced") {
             abortTransaction(memberCleanupBusy());
           }
+          await recordAccountDeletionRemainders(tx, currentUserId);
           await recordAccountDeletionRequest({
             tx,
             deletionRequestId,

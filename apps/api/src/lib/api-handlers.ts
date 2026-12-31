@@ -14,8 +14,7 @@ import {
   safeHandlerErrorResponseSchema,
   safeHandlerErrorResponseSchemas,
 } from "@stll/api-contract/handler-refusal";
-import type { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract/mcp";
-import type { ORGANIZATION_CREATE_SCOPE } from "@stll/api-contract/organization-create";
+import type { AccountCapabilityScope } from "@stll/api-contract/oauth-consent-scopes";
 import { resourceMutationDigest } from "@stll/api-contract/realtime-mutation-digest";
 import type { FailureGrade } from "@stll/errors";
 import type { CentsAmount } from "@stll/money";
@@ -288,10 +287,6 @@ export const getSafeHandlerAccessMetadata = (handler: unknown) =>
   typeof handler === "function"
     ? safeHandlerAccountAccess.get(handler)
     : undefined;
-
-type AccountCapabilityScope =
-  | (typeof ACCOUNT_EXPORT_SCOPES)[keyof typeof ACCOUNT_EXPORT_SCOPES]
-  | typeof ORGANIZATION_CREATE_SCOPE;
 
 type SessionCapabilityAuthority =
   | { mcp: Extract<McpExposure, { type: "internal" }>; accountScope?: never }
@@ -616,7 +611,7 @@ const getResponseHeader = (
     ?.at(1);
 
 const applyRetryAfterHeader = (
-  ctx: SafeHandlerLogContext,
+  ctx: Pick<SafeHandlerLogContext, "set">,
   retryAfterMs: number | undefined,
 ) => {
   const retryAfter = retryAfterHeaderValue(retryAfterMs);
@@ -2159,6 +2154,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   message: error.message,
   ...(error.hint ? { hint: error.hint } : {}),
   ...(error.clause ? { clause: error.clause } : {}),
+  ...(error.playbookType ? { playbookType: error.playbookType } : {}),
   ...(error.contactUrl ? { contactUrl: error.contactUrl } : {}),
   ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
   ...(error.retryAfterMs === undefined
@@ -2182,6 +2178,19 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.requiredFields ? { requiredFields: error.requiredFields } : {}),
   ...(error.matters ? { matters: error.matters } : {}),
   ...(error.attachments ? { attachments: error.attachments } : {}),
+  ...(error.unsavedText ? { unsavedText: error.unsavedText } : {}),
+  ...(error.taskLinks ? { taskLinks: error.taskLinks } : {}),
+  ...(error.endingText ? { endingText: error.endingText } : {}),
+  ...(error.providerRefusals
+    ? { providerRefusals: error.providerRefusals }
+    : {}),
+  ...(error.creditLimit ? { creditLimit: error.creditLimit } : {}),
+  ...(error.blockedInvoiceDocuments
+    ? { blockedInvoiceDocuments: error.blockedInvoiceDocuments }
+    : {}),
+  ...(error.blockedInvoiceNumbers
+    ? { blockedInvoiceNumbers: error.blockedInvoiceNumbers }
+    : {}),
 });
 
 /**
@@ -2401,6 +2410,7 @@ export const createSafeTokenHandler = <
         body: rawBody,
       });
       if (Result.isError(verdict)) {
+        applyRetryAfterHeader(request.ctx, verdict.error.retryAfterMs);
         return toSafeStatusResponse(
           verdict.error.status,
           safeErrorBody(verdict.error),

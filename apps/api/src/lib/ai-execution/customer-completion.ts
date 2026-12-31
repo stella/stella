@@ -39,6 +39,7 @@ import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
+import type { DesktopGeneration } from "@/api/lib/analytics/tanstack-ai";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
@@ -61,6 +62,7 @@ import {
   withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
+import { desktopUsageFromMessage } from "@/api/lib/usage/desktop-usage";
 
 /**
  * The owner of a customer AI action's completion: it runs the action on the
@@ -111,7 +113,13 @@ const isTextOnly = (message: ModelMessage) =>
  * computer gave none.
  */
 type DesktopAnswer =
-  | { type: "answer"; text: string; latencyMs: number; runId: string }
+  | {
+      type: "answer";
+      text: string;
+      latencyMs: number;
+      runId: string;
+      usage: DesktopGeneration["usage"];
+    }
   | { type: "gap"; gap: ComputerGap };
 
 const gapAnswer = (gap: ComputerGap) => ({ type: "gap", gap }) as const;
@@ -467,9 +475,13 @@ const endedAnswer = async (
     return gapAnswer({ type: "failed" });
   }
   const text = finalText(messages.value).trim();
+  let usage: DesktopGeneration["usage"];
+  for (const message of messages.value) {
+    usage = desktopUsageFromMessage(message) ?? usage;
+  }
   return text.length === 0 && !structured
     ? gapAnswer({ type: "invalid_answer" })
-    : { type: "answer", text, latencyMs: deps.now() - startedAt, runId };
+    : { type: "answer", text, latencyMs: deps.now() - startedAt, runId, usage };
 };
 
 /** How a stop went. */
@@ -709,11 +721,7 @@ type OwnedOptions = {
   };
   analytics?:
     | {
-        captureDesktopGeneration?: (generation: {
-          harness: string;
-          model: string;
-          latencyMs: number;
-        }) => void;
+        captureDesktopGeneration?: (generation: DesktopGeneration) => void;
       }
     | undefined;
   abortSignal?: AbortSignal | undefined;
@@ -1382,9 +1390,11 @@ const runOnDesktopWithRecord = async ({
     return answered;
   }
   options.analytics?.captureDesktopGeneration?.({
+    runId: answered.runId,
     harness: computer.harness.id,
     model: computer.model,
     latencyMs: answered.latencyMs,
+    usage: answered.usage,
   });
   return {
     type: "answer",

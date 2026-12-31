@@ -15,7 +15,7 @@ import {
   customerObjectDeps,
 } from "@/api/lib/ai-execution/customer-completion";
 import { openMemberAction } from "@/api/lib/ai-execution/member-action";
-import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
+import { detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -37,8 +37,13 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { getS3 } from "@/api/lib/s3";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import {
   headObject,
   readTenantS3ArrayBuffer,
@@ -49,7 +54,12 @@ import {
   resolveExtractionMimeType,
 } from "@/api/lib/search/extract-content";
 import { contactExtractionUploadKey } from "@/api/lib/uploads/contact-extraction-upload";
+import { deleteStagedObject } from "@/api/lib/uploads/staged-object-deletion";
 
+const UPLOAD_CLEANUP_FAILED = failureSink({
+  event: "extract_procuracao.upload_cleanup_failed",
+  expected: [],
+});
 const MAX_SOURCE_CHARS = 30_000;
 const PROCESSING_LEASE_MS = 3 * 60 * 1000;
 
@@ -99,8 +109,8 @@ Field notes:
 - estadoCivil, profissao, nacionalidade, uniaoEstavel: only set when the document states them for that specific outorgante; leave null otherwise.
 - contactType: "person" for an individual outorgante, "organization" for a company outorgante.`;
 
-const buildPrompt = (documentText: string): string =>
-  `Document (procuração):\n---\n${documentText}\n---`;
+const buildPrompt = (documentText: string): DocumentPrompt =>
+  documentPrompt`Document (procuração, JSON string):\n${documentJson(documentText)}`;
 
 const config = {
   effect: "write",
@@ -465,7 +475,9 @@ export const createExtractProcuracao = (
           reads: null,
           cacheScopeKey: null,
           system: SYSTEM_PROMPT,
-          prompt: buildPrompt(normalizedText.slice(0, MAX_SOURCE_CHARS)),
+          prompt: buildPrompt(
+            normalizedText.slice(0, MAX_SOURCE_CHARS),
+          ) satisfies DocumentPrompt,
           outputSchema: extractProcuracaoOutputSchema,
           serviceTier: "standard",
           fallback: {
@@ -516,17 +528,12 @@ export const createExtractProcuracao = (
       }
 
       // recovered-by: contacts.sweepExtractionUploads
-      detached(
-        async () =>
-          getS3()
-            .delete(key)
-            .catch(
-              createErrorCapture(
-                handlerErrorContext("extractProcuracao.rejection"),
-              ),
-            ),
-        "extract-procuracao.delete-upload",
-      );
+      detached(async () => {
+        const deleted = await deleteStagedObject({ key });
+        if (Result.isError(deleted)) {
+          observeFailure(deleted.error, { sink: UPLOAD_CLEANUP_FAILED });
+        }
+      }, "extract-procuracao.delete-upload");
 
       return extractionResult;
     },

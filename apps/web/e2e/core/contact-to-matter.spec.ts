@@ -9,6 +9,7 @@ import {
   BILLING_TIME_ZONE,
   createSeller,
   HOURLY_RATE,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { editContactRow, openDeleteContact } from "../helpers/contact-page";
@@ -146,6 +147,13 @@ test(
         value: UPDATED_VAT_ID,
         contactId,
       });
+      // The colleague's page read the contact before both changes.
+      browserErrors.expectCaptured(
+        new RegExp(
+          `status of 409 \\(Conflict\\).*/v1/contacts/${contactId}`,
+          "u",
+        ),
+      );
       await editContactRow({
         page: colleague,
         label: "Registration number",
@@ -224,7 +232,10 @@ test(
     await expect(
       page.getByRole("main").getByText(UPDATED_DISPLAY_NAME).first(),
     ).toBeVisible(ready);
-    await page.getByRole("button", { name: "Continue to issue" }).click(ready);
+    await pressNext(
+      page.getByRole("button", { name: "Continue to issue" }),
+      ready,
+    );
     const [createdInvoiceResponse] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -233,9 +244,10 @@ test(
             `/v1/invoices/${matterId}`,
         ready,
       ),
-      page
-        .getByRole("button", { name: "Save as draft", exact: true })
-        .click(ready),
+      pressNext(
+        page.getByRole("button", { name: "Save as draft", exact: true }),
+        ready,
+      ),
     ]);
     expect(createdInvoiceResponse.ok()).toBe(true);
 

@@ -126,6 +126,8 @@ RUN bun build --compile --aot --no-compile-runtime \
 # - replay-case-law-source.js: re-parses stored raw sources with the current
 #   parsers and, when asked, withdraws a stored document that no longer parses.
 #     ["bun", "/app/replay-case-law-source.js", "--adapter", "eu-ecj"]
+# - reread.js: checks a sealed list against stored source material.
+#     ["bun", "/app/reread.js", "report", "--run", "<uuid>"]
 # - review-account.js: restricted review account commands. `provision`
 #   creates the account, its organization and owner membership;
 #   `set-password` reads the password from standard input.
@@ -265,6 +267,7 @@ RUN bun build \
     apps/api/src/scripts/database-census.ts \
     apps/api/src/scripts/better-auth-sign-in-replay.ts \
     apps/api/src/scripts/replay-case-law-source.ts \
+    apps/api/scripts/reread.ts \
     apps/api/src/scripts/review-account.ts \
     apps/api/src/scripts/partner-oauth-client.ts \
     apps/api/src/scripts/replay-tick.ts \
@@ -340,6 +343,15 @@ RUN bun build \
 # The same-stage cp calls materialize assets reached through package symlinks
 # before the cross-stage COPY.
 RUN mkdir -p /app/bundles/runtime/workers && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
+      --entry-naming chat-script-worker.js \
+      apps/api/src/handlers/chat/tools/execute/sandbox/script-worker.ts && \
     bun build \
       --define __STELLA_RELEASE__=true \
       --minify \

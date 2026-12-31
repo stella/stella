@@ -18,7 +18,6 @@ export default {
     "apps/api/src/handlers/document-reviews/parties.ts",
     "apps/api/src/handlers/document-reviews/prepare-proposal.ts",
     "apps/api/src/handlers/document-translations/runs/create.ts",
-    "apps/api/src/handlers/flows/runs/start.ts",
     "apps/api/src/handlers/lists/fact-extractions/create.ts",
     "apps/api/src/handlers/lists/verifications/create.ts",
     "apps/api/src/handlers/reports/report-export-queue.ts",
@@ -26,7 +25,6 @@ export default {
     "apps/api/src/handlers/templates/prefill.ts",
     "apps/api/src/lib/templates/member-condition-preview.ts",
     "apps/api/src/lib/templates/template-fill-usage.ts",
-    "apps/api/src/lib/flows/start-flow-run.ts",
   ],
   summary:
     "Registered callers bind conditional execution to checked inputs. New callers join this ownership census before using the checking API.",

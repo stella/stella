@@ -17,11 +17,13 @@
 //! in its place, the Keychain did not answer in time) decides nothing: the
 //! last decision stands, bounded by the credential's expiry, and the read is
 //! retried within seconds rather than at the next 2 minute tick.
+//!
+//! Whatever asks for a read, [`ReadPace`] bounds how often one is made.
 
 use serde::Deserialize;
 use std::{
   collections::{HashMap, HashSet},
-  sync::{Arc, OnceLock},
+  sync::{Arc, Mutex, OnceLock, PoisonError},
   time::Duration,
 };
 use tauri::{AppHandle, Manager};
@@ -37,6 +39,15 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2 * 60);
 /// The first retry after a read that could not happen; each next one waits
 /// twice as long, up to the refresh interval.
 const FIRST_RETRY: Duration = Duration::from_secs(5);
+/// Reads that may follow each other at once, so a member who links an account
+/// or comes back to the app sees the change right away.
+const READS_AT_ONCE: u32 = 5;
+/// Reads kept for a dictation on top of those: it waits half a second for the
+/// answer, so it cannot wait for what other callers used up.
+const DICTATION_READS: u32 = 5;
+/// The pace after that. All together stay well inside the 60 requests a
+/// minute the server grants a desktop key for all its routes.
+const READ_EVERY: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const ENABLED_STATUS: &str = "enabled";
@@ -59,8 +70,21 @@ fn contract() -> Contract {
 #[serde(rename_all = "camelCase")]
 struct Response {
   features: HashMap<String, Decision>,
-  /// Absent from an API that does not answer it: unknown.
-  ai_use: Option<Decision>,
+  /// Only an absent field in an otherwise valid answer identifies an older server.
+  #[serde(default = "missing_ai_use", deserialize_with = "read_ai_use")]
+  ai_use: AiUse,
+}
+
+fn missing_ai_use() -> AiUse {
+  AiUse::ServerUpdate
+}
+
+fn read_ai_use<'de, D: serde::Deserializer<'de>>(input: D) -> Result<AiUse, D::Error> {
+  Ok(
+    Option::<Decision>::deserialize(input)?.map_or(AiUse::Unknown, |decision| {
+      AiUse::from_status(&decision.status)
+    }),
+  )
 }
 
 #[derive(Deserialize)]
@@ -87,9 +111,7 @@ fn answer(body: &[u8]) -> Result<Answer, String> {
       .filter(|(_, decision)| decision.status == ENABLED_STATUS)
       .filter_map(|(id, _)| DesktopFeature::from_id(&id))
       .collect(),
-    ai_use: response.ai_use.map_or(AiUse::Unknown, |decision| {
-      AiUse::from_status(&decision.status)
-    }),
+    ai_use: response.ai_use,
   })
 }
 
@@ -343,9 +365,98 @@ async fn current_decision(app: &AppHandle) -> Outcome {
   read
 }
 
-fn refresh_signal() -> &'static tokio::sync::Notify {
-  static SIGNAL: OnceLock<tokio::sync::Notify> = OnceLock::new();
-  SIGNAL.get_or_init(tokio::sync::Notify::new)
+/// Requests for a read before the next one is due.
+#[derive(Default)]
+struct RefreshSignal {
+  asked: tokio::sync::Notify,
+  /// Set beside `asked` when a dictation waits for the answer.
+  dictation: tokio::sync::Notify,
+}
+
+impl RefreshSignal {
+  fn ask(&self, cause: RefreshCause) {
+    if cause == RefreshCause::DictationAiUnknown {
+      self.dictation.notify_one();
+    }
+    self.asked.notify_one();
+  }
+}
+
+fn refresh_signal() -> &'static RefreshSignal {
+  static SIGNAL: OnceLock<RefreshSignal> = OnceLock::new();
+  SIGNAL.get_or_init(RefreshSignal::default)
+}
+
+/// Takes a request that is already there, without waiting for one.
+async fn take_request(signal: &tokio::sync::Notify) {
+  tokio::select! {
+    biased;
+    () = signal.notified() => {}
+    () = std::future::ready(()) => {}
+  }
+}
+
+/// What asked for a read before the next one was due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefreshCause {
+  AccountChanged,
+  CredentialRenewed,
+  DictationAiRefused,
+  DictationAiUnknown,
+  RunnerRefused,
+  SettingsFocused,
+}
+
+fn last_cause() -> &'static Mutex<Option<RefreshCause>> {
+  static CAUSE: Mutex<Option<RefreshCause>> = Mutex::new(None);
+  &CAUSE
+}
+
+/// Bounds the reads of the refresh loop. A caller that asks again whenever a
+/// read ends would otherwise repeat it as fast as the server answers and use
+/// up the key's requests for every other route.
+struct ReadPace {
+  /// When the reads made so far are paid off at one per [`READ_EVERY`].
+  paid_off: tokio::time::Instant,
+}
+
+impl ReadPace {
+  fn starting_now() -> Self {
+    Self {
+      paid_off: tokio::time::Instant::now(),
+    }
+  }
+
+  /// How long a read has to wait when `at_once` of them may follow each other.
+  fn hold(&self, now: tokio::time::Instant, at_once: u32) -> Duration {
+    self
+      .paid_off
+      .saturating_duration_since(now + READ_EVERY * (at_once - 1))
+  }
+
+  /// Returns once the next read may start, and counts it. That read answers
+  /// every request made while it was held.
+  async fn admit(&mut self, refresh: &RefreshSignal) {
+    let hold = self.hold(tokio::time::Instant::now(), READS_AT_ONCE);
+    if !hold.is_zero() {
+      tracing::warn!(
+        last_cause = ?*last_cause().lock().unwrap_or_else(PoisonError::into_inner),
+        hold_ms = hold.as_millis(),
+        "feature access is asked for too often; the next read waits"
+      );
+      tokio::select! {
+        biased;
+        () = refresh.dictation.notified() => {
+          let at_once = READS_AT_ONCE + DICTATION_READS;
+          tokio::time::sleep(self.hold(tokio::time::Instant::now(), at_once)).await;
+        }
+        () = tokio::time::sleep(hold) => {}
+      }
+      take_request(&refresh.asked).await;
+    }
+    take_request(&refresh.dictation).await;
+    self.paid_off = self.paid_off.max(tokio::time::Instant::now()) + READ_EVERY;
+  }
 }
 
 /// Asks the refresh loop to fetch now (after an account link or unlink).
@@ -364,13 +475,14 @@ pub fn account_changed(
   if let Some(gates) = app.try_state::<FeatureGates>() {
     gates.finish_account_change();
   }
-  refresh_signal().notify_one();
+  refresh_now(RefreshCause::AccountChanged);
 }
 
 /// Asks the refresh loop to fetch now: a member who turned a feature on in the
 /// browser sees it as soon as they come back to the app.
-pub fn refresh_now() {
-  refresh_signal().notify_one();
+pub fn refresh_now(cause: RefreshCause) {
+  *last_cause().lock().unwrap_or_else(PoisonError::into_inner) = Some(cause);
+  refresh_signal().ask(cause);
 }
 
 pub type FeatureChangeHandler =
@@ -437,11 +549,13 @@ pub fn start(
     let mut wakes = crate::presence::subscribe_wakes();
     // Set while the last read could not happen: when to read again.
     let mut retry: Option<Duration> = None;
+    let mut pace = ReadPace::starting_now();
     loop {
+      pace.admit(refresh_signal()).await;
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
-      let Some(generation) = gates.generation() else {
+      let Some(version) = gates.read_version() else {
         return;
       };
       let read = current_decision(&app).await;
@@ -458,7 +572,7 @@ pub fn start(
         }
       };
       if let Some(decision) = decision
-        && let Some(changed) = gates.install(generation, decision)
+        && let Some(changed) = gates.install_read(version, decision)
       {
         // Before any toggle is applied, so a decision is kept before the
         // process can end.
@@ -472,7 +586,7 @@ pub fn start(
           on_change(&app, feature, gates.is_enabled(feature));
         }
       }
-      wait_for_next_read(wait, refresh_signal(), &mut wakes).await;
+      wait_for_next_read(wait, &refresh_signal().asked, &mut wakes).await;
     }
   });
 }
@@ -671,9 +785,27 @@ mod tests {
         .collect::<Vec<_>>(),
       [AiUse::Permitted, AiUse::Withheld]
     );
-    for unread in ["", r#","aiUse":null"#, r#","aiUse":{"status":"Permitted"}"#] {
+    assert_eq!(read(""), AiUse::ServerUpdate);
+    for unread in [r#","aiUse":null"#, r#","aiUse":{"status":"Permitted"}"#] {
       assert_eq!(read(unread), AiUse::Unknown, "{unread}");
     }
+  }
+
+  #[test]
+  fn a_failed_read_is_not_an_old_server_answer() {
+    let (result, observation) = outcome(
+      Err(FetchFailure::unanswered("offline")),
+      "account".to_owned(),
+      chrono::Utc::now() + chrono::Duration::minutes(1),
+    );
+    assert!(matches!(
+      result,
+      Outcome::Unknown {
+        unconfirmed: Some(AccountDecision::Unconfirmed { .. }),
+        ..
+      }
+    ));
+    assert!(observation.is_none());
   }
 
   #[tokio::test]
@@ -686,6 +818,7 @@ mod tests {
         organization_id: "org_fixture".into(),
       },
       account: crate::types::LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),
@@ -754,6 +887,7 @@ mod tests {
         organization_id: "org_fixture".into(),
       },
       account: crate::types::LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),
@@ -792,6 +926,111 @@ mod tests {
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await).await,
       Err(FetchFailure::Unanswered { .. })
     ));
+  }
+
+  /// The most reads in any minute when every read leads to the next request.
+  async fn most_reads_a_minute(cause: RefreshCause, at_once: u32) -> usize {
+    let refresh = RefreshSignal::default();
+    let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    let mut reads = Vec::new();
+    while started.elapsed() < Duration::from_secs(10 * 60) {
+      pace.admit(&refresh).await;
+      reads.push(started.elapsed());
+      refresh.ask(cause);
+      wait_for_next_read(REFRESH_INTERVAL, &refresh.asked, &mut wakes).await;
+    }
+
+    assert!(reads[..at_once as usize].iter().all(Duration::is_zero));
+    let minute = Duration::from_secs(60);
+    reads
+      .iter()
+      .map(|from| {
+        reads
+          .iter()
+          .filter(|at| *at >= from && **at < *from + minute)
+          .count()
+      })
+      .max()
+      .unwrap()
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_caller_that_asks_again_after_every_read_is_paced() {
+    for (cause, at_once) in [
+      (RefreshCause::SettingsFocused, READS_AT_ONCE),
+      (RefreshCause::DictationAiRefused, READS_AT_ONCE),
+      (
+        RefreshCause::DictationAiUnknown,
+        READS_AT_ONCE + DICTATION_READS,
+      ),
+    ] {
+      assert_eq!(
+        most_reads_a_minute(cause, at_once).await,
+        at_once as usize - 1 + 12,
+        "{cause:?}"
+      );
+    }
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_dictation_does_not_wait_for_what_other_callers_used_up() {
+    let refresh = RefreshSignal::default();
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    for _ in 0..READS_AT_ONCE {
+      pace.admit(&refresh).await;
+    }
+    // Asked before the hold.
+    refresh.ask(RefreshCause::DictationAiUnknown);
+    pace.admit(&refresh).await;
+    assert!(started.elapsed().is_zero());
+
+    // Asked while another caller's read is held.
+    let asked_after = Duration::from_secs(1);
+    let ((), ()) = tokio::join!(pace.admit(&refresh), async {
+      tokio::time::advance(asked_after).await;
+      refresh.ask(RefreshCause::DictationAiUnknown);
+    });
+    assert_eq!(started.elapsed(), asked_after);
+
+    // The dictation's request is spent: the next caller waits again.
+    refresh.ask(RefreshCause::SettingsFocused);
+    pace.admit(&refresh).await;
+    assert_eq!(started.elapsed(), READ_EVERY * 3);
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_held_read_answers_what_was_asked_during_the_hold() {
+    let refresh = RefreshSignal::default();
+    let (_wakes, mut wakes) = tokio::sync::watch::channel(0_u64);
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    for _ in 0..READS_AT_ONCE {
+      pace.admit(&refresh).await;
+    }
+    // The next read is held by the time the request is made.
+    let ((), ()) = tokio::join!(pace.admit(&refresh), async {
+      refresh.ask(RefreshCause::SettingsFocused);
+    });
+    assert_eq!(started.elapsed(), READ_EVERY);
+    wait_for_next_read(REFRESH_INTERVAL, &refresh.asked, &mut wakes).await;
+    assert_eq!(started.elapsed(), READ_EVERY + REFRESH_INTERVAL);
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn reads_at_the_normal_interval_are_never_held() {
+    let refresh = RefreshSignal::default();
+    let mut pace = ReadPace::starting_now();
+    let started = pace.paid_off;
+    for tick in 0..100 {
+      // The timer's read, and a member coming back to the app beside it.
+      pace.admit(&refresh).await;
+      pace.admit(&refresh).await;
+      assert_eq!(started.elapsed(), REFRESH_INTERVAL * tick);
+      tokio::time::advance(REFRESH_INTERVAL).await;
+    }
   }
 
   #[tokio::test(start_paused = true)]

@@ -44,10 +44,11 @@ test("every hold target uses parameterized SQL; empty collections never match", 
       expect(query.sql).toBe("true");
     } else {
       expect(query.params.length).toBeGreaterThan(0);
-      for (const value of query.params) {
-        if (typeof value === "string") {
-          expect(query.sql).not.toContain(value);
-        }
+      const { type, ...named } = target;
+      const values = Object.values(named).flat();
+      expect(values.length, type).toBeGreaterThan(0);
+      for (const value of values) {
+        expect(query.sql, type).not.toContain(value);
       }
     }
   }
@@ -87,12 +88,14 @@ test("hold refusals retain the shared HTTP MCP and CLI conflict code", () => {
       cause: error,
     }),
   ]) {
-    expect(resolveHandlerError(wrapped)).toMatchObject({
-      status: 409,
-      code: LEGAL_HOLD_ACTIVE,
-      cause: error,
-      issues: [{ path: holdId, code: "matter" }],
-    });
+    expect(resolveHandlerError(wrapped)).toEqual(
+      expect.objectContaining({
+        status: 409,
+        code: LEGAL_HOLD_ACTIVE,
+        cause: error,
+        issues: [expect.objectContaining({ path: holdId, code: "matter" })],
+      }),
+    );
   }
   expect(legalHoldRefusal(error)).toMatchObject({
     status: 409,

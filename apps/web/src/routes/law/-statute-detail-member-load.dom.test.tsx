@@ -109,7 +109,12 @@ const renderStatutePage = async () => {
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
-  const { statute, versions } = dockedChatLegalPayloads;
+  const { statute: payload, versions } = dockedChatLegalPayloads;
+  const statute = { ...payload, claimCutoff: null };
+  const items = versions.items.map((version) => ({
+    ...version,
+    claimCutoff: null,
+  }));
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [STATUTE_PATH] }),
     routeTree: createRootRoute({
@@ -121,7 +126,7 @@ const renderStatutePage = async () => {
             requestedJump={undefined}
             searchQuery={undefined}
             statute={statute}
-            versions={versions.items}
+            versions={items}
             windowGap={null}
             wordingDay={undefined}
             work={statute}

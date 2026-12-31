@@ -64,6 +64,7 @@ export const properties = p.pgTable(
     playbookDefinitionId: safeUuid<"playbookDefinition">(
       "playbook_definition_id",
     ).references(() => playbookDefinitions.id, { onDelete: "set null" }),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

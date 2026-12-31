@@ -154,7 +154,11 @@ const callTool = async ({ args, runId, signal }: CallOptions) =>
         ...(runId === undefined
           ? {}
           : {
-              credential: { type: "agent_run" as const, runId },
+              credential: {
+                type: "agent_run" as const,
+                runId,
+                place: "computer" as const,
+              },
               grantedScopes: agentRunScopes("desktop_chat"),
             }),
         db,

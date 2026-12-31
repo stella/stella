@@ -83,11 +83,13 @@ Settings say the organization turned it off, setup does not offer it, and the
 user's choice applies again once the key is removed. `DisableDictation`
 implies it.
 
-`DisableClipboard` keeps clipboard history from starting: the clipboard is
-never read, the global shortcut is not registered, the tray has no Clipboard
-item, and first-run setup skips the shortcut practice step. Settings say the
+`DisableClipboard` keeps clipboard history from starting. The history watcher
+does not read the clipboard. The global shortcut is not registered, the tray
+has no Clipboard item, and first-run setup skips shortcut practice. Settings say the
 organization turned it off. Clips recorded before stay encrypted on the device
-and are not shown.
+and are not shown. When dictation is enabled, it can still temporarily use
+the system clipboard for [insertion](../README.md#dictation-and-the-clipboard).
+The backup stays in memory and no history entry is saved.
 
 `DisableLocalMcp` keeps the local MCP server closed: every tool call is
 refused as blocked by policy, whatever the user turned on, and Settings say

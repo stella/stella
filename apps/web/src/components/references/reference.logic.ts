@@ -248,7 +248,7 @@ export type ReferenceGlyph =
   | { type: "entity"; source: EntityIconSource }
   | { type: "matter"; id: string; name: string }
   | { type: "decision" }
-  | { type: "skill" }
+  | { type: "skill"; slug: string }
   | { type: "corpus"; corpus: ChatCorpusScope["corpus"] }
   | { type: "registry" }
   | { type: "connector" }
@@ -350,7 +350,7 @@ export const resolveReferenceVisual = (
     case "skill":
       return {
         type: "chip",
-        glyph: { type: "skill" },
+        glyph: { type: "skill", slug: reference.slug },
         matter: { type: "none" },
         label: reference.label,
       };
@@ -369,6 +369,10 @@ export const resolveReferenceVisual = (
         matter: { type: "none" },
         label: reference.label,
       };
+    // The answer's own link draws the memory chip (`MemoryCitationChip`),
+    // which needs the memory itself; anywhere else it is its words.
+    case "memory":
+      return { type: "plain", label: reference.label };
     case "user":
       // Only people the viewer's organization lists get a person chip; any
       // other id stays the plain text the message already shows.
@@ -408,6 +412,7 @@ export const referenceMatterId = (reference: ChatReference): string | null => {
     case "registry":
     case "connector":
     case "user":
+    case "memory":
       return null;
     default:
       reference satisfies never;

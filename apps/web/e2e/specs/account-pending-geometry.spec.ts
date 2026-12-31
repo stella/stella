@@ -5,6 +5,8 @@ import * as v from "valibot";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
 
+import cs from "../../src/i18n/langs/cs.json" with { type: "json" };
+import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { PRESENTATION_PREFS_COOKIE } from "../../src/lib/account/presentation-prefs/preferences";
 import {
   getOauthHashFragment,
@@ -30,8 +32,8 @@ const consentHrefFor = (scope: string) => {
   });
   return `/consent#${getOauthHashFragment(query.toString())}`;
 };
-const consentBody = '[data-slot="consent-card"]';
-const decisionBar = '[data-slot="consent-decision-bar"]';
+const consentBody = '[data-slot="consent-step"]';
+const decisionBar = '[data-slot="consent-decision"]';
 const onboarding = '[data-slot="onboarding-layout"]';
 
 const consent = {
@@ -39,7 +41,7 @@ const consent = {
   href: consentHrefFor(commonScopes),
   variant: "common permissions",
   landmarks: [consentBody, `${consentBody} h1`, decisionBar],
-  loaded: '[data-slot="unverified-client-mark"]',
+  loaded: '[data-slot="permission-row"]',
   waitOn: "/api/auth/oauth2/consent-info",
 } as const;
 
@@ -197,7 +199,9 @@ const activateConsentOrganization = async (
   );
   const activated = await api.post(
     `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-    { data: { organizationId } },
+    {
+      data: { organizationId },
+    },
   );
   expect(activated.ok(), await activated.text()).toBe(true);
   const jurisdiction = await api.post(
@@ -250,6 +254,7 @@ const loadConsentFixture = async (page: Page, release: Promise<undefined>) => {
           redirectTargets: ["https://example.test/callback"],
           clientIdHost: null,
           aiClientAccess: "allowed",
+          heldScopes: [],
         }),
       );
     },
@@ -369,12 +374,14 @@ for (const locale of ["en", "cs"] as const) {
           }
           await client.goto("/auth/error", { waitUntil: "domcontentloaded" });
           await expect(
-            client.locator('[data-slot="frame-panel"] button'),
+            client.locator('[data-slot="sign-in-message"] button'),
           ).toBeVisible();
           await Promise.all([
             client.waitForRequest(
               (request) => new URL(request.url()).pathname === flow.waitOn,
-              { signal: requestWaits.signal },
+              {
+                signal: requestWaits.signal,
+              },
             ),
             pushRouterPath(client, flow.href),
           ]);
@@ -410,10 +417,26 @@ for (const locale of ["en", "cs"] as const) {
           measureDelivery({ flow, pending: server, loaded });
           expect(navigationPending).toEqual(navigationLoaded);
           expect(navigationLoaded).toEqual(loaded);
-          if (flow.variant === "common permissions") {
+          if (flow.path === "/consent") {
+            // Staying signed in is disclosed in the full list, with no extra summary row.
             expect(loaded).toEqual(server);
-          } else if (flow.variant === "with offline access") {
-            expect(loaded).not.toEqual(server);
+            const permissions = page.locator(
+              '[data-slot="consent-permissions"]',
+            );
+            await permissions.getByRole("button").click();
+            await expect(permissions.getByRole("listitem")).toHaveCount(
+              flow.variant === "with offline access" ? 4 : 3,
+            );
+            const messages = locale === "cs" ? cs : en;
+            const offline = permissions.getByText(
+              messages.consent.scopeOfflineAccess,
+              { exact: true },
+            );
+            if (flow.variant === "with offline access") {
+              await expect(offline).toBeVisible();
+            } else {
+              await expect(offline).toHaveCount(0);
+            }
           }
           browserErrors.assertEmpty(flow.path);
         } finally {

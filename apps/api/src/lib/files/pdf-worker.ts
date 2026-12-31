@@ -52,7 +52,7 @@ import {
   PDF_WORKER_TOO_LARGE_EXIT_CODE,
   pdfGlyphSelectionSchema,
   pdfWorkerOperationSchema,
-  VISIBLE_PDF_COPY_ARGUMENT,
+  VISIBLE_PDF_WANTED,
 } from "./pdf-worker-protocol";
 
 // stdout carries the answer; a decoder library that logs must not corrupt
@@ -170,7 +170,9 @@ if (
 if (operationName === PDF_WORKER_OPERATION.visible) {
   await writeVisiblePdf(
     new Uint8Array(await Bun.stdin.arrayBuffer()),
-    process.argv.at(3) === VISIBLE_PDF_COPY_ARGUMENT,
+    Object.values(VISIBLE_PDF_WANTED).find(
+      (wanted) => wanted === process.argv.at(3),
+    ) ?? null,
   );
   process.exit(0);
 }

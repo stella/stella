@@ -1,8 +1,12 @@
 import { panic } from "better-result";
 import { spyOn } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgAsyncTransaction } from "drizzle-orm/pg-core";
 
 import { rootDb } from "@/api/db/root";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 let ownerConnection: { mockRestore: () => void }[] = [];
 
@@ -60,6 +64,34 @@ export const connectOwner = (database: typeof rootDb | null) => {
     }
   }
 };
+
+/** The test database, answering `execute` with its rows as production does. */
+export const ownerDatabaseOf = (database: TestDatabase): typeof rootDb =>
+  asTestRaw(
+    new Proxy(database, {
+      get: (target, property): unknown => {
+        if (property !== "transaction") {
+          const value: unknown = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (run: (tx: object) => Promise<unknown>) =>
+          await target.transaction(
+            async (tx) =>
+              await run(
+                Object.assign(tx, {
+                  execute: async (query: SQL) =>
+                    executedRows(
+                      await PgAsyncTransaction.prototype.execute.call(
+                        tx,
+                        query,
+                      ),
+                    ),
+                }),
+              ),
+          );
+      },
+    }),
+  );
 
 export const disconnectOwner = () => {
   for (const call of ownerConnection.splice(0)) {

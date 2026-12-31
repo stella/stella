@@ -1,12 +1,11 @@
 import { Result } from "better-result";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { abortTransaction } from "@/api/db/safe-db";
 import { comments } from "@/api/db/schema";
 import {
+  changeThreadComment,
   chatCommentNotFoundError,
   ownThreadComment,
-  refuseHeldThreadOnTx,
-  requireReadableThreadOnTx,
   threadCommentAuditEvent,
   threadCommentParams,
   threadCommentRealtime,
@@ -25,7 +24,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Deletes one of the caller's own comments in one transaction, under the organization's legal hold fence and then the comment's row lock; no aggregate state spans comments.",
+      "Deletes one of the caller's own comments in one transaction, under the organization's legal hold fence, the thread's row lock and then the comment's; no aggregate state spans comments.",
   },
   realtime: threadCommentRealtime,
 } satisfies HandlerConfig;
@@ -42,31 +41,28 @@ const deleteThreadComment = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const thread = await requireReadableThreadOnTx(tx, threadId, {
-          organizationId,
-          userId: user.id,
-        });
-        if (thread.isErr()) {
-          abortTransaction(thread.error);
-        }
-        await refuseHeldThreadOnTx(tx, { organizationId, threadId });
-        const deleted = await tx
-          .delete(comments)
-          .where(ownThreadComment({ commentId, threadId, userId: user.id }))
-          .returning({ id: comments.id });
-        if (deleted.length === 0) {
-          abortTransaction(chatCommentNotFoundError());
-        }
-        await recordAuditEvent(
-          tx,
-          threadCommentAuditEvent({
-            change: "comment-deleted",
-            commentId,
-            threadId,
-            workspaceId: thread.value.workspaceId,
-          }),
-        );
+      changeThreadComment({
+        reader: { organizationId, userId: user.id },
+        safeDb,
+        threadId,
+        change: async (tx, thread) => {
+          const deleted = await tx
+            .delete(comments)
+            .where(ownThreadComment({ commentId, threadId, userId: user.id }))
+            .returning({ id: comments.id });
+          if (deleted.length === 0) {
+            abortTransaction(chatCommentNotFoundError());
+          }
+          await recordAuditEvent(
+            tx,
+            threadCommentAuditEvent({
+              change: "comment-deleted",
+              commentId,
+              threadId,
+              workspaceId: thread.workspaceId,
+            }),
+          );
+        },
       }),
     );
     announceChatCommentsChange({ organizationId, threadId, userId: user.id });

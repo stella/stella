@@ -140,6 +140,7 @@ const provision = {
     slug: "civil-code",
     versionValidFrom: "2014-01-01",
   },
+  windowEnd: { type: "open" },
   payload: {
     anchorId: "section-1",
     documentId: "act-1",
@@ -232,6 +233,9 @@ const readerAdapters = {
       `Published by ${court} together with the decision.`,
     provisionPartTextUnavailable: (label) => `${label} is unavailable`,
     provisionEffectiveFrom: (date) => `in force since ${date}`,
+    wordingStatedUntil: ({ from, date }) =>
+      `from ${from}, stated until ${date}`,
+    statedUntil: (date) => `stated until ${date}`,
     textGapPage: (page) => `See page ${page} of the official PDF.`,
     openWithQuote: (label, quote) => `${label}: “${quote}”`,
     formatValidityDate: (date) => date,
@@ -375,6 +379,17 @@ describe("a note whose heading a model wrote", () => {
       </IntlProvider>,
     );
   };
+
+  test("pairs the section name with a decorative dot in its category colour", () => {
+    const view = draw(() => <MarginNotes items={[card]} placement="inline" />);
+    const note = view.container.querySelector('[data-margin-note="card"]');
+    expect(note?.querySelector("[data-note-heading]")?.textContent).toContain(
+      "Facts",
+    );
+    const dot = note?.querySelector<HTMLElement>('span[aria-hidden="true"]');
+    expect(dot?.style.backgroundColor).toBe("var(--option-violet)");
+    expect(dot?.classList.contains("rounded-full")).toBe(true);
+  });
 
   test("carries the shared mark in the text's own flow", () => {
     const view = draw(() => <MarginNotes items={[card]} placement="inline" />);

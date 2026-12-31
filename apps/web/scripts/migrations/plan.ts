@@ -66,6 +66,7 @@ export const planMatters = async ({
     if (!destinations.has(id)) {
       throw new MigrationError({
         message: "A saved matter is no longer active or visible",
+        kind: "matters",
       });
     }
   }
@@ -91,6 +92,10 @@ export const planMatters = async ({
     if (row.status !== "created" && row.status !== "ready") {
       throw new MigrationError({
         message: `Matter ${index + 1} cannot be imported (${row.status})`,
+        kind:
+          row.status === "unknownClient" || row.status === "ambiguousClient"
+            ? "client"
+            : "matters",
       });
     }
     return row;

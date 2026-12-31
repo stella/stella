@@ -58,7 +58,7 @@ type ResolveRequest = v.InferOutput<typeof resolveRequestSchema>;
 const mockResolve = (
   answer: (
     eli: string,
-  ) => Omit<typeof statute, "windowDispositionBasis"> | null,
+  ) => Omit<typeof statute, "windowDispositionBasis" | "claimCutoff"> | null,
   unresolvedReason: (eli: string) => string | null = () => null,
 ) => {
   const bodies: ResolveRequest[] = [];
@@ -218,7 +218,11 @@ describe("cited statute resolution", () => {
     ];
     for (const { versionValidTo, reading } of cases) {
       const stated = { ...statute, versionValidTo };
-      const { windowDispositionBasis: _basis, ...former } = stated;
+      const {
+        windowDispositionBasis: _basis,
+        claimCutoff: _cutoff,
+        ...former
+      } = stated;
 
       expect(await readingOf(() => stated)).toEqual([
         { statesBasis: true, ...reading },

@@ -27,17 +27,16 @@ describe("app sidebar surface", () => {
     for (const color of colors) {
       expect(
         appSidebarSurfaceProps(appSidebarSurfaceOf(color)).style[
-          "--app-sidebar-fill"
+          "--soft-surface-fill"
         ],
       ).toBe(matterChromeStyle(color)["--matter-sidebar-tint"]);
     }
   });
 
-  test("no module but the owner styles the sidebar's inner panel or fill", () => {
+  test("no module but the owner styles the sidebar's inner panel", () => {
     const offenders = webSources().filter(
       (file) =>
-        file !== SURFACE_OWNER &&
-        /sidebar-inner|--app-sidebar-fill/u.test(readWebSource(file)),
+        file !== SURFACE_OWNER && /sidebar-inner/u.test(readWebSource(file)),
     );
     expect(offenders).toEqual([]);
   });

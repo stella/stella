@@ -13,7 +13,6 @@ import {
 import en from "@/i18n/langs/en.json";
 import {
   groupOAuthScopeDisplayEntries,
-  groupOAuthScopeSummaryEntries,
   type OAuthScopeDisplayEntry,
   toOAuthScopeDisplayEntries,
   translateOAuthScopeSummary,
@@ -65,7 +64,7 @@ describe("OAuth scope display groups", () => {
     expect(regrouped).toEqual(entries);
     expect(regrouped).toHaveLength(entries.length);
     expect(grouped.read).toHaveLength(3);
-    expect(grouped.change).toHaveLength(2);
+    expect(grouped.use).toHaveLength(2);
     expect(grouped.other).toHaveLength(2);
   });
 
@@ -84,15 +83,13 @@ describe("OAuth scope display groups", () => {
         label: "consent.scopeSearch",
         summary: "consent.summarySearch",
         group: "read",
-        summaryGroup: "read",
         sensitive: false,
         type: "known",
       },
       {
         label: "consent.scopeTemplates",
         summary: "consent.summaryTemplates",
-        group: "change",
-        summaryGroup: "use",
+        group: "use",
         sensitive: true,
         type: "known",
       },
@@ -100,7 +97,6 @@ describe("OAuth scope display groups", () => {
         label: "consent.scopeOfflineAccess",
         summary: "consent.summaryStaySignedIn",
         group: "other",
-        summaryGroup: "other",
         sensitive: false,
         type: "known",
       },
@@ -117,7 +113,6 @@ describe("OAuth scope display groups", () => {
         label: "consent.scopeLawRead",
         summary: "consent.summaryLawRead",
         group: "read",
-        summaryGroup: "read",
         sensitive: false,
         type: "known",
       },
@@ -142,7 +137,6 @@ describe("OAuth scope display groups", () => {
         label: "consent.scopeProfile",
         summary: "consent.summaryProfile",
         group: "read",
-        summaryGroup: "read",
         sensitive: false,
         type: "known",
       },
@@ -162,7 +156,7 @@ describe("OAuth scope display groups", () => {
       expect(entries).toHaveLength(1);
       expect(entries.at(0)?.type).toBe("known");
       expect(
-        Object.values(groupOAuthScopeSummaryEntries(entries)).flat(),
+        Object.values(groupOAuthScopeDisplayEntries(entries)).flat(),
       ).toEqual(entries);
     }
     const entries = toOAuthScopeDisplayEntries([
@@ -171,7 +165,7 @@ describe("OAuth scope display groups", () => {
       "vendor:custom",
       "vendor:custom",
     ]);
-    const groups = groupOAuthScopeSummaryEntries(entries);
+    const groups = groupOAuthScopeDisplayEntries(entries);
     const regrouped = Object.values(groups).flat();
     expect(new Set(regrouped).size).toBe(entries.length);
     expect(new Set(regrouped)).toEqual(new Set(entries));
@@ -202,7 +196,7 @@ describe("OAuth scope display groups", () => {
     });
   });
 
-  test("every destructive capability scope triggers the single deletion warning", async () => {
+  test("every destructive capability scope is in a row that names deleting", async () => {
     // The API derives the catalog in memory and embeds it at generation;
     // npm shards exist only in the packed CLI. Its test helper is the one
     // reader of that embedded catalog.
@@ -226,6 +220,8 @@ describe("OAuth scope display groups", () => {
         .map((capability) => capability.scope),
     );
     expect(destructiveScopes.size).toBeGreaterThan(0);
+    expect(en.consent.changeLine).toContain("delete");
+    expect(en.consent.useLine).toContain("delete");
     for (const scope of destructiveScopes) {
       const [entry] = toOAuthScopeDisplayEntries([scope]);
       expect(entry?.type).toBe("known");
@@ -233,7 +229,8 @@ describe("OAuth scope display groups", () => {
         continue;
       }
       expect(entry.sensitive).toBe(true);
-      expect(en.consent.sensitiveAccess).toContain("delete data");
+      // The rows of these two groups are the ones that say so.
+      expect(entry.group).toBeOneOf(["change", "use"]);
     }
   });
 });

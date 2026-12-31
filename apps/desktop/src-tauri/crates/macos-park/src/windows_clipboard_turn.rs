@@ -67,6 +67,14 @@ impl CopySource for SystemClipboard {
   }
 }
 
+/// Give an outstanding OleFlushClipboard a chance to finish without
+/// borrowing the history watcher's turn or holding the clipboard open.
+pub(crate) fn can_snapshot() -> bool {
+  let current = SystemClipboard.contents();
+  current.owner == 0
+    || SystemClipboard.answers(current.owner, Duration::from_millis(150))
+}
+
 impl ClipboardTurns {
   /// Waits, with the clipboard closed, until the newest clip can be read.
   /// Blocks the calling thread, for a silent program up to its limit.

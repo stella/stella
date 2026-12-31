@@ -140,6 +140,7 @@ export {
   UNPRICED_TIME_ENTRY_CURRENCY,
 } from "./billing";
 export type {
+  CreditNoteReplacement,
   ExpenseCategory,
   InvoiceLanguage,
   InvoiceLineCreditType,
@@ -149,6 +150,8 @@ export type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
   InvoiceRemovalType,
+  InvoiceReplacementIssue,
+  InvoiceWorkOnRemoval,
   InvoicePaymentMethod,
   InvoiceStatus,
   TimeEntrySource,
@@ -416,7 +419,6 @@ export {
   API_VALIDATION_ERROR_CODE,
   API_VERSION_CONFLICT_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
-  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   CLAUSE_DIRECTIVES_INVALID_CODE,
@@ -433,6 +435,7 @@ export {
   ENCRYPTED_CONTENT_ERROR_CODE,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   FILE_SECURITY_REMEDIATION,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -497,7 +500,6 @@ export {
   DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
   DOCX_SUGGESTIONS_PENDING_MAX,
   ENTITIES_PER_WORKSPACE_MAX,
-  FLOW_RUN_INPUT_ENTITIES_MAX,
   PROPERTIES_PER_WORKSPACE_MAX,
   PROPERTY_DEPENDENCIES_PER_PROPERTY_MAX,
   VIEW_FILTERS_MAX,
@@ -657,6 +659,7 @@ export {
   RESOURCE_ID_TYPE,
   RESOURCE_NAME_PREFIX,
   RESOURCE_TYPE,
+  SKILL_ACCESS_RESOURCE_TYPES,
   toResourceName,
 } from "./resource-ref";
 export type { ResourceName, ResourceRef, ResourceType } from "./resource-ref";

@@ -29,6 +29,7 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { invoices, timeEntries } from "@/api/db/schema";
 import { deleteTimeEntryHandler } from "@/api/handlers/time-entries/delete";
@@ -847,7 +848,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
             : lte(timeEntries.dateWorked, input.date_to),
           input.status === undefined
             ? undefined
-            : eq(timeEntries.status, input.status),
+            : lifecycleIs(timeEntries.status, input.status),
           boundary === null
             ? undefined
             : or(
@@ -1651,7 +1652,10 @@ const handleListInvoicesTool: TypedMcpToolHandler<
           // empty client invoice or credit note reached through its client
           // or original, so only a listing is narrowed to the matter's rows.
           selection.full === undefined
-            ? invoiceTouchesMatter(invoices, listedWorkspaceId)
+            ? invoiceTouchesMatter(invoices, {
+                organizationId: context.organizationId,
+                workspaceId: listedWorkspaceId,
+              })
             : undefined,
           invoiceWithinMatterAllowlist(
             invoices,

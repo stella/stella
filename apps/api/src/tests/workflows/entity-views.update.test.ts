@@ -23,6 +23,10 @@ testRlsWriteWorkflow(
     const views = savedViews(actors);
     const view = await views.ownView("lawyer", "Open work", 0);
     const other = await views.ownView("lawyer", "Deadlines", 1);
+    const expectedUpdatedAt = v.parse(
+      v.object({ updatedAt: v.string() }),
+      await views.storedView(view.id),
+    ).updatedAt;
     const input = (by: keyof typeof people) =>
       request(updateView, {
         by,
@@ -30,6 +34,7 @@ testRlsWriteWorkflow(
         route: "/v1/entity-views/:viewId",
         params: { viewId: view.id },
         body: v.parse(updateView.config.body, {
+          expectedUpdatedAt,
           name: "Leases",
           layout: LAYOUT.table,
         }),

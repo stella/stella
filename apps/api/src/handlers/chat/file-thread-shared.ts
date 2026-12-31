@@ -40,10 +40,7 @@ import {
   readChatThreadAttachedFiles,
 } from "@/api/handlers/chat/threads/list-context";
 import type { ChatThreadAttachedFiles } from "@/api/handlers/chat/threads/list-context";
-import {
-  areSubagentToolsRegistered,
-  isWebSearchAvailable,
-} from "@/api/handlers/chat/tools/chat-tools";
+import { areSubagentToolsRegistered } from "@/api/handlers/chat/tools/chat-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -60,10 +57,10 @@ import {
   localRunContextUsage,
 } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
-import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
+import { resolveShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { enqueueChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import type { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
 
 /**
  * Shared read helpers for the two file-thread endpoints: the read-only
@@ -89,7 +86,7 @@ const unwrapTxRead = <T>(result: Result<T, SafeDbError>): T =>
 /**
  * Same shape `GET /chat/threads/:id/messages` returns for its initial page
  * (see `messages/list.ts`), including `webSearchAvailable`: resolved once per
- * transaction by `loadWebSearchAvailable` below (mirroring
+ * transaction by `loadWebResearchMode` below (mirroring
  * `messages/list.ts`'s widened `organizationSettings` select) and threaded
  * into every branch that builds this page, so the frontend's
  * `fileChatThreadOptions` seed never has to guess the org-wide flag.
@@ -145,47 +142,6 @@ export const emptyMessagePage = (
   context: null,
 });
 
-/**
- * Organization-wide web-search availability: an org key (or the platform
- * fallback) resolves to a provider, and the org has not disabled the
- * `web_search` native tool for its practice jurisdictions. Mirrors
- * `messages/list.ts`'s widened `organizationSettings` select and helper
- * chain (`getDisabledNativeToolSlugs` +
- * `resolveWebSearchProvidersFromOrgSettingsRow` + `isWebSearchAvailable`)
- * exactly, run once per transaction on the handler's already-open `tx` so
- * it costs one extra round-trip, not a second GET after the thread resolves.
- */
-export const loadWebSearchAvailable = async (
-  tx: Transaction,
-  organizationId: SafeId<"organization">,
-): Promise<boolean> => {
-  const orgSettingsForChat = await tx.query.organizationSettings.findFirst({
-    where: {
-      organizationId: { eq: organizationId },
-    },
-    columns: {
-      practiceJurisdictions: true,
-      nativeToolOverrides: true,
-      webSearchApiKeyEncrypted: true,
-      webSearchApiKeyIv: true,
-      urlFetchApiKeyEncrypted: true,
-      urlFetchApiKeyIv: true,
-    },
-  });
-  const disabledNativeToolSlugs =
-    getDisabledNativeToolSlugsFromSettingsRow(orgSettingsForChat);
-  const { webSearchProvider } =
-    await resolveWebSearchProvidersFromOrgSettingsRow(
-      organizationId,
-      orgSettingsForChat,
-    );
-
-  return isWebSearchAvailable({
-    webSearchProviderAvailable: webSearchProvider !== null,
-    disabledNativeToolSlugs,
-  });
-};
-
 type LoadResolvedThreadMessagePageArgs = {
   tx: Transaction;
   /** The thread as the lookup read it, so the page costs no second read. */
@@ -193,15 +149,15 @@ type LoadResolvedThreadMessagePageArgs = {
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
-  webSearchAvailable: boolean;
+  webResearch: Awaited<ReturnType<typeof loadWebResearchMode>>;
 };
 
 /**
  * Loads the same initial message page `messages/list.ts` loads, reusing its
  * exact helpers on the handler's already-open `tx` so the reads share one
  * `set_config` instead of paying for a second round-trip GET.
- * `webSearchAvailable` is resolved once per transaction by
- * `loadWebSearchAvailable` and passed in so the context-usage estimate's
+ * `webResearch` is resolved once per transaction by
+ * `loadWebResearchMode` and passed in so the context-usage estimate's
  * `webResearch` gate mirrors `messages/list.ts`'s (provider availability AND
  * the thread's opt-in), not a hardcoded false.
  */
@@ -211,7 +167,7 @@ export const loadResolvedThreadMessagePage = async ({
   userId,
   organizationId,
   orgAIConfig,
-  webSearchAvailable,
+  webResearch,
 }: LoadResolvedThreadMessagePageArgs): Promise<FileThreadMessagePage> => {
   const {
     chatModel,
@@ -255,8 +211,7 @@ export const loadResolvedThreadMessagePage = async ({
       docxEditMode: null,
       templateAuthoring: false,
       documentReview: false,
-      webResearch:
-        webSearchAvailable && webSearchEnabled ? "search_and_fetch" : "none",
+      webResearch: webSearchEnabled ? webResearch : "none",
       folioAgentDocTools: false,
       library: false,
       subagents: areSubagentToolsRegistered({ delegationDepth: 0 }),
@@ -321,7 +276,7 @@ export const loadResolvedThreadMessagePage = async ({
     // The flag is only ever set: a turn stored after the thread read is on the
     // page, and only the page's own snapshot knows it was anonymized.
     usedAnonymization: usedAnonymization || page.usedAnonymization,
-    webSearchAvailable,
+    webSearchAvailable: webResearch !== "none",
     webSearchEnabled,
     ...currentThreadModelSelection({ chatModel, chatReasoningEffort }),
     ...(page.messages.length === 0 && !hasStoredRunTarget(thread)
@@ -379,7 +334,7 @@ type CreateFileChatThreadOptions = {
   input: FileThreadLookupInput;
   recordAuditEvent: AuditRecorder;
   orgAIConfig: OrgAIConfig | null;
-  webSearchAvailable: boolean;
+  webResearch: Awaited<ReturnType<typeof loadWebResearchMode>>;
   requestedThreadId: SafeId<"chatThread"> | undefined;
 };
 
@@ -393,38 +348,17 @@ export const createFileChatThread = async ({
   input: { entityId, fieldId, organizationId, userId, workspaceId },
   recordAuditEvent,
   orgAIConfig,
-  webSearchAvailable,
+  webResearch,
   requestedThreadId,
 }: CreateFileChatThreadOptions): Promise<FileThreadCreateResult> => {
-  const entity = await tx.query.entities.findFirst({
-    where: {
-      id: { eq: entityId },
-      workspaceId: { eq: workspaceId },
-    },
-    columns: {
-      id: true,
-    },
-    with: {
-      currentVersion: {
-        columns: {},
-        with: {
-          fields: {
-            columns: {
-              content: true,
-              id: true,
-            },
-          },
-        },
-      },
-    },
+  // A chat may start on any live version of the document, as it may be shown.
+  const shown = await resolveShownVersion(tx, {
+    entityId,
+    fieldId,
+    workspaceId,
   });
 
-  const field = entity?.currentVersion?.fields.find(
-    (candidate) => candidate.id === fieldId,
-  );
-  const content = field?.content;
-
-  if (content?.type !== "file") {
+  if (shown.type === "unavailable") {
     return {
       ok: false,
       status: 404,
@@ -463,7 +397,7 @@ export const createFileChatThread = async ({
       userId,
       organizationId,
       orgAIConfig,
-      webSearchAvailable,
+      webResearch,
     });
 
     return {
@@ -512,7 +446,7 @@ export const createFileChatThread = async ({
       await tx
         .update(chatThreads)
         .set({
-          title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
+          title: headOf(shown.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
         })
         .where(eq(chatThreads.id, occupant.id));
       await enqueueChatThreadSearchRepairs(tx, [occupant.id]);
@@ -530,7 +464,7 @@ export const createFileChatThread = async ({
         userId,
         organizationId,
         orgAIConfig,
-        webSearchAvailable,
+        webResearch,
       });
       return {
         ok: true,
@@ -543,7 +477,7 @@ export const createFileChatThread = async ({
   await tx.insert(chatThreads).values({
     id: chatThreadId,
     organizationId,
-    title: headOf(content.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
+    title: headOf(shown.fileName, CHAT_THREAD_TITLE_MAX_LENGTH),
     userId,
     workspaceId,
     contextMatterIds: [],
@@ -577,7 +511,7 @@ export const createFileChatThread = async ({
   return {
     ok: true,
     chatThreadId,
-    messagePage: emptyMessagePage(webSearchAvailable),
+    messagePage: emptyMessagePage(webResearch !== "none"),
   };
 };
 

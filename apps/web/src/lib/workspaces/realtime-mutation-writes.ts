@@ -306,6 +306,11 @@ export const RESOURCE_MUTATION_WRITES = {
     },
     {
       type: "handler-route",
+      method: "PUT",
+      route: "/invoices/:workspaceId/payment-instructions",
+    },
+    {
+      type: "handler-route",
       method: "POST",
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
@@ -406,6 +411,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/work-obligations/:workspaceId/:entityId",
     },
   ],
+  acknowledgeWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+  ],
   advanceWorkObligation: [
     {
       type: "handler-route",
@@ -423,6 +435,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/tasks/:workspaceId",
+    },
+  ],
+  createTaskLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/links",
     },
   ],
   createTaskComment: [
@@ -617,6 +636,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/members/:memberId/billing",
     },
   ],
+  shareSkill: [
+    { type: "handler-route", method: "POST", route: "/skills/:skillId/share" },
+  ],
+  manageSkillAccess: [
+    { type: "handler-route", method: "POST", route: "/skills/access/set" },
+    { type: "handler-route", method: "POST", route: "/skills/access/remove" },
+  ],
   manageOrganizationGroups: [
     {
       type: "handler-route",
@@ -726,6 +752,18 @@ export const RESOURCE_MUTATION_WRITES = {
     },
   ],
   createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  createTimeEntryRate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/first",
+    },
     {
       type: "handler-route",
       method: "PUT",
@@ -943,6 +981,13 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   createSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },
+  ],
+  decideSkillCitation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skill-builds/skills/:skillId/citation-review",
+    },
   ],
   editSkillBuild: [
     { type: "handler-route", method: "POST", route: "/skill-builds" },
@@ -1260,6 +1305,27 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/mcp/connections/:connectionId",
+    },
+  ],
+  storeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/chat/agent-permissions",
+    },
+  ],
+  removeStandingPermission: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/chat/agent-permissions/:permissionId",
+    },
+  ],
+  disconnectOAuthConnection: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/me/oauth-connections/:consentId",
     },
   ],
   removeBrowserSiteNote: [

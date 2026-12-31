@@ -126,9 +126,9 @@ describe("where a tapped notification leads", () => {
     expect(
       routeForPush({
         stella: {
-          entityId: "run-1",
-          entityType: "flow_run",
-          kind: "flow_run_awaiting_approval",
+          entityId: "export-1",
+          entityType: "report_export",
+          kind: "report_export_succeeded",
           workspaceId: "w1",
         },
       }),

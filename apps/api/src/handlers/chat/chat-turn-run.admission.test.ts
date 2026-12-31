@@ -12,7 +12,7 @@ import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
-import { chatMessages, chatTurns } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import type { ResponseHeaders } from "@/api/http/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
@@ -28,6 +28,7 @@ import {
   testModelAdmission,
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
+import { replacedMessageContent } from "@/api/tests/helpers/replaced-message-content";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import {
   createScopedDbMock,
@@ -44,6 +45,11 @@ import { CHAT_TURN_OWNER_LOST_REASON } from "./chat-turn-run-cut";
 import { ResumedAnswers } from "./resumed-answers";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
+
+const SENDER = {
+  organizationId: toSafeId<"organization">("org_admission"),
+  role: "member",
+} as const;
 
 test("durable SSE delivers a tool start while its provider is waiting", async () => {
   const providerMayFinish = Promise.withResolvers<undefined>();
@@ -189,6 +195,7 @@ describe("chat run admission follows owned settlement", () => {
         heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
         ownership,
         owner: {
+          sender: SENDER,
           flushSearchRepairs: async () => {},
           execution: {
             id: toSafeId<"chatTurn">("turn_blocked_source"),
@@ -357,6 +364,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
+        sender: SENDER,
         flushSearchRepairs: async () => {},
         execution: {
           id: toSafeId<"chatTurn">("turn_delivery_failure"),
@@ -426,6 +434,7 @@ describe("chat run admission follows owned settlement", () => {
         heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
         ownership: new ChatTurnOwnership(),
         owner: {
+          sender: SENDER,
           flushSearchRepairs: async () => await Promise.resolve(),
           execution: {
             id: toSafeId<"chatTurn">("turn_processor_failure"),
@@ -567,6 +576,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 1, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
+        sender: SENDER,
         flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_admission"),
@@ -657,6 +667,7 @@ describe("chat run admission follows owned settlement", () => {
       heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
       ownership: new ChatTurnOwnership(),
       owner: {
+        sender: SENDER,
         flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_finalizer"),
@@ -796,6 +807,7 @@ describe("chat run admission follows owned settlement", () => {
         mode: "raw",
         ownership: new ChatTurnOwnership(),
         owner: {
+          sender: SENDER,
           flushSearchRepairs: async () => await Promise.resolve(),
           execution: {
             id: toSafeId<"chatTurn">("turn_checkpoint"),
@@ -881,7 +893,13 @@ describe("chat run admission follows owned settlement", () => {
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
         insert: () => ({ values: async () => undefined }),
-        select: () => createSelectQueryMock([]),
+        // The settlement locks the thread it writes under.
+        select: () => ({
+          from: (table: unknown) =>
+            createSelectQueryMock(
+              table === chatThreads ? [{ id: "thread_checkpoint" }] : [],
+            ).from(),
+        }),
         query: {
           chatThreadCompactions: {
             findFirst: async () => await Promise.resolve(null),
@@ -943,6 +961,7 @@ describe("chat run admission follows owned settlement", () => {
         heartbeat: { intervalMs: 60_000, renewEvery: 1000 },
         ownership: new ChatTurnOwnership(),
         owner: {
+          sender: SENDER,
           execution: {
             id: toSafeId<"chatTurn">("turn_checkpoint"),
             executionId: "execution_checkpoint",
@@ -1005,7 +1024,7 @@ describe("chat run admission follows owned settlement", () => {
       expect(await run.settled).toBe("stored");
       expect(discardedPersistence).toBe(0);
       expect(writtenMessages).toHaveLength(1);
-      expect(writtenMessages.at(0)?.["content"]).toEqual(
+      expect(replacedMessageContent(writtenMessages.at(0))).toEqual(
         chatMessageContentFromMessage(checkpoint),
       );
       expect(writtenTurns).toHaveLength(1);
@@ -1143,6 +1162,7 @@ describe("chat run admission follows owned settlement", () => {
         ]);
       },
       owner: {
+        sender: SENDER,
         flushSearchRepairs: async () => await Promise.resolve(),
         execution: {
           id: toSafeId<"chatTurn">("turn_hanging"),

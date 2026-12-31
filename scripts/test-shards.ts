@@ -220,6 +220,61 @@ export const assertApiShardExecuted = ({
   }
 };
 
+const TEAR_RUNNER = "../../scripts/run-tear.ts";
+
+/**
+ * The Tear models the API's `test:tear` script names. The workspace test
+ * gating check fails when the script leaves out a model.
+ */
+export const apiTearModels = (): readonly string[] => {
+  const manifest: PackageManifest = JSON.parse(
+    readFileSync(path.join(REPO_ROOT, "apps/api/package.json"), "utf-8"),
+  );
+  const words = String(manifest.scripts?.["test:tear"]).split(/\s+/u);
+  const runner = words.indexOf(TEAR_RUNNER);
+  return runner === -1 ? [] : words.slice(runner + 1);
+};
+
+type AssertApiModelsExecutedOptions = Pick<
+  AssertApiShardExecutedOptions,
+  "shard" | "taskIds" | "output"
+> & { models: readonly string[] };
+
+/**
+ * Verify the first shard when it owns the models. The queue host checks the same proof.
+ */
+export const assertApiModelsExecuted = ({
+  shard,
+  taskIds,
+  output,
+  models,
+}: AssertApiModelsExecutedOptions): void => {
+  if (shard !== API_TEST_SHARD_IDS[0] || !taskIds.includes("@stll/api#test")) {
+    return;
+  }
+  assertTearLog(shard, output, models);
+};
+
+const assertTearLog = (
+  shard: string,
+  output: string,
+  models: readonly string[],
+) => {
+  const passed = new Set(
+    [
+      ...Bun.stripANSI(output).matchAll(
+        /^@stll\/api:test:tear: PASS test \S+ \((?<file>[^)]+)\) \S+ (?<runs>[1-9]\d*)\/\k<runs> passed, 0 failed/gmu,
+      ),
+    ].map(({ groups }) => groups?.["file"]),
+  );
+  const missing = models.filter((model) => !passed.has(model));
+  if (models.length === 0 || missing.length > 0) {
+    panic(
+      `${shard} did not run every API Tear model: ${missing.join(", ") || "none was found"}`,
+    );
+  }
+};
+
 const TASK_WARNING = /^\S+:test: (::warning title=.+)$/gmu;
 
 /**
@@ -235,7 +290,13 @@ export const taskWarnings = (output: string): readonly string[] => [
   ),
 ];
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "--verify-tear") {
+  const output = readFileSync(
+    process.argv[3] ?? panic("Missing Tear output"),
+    "utf-8",
+  );
+  assertTearLog("code-quality-api (lib)", output, apiTearModels());
+} else if (import.meta.main) {
   const shard = parseShard(process.argv.slice(2));
   const count = Number(
     process.env["API_TEST_SHARD_COUNT"] || API_TEST_SHARD_IDS.length,
@@ -251,12 +312,16 @@ if (import.meta.main) {
     for (const warning of taskWarnings(output)) {
       process.stdout.write(`${warning}\n`);
     }
-    assertApiShardExecuted({
-      shard,
-      count,
-      taskIds: plan.tasks.map(({ taskId }) => taskId),
-      output,
-    });
+    const taskIds = plan.tasks.map(({ taskId }) => taskId);
+    assertApiShardExecuted({ shard, count, taskIds, output });
+    if (process.env["API_TEAR_MODELS"] !== "other-shard") {
+      assertApiModelsExecuted({
+        shard,
+        taskIds,
+        output,
+        models: apiTearModels(),
+      });
+    }
   } else {
     process.stdout.write(
       process.argv[2] === "--api-shard"

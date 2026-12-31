@@ -1,7 +1,7 @@
-import { Suspense, use, useRef, useState } from "react";
+import { Suspense, use, useRef, useState, useTransition } from "react";
 
 import { panic, Result } from "better-result";
-import { Alert, View } from "react-native";
+import { AccessibilityInfo, Alert, I18nManager, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import type { ChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
@@ -14,6 +14,7 @@ import { Text } from "@stll/ui/text";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
 import { ChatThreadPersonLine } from "@/components/chat-thread-person";
+import { REORDER_ROW_INSET, ReorderHandle } from "@/components/reorder-handle";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
@@ -35,6 +36,12 @@ import {
   steerableQueuedText,
 } from "@/state/chat-queue";
 import { sharedChatRefusalOf } from "@/state/chat-thread-shares";
+import {
+  QUEUE_GAP,
+  queueDropIndex,
+  queueMoveBefore,
+} from "@/state/queue-order";
+import { rowShift } from "@/state/reorder";
 
 /** What the thread is doing, as Send now on a queued message reads it. */
 export type QueueThreadState =
@@ -151,6 +158,21 @@ const LoadedQueue = ({
   const queue = Result.isOk(result) ? result.value : null;
   const ids = queue === null ? "" : queue.items.map(({ id }) => id).join(" ");
 
+  // Keep the grips busy until the read started by the write commits.
+  const [saving, startMove] = useTransition();
+  const requested = useRef<{ id: string; to: number } | null>(null);
+  useExternalSyncEffect(() => {
+    const moved = requested.current;
+    if (saving || !moved) {
+      return;
+    }
+    requested.current = null;
+    if (queue?.items[moved.to]?.id === moved.id) {
+      AccessibilityInfo.announceForAccessibility(
+        `${t("actions")} ${String(moved.to + 1)} / ${String(queue.items.length)}`,
+      );
+    }
+  }, [saving, queue, t]);
   // Every message seen queued, and those this phone took out of the queue
   // itself: one that leaves otherwise was sent by the server.
   const seen = useRef(new Set<string>());
@@ -343,17 +365,26 @@ const LoadedQueue = ({
     })();
   };
 
-  const move = (item: ChatQueueItem, beforeId: string | null) => {
-    void write(
-      async () =>
-        await moveQueuedChatMessage({
-          ...request,
-          beforeId,
-          messageId: item.id,
-        }),
-    );
+  const move = (from: number, to: number) => {
+    const item = queue.items[from];
+    if (saving || from === to || !item || !rightsOf(item.senderUserId).move) {
+      return;
+    }
+    const beforeId = queueMoveBefore(queue.items, from, to);
+    startMove(async () => {
+      const saved = await write(
+        async () =>
+          await moveQueuedChatMessage({
+            ...request,
+            beforeId,
+            messageId: item.id,
+          }),
+      );
+      if (saved) {
+        requested.current = { id: item.id, to };
+      }
+    });
   };
-
   const { hold } = queue;
   return (
     <View className="gap-1 px-4 pb-1">
@@ -389,46 +420,147 @@ const LoadedQueue = ({
           {hold === null ? t("pause") : t("resume")}
         </Button>
       </View>
-      {queue.items.map((item, index) => (
-        <QueueItemRow
-          index={index}
-          item={item}
-          items={queue.items}
-          key={item.id}
-          notice={queuedMessageNotice({
-            hold,
-            item,
-            maySend: rightsOf(item.senderUserId).sendNow,
-          })}
-          on={{ edit, move, remove, sendNow }}
-          rights={rightsOf(item.senderUserId)}
-          sender={senderOf?.(item.senderUserId)}
-          onPress={() => {
-            setOpened((shown) => (shown === item.id ? null : item.id));
-          }}
-          opened={opened === item.id}
-        />
-      ))}
+      <QueueRows
+        key={ids}
+        queue={queue}
+        saving={saving}
+        move={move}
+        rightsOf={rightsOf}
+        senderOf={senderOf}
+        on={{ edit, remove, sendNow }}
+        opened={opened}
+        toggle={(id) => setOpened((shown) => (shown === id ? null : id))}
+      />
     </View>
   );
 };
 
+/** Row measurements and a drag belong to one queue order. Changing that
+ * order remounts this group, cancelling any gesture on the old rows. */
+const QueueRows = ({
+  queue,
+  saving,
+  move,
+  rightsOf,
+  senderOf,
+  on,
+  opened,
+  toggle,
+}: {
+  queue: ChatQueue;
+  saving: boolean;
+  move: (from: number, to: number) => void;
+  rightsOf: ChatQueueListProps["rightsOf"];
+  senderOf: ChatQueueListProps["senderOf"];
+  on: QueueItemActions;
+  opened: string | null;
+  toggle: (id: string) => void;
+}) => {
+  const t = useTranslations("chat.queue");
+  const heights = useRef(new Map<string, number>());
+  const [drag, setDrag] = useState<{
+    from: number;
+    height: number;
+    dy: number;
+    to: number;
+  } | null>(null);
+  const target = useRef<number | null>(null);
+  return queue.items.map((item, index) => {
+    const rights = rightsOf(item.senderUserId);
+    const dragged = drag?.from === index;
+    const handle =
+      rights.move && queue.items.length > 1 ? (
+        <ReorderHandle
+          disabled={saving}
+          index={index}
+          count={queue.items.length}
+          title={item.preview.trim() || t("actions")}
+          label={`${t("actions")} ${String(index + 1)}`}
+          up={t("moveUp")}
+          down={t("moveDown")}
+          onMove={move}
+          onDragBegin={() => {
+            target.current = index;
+          }}
+          onDragMove={(dy) => {
+            const to = queueDropIndex(queue.items, heights.current, index, dy);
+            target.current = to;
+            setDrag({
+              from: index,
+              to,
+              dy,
+              height: (heights.current.get(item.id) ?? 0) + QUEUE_GAP,
+            });
+          }}
+          onDragEnd={(cancelled) => {
+            setDrag(null);
+            if (!cancelled && target.current !== null) {
+              move(index, target.current);
+            }
+            target.current = null;
+          }}
+        />
+      ) : null;
+    return (
+      <View
+        key={item.id}
+        onLayout={({ nativeEvent }) => {
+          heights.current.set(item.id, nativeEvent.layout.height);
+        }}
+        style={
+          drag === null
+            ? undefined
+            : {
+                zIndex: dragged ? 1 : 0,
+                transform: [
+                  {
+                    translateY: dragged
+                      ? drag.dy
+                      : rowShift({
+                          drag,
+                          index,
+                          rowHeight: drag.height,
+                        }),
+                  },
+                ],
+              }
+        }
+      >
+        <QueueItemRow
+          handle={handle}
+          item={item}
+          notice={queuedMessageNotice({
+            hold: queue.hold,
+            item,
+            maySend: rights.sendNow,
+          })}
+          on={on}
+          rights={rights}
+          sender={senderOf?.(item.senderUserId)}
+          onPress={() => {
+            toggle(item.id);
+          }}
+          opened={opened === item.id}
+        />
+      </View>
+    );
+  });
+};
+
 type QueueItemActions = {
   readonly edit: (item: ChatQueueItem) => void;
-  readonly move: (item: ChatQueueItem, beforeId: string | null) => void;
   readonly remove: (item: ChatQueueItem) => void;
   readonly sendNow: (item: ChatQueueItem) => void;
 };
 
 /**
- * Queued message `items[index]`; tapped, the web's actions on it open
+ * A queued message; tapped, the web's actions on it open
  * under it as buttons (a system alert holds three on Android). In a shared
  * chat it names who queued it and offers only what `rights` allow.
  */
 const QueueItemRow = ({
-  index,
+  handle,
   item,
-  items,
   notice,
   on,
   onPress,
@@ -436,9 +568,8 @@ const QueueItemRow = ({
   rights,
   sender,
 }: {
-  readonly index: number;
+  readonly handle: React.ReactElement | null;
   readonly item: ChatQueueItem;
-  readonly items: readonly ChatQueueItem[];
   readonly notice: ReturnType<typeof queuedMessageNotice>;
   readonly on: QueueItemActions;
   readonly onPress: () => void;
@@ -447,8 +578,6 @@ const QueueItemRow = ({
   readonly sender: ChatThreadPerson | undefined;
 }) => {
   const t = useTranslations("chat.queue");
-  const previous = index > 0 ? items.at(index - 1) : undefined;
-  const next = items.at(index + 1);
   const actions = [
     ...(rights.sendNow
       ? [
@@ -471,83 +600,77 @@ const QueueItemRow = ({
           },
         ]
       : []),
-    ...(!rights.move || previous === undefined
-      ? []
-      : [
-          {
-            label: t("moveUp"),
-            run: () => {
-              on.move(item, previous.id);
-            },
-          },
-        ]),
-    ...(!rights.move || next === undefined
-      ? []
-      : [
-          {
-            label: t("moveDown"),
-            // Before the one after the next, or last.
-            run: () => {
-              on.move(item, items.at(index + 2)?.id ?? null);
-            },
-          },
-        ]),
   ];
   // A colleague's message the member may not touch only shows it waits.
   const actionable = actions.length > 0 || rights.remove;
   return (
-    <View className="border-border rounded-xl border px-3 py-2">
-      <Button
-        accessibilityHint={actionable ? t("actions") : undefined}
-        accessibilityState={actionable ? { expanded: opened } : undefined}
-        className="active:opacity-70"
-        disabled={!actionable}
-        onPress={onPress}
-        variant="plain"
-      >
-        {sender === undefined ? null : <ChatThreadPersonLine person={sender} />}
-        <Text numberOfLines={2} variant="body">
-          {item.preview}
-        </Text>
-        {item.attachmentCount === 0 ? null : (
-          <Text variant="caption">
-            {t("attachments", { count: item.attachmentCount })}
-          </Text>
-        )}
-        {notice === null ? null : <Text variant="error">{t(notice)}</Text>}
-      </Button>
-      {opened && actionable ? (
-        <View
-          accessibilityLabel={t("actions")}
-          className="flex-row flex-wrap gap-1 pt-2"
+    <View
+      className="flex-row items-center"
+      style={handle !== null ? REORDER_ROW_INSET : undefined}
+    >
+      {handle}
+      <View className="border-border bg-card min-w-0 flex-1 rounded-xl border px-3 py-2">
+        <Button
+          accessibilityHint={actionable ? t("actions") : undefined}
+          accessibilityState={actionable ? { expanded: opened } : undefined}
+          className="active:opacity-70"
+          disabled={!actionable}
+          onPress={onPress}
+          variant="plain"
         >
-          {actions.map(({ label, run }) => (
-            <Button
-              key={label}
-              onPress={() => {
-                onPress();
-                run();
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {label}
-            </Button>
-          ))}
-          {rights.remove ? (
-            <Button
-              onPress={() => {
-                onPress();
-                on.remove(item);
-              }}
-              size="sm"
-              variant="destructive"
-            >
-              {t("remove")}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
+          {sender === undefined ? null : (
+            <ChatThreadPersonLine person={sender} />
+          )}
+          <Text
+            numberOfLines={2}
+            style={{
+              textAlign: I18nManager.isRTL ? "right" : "left",
+              writingDirection: "auto",
+            }}
+            variant="body"
+          >
+            {item.preview}
+          </Text>
+          {item.attachmentCount === 0 ? null : (
+            <Text variant="caption">
+              {t("attachments", { count: item.attachmentCount })}
+            </Text>
+          )}
+          {notice === null ? null : <Text variant="error">{t(notice)}</Text>}
+        </Button>
+        {opened && actionable ? (
+          <View
+            accessibilityLabel={t("actions")}
+            className="flex-row flex-wrap gap-1 pt-2"
+          >
+            {actions.map(({ label, run }) => (
+              <Button
+                key={label}
+                onPress={() => {
+                  onPress();
+                  run();
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {label}
+              </Button>
+            ))}
+            {rights.remove ? (
+              <Button
+                onPress={() => {
+                  onPress();
+                  on.remove(item);
+                }}
+                size="sm"
+                variant="destructive"
+              >
+                {t("remove")}
+              </Button>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 };

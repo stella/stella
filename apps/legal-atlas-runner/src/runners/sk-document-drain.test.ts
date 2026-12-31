@@ -550,14 +550,19 @@ describe("sk document drain", () => {
       TIMING.fetchDelayMs * 4,
     ]);
     // The backoff has its cause beside it, though nothing failed.
-    expect(run.summaries.at(0)).toMatchObject({
-      "publisher-refused": 2,
-      filled: 1,
-      failed: 0,
-      lastError: refusal,
-      lastErrorDiagnostic: { httpStatus: 429 },
-      lastRefusal: { adapterKey: "sk-test", retryAfterMs: 30_000 },
-    });
+    expect(run.summaries.at(0)).toEqual(
+      expect.objectContaining({
+        "publisher-refused": 2,
+        filled: 1,
+        failed: 0,
+        lastError: refusal,
+        lastErrorDiagnostic: expect.objectContaining({ httpStatus: 429 }),
+        lastRefusal: expect.objectContaining({
+          adapterKey: "sk-test",
+          retryAfterMs: 30_000,
+        }),
+      }),
+    );
   });
 
   test("a fetch that returns its error backs off as a throw does", async () => {
@@ -571,12 +576,14 @@ describe("sk document drain", () => {
     });
 
     expect(gapsBetween(run, "fetch")).toEqual([TIMING.fetchDelayMs * 2]);
-    expect(run.summaries.at(0)).toMatchObject({
-      attempted: 2,
-      filled: 1,
-      failed: 1,
-      lastError: failure,
-    });
+    expect(run.summaries.at(0)).toEqual(
+      expect.objectContaining({
+        attempted: 2,
+        filled: 1,
+        failed: 1,
+        lastError: failure,
+      }),
+    );
   });
 
   test("a source its publisher refused is left alone until the hold ends", async () => {
@@ -871,12 +878,14 @@ describe("sk document drain", () => {
       polls: 1,
     });
 
-    expect(run.summaries.at(0)).toMatchObject({
-      attempted: 1,
-      failed: 1,
-      lastError: failure,
-      lastErrorDiagnostic: { kind: "unknown" },
-    });
+    expect(run.summaries.at(0)).toEqual(
+      expect.objectContaining({
+        attempted: 1,
+        failed: 1,
+        lastError: failure,
+        lastErrorDiagnostic: expect.objectContaining({ kind: "unknown" }),
+      }),
+    );
   });
 
   test("safe HTTP diagnostics belong only to their report window", async () => {

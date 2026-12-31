@@ -7,9 +7,12 @@ import { useTranslations } from "use-intl";
 
 import {
   type ConfirmedInvoiceRemovalType,
+  type CreditNoteReplacement,
   INVOICE_REMOVAL_REASON_MAX_CHARS,
   type InvoiceNumberRelease,
   type InvoiceRemoval,
+  type InvoiceReplacementIssue,
+  type InvoiceWorkOnRemoval,
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -44,11 +47,16 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+import {
+  invoicesKeys,
+  type InvoiceStatus,
+} from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 const NUMBER_RELEASE_LABELS = {
   next_reuses: "billing.invoices.removal.numberReuses",
+  later_reuses: "billing.invoices.removal.numberLaterReuses",
+  still_used: "billing.invoices.removal.numberKeptElsewhere",
   gap: "billing.invoices.removal.numberGap",
   manual: "billing.invoices.removal.numberManual",
 } as const satisfies Record<InvoiceNumberRelease, TranslationKey>;
@@ -57,6 +65,7 @@ type RemovableInvoice = {
   id: string;
   invoiceNumber: string | null;
   removal: InvoiceRemoval;
+  workOnRemoval: InvoiceWorkOnRemoval;
 };
 
 type InvoiceRemovalProps = {
@@ -169,6 +178,199 @@ export const CorrectedInvoiceLink = ({
   );
 };
 
+type CorrectionInvoice = {
+  removal: InvoiceRemoval;
+  replacementIssue: InvoiceReplacementIssue | null;
+  creditNoteReplacement: CreditNoteReplacement | null;
+  creditNotes: ListedCreditNotes;
+  status: InvoiceStatus;
+};
+
+type ListedCreditNotes =
+  | {
+      type: "complete";
+      rows: readonly {
+        invoiceNumber: string | null;
+        status: InvoiceStatus;
+        final: boolean;
+        refundedAmount: number;
+      }[];
+    }
+  | { type: "overflow" };
+
+/** The number of the only issued credit note that can still be voided. */
+const onlyVoidableCreditNote = (creditNotes: ListedCreditNotes) => {
+  if (creditNotes.type === "overflow") {
+    return null;
+  }
+  const [note, ...others] = creditNotes.rows.filter(
+    ({ status, final }) => status !== "draft" && status !== "void" && !final,
+  );
+  // A refunded note cannot be voided yet, but it may be the one that keeps the
+  // work: it is counted, so that no other note is named in its place.
+  return note === undefined || others.length > 0 || note.refundedAmount > 0
+    ? null
+    : note.invoiceNumber;
+};
+
+/** What a correction's documents wait for, leading to the one that is next. */
+export const CorrectionNextStep = ({
+  invoice,
+  workspaceId,
+}: {
+  invoice: CorrectionInvoice;
+  workspaceId: string;
+}) => {
+  const t = useTranslations("billing.invoices.removal");
+  const { creditNoteReplacement, removal, replacementIssue, status } = invoice;
+  if (removal.type === "blocked") {
+    if (removal.reason === "voided_replacement") {
+      return <CorrectionNote>{t("replacementVoided")}</CorrectionNote>;
+    }
+    if (removal.reason === "credit_note_keeps_work") {
+      const number = onlyVoidableCreditNote(invoice.creditNotes);
+      return (
+        <CorrectionNote>
+          {number === null
+            ? t("replacementVoidedCreditNote")
+            : t("replacementVoidedCreditNoteNumber", { number })}
+        </CorrectionNote>
+      );
+    }
+    if (removal.reason === "credited_work_kept") {
+      return <CorrectionNote>{t("creditedWorkKept")}</CorrectionNote>;
+    }
+  }
+  switch (replacementIssue?.type) {
+    case "issue_credit_note":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.creditNoteId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterCreditNote")}
+        </CorrectionStepLink>
+      );
+    case "credit_the_rest":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterRest")}
+        </CorrectionStepLink>
+      );
+    case "correct_the_vat":
+      return (
+        <CorrectionStepLink
+          invoiceId={replacementIssue.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementAfterVat")}
+        </CorrectionStepLink>
+      );
+    case "vat_is_final":
+      return <CorrectionNote>{t("replacementVatFinal")}</CorrectionNote>;
+    case "ready":
+    case undefined:
+      break;
+    default:
+      replacementIssue satisfies never;
+      return panic("Unknown replacement issue");
+  }
+  // A credit note that is a draft or voided credits nothing yet.
+  if (
+    creditNoteReplacement === null ||
+    status === "draft" ||
+    status === "void"
+  ) {
+    return null;
+  }
+  switch (creditNoteReplacement.type) {
+    case "waiting":
+      return <CorrectionNote>{t("replacementAfterRest")}</CorrectionNote>;
+    case "waiting_for_vat":
+      return <CorrectionNote>{t("replacementAfterVat")}</CorrectionNote>;
+    case "vat_is_final":
+      return (
+        <CorrectionStepLink
+          invoiceId={creditNoteReplacement.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {t("replacementVatFinal")}
+        </CorrectionStepLink>
+      );
+    case "ready":
+    case "issued":
+      return (
+        <CorrectionStepLink
+          invoiceId={creditNoteReplacement.invoiceId}
+          workspaceId={workspaceId}
+        >
+          {creditNoteReplacement.type === "ready" ||
+          creditNoteReplacement.invoiceNumber === null
+            ? t("replacementNext")
+            : t("replacementNumber", {
+                number: creditNoteReplacement.invoiceNumber,
+              })}
+        </CorrectionStepLink>
+      );
+    default:
+      creditNoteReplacement.type satisfies never;
+      return panic("Unknown replacement of a credited invoice");
+  }
+};
+
+const CorrectionNote = ({ children }: { children: string }) => (
+  <p className="text-muted-foreground max-w-prose text-sm">{children}</p>
+);
+
+const CorrectionStepLink = ({
+  children,
+  invoiceId,
+  workspaceId,
+}: {
+  children: string;
+  invoiceId: string;
+  workspaceId: string;
+}) => (
+  <Link
+    className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+    params={{ workspaceId, invoiceId }}
+    to="/workspaces/$workspaceId/invoices/$invoiceId"
+  >
+    {children}
+  </Link>
+);
+
+/** Where the recorded time and expenses are once the invoice is gone. */
+export const WorkOnRemoval = ({ work }: { work: InvoiceWorkOnRemoval }) => {
+  const t = useTranslations();
+  switch (work.type) {
+    case "freed":
+      return t("billing.invoices.removal.workFreed");
+    case "freed_when_credited":
+      return t("billing.invoices.removal.workFreedWhenCredited", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "freed_when_reissued":
+      return t("billing.invoices.removal.workFreedWhenReissued", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "partly_freed":
+      return t("billing.invoices.removal.workPartlyFreed", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    case "stays_billed":
+      return t("billing.invoices.removal.workStaysBilled", {
+        number: work.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+      });
+    default:
+      work satisfies never;
+      return panic("Unknown invoice work outcome");
+  }
+};
+
 /** A draft goes as it is; an issued invoice names its removal and a reason. */
 type DeleteRequest =
   | { type: "draft" }
@@ -223,7 +425,7 @@ const useDeleteInvoice = ({
     mutationFn: async (request: DeleteRequest) =>
       await deleteInvoice({ workspaceId, request }),
     onSuccess: async () => {
-      // Deleting returns the invoice's time entries and expenses to unbilled.
+      // Deleting can return time entries and expenses to unbilled.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: invoicesKeys.all(workspaceId),
@@ -270,7 +472,14 @@ const DeleteDraftConfirm = ({
     <InvoiceConfirm
       cancelLabel={t("common.cancel")}
       confirmLabel={t("billing.invoices.removal.deleteInvoice")}
-      description={t("billing.invoices.confirmDelete")}
+      description={
+        <>
+          {t("billing.invoices.confirmDelete")}
+          <span className="mt-2 block">
+            <WorkOnRemoval work={invoice.workOnRemoval} />
+          </span>
+        </>
+      }
       describeFailure={(error) =>
         describeUserError(error, t("common.somethingWentWrong"))
       }
@@ -374,6 +583,9 @@ const DeleteIssuedInvoiceForm = ({
         </DialogDescription>
       </DialogHeader>
       <div className="mx-6 mb-6 flex flex-col gap-4">
+        <p className="text-sm">
+          <WorkOnRemoval work={invoice.workOnRemoval} />
+        </p>
         <p className="text-sm">
           {t(NUMBER_RELEASE_LABELS[removal.numberRelease], { number })}
         </p>

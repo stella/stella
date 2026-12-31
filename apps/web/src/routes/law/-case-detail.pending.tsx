@@ -4,11 +4,11 @@ import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { MoveToSideIcon } from "@stll/ui/icons";
 
+import { ReaderTextSizePending } from "@/components/legal-reader/reader-text-size.pending";
 import { DecisionWorkspacePending } from "@/features/case-law/components/case-viewer/decision-workspace.pending";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { OpenOriginalButtonPending } from "@/routes/law/-components/open-original-button.pending";
-import { ReaderTextSizePending } from "@/routes/law/-components/reader-text-size.pending";
 
 // The decision page's frame, drawn by both phases: the page and the row the
 // reader fills. The page fills it with the decision the route read; the pending phase with the reader's

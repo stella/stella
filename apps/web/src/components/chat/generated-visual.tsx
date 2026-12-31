@@ -13,6 +13,7 @@ import {
 } from "@stll/api-contract/generated-visual";
 import { createVisualActionGate } from "@stll/api-contract/visual-bridge-policy";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -266,11 +267,7 @@ const GeneratedVisualFrame = ({
     return <p role="status">{t("chat.richContentUnavailable")}</p>;
   }
   const view = page.data;
-  const queryStart = confirmUrl?.indexOf("?") ?? -1;
-  const fragmentStart = confirmUrl?.indexOf("#") ?? -1;
-  const hasQuery =
-    queryStart >= 0 && (fragmentStart < 0 || queryStart < fragmentStart);
-  const queryEnd = fragmentStart < 0 ? confirmUrl?.length : fragmentStart;
+  const { queryStart, hasQuery, queryEnd } = linkQuery(confirmUrl);
   return (
     <section
       aria-label={t("chat.generatedView")}
@@ -328,23 +325,30 @@ const GeneratedVisualFrame = ({
             </p>
           </DialogPanel>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmUrl(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => {
-                if (
-                  confirmUrl === null ||
-                  !view.literalLinks.includes(confirmUrl)
-                ) {
-                  return;
-                }
-                openIsolatedWindow(confirmUrl);
-                setConfirmUrl(null);
-              }}
-            >
-              {t("inspector.external.openLink")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <Button variant="outline" onClick={() => setConfirmUrl(null)}>
+                  {t("common.cancel")}
+                </Button>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (
+                      confirmUrl === null ||
+                      !view.literalLinks.includes(confirmUrl)
+                    ) {
+                      return;
+                    }
+                    openIsolatedWindow(confirmUrl);
+                    setConfirmUrl(null);
+                  }}
+                >
+                  {t("inspector.external.openLink")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>
@@ -370,4 +374,13 @@ export const GeneratedVisual = ({
       threadRef={threadRef}
     />
   );
+};
+
+const linkQuery = (confirmUrl: string | null) => {
+  const queryStart = confirmUrl?.indexOf("?") ?? -1;
+  const fragmentStart = confirmUrl?.indexOf("#") ?? -1;
+  const hasQuery =
+    queryStart >= 0 && (fragmentStart < 0 || queryStart < fragmentStart);
+  const queryEnd = fragmentStart < 0 ? confirmUrl?.length : fragmentStart;
+  return { queryStart, hasQuery, queryEnd };
 };

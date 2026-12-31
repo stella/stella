@@ -1,8 +1,8 @@
-import { use, useState, useTransition } from "react";
+import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
-import { Alert, View } from "react-native";
+import { AccessibilityInfo, Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -27,8 +27,8 @@ import {
   canSubmitLocalRunAnswers,
   type ChatLocalRunQuestion,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+  localRunAnswerOf,
   localRunAnswersOf,
-  localRunOptionLayout,
   localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
@@ -39,15 +39,13 @@ import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { USE_CONNECTOR_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
-import {
-  getCompleteConnectorInputRows,
-  getReadableInputRows,
-} from "@stll/api-contract/chat-tool-input-rows";
+import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
+import { getApprovalInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
+import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import {
@@ -56,9 +54,17 @@ import {
 } from "@/components/local-run-subtitle";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
+import { useTextStart } from "@/components/use-text-start";
 import { useToolGrant } from "@/components/use-tool-grant";
+import {
+  useWaitingCallRead,
+  WAITING_CALL_RETRY_LIMIT_MS,
+  type WaitingCallRead,
+} from "@/components/use-waiting-call-read";
 import { WriteFailureNotice } from "@/components/write-failure";
+import { platformTimer, type Timer } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
+import { SquareCheckIcon, SquareIcon } from "@/icons.gen";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
@@ -79,6 +85,7 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { cancelChatTurn } from "@/state/chat-stream";
+import { useUiColors } from "@/theme";
 
 /**
  * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
@@ -254,22 +261,126 @@ const ELSEWHERE_NOTES = {
  * as soon as the card shows it, as the web settles one; anything else goes
  * with Submit once every step has its answer.
  */
-const StepsCard = ({
-  busy,
-  onAnswer,
-  pending,
-  source,
-  threadId,
-}: {
+export const StepsCard = ({
+  timer = platformTimer,
+  ...props
+}: StepsCardProps & { timer?: Timer }) => {
+  const { approvals } = props.pending;
+  const { readInTime } = useWaitingCallRead(props);
+  const [reads] = useState(async () =>
+    Object.fromEntries(
+      await Promise.all(
+        approvals
+          .filter(isServiceCall)
+          .map(
+            async ({ call, interruptId, toolName }) =>
+              [
+                interruptId,
+                await readInTime({ toolCallId: call.id, toolName }, timer),
+              ] as const,
+          ),
+      ),
+    ),
+  );
+  return approvals.some(isServiceCall) ? (
+    <Suspense fallback={<StepsWaiting approvals={approvals} />}>
+      <ReadSteps {...props} reads={reads} timer={timer} />
+    </Suspense>
+  ) : (
+    <StepsForm {...props} firstReads={{}} timer={timer} />
+  );
+};
+
+type StepsCardProps = {
   busy: boolean;
   onAnswer: AnswerPendingInput;
   pending: Extract<PendingInput, { type: "steps" }>;
   source: AccessTokenSource;
   threadId: string;
-}) => {
+};
+
+const isServiceCall = ({ toolName }: PendingApproval) =>
+  externalMcpConnectorSlugOf(toolName) !== null;
+
+/** What the card asks, before it can say what each answer does. */
+const StepsWaiting = ({
+  approvals,
+}: {
+  approvals: readonly PendingApproval[];
+}) => (
+  <View className="gap-4">
+    {approvals.map((approval) => (
+      <ApprovalHeading approval={approval} key={approval.interruptId} />
+    ))}
+    <Loader size="sm" />
+  </View>
+);
+
+type WaitingCallReads = Readonly<Record<string, WaitingCallRead>>;
+
+type StepsReading = {
+  reads: WaitingCallReads;
+  /** The person's newest try to have a call read again, while it runs. */
+  retry: symbol | null;
+};
+
+const ReadSteps = ({
+  reads,
+  ...props
+}: StepsCardProps & { reads: Promise<WaitingCallReads>; timer: Timer }) => (
+  <StepsForm {...props} firstReads={use(reads)} />
+);
+
+/**
+ * The card once it knows what to offer. Its buttons then stay in place: while
+ * the person has a call read again the whole card waits without a button, and
+ * then draws them all at once. What was answered and typed is kept.
+ */
+const StepsForm = ({
+  busy,
+  firstReads,
+  onAnswer,
+  pending,
+  source,
+  threadId,
+  timer,
+}: StepsCardProps & { firstReads: WaitingCallReads; timer: Timer }) => {
   const t = useTranslations("chat");
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
+  const { readInTime } = useWaitingCallRead({ source, threadId });
+  const [{ reads, retry }, setReading] = useState<StepsReading>({
+    reads: firstReads,
+    retry: null,
+  });
+  const waiting = retry !== null;
+  const readAgain = async ({
+    call,
+    interruptId,
+    toolName,
+  }: PendingApproval) => {
+    const started = Symbol("retry");
+    setReading((current) => ({ ...current, retry: started }));
+    const read = await readInTime(
+      { toolCallId: call.id, toolName },
+      timer,
+      WAITING_CALL_RETRY_LIMIT_MS,
+    );
+    setReading((current) =>
+      current.retry === started
+        ? { reads: { ...current.reads, [interruptId]: read }, retry: null }
+        : current,
+    );
+  };
+  const shown = Object.entries(reads).flatMap(([id, read]) =>
+    read?.type === "kept" ? [id] : [],
+  );
+  const coverable = approvals.flatMap((approval) =>
+    isServiceCall(approval) &&
+    offersGrant(approval, reads[approval.interruptId])
+      ? [approval.interruptId]
+      : [],
+  );
   const [drafts, setDrafts] = useState<AskDrafts>(() =>
     Object.fromEntries(
       asks.map(({ interruptId, questions }) => [
@@ -308,6 +419,7 @@ const StepsCard = ({
       {
         type: "steps",
         allowed: decisions,
+        shown,
         asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
@@ -358,6 +470,7 @@ const StepsCard = ({
                 approvals,
                 { ...current, [approval.interruptId]: true },
                 approval.toolName,
+                coverable,
               );
             if (loneApproval) {
               send(granted({}));
@@ -365,14 +478,20 @@ const StepsCard = ({
             }
             setAllowed(granted);
           }}
+          onReadAgain={() => {
+            void readAgain(approval);
+          }}
+          read={reads[approval.interruptId] ?? null}
           source={source}
           threadId={threadId}
+          waiting={waiting}
         />
       ))}
-      {asks.length === 0 ? null : (
+      {waiting ? <Loader size="sm" /> : null}
+      {waiting || asks.length === 0 ? null : (
         <Text variant="label">{t("questionTitle")}</Text>
       )}
-      {asks.flatMap(({ interruptId, questions }) =>
+      {(waiting ? [] : asks).flatMap(({ interruptId, questions }) =>
         questions.map((question, index) => (
           <AskUserField
             busy={busy}
@@ -402,7 +521,7 @@ const StepsCard = ({
       ))}
       {/* A lone approval is answered with its buttons; drafts alone are sent
           as the card shows, and Submit sends them again after a failure. */}
-      {loneApproval ? null : (
+      {waiting || loneApproval ? null : (
         <Button
           className="self-start"
           disabled={busy || !complete}
@@ -531,6 +650,43 @@ const AskUserField = ({
   );
 };
 
+type ApprovalRowProps = {
+  approval: PendingApproval;
+  busy: boolean;
+  decision: boolean | undefined;
+  onDecide: (approved: boolean) => void;
+  onGranted: () => void;
+  onReadAgain: () => void;
+  /** What the server says of a call to a connected service. */
+  read: WaitingCallRead;
+  source: AccessTokenSource;
+  threadId: string;
+  /** The card waits: only what the call is stays on screen. */
+  waiting: boolean;
+};
+
+/** Whether a stored approval may answer the call: a connected service's only
+ *  where the server says it would store one. */
+const offersGrant = (
+  approval: PendingApproval,
+  read: WaitingCallRead | undefined,
+): boolean =>
+  grantableApproval(approval.toolName) &&
+  (!isServiceCall(approval) || (read?.grantCovers ?? "nothing") !== "nothing");
+
+const ApprovalHeading = ({ approval }: { approval: PendingApproval }) => {
+  const t = useTranslations("chat");
+  const askedToolTitle = useAskedToolTitle();
+  return (
+    <View className="gap-0.5">
+      <Text variant="label">{t("approvalTitle")}</Text>
+      <Text variant="caption">
+        {askedToolTitle({ name: approval.toolName, input: approval.input })}
+      </Text>
+    </View>
+  );
+};
+
 /**
  * One call to allow or deny: what it is, what it was given, and the
  * answers the web offers. A tool a stored grant may cover is also allowed
@@ -543,19 +699,13 @@ const ApprovalRow = ({
   decision,
   onDecide,
   onGranted,
+  onReadAgain,
+  read,
   source,
   threadId,
-}: {
-  approval: PendingApproval;
-  busy: boolean;
-  decision: boolean | undefined;
-  onDecide: (approved: boolean) => void;
-  onGranted: () => void;
-  source: AccessTokenSource;
-  threadId: string;
-}) => {
+  waiting,
+}: ApprovalRowProps) => {
   const t = useTranslations("chat");
-  const askedToolTitle = useAskedToolTitle();
   const localRunSubtitleText = useLocalRunSubtitleText();
   const { failure, grant, granting } = useToolGrant({
     onGranted,
@@ -564,8 +714,9 @@ const ApprovalRow = ({
   });
   const rowOptions = {
     emptyLabel: t("inputEmpty"),
-    input: approval.input,
+    input: read?.type === "kept" ? read.input : approval.input,
     requestLabel: t("inputRequest"),
+    toolName: approval.toolName,
   };
   // A step a coding agent asks about on the person's computer reads as its
   // row does: its kind, and the command, file or search it is about.
@@ -581,10 +732,6 @@ const ApprovalRow = ({
           name: approval.toolName,
           input: approval.input,
         }) ?? localRunSubtitleText(local.subtitle));
-  const title = askedToolTitle({
-    name: approval.toolName,
-    input: approval.input,
-  });
   // A credential-backed call sends exactly these arguments once approved, so
   // the phone shows every one in full, as the web does. A coding agent's
   // step that names what it is about needs no rows; one that names nothing
@@ -593,33 +740,44 @@ const ApprovalRow = ({
     if (local !== null && localAbout !== null && localAbout !== "") {
       return [];
     }
-    return approval.toolName === USE_CONNECTOR_SECRET_TOOL_NAME
-      ? getCompleteConnectorInputRows(rowOptions)
-      : getReadableInputRows(rowOptions);
+    return getApprovalInputRows(rowOptions);
   })();
+  // A call is allowed only once the card shows what it sends.
+  const unread = isServiceCall(approval) && read === null;
   const held = busy || granting !== undefined;
+  const allowHeld = held || unread;
 
+  // The row stays mounted, so a choice on its way to the server goes on.
+  if (waiting) {
+    return <ApprovalHeading approval={approval} />;
+  }
   return (
     <View className="gap-2">
-      <View className="gap-0.5">
-        <Text variant="label">{t("approvalTitle")}</Text>
-        <Text variant="caption">{title}</Text>
-      </View>
+      <ApprovalHeading approval={approval} />
       {localAbout === null || localAbout === "" ? null : (
         <Text selectable>{localAbout}</Text>
       )}
-      {rows.map((row) => (
-        <View className="gap-0.5" key={row.key}>
-          <Text variant="caption">{row.label}</Text>
-          <Text selectable>{row.value}</Text>
-        </View>
-      ))}
+      {read?.type === "kept" && read.placeholders === "some" ? (
+        <Text variant="caption">
+          {t("approvalPlaceholders", { placeholder: "[PERSON_1]" })}
+        </Text>
+      ) : null}
+      {unread ? (
+        <ReadAgain onReadAgain={onReadAgain} />
+      ) : (
+        rows.map((row) => (
+          <View className="gap-0.5" key={row.key}>
+            <Text variant="caption">{row.label}</Text>
+            <Text selectable>{row.value}</Text>
+          </View>
+        ))
+      )}
       {approval.toolName === BROWSER_CONTROL_TOOL_NAME ? (
         <Text variant="caption">{t("approvalBrowserNote")}</Text>
       ) : null}
       <View className="flex-row flex-wrap gap-2">
         <Button
-          disabled={held}
+          disabled={allowHeld}
           onPress={() => {
             onDecide(true);
           }}
@@ -629,10 +787,10 @@ const ApprovalRow = ({
         >
           {t("approvalAllowOnce")}
         </Button>
-        {grantableApproval(approval.toolName) ? (
+        {offersGrant(approval, read) ? (
           <>
             <Button
-              disabled={held}
+              disabled={allowHeld}
               loading={granting === "conversation"}
               onPress={() => {
                 void grant(approval.toolName, "conversation");
@@ -643,7 +801,7 @@ const ApprovalRow = ({
               {t("approvalAllowInConversation")}
             </Button>
             <Button
-              disabled={held}
+              disabled={allowHeld}
               loading={granting === "always"}
               onPress={() => {
                 void grant(approval.toolName, "always");
@@ -673,6 +831,23 @@ const ApprovalRow = ({
 };
 
 /**
+ * What a call to a connected service sends is not always what the
+ * conversation shows, so one that could not be read is read again before it
+ * can be allowed.
+ */
+const ReadAgain = ({ onReadAgain }: Pick<ApprovalRowProps, "onReadAgain">) => {
+  const t = useTranslations("chat");
+  return (
+    <View className="flex-row items-center gap-2">
+      <Text variant="caption">{t("localRun.output.loadFailed")}</Text>
+      <Button onPress={onReadAgain} size="sm" variant="ghost">
+        {t("retry")}
+      </Button>
+    </View>
+  );
+};
+
+/**
  * Keeps words typed into a card that closes without the turn taking them (it
  * stopped, or it was answered elsewhere): they wait in the thread's drafts.
  * Returns what to call as the answer goes out, which returns what to call if
@@ -695,6 +870,15 @@ const useKeepUnsentWords = (words: string) => {
   return () => unsent.sent(words);
 };
 
+const questionHint = (question: ChatLocalRunQuestion, ownWords: boolean) => {
+  if (ownWords) {
+    return "questionWriteFirst";
+  }
+  return question.allowsFreeText
+    ? "questionChooseOrWrite"
+    : "questionPickFirst";
+};
+
 /**
  * A coding agent's blocking question, as the web's card asks it: each
  * question with its options, the person's own words where the agent takes
@@ -715,6 +899,14 @@ export const QuestionCard = ({
     Readonly<Record<string, LocalRunQuestionDraft>>
   >({});
   const { questions } = pause;
+  const [unanswered, setUnanswered] = useState<string[]>([]);
+  const answers = localRunAnswersOf(questions, drafts);
+  const complete = canSubmitLocalRunAnswers(questions, drafts);
+  const missingIds = questions
+    .filter((q) => answers[q.id]?.length === 0)
+    .map((q) => q.id);
+
+  const firstMissing = questions.find((q) => unanswered.includes(q.id));
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
   // A message that answers the question takes the options picked here too.
   useExternalSyncEffect(
@@ -725,8 +917,8 @@ export const QuestionCard = ({
       ),
     [drafts, pause.interruptId, questions],
   );
-  const send = (answers: Record<string, string[]> | null) => {
-    onAnswer({ type: "question", answers }, markSent());
+  const send = (response: Record<string, string[]> | null) => {
+    onAnswer({ type: "question", answers: response }, markSent());
   };
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
@@ -748,40 +940,118 @@ export const QuestionCard = ({
 
   return (
     <View className="gap-4">
-      <Text variant="label">{t("questionTitle")}</Text>
       {questions.map((question) => (
         <QuestionField
           busy={busy}
           draft={draftOf(question)}
+          missing={unanswered.includes(question.id)}
           key={question.id}
-          onChange={(next) => {
-            update(question, next);
+          onChange={(transform) => {
+            if (
+              unanswered.includes(question.id) &&
+              localRunAnswerOf(question, transform(draftOf(question))).length >
+                0
+            ) {
+              setUnanswered((ids) => ids.filter((id) => id !== question.id));
+            }
+            update(question, transform);
           }}
           question={question}
         />
       ))}
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          disabled={busy || !canSubmitLocalRunAnswers(questions, drafts)}
-          loading={busy}
-          onPress={() => {
-            send(localRunAnswersOf(questions, drafts));
-          }}
-          size="sm"
-        >
-          {t("submitAnswers")}
-        </Button>
-        <Button
-          disabled={busy}
-          onPress={() => {
-            send(null);
-          }}
-          size="sm"
-          variant="muted"
-        >
+      {questions.length > 1 && firstMissing ? (
+        <Text variant="error">{firstMissing.prompt}</Text>
+      ) : null}
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Button disabled={busy} onPress={() => send(null)} variant="ghost">
           {t("questionDismiss")}
         </Button>
+        <Button
+          disabled={busy || (!complete && missingIds.length === 0)}
+          loading={busy}
+          onPress={() => {
+            if (!complete) {
+              setUnanswered(missingIds);
+              const first = questions.find((q) => q.id === missingIds[0]);
+              if (first) {
+                const hint = questionHint(
+                  first,
+                  answersInOwnWords(first, draftOf(first)),
+                );
+                AccessibilityInfo.announceForAccessibility(
+                  `${first.prompt}\n${t(hint)}`,
+                );
+              }
+              return;
+            }
+            send(answers);
+          }}
+        >
+          {t("questionContinue")}
+        </Button>
       </View>
+    </View>
+  );
+};
+
+const QuestionOption = ({
+  busy,
+  label,
+  description,
+  multiple,
+  checked,
+  onPress,
+}: {
+  busy: boolean;
+  label: string;
+  description?: string;
+  multiple: boolean;
+  checked: boolean;
+  onPress: () => void;
+}) => {
+  const ui = useUiColors();
+  const Icon = checked ? SquareCheckIcon : SquareIcon;
+  return (
+    <View className="border-border border-b">
+      <Button
+        size="row"
+        variant="ghost"
+        className="min-h-12 px-0 py-2"
+        disabled={busy}
+        accessibilityLabel={description ? `${label}\n${description}` : label}
+        accessibilityRole={multiple ? "checkbox" : "radio"}
+        accessibilityState={{ checked }}
+        onPress={onPress}
+      >
+        <View className="flex-1 flex-row items-center gap-3">
+          {multiple ? (
+            <Icon
+              color={checked ? ui.foreground : ui.mutedForeground}
+              size={19}
+            />
+          ) : (
+            <View
+              className="items-center justify-center rounded-full border"
+              style={{
+                width: 20,
+                height: 20,
+                borderColor: checked ? ui.foreground : ui.mutedForeground,
+              }}
+            >
+              {checked ? (
+                <View
+                  className="bg-foreground rounded-full"
+                  style={{ width: 10, height: 10 }}
+                />
+              ) : null}
+            </View>
+          )}
+          <View className="flex-1 items-start gap-1">
+            <Text variant="rowTitle">{label}</Text>
+            {description ? <Text variant="caption">{description}</Text> : null}
+          </View>
+        </View>
+      </Button>
     </View>
   );
 };
@@ -789,11 +1059,13 @@ export const QuestionCard = ({
 /** One question: its options to pick, or a field for the person's own words. */
 const QuestionField = ({
   busy,
+  missing,
   draft,
   onChange,
   question,
 }: {
   busy: boolean;
+  missing: boolean;
   draft: LocalRunQuestionDraft;
   onChange: (
     next: (draft: LocalRunQuestionDraft) => LocalRunQuestionDraft,
@@ -801,91 +1073,87 @@ const QuestionField = ({
   question: ChatLocalRunQuestion;
 }) => {
   const t = useTranslations("chat");
+  const textAlign = useTextStart();
   const ownWords = answersInOwnWords(question, draft);
-
   return (
     <View className="gap-2">
       {question.header === "" ? null : (
-        <Text variant="caption">{question.header}</Text>
+        <Text variant="caption" className="self-start">
+          {question.header}
+        </Text>
       )}
-      <Text>{question.prompt}</Text>
+      <Text
+        variant="label"
+        accessibilityRole="header"
+        className="text-xl"
+        style={{ textAlign }}
+      >
+        {question.prompt}
+      </Text>
       {question.multiSelect && question.options.length > 0 && !ownWords ? (
         <Text variant="caption">{t("questionChooseSeveral")}</Text>
       ) : null}
-      {ownWords ? (
-        <View className="gap-2">
-          <Input
-            accessibilityLabel={question.prompt}
-            autoComplete="off"
-            disabled={busy}
-            onChangeText={(text) => {
-              onChange((current) => ({ ...current, text }));
-            }}
-            placeholder={
-              question.secret
-                ? t("questionSecretPlaceholder")
-                : t("questionPlaceholder")
-            }
-            secureTextEntry={question.secret}
-            size="sm"
-            value={draft.text}
-          />
-          {question.options.length > 0 ? (
-            <Button
-              className="self-start"
-              disabled={busy}
-              onPress={() => {
-                onChange((current) => ({ ...current, ownWords: false }));
-              }}
-              size="sm"
-              variant="muted"
-            >
-              {t("questionShowOptions")}
-            </Button>
-          ) : null}
-        </View>
-      ) : (
-        <View
-          className={
-            localRunOptionLayout(question) === "list"
-              ? "items-start gap-2"
-              : "flex-row flex-wrap gap-2"
-          }
-        >
+      {question.options.length > 0 ? (
+        <View>
           {question.options.map((option) => (
-            <View className="items-start gap-1" key={option.label}>
-              <Button
-                disabled={busy}
-                onPress={() => {
-                  onChange((current) =>
-                    toggleLocalRunOption(question, current, option.label),
-                  );
-                }}
-                selected={draft.picked.includes(option.label)}
-                size="sm"
-                variant="outline"
-              >
-                {option.label}
-              </Button>
-              {option.description === "" ? null : (
-                <Text variant="caption">{option.description}</Text>
-              )}
-            </View>
+            <QuestionOption
+              key={option.label}
+              busy={busy}
+              checked={!ownWords && draft.picked.includes(option.label)}
+              multiple={question.multiSelect}
+              label={option.label}
+              description={option.description}
+              onPress={() =>
+                onChange((current) =>
+                  toggleLocalRunOption(
+                    question,
+                    { ...current, ownWords: false },
+                    option.label,
+                  ),
+                )
+              }
+            />
           ))}
           {question.allowsFreeText ? (
-            <Button
-              disabled={busy}
-              onPress={() => {
-                onChange((current) => ({ ...current, ownWords: true }));
-              }}
-              size="sm"
-              variant="muted"
-            >
-              {t("questionOwnWords")}
-            </Button>
+            <QuestionOption
+              busy={busy}
+              checked={ownWords}
+              multiple={false}
+              label={t("questionMyAnswer")}
+              onPress={() =>
+                onChange((current) => ({
+                  ...current,
+                  ownWords: true,
+                  picked: [],
+                }))
+              }
+            />
           ) : null}
         </View>
-      )}
+      ) : null}
+      {ownWords ? (
+        <Input
+          accessibilityLabel={question.prompt}
+          autoComplete="off"
+          disabled={busy}
+          onChangeText={(text) => {
+            onChange((current) => ({ ...current, text }));
+          }}
+          placeholder={
+            question.secret
+              ? t("questionSecretPlaceholder")
+              : t("questionPlaceholder")
+          }
+          secureTextEntry={question.secret}
+          size="sm"
+          value={draft.text}
+        />
+      ) : null}
+      {missing ? (
+        <Text accessibilityRole="alert" variant="error">
+          {t(questionHint(question, ownWords))}
+        </Text>
+      ) : null}
     </View>
   );
 };

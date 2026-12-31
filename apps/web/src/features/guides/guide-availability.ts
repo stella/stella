@@ -11,9 +11,7 @@ type GuideAvailability = {
   canCreateProperty: boolean;
   documentsAvailable: boolean;
   tabularReviewAvailable: boolean;
-  workflowsAvailable: boolean;
   canCreatePlaybook: boolean;
-  canCreateWorkflow: boolean;
 };
 
 export const isGuideTourAvailable = (
@@ -32,8 +30,6 @@ export const isGuideTourAvailable = (
       );
     case GUIDE_TOUR_IDS.playbooks:
       return availability.canCreatePlaybook;
-    case GUIDE_TOUR_IDS.workflows:
-      return availability.workflowsAvailable && availability.canCreateWorkflow;
     default:
       tourId satisfies never;
       return panic(`Unknown guide tour: ${String(tourId)}`);

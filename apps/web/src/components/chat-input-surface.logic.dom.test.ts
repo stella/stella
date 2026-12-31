@@ -16,8 +16,10 @@ afterAll(async () => {
 describe("shouldStopTurnOnComposerEscape", () => {
   const base = {
     key: "Escape",
+    repeat: false,
     defaultPrevented: false,
     isComposing: false,
+    editorComposing: false,
     metaKey: false,
     ctrlKey: false,
     altKey: false,
@@ -30,13 +32,26 @@ describe("shouldStopTurnOnComposerEscape", () => {
     expect(shouldStopTurnOnComposerEscape(base)).toBe(true);
   });
 
-  test("returns false when already handled, composing, modified, idle, or stopping", () => {
+  test.each([
+    { isComposing: false, editorComposing: true },
+    { isComposing: true, editorComposing: false },
+    { isComposing: true, editorComposing: true },
+  ])(
+    "Escape stays with the input method (browser $isComposing, editor $editorComposing)",
+    (composition) => {
+      expect(shouldStopTurnOnComposerEscape({ ...base, ...composition })).toBe(
+        false,
+      );
+    },
+  );
+
+  test("returns false when repeated, already handled, modified, idle, or stopping", () => {
+    expect(shouldStopTurnOnComposerEscape({ ...base, repeat: true })).toBe(
+      false,
+    );
     expect(
       shouldStopTurnOnComposerEscape({ ...base, defaultPrevented: true }),
     ).toBe(false);
-    expect(shouldStopTurnOnComposerEscape({ ...base, isComposing: true })).toBe(
-      false,
-    );
     expect(shouldStopTurnOnComposerEscape({ ...base, metaKey: true })).toBe(
       false,
     );

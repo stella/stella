@@ -21,6 +21,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock, settledWithin } from "@stll/test-kit";
@@ -818,11 +819,13 @@ const memberOf = ({ workspaceId }: Room) => {
 const VERSION_WRITERS = {
   "an uploaded version": async (room) => {
     const { safeDb, scopedDb } = memberOf(room);
+    const { fieldId } = await readDocument(room);
     return await uploadVersion.handler(
       createTestHandlerContext<Parameters<typeof uploadVersion.handler>[0]>({
         audit: async () => undefined,
         body: {
           entityId: room.entityId,
+          expectedFieldId: fieldId,
           file: new File([uploadedBytes], UPLOADED_NAME, {
             type: DOCX_MIME_TYPE,
           }),
@@ -838,6 +841,7 @@ const VERSION_WRITERS = {
   },
   "a file replaced from the browser": async (room) => {
     const member = memberOf(room);
+    const expectedCurrentVersionId = (await readDocument(room)).current;
     const uploadId = createSafeId<"pendingUpload">();
     const claimRequestId = Bun.randomUUIDv7();
     const declaredSha256Hex = sha256Hex(uploadedBytes);
@@ -847,7 +851,11 @@ const VERSION_WRITERS = {
       organizationId: ids.orgA,
       userId: ids.userA1,
       purpose: "entity_version",
-      purposeData: { type: "entity_version", entityId: room.entityId },
+      purposeData: {
+        type: "entity_version",
+        entityId: room.entityId,
+        expectedCurrentVersionId,
+      },
       declaredName: UPLOADED_NAME,
       declaredMime: DOCX_MIME_TYPE,
       declaredSize: uploadedBytes.byteLength,
@@ -882,7 +890,11 @@ const VERSION_WRITERS = {
             intentId: intent.unwrap(),
           });
         },
-        purposeData: { type: "entity_version", entityId: room.entityId },
+        purposeData: {
+          type: "entity_version",
+          entityId: room.entityId,
+          expectedCurrentVersionId,
+        },
         scanned: testScannedFile({
           bytes: fileBuffer,
           mimeType: DOCX_MIME_TYPE,
@@ -1145,7 +1157,9 @@ describe("a new version of a document edited together", () => {
 
     expect(
       await VERSION_WRITERS["a file replaced from the browser"](room),
-    ).toMatchObject({ error: { code: "edit_session_open", status: 409 } });
+    ).toMatchObject({
+      error: { code: "edit_session_open", status: 409 },
+    });
 
     expect((await readDocument(room)).versions).toHaveLength(2);
     expect((await readRoom(room)).generation).toBe(GENERATION);
@@ -1308,6 +1322,31 @@ test.each([
   ]);
 });
 
+const archiveMatter = async ({ workspaceId }: Room) =>
+  await testDb
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, workspaceId));
+
+const MATTER_NOT_WRITABLE = {
+  code: 409,
+  response: { message: "This document cannot be published right now." },
+};
+
+test("a matter archived while the checkpoint is read stores and publishes nothing", async () => {
+  const room = await openRoom();
+  const read = store.holdNext({ method: "GET", keyIncludes: room.workspaceId });
+
+  const publishing = publish(room, Bun.randomUUIDv7());
+  await read.reached;
+  await archiveMatter(room);
+  read.release();
+
+  expect(await publishing).toMatchObject(MATTER_NOT_WRITABLE);
+  expect(store.requests.filter(({ method }) => method === "PUT")).toEqual([]);
+  expect((await readDocument(room)).versions).toHaveLength(1);
+});
+
 test("a key used for one checkpoint publishes no other", async () => {
   const room = await openRoom();
   const key = Bun.randomUUIDv7();
@@ -1365,6 +1404,11 @@ test.each([
         .set({ readOnly: true })
         .where(eq(entities.id, entityId)),
     answer: { code: 409 },
+  },
+  {
+    change: "the matter is archived",
+    apply: archiveMatter,
+    answer: MATTER_NOT_WRITABLE,
   },
 ])(
   "nothing is published when $change in the meantime",

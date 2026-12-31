@@ -16,11 +16,13 @@ import { detached } from "@/lib/detached";
  * When the browser opens another organization, the page is held: it keeps
  * showing its member until that organization is open again, or the person goes
  * on to another page, which loads as a new document. A page whose person has no
- * organization open any more is held only while it has text of theirs to copy.
+ * organization open any more is held too, but it stays only while it has text
+ * of theirs to copy: that is asked each time the page could go.
  */
 type RefusedAs =
   /** A save was refused. */
   | "save-refused"
+  | "send-refused"
   /** Nothing was being saved. */
   | "elsewhere";
 
@@ -30,7 +32,7 @@ type PageHold =
       /** The organization the browser has open; null until it was read. */
       readonly otherOrganizationId: string | null;
     }
-  /** The person has no organization open, and the page holds text they typed. */
+  /** The person has no organization open. */
   | { readonly reason: "no-organization" };
 
 type Shown = { readonly status: "shown"; readonly member: PageMember };
@@ -38,6 +40,8 @@ type Held = {
   readonly status: "held";
   readonly member: PageMember;
   readonly hold: PageHold;
+  /** `untold` while nothing is typed that the person could lose. */
+  readonly notice: "told" | "untold";
 };
 
 type DocumentPage =
@@ -68,6 +72,8 @@ type DocumentPage =
 
 export type PageHoldChange =
   | ({ readonly type: "held"; readonly member: PageMember } & PageHold)
+  /** Held for text that may still be typed; until then the page may go. */
+  | { readonly type: "emptied" }
   /** The page's organization is open in the browser again. */
   | { readonly type: "reopened" }
   /** The page is on its way out. */
@@ -138,21 +144,38 @@ export const readPageMember = (): PageMember | null => {
   }
 };
 
-export const isPageHeld = (): boolean => page.status === "held";
+/** A pending departure belongs only to the hold that offered it. */
+export const currentPageHold = () =>
+  page.status === "held" ? page.hold : null;
+
+export const isPageHeld = (): boolean => currentPageHold() !== null;
 
 type PagePath = { readonly pathname: string };
 
 /** Whether the move leaves a held page, whose open work is asked about as a
  *  whole. */
-export const isLeavingHeldPage = (from: PagePath, to: PagePath): boolean =>
-  isPageHeld() && from.pathname !== to.pathname;
+export const isLeavingHeldPage = (from: PagePath, to: PagePath): boolean => {
+  tellOfTypedText();
+  return isPageHeld() && from.pathname !== to.pathname;
+};
+
+const isHeldWithoutText = (): boolean =>
+  currentPageHold()?.reason === "no-organization" &&
+  host?.isTypedTextHeld() !== true;
 
 /** Whether whatever comes after the page on screen is a new document. */
-export const isDocumentEnding = (): boolean => page.status === "leaving";
+export const isDocumentEnding = (): boolean => {
+  tellOfTypedText();
+  return page.status === "leaving" || isHeldWithoutText();
+};
 
 /** Whether a page at `pathname` has to load as a new document. */
-export const isNewDocumentAt = (pathname: string): boolean =>
-  page.status === "leaving" && page.step !== pathname;
+export const isNewDocumentAt = (pathname: string): boolean => {
+  tellOfTypedText();
+  return page.status === "leaving"
+    ? page.step !== pathname
+    : isHeldWithoutText();
+};
 
 /**
  * Claims the document for a member. Only the first claim counts, and a member
@@ -171,8 +194,30 @@ export const claimPage = (member: PageMember | null): void => {
 };
 
 const holdPage = (member: PageMember, hold: PageHold) => {
-  page = { status: "held", member, hold };
+  page = { status: "held", member, hold, notice: "told" };
   tell({ type: "held", member, ...hold });
+};
+
+const NO_ORGANIZATION = { reason: "no-organization" } as const;
+
+const holdWithoutOrganization = (member: PageMember) => {
+  if (host?.isTypedTextHeld() === true) {
+    holdPage(member, NO_ORGANIZATION);
+    return;
+  }
+  page = { status: "held", member, hold: NO_ORGANIZATION, notice: "untold" };
+  tell({ type: "emptied" });
+};
+
+/** The notice comes with the first text the page would keep. */
+const tellOfTypedText = () => {
+  if (
+    page.status === "held" &&
+    page.notice === "untold" &&
+    host?.isTypedTextHeld() === true
+  ) {
+    holdPage(page.member, page.hold);
+  }
 };
 
 const showPage = (member: PageMember) => {
@@ -210,9 +255,15 @@ type RefusedPage =
  * organization open. Answers once the page knows what that means for it.
  */
 export const settlePageRefusal = async (
-  request: "read" | "write",
+  request: "read" | "write" | "send",
 ): Promise<RefusedPage> => {
-  const refused: RefusedAs = request === "write" ? "save-refused" : "elsewhere";
+  const refused: RefusedAs = (
+    {
+      read: "elsewhere",
+      write: "save-refused",
+      send: "send-refused",
+    } as const
+  )[request];
   switch (page.status) {
     case "shown": {
       if (host === null) {
@@ -228,15 +279,20 @@ export const settlePageRefusal = async (
     }
     case "checking": {
       const { member, settled } = page;
-      if (request === "write") {
+      if (request !== "read") {
         page = { status: "checking", member, refused, settled };
       }
       await settled;
       break;
     }
     case "held":
-      // A held page says that a save was refused from the first one on.
-      if (request === "write" && page.hold.reason === "elsewhere") {
+      tellOfTypedText();
+      // Reads keep the last refused action. Never offer a return to a closed organization.
+      if (
+        request !== "read" &&
+        page.hold.reason !== "no-organization" &&
+        page.hold.reason !== refused
+      ) {
         holdPage(page.member, { ...page.hold, reason: refused });
       }
       return "stands";
@@ -323,7 +379,14 @@ export const memberOfSession = ({
 });
 
 /** What the page goes by after a read that found `member`. */
-const followRead = (found: PageMember): "found" | "shown" => {
+const followRead = (found: PageMember | null): "found" | "shown" => {
+  if (!found) {
+    if (page.status === "checking" || page.status === "held") {
+      // Nobody is signed in, which the page's own requests hear next.
+      showPage(page.member);
+    }
+    return "found";
+  }
   claimPage(found);
   if (page.status === "unclaimed") {
     return "found";
@@ -343,20 +406,17 @@ const followRead = (found: PageMember): "found" | "shown" => {
     return "shown";
   }
   const step = authFlowStep();
-  if (
-    step !== null ||
-    found.userId !== member.userId ||
-    (found.organizationId === null && host?.isTypedTextHeld() !== true)
-  ) {
+  if (step !== null || found.userId !== member.userId) {
     leavePage(member, step);
     return "found";
   }
-  const held = page.status === "held" ? page.hold : null;
   if (found.organizationId === null) {
-    if (held?.reason !== "no-organization") {
-      holdPage(member, { reason: "no-organization" });
+    if (currentPageHold()?.reason === "no-organization") {
+      tellOfTypedText();
+    } else {
+      holdWithoutOrganization(member);
     }
-    return "shown";
+    return isHeldWithoutText() ? "found" : "shown";
   }
   const { organizationId: otherOrganizationId } = found;
   switch (page.status) {
@@ -386,6 +446,23 @@ type ReadSessionForPageOptions<TSession extends StoredSession> = {
   shown: () => TSession | null | undefined;
 };
 
+const choosing = (found: PageMember | null | undefined) =>
+  found?.organizationId === null && found.userId === readPageMember()?.userId;
+
+/** Whether the notice of a page without an organization is on screen. */
+export const isChoosingOrganization = (): boolean =>
+  currentPageHold()?.reason === "no-organization" &&
+  page.status === "held" &&
+  page.notice === "told";
+
+/** A refusal can arrive before the other tab's signal. Use the same decision
+ * for its fresh answer, including a later sign-out before the reload. */
+export const followRefusedSession = (found: PageMember | null): void => {
+  if (choosing(found) || currentPageHold()?.reason === "no-organization") {
+    followRead(found);
+  }
+};
+
 /** Reads that joined an answer from before a change ask again, at most twice. */
 const MAX_READS = 3;
 
@@ -403,14 +480,7 @@ export const readSessionForPage = async <TSession extends StoredSession>({
     found = await read();
     reads += 1;
   } while (page !== askedFor && reads < MAX_READS);
-  if (found === null) {
-    if (page.status === "checking" || page.status === "held") {
-      // Nobody is signed in, which the page's own requests hear next.
-      showPage(page.member);
-    }
-    return null;
-  }
-  return followRead(memberOfSession(found)) === "shown"
+  return followRead(found && memberOfSession(found)) === "shown"
     ? (shown() ?? found)
     : found;
 };

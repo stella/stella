@@ -41,8 +41,15 @@ const statedOn = (invoice: Invoice) => ({
   net: invoice.netAmount,
   vat: invoice.vatAmount,
   total: invoice.totalAmount,
-  // A credit note adds its link to the line it names, without changing it.
-  lines: invoice.lines.map(({ creditedById: _creditedById, ...line }) => line),
+  // A credit note, a draft included, adds its link to the line it names and
+  // uses up the net left to credit there. Neither changes what the line states.
+  lines: invoice.lines.map(
+    ({
+      creditedById: _creditedById,
+      unreservedLineNet: _unreservedLineNet,
+      ...line
+    }) => line,
+  ),
   timeEntries: invoice.timeEntries,
   finalizedAt: invoice.finalizedAt,
   sentAt: invoice.sentAt,
@@ -103,6 +110,10 @@ test(
         vatRateBps: 2100,
       },
     ]);
+    expect(original).toMatchObject({
+      creditNotes: { type: "complete", rows: [] },
+      lines: [{ creditedById: null, unreservedLineNet: null }],
+    });
 
     const invoicePath = (invoiceId: string) =>
       `/workspaces/${matter.id}/invoices/${invoiceId}`;
@@ -114,7 +125,10 @@ test(
     });
 
     await page.goto(invoicePath(originalId), { waitUntil: "commit" });
-    const actions = page.getByRole("button", { name: "Actions", exact: true });
+    // The sidebar lists the matter with actions of its own.
+    const actions = page
+      .getByRole("main")
+      .getByRole("button", { name: "Actions", exact: true });
     const correct = page.getByRole("menuitem", {
       name: "Correct invoice",
       exact: true,
@@ -125,9 +139,10 @@ test(
       .getByRole("dialog", { name: `Correct invoice ${originalNumber}?` })
       .getByRole("button", { name: "Create credit note and new draft" })
       .click(ready);
-    await expect(
-      page.getByRole("link", { name: `Corrects invoice ${originalNumber}` }),
-    ).toBeVisible(ready);
+    const correctsOriginal = page.getByRole("link", {
+      name: `Corrects invoice ${originalNumber}`,
+    });
+    await expect(correctsOriginal).toBeVisible(ready);
     const replacementId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The replacement's address names no invoice");
@@ -158,18 +173,21 @@ test(
       status: "sent",
       outstandingAmount: TOTAL,
     });
+    // The draft holds the line's whole net, so no other credit note can take
+    // any. It credits an amount, and only a full credit is named on the line.
+    expect(uncredited).toMatchObject({
+      lines: [{ creditedById: null, unreservedLineNet: 0 }],
+    });
 
-    await finalize.click(ready);
-    await expect(numberHeading(`${year}-0002`)).toBeVisible(ready);
-
-    await page.goto(invoicePath(originalId), { waitUntil: "commit" });
-    // The original is corrected once.
-    await expect(numberHeading(originalNumber)).toBeVisible(ready);
-    await actions.click(ready);
-    await expect(page.getByRole("menu")).toBeVisible(ready);
-    await expect(correct).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Draft", exact: true }).click(ready);
+    // The corrected draft cannot be issued yet: where the button would be, the
+    // page says what comes first and leads there.
+    const creditNoteFirst = page.getByRole("link", {
+      name: "Issue the credit note for the original invoice first.",
+      exact: true,
+    });
+    await expect(creditNoteFirst).toBeVisible(ready);
+    await expect(finalize).toHaveCount(0);
+    await creditNoteFirst.click(ready);
     const backToOriginal = page.getByRole("link", {
       name: `Credit note for ${originalNumber}`,
       exact: true,
@@ -178,11 +196,43 @@ test(
     const creditNoteId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The credit note's address names no invoice");
+    expect(uncredited).toMatchObject({
+      creditNotes: {
+        type: "complete",
+        rows: [{ id: creditNoteId, status: "draft" }],
+      },
+    });
+    expect(await read(creditNoteId)).toMatchObject({
+      status: "draft",
+      documentType: "credit_note",
+      originalInvoiceId: originalId,
+      lines: [{ netAmount: -NET }],
+    });
+
+    // The original is corrected once, and the draft leaves no net for another
+    // credit note: with nothing to offer, the menu is gone.
+    await backToOriginal.click(ready);
+    await expect(numberHeading(originalNumber)).toBeVisible(ready);
+    const draftNote = page.getByRole("link", { name: "Draft", exact: true });
+    await expect(draftNote).toBeVisible(ready);
+    await expect(
+      page.getByRole("button", { name: "Record payment", exact: true }),
+    ).toBeVisible(ready);
+    await expect(actions).toHaveCount(0);
+    await draftNote.click(ready);
+    await expect(backToOriginal).toBeVisible(ready);
     await finalize.click(ready);
     await expect(
       page.getByRole("heading", { name: /^D\d{4}-0001$/u }),
     ).toBeVisible(ready);
-    await backToOriginal.click(ready);
+
+    await page
+      .getByRole("link", { name: "Now issue the corrected invoice" })
+      .click(ready);
+    await expect(correctsOriginal).toBeVisible(ready);
+    await finalize.click(ready);
+    await expect(numberHeading(`${year}-0002`)).toBeVisible(ready);
+    await correctsOriginal.click(ready);
     await expect(numberHeading(originalNumber)).toBeVisible(ready);
 
     await page.reload({ waitUntil: "commit" });
@@ -190,7 +240,7 @@ test(
       ready,
     );
     await expect(
-      page.getByRole("heading", { name: /^\D*6,534\.00\D*$/u }),
+      page.getByRole("heading", { name: /^CZK\s6,534\.00$/u }),
       "nothing is left to pay, so the total leads",
     ).toBeVisible(ready);
 

@@ -19,6 +19,7 @@ const decisionContext = {
 };
 const validity = {
   expression: {
+    claimCutoff: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
     windowDispositionBasis: null,

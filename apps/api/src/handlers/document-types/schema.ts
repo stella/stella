@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedOrderSchema } from "@/api/lib/write-contract/order";
 
 // `key` is never accepted from the client: it is derived from the label on
 // create and immutable thereafter, so playbook scopes that reference it never
@@ -20,6 +21,7 @@ export const updateDocumentTypeBodySchema = v.object({
 });
 
 export const reorderDocumentTypesBodySchema = v.object({
+  expectedOrder: expectedOrderSchema,
   orderedIds: v.pipe(
     v.array(resourceIdSchema("documentType")),
     v.maxLength(LIMITS.documentTypesCount),

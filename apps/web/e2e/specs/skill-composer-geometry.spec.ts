@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
 import { apiDelete, apiPost } from "../helpers/api";
+import { openSkillText } from "../helpers/skill-page";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -67,6 +68,7 @@ for (const { body, label } of TEXTS) {
         await route.continue();
       });
       await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+      await openSkillText(page);
       await expect(
         page.getByRole("textbox", { name: "What should change in SKILL.md?" }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });

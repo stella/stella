@@ -29,9 +29,24 @@
 :root {
   --untinted-background: var(--background);
   --untinted-sidebar: var(--sidebar);
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-neutral-900) 12%, transparent);
+}
+
+.dark {
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-black) 36%, transparent);
 }
 
 @source "../../../../packages/decision-reader/src/**/*.{ts,tsx}";
+
+/* A tap can reach a choice as soon as the example mounts. Keep its panel
+ * visible and still while the surrounding illustration settles. */
+@media (any-pointer: coarse) {
+  [data-slot="empty-screen"] [data-setup-scene] > :has(button) {
+    animation: none;
+  }
+}
 
 /* The browser's selection blue is the loudest thing in a chat answer once the
  * selection bar opens over it; a tint of the theme's own ink marks the words
@@ -49,22 +64,61 @@
   pointer-events: none !important;
 }
 
+/* The sky shows from tablet width up. A phone's page is all content, so the
+ * tint would sit under the text and the buttons; it keeps the plain
+ * background at every hour. */
 .auth-gradient {
-  background: linear-gradient(
-    to bottom,
-    var(--background) 40%,
-    var(--auth-gradient-end)
-  );
+  background: var(--background);
+
+  @variant sm {
+    background: linear-gradient(
+      to bottom,
+      var(--background) 40%,
+      var(--auth-gradient-end)
+    );
+  }
 }
 
-/* The canvas continues the frame. What a phone shows past the frame's last
+/* Keep the sign-in columns on one line unless the permissions need the
+ * entire height. On phones the room follows the on-screen keyboard. */
+.auth-gradient > main {
+  --auth-anchor: clamp(0rem, calc(var(--room, 100dvh) * 0.45 - 15rem), 12rem);
+  --auth-step-anchor: var(--auth-anchor);
+  --auth-message: max(0px, calc(45dvh - 11.7rem - var(--auth-anchor)));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 10);
+  padding-block: calc(var(--spacing) * 10)
+    calc(var(--spacing) * 10 + env(safe-area-inset-bottom));
+
+  @variant lg {
+    --auth-anchor: clamp(7rem, calc(50dvh - 16rem), 9rem);
+    display: grid;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: calc(var(--spacing) * 16);
+
+    &:has([data-slot="consent-step"]) {
+      --auth-step-anchor: 0px;
+      padding-block: calc(var(--spacing) * 2);
+    }
+  }
+}
+
+/* The canvas continues the frame. What a device shows past the frame's last
  * pixel (under the browser toolbar, in the bottom safe area) is the colour
- * the gradient ends on, so the page has no edge. The document does not
+ * the frame ends on, so the page has no edge. The document does not
  * rubber-band either: a bounce at the top would show that same end colour
  * above the frame's start. */
 html:has(.auth-gradient) {
-  background-color: var(--auth-gradient-end);
+  background-color: var(--background);
   overscroll-behavior-y: none;
+
+  @variant sm {
+    background-color: var(--auth-gradient-end);
+  }
 }
 
 html:has(.auth-gradient) body {

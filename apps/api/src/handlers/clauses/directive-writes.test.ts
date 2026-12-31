@@ -48,7 +48,11 @@ for (const operation of [
             ...common,
             editorId: userId,
             clauseId,
-            body: { body: malformed, snapshotVersion: true },
+            body: {
+              body: malformed,
+              expectedUpdatedAt: new Date(0).toISOString(),
+              snapshotVersion: true,
+            },
           });
         case "variant-create":
           return yield* createVariantHandler({
@@ -61,7 +65,10 @@ for (const operation of [
             ...common,
             clauseId,
             variantId,
-            body: { body: malformed },
+            body: {
+              body: malformed,
+              expectedUpdatedAt: new Date(0).toISOString(),
+            },
           });
         case "csv-import":
           return yield* importHandler({

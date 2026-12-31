@@ -91,7 +91,11 @@ describe("execute-only savepoints", () => {
       await withExecutorSavepoint(tx, async () => {
         throw failure;
       }),
-    ).toMatchObject({ error: { cause: failure, phase: "callback" } });
+    ).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({ cause: failure, phase: "callback" }),
+      }),
+    );
     expect(events.map((event) => event.split(' "').at(0))).toEqual([
       "SAVEPOINT",
       "ROLLBACK TO SAVEPOINT",
@@ -198,7 +202,11 @@ describe("execute-only savepoints", () => {
         type: "commit",
         value: undefined,
       })),
-    ).toMatchObject({ error: { cause: failure, phase: "setup" } });
+    ).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({ cause: failure, phase: "setup" }),
+      }),
+    );
     await withExecutorSavepoint(tx, async () => ({
       type: "commit",
       value: "retry",
@@ -224,9 +232,11 @@ describe("execute-only savepoints", () => {
         type: "rollback",
         value: "pending",
       }));
-      expect(result).toMatchObject({
-        error: { cause: failure, phase: "cleanup" },
-      });
+      expect(result).toEqual(
+        expect.objectContaining({
+          error: expect.objectContaining({ cause: failure, phase: "cleanup" }),
+        }),
+      );
       const retry = await withExecutorSavepoint(tx, async () => ({
         type: "commit",
         value: "retry",

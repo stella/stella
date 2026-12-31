@@ -1,59 +1,80 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq, inArray } from "drizzle-orm";
 
+import { organizationSettings } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resolveOrganizationMemoryExtractionConsent } from "@/api/lib/memory/memory-access";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const createSettingsTx = (
-  rows: readonly { enabled: boolean; enabledAt: Date | null }[],
-) =>
-  asTestRaw<
-    Parameters<typeof resolveOrganizationMemoryExtractionConsent>[0]["tx"]
-  >({
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [...rows],
-        }),
+const enabledAt = new Date("2026-06-01T12:00:00.000Z");
+const NO_CONSENT = { enabled: false, enabledAt: null } as const;
+
+let testDb: TestDatabase;
+let ids: TestIds;
+let original: (typeof organizationSettings.$inferSelect)[];
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  original = await testDb
+    .select()
+    .from(organizationSettings)
+    .where(inArray(organizationSettings.organizationId, [ids.orgA, ids.orgB]));
+});
+
+afterAll(async () => {
+  await testDb
+    .delete(organizationSettings)
+    .where(inArray(organizationSettings.organizationId, [ids.orgA, ids.orgB]));
+  if (original.length > 0) {
+    await testDb.insert(organizationSettings).values(original);
+  }
+  await releaseRlsFixture();
+});
+
+const store = async (
+  organizationId: SafeId<"organization">,
+  consent: { enabled: boolean; enabledAt: Date | null },
+) => {
+  const set = {
+    memoryExtractionEnabled: consent.enabled,
+    memoryExtractionEnabledAt: consent.enabledAt,
+  };
+  await testDb
+    .insert(organizationSettings)
+    .values({ organizationId, ...set })
+    .onConflictDoUpdate({ target: organizationSettings.organizationId, set });
+};
+
+const consentOf = async (organizationId: SafeId<"organization">) =>
+  await testDb.transaction(
+    async (tx) =>
+      await resolveOrganizationMemoryExtractionConsent({
+        tx: testTransaction(tx),
+        organizationId,
       }),
-    }),
-  });
+  );
 
-describe("resolveOrganizationMemoryExtractionConsent", () => {
-  const organizationId = mintAuthProviderId<"organization">();
+test("an organization's memory consent needs its own switch and its date", async () => {
+  // The other organization consents throughout; it never answers for this one.
+  await store(ids.orgB, { enabled: true, enabledAt });
 
-  test("returns disabled when no organization_settings row exists", async () => {
-    const result = await resolveOrganizationMemoryExtractionConsent({
-      tx: createSettingsTx([]),
-      organizationId,
-    });
-    expect(result).toEqual({ enabled: false, enabledAt: null });
-  });
+  await testDb
+    .delete(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  expect(await consentOf(ids.orgA)).toEqual(NO_CONSENT);
 
-  test("returns disabled when memoryExtractionEnabled is false", async () => {
-    const result = await resolveOrganizationMemoryExtractionConsent({
-      tx: createSettingsTx([
-        { enabled: false, enabledAt: new Date("2026-06-01T00:00:00.000Z") },
-      ]),
-      organizationId,
-    });
-    expect(result).toEqual({ enabled: false, enabledAt: null });
-  });
+  await store(ids.orgA, { enabled: false, enabledAt });
+  expect(await consentOf(ids.orgA)).toEqual(NO_CONSENT);
 
-  test("returns disabled when memoryExtractionEnabledAt is null", async () => {
-    const result = await resolveOrganizationMemoryExtractionConsent({
-      tx: createSettingsTx([{ enabled: true, enabledAt: null }]),
-      organizationId,
-    });
-    expect(result).toEqual({ enabled: false, enabledAt: null });
-  });
+  await store(ids.orgA, { enabled: true, enabledAt: null });
+  expect(await consentOf(ids.orgA)).toEqual(NO_CONSENT);
 
-  test("returns enabled with the active consent timestamp", async () => {
-    const enabledAt = new Date("2026-06-01T12:00:00.000Z");
-    const result = await resolveOrganizationMemoryExtractionConsent({
-      tx: createSettingsTx([{ enabled: true, enabledAt }]),
-      organizationId,
-    });
-    expect(result).toEqual({ enabled: true, enabledAt });
-  });
+  await store(ids.orgA, { enabled: true, enabledAt });
+  expect(await consentOf(ids.orgA)).toEqual({ enabled: true, enabledAt });
 });

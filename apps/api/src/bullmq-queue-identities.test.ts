@@ -6,6 +6,7 @@ import { matchesValkeyGlob } from "@stll/redis-config/valkey-glob.test-support";
 import {
   BULLMQ_QUEUE_HOSTS,
   type BullMqWorkerHost,
+  RETIRED_BULLMQ_QUEUES,
 } from "./bullmq-queue-hosts";
 import { bullMqQueueAclGrants } from "./bullmq-queue-identities";
 
@@ -44,7 +45,7 @@ test("every queue's BullMQ keys are granted to the API and its worker host", () 
 });
 
 test("a queue's grant reaches only that queue's keys", () => {
-  const queues = Object.keys(BULLMQ_QUEUE_HOSTS);
+  const queues = [...Object.keys(BULLMQ_QUEUE_HOSTS), ...RETIRED_BULLMQ_QUEUES];
   for (const { pattern } of bullMqQueueAclGrants()) {
     const reached = queues.filter((queue) =>
       matchesValkeyGlob(pattern, new QueueKeys().toKey(queue, "wait")),

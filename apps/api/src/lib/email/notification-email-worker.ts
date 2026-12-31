@@ -42,6 +42,7 @@ import {
   emailUnsubscribeLinks,
 } from "@/api/lib/email/unsubscribe-token";
 import { LIMITS } from "@/api/lib/limits";
+import { toLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import { readNotificationItems } from "@/api/lib/notifications/notification-items";
 import { withoutMuted } from "@/api/lib/notifications/notification-mutes";
@@ -398,16 +399,17 @@ export const createNotificationEmailDeps = (
           ),
         )
         .limit(1);
-      if (row === undefined) {
+      const live = row === undefined ? null : toLiveNotification(row);
+      if (live === null) {
         return null;
       }
       const reaching = await withoutMuted(tx, [
-        { ...row, userId: recipient.userId },
+        { ...live, userId: recipient.userId },
       ]);
       if (reaching.length === 0) {
         return null;
       }
-      const { metadata, ...pointer } = row;
+      const { metadata, ...pointer } = live;
       const [item] = await readNotificationItems(tx, [pointer]);
       if (item?.status === "unavailable") {
         return null;

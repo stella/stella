@@ -107,6 +107,8 @@ const { authenticateMcpRequest } = await import("@/api/mcp/auth");
 const { getMcpResourceUrl } = await import("@/api/mcp/constants");
 const { resolveMcpSessionContext } = await import("@/api/mcp/context");
 const { McpOrganizationAccessError } = await import("@/api/mcp/errors");
+const { auditRecorderDouble } =
+  await import("@/api/tests/helpers/audit-recorder-double");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { verifyWithLocalJwks } = await import("@/api/tests/helpers/local-jwks");
 const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
@@ -929,6 +931,7 @@ describe("a valid assertion for someone who is not a member", () => {
         organizationId: toSafeId<"organization">(approving.organizationId),
         pendingId,
         reviewedBy: toSafeId<"user">(approving.adminUserId),
+        recordAuditEvent: auditRecorderDouble(),
       })
     ).unwrap();
     expect((await signIn()).status).toBe(200);

@@ -85,7 +85,11 @@ test("recipe creation locks the name across competing submits and retries a refu
     label: "Party",
     required: true,
   };
-  const studio = createTemplateStudio({ templateId, fields: [field] });
+  const studio = createTemplateStudio({
+    updatedAt: "2026-03-16T00:00:00.000Z",
+    templateId,
+    fields: [field],
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

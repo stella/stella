@@ -6,8 +6,10 @@ const output = new URL(
   "../../api/src/lib/case-law/withdrawn-decision-labels.gen.json",
   import.meta.url,
 );
-const labels = new Map<string, string>();
-// caseLaw.withdrawnByPublisher is also served by non-web read projections.
+// caseLaw.withdrawnByPublisher and caseLaw.textTemporarilyUnavailable are also
+// served by non-web read projections.
+const textUnavailable = new Map<string, string>();
+const withdrawn = new Map<string, string>();
 const localeDirs = (await readdir(namespacesDir, { withFileTypes: true }))
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -29,13 +31,20 @@ for (const locale of localeDirs) {
     typeof group !== "object" ||
     group === null ||
     !("withdrawnByPublisher" in group) ||
-    typeof group.withdrawnByPublisher !== "string"
+    typeof group.withdrawnByPublisher !== "string" ||
+    !("textTemporarilyUnavailable" in group) ||
+    typeof group.textTemporarilyUnavailable !== "string"
   ) {
-    panic(`Missing caseLaw.withdrawnByPublisher in ${locale}/legal.json`);
+    panic(`Missing a withdrawn decision label in ${locale}/legal.json`);
   }
-  labels.set(locale, group.withdrawnByPublisher);
+  textUnavailable.set(locale, group.textTemporarilyUnavailable);
+  withdrawn.set(locale, group.withdrawnByPublisher);
 }
-const source = `${JSON.stringify(Object.fromEntries(labels), null, 2)}\n`;
+const labels = {
+  textUnavailable: Object.fromEntries(textUnavailable),
+  withdrawn: Object.fromEntries(withdrawn),
+};
+const source = `${JSON.stringify(labels, null, 2)}\n`;
 if (process.argv.includes("--check")) {
   if ((await readFile(output, "utf-8")) !== source) {
     panic("Withdrawn decision labels differ from the catalogs");

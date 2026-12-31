@@ -1,12 +1,14 @@
 import { panic, Result } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { createDetached } from "@stll/errors";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { settledWithin } from "@stll/test-kit";
 
 import { PROTOCOL_LOG_OFF, type ProtocolChannel } from "../protocol-log";
 import {
   decodeStderrTail,
+  type HarnessRequestProgress,
   startHarnessProcess,
   stderrTailSince,
 } from "./harness-process";
@@ -100,6 +102,50 @@ describe.skipIf(process.platform === "win32")("a harness process", () => {
       "Stella could not handle a message from the harness.",
     ]);
   });
+
+  test.each(["answer", "idle", "limit"])(
+    "progress extends a request only until its %s",
+    async (end) => {
+      const harness = startShell("exec sleep 30");
+      const progress: HarnessRequestProgress = { refresh: null };
+      jest.useFakeTimers();
+      try {
+        const answer = harness.request(
+          1,
+          "session/load",
+          { id: 1 },
+          {
+            idleMs: 100,
+            maxMs: 250,
+            progress,
+          },
+        );
+        jest.advanceTimersByTime(80);
+        progress.refresh?.();
+        jest.advanceTimersByTime(99);
+        expect(harness.missedDeadline()).toBe(false);
+        if (end === "answer") {
+          expect(harness.settle(1, Result.ok(null))).toBe(true);
+          expect(Result.isOk(await answer)).toBe(true);
+          jest.advanceTimersByTime(250);
+          expect(harness.missedDeadline()).toBe(false);
+        } else {
+          if (end === "limit") {
+            progress.refresh?.();
+            jest.advanceTimersByTime(70);
+            expect(harness.missedDeadline()).toBe(false);
+          }
+          jest.advanceTimersByTime(1);
+          expect(harness.missedDeadline()).toBe(true);
+          expect(Result.isError(await answer)).toBe(true);
+        }
+        expect(progress.refresh).toBeNull();
+      } finally {
+        restoreRealTimers();
+        await harness.kill();
+      }
+    },
+  );
 
   test("a request past its deadline says so, and the process ends", async () => {
     const harness = startShell("exec sleep 30");

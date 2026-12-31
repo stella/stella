@@ -11,7 +11,9 @@ import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import {
+  McpCredentialLimitedError,
   McpOrganizationAccessError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 
@@ -68,6 +70,23 @@ export const authorizeLegalResolveRequest = async (
       return {
         status: 503 as const,
         body: { error: "access_unavailable" as const },
+      };
+    }
+    if (session.error instanceof McpCredentialLimitedError) {
+      return {
+        status: 429 as const,
+        body: { error: "rate_limited" as const },
+        retryAfterMs: session.error.retryAfterMs,
+      };
+    }
+    if (session.error instanceof McpRunEndedError) {
+      // The token verifies: a 401 would send the client after a new one.
+      return {
+        status: 403 as const,
+        body: {
+          error: "run_ended" as const,
+          message: session.error.message,
+        },
       };
     }
     return { status: 401 as const, body: { error: "unauthorized" as const } };

@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 import { listRowMatches } from "@stll/api-contract/list-search";
 import { Text } from "@stll/ui/text";
 
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { CheckIcon } from "@/icons.gen";
@@ -62,7 +62,7 @@ export const MemberChooser = ({
   }
 
   return (
-    <View className="border-border bg-card rounded-xl border px-3">
+    <PickerCard>
       {shown.map((member, index) => {
         const isLocked = locked.has(member.userId);
         const isChosen = isLocked || chosen.has(member.userId);
@@ -94,6 +94,6 @@ export const MemberChooser = ({
           </PickerRow>
         );
       })}
-    </View>
+    </PickerCard>
   );
 };

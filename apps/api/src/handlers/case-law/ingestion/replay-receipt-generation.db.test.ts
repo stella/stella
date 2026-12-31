@@ -19,6 +19,7 @@ import {
   type ReplayRowReport,
   replaySelectionPredicate,
 } from "./replay";
+import { replayInputOpen } from "./replay-input";
 
 const SOURCE_ID = "00000000-0000-4000-8000-000000000001";
 const DECISION_ID = "00000000-0000-4000-8000-000000000011";
@@ -46,6 +47,7 @@ CREATE TABLE case_law_decisions (
   updated_at timestamptz NOT NULL DEFAULT now(),
   corpus_mirror_status text NOT NULL DEFAULT 'settled'
 );
+CREATE TABLE case_law_decision_aliases (retired_decision_id uuid PRIMARY KEY);
 CREATE TABLE case_law_replay_batches (
   id text PRIMARY KEY,
   source_id uuid NOT NULL,
@@ -211,7 +213,7 @@ test("completion cannot credit a different current input", async () => {
           .select({
             parserVersion: caseLawDecisions.parserVersion,
             sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
-            closed: sql<boolean>`(${caseLawDecisions.redactedAt} IS NOT NULL OR ${caseLawDecisions.textWithdrawnAt} IS NOT NULL)`,
+            closed: sql<boolean>`NOT ${replayInputOpen()}`,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
             parsedInputCurrent: parsedReplayInputPredicate(
               2,

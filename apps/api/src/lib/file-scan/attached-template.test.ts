@@ -70,8 +70,11 @@ test("an unreadable Word relationship inspection refuses the upload and reports 
         ({ rule }) => rule === "ooxml_relationships_unreadable",
       )?.failure,
     ).toBe(cause);
-    expect(await attachedTemplateScanner.scan(bytes, context)).toMatchObject([
-      { rule: "ooxml_relationships_unreadable", failure: cause },
+    expect(await attachedTemplateScanner.scan(bytes, context)).toEqual([
+      expect.objectContaining({
+        rule: "ooxml_relationships_unreadable",
+        failure: cause,
+      }),
     ]);
     const upload = await scanUpload(input);
     if (Result.isOk(upload)) {
@@ -131,6 +134,44 @@ test.each(wordFormats)(
         "ooxml_attached_template",
       );
     }
+  },
+);
+
+test.each([
+  {
+    mainType: "openxmlformats-officedocument.wordprocessingml.document",
+    inspected: true,
+  },
+  {
+    mainType: "openxmlformats-officedocument.wordprocessingml.template",
+    inspected: true,
+  },
+  { mainType: "ms-word.document.macroEnabled", inspected: true },
+  { mainType: "ms-word.template.macroEnabledTemplate", inspected: true },
+  {
+    mainType: "openxmlformats-officedocument.spreadsheetml.sheet",
+    inspected: false,
+  },
+])(
+  "a Word package is recognised by its content types: $mainType",
+  async ({ mainType, inspected }) => {
+    const zip = new ZipArchive();
+    // The default is an embedded document's, not the package's own type.
+    zip.set(
+      "[Content_Types].xml",
+      `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="docx" ContentType="${DOCX_MIME_TYPE}"/><Override PartName="/main.xml" ContentType="application/vnd.${mainType}.main+xml"/></Types>`,
+    );
+    zip.set(
+      "_rels/main.xml.rels",
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" Target="https://templates.example.test/template.dotx" TargetMode="External"/></Relationships>',
+    );
+    const findings = await attachedTemplateScanner.scan(
+      await zip.generate({ compression: "store" }),
+      { filename: "fixture.bin", mimeType: "application/octet-stream" },
+    );
+    expect(findings.map(({ rule }) => rule)).toEqual(
+      inspected ? ["ooxml_attached_template"] : [],
+    );
   },
 );
 

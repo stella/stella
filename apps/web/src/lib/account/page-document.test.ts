@@ -1,8 +1,9 @@
 import { panic } from "better-result";
 import { afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Scheduler } from "fast-check";
 
+import { CHAT_COMMAND_ID_HEADER } from "@stll/api-contract/chat-command";
 import {
   PAGE_MEMBER_CHANGED_CODE,
   PAGE_ORGANIZATION_HEADER,
@@ -31,7 +32,11 @@ import {
 import type { PageHoldChange } from "@/lib/account/page-document";
 import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { isSameMember } from "@/lib/account/page-member";
-import { pageMoveFetch, sessionFetch } from "@/lib/account/session-fetch";
+import {
+  chatCommandFetch,
+  pageMoveFetch,
+  sessionFetch,
+} from "@/lib/account/session-fetch";
 
 const ORIGIN = "https://api.example.test";
 const TIMEOUT = { type: "total", ms: 30_000 } as const;
@@ -218,7 +223,7 @@ const runSteps = async (scheduler: Scheduler, steps: readonly Step[]) => {
 test("whatever happens, a page keeps its member, and its saves run for them or not at all", async () => {
   await assertProperty(
     "whatever happens, a page keeps its member, and its saves run for them or not at all",
-    fc.asyncProperty(
+    fc.property(
       fc.scheduler(),
       fc.array(step, { minLength: 1, maxLength: 7 }),
       async (scheduler, steps) => {
@@ -290,6 +295,33 @@ test.each([
   expect((await read()).status).toBe(REFUSED);
   expect(page.shownMember()).toEqual(FIRST);
   expect(page.changes).toMatchObject([{ type: "held", reason: "elsewhere" }]);
+});
+
+test("a refused message is distinct from a refused save and survives background reads", async () => {
+  const page = openPage();
+  page.browser.member = SECOND;
+  await page.readSession();
+  expect(
+    (
+      await chatCommandFetch(`${ORIGIN}/chat`, {
+        method: "POST",
+        body: "Question",
+        headers: { [CHAT_COMMAND_ID_HEADER]: "command" },
+        timeout: TIMEOUT,
+      })
+    ).status,
+  ).toBe(REFUSED);
+  await load();
+  expect(page.changes.at(-1)).toMatchObject({
+    type: "held",
+    reason: "send-refused",
+  });
+  await save();
+  expect(page.changes.at(-1)).toMatchObject({
+    type: "held",
+    reason: "save-refused",
+  });
+  expect(page.ranFor.size).toBe(0);
 });
 
 test("a save refused on a held page is said once", async () => {
@@ -455,7 +487,128 @@ test("a page without typed text ends when its person has no organization open", 
   await page.readSession();
   expect(page.shownMember()).toEqual(WITHOUT_ORGANIZATION);
   expect(isNewDocumentAt("/")).toBe(true);
-  expect(page.changeTypes()).toEqual(["left"]);
+  expect(page.changeTypes()).toEqual(["emptied"]);
+});
+
+test("text typed after the person's organization was closed keeps the page", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  page.tab.typed = true;
+  expect(isNewDocumentAt("/")).toBe(false);
+  expect(isPageHeld()).toBe(true);
+  expect(page.shownMember()).toEqual(WITHOUT_ORGANIZATION);
+  expect(page.changes.at(-1)).toEqual({
+    type: "held",
+    member: FIRST,
+    reason: "no-organization",
+  });
+
+  // Whoever has answered for the text leaves with it.
+  leaveHeldPage();
+  await page.readSession();
+  expect(isNewDocumentAt("/")).toBe(true);
+});
+
+test("a refused save keeps the text typed after the person's organization was closed", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  page.tab.typed = true;
+  expect((await save()).status).toBe(REFUSED);
+  expect(isPageHeld()).toBe(true);
+  expect(page.changeTypes()).toEqual(["emptied", "held"]);
+});
+
+test("a page with text typed since is reopened with its organization", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  page.tab.typed = true;
+  page.browser.member = FIRST;
+  await page.readSession();
+  expect(isPageHeld()).toBe(false);
+  expect(isNewDocumentAt("/")).toBe(false);
+  expect(page.changeTypes()).toEqual(["emptied", "reopened"]);
+  expect((await save()).status).toBe(200);
+});
+
+test("a session that ends on an empty page shows no notice of a hold", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  page.tab.typed = true;
+  page.browser.member = null;
+  await page.readSession();
+  expect(isNewDocumentAt("/")).toBe(false);
+  expect(page.changeTypes()).toEqual(["emptied", "reopened"]);
+});
+
+test("text typed once another person signed in never keeps the page", async () => {
+  const page = openPage();
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  page.browser.member = OTHER_PERSON;
+  await page.readSession();
+  page.tab.typed = true;
+  page.browser.member = WITHOUT_ORGANIZATION;
+  await page.readSession();
+  expect(isPageHeld()).toBe(false);
+  expect(isNewDocumentAt("/")).toBe(true);
+});
+
+test("a page never ends under text its own person typed", async () => {
+  const event = fc.constantFrom(
+    "type",
+    "store",
+    "close the organization",
+    "open another",
+    "open the first",
+    "end the session",
+    "read the session",
+    "save",
+  );
+  await assertProperty(
+    "a page never ends under text its own person typed",
+    fc.property(
+      fc.array(event, { minLength: 6, maxLength: 16 }),
+      async (events) => {
+        const page = openPage();
+        const run = {
+          type: () => {
+            page.tab.typed = true;
+          },
+          store: () => {
+            page.tab.typed = false;
+          },
+          "close the organization": () => {
+            page.browser.member = WITHOUT_ORGANIZATION;
+          },
+          "open another": () => {
+            page.browser.member = SECOND;
+          },
+          "open the first": () => {
+            page.browser.member = FIRST;
+          },
+          "end the session": () => {
+            page.browser.member = null;
+          },
+          "read the session": page.readSession,
+          save: async () => {
+            const { status } = await save();
+            // Read before anything asks whether the page ends.
+            if (status === REFUSED && page.tab.typed && page.browser.member) {
+              expect(isPageHeld()).toBe(true);
+            }
+          },
+        } as const satisfies Record<(typeof events)[number], () => unknown>;
+        for (const name of events) {
+          await run[name]();
+        }
+        expect(page.tab.typed && isNewDocumentAt("/")).toBe(false);
+      },
+    ),
+  );
 });
 
 test("only the first member with an open organization claims a document", () => {

@@ -200,12 +200,14 @@ describe("executeRegistryLookup — details channel", () => {
       query: "99000008",
     });
 
-    expect(result).toMatchObject({
-      code: "upstream_unavailable",
-      status: 502,
-      message: "ARES is temporarily unavailable",
-      cause,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        code: "upstream_unavailable",
+        status: 502,
+        message: "ARES is temporarily unavailable",
+        cause,
+      }),
+    );
     if (!(result instanceof Error)) {
       throw new TypeError("expected a mapped HandlerError");
     }
@@ -1370,11 +1372,13 @@ describe("executeRegistryLookup — verified web candidates", () => {
     if (!(result instanceof HandlerError)) {
       throw new TypeError("expected a handler error");
     }
-    expect(result).toMatchObject({
-      status: 502,
-      code: "upstream_unavailable",
-      cause,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        status: 502,
+        code: "upstream_unavailable",
+        cause,
+      }),
+    );
   });
 
   test("deduplicates candidates and verifies no more than the cap", async () => {

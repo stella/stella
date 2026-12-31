@@ -3,14 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { FieldContent } from "@/api/db/schema-validators";
-import { toSafeId } from "@/api/lib/branded-types";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
-import {
-  extractFieldFileRefs,
-  filterUnreferencedFieldFileRefs,
-} from "./field-file-refs";
+import { extractFieldFileRefs } from "./field-file-refs";
 
 const fileContent = {
   encrypted: false,
@@ -36,33 +31,6 @@ describe("field file refs", () => {
       },
       { fileId: "pdf-file", mimeType: PDF_MIME_TYPE },
       { fileId: "thumbnail-file", mimeType: THUMBNAIL_MIME_TYPE },
-    ]);
-  });
-
-  test("keeps only refs with no live field reference", async () => {
-    const tx = transactionDouble({
-      select: () => ({
-        from: () => ({
-          innerJoin: () => ({
-            where: async () => [{ content: fileContent }],
-          }),
-        }),
-      }),
-    });
-
-    const result = await filterUnreferencedFieldFileRefs({
-      tx,
-      workspaceId: toSafeId<"workspace">("workspace_1"),
-      fileRows: [
-        { fileId: "source-file", mimeType: fileContent.mimeType },
-        { fileId: "pdf-file", mimeType: PDF_MIME_TYPE },
-        { fileId: "thumbnail-file", mimeType: THUMBNAIL_MIME_TYPE },
-        { fileId: "orphan-file", mimeType: fileContent.mimeType },
-      ],
-    });
-
-    expect(result).toEqual([
-      { fileId: "orphan-file", mimeType: fileContent.mimeType },
     ]);
   });
 });

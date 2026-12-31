@@ -22,10 +22,7 @@ const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/style-sets/from-editor/update.ts",
-  },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   contentDelivery: {
     type: "none",
     reason: "Updates a style package without delivering stored-file bytes.",

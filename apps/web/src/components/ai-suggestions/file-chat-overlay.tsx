@@ -100,7 +100,10 @@ import {
   composerStoredMarkdown,
   composerText,
 } from "@/components/chat-editor-source";
-import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
+import {
+  ChatApprovalContext,
+  WaitingForDocxDocument,
+} from "@/components/chat/chat-approval-context";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import {
   composerEditModeMenuFor,
@@ -153,6 +156,11 @@ import {
   currentChatRuntime,
   useChatThreadAnonymization,
 } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
+import {
+  ChatThreadGate,
+  dockedChatThreadNotice,
+} from "@/features/chat/components/chat-thread-gone";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -195,7 +203,6 @@ import {
 import {
   type ChatThreadId,
   type ChatThreadRef,
-  createChatThreadId,
   getChatThreadKey,
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -207,6 +214,7 @@ import {
   runReservedChatCommand,
 } from "@/lib/reserved-chat-commands";
 
+import { OpenPdfTextNotice } from "./open-pdf-text-notice";
 import {
   SkillFileComposer,
   type SkillFileContext,
@@ -766,7 +774,20 @@ const documentChatKey = (
     getChatThreadKey(threadRef),
   ]);
 
-const FileChatOverlayInner = ({
+const FileChatOverlayInner = (props: FileChatOverlayInnerProps) => (
+  <ChatThreadGate
+    frame={dockedChatThreadNotice}
+    onNewChat={() => {
+      // What the gone chat suggested in the file stays for the member's review.
+      props.onNewThread(startChatThread(), PENDING_REVIEW_CHOICE.keep);
+    }}
+    threadRef={getFileChatThreadRef(props.chatThreadId, props.workspaceId)}
+  >
+    <OpenFileChatOverlay {...props} />
+  </ChatThreadGate>
+);
+
+const OpenFileChatOverlay = ({
   workspaceId,
   chatThreadId,
   activeFile,
@@ -1051,6 +1072,7 @@ const FileChatOverlayInner = ({
   const {
     activitySession,
     clientStatus,
+    draftNotice,
     error,
     hasSentMessages,
     hasSentOrQueuedMessages,
@@ -1132,7 +1154,9 @@ const FileChatOverlayInner = ({
       destination,
       prompt,
       files,
+      source = "composer",
     }: {
+      source?: "composer" | "action";
       destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
@@ -1186,9 +1210,14 @@ const FileChatOverlayInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, destination, {
-        body: { runTarget },
-      });
+      return await sendMessage(
+        message.value,
+        destination,
+        {
+          body: { runTarget },
+        },
+        source,
+      );
     },
   );
   const sendDisabledReason = documentSendBlock({
@@ -1200,7 +1229,8 @@ const FileChatOverlayInner = ({
     isPageReady: !readerTargetPending && sendDisabledReason === undefined,
     onSubmitError: capturePromptSubmitError,
     sendGate,
-    submit: handlePromptSubmit,
+    submit: async (draft) =>
+      await handlePromptSubmit({ ...draft, source: "action" }),
     threadRef,
   });
 
@@ -1859,7 +1889,7 @@ const FileChatOverlayInner = ({
     }
     shouldFocusComposerAfterNewThreadRef.current = true;
     setPanelOpen(false);
-    await commitNewThread(createChatThreadId(), pendingReview);
+    await commitNewThread(startChatThread(), pendingReview);
   };
   // `/new <message>`: start the message on a fresh thread before its surface
   // mounts. Runs inside the composer's submit, which restores the draft when
@@ -1882,10 +1912,10 @@ const FileChatOverlayInner = ({
     }
     const newThreadRef: ChatThreadRef =
       workspaceId === undefined
-        ? { scope: "global", threadId: createChatThreadId() }
+        ? { scope: "global", threadId: startChatThread() }
         : {
             scope: "workspace",
-            threadId: createChatThreadId(),
+            threadId: startChatThread(),
             workspaceId,
           };
     const handoff = await startNewThreadCommandHandoff({
@@ -2006,6 +2036,7 @@ const FileChatOverlayInner = ({
           ? null
           : { workspaceId, entityId: activeFile.entityId },
       settleWrites: settleReviewWrites,
+      readEditor: () => docxEditorRef?.current ?? null,
       t,
     }));
   const dismissPendingReview = useLatestCallback(async () => {
@@ -2209,6 +2240,7 @@ const FileChatOverlayInner = ({
     () => ({ createDocumentMattersView }),
     [createDocumentMattersView],
   );
+  const waitingForDraft = use(WaitingForDocxDocument);
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
@@ -2232,10 +2264,13 @@ const FileChatOverlayInner = ({
       resolveSecretTarget,
       secretAvailabilityKey,
       handleRetryAfterAuthorNameSet: resendLatestMessage,
-      // Active-file mode adds no approval blocks, so `blockedApprovalTools`
-      // stays absent until a real blocked tool exists.
+      // Blocking would deny the pending question automatically.
+      waitsForDocument: waitingForDraft
+        ? isFolioAgentCommentMutationToolName
+        : undefined,
     }),
     [
+      waitingForDraft,
       activeOrganizationId,
       threadRef,
       approvalIdsAwaitedAtOpen,
@@ -2366,6 +2401,14 @@ const FileChatOverlayInner = ({
           workspaceId={workspaceId ?? threadRef.threadId}
         />
         <PromptBar
+          fileNotice={
+            <OpenPdfTextNotice
+              anonymized={anonymized}
+              file={savedFile}
+              workspaceId={workspaceId}
+            />
+          }
+          draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled
           attentionPulseSeq={attentionPulseSeq}

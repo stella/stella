@@ -15,7 +15,7 @@ const searchSchema = routeSearchSchema({
 
 export const Route = createFileRoute("/agent-claim")({
   staticData: {
-    appFrame: APP_FRAME_SCOPE.none,
+    appFrame: APP_FRAME_SCOPE.auth,
     pendingText: "request-locale",
   },
   validateSearch: searchSchema,

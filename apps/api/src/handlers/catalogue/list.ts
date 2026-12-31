@@ -9,6 +9,8 @@ import {
   type LoadedCatalogueEntry,
   recommendedSlugsForJurisdictions,
 } from "@stll/catalogue";
+import { catalogueSkillIcon } from "@stll/ui/skill-icon";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import {
   agentSkills,
@@ -24,11 +26,20 @@ import {
   computeCatalogueInstallState,
 } from "@/api/handlers/catalogue/install-state";
 import {
-  canManageSkill,
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
-import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
+import {
+  CUSTOM_SKILL_LIST_LIMIT,
+  customSkillWindow,
+} from "@/api/lib/agent-skills/catalogue-window";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  managesTeamSkills,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -37,14 +48,13 @@ import { isBusinessRegistryNativeToolDeployAvailable } from "@/api/lib/business-
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  hasWebSearchCapability,
+  loadOrgWebSearchRow,
+} from "@/api/lib/web-search/load-org-keys";
 
-import { resolveCatalogueSkillHandleMaps } from "./skill-handles";
-
-const CUSTOM_SKILL_LIST_LIMIT =
-  LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
+import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
 
 const MCP_CONNECTOR_SETUP = {
   bearer: "api-key",
@@ -78,11 +88,12 @@ const config = {
 /**
  * Distributes over the `LoadedCatalogueEntry` union so the per-member
  * `Omit` keeps each kind's discriminated fields (url/authType, entryPath,
- * backendSlug) intact while widening license/cost to nullable.
+ * backendSlug) intact while widening license/cost to nullable
+ * and narrowing the icon to the set a skill can carry.
  */
 type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
   ? Entry extends LoadedCatalogueEntry
-    ? Omit<Entry, "license" | "cost"> & {
+    ? Omit<Entry, "license" | "cost" | "skillIcon"> & {
         /**
          * License and cost are unknown for user-added custom MCP
          * connectors — the MCP spec exposes neither — so we surface null
@@ -110,10 +121,11 @@ type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
          * uninstall via `backendSlug` so they don't need a handle here.
          */
         installedSkillId: string | null;
+        /** Skill id for a caller who may change the skill, if not delete it. */
+        editableSkillId: string | null;
         /**
-         * Skill id that is safe to pass as active chat context. This is
-         * separate from `installedSkillId`, which is an edit/delete handle
-         * and is intentionally null for member-visible team skills.
+         * Skill id that is safe to pass as active chat context, also for a
+         * caller who may neither change nor delete the skill.
          */
         chatSkillId: string | null;
         installedConnectorSlug: string | null;
@@ -138,6 +150,13 @@ type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
          * nothing (`null`, also for entries that are not installed skills).
          */
         binding: CatalogueSkillBinding | null;
+        /**
+         * Set for a skill the organization or the caller wrote or imported,
+         * null for one that comes with stella and for every other tool.
+         */
+        ownSkill: { published: boolean } | null;
+        /** The icon a skill is shown with; null for any other tool. */
+        skillIcon: SkillIconName | null;
       }
     : never
   : never;
@@ -151,12 +170,9 @@ const listCatalogue = createSafeRootHandler(
         entry.kind !== "skill" ||
         entry.source !== "github",
     );
-    const skillSlugs: string[] = [];
-    for (const entry of entries) {
-      if (entry.kind === "skill") {
-        skillSlugs.push(entry.slug);
-      }
-    }
+    const skillSlugs = entries
+      .filter((entry) => entry.kind === "skill")
+      .map((entry) => entry.slug);
     const mcpUrls = filterCatalogueByKind("mcp").map((entry) => entry.url);
 
     // One shared scoped transaction for the catalogue's read-only sequence:
@@ -172,19 +188,10 @@ const listCatalogue = createSafeRootHandler(
         // one row read serves both the native-tool-override computation
         // below and web-search provider resolution — replacing a second,
         // independent read of the same organizationSettings row.
-        const settings = await tx.query.organizationSettings.findFirst({
-          where: {
-            organizationId: { eq: session.activeOrganizationId },
-          },
-          columns: {
-            practiceJurisdictions: true,
-            nativeToolOverrides: true,
-            webSearchApiKeyEncrypted: true,
-            webSearchApiKeyIv: true,
-            urlFetchApiKeyEncrypted: true,
-            urlFetchApiKeyIv: true,
-          },
-        });
+        const settings = await loadOrgWebSearchRow(
+          tx,
+          session.activeOrganizationId,
+        );
 
         const visibleSkillRows =
           skillSlugs.length === 0
@@ -198,9 +205,11 @@ const listCatalogue = createSafeRootHandler(
                   invocation: agentSkills.invocation,
                   origin: agentSkills.origin,
                   publication: agentSkills.publication,
+                  icon: agentSkills.icon,
                   userId: agentSkills.userId,
                   boundWorkspaceId: agentSkills.boundWorkspaceId,
                   boundClientId: agentSkills.boundClientId,
+                  tier: callerSkillTier,
                 })
                 .from(agentSkills)
                 .where(
@@ -220,6 +229,10 @@ const listCatalogue = createSafeRootHandler(
         // User-created, uploaded, and URL-imported skills have no curated
         // catalogue entry. Append synthetic entries so the unified Tools
         // page can manage them after creation.
+        const custom = customSkillWindow({
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
         const customSkillRows = await tx
           .select({
             id: agentSkills.id,
@@ -227,6 +240,7 @@ const listCatalogue = createSafeRootHandler(
             scope: agentSkills.scope,
             enabled: agentSkills.enabled,
             invocation: agentSkills.invocation,
+            icon: agentSkills.icon,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             boundClientId: agentSkills.boundClientId,
             userId: agentSkills.userId,
@@ -235,19 +249,11 @@ const listCatalogue = createSafeRootHandler(
             name: agentSkills.name,
             description: agentSkills.description,
             license: agentSkills.license,
+            tier: callerSkillTier,
           })
           .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              inArray(agentSkills.origin, EDITABLE_AGENT_SKILL_ORIGINS),
-              or(
-                eq(agentSkills.scope, "team"),
-                eq(agentSkills.userId, user.id),
-              ),
-            ),
-          )
-          .orderBy(agentSkills.name, agentSkills.id)
+          .where(custom.where)
+          .orderBy(custom.orderBy)
           .limit(CUSTOM_SKILL_LIST_LIMIT);
 
         const installedMcps =
@@ -372,12 +378,10 @@ const listCatalogue = createSafeRootHandler(
     // Org-aware: available when the deploy supplies a key or the org
     // has its own BYOK key (org-level enable/disable is applied
     // separately below via nativeToolOverrides).
-    const { webSearchProvider } =
-      await resolveWebSearchProvidersFromOrgSettingsRow(
-        session.activeOrganizationId,
-        settings,
-      );
-    const webSearchDeployAvailable = webSearchProvider !== null;
+    const webSearchDeployAvailable = await hasWebSearchCapability(
+      session.activeOrganizationId,
+      settings,
+    );
 
     const response: CatalogueEntryResponse[] = [];
     for (const entry of entries) {
@@ -406,6 +410,10 @@ const listCatalogue = createSafeRootHandler(
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.installedSkillIdBySlug.get(entry.slug) ?? null)
           : null;
+      const editableSkillId =
+        entry.kind === "skill" && installState === "installed"
+          ? (skillHandles.editableSkillIdBySlug.get(entry.slug) ?? null)
+          : null;
       const chatSkillId =
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.chatSkillIdBySlug.get(entry.slug) ?? null)
@@ -433,12 +441,19 @@ const listCatalogue = createSafeRootHandler(
           installState !== "unavailable" && recommendedSlugs.has(entry.slug),
         installState,
         installedSkillId,
+        editableSkillId,
         chatSkillId,
         installedConnectorSlug,
         enabled,
         invocation,
         // Catalogue installs are never bound; only authored skills are.
         binding: null,
+        ...(entry.kind === "skill"
+          ? (skillHandles.displayBySlug.get(entry.slug) ?? {
+              ownSkill: null,
+              skillIcon: catalogueSkillIcon(entry),
+            })
+          : { ownSkill: null, skillIcon: null }),
       });
     }
 
@@ -564,11 +579,14 @@ const buildCustomMcpCatalogueEntry = (
     isRecommendedForOrg: false,
     installState: "installed",
     installedSkillId: null,
+    editableSkillId: null,
     chatSkillId: null,
     installedConnectorSlug: connector.slug,
     enabled: null,
     invocation: null,
     binding: null,
+    ownSkill: null,
+    skillIcon: null,
   };
 };
 
@@ -579,6 +597,7 @@ type CustomSkillRow = Pick<
   | "scope"
   | "enabled"
   | "invocation"
+  | "icon"
   | "boundWorkspaceId"
   | "boundClientId"
   | "userId"
@@ -587,7 +606,7 @@ type CustomSkillRow = Pick<
   | "name"
   | "description"
   | "license"
->;
+> & { tier: CallerSkillTier };
 
 type CatalogueSkillBinding = "matter" | "client";
 
@@ -625,24 +644,13 @@ export const appendCustomSkillEntries = ({
   // coexist (different uniqueness gates), but the catalogue surface
   // is keyed by slug. Management role ranks visible team rows first;
   // row permissions independently decide visibility and handles.
-  const preferTeam = hasManagementPermission(memberRole, {
-    agentSkill: ["delete"],
-  });
+  const preferTeam = managesTeamSkills(memberRole, "delete");
   const bySlug = new Map<string, CustomSkillRow>();
   for (const row of skills) {
     if (
       curatedSlugs.has(row.slug) ||
-      (!canReadActiveSkillBody({
-        boundClientId: row.boundClientId,
-        boundWorkspaceId: row.boundWorkspaceId,
-        enabled: row.enabled,
-        memberRole,
-        origin: row.origin,
-        scope: row.scope,
-        skillUserId: row.userId,
-        userId,
-      }) &&
-        !canManageSkill({ memberRole, skill: row, spends: "delete", userId }))
+      (!canReadActiveSkillBody({ memberRole, skill: row, userId }) &&
+        !mayWriteSkill({ memberRole, skill: row, write: "delete" }))
     ) {
       continue;
     }
@@ -695,26 +703,22 @@ const buildCustomSkillCatalogueEntry = ({
   isLocked: false,
   isRecommendedForOrg: false,
   installState: "installed",
-  installedSkillId: canManageSkill({
-    memberRole,
-    skill,
-    spends: "delete",
-    userId,
-  })
+  installedSkillId: mayWriteSkill({ memberRole, skill, write: "delete" })
     ? skill.id
     : null,
-  chatSkillId: canOpenPublishedSkillChat({
-    ...skill,
-    memberRole,
-    skillUserId: skill.userId,
-    userId,
-  })
+  editableSkillId: mayWriteSkill({ memberRole, skill, write: "edit" })
+    ? skill.id
+    : null,
+  chatSkillId: canOpenPublishedSkillChat({ memberRole, skill, userId })
     ? skill.id
     : null,
   installedConnectorSlug: null,
   enabled: skill.enabled,
   invocation: skill.invocation,
   binding: catalogueSkillBinding(skill),
+  // The starter skills stella adds to an organization can be edited there too.
+  ownSkill: ownSkillOf(skill),
+  skillIcon: skillIconOf(skill),
 });
 
 export default listCatalogue;

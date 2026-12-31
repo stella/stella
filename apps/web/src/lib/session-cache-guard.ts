@@ -11,6 +11,7 @@ import {
   markAuthBootstrapQueryOwner,
   observeAuthQueryOwner,
 } from "@/lib/account/auth-query-owner";
+import type { NextDocumentFor } from "@/lib/account/document-load";
 import { isDocumentEnding, isNewDocumentAt } from "@/lib/account/page-document";
 import { releaseClientKeyedState } from "@/lib/account/query-client-state";
 import { SESSION_END } from "@/lib/account/session-owner";
@@ -18,6 +19,7 @@ import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import { isAuthFlowPathname } from "@/lib/redirect";
+import { organizationListKey } from "@/lib/resource-query-roots.logic";
 
 /**
  * The client cache holds what one signed-in member read. A document belongs to
@@ -35,7 +37,11 @@ import { isAuthFlowPathname } from "@/lib/redirect";
 
 type ReloadDocumentAt = (
   href: string,
-  options: { shown: string | undefined; onStay: () => void },
+  options: {
+    shown: string | undefined;
+    onStay: () => void;
+    nextFor: NextDocumentFor;
+  },
 ) => void;
 
 /** How each client's page loads as a new document. */
@@ -46,6 +52,9 @@ const shownPages = new WeakMap<QueryClient, string>();
 const keptPages = new WeakMap<QueryClient, string>();
 /** Clients that read another user's session than the one before. */
 const userChanged = new WeakSet<QueryClient>();
+
+const nextDocumentFor = (queryClient: QueryClient): NextDocumentFor =>
+  userChanged.has(queryClient) ? "another-person" : "same-person";
 
 const isSessionQuery = ({ queryHash }: Pick<Query, "queryHash">) =>
   queryHash === hashKey(rootKeys.session);
@@ -399,7 +408,7 @@ type SessionCacheGuardOptions = {
   /** Whether the page on screen is a sign-in or onboarding step. */
   isAuthFlowPage: () => boolean;
   /** Loads the page on screen again as a new document. */
-  reloadDocument: () => void;
+  reloadDocument: (nextFor: NextDocumentFor) => void;
   /** Loads `href` as a new document in place of the page at `shown`, and
    *  tells when the person stays with that one. */
   reloadDocumentAt: ReloadDocumentAt;
@@ -429,6 +438,7 @@ export const installSessionCacheGuard = (
   }
   // Kept once the session ends, so the next sign-in can be told apart.
   let cachedFor = signedInUserId(initial?.data);
+  let sessionId = queryClient.getQueryData(sessionOptions.queryKey)?.session.id;
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success") {
       return;
@@ -438,6 +448,16 @@ export const installSessionCacheGuard = (
     }
     const session: unknown = event.query.state.data;
     const userId = signedInUserId(session);
+    const nextSessionId = queryClient.getQueryData(sessionOptions.queryKey)
+      ?.session.id;
+    if (userId && cachedFor === userId && sessionId !== nextSessionId) {
+      // The same person and organization may have a different sign-in origin.
+      detached(
+        queryClient.resetQueries({ queryKey: organizationListKey(userId) }),
+        "session-cache.organization-list",
+      );
+    }
+    sessionId = nextSessionId;
     observeAuthQueryOwner(queryClient);
     detached(observeAuthTransition(queryClient), "session-cache.transition");
     if (userId === undefined) {
@@ -451,7 +471,7 @@ export const installSessionCacheGuard = (
       !isAuthFlowPage() &&
       (userChanged.has(queryClient) || isDocumentEnding())
     ) {
-      reloadDocument();
+      reloadDocument(nextDocumentFor(queryClient));
     }
   });
 };
@@ -460,7 +480,8 @@ export const installSessionCacheGuard = (
  * The next page for a different member loads as a new document, so nothing kept
  * in memory for the previous one (router, stores, providers) carries over. In
  * a document nobody claimed, sign-in and onboarding steps stay in the page.
- * Whoever stays, when the browser asks about unsaved work, keeps their page.
+ * Whoever stays, when the browser asks about unsaved work, keeps their page;
+ * once another person is signed in, nothing asks.
  */
 export const requireFreshDocument = async ({
   queryClient,
@@ -486,7 +507,11 @@ export const requireFreshDocument = async ({
   const shown = shownPages.get(queryClient);
   // Nothing renders until the next document replaces the page.
   await new Promise<void>((resolve) => {
-    reloadDocumentAt(location.publicHref, { shown, onStay: resolve });
+    reloadDocumentAt(location.publicHref, {
+      shown,
+      onStay: resolve,
+      nextFor: nextDocumentFor(queryClient),
+    });
   });
   // The person stays: the page they kept is the only one left in this document.
   if (shown !== undefined) {

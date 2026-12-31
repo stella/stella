@@ -68,6 +68,10 @@ import type { SQLWrapper } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as v from "valibot";
 
+import {
+  createTtlFlightCache,
+  type TtlFlightCache,
+} from "@stll/concurrency/ttl-flight-cache";
 import { Temporal } from "@stll/time";
 
 import { runUnderCorpusSchemaLane } from "@/api/db/corpus-schema-lane";
@@ -97,6 +101,7 @@ import {
   type CaseLawMaintenanceLaneSession,
   releaseCaseLawMaintenanceLane,
 } from "@/api/lib/db/aggregate-lock";
+import type { assertDatabaseLoginPosture as checkDatabaseLogin } from "@/api/lib/db/assert-database-login-posture";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 /** Waits longer than this are logged so a stuck pass is visible. */
@@ -352,15 +357,25 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
   };
 };
 
+type PlainLoginCheck = (
+  rootDb: typeof rootDatabase,
+  check: typeof checkDatabaseLogin,
+) => Promise<void>;
+
 const loadWriteHandles = async (
   boundedRead?: BoundedReadOptions,
   isolationLevel?: SnapshotIsolation,
+  checkPlainLogin?: PlainLoginCheck,
 ): Promise<CaseLawWriteHandles> => {
   const { rlsDb, rootDb } = await import("@/api/db/root");
   const { assertDatabaseLoginPosture } =
     await import("@/api/lib/db/assert-database-login-posture");
   if (boundedRead === undefined) {
-    await assertDatabaseLoginPosture(rootDb);
+    if (checkPlainLogin === undefined) {
+      await assertDatabaseLoginPosture(rootDb);
+    } else {
+      await checkPlainLogin(rootDb, assertDatabaseLoginPosture);
+    }
   } else {
     await assertDatabaseLoginPosture(
       caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
@@ -658,7 +673,7 @@ export type LaneHolderReading =
  * budget: the work was cancelled at the deadline and its session ended, so
  * nothing it left half done is committed or reused.
  */
-type MaintenanceLaneOutcome<T> =
+export type MaintenanceLaneOutcome<T> =
   | { status: "ran"; value: T }
   | { status: "busy"; holder: LaneHolderReading }
   | { status: "overran"; workTimeoutMs: number };
@@ -1489,7 +1504,11 @@ export const openCaseLawReadOnlySession = async ({
 
 type ReadBrakeOptions = {
   reads: BrakedReadKind;
-  /** The session's own handles, before the brake: the verdict is read through them. */
+  /**
+   * The session's own handles, before the brake. The verdict is read through
+   * `rootDb`: a login that only reads is no member of the ingestion role, which
+   * `ingestionDb` takes in every transaction.
+   */
   handles: CaseLawScriptHandles;
   signal: AbortSignal | undefined;
   /** Told once, with the failure every later read of the session gets. */
@@ -1502,7 +1521,7 @@ type ReadBrakeOptions = {
  */
 const openReadBrake = async ({
   reads,
-  handles: { ingestionDb },
+  handles: { rootDb },
   signal,
   onEnded,
 }: ReadBrakeOptions): Promise<CaseLawReadBrake> => {
@@ -1511,15 +1530,21 @@ const openReadBrake = async ({
     { loadGateHealthConfig },
     { readBrakeSignalSource, unmeteredEbsSignalReader },
     { logger },
+    { createIngestionDb, markRlsDatabase },
   ] = await Promise.all([
     import("@/api/db/backfill-runtime"),
     import("@/api/env-online-index"),
     import("@/api/lib/case-law/read-brake-signals"),
     import("@/api/lib/observability/logger"),
+    import("@/api/db/scoped"),
   ]);
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = loadGateHealthConfig();
-  const source = await readBrakeSignalSource(ingestionDb);
+  const verdictDb = createIngestionDb(
+    markRlsDatabase({ transaction: rootDb.transaction }),
+    { ingestionRole: "if-member" },
+  );
+  const source = await readBrakeSignalSource(verdictDb);
   if (source.type === "local") {
     // Nothing holds or paces it; the one-at-a-time rule stands, so a script
     // that breaks it fails here too.
@@ -1539,9 +1564,10 @@ const openReadBrake = async ({
     config,
     clock,
     readVerdict: createDatabaseLoadVerdictReader({
-      db: { transaction: async (work) => await ingestionDb(work) },
+      db: { transaction: async (work) => await verdictDb(work) },
       tableName: "case_law_decisions",
       tableContention: BACKFILL_TABLE_CONTENTION.SHARED_READ,
+      whenDenied: "throw",
       config,
       clock,
       warn: logger.warn,
@@ -1558,7 +1584,42 @@ const openReadBrake = async ({
   });
 };
 
+const READ_TURN_LOGIN_TTL_MS = 10 * 60 * 1000;
+const readTurnNow = () => performance.now();
+
+// Only read turns share checks. Eviction just repeats the check.
+const readTurnLogins = new WeakMap<
+  typeof rootDatabase,
+  { now: () => number; checks: TtlFlightCache<undefined> }
+>();
+
+const readTurnLoginCheck =
+  ({ signal, now = readTurnNow }: ReadTurnOptions): PlainLoginCheck =>
+  async (rootDb, check) => {
+    const { envBase } = await import("@/api/env-base");
+    const login = envBase.DATABASE_RUNTIME_LOGIN;
+    let pool = readTurnLogins.get(rootDb);
+    if (pool?.now !== now) {
+      pool = {
+        now,
+        checks: createTtlFlightCache<undefined>({
+          ttlMs: READ_TURN_LOGIN_TTL_MS,
+          maxEntries: Number.POSITIVE_INFINITY,
+          now,
+        }),
+      };
+      readTurnLogins.set(rootDb, pool);
+    }
+    signal?.throwIfAborted();
+    await pool.checks.read(JSON.stringify([login]), async () => {
+      await check(rootDb, login);
+      return undefined;
+    });
+    signal?.throwIfAborted();
+  };
+
 type ReadTurnOptions = {
+  now?: () => number;
   /** Ends a wait for the database load when the process has to stop. */
   signal?: AbortSignal;
   /** Handle override for tests. */
@@ -1577,10 +1638,13 @@ type ReadTurnOptions = {
  * and the next one may try again. Any other failure of `work` rejects.
  */
 export const withCaseLawReadTurn = async <T>(
-  { signal, handles, openBrake }: ReadTurnOptions,
+  options: ReadTurnOptions,
   work: (session: CaseLawScriptHandles) => Promise<T>,
 ): Promise<Result<T, CaseLawReadRefusal>> => {
-  const opened = handles ?? (await loadWriteHandles());
+  const { signal, handles, openBrake } = options;
+  const opened =
+    handles ??
+    (await loadWriteHandles(undefined, undefined, readTurnLoginCheck(options)));
   const turn: { refusal: CaseLawReadRefusal | null } = { refusal: null };
   const onEnded = (refusal: CaseLawReadRefusal): void => {
     turn.refusal = refusal;

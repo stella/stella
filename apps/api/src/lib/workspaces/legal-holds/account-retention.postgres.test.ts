@@ -157,7 +157,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const erased = { tx, currentUserId: userId };
             await deleteUserFiles({ ...erased, s3KeysToDelete });
             await deleteChatThreadsAndFileLinks(erased);
-            await deletePersonalAiMemories(tx, userId);
+            await deletePersonalAiMemories({ tx, currentUserId: userId });
             const retained = await retainedMatterIdsForAccount(account);
             expect(retained).toEqual({
               type: "read",

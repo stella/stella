@@ -109,6 +109,25 @@ export const scaledTimeViolations = ({
   ].filter((violation) => !isExceptedPlanViolation(violation));
 };
 
+/**
+ * What two runs of the same work must have in common: each statement and the
+ * findings its plan decides. Wall time decides `scaled-time`, so a statement
+ * near its allowance gets it in one run and not in the next; each job's own
+ * measurement judges that one.
+ */
+export const planPath = (
+  statements: readonly {
+    statement: string;
+    planViolations: readonly Pick<PlanViolation, "kind">[];
+  }[],
+) =>
+  statements.map(({ statement, planViolations }) => ({
+    statement,
+    violations: planViolations.flatMap(({ kind }) =>
+      kind === "scaled-time" ? [] : [kind],
+    ),
+  }));
+
 const children = (node: Record<string, unknown>) => {
   const plans = node["Plans"];
   return Array.isArray(plans) ? plans.filter(isRecord) : [];
@@ -144,6 +163,34 @@ export const relationRowsVisited = (
 };
 
 /**
+ * Rows every scan of a plan returned and every node rejected, over all their
+ * loops (PostgreSQL rounds both per loop, so a few rows can go unseen). Bitmap index scans count too: they name no relation, and a growing
+ * one can hide under a heap scan that returns the same rows.
+ */
+export const rowsRead = (node: Record<string, unknown>): number => {
+  const nodeType = node["Node Type"];
+  const returned =
+    typeof nodeType === "string" && nodeType.endsWith("Scan")
+      ? rowCounter(node, "Actual Rows")
+      : 0;
+  return children(node).reduce(
+    (sum, child) => sum + rowsRead(child),
+    (returned +
+      rowCounter(node, "Rows Removed by Filter") +
+      rowCounter(node, "Rows Removed by Index Recheck") +
+      rowCounter(node, "Rows Removed by Join Filter")) *
+      rowCounter(node, "Actual Loops"),
+  );
+};
+
+/** Heap rows a plan's index-only scans had to visit, summed over their loops. */
+export const heapFetches = (node: Record<string, unknown>): number =>
+  children(node).reduce(
+    (sum, child) => sum + heapFetches(child),
+    rowCounter(node, "Heap Fetches"),
+  );
+
+/**
  * The planner reads a table this small whole whatever its indexes, as it does
  * the usage policies: a page or two costs less than an index descent. Past
  * this size a table's discarded rows count.
@@ -170,6 +217,26 @@ export const discardedRows = (node: Record<string, unknown>): number =>
           rowCounter(node, "Rows Removed by Index Recheck")) *
           rowCounter(node, "Actual Loops"),
   );
+
+const pagesOf = (node: Record<string, unknown>) =>
+  rowCounter(node, "Shared Hit Blocks") +
+  rowCounter(node, "Shared Read Blocks");
+
+/** The tables a plan reads whole, small ones aside. */
+export const wholeTableReads = (node: Record<string, unknown>): string[] => {
+  // A node's pages include those of the subqueries under it.
+  const ownPages = children(node).reduce(
+    (pages, child) => pages - pagesOf(child),
+    pagesOf(node),
+  );
+  const readsWhole =
+    node["Node Type"] === "Seq Scan" &&
+    ownPages > WHOLE_READ_TABLE_PAGES * rowCounter(node, "Actual Loops");
+  return [
+    ...(readsWhole ? [String(node["Relation Name"])] : []),
+    ...children(node).flatMap(wholeTableReads),
+  ];
+};
 
 const hasOuterStreamBound = (node: Record<string, unknown>): boolean => {
   if (node["Node Type"] === "Limit" || typeof node["Index Cond"] === "string") {

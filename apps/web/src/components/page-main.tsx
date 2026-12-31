@@ -31,6 +31,7 @@ const MAIN_DRAWN_BY = {
   knowledge: "frame",
   member: "frame",
   none: "route",
+  published: "frame",
   shell: "route",
 } as const satisfies Record<AppFrameScope, "frame" | "route">;
 

@@ -6,7 +6,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   deleteSkillComment,
-  "only the manager can remove a peer's comment and a concurrent author deletion wins once",
+  "a reader cannot remove a peer's comment and a concurrent author deletion wins once",
   async (verify, databaseUrl) => {
     await withSkillCommentWorkflow(
       databaseUrl,
@@ -18,6 +18,7 @@ testPostgresWriteWorkflow(
         memberId,
         ownerId,
         peerId,
+        grantEditing,
         raceDeletion,
       }) => {
         const remove = (input: ReturnType<typeof context>) =>
@@ -28,7 +29,7 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: remove(context(memberId)),
-          refusal: { code: 403, response: { message: "Forbidden" } },
+          refusal: { code: 404, response: { message: "Comment not found" } },
           retry: remove(context(ownerId)),
           success: { ok: true },
           after: {
@@ -44,6 +45,7 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+        await grantEditing();
         await raceDeletion(
           async (input) => await deleteSkillComment.handler(remove(input)),
         );

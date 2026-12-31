@@ -29,8 +29,10 @@ import {
   type CaseLawLanguageAlternateLink,
   createCaseLawLanguageAlternateLinks,
 } from "@/lib/case-law-language-alternates";
-import { isPublicKnowledgeCrawlAllowed } from "@/lib/knowledge/public-knowledge-launch";
-import { publicToolsBasePath } from "@/lib/knowledge/public-tools-path";
+import {
+  isPublicKnowledgeCrawlAllowed,
+  isPublicKnowledgeSitemapEnabled,
+} from "@/lib/knowledge/public-knowledge-launch";
 import {
   isPublicLawCrawlAllowed,
   isPublicLawSitemapEnabled,
@@ -45,10 +47,6 @@ import {
   SitemapReadFailedError,
   TOOLS_SITEMAP_PATH,
 } from "@/lib/public-sitemap";
-import {
-  isPublicToolsCrawlAllowed,
-  isPublicToolsSitemapEnabled,
-} from "@/lib/public-tools-launch";
 import { isPublicStatutePageCountry } from "@/lib/statutes/statute-route";
 import {
   createPublicCrawlRules,
@@ -293,7 +291,7 @@ export const createPublicLawSitemapIndexXml = (
   const {
     maxBytes,
     publicLawIndexingEnabled = isPublicLawSitemapEnabled(),
-    publicToolsIndexingEnabled = isPublicToolsSitemapEnabled(),
+    publicToolsIndexingEnabled = isPublicKnowledgeSitemapEnabled(),
     statuteShards = [],
   } = resolvedOptions;
 
@@ -425,7 +423,6 @@ ${serializedEntries}
 type RobotsTxtOptions = {
   publicKnowledgeCrawlAllowed?: boolean;
   publicLawCrawlAllowed?: boolean;
-  publicToolsCrawlAllowed?: boolean;
   seoIndexable?: boolean;
 };
 
@@ -438,7 +435,6 @@ const createDeniedCrawlerRules = () =>
 export const createRobotsTxt = ({
   publicKnowledgeCrawlAllowed = isPublicKnowledgeCrawlAllowed(),
   publicLawCrawlAllowed = isPublicLawCrawlAllowed(),
-  publicToolsCrawlAllowed = isPublicToolsCrawlAllowed(),
   seoIndexable = env.VITE_SEO_INDEXABLE,
 }: RobotsTxtOptions = {}): string => {
   // Non-indexable deployments serve a full crawl block: no path rules and no
@@ -461,8 +457,6 @@ export const createRobotsTxt = ({
     createPublicCrawlRules({
       publicKnowledgeCrawlAllowed,
       publicLawCrawlAllowed,
-      publicToolsCrawlAllowed,
-      toolsBasePath: publicToolsBasePath(),
     }),
   );
 

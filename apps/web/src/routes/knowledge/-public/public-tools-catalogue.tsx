@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { loadCatalogue } from "@stll/catalogue";
@@ -8,12 +8,10 @@ import { CatalogueRow } from "@/components/catalogue/catalogue-row";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { toKnowledgeTool } from "@/features/knowledge/public/public-tools";
 import { ToolsCatalogueView } from "@/features/knowledge/views/tools/tools-catalogue-view";
-import { detached } from "@/lib/detached";
 
 /** The published tools for every visitor; each opens its own page. */
 export function PublicToolsCatalogue() {
   const t = useTranslations();
-  const navigate = useNavigate();
   // The published catalogue ships with the app; nothing is read per visitor.
   const tools = loadCatalogue().map(toKnowledgeTool);
 
@@ -33,17 +31,10 @@ export function PublicToolsCatalogue() {
       renderEntry={(tool) => (
         <CatalogueRow
           display={tool}
-          focused={false}
           key={`${tool.kind}:${tool.slug}`}
-          onFocus={() => {
-            detached(
-              navigate({
-                to: "/knowledge/tools/$entry",
-                params: { entry: tool.slug },
-              }),
-              "public-tools-catalogue.open",
-            );
-          }}
+          link={
+            <Link params={{ entry: tool.slug }} to="/knowledge/tools/$entry" />
+          }
         />
       )}
       source={{ entries: tools }}

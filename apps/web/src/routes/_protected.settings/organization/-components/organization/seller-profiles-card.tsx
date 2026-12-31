@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -302,27 +303,34 @@ const SellerProfilesCardBody = ({
                   <BidiText>{dialog.profile.legalName}</BidiText>
                 </DialogPanel>
                 <DialogFooter>
-                  <Button
-                    variant="outline"
-                    disabled={mutation.isPending}
-                    disabledReason={t("common.archiving")}
-                    onClick={close}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={mutation.isPending}
-                    disabledReason={t("common.archiving")}
-                    onClick={() =>
-                      detached(
-                        run({ type: "archive", id: dialog.profile.id }),
-                        "seller-profiles.archive",
-                      )
+                  <DecisionBar
+                    footer
+                    cancel={
+                      <Button
+                        variant="outline"
+                        disabled={mutation.isPending}
+                        disabledReason={t("common.archiving")}
+                        onClick={close}
+                      >
+                        {t("common.cancel")}
+                      </Button>
                     }
-                  >
-                    {t("common.archive")}
-                  </Button>
+                    main={
+                      <Button
+                        variant="destructive"
+                        disabled={mutation.isPending}
+                        disabledReason={t("common.archiving")}
+                        onClick={() =>
+                          detached(
+                            run({ type: "archive", id: dialog.profile.id }),
+                            "seller-profiles.archive",
+                          )
+                        }
+                      >
+                        {t("common.archive")}
+                      </Button>
+                    }
+                  />
                 </DialogFooter>
               </>
             ) : (

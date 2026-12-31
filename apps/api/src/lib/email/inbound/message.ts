@@ -16,6 +16,7 @@ import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import { declaredTypeConflict } from "@/api/lib/file-scan/declared-type";
 import {
   type ParsedEmail,
   renderEmailBodyHtml,
@@ -25,10 +26,12 @@ import {
   type OutlookMsgRecipient,
   parseOutlookMsg,
 } from "@/api/lib/files/outlook-msg";
+import { resolveUploadMime } from "@/api/lib/files/upload-mime";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   type SanitizedFileName,
   sanitizeFilename,
+  trimEndDotsAndSpaces,
 } from "@/api/lib/sanitize-filename";
 
 import { findInboundHeaderEnd, INBOUND_MAIL_LIMITS } from "./limits";
@@ -38,6 +41,12 @@ export type InboundAttachment = {
   mimeType: string;
   bytes: Uint8Array;
 };
+
+/**
+ * `statedMimeType` is the sender's own statement. Content identity and the
+ * attachment order read it, so they do not depend on how a type is resolved.
+ */
+type MessageAttachment = InboundAttachment & { statedMimeType: string };
 
 /** The fields an email format states, before shared normalization. */
 type MessageFields = {
@@ -64,7 +73,7 @@ export type NormalizedInboundMessage = {
   messageId: string | null;
   inReplyTo: string | null;
   references: string[];
-  attachments: InboundAttachment[];
+  attachments: MessageAttachment[];
   contentHash: string;
 };
 
@@ -72,9 +81,15 @@ export type ParsedInboundMessage = {
   outerSender: string | null;
   message: NormalizedInboundMessage;
 } & (
-  | { forwardSource: "none" | "inline" }
-  | { forwardSource: "attached"; originalRaw: Uint8Array }
+  | { forwardSource: "none" }
+  | ({ forwardSource: "inline" } & ForwardedWith)
+  | ({ forwardSource: "attached"; originalRaw: Uint8Array } & ForwardedWith)
 );
+
+type ForwardedWith = {
+  /** What the forwarder sent with the original; null when that is nothing. */
+  covering: NormalizedInboundMessage | null;
+};
 
 export type InboundMessageErrorReason =
   | "invalidMime"
@@ -153,6 +168,7 @@ const UNSAFE_ATTACHMENT_EXTENSIONS = new Set([
   "vbs",
   "wasm",
   "wsf",
+  "xht",
   "xhtml",
 ]);
 const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
@@ -162,13 +178,34 @@ const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
   "application/x-msdos-program",
   "application/x-msi",
   "application/x-sh",
+  "application/xhtml+xml",
   "image/svg+xml",
   "text/html",
   "text/javascript",
 ]);
 
+/**
+ * Why a message was refused, and by which attachment. A plain value, not the
+ * error: errors reach the logs, and a file name does not belong there.
+ */
+type MessageRefusal = {
+  reason: InboundMessageErrorReason;
+  attachmentName: SanitizedFileName | null;
+};
+
+/** A refused delivery, with its one stated author when that much was read. */
+export type InboundRefusal = MessageRefusal & { outerSender: string | null };
+
 const fail = (reason: InboundMessageErrorReason) =>
   Result.err(new InboundMessageError({ reason, message: reason }));
+
+const refuse = (
+  reason: InboundMessageErrorReason,
+  attachmentName: SanitizedFileName | null = null,
+) => Result.err({ reason, attachmentName } satisfies MessageRefusal);
+
+const refusalError = ({ reason }: MessageRefusal) =>
+  new InboundMessageError({ reason, message: reason });
 
 /** The one mailbox a text reads as, or null for none, several or a group. */
 const readMailbox = (value: string): string | null => {
@@ -398,12 +435,12 @@ const normalizeText = (value: string | undefined): string =>
 
 const sanitizeBodyHtml = (
   html: string | undefined,
-): Result<string | null, InboundMessageError> => {
+): Result<string | null, MessageRefusal> => {
   if (!html) {
     return Result.ok(null);
   }
   if (Buffer.byteLength(html) > INBOUND_MAIL_LIMITS.bodyBytes) {
-    return fail("bodyTooLarge");
+    return refuse("bodyTooLarge");
   }
   const parsed = {
     subject: null,
@@ -432,6 +469,15 @@ const isExecutableContent = (bytes: Uint8Array) =>
   (bytes[0] === 0x4d && bytes[1] === 0x5a) ||
   (bytes[0] === 0x23 && bytes[1] === 0x21);
 
+/** Reads the extension as a file system would, past invisible characters. */
+const hasUnsafeExtension = (name: string) =>
+  UNSAFE_ATTACHMENT_EXTENSIONS.has(
+    trimEndDotsAndSpaces(name.replaceAll(/\p{C}/gu, ""))
+      .split(".")
+      .at(-1)
+      ?.toLowerCase() ?? "",
+  );
+
 /**
  * What filing does with a message's attachments. `store_each` stores every
  * attachment as its own matter file, so an executable type rejects the whole
@@ -452,24 +498,25 @@ const ATTACHMENT_POLICY_BY_SOURCE = {
 const checkedAttachments = (
   stated: MessageFields["attachments"],
   policy: AttachmentPolicy,
-): Result<InboundAttachment[], InboundMessageError> => {
+): Result<MessageAttachment[], MessageRefusal> => {
   const storeEach = policy === "store_each";
   if (storeEach && stated.length > INBOUND_MAIL_LIMITS.attachmentCount) {
-    return fail("tooManyAttachments");
+    return refuse("tooManyAttachments");
   }
   let remainingBytes = FILE_SIZE_LIMIT_BYTES.document;
-  const attachments: InboundAttachment[] = [];
+  const attachments: MessageAttachment[] = [];
   for (const attachment of stated) {
-    const mimeType =
+    const statedMimeType =
       attachment.mimeType.toLowerCase().split(";").at(0)?.trim() ?? "";
-    const fileName = sanitizeFilename(attachment.filename ?? "attachment");
-    const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
+    const statedName = attachment.filename ?? "attachment";
+    const fileName = sanitizeFilename(statedName);
     if (
       storeEach &&
-      (UNSAFE_ATTACHMENT_EXTENSIONS.has(extension) ||
-        UNSAFE_ATTACHMENT_MIME_TYPES.has(mimeType))
+      (hasUnsafeExtension(statedName) ||
+        hasUnsafeExtension(fileName) ||
+        UNSAFE_ATTACHMENT_MIME_TYPES.has(statedMimeType))
     ) {
-      return fail("unsafeAttachment");
+      return refuse("unsafeAttachment", fileName);
     }
     const bytes =
       typeof attachment.content === "string"
@@ -478,16 +525,29 @@ const checkedAttachments = (
     if (!storeEach) {
       remainingBytes -= bytes.byteLength;
       if (remainingBytes < 0) {
-        return fail("rawTooLarge");
+        return refuse("rawTooLarge");
       }
     }
     if (storeEach && bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
-      return fail("attachmentTooLarge");
+      return refuse("attachmentTooLarge", fileName);
     }
     if (storeEach && isExecutableContent(bytes)) {
-      return fail("unsafeAttachment");
+      return refuse("unsafeAttachment", fileName);
     }
-    attachments.push({ fileName, mimeType, bytes });
+    // A refused attachment refuses the whole message, so a type read from the
+    // name never causes one: the statement stands where the resolved type is
+    // unsafe or the bytes contradict it. The type is read from the stored
+    // name, which is the one the scan reads.
+    const resolvedMimeType = resolveUploadMime({
+      declaredMime: statedMimeType,
+      statedName: fileName,
+    });
+    const mimeType =
+      UNSAFE_ATTACHMENT_MIME_TYPES.has(resolvedMimeType) ||
+      declaredTypeConflict(resolvedMimeType, bytes) !== null
+        ? statedMimeType
+        : resolvedMimeType;
+    attachments.push({ fileName, mimeType, statedMimeType, bytes });
   }
   // Content dedup ignores MIME part order, so ordinal attachment links must
   // use the same canonical order when different deliveries resume a filing.
@@ -496,7 +556,7 @@ const checkedAttachments = (
       .map((attachment) => ({
         attachment,
         key: JSON.stringify([
-          attachment.mimeType,
+          attachment.statedMimeType,
           hashSha256Hex(attachment.bytes),
         ]),
       }))
@@ -521,7 +581,7 @@ const contentHash = (
     }),
   );
   const attachmentFingerprints = message.attachments.map(
-    ({ mimeType, bytes }) => [mimeType, hashSha256Hex(bytes)],
+    ({ statedMimeType, bytes }) => [statedMimeType, hashSha256Hex(bytes)],
   );
   for (const fingerprint of attachmentFingerprints
     .map((parts) => JSON.stringify(parts))
@@ -588,23 +648,20 @@ const normalizeMessage = ({
   fields,
   date,
   policy,
-}: NormalizeMessageOptions): Result<
-  NormalizedInboundMessage,
-  InboundMessageError
-> =>
+}: NormalizeMessageOptions): Result<NormalizedInboundMessage, MessageRefusal> =>
   Result.gen(function* () {
     if (fields.fromHeaders.length > 1) {
-      return fail("invalidFrom");
+      return refuse("invalidFrom");
     }
     const fromHeader = fields.fromHeaders.at(0);
     const from = fromHeader === undefined ? null : parseOneMailbox(fromHeader);
     if (fromHeader !== undefined && !from) {
-      return fail("invalidFrom");
+      return refuse("invalidFrom");
     }
     const to = normalizeAddresses(fields.to);
     const cc = normalizeAddresses(fields.cc);
     if (to.length + cc.length > INBOUND_MAIL_LIMITS.recipients) {
-      return fail("tooManyRecipients");
+      return refuse("tooManyRecipients");
     }
     const text = normalizeText(fields.text);
     const html = yield* sanitizeBodyHtml(fields.html);
@@ -614,7 +671,7 @@ const normalizeMessage = ({
       Buffer.byteLength(text) > INBOUND_MAIL_LIMITS.bodyBytes ||
       (html && Buffer.byteLength(html) > INBOUND_MAIL_LIMITS.bodyBytes)
     ) {
-      return fail("bodyTooLarge");
+      return refuse("bodyTooLarge");
     }
     const message = {
       from,
@@ -729,9 +786,40 @@ const parseForwardHeaders = (lines: string[], marker: number) => {
   return { headers, index };
 };
 
+type CoveringOfOptions = {
+  original: NormalizedInboundMessage;
+  sent: NormalizedInboundMessage;
+};
+
+/**
+ * What was sent with an original, null if nothing was. The original is part of
+ * its identity: the same words sent with another original, or by themselves,
+ * are another message.
+ */
+const coveringOf = ({
+  original,
+  sent,
+}: CoveringOfOptions): NormalizedInboundMessage | null =>
+  sent.text !== "" ||
+  sent.attachments.length > 0 ||
+  (sent.html !== null && load(sent.html).text().trim() !== "")
+    ? {
+        ...sent,
+        contentHash: hashSha256Hex(
+          JSON.stringify([
+            sent.contentHash,
+            original.messageId,
+            original.contentHash,
+          ]),
+        ),
+      }
+    : null;
+
+type InlineForward = ForwardedWith & { message: NormalizedInboundMessage };
+
 const parseInlineForward = (
   outer: NormalizedInboundMessage,
-): NormalizedInboundMessage | null => {
+): InlineForward | null => {
   const lines = outer.text.split("\n");
   const marker = forwardMarkerIndex(lines, outer.subject);
   if (marker === null) {
@@ -778,52 +866,92 @@ const parseInlineForward = (
     messageId: null,
     inReplyTo: null,
     references: [],
+    // Nothing says which of the two a file came with.
     attachments: outer.attachments,
   };
-  return { ...message, contentHash: contentHash(message) };
+  const note = {
+    ...outer,
+    text: normalizeText(lines.slice(0, marker).join("\n")),
+    html: null,
+    attachments: [],
+  };
+  const original = { ...message, contentHash: contentHash(message) };
+  return {
+    message: original,
+    covering: coveringOf({
+      original,
+      sent: { ...note, contentHash: contentHash(note) },
+    }),
+  };
 };
 
 export const parseInboundMessage = async (
   raw: Uint8Array,
-): Promise<Result<ParsedInboundMessage, InboundMessageError>> => {
+): Promise<Result<ParsedInboundMessage, InboundRefusal>> => {
   const outer = await parseMime(raw, INBOUND_MAIL_LIMITS.rawBytes);
   if (outer.isErr()) {
-    return outer;
+    return Result.err({
+      reason: outer.error.reason,
+      attachmentName: null,
+      outerSender: null,
+    });
   }
   const { email: outerEmail, date: outerDate } = outer.value;
   const outerSender = checkedOuterSender(outerEmail);
   if (outerSender.isErr()) {
-    return outerSender;
+    return Result.err({
+      reason: outerSender.error.reason,
+      attachmentName: null,
+      outerSender: null,
+    });
   }
-  const message = normalizeMessage({
-    fields: mimeMessageFields(outerEmail),
-    date: outerDate,
-    policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
+  const statedBySender = (refusal: MessageRefusal): InboundRefusal => ({
+    ...refusal,
+    outerSender: outerSender.value,
   });
-  if (message.isErr()) {
-    return message;
-  }
-  if (
-    (message.value.inReplyTo !== null || message.value.references.length > 0) &&
-    !FORWARD_SUBJECT_PREFIX.test(message.value.subject ?? "")
-  ) {
-    return Result.ok({
-      outerSender: outerSender.value,
-      message: message.value,
-      forwardSource: "none",
-    } satisfies ParsedInboundMessage);
-  }
   const rfc822Parts = outerEmail.attachments.filter(
     ({ mimeType }) => mimeType.toLowerCase() === "message/rfc822",
   );
   const part = rfc822Parts.length === 1 ? rfc822Parts.at(0) : undefined;
+  const outerFields = mimeMessageFields(outerEmail);
+  const normalizeOuter = (attachments: MessageFields["attachments"]) =>
+    normalizeMessage({
+      fields: { ...outerFields, attachments },
+      date: outerDate,
+      policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
+    }).mapError(statedBySender);
+  const wholeMessage = () =>
+    normalizeOuter(outerFields.attachments).map(
+      (message) =>
+        ({
+          outerSender: outerSender.value,
+          message,
+          forwardSource: "none",
+        }) satisfies ParsedInboundMessage,
+    );
+  // An attached original is no file of the message it came with.
+  const beside = normalizeOuter(
+    outerFields.attachments.filter((attachment) => attachment !== part),
+  );
+  if (beside.isErr()) {
+    return beside;
+  }
+  if (
+    (beside.value.inReplyTo !== null || beside.value.references.length > 0) &&
+    !FORWARD_SUBJECT_PREFIX.test(beside.value.subject ?? "")
+  ) {
+    return wholeMessage();
+  }
   if (part) {
     const bytes =
       typeof part.content === "string"
         ? new TextEncoder().encode(part.content)
         : new Uint8Array(part.content);
     if (bytes.byteLength > INBOUND_MAIL_LIMITS.attachmentBytes) {
-      return fail("attachmentTooLarge");
+      return refuse(
+        "attachmentTooLarge",
+        sanitizeFilename(part.filename ?? "attachment"),
+      ).mapError(statedBySender);
     }
     const attached = await parseMime(bytes, INBOUND_MAIL_LIMITS.rawBytes);
     const fromHeaders = attached.isOk()
@@ -840,39 +968,37 @@ export const parseInboundMessage = async (
         fields: mimeMessageFields(attached.value.email),
         date: attached.value.date,
         policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
-      });
+      }).mapError(statedBySender);
       if (original.isErr()) {
         return original;
+      }
+      if (
+        original.value.attachments.length + beside.value.attachments.length >
+        INBOUND_MAIL_LIMITS.attachmentCount
+      ) {
+        return refuse("tooManyAttachments").mapError(statedBySender);
       }
       return Result.ok({
         outerSender: outerSender.value,
         message: original.value,
         forwardSource: "attached",
         originalRaw: bytes,
+        covering: coveringOf({ original: original.value, sent: beside.value }),
       } satisfies ParsedInboundMessage);
     }
   }
-  if (rfc822Parts.length > 1) {
-    return Result.ok({
-      outerSender: outerSender.value,
-      message: message.value,
-      forwardSource: "none",
-    } satisfies ParsedInboundMessage);
+  const whole = wholeMessage();
+  if (whole.isErr() || rfc822Parts.length > 1) {
+    return whole;
   }
-  const forwarded = parseInlineForward(message.value);
-  return Result.ok(
-    forwarded
-      ? ({
-          outerSender: outerSender.value,
-          message: forwarded,
-          forwardSource: "inline",
-        } satisfies ParsedInboundMessage)
-      : ({
-          outerSender: outerSender.value,
-          message: message.value,
-          forwardSource: "none",
-        } satisfies ParsedInboundMessage),
-  );
+  const forwarded = parseInlineForward(whole.value.message);
+  return forwarded === null
+    ? whole
+    : Result.ok({
+        outerSender: outerSender.value,
+        ...forwarded,
+        forwardSource: "inline",
+      } satisfies ParsedInboundMessage);
 };
 
 export const EMAIL_FILE_FORMATS = ["eml", "msg"] as const;
@@ -897,7 +1023,7 @@ const parseOutlookFile = (
       fields: outlookMessageFields(message),
       date: explicitZoneDate(message.submittedAt ?? ""),
       policy: ATTACHMENT_POLICY_BY_SOURCE.upload,
-    }),
+    }).mapError(refusalError),
   );
 };
 
@@ -930,7 +1056,7 @@ export const parseEmailFile = async ({
         fields: mimeMessageFields(parsed.value.email),
         date: parsed.value.date,
         policy: ATTACHMENT_POLICY_BY_SOURCE.upload,
-      });
+      }).mapError(refusalError);
     }
     case "msg":
       return parseOutlookFile(bytes);

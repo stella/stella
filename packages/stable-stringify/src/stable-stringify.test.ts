@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { isDeepStrictEqual } from "node:util";
 
 import { assertProperty } from "@stll/property-testing";
@@ -121,8 +121,8 @@ const expandShared = (value: fc.JsonValue): fc.JsonValue => {
   return value;
 };
 
-test("values that reuse a subvalue serialize as their structural expansion", () => {
-  assertProperty(
+test("values that reuse a subvalue serialize as their structural expansion", async () => {
+  await assertProperty(
     "values that reuse a subvalue serialize as their structural expansion",
     fc.property(
       fc.dictionary(fc.string(), fc.jsonValue()),
@@ -140,8 +140,8 @@ test("values that reuse a subvalue serialize as their structural expansion", () 
   );
 });
 
-test("acyclic JSON values have injective, key-order-independent serialization", () => {
-  assertProperty(
+test("acyclic JSON values have injective, key-order-independent serialization", async () => {
+  await assertProperty(
     "acyclic JSON values have injective, key-order-independent serialization",
     fc.property(fc.jsonValue(), fc.jsonValue(), (left, right) => {
       expect(stableStringify(reverseObjectKeys(left))).toBe(

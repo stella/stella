@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { SIGN_IN_OPTIONS } from "@stll/api-contract/sign-in-options";
 import type { SignInOption } from "@stll/api-contract/sign-in-options";
 
+import { DiscoveryError } from "./errors";
 import { fetchWithTimeout } from "./http";
 import type { Fetch } from "./http";
 import { parseServerUrl } from "./server-url";
@@ -79,6 +80,39 @@ export const quietSignInRows = (
   );
 };
 
+/** The server's public capabilities as it answers them, unread by any schema. */
+const readCapabilities = async ({
+  fetch,
+  serverUrl,
+}: {
+  readonly fetch: Fetch;
+  readonly serverUrl: string;
+}): Promise<Result<unknown, DiscoveryError>> => {
+  const unread = (message: string) =>
+    new DiscoveryError({ message, serverUrl });
+  const read = await Result.tryPromise({
+    try: async () => {
+      const response = await fetchWithTimeout(
+        fetch,
+        new URL(
+          "/v1/auth/capabilities",
+          `${serverUrl.replace(/\/$/u, "")}/`,
+        ).toString(),
+        { headers: { accept: "application/json" } },
+        CAPABILITIES_TIMEOUT_MS,
+      );
+      const body: unknown = response.ok ? await response.json() : undefined;
+      return { body, status: response.status };
+    },
+    catch: () => unread("The server's capabilities could not be read"),
+  });
+  return read.andThen(({ body, status }) =>
+    body === undefined
+      ? Result.err(unread(`The server answered ${status}`))
+      : Result.ok(body),
+  );
+};
+
 /**
  * Reads the server's public auth capabilities so the sign-in screen can show
  * the enabled sign-in methods directly. Returns a typed unavailable outcome on
@@ -99,31 +133,42 @@ export const fetchServerAuthCapabilities = async ({
     return { status: "unavailable" };
   }
 
-  const endpoint = new URL(
-    "/v1/auth/capabilities",
-    `${parsedServer.value.replace(/\/$/u, "")}/`,
-  );
-
-  const body = await Result.tryPromise({
-    try: async (): Promise<unknown> => {
-      const response = await fetchWithTimeout(
-        fetch,
-        endpoint.toString(),
-        {
-          headers: { accept: "application/json" },
-        },
-        CAPABILITIES_TIMEOUT_MS,
-      );
-      return response.ok ? await response.json() : null;
-    },
-    catch: () => null,
-  });
-  if (Result.isError(body) || body.value === null) {
+  const body = await readCapabilities({ fetch, serverUrl: parsedServer.value });
+  if (Result.isError(body)) {
     return { status: "unavailable" };
   }
 
   const parsed = v.safeParse(authCapabilitiesSchema, body.value);
   return parsed.success
     ? { status: "loaded", capabilities: parsed.output }
+    : { status: "unavailable" };
+};
+
+const requestFieldsSchema = v.object({
+  requestFields: v.optional(v.array(v.string()), []),
+});
+
+export type AnnouncedRequestFieldsOutcome =
+  | { readonly status: "loaded"; readonly fields: ReadonlySet<string> }
+  | { readonly status: "unavailable" };
+
+/**
+ * Reads which request fields the server takes: none for a server older than the
+ * list, whose answer does not hold it.
+ */
+export const fetchAnnouncedRequestFields = async ({
+  fetch,
+  serverUrl,
+}: {
+  readonly fetch: Fetch;
+  readonly serverUrl: string;
+}): Promise<AnnouncedRequestFieldsOutcome> => {
+  const body = await readCapabilities({ fetch, serverUrl });
+  if (Result.isError(body)) {
+    return { status: "unavailable" };
+  }
+  const parsed = v.safeParse(requestFieldsSchema, body.value);
+  return parsed.success
+    ? { status: "loaded", fields: new Set(parsed.output.requestFields) }
     : { status: "unavailable" };
 };

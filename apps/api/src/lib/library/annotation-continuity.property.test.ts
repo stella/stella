@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -40,8 +40,8 @@ const span = fc.record({
 });
 
 describe("placeInheritedLibraryMarks", () => {
-  test("library marks are all placed on their words or listed as unplaced", () => {
-    assertProperty(
+  test("library marks are all placed on their words or listed as unplaced", async () => {
+    await assertProperty(
       "library marks are all placed on their words or listed as unplaced",
       fc.property(
         paragraphs,
@@ -144,5 +144,30 @@ describe("placeInheritedLibraryMarks", () => {
       endOffset: 13,
       placement: { status: "placed" },
     });
+  });
+});
+
+test("an earlier reading keeps a short mark without context where its words occur once", () => {
+  const [mark] = placeInheritedLibraryMarks(
+    [
+      {
+        id: "m",
+        groupId: null,
+        origin: "earlier_reading",
+        blockAnchorId: "b-0",
+        startOffset: 4,
+        endOffset: 8,
+        quote: "rent",
+        quotePrefix: "",
+        quoteSuffix: "",
+      },
+    ],
+    [paragraph(0, "The rent fell.")],
+  );
+  expect(mark).toMatchObject({
+    blockAnchorId: "b-0",
+    startOffset: 4,
+    endOffset: 8,
+    placement: { status: "placed" },
   });
 });

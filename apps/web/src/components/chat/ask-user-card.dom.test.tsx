@@ -18,15 +18,17 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
 const { act, useSyncExternalStore } = await import("react");
-const { cleanup, fireEvent, render, screen, within } =
+const { cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
+// Each registration gets a new document, even in a repeated test run.
+const screen = within(document.body);
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
 const { createShownQuestionAnswers } =
   await import("@/components/chat/chat-question-answers.test-fixtures");
-const { askUserCardDrafts } =
+const { askUserCardDrafts, createQuestionPicks } =
   await import("@/features/chat/chat-question-drafts");
 
 afterEach(async () => {
@@ -78,6 +80,7 @@ const mountCard = (
   deliver: (
     progress: (status: "sending" | "held") => void,
   ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
+  initialDrafts?: ComponentProps<typeof AskUserCard>["initialDrafts"],
 ) => {
   const answers = createShownQuestionAnswers();
   const send = async (
@@ -102,6 +105,7 @@ const mountCard = (
     return (
       <AskUserCard
         {...props}
+        initialDrafts={initialDrafts}
         answer={given.get(props.part.id)}
         onEditAndRerun={async (id, output) => {
           rerun.push(output);
@@ -146,6 +150,26 @@ const selectedCount = (count: number) =>
   count === 1 ? "1 selected" : `${String(count)} selected`;
 
 describe("ask-user card multiple choice", () => {
+  test("returning to the card keeps the latest choices after a deselection", async () => {
+    const picks = createQuestionPicks({
+      0: {
+        picked: ["Lease A", "Lease B"],
+        pickedBy: "user",
+        text: "",
+        ownWords: false,
+      },
+    });
+    const part = pendingPart([documents]);
+    const { comeBack } = mountCard(part, undefined, picks);
+    expect(askUserCardDrafts.read(part.id)?.[0]?.picked).toEqual([
+      "Lease A",
+      "Lease B",
+    ]);
+    fireEvent.click(button("Lease B"));
+    await comeBack(part);
+    expect(askUserCardDrafts.read(part.id)?.[0]?.picked).toEqual(["Lease A"]);
+  });
+
   test("toggles options, selects all and clears", () => {
     mountCard(pendingPart(input.questions));
     expect(

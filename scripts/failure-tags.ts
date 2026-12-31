@@ -3,11 +3,16 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { portablePath } from "@stll/portable-path";
 
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 
 /** Enumerate production error declarations without loading their modules. */
 export const failureTagsInSource = (source: string, file: string): string[] => {
+  // Every declaration imports or calls the factory by this name, and few files do.
+  if (!source.includes("TaggedError")) {
+    return [];
+  }
   const tags: string[] = [];
   const { program } = parseSource(file, source);
   const factories = new Set<string>();
@@ -64,7 +69,8 @@ export const collectFailureTags = async (root: string): Promise<string[]> => {
     "packages/*/src/**/*.{ts,tsx}",
   ]) {
     const files = new Bun.Glob(pattern);
-    for await (const file of files.scan({ cwd: root, onlyFiles: true })) {
+    for await (const found of files.scan({ cwd: root, onlyFiles: true })) {
+      const file = portablePath(found);
       if (
         /(?:\.(?:test|spec)\.|\/(?:tests|__tests__|fixtures)\/)/u.test(file)
       ) {

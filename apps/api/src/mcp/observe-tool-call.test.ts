@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { assertProperty } from "@stll/property-testing";
@@ -290,13 +290,13 @@ test.each([
   async ({ waits, logged, recorded }) => {
     const logRecords: LogRecord[] = [];
     const metricLines: string[] = [];
-    installRecordingAnalytics();
     setLogSinkForTesting((record) => {
       logRecords.push(record);
     });
     setMetricLineSinkForTesting((line) => {
       metricLines.push(line);
     });
+    const recording = installRecordingAnalytics();
     await observeMcpRequest({
       method: "tools/call",
       mode: "default",
@@ -318,6 +318,15 @@ test.each([
     )?.attributes;
     expect(attributes).toBeDefined();
     expect(attributes?.["slot_wait_ms"]).toBe(logged);
+    if (logged !== undefined) {
+      expect(toolEvents(recording.events).at(0)?.properties).toMatchObject({
+        slot_wait_ms: logged,
+      });
+    }
+    if (logged !== undefined && logged > 0) {
+      // The injected wait exceeds all elapsed time, so work clamps at zero.
+      expect(attributes?.["duration_ms"]).toBe(0);
+    }
     const phases = metricLines
       .map((line) =>
         asTestRaw<{ event?: unknown; slotWait?: unknown }>(JSON.parse(line)),
@@ -536,7 +545,7 @@ describe("MCP tool refusal logs", () => {
     const reasons = Object.values(AGENT_INPUT_REFUSAL_REASON);
     await assertProperty(
       "no caller value reaches a refusal log line",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...tools).chain((tool) => {
           const names = declared[tool];
           const path = fc.oneof(

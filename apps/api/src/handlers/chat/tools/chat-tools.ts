@@ -17,6 +17,7 @@ import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
+import { onLiveMembership } from "@/api/db/scoped";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import {
   browserExtensionPolicy,
@@ -63,6 +64,8 @@ import {
   buildChatCodeModeTools,
   type ChatCodeModeToolMap,
   type ChatScriptCallTools,
+  type ChatScriptReadRunner,
+  createChatScriptReadRunner,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import type { ProjectedDirectReadToolName } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
@@ -95,7 +98,9 @@ import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import {
   createShowAppTool,
   createTurnAppLedger,
+  readForApp,
   SHOW_APP_DEPLOYMENT_FEATURE,
+  storedTurnApps,
 } from "@/api/handlers/chat/tools/show-app-tool";
 import type { TurnAppLedger } from "@/api/handlers/chat/tools/show-app-tool";
 import { createShowVisualTools } from "@/api/handlers/chat/tools/show-visual-tools";
@@ -115,6 +120,8 @@ import {
   SUBAGENT_DELEGATION_DEPTH_CAP,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import { storedWebSearches } from "@/api/handlers/chat/tools/stored-web-searches";
+import type { StoredAnswer } from "@/api/handlers/chat/tools/stored-web-searches";
 import {
   holdToolsToSubagentDocuments,
   type SubagentDocumentScope,
@@ -144,6 +151,7 @@ import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { HAND_WRITTEN_CHAT_TOOLS } from "@/api/lib/ai-execution/local-run-backlog";
 import type { CLOUD_ONLY_CHAT_TOOL } from "@/api/lib/ai-execution/local-run-backlog";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -173,6 +181,8 @@ import type {
   DocumentWriteAccess,
   NewDocumentVersionOperation,
 } from "@/api/lib/entities/authorize-document-write";
+import { shownVersionOf } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -219,7 +229,7 @@ const WEB_SEARCH_NATIVE_TOOL_SLUG = "web-search";
  * the org's stored key (or the platform fallback); callers compute it
  * via `loadWebSearchProvidersForOrg`.
  */
-export const isWebSearchAvailable = ({
+const isWebSearchAvailable = ({
   webSearchProviderAvailable,
   disabledNativeToolSlugs,
 }: {
@@ -519,7 +529,11 @@ type BuiltInChatToolPolicyName =
  * an origin that stores the turn's answer, a turn offers neither.
  */
 const turnAppTools = (
-  appTools: Pick<Parameters<typeof createShowAppTool>[0], "origin"> | undefined,
+  {
+    appTools,
+    storedAnswer,
+  }: Pick<GetChatToolsProps, "appTools" | "storedAnswer">,
+  runRead: ChatScriptReadRunner,
 ): {
   codeMode: { recordAppRead?: TurnAppLedger["record"] };
   tools: Partial<ShowAppTools>;
@@ -530,17 +544,29 @@ const turnAppTools = (
   ) {
     return { codeMode: {}, tools: {} };
   }
-  const ledger = createTurnAppLedger();
+  const ledger = createTurnAppLedger({
+    stored: storedTurnApps(arrayOrEmpty(storedAnswer?.parts)),
+    readAgain: async (read) => await readForApp(read, runRead),
+  });
   return {
     codeMode: { recordAppRead: ledger.record },
     tools: createShowAppTool({ ledger, origin: appTools.origin }),
   };
 };
 
+type ShowVisualToolsOptions = Parameters<typeof createShowVisualTools>[0];
+
 export type GetChatToolsProps = {
   organizationAIInstructions?: string | undefined;
-  /** Only the owning chat turn can issue and store displayed visual resources. */
-  visualTools?: Parameters<typeof createShowVisualTools>[0] | undefined;
+  /**
+   * Only the owning chat turn can issue and store displayed visual resources.
+   * The tool set names the handle their store writes through.
+   */
+  visualTools?:
+    | (Omit<ShowVisualToolsOptions, "store"> & {
+        createStore: (safeDb: SafeDb) => ShowVisualToolsOptions["store"];
+      })
+    | undefined;
   /**
    * The owning turn's origin, which mints the parts `show_app` shows. Only a
    * turn that stores its own answer offers the tool.
@@ -623,9 +649,13 @@ export type GetChatToolsProps = {
         entityId: SafeId<"entity">;
         currentVersionId?: SafeId<"entityVersion"> | undefined;
         fileFieldId?: SafeId<"field"> | undefined;
+        shownVersion?: ShownVersion | undefined;
         supportsDocxEdits?: boolean | undefined;
       }
     | undefined;
+  /** Told once a tool of the turn, or of a subagent, read the version of
+   *  `activeFile` that is on screen. */
+  onShownVersionRead?: ChatRegistryContextDeps["onShownVersionRead"];
   refRegistry: ChatRefRegistry;
   /**
    * The turn's server-defect memo, shared by every toolset built for this
@@ -732,6 +762,11 @@ export type GetChatToolsProps = {
    * `sourceScopes`; subagents inherit them through the props re-spread.
    */
   latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What earlier requests of this turn stored of its answer, from the
+   * server's own copy. Absent where the set answers no stored turn.
+   */
+  storedAnswer?: StoredAnswer | undefined;
   /**
    * What a subagent's set may read (`spawn_subagents` sets it per run):
    * listed documents hold every script read to them and drop direct reads.
@@ -1425,7 +1460,16 @@ const skillBuildForTurn = (
   };
 };
 
-const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
+type BuildChatToolsProps = GetChatToolsProps & {
+  /**
+   * The turn's own handle, as its caller passed it. `safeDb` and `scopedDb`
+   * here read the member's matters live; this one only records what the turn
+   * already did.
+   */
+  turnSafeDb: SafeDb;
+};
+
+const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
   const {
     featureAccessSnapshot,
     testDependencies,
@@ -1460,6 +1504,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     sourceScopes = [],
     mentionedEntities = [],
     latestUserMessageUrls,
+    storedAnswer,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1505,6 +1550,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           promptCachingEnabled,
           refRegistry,
           safeDb,
+          shownVersion: shownVersionOf(activeFile),
           toolWorkspaceIds,
           userId,
           usageLane,
@@ -1529,16 +1575,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     directTools: [],
     unavailableReasons: new Map(),
   };
-  const turnApps = turnAppTools(props.appTools);
-  const executionTools = buildChatCodeModeTools({
-    ...turnApps.codeMode,
+  const scriptReadProps = {
     sourceScopes,
     mentionedEntities,
     subagentDocumentScope: props.subagentDocumentScope,
     subagentReads: props.subagentReads,
     featureAccessSnapshot,
     testDependencies,
-    documentedReads: skillDeclarations.documentedChatReads,
     memberRole,
     organizationId,
     recordAuditEvent,
@@ -1548,12 +1591,23 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       : { resolveCurrentExecutionContext }),
     safeDb,
     scopedDb,
-    scriptCallTools: () => scriptCallTools,
+    shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,
     userEmail,
     workspaceStatusById,
+  };
+  const turnApps = turnAppTools(
+    props,
+    createChatScriptReadRunner(scriptReadProps),
+  );
+  const executionTools = buildChatCodeModeTools({
+    ...scriptReadProps,
+    ...turnApps.codeMode,
+    documentedReads: skillDeclarations.documentedChatReads,
+    scriptCallTools: () => scriptCallTools,
   });
   const editSnapshot = toActiveEditableSkillContext(activeSkillContext);
   const skillTools = createSkillTools({
@@ -1575,9 +1629,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     forValidation,
   });
   const skillPackageTools = createSkillPackageTools({
-    onSaved: async (skillId) => {
+    onSaved: async (skillId, copyVersion) => {
       if (skillBuild.buildThread !== null) {
-        await linkSavedSkillToBuild({ ...skillBuild.buildThread, skillId });
+        await linkSavedSkillToBuild({
+          ...skillBuild.buildThread,
+          skillId,
+          copyVersion,
+        });
       }
     },
     editSnapshot,
@@ -1662,6 +1720,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           webSearchProvider,
           urlFetcher,
           latestUserMessageUrls,
+          storedSearches: storedWebSearches(storedAnswer),
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,
@@ -1814,6 +1873,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const templateTools = canUseTemplates
     ? withAccountAuthorizedTemplateFill(
         createTemplateTools({
+          workspaceId: requestWorkspaceId,
           scopedDb,
           safeDb,
           organizationId,
@@ -1834,6 +1894,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // `use` but not `create`) cannot reach authoring assistance.
   const templateAuthoringTools = areTemplateAuthoringToolsRegistered(memberRole)
     ? createTemplateAuthoringTools({
+        workspaceId: requestWorkspaceId,
         safeDb,
         organizationId,
         modelAdmission,
@@ -1895,6 +1956,8 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       : { resolveCurrentExecutionContext }),
     safeDb,
     scopedDb,
+    shownVersion: shownVersionOf(activeFile),
+    onShownVersionRead: props.onShownVersionRead,
     toolDefectMemo,
     toolWorkspaceIds,
     userId,
@@ -1942,6 +2005,8 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
             browserExtension: undefined,
             visualTools: undefined,
             appTools: undefined,
+            // The stored answer is the main turn's, not the subagent's.
+            storedAnswer: undefined,
             hasActiveDocxEditClient: false,
             delegationDepth: delegationDepth + 1,
             subagentDocumentScope: documentScope,
@@ -1958,6 +2023,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
         orgAIConfig,
         managedAIResidency,
         safeDb,
+        turnSafeDb: props.turnSafeDb,
         thirdPartyBoundary,
         userId,
         workspaceId: requestWorkspaceId,
@@ -1972,7 +2038,11 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const visualTools =
     props.visualTools === undefined
       ? {}
-      : createShowVisualTools(props.visualTools);
+      : createShowVisualTools({
+          origin: props.visualTools.origin,
+          preview: props.visualTools.preview,
+          store: props.visualTools.createStore(safeDb),
+        });
   const registered = joinChatTools({
     policyKinds,
     builtIn: mergeChatTools(
@@ -2084,8 +2154,18 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   return tools;
 };
 
+/**
+ * A turn outlasts the request that opened its handles, so its tools read the
+ * member's matters live on every call. The record of an execution stays on the
+ * handle the caller passed.
+ */
 export const getChatTools = (props: GetChatToolsProps): ChatToolMap => {
-  const tools = buildChatTools(props);
+  const tools = buildChatTools({
+    ...props,
+    safeDb: onLiveMembership(props.safeDb),
+    scopedDb: onLiveMembership(props.scopedDb),
+    turnSafeDb: props.safeDb,
+  });
   // A run's approval-gated tools record each execution; validation sets never
   // execute.
   if (

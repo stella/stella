@@ -3,6 +3,7 @@ import { and, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import {
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunApprovalCeiling,
@@ -33,6 +34,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { localRunApprovalCeilingOf } from "@/api/lib/chat/local-run-approval-ceiling";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import { chatThreadPersonOf } from "@/api/lib/chat/thread-person";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -213,15 +215,12 @@ export const chatThreadAccessOf = (
     type: CHAT_THREAD_ACCESS_TYPE.participant,
     role: row.sharedRole,
     // A user's name is required, so no name is an owner who left.
-    owner:
+    owner: chatThreadPersonOf(
+      row.ownerUserId,
       row.ownerName === null
-        ? { type: "former_member", id: row.ownerUserId }
-        : {
-            type: "member",
-            id: row.ownerUserId,
-            name: row.ownerName,
-            image: row.ownerImage,
-          },
+        ? null
+        : { name: row.ownerName, image: row.ownerImage },
+    ),
     via: row.sharedVia,
   };
 };
@@ -556,6 +555,14 @@ export const sharedScopeRefusalOf = async <E>(
     matters: named,
   });
 };
+
+/** The refusal for a thread that is gone, or that the caller cannot read. */
+export const chatThreadNotFoundError = () =>
+  new HandlerError({
+    status: 404,
+    code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+    message: "Chat thread not found",
+  });
 
 /**
  * The refusal a participant gets for an operation only the thread's owner may

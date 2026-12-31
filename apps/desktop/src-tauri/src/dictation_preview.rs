@@ -1,15 +1,6 @@
-//! The running transcript while the speaker talks, in a small panel under
-//! stella's status icon, which already shows that dictation records.
-//! `dictation_live` hands it the joined text of every stretch answered so
-//! far: this computer's model per stretch, stella AI per request.
-//!
-//! The panel only shows. It never takes focus or clicks, so the app the
-//! speaker dictates into keeps its caret and stays the one text is typed
-//! into, and nothing in it is ever typed: on release the final text, after
-//! cleanup, is typed as before. Nothing is shown while the app the speaker
-//! pressed in has a password field focused, and the text is gone once the
-//! dictation ends, however it ends. Neither the text nor the panel is logged
-//! or stored.
+//! The live dictation preview. A held bar accepts pointer input only for
+//! a microphone warning. The destination keeps key focus and the engine owns delivery.
+//! A password field suppresses the transcript until this recording ends.
 
 #![cfg_attr(
   not(dictation),
@@ -17,16 +8,21 @@
 )]
 
 use std::sync::{
-  Mutex,
-  atomic::{AtomicBool, Ordering},
+  Mutex, OnceLock,
+  atomic::{AtomicBool, AtomicU8, Ordering},
 };
+
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
 
 use crate::{
+  dictation,
   dictation_audio::SILENT_DBFS,
   dictation_cleanup_skip::{CleanupId, SkipKey},
+  dictation_focus,
+  dictation_gesture::DictationId,
   window_placement::WorkArea,
 };
 
@@ -36,11 +32,10 @@ const CHANGED_EVENT: &str = "dictation-preview-changed";
 /// Live microphone loudness for the preview visualizer: a single scalar in
 /// dBFS, never transcript text.
 const LEVEL_EVENT: &str = "dictation-preview-level";
-/// The panel's window. The page draws a card that grows with the text from
-/// the edge nearest the status icon; the rest of the window is transparent
-/// and lets clicks through.
+/// Logical window bounds. The device menu expands upward where space permits.
 const WIDTH: f64 = 380.0;
 const HEIGHT: f64 = 176.0;
+const MENU_HEIGHT: f64 = 280.0;
 /// Between the status icon and the panel.
 const GAP: f64 = 6.0;
 /// Between the panel and the edge of the screen.
@@ -53,6 +48,8 @@ pub enum Stage {
   /// No dictation, or nothing to show.
   #[default]
   Hidden,
+  /// A single tap timed out. No microphone or transcript.
+  TapHint,
   /// The key is down; the text grows as stretches are answered.
   Listening,
   /// Hands-free: the key is up, and its next press finishes. Shown before
@@ -104,18 +101,48 @@ pub fn clamp_loudness(dbfs: f32) -> f32 {
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SwitchFailure {
+  /// The chosen microphone could not be opened or saved.
+  Microphone,
+  /// The lid is closed, cutting off the built-in microphone.
+  LidClosed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSnapshot {
+  pub floating: bool,
+  pub menu_open: bool,
+  pub switch_failure: Option<SwitchFailure>,
+  pub active_choice: Option<String>,
+  pub id: Option<DictationId>,
+  pub paused: bool,
+  pub icon: Option<String>,
   pub stage: Stage,
   pub text: String,
   pub anchor: Anchor,
-  /// The key whose next press finishes a locked dictation, as the windows
-  /// name it.
+  /// The key named in the single-tap or hands-free instructions.
   pub finish_key: Option<String>,
+  /// The input device that is currently producing no sound.
+  pub no_sound_device: Option<String>,
+  /// Whether stella AI is currently not answering and audio waits.
+  pub cloud_waiting: bool,
   pub cancel: CancelPrompt,
   /// Whether Escape skips the cleanup that runs.
   pub skip_key: SkipKey,
+}
+
+/// Allow normal teardown and focus lookup, never a hint delayed behind transcription.
+const HINT_GRACE: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy)]
+struct TapHint {
+  id: DictationId,
+  /// On the hint clock, which starts with the first tap.
+  due: Duration,
+  pointer: u64,
 }
 
 /// What the panel shows for the dictation in progress. Pure: the engine and
@@ -123,20 +150,233 @@ pub struct PreviewSnapshot {
 #[derive(Debug, Default)]
 pub struct Preview {
   snapshot: PreviewSnapshot,
-  /// A password field was focused during this dictation: nothing more is
-  /// shown until the next one.
-  blocked: bool,
+  menu_pointer: u64,
+  regions: Vec<PanelRegion>,
+  /// On the hint clock: until when the whole window follows a drag. Each
+  /// movement renews it, so a page that stops answering gives clicks back.
+  dragging_until: Option<Duration>,
+  presentation: u64,
+  switching: bool,
+  floating_position: Option<FloatingPosition>,
+  /// Reserved on the gesture thread, before the engine discards the audio.
+  /// A new press invalidates both a pending focus check and a visible hint.
+  hint: Option<TapHint>,
+  password: PasswordBlock,
   /// The cleanup the panel shows, and whose Escape it may offer.
   cleanup: Option<CleanupId>,
 }
 
+/// A password field was focused during this dictation: transcript text
+/// stays hidden until the next one.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum PasswordBlock {
+  #[default]
+  Clear,
+  Listening,
+  Finishing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Transition {
+  changed: bool,
+  place: bool,
+  follow: bool,
+}
+
 impl Preview {
-  /// A dictation started: nothing to show until its first text.
+  fn prepare_hint(&mut self, hint: TapHint) {
+    if self.password == PasswordBlock::Clear
+      && matches!(self.snapshot.stage, Stage::Hidden | Stage::Listening)
+    {
+      self.hint = Some(hint);
+    }
+  }
+
+  fn show_hint(
+    &mut self,
+    id: DictationId,
+    key: String,
+    now: Duration,
+    pointer: u64,
+  ) -> bool {
+    let Some(hint) = self.hint else {
+      return false;
+    };
+    if hint.id != id
+      || self.password != PasswordBlock::Clear
+      || self.snapshot.stage != Stage::Hidden
+      || self.snapshot.cancel != CancelPrompt::Hidden
+    {
+      return false;
+    }
+    if pointer != hint.pointer || now > hint.due + HINT_GRACE {
+      self.hint = None;
+      return false;
+    }
+    self.snapshot.finish_key = Some(key);
+    self.set(Stage::TapHint, String::new())
+  }
+
+  fn dismiss_hint(&mut self) -> bool {
+    self.hint = None;
+    self.snapshot.stage == Stage::TapHint && self.end()
+  }
+
+  fn expire_hint(&mut self, id: DictationId) -> bool {
+    self.hint.is_some_and(|hint| hint.id == id) && self.dismiss_hint()
+  }
+
+  fn transition(
+    &mut self,
+    has_window: bool,
+    change: impl FnOnce(&mut Self) -> bool,
+  ) -> Transition {
+    let menu_open = self.snapshot.menu_open;
+    let before = self.ready().then(|| self.interactive());
+    let changed = change(self);
+    let after = self.ready().then(|| self.interactive());
+    if after != Some(true) || menu_open != self.snapshot.menu_open {
+      self.regions.clear();
+      self.dragging_until = None;
+    }
+    let retry_window = after.is_some() && !has_window;
+    Transition {
+      changed,
+      place: retry_window
+        || (after.is_some()
+          && (before.is_none() || menu_open != self.snapshot.menu_open)),
+      follow: retry_window || before != after,
+    }
+  }
+
+  fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+    self.start();
+    self.snapshot.floating = floating;
+    self.snapshot.id = Some(id);
+    self.snapshot.icon = None;
+    self.floating_position = None;
+    true
+  }
+
+  /// The status-icon preview waits for text. The floating meter starts immediately.
   pub fn start(&mut self) -> bool {
-    self.blocked = false;
+    self.hint = None;
+    self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
     self.snapshot.cancel = CancelPrompt::Hidden;
-    self.set(Stage::Listening, String::new())
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
+    let warning = self.no_sound(None);
+    self.set(Stage::Listening, String::new()) || warning || waiting
+  }
+
+  /// Whether stella AI is not answering and audio waits (`true` from the first
+  /// failed BUSY/AWAY attempt to the next OK or end).
+  pub fn cloud_waiting(&mut self, waiting: bool) -> bool {
+    if waiting
+      && matches!(
+        self.snapshot.stage,
+        Stage::Hidden | Stage::TapHint | Stage::CleaningUp
+      )
+    {
+      return false;
+    }
+    if self.snapshot.cloud_waiting == waiting {
+      return false;
+    }
+    self.snapshot.cloud_waiting = waiting;
+    true
+  }
+
+  fn no_sound(&mut self, device: Option<String>) -> bool {
+    if device.is_some() && (self.snapshot.paused || !self.can_warn_about_sound()) {
+      return false;
+    }
+    if device.is_none() {
+      self.snapshot.active_choice = None;
+      self.snapshot.menu_open = false;
+      self.snapshot.switch_failure = None;
+      self.switching = false;
+    }
+    let changed = self.snapshot.no_sound_device != device;
+    self.snapshot.no_sound_device = device;
+    changed
+  }
+
+  fn no_sound_unless(
+    &mut self,
+    device: Option<String>,
+    cancelled: &AtomicBool,
+  ) -> bool {
+    !cancelled.load(Ordering::SeqCst) && self.no_sound(device)
+  }
+
+  fn can_warn_about_sound(&self) -> bool {
+    match self.snapshot.stage {
+      Stage::Listening | Stage::Locked => true,
+      Stage::Hidden => self.password == PasswordBlock::Listening,
+      Stage::TapHint | Stage::Finishing | Stage::CleaningUp => false,
+    }
+  }
+
+  /// A reused window must not flash on its previous display while the
+  /// new recording resolves its destination.
+  fn ready(&self) -> bool {
+    self.visible() && (!self.snapshot.floating || self.floating_position.is_some())
+  }
+
+  fn hands_free(&self) -> bool {
+    self.snapshot.floating && self.snapshot.stage == Stage::Locked
+  }
+
+  fn interactive(&self) -> bool {
+    self.hands_free()
+      || (self.snapshot.floating && self.snapshot.no_sound_device.is_some())
+  }
+
+  fn menu(&mut self, id: DictationId, open: bool, pointer: u64) -> bool {
+    if self.snapshot.id != Some(id)
+      || !self.snapshot.floating
+      || self.snapshot.no_sound_device.is_none()
+      || self.switching
+      || open == self.snapshot.menu_open
+    {
+      return false;
+    }
+    self.snapshot.menu_open = open;
+    self.menu_pointer = pointer;
+    true
+  }
+
+  fn begin_switch(&mut self, id: DictationId) -> bool {
+    if !self.menu(id, false, 0) {
+      return false;
+    }
+    self.switching = true;
+    self.snapshot.switch_failure = None;
+    true
+  }
+
+  fn switched(&mut self, id: DictationId, outcome: Result<(), SwitchFailure>) -> bool {
+    if self.snapshot.id != Some(id) || !self.switching {
+      return false;
+    }
+    self.switching = false;
+    match outcome {
+      Ok(()) => self.no_sound(None),
+      Err(failure) => {
+        self.snapshot.switch_failure = Some(failure);
+        true
+      }
+    }
+  }
+
+  fn paused(&mut self, paused: bool) -> bool {
+    if !self.hands_free() || self.snapshot.paused == paused {
+      return false;
+    }
+    self.snapshot.paused = paused;
+    self.no_sound(None);
+    true
   }
 
   /// A long dictation's first cancel: the panel asks for a second. Shown
@@ -152,7 +392,7 @@ impl Preview {
 
   /// The dictation goes on hands-free until `key` is pressed again.
   pub fn lock(&mut self, key: String) -> bool {
-    if self.blocked || self.snapshot.stage != Stage::Listening {
+    if self.snapshot.stage != Stage::Listening {
       return false;
     }
     self.snapshot.finish_key = Some(key);
@@ -163,7 +403,9 @@ impl Preview {
   /// The text so far, in recording order. Empty when a fallback or a
   /// failure discarded what was shown.
   pub fn text(&mut self, text: &str) -> bool {
-    if self.blocked || self.snapshot.stage == Stage::Hidden {
+    if self.password != PasswordBlock::Clear
+      || matches!(self.snapshot.stage, Stage::Hidden | Stage::TapHint)
+    {
       return false;
     }
     self.set(self.snapshot.stage, text.trim().to_string())
@@ -172,7 +414,11 @@ impl Preview {
   /// The key is up.
   pub fn release(&mut self) -> bool {
     let prompt = self.set_cancel(CancelPrompt::Hidden);
-    if self.blocked || self.snapshot.stage == Stage::Hidden {
+    if self.password != PasswordBlock::Clear && !self.snapshot.floating {
+      self.password = PasswordBlock::Finishing;
+      return self.no_sound(None) || prompt;
+    }
+    if matches!(self.snapshot.stage, Stage::Hidden | Stage::TapHint) {
       return prompt;
     }
     let text = self.snapshot.text.clone();
@@ -183,9 +429,10 @@ impl Preview {
   /// AI cleanup `id` started.
   pub fn clean_up(&mut self, id: CleanupId) -> bool {
     let text = self.snapshot.text.clone();
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let changed = self.set(Stage::CleaningUp, text);
     self.cleanup = Some(id);
-    changed
+    changed || waiting
   }
 
   /// Whether Escape is taken to skip cleanup `id`; nothing once another runs
@@ -204,7 +451,7 @@ impl Preview {
     if self.snapshot.stage != Stage::CleaningUp {
       return false;
     }
-    let stage = if self.blocked {
+    let stage = if self.password != PasswordBlock::Clear {
       Stage::Hidden
     } else {
       Stage::Finishing
@@ -213,38 +460,64 @@ impl Preview {
     self.set(stage, text)
   }
 
-  /// A password field has focus: the text goes, and nothing more is shown
-  /// for this dictation.
+  /// A password field has focus: no transcript is shown for this dictation.
   pub fn block(&mut self) -> bool {
-    self.blocked = true;
+    self.hint = None;
+    self.password = if self.can_warn_about_sound() {
+      PasswordBlock::Listening
+    } else {
+      PasswordBlock::Finishing
+    };
+    if self.snapshot.floating
+      && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
+    {
+      return self.set(self.snapshot.stage, String::new());
+    }
     self.set(Stage::Hidden, String::new())
+  }
+
+  /// Only the tapped recording may hand its reservation across teardown.
+  fn discard(&mut self, id: DictationId) -> bool {
+    let hint = self.hint.filter(|hint| hint.id == id);
+    let changed = self.end();
+    self.hint = hint;
+    changed
   }
 
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
-    self.blocked = false;
+    self.snapshot.id = None;
+    self.snapshot.icon = None;
+    self.hint = None;
+    self.password = PasswordBlock::Clear;
     self.snapshot.finish_key = None;
+    let waiting = std::mem::replace(&mut self.snapshot.cloud_waiting, false);
     let prompt = self.set_cancel(CancelPrompt::Hidden);
-    self.set(Stage::Hidden, String::new()) || prompt
+    self.set(Stage::Hidden, String::new()) || prompt || waiting
   }
 
-  /// Whether the panel is on screen: during a dictation, once it has text,
-  /// is locked, is cleaned up or asks to cancel again.
+  /// The floating meter starts immediately, including before the first words.
   pub fn visible(&self) -> bool {
-    if self.snapshot.cancel == CancelPrompt::PressAgain {
+    if self.snapshot.cancel == CancelPrompt::PressAgain
+      || self.snapshot.no_sound_device.is_some()
+    {
       return true;
     }
     match self.snapshot.stage {
       Stage::Hidden => false,
-      Stage::Locked | Stage::CleaningUp => true,
-      Stage::Listening | Stage::Finishing => !self.snapshot.text.is_empty(),
+      Stage::TapHint | Stage::Locked | Stage::CleaningUp => true,
+      Stage::Listening | Stage::Finishing => {
+        self.snapshot.floating || !self.snapshot.text.is_empty()
+      }
     }
   }
 
   /// Whether the panel is showing a live microphone stage that renders
   /// reactive audio levels.
   pub fn accepts_level(&self) -> bool {
-    self.visible() && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
+    !self.snapshot.paused
+      && self.visible()
+      && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
   }
 
   pub fn snapshot(&self) -> PreviewSnapshot {
@@ -264,13 +537,21 @@ impl Preview {
   /// Whether anything the panel shows changed.
   fn set(&mut self, stage: Stage, text: String) -> bool {
     let changed = self.snapshot.stage != stage || self.snapshot.text != text;
+    if self.snapshot.stage == Stage::TapHint && stage != Stage::TapHint {
+      self.hint = None;
+      self.snapshot.finish_key = None;
+    }
+    if stage != Stage::Locked {
+      self.snapshot.paused = false;
+    }
     self.snapshot.stage = stage;
     self.snapshot.text = text;
     if stage != Stage::CleaningUp {
       self.cleanup = None;
       self.snapshot.skip_key = SkipKey::NotTaken;
     }
-    changed
+    let cleared_warning = !self.can_warn_about_sound() && self.no_sound(None);
+    changed || cleared_warning
   }
 }
 
@@ -288,29 +569,218 @@ impl PreviewState {
 }
 
 /// Applies `change` and brings the panel in line with it.
-fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
+fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
-    return;
+    return false;
   };
-  let (changed, visible) = state.update(|preview| {
-    let changed = change(preview);
-    (changed, preview.visible())
-  });
-  if !changed {
-    return;
+  let has_window = app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some();
+  let step = state.update(|preview| preview.transition(has_window, change));
+  if !step.changed {
+    return false;
   }
-  if visible {
+  if step.place {
     place(app);
   }
-  follow(app);
+  if step.follow {
+    follow(app);
+  }
   crate::logging::best_effort(
     app.emit_to(PREVIEW_WINDOW_LABEL, CHANGED_EVENT, ()),
     "dictation preview change was not announced",
   );
+  true
 }
 
-pub fn start(app: &AppHandle) {
-  apply(app, Preview::start);
+pub fn pointer_at_press() -> u64 {
+  #[cfg(target_os = "macos")]
+  return stella_desktop_macos::pointer_count();
+  // Clear earlier button presses before checking again at display time.
+  #[cfg(target_os = "windows")]
+  stella_desktop_macos::mouse_pressed();
+  #[cfg(not(target_os = "macos"))]
+  0
+}
+
+fn pointer_now() -> u64 {
+  #[cfg(target_os = "windows")]
+  return u64::from(stella_desktop_macos::mouse_pressed());
+  #[cfg(not(target_os = "windows"))]
+  pointer_at_press()
+}
+
+/// Times on the hint clock count from the first tap, which no later one precedes.
+fn hint_clock(at: Instant) -> Duration {
+  static FIRST: OnceLock<Instant> = OnceLock::new();
+  at.saturating_duration_since(*FIRST.get_or_init(|| at))
+}
+
+pub fn prepare_hint(app: &AppHandle, id: DictationId, due: Instant, pointer: u64) {
+  let due = hint_clock(due);
+  app
+    .state::<PreviewState>()
+    .update(|preview| preview.prepare_hint(TapHint { id, due, pointer }));
+}
+
+pub fn discard(app: &AppHandle, id: DictationId) {
+  apply(app, |preview| preview.discard(id));
+}
+
+pub fn dismiss_hint(app: &AppHandle) {
+  apply(app, Preview::dismiss_hint);
+}
+
+/// How long a drag that stopped moving keeps clicks off the app underneath.
+const DRAG_HOLD: Duration = Duration::from_secs(5);
+const HINT_DURATION: Duration = Duration::from_secs(3);
+const HINT_FOCUS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// No recording ticks remain to watch focus. Keep these reads off both the
+/// gesture and recording threads, and stop if a newer press won the race.
+pub fn show_hint(app: &AppHandle, id: DictationId) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let watch = async {
+      while app
+        .state::<PreviewState>()
+        .update(|preview| preview.hint.is_some_and(|hint| hint.id == id))
+      {
+        let panel = app.clone();
+        let Ok(Some(())) = tauri::async_runtime::spawn_blocking(move || {
+          let key = dictation::tap_hint_key(&panel)?;
+          let focus = dictation_focus::current(&panel)?;
+          if dictation_focus::in_password_field(Some(&focus)) {
+            return None;
+          }
+          if panel
+            .state::<PreviewState>()
+            .update(|preview| preview.snapshot.stage == Stage::TapHint)
+          {
+            return Some(());
+          }
+          // A quick tap may never start a recording, so it has no bar yet.
+          let floating = dictation::floating(&panel);
+          let position = floating
+            .then(|| FloatingPosition::load(&panel, Some(focus.process_id())))
+            .flatten();
+          apply(&panel, |preview| {
+            if !preview.show_hint(
+              id,
+              key.named(),
+              hint_clock(Instant::now()),
+              pointer_now(),
+            ) {
+              return false;
+            }
+            preview.snapshot.floating = floating;
+            preview.floating_position = position;
+            true
+          });
+          Some(())
+        })
+        .await
+        else {
+          break;
+        };
+        tokio::time::sleep(HINT_FOCUS_INTERVAL).await;
+      }
+    };
+    let _elapsed_or_dismissed = tokio::time::timeout(HINT_DURATION, watch).await;
+    tauri::async_runtime::spawn_blocking(move || {
+      apply(&app, |preview| preview.expire_hint(id));
+    });
+  });
+}
+
+const POSITION_LOAD_ATTEMPTS: usize = 5;
+const POSITION_LOAD_RETRY_DELAY: Duration = Duration::from_millis(150);
+
+fn load_floating_position<P>(
+  attempts: usize,
+  mut still_active: impl FnMut() -> bool,
+  mut load: impl FnMut() -> Option<P>,
+  mut wait: impl FnMut(Duration),
+) -> Option<P> {
+  for attempt in 0..attempts {
+    if !still_active() {
+      return None;
+    }
+    if let Some(position) = load() {
+      return Some(position);
+    }
+    if attempt + 1 < attempts {
+      wait(POSITION_LOAD_RETRY_DELAY);
+    }
+  }
+  None
+}
+
+pub fn start(
+  app: &AppHandle,
+  focus: Option<&dictation_focus::FocusTarget>,
+  id: DictationId,
+) {
+  let floating = dictation::floating(app);
+  apply(app, |preview| preview.start_session(id, floating));
+  if !floating {
+    return;
+  }
+  // Creating a webview and decoding an icon must never delay audio capture.
+  let pid = focus.map(dictation_focus::FocusTarget::process_id);
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  let source = focus.and_then(dictation_focus::FocusTarget::source_app);
+  let app = app.clone();
+  tauri::async_runtime::spawn_blocking(move || {
+    let still_active = || {
+      app
+        .state::<PreviewState>()
+        .update(|preview| preview.snapshot.id == Some(id))
+    };
+    if let Some(position) = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      still_active,
+      || FloatingPosition::load(&app, pid),
+      std::thread::sleep,
+    ) {
+      apply(&app, |preview| {
+        if preview.snapshot.id != Some(id) {
+          return false;
+        }
+        preview.floating_position = Some(position);
+        true
+      });
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Some(icon) = source
+      .as_ref()
+      .and_then(crate::foreground_app_visual::foreground_app_visual)
+      .and_then(|visual| visual.icon_data_url)
+    {
+      apply(&app, |preview| {
+        if preview.snapshot.id != Some(id) {
+          return false;
+        }
+        preview.snapshot.icon = Some(icon);
+        true
+      });
+    }
+  });
+}
+
+pub(crate) fn no_sound(
+  app: &AppHandle,
+  device: Option<String>,
+  active_choice: Option<String>,
+  cancelled: &AtomicBool,
+) {
+  apply(app, |preview| {
+    if !preview.no_sound_unless(device, cancelled) {
+      return false;
+    }
+    if preview.snapshot.no_sound_device.is_some() {
+      preview.snapshot.active_choice = active_choice;
+    }
+    true
+  });
 }
 
 /// Shows `text` unless its dictation was cancelled. Checked under the lock
@@ -322,12 +792,24 @@ pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
   });
 }
 
+pub(crate) fn cloud_waiting(app: &AppHandle, waiting: bool, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.cloud_waiting(waiting)
+  });
+}
+
 pub fn release(app: &AppHandle) {
   apply(app, Preview::release);
 }
 
-pub fn lock(app: &AppHandle, key: String) {
-  apply(app, |preview| preview.lock(key));
+pub fn lock(app: &AppHandle, key: String, id: DictationId) {
+  apply(app, |preview| {
+    preview.snapshot.id == Some(id) && preview.lock(key)
+  });
+}
+
+pub fn paused(app: &AppHandle, paused: bool) {
+  apply(app, |preview| preview.paused(paused));
 }
 
 pub fn ask_cancel(app: &AppHandle) {
@@ -434,6 +916,289 @@ pub fn dictation_preview_get_snapshot(
   state.update(|preview| preview.snapshot())
 }
 
+#[tauri::command]
+pub fn dictation_preview_control(
+  app: AppHandle,
+  state: State<'_, PreviewState>,
+  id: DictationId,
+  action: dictation::Control,
+) {
+  if state.update(|preview| {
+    preview.hands_free()
+      && preview.snapshot.id == Some(id)
+      && !(preview.switching && action == dictation::Control::Pause)
+  }) {
+    dictation::control(&app, id, action);
+  }
+}
+
+#[tauri::command]
+pub fn dictation_preview_menu(app: AppHandle, id: DictationId, open: bool) {
+  let pointer = if open { pointer_at_press() } else { 0 };
+  apply(&app, |preview| preview.menu(id, open, pointer));
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PanelRegion {
+  x: f64,
+  y: f64,
+  width: f64,
+  height: f64,
+  radius: f64,
+}
+
+impl PanelRegion {
+  fn contains(&self, (x, y): (f64, f64)) -> bool {
+    if self.width <= 0. || self.height <= 0. {
+      return false;
+    }
+    let r = self
+      .radius
+      .max(0.)
+      .min(self.width / 2.)
+      .min(self.height / 2.);
+    let dx = ((x - self.x - self.width / 2.).abs() - (self.width / 2. - r)).max(0.);
+    let dy = ((y - self.y - self.height / 2.).abs() - (self.height / 2. - r)).max(0.);
+    dx * dx + dy * dy <= r * r
+  }
+}
+
+#[tauri::command]
+pub fn dictation_preview_regions(
+  state: State<'_, PreviewState>,
+  id: DictationId,
+  regions: Vec<PanelRegion>,
+  dragging: bool,
+) {
+  state.update(|preview| {
+    if preview.snapshot.id == Some(id) && preview.interactive() && regions.len() <= 2 {
+      preview.regions = regions;
+      preview.dragging_until =
+        (dragging && preview.hands_free() && !preview.snapshot.menu_open)
+          .then(|| hint_clock(Instant::now()) + DRAG_HOLD);
+    }
+  });
+}
+
+impl Preview {
+  fn pointer_target(&self, point: Option<(f64, f64)>, now: Duration) -> bool {
+    self.dragging_until.is_some_and(|until| now < until)
+      || point.is_some_and(|p| self.regions.iter().any(|region| region.contains(p)))
+  }
+}
+
+// An ignored webview receives no pointer-enter events. Sample the global
+// cursor only while interactive, with at most one main-thread task queued.
+fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: bool) {
+  let app = window.app_handle().clone();
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(Duration::from_millis(8)).await;
+    crate::logging::best_effort(
+      app.run_on_main_thread(move || {
+        let app = window.app_handle();
+        let point = crate::window_placement::panel_pointer(&window);
+        let result = app.state::<PreviewState>().update(|preview| {
+          if presentation != preview.presentation
+            || !preview.ready()
+            || !preview.interactive()
+          {
+            return None;
+          }
+          let hit = preview.pointer_target(point, hint_clock(Instant::now()));
+          let mut close = None;
+          if preview.snapshot.menu_open {
+            let now = pointer_now();
+            if now != preview.menu_pointer {
+              #[cfg(target_os = "macos")]
+              {
+                preview.menu_pointer = now;
+              }
+              if !hit {
+                close = preview.snapshot.id;
+              }
+            }
+          }
+          Some((hit, close))
+        });
+        let Some((hit, close)) = result else { return };
+        if let Some(id) = close {
+          apply(app, |preview| preview.menu(id, false, 0));
+        }
+        let mut current = accepting;
+        if hit != accepting && set_ignore_cursor_events(&window, !hit) {
+          current = hit;
+          if !hit {
+            crate::logging::best_effort(
+              app.emit_to(PREVIEW_WINDOW_LABEL, "dictation-preview-pointer-left", ()),
+              "preview pointer exit was not announced",
+            );
+          }
+        }
+        track_pointer(window, presentation, current);
+      }),
+      "preview cursor tracking stopped",
+    );
+  });
+}
+
+#[tauri::command]
+pub fn dictation_preview_switch(
+  app: AppHandle,
+  id: DictationId,
+  device_id: Option<String>,
+) {
+  // Release the preview lock before entering the recording owner.
+  if apply(&app, |preview| preview.begin_switch(id)) {
+    dictation::send_command(&app, dictation::Command::SwitchMicrophone(id, device_id));
+  }
+}
+
+pub fn switched(app: &AppHandle, id: DictationId, outcome: Result<(), SwitchFailure>) {
+  apply(app, |preview| preview.switched(id, outcome));
+}
+
+#[derive(Debug)]
+struct FloatingPosition {
+  area: WorkArea,
+  origin: LogicalPosition<f64>,
+  file: String,
+}
+
+impl FloatingPosition {
+  fn load(app: &AppHandle, pid: Option<i64>) -> Option<Self> {
+    use sha2::{Digest, Sha256};
+    let (screen, area) = pid
+      .and_then(|pid| crate::window_placement::typing_display(app, pid))
+      .or_else(|| {
+        let area = crate::window_placement::target_work_area(app)?;
+        Some((format!("fallback-{}-{}", area.x, area.y), area))
+      })?;
+    let file = format!(
+      "dictation-bar-{}.json",
+      hex::encode(Sha256::digest(screen.as_bytes()))
+    );
+    let stored = crate::device_preference::DevicePreference::in_app_data(&file)
+      .read_stored()
+      .and_then(|raw| {
+        raw
+          .map(|json| {
+            serde_json::from_str::<[f64; 2]>(&json).map_err(|error| error.to_string())
+          })
+          .transpose()
+      });
+    let [x, y] = match stored {
+      Ok(Some(offset)) => offset,
+      Ok(None) => [0.5, 1.0],
+      Err(_) => {
+        tracing::warn!("dictation bar position could not be read");
+        [0.5, 1.0]
+      }
+    };
+    let mut position = Self {
+      area,
+      file,
+      origin: LogicalPosition::new(area.x, area.y),
+    };
+    position.shift(x * (area.width - WIDTH), y * (area.height - HEIGHT));
+    Some(position)
+  }
+
+  fn shift(&mut self, dx: f64, dy: f64) {
+    let area = self.area;
+    self.origin.x = clamped(self.origin.x + dx, area.x, area.x + area.width - WIDTH);
+    self.origin.y = clamped(self.origin.y + dy, area.y, area.y + area.height - HEIGHT);
+  }
+
+  fn frame(&self, menu: bool) -> (WorkArea, LogicalPosition<f64>, Anchor, f64) {
+    let extra = if menu {
+      (self.origin.y - self.area.y).clamp(0.0, MENU_HEIGHT - HEIGHT)
+    } else {
+      0.0
+    };
+    (
+      self.area,
+      LogicalPosition::new(self.origin.x, self.origin.y - extra),
+      Anchor::Bottom,
+      HEIGHT + extra,
+    )
+  }
+
+  fn relative(&self) -> [f64; 2] {
+    [
+      (self.origin.x - self.area.x) / (self.area.width - WIDTH).max(1.0),
+      (self.origin.y - self.area.y) / (self.area.height - HEIGHT).max(1.0),
+    ]
+  }
+}
+
+struct DragMovement {
+  area: WorkArea,
+  origin: LogicalPosition<f64>,
+  save: Option<(String, [f64; 2])>,
+}
+
+impl Preview {
+  fn drag(
+    &mut self,
+    id: DictationId,
+    dx: f64,
+    dy: f64,
+    end: bool,
+    now: Duration,
+  ) -> Option<DragMovement> {
+    if !self.hands_free()
+      || self.snapshot.menu_open
+      || self.snapshot.id != Some(id)
+      || !dx.is_finite()
+      || !dy.is_finite()
+    {
+      return None;
+    }
+    if end {
+      self.dragging_until = None;
+    } else if let Some(until) = self.dragging_until.as_mut() {
+      *until = now + DRAG_HOLD;
+    }
+    let position = self.floating_position.as_mut()?;
+    position.shift(dx, dy);
+    let save = end.then(|| (position.file.clone(), position.relative()));
+    Some(DragMovement {
+      area: position.area,
+      origin: position.origin,
+      save,
+    })
+  }
+}
+
+#[tauri::command]
+pub fn dictation_preview_drag(
+  window: tauri::WebviewWindow,
+  state: State<'_, PreviewState>,
+  id: DictationId,
+  dx: f64,
+  dy: f64,
+  end: bool,
+) -> Result<(), String> {
+  let movement =
+    state.update(|preview| preview.drag(id, dx, dy, end, hint_clock(Instant::now())));
+  if let Some(DragMovement { area, origin, save }) = movement {
+    place_panel(
+      &window,
+      area,
+      origin,
+      tauri::LogicalSize::new(WIDTH, HEIGHT),
+    )
+    .inspect_err(|error| {
+      tracing::warn!(%error, "dictation preview could not be moved");
+    })?;
+    if let Some((file, offset)) = save {
+      let json = serde_json::to_string(&offset).map_err(|error| error.to_string())?;
+      crate::device_preference::DevicePreference::in_app_data(&file).write(&json)?;
+    }
+  }
+  Ok(())
+}
+
 /// Under the status icon, centred on it and kept on its screen; above it
 /// when the icon sits in the lower half of the screen (a Windows taskbar).
 pub fn placement(icon: WorkArea, screen: WorkArea) -> (LogicalPosition<f64>, Anchor) {
@@ -479,12 +1244,55 @@ fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)>
   Some((screen, origin, anchor))
 }
 
-/// Creates the panel the first time it is needed; it is hidden, not closed,
-/// between dictations.
-fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-  if let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) {
+/// Serializes off-main-thread creation of the preview window so a warm-up
+/// and a concurrent key press never build two windows for the same label.
+/// Main-thread code only finds the window that exists: a menu opens on a
+/// panel already shown, so it never waits for this lock.
+static WINDOW_BUILD: Mutex<()> = Mutex::new(());
+
+const WARM_IDLE: u8 = 0;
+const WARM_IN_FLIGHT: u8 = 1;
+const WARM_FAILED: u8 = 2;
+
+static WARM_STATE: AtomicU8 = AtomicU8::new(WARM_IDLE);
+
+fn try_begin_warm(state: &AtomicU8, exists: bool) -> bool {
+  if exists {
+    return false;
+  }
+  state
+    .compare_exchange(
+      WARM_IDLE,
+      WARM_IN_FLIGHT,
+      Ordering::AcqRel,
+      Ordering::Acquire,
+    )
+    .is_ok()
+}
+
+fn finish_warm(state: &AtomicU8, created: bool) {
+  state.store(
+    if created { WARM_IDLE } else { WARM_FAILED },
+    Ordering::Release,
+  );
+}
+
+fn ensure_window_with<W>(
+  gate: &Mutex<()>,
+  mut existing: impl FnMut() -> Option<W>,
+  build: impl FnOnce() -> Option<W>,
+) -> Option<W> {
+  if let Some(window) = existing() {
     return Some(window);
   }
+  let _guard = gate.lock().unwrap_or_else(|error| error.into_inner());
+  if let Some(window) = existing() {
+    return Some(window);
+  }
+  build()
+}
+
+fn build_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   let builder = crate::app_window::builder(
     app,
     PREVIEW_WINDOW_LABEL,
@@ -500,6 +1308,7 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   .always_on_top(true)
   .visible_on_all_workspaces(true)
   .focusable(false)
+  .accept_first_mouse(true)
   .skip_taskbar(true);
   match crate::app_window::hidden(builder).build() {
     Ok(window) => Some(window),
@@ -510,30 +1319,110 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   }
 }
 
+/// Creates the panel the first time it is needed; it is hidden, not closed,
+/// between dictations.
+fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+  ensure_window_with(
+    &WINDOW_BUILD,
+    || app.get_webview_window(PREVIEW_WINDOW_LABEL),
+    || build_window(app),
+  )
+}
+
+/// Pre-creates the hidden preview window off the main thread so the first
+/// shortcut press does not stall the main thread building WebView2.
+pub fn warm_window(app: &AppHandle) {
+  if !try_begin_warm(
+    &WARM_STATE,
+    app.get_webview_window(PREVIEW_WINDOW_LABEL).is_some(),
+  ) {
+    return;
+  }
+  let app = app.clone();
+  tauri::async_runtime::spawn_blocking(move || {
+    let created = window(&app).is_some();
+    finish_warm(&WARM_STATE, created);
+  });
+}
+
 /// Places the panel, creating it the first time. Called off the main thread:
 /// building a window waits for the event loop. The anchor is stored first, so
 /// the page reads it with the text.
 fn place(app: &AppHandle) {
-  let placement = position(app);
-  if let (Some((_, _, anchor)), Some(state)) =
-    (placement, app.try_state::<PreviewState>())
-  {
-    state.update(|preview| preview.set_anchor(anchor));
-  }
+  let placement = app
+    .state::<PreviewState>()
+    .update(|preview| {
+      preview.snapshot.floating.then(|| {
+        preview
+          .floating_position
+          .as_ref()
+          .map(|pos| pos.frame(preview.snapshot.menu_open))
+      })
+    })
+    .unwrap_or_else(|| {
+      position(app).map(|(area, origin, anchor)| (area, origin, anchor, HEIGHT))
+    });
+  let Some((screen, origin, anchor, height)) = placement else {
+    return;
+  };
+  app
+    .state::<PreviewState>()
+    .update(|preview| preview.set_anchor(anchor));
   let Some(window) = window(app) else {
     return;
   };
-  if let Some((screen, origin, _)) = placement {
-    crate::logging::best_effort(
-      crate::window_placement::place_window(
-        &window,
-        screen,
-        origin,
-        tauri::LogicalSize::new(WIDTH, HEIGHT),
-      ),
-      "dictation preview could not be placed",
-    );
+  crate::logging::best_effort(
+    place_panel(
+      &window,
+      screen,
+      origin,
+      tauri::LogicalSize::new(WIDTH, height),
+    ),
+    "dictation preview could not be placed",
+  );
+}
+
+fn place_panel(
+  window: &tauri::WebviewWindow,
+  screen: WorkArea,
+  origin: LogicalPosition<f64>,
+  size: tauri::LogicalSize<f64>,
+) -> Result<(), String> {
+  #[cfg(target_os = "windows")]
+  {
+    let position: tauri::PhysicalPosition<i32> =
+      origin.to_physical(screen.scale_factor);
+    let physical: tauri::PhysicalSize<u32> = size.to_physical(screen.scale_factor);
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    let width = i32::try_from(physical.width).map_err(|error| error.to_string())?;
+    let height = i32::try_from(physical.height).map_err(|error| error.to_string())?;
+    if stella_desktop_macos::place_dictation_panel(
+      hwnd.0 as isize,
+      position.x,
+      position.y,
+      width,
+      height,
+    ) {
+      Ok(())
+    } else {
+      Err("SetWindowPos failed for dictation preview".to_owned())
+    }
   }
+  #[cfg(not(target_os = "windows"))]
+  crate::window_placement::place_window(window, screen, origin, size)
+    .map_err(|error| error.to_string())
+}
+
+fn set_ignore_cursor_events(window: &tauri::WebviewWindow, ignore: bool) -> bool {
+  #[cfg(target_os = "windows")]
+  return window.hwnd().is_ok_and(|hwnd| {
+    stella_desktop_macos::set_dictation_panel_ignore_cursor_events(
+      hwnd.0 as isize,
+      ignore,
+    )
+  });
+  #[cfg(not(target_os = "windows"))]
+  window.set_ignore_cursor_events(ignore).is_ok()
 }
 
 /// Shows or hides the window, on the main thread and by what the panel shows
@@ -545,9 +1434,21 @@ fn follow(app: &AppHandle) {
   };
   let panel = app.clone();
   let bring_in_line = move || {
-    if showing(&panel) {
-      present(&window);
+    let (visible, interactive, presentation) =
+      panel.state::<PreviewState>().update(|preview| {
+        preview.presentation = preview.presentation.wrapping_add(1);
+        (preview.ready(), preview.interactive(), preview.presentation)
+      });
+    if visible {
+      if present(&window) && interactive {
+        track_pointer(window, presentation, false);
+      }
     } else {
+      #[cfg(target_os = "windows")]
+      if let Ok(hwnd) = window.hwnd() {
+        stella_desktop_macos::hide_dictation_panel(hwnd.0 as isize);
+      }
+      #[cfg(not(target_os = "windows"))]
       crate::logging::best_effort(
         window.hide(),
         "dictation preview could not be hidden",
@@ -559,24 +1460,34 @@ fn follow(app: &AppHandle) {
   }
 }
 
-/// Orders the panel in front without making it key or activating stella.
+/// Keep the entire surface transparent to input until the native
+/// nonactivation policy is installed and the cursor hits a visible control.
 #[cfg(target_os = "macos")]
-fn present(window: &tauri::WebviewWindow) {
-  if !stella_desktop_macos::present_passive_overlay(window) {
-    tracing::warn!("dictation preview could not be shown");
-  }
+fn present(window: &tauri::WebviewWindow) -> bool {
+  stella_desktop_macos::present_dictation_panel(window)
 }
 
-/// The window cannot take focus, so showing it leaves focus where it is.
+#[cfg(any(not(target_os = "macos"), test))]
+fn present_ignoring(
+  ignore: impl FnOnce() -> bool,
+  show: impl FnOnce() -> bool,
+) -> bool {
+  ignore() && show()
+}
+
 #[cfg(not(target_os = "macos"))]
-fn present(window: &tauri::WebviewWindow) {
-  // A panel that would catch clicks meant for the app underneath stays
-  // hidden.
-  if window.set_ignore_cursor_events(true).is_err() {
-    tracing::warn!("dictation preview could not let clicks through");
-    return;
-  }
-  crate::logging::best_effort(window.show(), "dictation preview could not be shown");
+fn present(window: &tauri::WebviewWindow) -> bool {
+  present_ignoring(
+    || set_ignore_cursor_events(window, true),
+    || {
+      #[cfg(target_os = "windows")]
+      return window.hwnd().is_ok_and(|hwnd| {
+        stella_desktop_macos::present_dictation_panel(hwnd.0 as isize)
+      });
+      #[cfg(not(target_os = "windows"))]
+      window.show().is_ok()
+    },
+  )
 }
 
 #[cfg(test)]
@@ -591,6 +1502,417 @@ mod tests {
       height,
       scale_factor: 1.0,
     }
+  }
+
+  #[test]
+  fn a_held_warning_accepts_only_microphone_choices_until_recovery() {
+    let id = DictationId::for_tests(8);
+    let stale = DictationId::for_tests(7);
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.snapshot.id = Some(id);
+    preview.start();
+    assert!(!preview.interactive());
+    assert!(!preview.menu(id, true, 0));
+    preview.text("earlier words");
+    preview.no_sound(Some("Headset".into()));
+    assert!(preview.interactive());
+    assert!(!preview.hands_free());
+    assert!(!preview.begin_switch(id));
+    assert!(!preview.menu(stale, true, 0));
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert!(!preview.snapshot.menu_open);
+    assert!(!preview.menu(id, true, 0));
+    assert!(!preview.switched(stale, Ok(())));
+    assert!(preview.switched(id, Err(SwitchFailure::Microphone)));
+    assert_eq!(
+      preview.snapshot.switch_failure,
+      Some(SwitchFailure::Microphone)
+    );
+    assert!(preview.interactive());
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert_eq!(preview.snapshot.switch_failure, None);
+    assert!(preview.switched(id, Err(SwitchFailure::LidClosed)));
+    assert_eq!(
+      preview.snapshot.switch_failure,
+      Some(SwitchFailure::LidClosed)
+    );
+    assert!(preview.interactive());
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert!(preview.switched(id, Ok(())));
+    assert_eq!(preview.snapshot.text, "earlier words");
+    assert_eq!(preview.snapshot.switch_failure, None);
+    assert!(!preview.interactive());
+    for end in [Preview::release, Preview::end] {
+      preview.start();
+      preview.no_sound(Some("Headset".into()));
+      assert!(preview.menu(id, true, 0));
+      end(&mut preview);
+      assert!(!preview.snapshot.menu_open);
+      assert!(!preview.interactive());
+    }
+  }
+
+  #[test]
+  fn floating_start_retires_the_hint_before_capture_can_fail() {
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.snapshot.stage = Stage::TapHint;
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    assert!(preview.ready());
+    let step =
+      preview.transition(true, |p| p.start_session(DictationId::for_tests(9), true));
+    assert!(step.follow && !preview.ready());
+    let step = preview.transition(true, Preview::end);
+    assert!(!step.follow && !preview.ready());
+  }
+
+  #[test]
+  fn status_icon_text_update_retries_window_creation_until_window_exists() {
+    let mut preview = Preview::default();
+    let start = preview.transition(false, |p| {
+      p.start_session(DictationId::for_tests(12), false)
+    });
+    assert!(!start.place && !start.follow);
+
+    // First text update tries to create and present the window; suppose build_window returned None.
+    let first = preview.transition(false, |p| p.text("first"));
+    assert_eq!(
+      first,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Unchanged text does not retry.
+    let duplicate = preview.transition(false, |p| p.text("first"));
+    assert!(!duplicate.changed);
+
+    // Later text update while the window is still missing retries creation and presentation.
+    let retry = preview.transition(false, |p| p.text("first second"));
+    assert_eq!(
+      retry,
+      Transition {
+        changed: true,
+        place: true,
+        follow: true,
+      }
+    );
+
+    // Once the window exists, further text updates do not re-place or re-present it.
+    let steady = preview.transition(true, |p| p.text("first second third"));
+    assert_eq!(
+      steady,
+      Transition {
+        changed: true,
+        place: false,
+        follow: false,
+      }
+    );
+  }
+
+  #[test]
+  fn floating_position_retries_while_session_matches_and_stops_when_ended() {
+    let id = DictationId::for_tests(13);
+    let mut preview = Preview::default();
+    preview.start_session(id, true);
+    assert!(!preview.ready());
+
+    // Fails twice, then succeeds on the third attempt: hidden until placed.
+    let mut tries = 0;
+    let mut waits = Vec::new();
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || preview.snapshot.id == Some(id),
+      || {
+        tries += 1;
+        (tries == 3).then(|| FloatingPosition {
+          area: area(0., 0., 800., 600.),
+          origin: LogicalPosition::new(100., 200.),
+          file: String::new(),
+        })
+      },
+      |delay| {
+        assert!(!preview.ready());
+        waits.push(delay);
+      },
+    );
+    assert_eq!(tries, 3);
+    assert_eq!(waits, vec![POSITION_LOAD_RETRY_DELAY; 2]);
+    let step = preview.transition(true, |p| {
+      p.floating_position = placed;
+      p.floating_position.is_some()
+    });
+    assert!(step.place && step.follow && preview.ready());
+
+    // If the session ends during a retry wait, no further loads or placement happen.
+    let id2 = DictationId::for_tests(14);
+    preview.start_session(id2, true);
+    let mut tries = 0;
+    let ended = std::cell::Cell::new(false);
+    let placed = load_floating_position(
+      POSITION_LOAD_ATTEMPTS,
+      || !ended.get(),
+      || {
+        tries += 1;
+        None::<FloatingPosition>
+      },
+      |_| {
+        ended.set(true);
+        preview.end();
+      },
+    );
+    assert!(placed.is_none());
+    assert_eq!(tries, 1);
+    assert!(!preview.ready());
+  }
+
+  #[test]
+  fn failed_presentation_never_enables_clicks() {
+    let mut ignoring = false;
+    assert!(!present_ignoring(
+      || {
+        ignoring = true;
+        true
+      },
+      || false
+    ));
+    assert!(ignoring);
+    assert!(!present_ignoring(|| false, || panic!("must stay hidden")));
+  }
+
+  #[test]
+  fn transparent_margins_and_rounded_corners_pass_through_until_drag_capture() {
+    let mut preview = Preview::default();
+    preview.regions.push(PanelRegion {
+      x: 130.,
+      y: 224.,
+      width: 120.,
+      height: 44.,
+      radius: 22.,
+    });
+    preview.regions.push(PanelRegion {
+      x: 40.,
+      y: 26.,
+      width: 300.,
+      height: 190.,
+      radius: 16.,
+    });
+    for p in [
+      (0., 0.),
+      (131., 225.),
+      (41., 27.),
+      (190., 220.),
+      (300., 240.),
+    ] {
+      assert!(!preview.pointer_target(Some(p), Duration::ZERO));
+    }
+    for p in [(190., 245.), (190., 120.), (131., 246.)] {
+      assert!(preview.pointer_target(Some(p), Duration::ZERO));
+    }
+    preview.dragging_until = Some(DRAG_HOLD);
+    assert!(preview.pointer_target(Some((-10., 0.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((-10., 0.)), DRAG_HOLD));
+    assert!(preview.pointer_target(Some((190., 245.)), DRAG_HOLD));
+    let id = DictationId::for_tests(10);
+    preview.start_session(id, true);
+    preview.lock("fn".into());
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    let at = Duration::from_secs(2);
+    preview.dragging_until = Some(DRAG_HOLD);
+    assert!(preview.drag(id, 10., 0., false, at).is_some());
+    assert_eq!(preview.dragging_until, Some(at + DRAG_HOLD));
+    assert!(
+      preview
+        .drag(id, 0., 0., true, at + Duration::from_secs(1))
+        .is_some()
+    );
+    assert_eq!(preview.dragging_until, None);
+    assert!(!preview.pointer_target(Some((-10., 0.)), at));
+  }
+
+  #[test]
+  fn menu_growth_keeps_the_capsule_anchored_even_at_the_top_edge() {
+    let screen = area(-900.0, -600.0, 900.0, 600.0);
+    for y in [-600.0, -570.0, -300.0] {
+      let pos = FloatingPosition {
+        area: screen,
+        origin: LogicalPosition::new(-700.0, y),
+        file: String::new(),
+      };
+      let (_, origin, _, height) = pos.frame(true);
+      assert!(origin.y >= screen.y);
+      assert_eq!(origin.y + height, y + HEIGHT);
+    }
+  }
+
+  #[test]
+  fn floating_controls_follow_recording_and_never_restore_blocked_text() {
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.start();
+    assert!(preview.visible() && preview.accepts_level());
+    assert!(!preview.interactive());
+    assert!(!preview.paused(true));
+    preview.text("before");
+    preview.lock("Option".into());
+    assert!(preview.interactive());
+    preview.no_sound(Some("Headset".into()));
+    assert!(preview.paused(true));
+    assert_eq!(preview.snapshot.text, "before");
+    assert!(!preview.accepts_level());
+    assert_eq!(preview.snapshot.no_sound_device, None);
+    assert!(!preview.no_sound(Some("Headset".into())));
+    preview.block();
+    assert!(preview.interactive());
+    assert!(preview.paused(false));
+    assert!(!preview.text("after"));
+    assert!(preview.snapshot.text.is_empty());
+    preview.release();
+    assert!(!preview.interactive());
+    assert!(!preview.accepts_level());
+    preview.end();
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn floating_offsets_stay_in_the_work_area_at_any_scale() {
+    for mut screen in [
+      area(-1440.0, 40.0, 1440.0, 900.0),
+      area(0.0, -900.0, 800.0, 600.0),
+      area(0.0, 0.0, 320.0, 120.0),
+    ] {
+      screen.scale_factor = 2.0;
+      let mut pos = FloatingPosition {
+        area: screen,
+        origin: LogicalPosition::new(screen.x, screen.y),
+        file: String::new(),
+      };
+      for delta in [0.0, 33.25, 10000.0, -10000.0] {
+        pos.shift(delta, delta);
+        assert!(pos.relative().iter().all(|v| (0.0..=1.0).contains(v)));
+        assert!(
+          (screen.x..=screen.x + (screen.width - WIDTH).max(0.0))
+            .contains(&pos.origin.x)
+        );
+        assert!(
+          (screen.y..=screen.y + (screen.height - HEIGHT).max(0.0))
+            .contains(&pos.origin.y)
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn queued_stale_or_pointer_assisted_taps_never_show() {
+    let id = DictationId::for_tests(1);
+    let due = Duration::ZERO;
+    let hint = TapHint {
+      id,
+      due,
+      pointer: 7,
+    };
+    let mut preview = Preview::default();
+    for (now, pointer) in [(due, 8), (due + HINT_GRACE + Duration::from_millis(1), 7)] {
+      preview.prepare_hint(hint);
+      assert!(!preview.show_hint(id, "fn".into(), now, pointer));
+      assert!(preview.hint.is_none());
+    }
+    preview.prepare_hint(hint);
+    preview.start();
+    assert!(preview.hint.is_none());
+    preview.prepare_hint(hint);
+    preview.end();
+    assert!(preview.hint.is_none());
+    preview.start();
+    preview.release();
+    preview.prepare_hint(hint);
+    assert!(preview.hint.is_none());
+    preview.clean_up(CleanupId::next());
+    preview.prepare_hint(hint);
+    assert!(preview.hint.is_none());
+    preview.end();
+    assert!(!preview.show_hint(id, "fn".into(), due, 7));
+  }
+
+  #[test]
+  fn a_hint_has_no_speech_and_only_its_own_timeout_can_hide_it() {
+    let mut preview = Preview::default();
+    let due = Duration::ZERO;
+    let first = DictationId::for_tests(1);
+    let next = DictationId::for_tests(2);
+    preview.start();
+    preview.text("earlier words");
+    preview.prepare_hint(TapHint {
+      id: first,
+      due,
+      pointer: 0,
+    });
+    assert!(!preview.show_hint(first, "fn".into(), due, 0));
+    preview.discard(first);
+    assert!(preview.show_hint(first, "fn".into(), due, 0));
+    assert!(preview.visible());
+    assert!(!preview.accepts_level());
+    assert!(!preview.text("late words"));
+    assert!(preview.snapshot().text.is_empty());
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
+    assert!(preview.start());
+    preview.lock("Right ⌘".into());
+    assert!(!preview.expire_hint(first));
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    preview.end();
+    preview.prepare_hint(TapHint {
+      id: next,
+      due,
+      pointer: 0,
+    });
+    assert!(preview.show_hint(next, "Right ⌘".into(), due, 0));
+    assert!(!preview.expire_hint(first));
+    assert!(preview.visible());
+    assert!(preview.expire_hint(next));
+    assert!(!preview.visible());
+    assert_eq!(preview.snapshot().finish_key, None);
+  }
+
+  #[test]
+  fn a_press_or_password_field_invalidates_even_a_pending_hint() {
+    let mut preview = Preview::default();
+    let due = Duration::ZERO;
+    let id = DictationId::for_tests(1);
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    preview.dismiss_hint();
+    assert!(!preview.show_hint(id, "fn".into(), due, 0));
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    assert!(preview.show_hint(id, "fn".into(), due, 0));
+    assert!(preview.block());
+    assert!(!preview.visible());
+    preview.prepare_hint(TapHint {
+      id,
+      due,
+      pointer: 0,
+    });
+    assert!(!preview.show_hint(id, "fn".into(), due, 0));
   }
 
   #[test]
@@ -612,10 +1934,78 @@ mod tests {
         text: "Dear colleagues, thank you".to_string(),
         anchor: Anchor::Top,
         finish_key: None,
+        no_sound_device: None,
         cancel: CancelPrompt::Hidden,
         skip_key: SkipKey::NotTaken,
+        ..PreviewSnapshot::default()
       }
     );
+  }
+
+  #[test]
+  fn a_cancelled_capture_cannot_set_or_clear_the_next_warning() {
+    let mut preview = Preview::default();
+    let old = AtomicBool::new(false);
+    preview.start();
+    old.store(true, Ordering::SeqCst);
+    preview.end();
+    preview.start();
+    assert!(!preview.no_sound_unless(Some("Old".to_owned()), &old));
+    assert!(
+      preview.no_sound_unless(Some("Current".to_owned()), &AtomicBool::new(false))
+    );
+    assert!(!preview.no_sound_unless(None, &old));
+    assert_eq!(
+      preview.snapshot().no_sound_device.as_deref(),
+      Some("Current")
+    );
+  }
+
+  #[test]
+  fn no_sound_shows_the_device_before_the_first_text_and_clears_on_recovery() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(!preview.visible());
+    assert!(preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.visible());
+    assert_eq!(
+      preview.snapshot().no_sound_device.as_deref(),
+      Some("Built-in Microphone")
+    );
+    assert_eq!(preview.snapshot().text, "");
+    assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.no_sound(None));
+    assert!(!preview.visible());
+    assert_eq!(preview.snapshot().no_sound_device, None);
+  }
+
+  #[test]
+  fn no_sound_is_cleared_on_exit_and_cannot_reopen_the_preview() {
+    for stop in [Preview::release, Preview::end] {
+      let mut preview = Preview::default();
+      preview.start();
+      preview.no_sound(Some("Built-in Microphone".to_string()));
+      assert!(stop(&mut preview));
+      assert_eq!(preview.snapshot().no_sound_device, None);
+      assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+      assert!(!preview.visible());
+    }
+  }
+
+  #[test]
+  fn beside_a_password_field_the_warning_shows_without_transcript_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.text("my account");
+    preview.block();
+    assert!(preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(preview.visible());
+    assert!(!preview.text("my password"));
+    assert_eq!(preview.snapshot().text, "");
+    assert!(preview.release());
+    assert_eq!(preview.snapshot().no_sound_device, None);
+    assert!(!preview.no_sound(Some("Built-in Microphone".to_string())));
+    assert!(!preview.visible());
   }
 
   #[test]
@@ -903,5 +2293,134 @@ mod tests {
     assert_eq!(clamp_loudness(f32::NAN), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::INFINITY), SILENT_DBFS);
     assert_eq!(clamp_loudness(f32::NEG_INFINITY), SILENT_DBFS);
+  }
+
+  #[test]
+  fn concurrent_window_calls_build_once_and_share_the_result() {
+    use std::sync::{Arc, Condvar, atomic::AtomicUsize};
+
+    let gate = Arc::new(Mutex::new(()));
+    let slot = Arc::new(Mutex::new(None::<u32>));
+    let builds = Arc::new(AtomicUsize::new(0));
+    let entered = Arc::new((Mutex::new(false), Condvar::new()));
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+
+    let first = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      let entered = Arc::clone(&entered);
+      let release = Arc::clone(&release);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *entered.0.lock().unwrap() = true;
+            entered.1.notify_all();
+            drop(
+              release
+                .1
+                .wait_while(release.0.lock().unwrap(), |go| !*go)
+                .unwrap(),
+            );
+            *slot.lock().unwrap() = Some(42);
+            Some(42)
+          },
+        )
+      })
+    };
+
+    // Wait until the first caller is inside `build`, holding `gate`.
+    drop(
+      entered
+        .1
+        .wait_while(entered.0.lock().unwrap(), |started| !*started)
+        .unwrap(),
+    );
+
+    let second = {
+      let gate = Arc::clone(&gate);
+      let slot = Arc::clone(&slot);
+      let builds = Arc::clone(&builds);
+      std::thread::spawn(move || {
+        ensure_window_with(
+          &gate,
+          || *slot.lock().unwrap(),
+          || {
+            builds.fetch_add(1, Ordering::SeqCst);
+            *slot.lock().unwrap() = Some(99);
+            Some(99)
+          },
+        )
+      })
+    };
+
+    // Let the first builder finish and release the gate.
+    *release.0.lock().unwrap() = true;
+    release.1.notify_all();
+
+    assert_eq!(first.join().unwrap(), Some(42));
+    assert_eq!(second.join().unwrap(), Some(42));
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn failed_warm_does_not_retry_while_a_press_still_builds() {
+    let state = AtomicU8::new(WARM_IDLE);
+    let gate = Mutex::new(());
+    assert!(try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, false));
+    finish_warm(&state, false);
+    assert!(!try_begin_warm(&state, false));
+    assert!(!try_begin_warm(&state, true));
+
+    // A real press calls `ensure_window_with` directly and still builds.
+    let created = std::cell::Cell::new(None);
+    let built = ensure_window_with(
+      &gate,
+      || created.get(),
+      || {
+        created.set(Some(7));
+        created.get()
+      },
+    );
+    assert_eq!(built, Some(7));
+  }
+
+  #[test]
+  fn cloud_waiting_snapshot_tracks_wait_and_clears_on_ok_cleanup_and_end() {
+    let mut preview = Preview::default();
+    assert!(!preview.snapshot().cloud_waiting);
+    // Ignored while hidden.
+    assert!(!preview.cloud_waiting(true));
+    assert!(!preview.snapshot().cloud_waiting);
+
+    preview.start();
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.snapshot().cloud_waiting);
+    let json = serde_json::to_value(preview.snapshot()).unwrap();
+    assert_eq!(json["cloudWaiting"], true);
+    // Redundant true does not emit a change.
+    assert!(!preview.cloud_waiting(true));
+
+    // OK clears it.
+    assert!(preview.cloud_waiting(false));
+    assert!(!preview.snapshot().cloud_waiting);
+
+    // Waiting stays set into Finishing, then clears on clean_up or end.
+    assert!(preview.cloud_waiting(true));
+    preview.release();
+    assert!(preview.snapshot().cloud_waiting);
+    assert!(preview.clean_up(CleanupId::next()));
+    assert!(!preview.snapshot().cloud_waiting);
+    assert!(!preview.cloud_waiting(true));
+
+    // Restarting or ending clears it.
+    preview.start();
+    assert!(preview.cloud_waiting(true));
+    assert!(preview.end());
+    assert!(!preview.snapshot().cloud_waiting);
   }
 }

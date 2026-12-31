@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -19,6 +19,7 @@ import {
   docketReaderEntryArbitrary,
 } from "./decision-docket-identity.fixtures";
 import {
+  attachmentYearAlternative,
   DECISION_DOCKETS_STORED_WITH_SHEETS,
   decisionDocketFamilySpellings,
   decisionDocketTailSpellings,
@@ -35,8 +36,8 @@ import {
   resolveDecisionIdentity,
 } from "./decision-query-intent";
 
-test("balanced wrappers preserve every grammar's reference identity", () => {
-  assertProperty(
+test("balanced wrappers preserve every grammar's reference identity", async () => {
+  await assertProperty(
     "balanced wrappers preserve every grammar's reference identity",
     fc.property(
       fc.array(
@@ -144,10 +145,20 @@ const ROMAN = ["I", "II", "III", "IV", "V", "IX", "XII", "XXXIX"] as const;
 
 const tailArbitrary: fc.Arbitrary<Tail> = fc.oneof(
   fc.constant({ kind: "none" } as const),
-  fc
-    .integer({ min: 1, max: 9999 })
-    .map((value) => ({ kind: "sheet", value }) as const),
-  fc.constantFrom(...ROMAN).map((value) => ({ kind: "part", value }) as const),
+  fc.integer({ min: 1, max: 9999 }).map(
+    (value) =>
+      ({
+        kind: "sheet",
+        value,
+      }) as const,
+  ),
+  fc.constantFrom(...ROMAN).map(
+    (value) =>
+      ({
+        kind: "part",
+        value,
+      }) as const,
+  ),
 );
 
 const DASHES = ["-", "‐", "‑", "–", "—", "−"] as const;
@@ -268,8 +279,8 @@ const proseWord = fc.constantFrom(
 );
 
 describe("reading a docket reference however it is spelled", () => {
-  test("every spelling of one reference reads as the same file and the same selector", () => {
-    assertProperty(
+  test("every spelling of one reference reads as the same file and the same selector", async () => {
+    await assertProperty(
       "every spelling of one reference reads as the same file and the same selector",
       fc.property(referenceArbitrary, ({ docket, entry, tail }) => {
         const intent = docketIntentOf(entry);
@@ -285,8 +296,8 @@ describe("reading a docket reference however it is spelled", () => {
     );
   });
 
-  test("a reference with no tail never reads as one with a selector", () => {
-    assertProperty(
+  test("a reference with no tail never reads as one with a selector", async () => {
+    await assertProperty(
       "a reference with no tail never reads as one with a selector",
       fc.property(
         docketArbitrary.chain((docket) => spellingOf(docket, { kind: "none" })),
@@ -298,8 +309,8 @@ describe("reading a docket reference however it is spelled", () => {
     );
   });
 
-  test("the spelling a reference reads back as is the same reference", () => {
-    assertProperty(
+  test("the spelling a reference reads back as is the same reference", async () => {
+    await assertProperty(
       "the spelling a reference reads back as is the same reference",
       fc.property(referenceArbitrary, ({ entry }) => {
         const intent = docketIntentOf(entry);
@@ -309,8 +320,8 @@ describe("reading a docket reference however it is spelled", () => {
     );
   });
 
-  test("a reference among other words is still read, and says so", () => {
-    assertProperty(
+  test("a reference among other words is still read, and says so", async () => {
+    await assertProperty(
       "a reference among other words is still read, and says so",
       fc.property(
         referenceArbitrary,
@@ -340,8 +351,8 @@ describe("reading a docket reference however it is spelled", () => {
     );
   });
 
-  test("two different references in one entry name no single one", () => {
-    assertProperty(
+  test("two different references in one entry name no single one", async () => {
+    await assertProperty(
       "two different references in one entry name no single one",
       fc.property(
         docketArbitrary,
@@ -473,11 +484,11 @@ describe("reading a docket reference however it is spelled", () => {
 });
 
 describe("the stored spellings a file's members carry", () => {
-  test("each tail spelling reads back as the file and the part it carries", () => {
+  test("each tail spelling reads back as the file and the part it carries", async () => {
     // One separator set drives both the stored spellings the file is read
     // under and the reader: a spelling the index is read under that the
     // reader would not take as its part would split the two.
-    assertProperty(
+    await assertProperty(
       "each tail spelling reads back as the file and the part it carries",
       fc.property(docketArbitrary, (docket) => {
         const family = filed(docket);
@@ -496,8 +507,8 @@ describe("the stored spellings a file's members carry", () => {
     );
   });
 
-  test("each tail spelling trims back to the file it belongs to", () => {
-    assertProperty(
+  test("each tail spelling trims back to the file it belongs to", async () => {
+    await assertProperty(
       "each tail spelling trims back to the file it belongs to",
       fc.property(docketArbitrary, (docket) => {
         const family = filed(docket);
@@ -848,8 +859,8 @@ describe("resolving a reference to one decision or to its candidates", () => {
     ).toMatchObject({ status: "unique", basis: "docket" });
   });
 
-  test("decisions of one file on different dates are never collapsed", () => {
-    assertProperty(
+  test("decisions of one file on different dates are never collapsed", async () => {
+    await assertProperty(
       "decisions of one file on different dates are never collapsed",
       fc.property(
         fc.uniqueArray(
@@ -876,13 +887,13 @@ describe("resolving a reference to one decision or to its candidates", () => {
     );
   });
 
-  test("a resolution only ever names hits of the file, and one only when it can tell", () => {
+  test("a resolution only ever names hits of the file, and one only when it can tell", async () => {
     // Any mix of siblings, sheets and an unrelated docket: a unique answer is
     // always the one decision of the file that carries the sheet asked for.
     const sheetOrNull = fc.option(fc.integer({ min: 1, max: 200 }), {
       nil: null,
     });
-    assertProperty(
+    await assertProperty(
       "a resolution only ever names hits of the file, and one only when it can tell",
       fc.property(
         fc.array(
@@ -986,8 +997,8 @@ const slovakSpellingOf = ({
     );
 
 describe("the case-file key a stored docket is kept under", () => {
-  test("every stored spelling of a Czech file's member keys as the file", () => {
-    assertProperty(
+  test("every stored spelling of a Czech file's member keys as the file", async () => {
+    await assertProperty(
       "every stored spelling of a Czech file's member keys as the file",
       fc.property(referenceArbitrary, ({ docket, entry }) => {
         const key = docketFamilyKeyOf(entry, "CZE");
@@ -998,8 +1009,8 @@ describe("the case-file key a stored docket is kept under", () => {
     );
   });
 
-  test("every part and junk tail a member is stored under keys as its file", () => {
-    assertProperty(
+  test("every part and junk tail a member is stored under keys as its file", async () => {
+    await assertProperty(
       "every part and junk tail a member is stored under keys as its file",
       fc.property(docketArbitrary, (docket) => {
         const family = filed(docket);
@@ -1012,8 +1023,8 @@ describe("the case-file key a stored docket is kept under", () => {
     );
   });
 
-  test("every stored spelling of a Slovak file's member keys as the file", () => {
-    assertProperty(
+  test("every stored spelling of a Slovak file's member keys as the file", async () => {
+    await assertProperty(
       "every stored spelling of a Slovak file's member keys as the file",
       fc.property(
         slovakDocketArbitrary.chain((docket) =>
@@ -1030,8 +1041,8 @@ describe("the case-file key a stored docket is kept under", () => {
     );
   });
 
-  test("two different files never share a key", () => {
-    assertProperty(
+  test("two different files never share a key", async () => {
+    await assertProperty(
       "two different files never share a key",
       fc.property(
         docketArbitrary,
@@ -1115,12 +1126,12 @@ const FIXTURE_NUMBERS = [1, DOCKET_IDENTITY_FIXTURE_NUMBER_MAX] as const;
 /** A trailing number no sheetless grammar may read as a sheet. */
 const PROBE_SHEET = "33";
 
-test("a reader entry reads as its file, in a spelling its grammar keeps", () => {
+test("a reader entry reads as its file, in a spelling its grammar keeps", async () => {
   // The family is what the lookup keys like a stored docket: the grammar's
   // format of it is a fixed point, under the filed docket's case-file key,
   // with or without a part after it.
   const part = DOCKET_IDENTITY_PART_NUMERAL;
-  assertProperty(
+  await assertProperty(
     "a reader entry reads as its file, in a spelling its grammar keeps",
     fc.property(
       docketReaderEntryArbitrary,
@@ -1372,8 +1383,8 @@ test("bare Czech dockets read unspaced zero-senate spellings", () => {
   ).toContain("0Ts 42/2003");
 });
 
-test("Czech zero senate is absent", () => {
-  assertProperty(
+test("Czech zero senate is absent", async () => {
+  await assertProperty(
     "Czech zero senate is absent",
     fc.property(
       fc.record({
@@ -1554,4 +1565,48 @@ test("an EU case numbered before 1989 is read under its bare and its C- key", ()
   expect(decisionDocketFamilySpellings("T-913/99", "EU", "every_case")).toEqual(
     ["T-913/99"],
   );
+});
+
+test("attachment year alternatives skip stated sheets and never bridge explicit centuries", () => {
+  const alternate = (caseNumber: string, decisionDate = "2004-01-02") =>
+    attachmentYearAlternative({
+      caseNumber,
+      jurisdiction: "CZE",
+      decisionDate,
+    });
+  expect(alternate("8 To 90/03")).toBe("8 To 90/2003");
+  expect(alternate("8 To 90/2003")).toBe("8 To 90/03");
+  expect(alternate("8 To 90/03-24")).toBeNull();
+  expect(alternate("8 To 90/2003 - II.")).toBeNull();
+  expect(alternate("8 To 90 / 03 - II., III.")).toBeNull();
+  expect(alternate("8 To 90/1903")).toBeNull();
+  expect(alternate("8 To 90/03", "1904-01-02")).toBe("8 To 90/1903");
+  expect(alternate("8 To 90/2003", "1904-01-02")).toBeNull();
+  expect(alternate("5 To 90/99", "2001-03-01")).toBe("5 To 90/1999");
+  expect(alternate("5 To 90/1999", "2001-03-01")).toBe("5 To 90/99");
+  expect(alternate("5 To 90/2099", "2001-03-01")).toBeNull();
+  expect(alternate("5 To 90/01", "2001-03-01")).toBe("5 To 90/2001");
+  expect(alternate("5 To 90/99", "1901-03-01")).toBe("5 To 90/1899");
+  expect(docketFamilyKeysToRead("8 To 90/03", "CZE", "same_case")).toEqual([
+    "8to90/03",
+  ]);
+  expect(docketFamilyKeyOf("8 To 90/2003", "CZE")).toBe("8to90/2003");
+});
+
+test("attachment year alternatives leave other numbering conventions intact", () => {
+  for (const [jurisdiction, caseNumber] of [
+    ["AUT", "Ra 2003/01/2003"],
+    ["HUN", "Kfv.II.123.500/2003/03"],
+    ["POL", "XYZW9/999-9999/03-9/XY"],
+    ["CZE", "123/03"],
+    ["CZE", "8 To 90/2003/03"],
+  ] as const) {
+    expect(
+      attachmentYearAlternative({
+        caseNumber,
+        jurisdiction,
+        decisionDate: "2003-01-02",
+      }),
+    ).toBeNull();
+  }
 });

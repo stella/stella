@@ -20,8 +20,15 @@ import {
   apiUploadDocx,
   E2E_API_ORIGIN,
 } from "../helpers/api";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { openedThread, retryOf } from "../helpers/chat-page";
 import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
+import {
+  matterReadsSentAsPost,
+  watchChatListRefresh,
+  watchOwnSwitches,
+} from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect } from "../helpers/test";
@@ -101,6 +108,15 @@ const typeWhileAnotherTabSwitches = async ({
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
   await page.goto("/settings/organization/models", { waitUntil: "commit" });
+  const openInstructions = async (status: string) => {
+    await page
+      .getByRole("button", {
+        name: `${messages.organization.aiInstructions.title} ${status}`,
+        exact: true,
+      })
+      .click(ready);
+  };
+  await openInstructions(messages.common.none);
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
@@ -169,12 +185,97 @@ const typeWhileAnotherTabSwitches = async ({
     shown: second.name,
     open: first.name,
   });
+  await expect(others.stillShown).toBeVisible(ready);
+  const composer = other.getByRole("textbox", { name: /type your question/iu });
+  await composer.fill(TYPED);
+  const send = other.getByRole("button", {
+    name: messages.chat.sendPrompt,
+    exact: true,
+  });
+  for (const width of [1280, 390, 1440]) {
+    await other.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+    const toolbar = other.locator(
+      '[data-slot="workspace-shell-top-bar"] > header',
+    );
+    const banner = other.locator(
+      '[data-slot="workspace-shell-top-bar"] [role="alert"]',
+    );
+    await expect
+      .poll(async () => {
+        const bar = await toolbar.boundingBox();
+        const row = await banner.boundingBox();
+        if (!bar || !row || row.y !== bar.y + bar.height) {
+          return false;
+        }
+        const [secondary, primary] = await Promise.all([
+          others.goOn.boundingBox(),
+          others.switchBack.boundingBox(),
+        ]);
+        if (!secondary || !primary) {
+          return false;
+        }
+        // This journey is in English. A wrapped row puts its primary action above.
+        if (
+          primary.y === secondary.y
+            ? primary.x < secondary.x + secondary.width
+            : primary.y + primary.height > secondary.y
+        ) {
+          return false;
+        }
+        if (width === 390) {
+          const message = await others.stillShown.boundingBox();
+          return (
+            !!message &&
+            [secondary, primary].every(
+              (box) =>
+                box.y >= message.y + message.height &&
+                box.x >= 0 &&
+                box.x + box.width <= width,
+            )
+          );
+        }
+        const logo = await other
+          .locator('[data-slot="sidebar-header"]:visible')
+          .first()
+          .boundingBox();
+        const rail = await other
+          .locator('[data-slot="inspector-rail-cell"]:visible')
+          .first()
+          .boundingBox();
+        return (
+          row.height === bar.height &&
+          !!logo &&
+          !!rail &&
+          logo.y + logo.height === row.y &&
+          rail.y + rail.height === row.y
+        );
+      })
+      .toBe(true);
+    // Exercise pointer hit testing without submitting in another organization.
+    await send.click({ ...ready, trial: true });
+    await expect(others.stillShown).toBeVisible();
+  }
+  // Continuing would leave the draft behind. It must take a second decision.
   await others.goOn.click(ready);
+  const question = other.getByRole("alertdialog", {
+    name: messages.common.leaveUnsavedTitle,
+  });
+  await expect(question).toContainText(
+    messages.common.leaveUnsavedDescription,
+    ready,
+  );
+  await question
+    .getByRole("button", {
+      name: messages.common.leaveUnsavedAction,
+      exact: true,
+    })
+    .click(ready);
   await expectOrganizationHome(other);
   await expect(others.title).toBeHidden(ready);
   await other.close();
 
   await page.reload({ waitUntil: "commit" });
+  await openInstructions(messages.settings.organization.aiPage.instructionsSet);
   await expect(text).toContainText(TYPED, ready);
 };
 
@@ -184,6 +285,101 @@ test(
   async ({ browserErrors, organizations, page }) => {
     browserErrors.expectCaptured(REFUSED_SETTINGS);
     await typeWhileAnotherTabSwitches({ page, organizations });
+    await test.step("a chat keeps the question for its own organization", async () => {
+      const { first, second, email, outside } = organizations;
+      await page.goto("about:blank", { waitUntil: "domcontentloaded" });
+      await activateOrganization(page.request, second.id);
+      const original = "What does this agreement cover?";
+      await page.goto("/chat", { waitUntil: "commit" });
+      const composer = page.locator('[role="textbox"][contenteditable="true"]');
+      // The first draft loads both lists. A later draft may use the cache.
+      const readList = async (list: "connections" | "connectors") => {
+        const response = await page.waitForResponse(
+          (answer) =>
+            answer.request().method() === "GET" &&
+            answer.url() === `${E2E_API_ORIGIN}/v1/mcp/${list}`,
+          ready,
+        );
+        expect(response.status()).toBe(200);
+        expect(response.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+          second.id,
+        );
+        expect(await response.finished()).toBeNull();
+      };
+      await Promise.all([
+        readList("connections"),
+        readList("connectors"),
+        composer.fill(original, ready),
+      ]);
+      await page.getByRole("button", { name: "Send message" }).click(ready);
+      const thread = await openedThread(page);
+      await expect(retryOf(page, original)).toBeVisible(ready);
+      const question = "Which notice period applies?";
+      await composer.fill(question, ready);
+      const other = await page.context().newPage();
+      await other.goto("/chat", { waitUntil: "commit" });
+      await switchOrganization(other, { email, name: first.name });
+      await other.close();
+      const notice = otherOrganizationNotice(page, {
+        shown: second.name,
+        open: first.name,
+      });
+      await expect(notice.stillShown).toBeVisible(ready);
+      browserErrors.expectCaptured(
+        /status of 412 \(Precondition Failed\).*\/v1\/chat\)$/u,
+      );
+      // The composer checks the stored turn before returning the question.
+      browserErrors.expectCaptured(
+        new RegExp(
+          String.raw`status of 412 \(Precondition Failed\).*/v1/chat/threads/${thread.slice(6)}/messages\)$`,
+          "u",
+        ),
+      );
+      using list = watchChatListRefresh(page, second.id);
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url() === `${E2E_API_ORIGIN}/v1/chat`,
+          ready,
+        ),
+        composer.press("Enter", ready),
+      ]);
+      expect(answer.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+        second.id,
+      );
+      expect(answer.status()).toBe(412);
+      expect(await answer.json()).toMatchObject({
+        code: PAGE_MEMBER_CHANGED_CODE,
+      });
+      await expect(notice.notSent).toBeVisible(ready);
+      await expect(composer).toHaveText(question, ready);
+      await expect(notice.title).toBeVisible(ready);
+      await notice.switchBack.click(ready);
+      await expect(notice.title).toBeHidden(ready);
+      await expect(notice.switchBack).toBeHidden(ready);
+      await expect(composer).toHaveText(question, ready);
+      expect(
+        (await readOrganizationSession(page.request)).session
+          .activeOrganizationId,
+      ).toBe(second.id);
+      await expectSavedTextTurns(await outside(second), thread, [original]);
+      expect(
+        (
+          await apiGet<ApiOk<"v1/chat/threads", "get">>(
+            await outside(first),
+            "/chat/threads",
+          )
+        ).global,
+      ).toEqual([]);
+      await composer.press("Enter", ready);
+      await expect(retryOf(page, question)).toBeVisible(ready);
+      await expectSavedTextTurns(await outside(second), thread, [
+        original,
+        question,
+      ]);
+      list.check();
+    });
   },
 );
 
@@ -233,6 +429,29 @@ const holdUpload = async (page: Page) => {
   };
 };
 
+/**
+ * An upload that ends makes the page read its matter once more. When the switch
+ * is already on its way, that read may reach the server just before or just
+ * after it, and a refusal then goes to a page that is being replaced and drops
+ * it. From the switch on these reads stay unsent, so neither order matters.
+ */
+const holdReadsOfLeftPage = async (page: Page, { id }: TestWorkspace) => {
+  let isLeaving = false;
+  page.on("request", (request) => {
+    isLeaving ||= request.url().endsWith("/organization/set-active");
+  });
+  await page.route(
+    (url) =>
+      url.href.startsWith(E2E_API_ORIGIN) &&
+      new RegExp(`^/v1/(?:workspaces|entities)/${id}/`, "u").test(url.pathname),
+    async (route) => {
+      if (!isLeaving) {
+        await route.fallback();
+      }
+    },
+  );
+};
+
 const startUpload = async (page: Page, { id, viewId }: TestWorkspace) => {
   await page.goto(`/workspaces/${id}/${viewId}`, { waitUntil: "commit" });
   await openSavedView(page, "Files", ready);
@@ -254,6 +473,8 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
+    const switching = watchOwnSwitches(page, [first.id]);
+    await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;
@@ -279,6 +500,10 @@ test(
     upload.release();
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     await expect
@@ -367,6 +592,7 @@ test(
     const openIn = async () =>
       (await readOrganizationSession(page.request)).session
         .activeOrganizationId;
+    const switching = watchOwnSwitches(page, [first.id]);
 
     await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "commit",
@@ -385,11 +611,11 @@ test(
     await expect(text).toContainText(TYPED);
 
     const question = page.getByRole("alertdialog", {
-      name: messages.common.confirmAction,
+      name: messages.common.leaveUnsavedTitle,
     });
     await chooseOrganization(page, { email, name: second.name });
     await expect(question).toContainText(
-      messages.common.unsavedLeaveConfirm,
+      messages.common.leaveUnsavedDescription,
       ready,
     );
     await question
@@ -417,9 +643,14 @@ test(
     ).toBeHidden(ready);
 
     // Nothing is left to ask about, so the switch goes straight through.
+    expect(switching.started()).toBe(0);
     await chooseOrganization(page, { email, name: second.name });
     await expectOrganizationHome(page);
     expect(await openIn()).toBe(second.id);
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(matterReadsSentAsPost(matter.id));
+    expect(switching.unexpected).toEqual([]);
 
     const theirs = await outside(first);
     const { versions } = await readDocumentHistory(
@@ -448,8 +679,13 @@ test(
         country: "CZE",
       });
     }
+    const switching = watchOwnSwitches(page, [first.id]);
     await page.goto("/chat", { waitUntil: "commit" });
     await switchOrganization(page, { email, name: second.name });
+    expect(switching.started()).toBe(1);
+    expect(switching.switched()).toBe(1);
+    await switching.checkRefusals(new Set());
+    expect(switching.unexpected).toEqual([]);
     const { session, user } = await readOrganizationSession(page.request);
     expect(session.activeOrganizationId).toBe(second.id);
 

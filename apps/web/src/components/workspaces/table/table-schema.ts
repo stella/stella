@@ -25,6 +25,8 @@ export { SELECT_COLUMN_SIZE } from "@/components/workspaces/table/workspace-grid
 
 export const ADD_PROPERTY_COLUMN_SIZE = 48;
 export const PROPERTY_COLUMN_SIZE = 200;
+/** The file is read first, and its name is the longest text in the row. */
+export const FILE_COLUMN_SIZE = 260;
 
 /** The columns a table has whatever its rows are. */
 type UtilityColumnRender = { type: "select" } | { type: "add-property" };

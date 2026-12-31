@@ -1,16 +1,23 @@
 import { panic } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
   expectTypeOf,
   test,
 } from "bun:test";
-import { eq, getColumns, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as fc from "fast-check";
 
+import {
+  CORRECTABLE_DECISION_FIELDS,
+  decisionFieldUpdate,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
+import { assertProperty } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -22,10 +29,12 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { ProtectedReplacement } from "@/api/handlers/case-law/ingestion/pipeline/types";
@@ -33,9 +42,12 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { currentRowSql } from "@/api/lib/case-law/saved-decision-state";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { replacementFixture } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+import { restoredColumns } from "../reread-columns";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -68,6 +80,12 @@ beforeAll(
   },
   { timeout: 120_000 },
 );
+
+afterEach(async () => {
+  await db
+    .delete(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.sourceId, sourceId));
+});
 
 afterAll(async () => {
   await client.close();
@@ -175,6 +193,71 @@ describe("stored replacement admission", () => {
     expect(await itemFor(options.item.runId)).toEqual(item);
   });
 
+  test("stated values agree across the update, projection and protected replacement", async () => {
+    const { row, gateInput, protect } = replacementFixture(sourceId, scopedDb);
+    const ecli = toPlainText("ECLI:CZ:NS:2021:26.CDO.1980.2021.1").unwrap();
+    const sheetNumber = toPlainText("28").unwrap();
+    const identity = { ecli, sheetNumber };
+    await db.insert(caseLawDecisions).values({ ...row, ...identity });
+    const options = await protect();
+    const input = { ...options.input, ...identity };
+    const gate = evaluateRereadGate({
+      ...gateInput,
+      oldRow: { ...gateInput.oldRow, ...identity },
+      newDoc: { ...gateInput.newDoc, ...identity },
+    });
+    expect(gate.type).toBe("allow");
+    const { metadataUrlSchema, languageIdentity } = await contract();
+    await assertProperty(
+      "stated values agree across the update, projection and protected replacement",
+      fc.property(
+        fc.subarray([...CORRECTABLE_DECISION_FIELDS]),
+        (refutedFields) => {
+          const result = sanitizeResult(
+            { ...input, refutedFields },
+            metadataUrlSchema,
+          ).unwrap();
+          for (const key of CORRECTABLE_DECISION_FIELDS) {
+            expect(decisionFieldUpdate(result, key)).toBe(input[key]);
+            expect(result.refutedFields ?? []).not.toContain(key);
+          }
+          const plan = planDecisionProjection({
+            result,
+            sourceId,
+            metadataUrlSchema,
+            languageIdentity,
+          }).unwrap();
+          expect(plan.languageGroupKey).toBe(ecli);
+          expect(plan.identifierRows).toContainEqual(
+            expect.objectContaining({ value: ecli }),
+          );
+          expect(decisionFieldUpdate(result, "ecli")).toBe(
+            gate.preconditions.newDoc.ecli,
+          );
+        },
+      ),
+      { numRuns: 100 },
+    );
+    (
+      await processStoredDecision(
+        {
+          ...options,
+          gate,
+          input: { ...input, refutedFields: CORRECTABLE_DECISION_FIELDS },
+        },
+        contract,
+      )
+    ).unwrap();
+    expect((await itemFor(options.item.runId))?.state).toBe("done");
+    expect((await snapshotTables(row.id)).decision.at(0)).toMatchObject({
+      ...identity,
+      decisionDate: input.decisionDate,
+      decisionType: input.decisionType,
+      sourceUrl: input.sourceUrl,
+      documentUrl: input.documentUrl,
+    });
+  });
+
   test("the previous row can be rebuilt for every column changed by replacement", async () => {
     const { row, gateInput, protect, prepare } = replacementFixture(
       sourceId,
@@ -202,9 +285,13 @@ describe("stored replacement admission", () => {
       },
     });
     expect(gate.type).toBe("allow");
-    const allColumns = currentRowSql(getColumns(caseLawDecisions));
+    const allColumns = currentRowSql(restoredColumns);
     const [before] = await db
-      .select({ original: sql<string>`${allColumns}::text` })
+      .select({
+        original: sql<string>`${allColumns}::text`,
+        sourceUrl: caseLawDecisions.sourceUrl,
+        documentUrl: caseLawDecisions.documentUrl,
+      })
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, row.id));
     if (!before) {
@@ -240,8 +327,8 @@ describe("stored replacement admission", () => {
     }
     expect(after.sheetNumber).toBe(input.sheetNumber);
     expect(after.metadata).not.toEqual(row.metadata);
-    expect(after.sourceUrl).toBe(row.sourceUrl);
-    expect(after.documentUrl).toBe(row.documentUrl);
+    expect(after.sourceUrl).toBe(before.sourceUrl);
+    expect(after.documentUrl).toBe(before.documentUrl);
     expect(after.differences).toEqual([]);
   });
 

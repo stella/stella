@@ -57,6 +57,10 @@ export const ClaimComments = ({
       type: "permanent",
       run: async () => await remove(comment.id),
     },
+    onSavePrivate: async (body) =>
+      (await Result.tryPromise(async () => create(body, "private"))).map(
+        () => undefined,
+      ),
     onEdit: async (edit) =>
       saveCommentEdit({
         comment: {

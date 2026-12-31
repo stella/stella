@@ -16,14 +16,17 @@ export type MuteStateLoad = Promise<Result<NotificationMuteState, ApiError>>;
  * whenever their notifications change, on this phone or any other device. Call
  * it above the boundary that waits for `load`, which keeps the read it started.
  */
-export const useTaskMuteState = (task: {
-  matterId: string;
-  source: AccessTokenSource;
-  taskId: string;
-}) => {
+export const useTaskMuteState = (
+  task: {
+    matterId: string;
+    source: AccessTokenSource;
+    taskId: string;
+  },
+  first?: () => MuteStateLoad,
+) => {
   const start = async (): MuteStateLoad =>
     await readTaskMuteState({ ...task, fetch });
-  const [load, setLoad] = useRevisedLoad(start, ["notifications"]);
+  const [load, setLoad] = useRevisedLoad(start, ["notifications"], first);
   const reload = () => {
     startTransition(() => {
       setLoad(start());

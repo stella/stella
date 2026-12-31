@@ -47,6 +47,7 @@ export const defaultStudioField = (path: string): StudioField => ({
 });
 
 type TemplateStudioSession = {
+  updatedAt: string;
   templateId: string;
   fields: StudioField[];
 };
@@ -201,6 +202,8 @@ export type StudioSaveCheckpoint = {
 };
 
 type StudioState = {
+  /** Advances only on a save from this editing session. */
+  version: { current: string };
   templateId: string;
   fields: StudioField[];
   /** The directive the document caret currently sits in, or null. */
@@ -289,9 +292,11 @@ export type TemplateStudio = StoreApi<StudioState>;
 export const createTemplateStudio = ({
   templateId,
   fields: initialFields,
+  updatedAt,
 }: TemplateStudioSession): TemplateStudio =>
   createStore<StudioState>((set, get) => ({
     templateId,
+    version: { current: updatedAt },
     fields: initialFields,
     outline: [],
     setOutline: (outline) =>

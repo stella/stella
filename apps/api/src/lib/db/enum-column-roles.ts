@@ -44,6 +44,7 @@ export const ENUM_COLUMN_ROLES = {
     tier: ATTRIBUTE,
   },
   agent_skills: {
+    icon: ATTRIBUTE,
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
     // A library item takes no transitions; publish-draft.ts alone moves it.
@@ -85,6 +86,7 @@ export const ENUM_COLUMN_ROLES = {
   case_law_analysis_failures: {
     code: ATTRIBUTE,
     key_source: ATTRIBUTE,
+    settings_failure: ATTRIBUTE,
   },
   case_law_browse_facet_counts: {
     kind: ATTRIBUTE,
@@ -242,6 +244,9 @@ export const ENUM_COLUMN_ROLES = {
   cell_metadata: {
     entity_feature_gate: ATTRIBUTE,
   },
+  chat_agent_permissions: {
+    harness: ATTRIBUTE,
+  },
   // What a site note records; a replacement may change it either way.
   chat_browser_site_notes: {
     kind: ATTRIBUTE,
@@ -395,6 +400,9 @@ export const ENUM_COLUMN_ROLES = {
   correspondence_drop_logs: {
     reason: ATTRIBUTE,
   },
+  correspondence_coverings: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   correspondence_filers: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -406,6 +414,7 @@ export const ENUM_COLUMN_ROLES = {
     failure_reason: ATTRIBUTE,
   },
   desktop_edit_sessions: {
+    close_reason: ATTRIBUTE,
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
     on_expiry: ATTRIBUTE,
@@ -571,6 +580,7 @@ export const ENUM_COLUMN_ROLES = {
     billing_mode: ATTRIBUTE,
     document_type: ATTRIBUTE,
     language: ATTRIBUTE,
+    payment_instruction: ATTRIBUTE,
   },
   justifications: {
     entity_feature_gate: ATTRIBUTE,
@@ -784,6 +794,7 @@ export const ENUM_COLUMN_ROLES = {
     provisioning_mode: ATTRIBUTE,
   },
   organization_sso_pending_member: {
+    requested_through: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
   // Either requirement may follow the other at any time.
@@ -803,8 +814,13 @@ export const ENUM_COLUMN_ROLES = {
     local_run_network_mode: ATTRIBUTE,
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
+    read_service: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
+    search_service: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  organization_tool_credentials: {
+    region: ATTRIBUTE,
   },
   owed_work: {
     kind: ATTRIBUTE,
@@ -959,6 +975,9 @@ export const ENUM_COLUMN_ROLES = {
   timer_activity_devices: {
     bundle_id: ATTRIBUTE,
     environment: ATTRIBUTE,
+  },
+  unsaved_document_copies: {
+    format: ATTRIBUTE,
   },
   usage_allocations: {
     reason: ATTRIBUTE,

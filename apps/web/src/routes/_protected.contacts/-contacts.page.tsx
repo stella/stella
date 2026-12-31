@@ -25,6 +25,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { ContactMark } from "@stll/ui/contact-mark";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -71,6 +72,7 @@ import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
+import { pageStays } from "@/lib/account/page-stays";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -105,6 +107,7 @@ import {
 import {
   CONTACT_COLUMNS,
   CONTACT_FILTERS,
+  contactColumnClass,
   contactFilterButton,
   CONTACTS_SEARCH_CLASS,
   CONTACTS_TOOLBAR_BUTTON_SIZE,
@@ -239,6 +242,7 @@ const useContactExport = (selectedIds: readonly string[]) => {
     downloadFile(
       result.value,
       selectedIds.length ? "contacts-selected.csv" : "contacts-export.csv",
+      "non-word",
     );
   };
 
@@ -622,7 +626,10 @@ const ContactCell = ({
         <a
           className="text-muted-foreground hover:text-foreground inline-block max-w-xs align-middle hover:underline"
           href={`mailto:${primaryEmail.address}`}
-          onClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            pageStays("other-app");
+          }}
         >
           <TruncatedText>{primaryEmail.address}</TruncatedText>
         </a>
@@ -717,6 +724,7 @@ const ContactTableRow = ({
           cell.column.id === "select" || cell.column.id === "actions";
         return (
           <TableCell
+            className={cn(contactColumnClass(cell.column.id))}
             key={cell.id}
             onClick={
               stopsRowClick ? (event) => event.stopPropagation() : undefined
@@ -1411,40 +1419,51 @@ const CreateContactDialog = ({
             )}
           </BlockingFields>
           <DialogFooter>
-            <DialogClose
-              disabled={submission.pending}
-              render={<Button variant="outline" />}
-            >
-              {t(
-                extraction.stage === "done" ? "common.close" : "common.cancel",
-              )}
-            </DialogClose>
-            {extraction.stage === "idle" && (
-              <Button
-                loading={submission.pending}
-                disabled={extraction.isExtracting}
-                disabledReason={t("contacts.extractProcuracao.extracting")}
-                type="submit"
-              >
-                {t("common.save")}
-              </Button>
-            )}
-            {extraction.stage === "review" && (
-              <Button
-                disabled={!extraction.canConfirm}
-                disabledReason={resolveExtractedContactImportDisabledReason()}
-                loading={extraction.isConfirming}
-                onClick={() =>
-                  detached(
-                    extraction.confirm(),
-                    "contact-extract-procuracao.confirm",
-                  )
-                }
-                type="button"
-              >
-                {t("contacts.import.confirmAction")}
-              </Button>
-            )}
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose
+                  disabled={submission.pending}
+                  render={<Button variant="outline" />}
+                >
+                  {t(
+                    extraction.stage === "done"
+                      ? "common.close"
+                      : "common.cancel",
+                  )}
+                </DialogClose>
+              }
+              main={
+                (extraction.stage === "idle" ? (
+                  <Button
+                    key="idle"
+                    loading={submission.pending}
+                    disabled={extraction.isExtracting}
+                    disabledReason={t("contacts.extractProcuracao.extracting")}
+                    type="submit"
+                  >
+                    {t("common.save")}
+                  </Button>
+                ) : null) ??
+                (extraction.stage === "review" ? (
+                  <Button
+                    key="review"
+                    disabled={!extraction.canConfirm}
+                    disabledReason={resolveExtractedContactImportDisabledReason()}
+                    loading={extraction.isConfirming}
+                    onClick={() =>
+                      detached(
+                        extraction.confirm(),
+                        "contact-extract-procuracao.confirm",
+                      )
+                    }
+                    type="button"
+                  >
+                    {t("contacts.import.confirmAction")}
+                  </Button>
+                ) : null)
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>

@@ -9,7 +9,6 @@ import {
   CLAUSE_NUMBERING_LEVEL_LIMITS,
   ENTITIES_PER_WORKSPACE_MAX,
   ENTITY_NAME_MAX_LENGTH,
-  FLOW_RUN_INPUT_ENTITIES_MAX,
   PROPERTIES_PER_WORKSPACE_MAX,
   PROPERTY_DEPENDENCIES_PER_PROPERTY_MAX,
   VIEW_FILTERS_MAX,
@@ -168,16 +167,6 @@ export const LIMITS = {
   playbookDefinitionsCount: 100,
   playbookDefinitionsPageSizeDefault: 50,
   playbookDefinitionsPageSizeMax: 100,
-  /** Per-org cap on saved flow (Workflows) definitions. Per-definition size
-   *  is bounded by MAX_FLOW_STEPS in flow-types.ts. */
-  flowDefinitionsCount: 100,
-  flowDefinitionsPageSizeDefault: 50,
-  flowDefinitionsPageSizeMax: 100,
-  /** Page size for a workspace's flow-run history (newest first). */
-  flowRunsPageSizeDefault: 50,
-  flowRunsPageSizeMax: 100,
-  /** Max input documents a single flow run may be launched against. */
-  flowRunInputEntitiesMax: FLOW_RUN_INPUT_ENTITIES_MAX,
   /** Inbox feed page sizes. */
   inboxPageSizeMax: 100,
   signalsPageSizeDefault: 30,
@@ -371,6 +360,7 @@ export const LIMITS = {
   desktopEditSessionStreams: 8,
   clauseVariantsPerClause: 10,
   clauseVersionsPerClause: 50,
+  clauseAutosavesPerClause: 50,
   /** OOXML numbering levels are zero-based and bounded to nine levels. */
   clauseNumberingLevelMin: CLAUSE_NUMBERING_LEVEL_LIMITS.min,
   clauseNumberingLevelMax: CLAUSE_NUMBERING_LEVEL_LIMITS.max,
@@ -514,6 +504,17 @@ export const LIMITS = {
    * cold index costs the request this much rather than its whole budget.
    */
   caseLawProvisionScopeStatementBudgetMs: 1500,
+  /**
+   * The withdrawal status read of a list a person waits for. Past it the list
+   * is answered with its decision text hidden.
+   */
+  caseLawWithdrawalStatusListBudgetMs: 2000,
+  /**
+   * The same read with its wait for a connection. Longer than the statement
+   * limit, so a statement that runs too long is reported as itself and not as
+   * a spent budget.
+   */
+  caseLawWithdrawalStatusListWaitMs: 2500,
   /** Physical citation rows examined by one correlated provision probe. */
   caseLawProvisionLinkProbeMax: 128,
   /**
@@ -1170,6 +1171,27 @@ export const LIMITS = {
    *  this so a send cannot load an unbounded history; sized well above the
    *  compaction trigger so a checkpointed thread's window is unaffected. */
   chatSendHistoryWindowMax: 500,
+  /** Most values one anonymized chat keeps a placeholder for. Every request of
+   *  the chat reads them all and looks them up in what it sends, which at this
+   *  many takes a few seconds of work. A chat at the limit takes no new
+   *  value. */
+  chatThreadPlaceholdersMax: 100_000,
+  /** Most of them one read returns. Room above the limit, which only a new
+   *  value is held to: messages may list more than a chat now takes. */
+  chatThreadPlaceholdersReadMax: 200_000,
+  /** Most values one result of a connected service is remembered for. Those
+   *  past it stay placeholders when they are sent to that service. */
+  chatPlaceholderOriginsPerResultMax: 5000,
+  /** Most different placeholders one call's arguments are looked up for. */
+  chatPlaceholderOriginsPerCallMax: 5000,
+  /**
+   * Longest tool call id a new call gets (UTF-8 bytes). Providers and local
+   * harnesses mint these ids and promise no character set; a path carries one,
+   * and each byte percent-encodes to at most three.
+   */
+  chatToolCallIdBytesMax: 256,
+  /** Largest arguments of one call an approval window shows (bytes). */
+  chatWaitingCallInputBytesMax: 1_048_576,
   /** Max DOCX size for stamp injection (bytes): every stored DOCX, so a
    *  download is never left without its reference for being large. Stamping
    *  rewrites the archive the same way finalizing an upload strips one. */
@@ -1232,6 +1254,22 @@ export const LIMITS = {
    *  retryable. */
   workPoolDocumentMaskMaxWaiters: 8,
   workPoolDocumentMaskMaxWaitMs: 10_000,
+  /** Chat scripts one API process runs at once. Each is a process that may
+   *  reach `chatScriptWorkerRssMaxBytes` inside the API container's limit. */
+  workPoolChatScriptSlots: 2,
+  /** Users whose next script may wait for a slot, and how long, before the
+   *  script is refused as busy. */
+  workPoolChatScriptMaxWaiters: 8,
+  workPoolChatScriptMaxWaitMs: 15_000,
+  /** How long a script may hold its slot. The run's own start and total limits
+   *  end it first. */
+  workPoolChatScriptDeadlineMs: 150_000,
+  /** Scripts of one user that may wait behind that user's running one, each
+   *  up to `workPoolChatScriptMaxWaitMs`: the parallel subagents of one call. */
+  chatScriptMaxWaitersPerUser: 7,
+  /** Resident memory of one script process: the engine's own memory ceiling
+   *  plus the runtime around it. */
+  chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

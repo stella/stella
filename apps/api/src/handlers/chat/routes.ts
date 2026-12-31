@@ -1,3 +1,6 @@
+import createAgentPermission from "@/api/handlers/chat/agent-permissions/create";
+import deleteAgentPermission from "@/api/handlers/chat/agent-permissions/delete";
+import listAgentPermissions from "@/api/handlers/chat/agent-permissions/list";
 import fileChatThreadBrowserDownload from "@/api/handlers/chat/browser-downloads/chat-thread";
 import createBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/create";
 import deleteBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/delete";
@@ -89,6 +92,7 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import steerTurn from "@/api/handlers/chat/turns/steer";
 import updateThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import { routes } from "@/api/http/route";
 
 export const chatRoute = routes(
@@ -102,6 +106,11 @@ export const chatRoute = routes(
     "/tool-grants": { GET: listChatToolGrants, POST: createChatToolGrant },
     "/tool-grants/coverage": { GET: readChatToolGrantCoverage },
     "/tool-grants/:grantId": { DELETE: deleteChatToolGrant },
+    "/agent-permissions": {
+      GET: listAgentPermissions,
+      POST: createAgentPermission,
+    },
+    "/agent-permissions/:permissionId": { DELETE: deleteAgentPermission },
     "/browser-site-grants": {
       GET: listBrowserSiteGrants,
       POST: createBrowserSiteGrant,
@@ -130,6 +139,9 @@ export const chatRoute = routes(
     "/threads/:threadId": { DELETE: deleteThread, PATCH: updateThread },
     "/threads/:threadId/local-run-steps/:callId/content": {
       GET: getLocalRunStepContent,
+    },
+    "/threads/:threadId/waiting-calls/:toolCallId/input": {
+      GET: getWaitingCallInput,
     },
     "/threads/:threadId/model": { PATCH: updateThreadModel },
     "/threads/:threadId/limit-reminder": {

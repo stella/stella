@@ -17,12 +17,14 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { pickDefined } from "@/api/lib/pick-defined";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 import { insertClauseVariants } from "./variant-insert";
 import { clauseVariantReadLimit } from "./variant-read";
@@ -35,6 +37,7 @@ export const createVariantBodySchema = v.object({
 });
 
 export const updateVariantBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   label: v.exactOptional(defaultVarcharSchema),
   body: v.exactOptional(clauseBodySchema),
   /** The variant's new place among the clause's variants, counted from 0. */
@@ -283,6 +286,17 @@ export const updateVariantHandler = async function* ({
         return null;
       }
 
+      const conflict = enforceWritePrecondition({
+        type: "updatedAt",
+        field: "expectedUpdatedAt",
+        resource: "Clause variant",
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        storedUpdatedAt: existing.updatedAt,
+        recovery: "editor",
+      });
+      if (conflict) {
+        return { conflict };
+      }
       const positions =
         place === undefined
           ? []
@@ -371,6 +385,9 @@ export const updateVariantHandler = async function* ({
     );
   }
 
+  if ("conflict" in updated) {
+    return Result.err(updated.conflict);
+  }
   return Result.ok(updated);
 };
 

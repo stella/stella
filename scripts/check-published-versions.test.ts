@@ -1088,7 +1088,7 @@ describe("release CLI output contract", () => {
       exit: 1,
       stdout: "",
       stderr:
-        "::error::npm-publish-lag: 1 package(s) at published-sha are not on npm: @stll/cli@1.2.3 (unpublished). Publish them with publish-npm.yml before releasing again.\npackage    repo   npm latest  status\n@stll/cli  1.2.3  1.2.2       unpublished\n",
+        "::error::npm-publish-lag: 1 package(s) at published-sha are not on npm: @stll/cli@1.2.3 (unpublished). Publish them with publish-npm.yml before releasing again, or list a version that cannot be built in scripts/withheld-npm-versions.json (docs/releases.md).\npackage    repo   npm latest  status\n@stll/cli  1.2.3  1.2.2       unpublished\n",
     });
   });
 

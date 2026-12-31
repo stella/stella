@@ -1,5 +1,203 @@
 # @stll/cli
 
+## 11.4.0
+
+### Minor Changes
+
+- [#13654](https://github.com/stella/stella/pull/13654) [`1e297d6`](https://github.com/stella/stella/commit/1e297d64a173b0601ad00bcb59a17abd44a8b10e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Monthly invoice reports show current excess payments on the selected documents separately from outstanding balances and refunds recorded in the month. When present, the ZIP lists these amounts in `current-excess.csv`.
+
+- [#13651](https://github.com/stella/stella/pull/13651) [`2cd7f10`](https://github.com/stella/stella/commit/2cd7f102f6fdb35cfb4e7939a4582ef301857db4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` reports `unreservedLineNet` on lines with linked credits, including draft reservations. The total including VAT still applies separately.
+
+- [#13673](https://github.com/stella/stella/pull/13673) [`330e081`](https://github.com/stella/stella/commit/330e081ed5788cf4b93395527412876add118eba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella document delete` takes `--confirmed-unsaved-text`. When people have unpublished changes in the document or version, the command deletes nothing and answers `unsaved_text_would_end` with their names, what becomes of the changes, and the value that confirms the deletion.
+
+- [#13677](https://github.com/stella/stella/pull/13677) [`df985b5`](https://github.com/stella/stella/commit/df985b59a2e5de3398a79c950c58699934017b9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a draft command for domestic CZK invoices requesting cash or card when enabled. Finalizing such a draft requires confirming the payment instruction and the absence of XML export.
+
+- [#13643](https://github.com/stella/stella/pull/13643) [`9027147`](https://github.com/stella/stella/commit/902714791d5c8020b8d8de9418b5e5cdeaf8e782) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Standalone executables are released under `cli-v<version>`, and `stella update` installs from there. An executable installed earlier cannot update itself to this version: install it again, for example with `npm install -g @stll/cli`.
+
+### Patch Changes
+
+- [#13578](https://github.com/stella/stella/pull/13578) [`4c28aee`](https://github.com/stella/stella/commit/4c28aeec538ae517964638df8987d15166ad42a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let the audit log filter take `chat_agent_permission`, the kind for what members let AI do without asking.
+
+## 11.3.0
+
+### Minor Changes
+
+- [#13547](https://github.com/stella/stella/pull/13547) [`56b65d1`](https://github.com/stella/stella/commit/56b65d17200f17d5eb36f0f6688b89beb1032c82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability matters correspondence-list` and `correspondence-get` return `coverings`: what a forwarder sent with an original message. `correspondence-get` also returns `coveringOf`, the original such a message belongs to.
+
+- [#13209](https://github.com/stella/stella/pull/13209) [`aecb58c`](https://github.com/stella/stella/commit/aecb58c61f5c74491d94d5bb792e035823cf5e4b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices transition` issues a credit note with a `credited_line` only when its other lines state VAT that the original states. `stella capability invoices get` answers `vat_is_final` when the credit notes that hold a replacement can no longer be voided.
+
+- [#13563](https://github.com/stella/stella/pull/13563) [`286dc4f`](https://github.com/stella/stella/commit/286dc4f33e8998cc4897e1931f203c20d19f43d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability rates first-create` creates a matter’s first rate table and one person’s hourly rate together.
+
+- [#13487](https://github.com/stella/stella/pull/13487) [`668ba9c`](https://github.com/stella/stella/commit/668ba9c6afbde72ca65f290ffd48002e43102c25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` returns `draftNumber`: whether a draft that was never finalized can take its invoice number, or its seller already used it.
+
+- [#13612](https://github.com/stella/stella/pull/13612) [`7aca249`](https://github.com/stella/stella/commit/7aca249f665558142c33b2f5fc7e8ba82d9e0b70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability rates suggestions-list` lists up to three suggested hourly rates for a time entry.
+
+### Patch Changes
+
+- [#13623](https://github.com/stella/stella/pull/13623) [`ba4d1c2`](https://github.com/stella/stella/commit/ba4d1c2fe52ed59b175fdc7b9417cc9d29967a73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The standalone executables carry the schema pattern engine, so they start without any other file.
+
+- [#13545](https://github.com/stella/stella/pull/13545) [`dad8dcc`](https://github.com/stella/stella/commit/dad8dccde5adc1520346274f53b53210262de020) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comparing document versions answers `unresolvedTrackedChanges`: how many tracked changes of each version could not be accepted or rejected and are still in the compared text. The version list carries the same counts for a saved comparison.
+
+- [#13559](https://github.com/stella/stella/pull/13559) [`8324440`](https://github.com/stella/stella/commit/832444027f3c8ad2504795ff161babf71a8f926b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The tool reference describes how a result names the pages of a PDF that have no text: `missingText` when searching or reading across matters, a partial `contentState` when reading one document.
+
+- [#13479](https://github.com/stella/stella/pull/13479) [`c753190`](https://github.com/stella/stella/commit/c753190e5eb6d3296db8fc71678a401f9e7e58de) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose the sign-in methods available on an installation. The CLI explains when signing in through an organization limits the permissions an app can request and how to connect again.
+
+  DialogProvider now accepts an optional holdDirtyForm callback so an app can keep a dialog open while it contains unsaved changes.
+
+## 11.2.0
+
+### Minor Changes
+
+- [#13283](https://github.com/stella/stella/pull/13283) [`1d53417`](https://github.com/stella/stella/commit/1d53417cf36224c10d6dfbb9428e37f217968fd1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability views update` accepts `removeUnknownFilters: true` on its own to remove filters that stella cannot apply. Ordinary layout edits keep those filters.
+
+- [#13393](https://github.com/stella/stella/pull/13393) [`6887bdb`](https://github.com/stella/stella/commit/6887bdbb350a7fe8f27427f45f4dab457ae81902) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability number-series create` and `update` accept a `nextSequence` the current period continues from. `stella capability number-series draft-preview` shows the next number and the numbers a higher start leaves unused before anything is saved, and `preview` steps over numbers already used.
+
+- [#13273](https://github.com/stella/stella/pull/13273) [`56d462e`](https://github.com/stella/stella/commit/56d462e80fd9493c22c15c8be09c255eba676470) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns emails sent to a matter that were not filed.
+
+### Patch Changes
+
+- [#13385](https://github.com/stella/stella/pull/13385) [`91e9d24`](https://github.com/stella/stella/commit/91e9d24a9cea46df239f81055f237bd1afbbedbd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability chat threads update` accepts the optional `expectedThread`: with `stored`, a chat that no longer exists answers 404 with `chat_thread_not_found` and is not created again.
+
+- [#13449](https://github.com/stella/stella/pull/13449) [`6e2ff91`](https://github.com/stella/stella/commit/6e2ff918a63bd3f5acc6e4076b37f87b7eb9d1b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe how the main practice country sets the default time zone in the organization settings reference.
+
+## 11.1.0
+
+### Minor Changes
+
+- [#13337](https://github.com/stella/stella/pull/13337) [`85f8a5c`](https://github.com/stella/stella/commit/85f8a5c17f484af12f92946e8dfad29e598a300c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `xlsx_payments` to the invoice export formats for reviewing payments, refunds and legacy settlements in a workbook.
+
+- [#13171](https://github.com/stella/stella/pull/13171) [`191a4a2`](https://github.com/stella/stella/commit/191a4a2d046fded05ac07f14e8667efeada49761) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A seller uses an invoice number once for each document type, in all matters: `stella capability invoices transition` refuses to issue an invoice whose typed number the seller already used, and a number series steps over used numbers. Upper and lower case A to Z and white space do not make two numbers different.
+
+- [#13352](https://github.com/stella/stella/pull/13352) [`3427d98`](https://github.com/stella/stella/commit/3427d9856178f4a0764d5151f8d9b0172beec2f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show legacy settlements separately by record date in monthly invoice reports and archives. Payment and refund totals include only recorded movements.
+
+- [#13144](https://github.com/stella/stella/pull/13144) [`1ddaff4`](https://github.com/stella/stella/commit/1ddaff4d54afebe845152dc936e30545491dd8f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A corrected invoice is credited in full, its VAT included, before its replacement is issued: finalize the credit note first, then the replacement, each with `stella capability invoices transition`, which refuses the replacement until then. `stella capability invoices get` names what a replacement waits for (`replacementIssue`), the invoice that replaces a credited one (`creditNoteReplacement`) and the way on after a voided replacement.
+
+- [#13144](https://github.com/stella/stella/pull/13144) [`1ddaff4`](https://github.com/stella/stella/commit/1ddaff4d54afebe845152dc936e30545491dd8f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` says whether a credit note can no longer be voided or reverted to draft: `creditNoteFinal` on the credit note, `final` on each credit note of an original.
+
+- [#11490](https://github.com/stella/stella/pull/11490) [`2939f79`](https://github.com/stella/stella/commit/2939f79cf71f42dcdd24913a384960f0f86207f4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List access with `skills.access.list`. A skill admin can lower a level with `skills.access.update` or remove a grant with `skills.access.remove`. To add or raise access to one skill, open its Share window and review the files. Organization owners and admins can also manage grants for all team skills and add group members without reviewing individual files.
+
+### Patch Changes
+
+- [#13215](https://github.com/stella/stella/pull/13215) [`5006ea4`](https://github.com/stella/stella/commit/5006ea4b7adeb45711b2d733d6a98a2e6790f5d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clarify in the help for `clauses.update` that saving a version compares the working text with the published snapshot.
+
+- [#13199](https://github.com/stella/stella/pull/13199) [`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A credit note over its original's total is refused with `credit_note_exceeds_original`; the hint and `creditLimit` name the largest net amount that still fits, or say that nothing does. Credit notes that miss the original's net and total by no more than VAT rounding credit it in full.
+
+- [#13136](https://github.com/stella/stella/pull/13136) [`2323dfe`](https://github.com/stella/stella/commit/2323dfe1169ddf28f182f997bfc83377e6f4ecec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The capability catalog now includes the optional `protectAiActivity` setting for organization updates.
+
+- [#13355](https://github.com/stella/stella/pull/13355) [`125fa3f`](https://github.com/stella/stella/commit/125fa3f5633d27eeb8c0f57443dff00aa7f0af68) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe what rejecting a redline suggestion answers about the caller's own unfinished edit of the document.
+
+- [#13184](https://github.com/stella/stella/pull/13184) [`9640111`](https://github.com/stella/stella/commit/9640111fd421bd4bde79683702fa4afca3f576a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A credit note keeps the seller of its original invoice: `stella capability invoices create` and `update` refuse another one with `credit_note_seller_differs`, and so does issuing such a draft. The original's seller is accepted even when its profile was archived.
+
+## 11.0.0
+
+### Major Changes
+
+- [#12945](https://github.com/stella/stella/pull/12945) [`d8f91f0`](https://github.com/stella/stella/commit/d8f91f09071347c32a9c4c6c4f3116ec2f74d05b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the `flows` capability commands of the workflows preview, and with them `flows.create.json`, `flows.delete.json`, `flows.get.json`, `flows.list.json`, `flows.runs.cancel.json`, `flows.runs.get.json`, `flows.runs.list.json`, `flows.runs.review.json`, `flows.runs.start.json` and `flows.update.json` from the `./capabilities/*.json` entrypoint.
+
+### Minor Changes
+
+- [#13134](https://github.com/stella/stella/pull/13134) [`692890a`](https://github.com/stella/stella/commit/692890aa5bd6bea7d6236c96fba7ce96a5fc81f3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inbox lists include tasks accepted without a due date and the version of each task. Send that version as `expectedUpdatedAt` when updating a task.
+
+- [#13064](https://github.com/stella/stella/pull/13064) [`f2975f6`](https://github.com/stella/stella/commit/f2975f67968c8bef28d769047d8dacb0a905cecf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices get` says in `workOnRemoval` what deleting or voiding an invoice does to its time entries and expenses. An invoice that a live one replaces cannot be deleted, voided or reverted to draft until that one is gone.
+
+- [#13151](https://github.com/stella/stella/pull/13151) [`96e1735`](https://github.com/stella/stella/commit/96e1735c6a4f1b72812d14159ad00492cf1fec15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clause list entries include a short preview from the description or opening text.
+
+- [#13056](https://github.com/stella/stella/pull/13056) [`df2461e`](https://github.com/stella/stella/commit/df2461ed79e67fd2a0bc6692da72ef436c49888b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability signals acceptances-create` accepts a `dueDate` for the task it creates and assigns that task to you.
+
+- [#12987](https://github.com/stella/stella/pull/12987) [`edab695`](https://github.com/stella/stella/commit/edab6956362bb510b4d93e3d3fee3b542062452b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns items passed on to you in the Inbox and the answers to requests you made.
+
+- [#13074](https://github.com/stella/stella/pull/13074) [`46d1950`](https://github.com/stella/stella/commit/46d19508b3f3ff993792df179b2cea94f77e7e5c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability signals reopenings-create` takes back the answer to an Inbox item, and `stella capability notifications list` also returns requests that are open again.
+
+- [#13017](https://github.com/stella/stella/pull/13017) [`30abb70`](https://github.com/stella/stella/commit/30abb70902b7cb43dbdac7e69ee6b7f09310c3fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The API contract for replacing a style set's source requires `expectedUpdatedAt`, the `updatedAt` read with the style set. A style set changed since is refused with `version_conflict`.
+
+- [#12955](https://github.com/stella/stella/pull/12955) [`bf52b33`](https://github.com/stella/stella/commit/bf52b33ea2bdb5a8268a2958ce50cef12afc75d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice status changes accept the version the caller read, and refuse when the invoice changed since.
+
+- [#13010](https://github.com/stella/stella/pull/13010) [`0f61c96`](https://github.com/stella/stella/commit/0f61c9698fdfb9e4090e9723c60f9f5370fd1b44) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The API contract for storing an edited file as a new document version requires `expectedFieldId`, the file it was made from. A document changed since is refused with `version_conflict`. `stella upload --entity-id` is unaffected.
+
+### Patch Changes
+
+- [#13059](https://github.com/stella/stella/pull/13059) [`848ed94`](https://github.com/stella/stella/commit/848ed946f2105d6cd09cfa99a9ec938c6dc88d3a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Legislation commands can return `windowEnd` for a version whose publisher states until which day it vouches for the wording. Other versions are returned as before.
+
+- [#13020](https://github.com/stella/stella/pull/13020) [`04944cb`](https://github.com/stella/stella/commit/04944cb2e980d3a32bb433ad63221fd376e44d51) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The description of `capability entities copy` says that a move is refused while an edit holds text that is in no version, and that the answer names the document.
+
+- [#13054](https://github.com/stella/stella/pull/13054) [`6fbfd6f`](https://github.com/stella/stella/commit/6fbfd6fc0b39bf422c4bc46c6411b9594bb20263) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Send the version read before editing when replacing a record, a field, or a list order. Reload and reconcile changes if the version has moved.
+
+- [#12994](https://github.com/stella/stella/pull/12994) [`9295169`](https://github.com/stella/stella/commit/929516912440e081bd9d9b3802a2cf2cb6513327) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the capability catalog for document recovery.
+
+- [#13090](https://github.com/stella/stella/pull/13090) [`b5b5723`](https://github.com/stella/stella/commit/b5b57239a07073330e7e0c4b94ea19ce98f5db4f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `capability entities copy` names the number of task links a move would remove, and takes that number as `confirmedTaskLinks` to go ahead.
+
+- [#13109](https://github.com/stella/stella/pull/13109) [`2d983e4`](https://github.com/stella/stella/commit/2d983e4787066589afd8086eac9cfd0b7fd73be4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability time-entries approval-queue-list` shows owners and admins the submitted entries without an approver who can decide them: one whose role allows it and who reaches the matter.
+
+- [#13032](https://github.com/stella/stella/pull/13032) [`5d83e70`](https://github.com/stella/stella/commit/5d83e7039561f584928a83936065813064c36197) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow the skill update command to set an icon. Export `SkillMark` from `./skill-mark`, the shared icon names and checks from `./skill-icon`, and the corresponding line icons from `./icons`.
+- Updated dependencies [[`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831), [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857)]:
+  - @stll/agent-input@0.9.0
+
+## 10.1.0
+
+### Minor Changes
+
+- [#12906](https://github.com/stella/stella/pull/12906) [`e136c17`](https://github.com/stella/stella/commit/e136c1759a628e70deeeea9f6a9de5e9179358d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` lists one row per task, document or other item, with its newest event and how many are unread, and `notifications read-state-update` marks the item's earlier unread events read with it.
+
+- [#12907](https://github.com/stella/stella/pull/12907) [`28c7fcf`](https://github.com/stella/stella/commit/28c7fcfc2f26c645f32031a650ea6c02b0df42db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Silence a task, or let its news through again, with `tasks mute-state-update`. `tasks mute-state-get` and the notifications list say whether a task is muted.
+
+- [#12839](https://github.com/stella/stella/pull/12839) [`243c9ef`](https://github.com/stella/stella/commit/243c9effa9801a1b1b4025b0b3d4b3b0b6cb626b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` also returns comments on your chats and chats shared with you by name, each with the `commentId` it is about.
+
+### Patch Changes
+
+- [#12933](https://github.com/stella/stella/pull/12933) [`f0a4946`](https://github.com/stella/stella/commit/f0a49468b5acedc05edfdf149c602d84a3f2aeaf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability inbox` lists what waits for you: tasks, requests and hearings. It can put an item off until a later day or mark a hearing as seen.
+
+- [#12950](https://github.com/stella/stella/pull/12950) [`7fad9e9`](https://github.com/stella/stella/commit/7fad9e92217633c416cc304048e3350fd1542a27) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Raise the default MCP request timeout to 45 seconds so queued public reads have time to finish.
+
+- [#12922](https://github.com/stella/stella/pull/12922) [`b7938ed`](https://github.com/stella/stella/commit/b7938edce1773853722ad0c5e5e4cb69289a53f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The reference says how a suggestion for a changed law waits for a member's own computer, whether a skill cites a law, where a suggestion was written, and that AI availability says whether one is being written now.
+
+- [#12881](https://github.com/stella/stella/pull/12881) [`0dc6fb0`](https://github.com/stella/stella/commit/0dc6fb07bf56c18f5f540bbb789123a6d26a172c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The reference for resuming a timer says to review the changed time entry and discard the timer.
+
+- [#12954](https://github.com/stella/stella/pull/12954) [`d219a55`](https://github.com/stella/stella/commit/d219a55f3cbe0eee6de838b114b8b236114abefd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability inbox passed-on-update` passes an item of your Inbox on to a colleague who can open it.
+
+- [#12798](https://github.com/stella/stella/pull/12798) [`e225717`](https://github.com/stella/stella/commit/e22571707c29e65c19793044113239f329d1be6d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The tool registry snapshot lists `suggest_changes`, with which a run on the
+  member's computer suggests changes to the document open beside its chat. No
+  command runs it.
+
+## 10.0.0
+
+### Major Changes
+
+- [#12801](https://github.com/stella/stella/pull/12801) [`a6ed0f7`](https://github.com/stella/stella/commit/a6ed0f7200068c329ac0f6458fb76fede20a78b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability lists items-comments-create` is removed, and with it `lists.items.comments.create.json` from the `./capabilities/*.json` entrypoint. A list item is a task: write its comments with `tasks comments-create`.
+
+### Minor Changes
+
+- [#12810](https://github.com/stella/stella/pull/12810) [`75b3b99`](https://github.com/stella/stella/commit/75b3b99ec62b1dcbb87c1365d475153ed90123b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `preview_template_conditions` reports the reason `at_generation` for a condition that the fill itself decides.
+
+- [#12727](https://github.com/stella/stella/pull/12727) [`38f1b30`](https://github.com/stella/stella/commit/38f1b303f84fb3117883b6b91b93676fcb302e78) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella chat messages list` says where an empty thread's first turn would run, on the member's computer or in the cloud, following the choice the member made last.
+
+- [#12791](https://github.com/stella/stella/pull/12791) [`a816ef0`](https://github.com/stella/stella/commit/a816ef05ec2ef09853fc9f20259a7b4e31b2c512) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Contact updates name the version they were read at: `save_contact` takes `expected_updated_at` with `contact_id`, `contacts.update` takes `expectedUpdatedAt`, and `read_contact` and `save_contact` return `updatedAt`. A contact changed in between is refused and nothing is saved.
+
+- [#12829](https://github.com/stella/stella/pull/12829) [`a380210`](https://github.com/stella/stella/commit/a3802103cd7d9a65d3bcab7cb165fce6e358604d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `tasks assignees-add`, `assignees-move` and `create`, the owner of a governed task, and the person who takes work over from a removed matter member can be anyone who can open the matter, not only people on its team. `tasks people-list` lists them.
+
+- [#12816](https://github.com/stella/stella/pull/12816) [`b3e7f15`](https://github.com/stella/stella/commit/b3e7f151d277d68eb0a85ed8872ac298686567f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Time entry and expense commands accept the version the caller read, and refuse a write when the entry changed since.
+
+- [#12739](https://github.com/stella/stella/pull/12739) [`cac6433`](https://github.com/stella/stella/commit/cac643342ec16ba0c0c1eaf21eee8ebce510561e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks comments-list`, `comments-create`, `comments-update` and `comments-delete` read and write the comments on a task, and `tasks people-list` lists the people a comment can name.
+
+- [#12730](https://github.com/stella/stella/pull/12730) [`8f99d08`](https://github.com/stella/stella/commit/8f99d08c091f1ec7f6a44b4bff17d9c9cf549ad4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `sharepoint.links.create` and `sharepoint.links.push` start a background write and answer with its run; read how it ended with the new `sharepoint.write-runs.get`. `sharepoint.links.push` takes the `versionId` to write.
+
+- [#12823](https://github.com/stella/stella/pull/12823) [`044ad3e`](https://github.com/stella/stella/commit/044ad3ef0cfc945ea43266ab076523ef9941c91d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Always-mask terms accept the label "reference number", in the organization list and in a matter's.
+
+### Patch Changes
+
+- [#12764](https://github.com/stella/stella/pull/12764) [`2d8ac2d`](https://github.com/stella/stella/commit/2d8ac2d1bb90010a89b0d9cde2f4030533435a11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the MCP client and schema validation dependencies.
+
+- [#12737](https://github.com/stella/stella/pull/12737) [`d8c81d2`](https://github.com/stella/stella/commit/d8c81d2a33b13f0cef85900e91e5b381a30f2db6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `catalogue.install` as supporting keyed retries in the capability catalog and return the id of the installed skill.
+
+- [#12797](https://github.com/stella/stella/pull/12797) [`da28dad`](https://github.com/stella/stella/commit/da28dad9bac1a1d995fc74c312ff5ff99129464f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability tasks comments-create` says that the people on the task and earlier commenters are told of the comment.
+
+- [#12840](https://github.com/stella/stella/pull/12840) [`f122ed6`](https://github.com/stella/stella/commit/f122ed62e18695a2e3720fe20f598aebd37ac816) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep generated command annotations and library import previews aligned with the API, including optional command settings and multi-volume metadata.
+
+- [#12737](https://github.com/stella/stella/pull/12737) [`d8c81d2`](https://github.com/stella/stella/commit/d8c81d2a33b13f0cef85900e91e5b381a30f2db6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `matters.members.add` as supporting keyed retries in the capability catalog.
+
+- [#12849](https://github.com/stella/stella/pull/12849) [`3ba4c71`](https://github.com/stella/stella/commit/3ba4c71512d4bcd588b2f118af19c20c3ee7fd10) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability notifications list` answers with `documentComment`: the comment in a document that a mention points at, or `null`.
+- Updated dependencies [[`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0)]:
+  - @stll/agent-input@0.8.1
+
 ## 9.22.0
 
 ### Minor Changes

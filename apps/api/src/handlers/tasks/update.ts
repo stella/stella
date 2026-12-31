@@ -10,11 +10,9 @@ const updateTask = createSafeHandler(
   {
     effect: "write",
     contract: "replace",
-    precondition: {
-      type: "deferred",
-      baselineId: "apps/api/src/handlers/tasks/update.ts",
-    },
+    precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
     description:
+      "Pass expectedUpdatedAt from the task (createdAt if updatedAt is null). " +
       "Change one task in a matter: name, status, priority, due date, list " +
       "item type, sort order, or the calendar fields of an agenda item " +
       "(kind, start, end, occurrence, reminder, all-day, time zone, " +

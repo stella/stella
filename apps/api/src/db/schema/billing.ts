@@ -22,6 +22,7 @@ import {
   BILLING_CODE_MAX_LENGTH,
   BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
+  INVOICE_PAYMENT_INSTRUCTIONS,
   RATE_TABLE_SCOPES,
   TIME_ENTRY_BILLABLE_DEFAULT,
 } from "@stll/api-contract/billing";
@@ -916,6 +917,14 @@ export const numberSeriesAllocations = p.pgTable(
       })
       .onDelete("cascade"),
     p.index("number_series_allocations_series_idx").on(table.seriesId),
+    // A series gives a number once. Its document type never changes after it is
+    // created, so the type is no part of this key.
+    p
+      .uniqueIndex("number_series_allocations_series_number_uidx")
+      .on(table.seriesId, table.number),
+    p
+      .index("number_series_allocations_org_number_idx")
+      .on(table.organizationId, table.documentType, table.number),
     p
       .foreignKey({
         columns: [table.invoiceId],
@@ -1125,6 +1134,10 @@ export const expenses = p.pgTable(
 export { INVOICE_STATUS, INVOICE_STATUSES };
 export type { InvoiceStatus };
 
+const PAYMENT_INSTRUCTION_VALUES = INVOICE_PAYMENT_INSTRUCTIONS.map(
+  (instruction) => sql.raw(`'${instruction}'`),
+);
+
 export const invoices = p.pgTable(
   "invoices",
   {
@@ -1174,6 +1187,15 @@ export const invoices = p.pgTable(
     // payer's, NULL once any issue's status is unknown (an invoice issued
     // before it was recorded, or without a seller) and before issue.
     issuedSellerVatPayer: p.boolean("issued_seller_vat_payer"),
+    // Requested payment on the document, independent of recorded receipts.
+    // Null leaves the seller's usual payment details in effect.
+    paymentInstruction: p.text("payment_instruction", {
+      enum: INVOICE_PAYMENT_INSTRUCTIONS,
+    }),
+    // An issued invoice whose number an earlier invoice of the same seller and
+    // document type already held before numbers were unique per seller. It
+    // keeps its number, which stays taken. Only the online repair sets this.
+    numberDuplicate: p.boolean("number_duplicate").notNull().default(false),
     // Buyer as it should read on the document, copied when set so a later
     // contact edit does not rewrite an invoice.
     buyerName: p.varchar("buyer_name", { length: 512 }),
@@ -1210,10 +1232,14 @@ export const invoices = p.pgTable(
     sentAt: timestamptz("sent_at"),
     paidAt: timestamptz("paid_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    updatedAt: rowVersion("invoices", "updated_at").notNull(),
   },
   (table) => [
     ...importProvenanceConstraints("invoices", table),
+    p.check(
+      "invoices_payment_instruction_check",
+      sql`${table.paymentInstruction} IS NULL OR (${table.documentType} = 'invoice' AND ${table.paymentInstruction} IN (${sql.join(PAYMENT_INSTRUCTION_VALUES, sql`, `)}))`,
+    ),
     p
       .index("invoices_client_backfill_idx")
       .on(table.id)
@@ -1318,6 +1344,31 @@ export const invoices = p.pgTable(
     p
       .uniqueIndex("invoices_ws_number_uidx")
       .on(table.workspaceId, table.invoiceNumber),
+    // Answers whether a seller's issued invoice already holds a number, marked
+    // duplicates included.
+    p
+      .index("invoices_seller_number_idx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.documentType,
+        sql`stella_invoice_number_key(${table.invoiceNumber}) COLLATE "C"`,
+      )
+      .where(
+        sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
+      ),
+    // One issued invoice per number of a seller. Marked duplicates stay out.
+    p
+      .uniqueIndex("invoices_seller_number_uidx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.documentType,
+        sql`stella_invoice_number_key(${table.invoiceNumber}) COLLATE "C"`,
+      )
+      .where(
+        sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND NOT ${table.numberDuplicate} AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
+      ),
     ...invoicePolicies(table),
     ...reviewResetOwnerPolicies("invoices"),
   ],

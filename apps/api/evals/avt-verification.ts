@@ -260,12 +260,12 @@ const observedDispatch =
       phase,
       sha256: sha256(system),
     });
+    if (options.analytics === undefined) {
+      return await generateTanStackObjectForTask(options);
+    }
     return await generateTanStackObjectForTask({
       ...options,
-      analytics:
-        options.analytics === undefined
-          ? undefined
-          : pricedAnalytics(options.analytics, phase, performance.now()),
+      analytics: pricedAnalytics(options.analytics, phase, performance.now()),
     });
   };
 

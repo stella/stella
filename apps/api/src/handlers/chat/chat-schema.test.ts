@@ -1,6 +1,8 @@
+import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
+import { PROTOCOL_VERSION } from "@tanstack/ai/client";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -697,6 +699,36 @@ describe("native AG-UI request envelope", () => {
     }
   });
 
+  test("accepts the envelope the installed SDK client posts", async () => {
+    const posted: unknown[] = [];
+    const client = new ChatClient({
+      threadId: forwardedProps.threadId,
+      connection: fetchServerSentEvents("https://chat.example/send", {
+        fetchClient: Object.assign(
+          async (_url: string | URL | Request, init?: RequestInit) => {
+            posted.push(JSON.parse(v.parse(v.string(), init?.body)));
+            return new Response(null, { status: 503 });
+          },
+          { preconnect: () => undefined },
+        ),
+      }),
+    });
+    client.attach();
+    try {
+      await client.sendMessage("Continue");
+    } finally {
+      client.detach();
+    }
+    const envelope = v.parse(v.looseObject({ runId: v.string() }), posted[0]);
+    expect(envelope).toHaveProperty("protocolVersion", PROTOCOL_VERSION);
+    // The page supplies the application input; every other field is the SDK's.
+    const sent = {
+      ...envelope,
+      forwardedProps: { ...forwardedProps, runId: envelope.runId },
+    };
+    expect(v.is(agUiSendMessageBodySchema, sent)).toBe(true);
+  });
+
   test("accepts the canonical envelope with a complete native resume batch", () => {
     const resume = [
       {
@@ -900,8 +932,8 @@ describe("validateChatFileParts", () => {
 });
 
 describe("parseMessage", () => {
-  test("pasted text remains identical through parsing persistence and reload", () => {
-    assertProperty(
+  test("pasted text remains identical through parsing persistence and reload", async () => {
+    await assertProperty(
       "pasted text remains identical through parsing persistence and reload",
       fc.property(fc.string(), (text) => {
         const part = createChatPastedTextPart(text);
@@ -1032,7 +1064,7 @@ describe("user message content", () => {
     expect(Result.isOk(result)).toBe(true);
   });
 
-  test("blank composer HTML is refused and any visible word is accepted", () => {
+  test("blank composer HTML is refused and any visible word is accepted", async () => {
     const blankFragment = fc.constantFrom(
       "<p>",
       "</p>",
@@ -1043,7 +1075,7 @@ describe("user message content", () => {
       "&nbsp;",
       "<p><br></p>",
     );
-    assertProperty(
+    await assertProperty(
       "blank composer HTML is refused and any visible word is accepted",
       fc.property(
         fc.array(blankFragment, { minLength: 1, maxLength: 12 }),
@@ -1080,7 +1112,7 @@ describe("validateMessage", () => {
   test("approval inputs compare by resolved identity only in declared ref fields", async () => {
     await assertProperty(
       "approval inputs compare by resolved identity only in declared ref fields",
-      fc.asyncProperty(fc.uuid(), fc.string(), async (id, text) => {
+      fc.property(fc.uuid(), fc.string(), async (id, text) => {
         const workspaceId = toSafeId<"workspace">(`matter-${id}`);
         const entityId = toSafeId<"entity">(`entity-${id}`);
         const propertyId = toSafeId<"property">(`property-${id}`);
@@ -1390,7 +1422,9 @@ describe("validateMessage", () => {
     if (Result.isError(result)) {
       throw result.error;
     }
-    expect(result.value.message.parts.at(0)).toMatchObject(stored);
+    expect(result.value.message.parts.at(0)).toEqual(
+      expect.objectContaining(stored),
+    );
   });
 
   test("legacy history and continuation keep the same owners across tool registrations", async () => {
@@ -3678,6 +3712,54 @@ describe("validateMessage", () => {
     expect(Result.isOk(result)).toBe(true);
   });
 
+  test("keeps how an approved call that was not made ended", async () => {
+    const error = "This call was not made";
+    const ended = { ended: "not-started", error } as const;
+    const withContent = async (content: unknown) =>
+      await validateMessage({
+        message: {
+          id: chatMessageId("msg_call_not_made"),
+          role: "assistant",
+          parts: [
+            {
+              metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+              type: "tool-call",
+              id: "tool-call-1",
+              name: "search-documents",
+              arguments: JSON.stringify({ query: "contract" }),
+              input: { query: "contract" },
+              output: ended,
+              state: "error",
+            },
+            {
+              type: "tool-result",
+              toolCallId: "tool-call-1",
+              content: JSON.stringify(content),
+              error,
+              state: "error",
+            },
+          ],
+        },
+        safeDb: noDbReads,
+        threadId: chatThreadId("thread_call_not_made"),
+        tools: searchTools,
+        userId: userId("user_call_not_made"),
+      });
+
+    const kept = Result.unwrap(await withContent(ended));
+    expect(kept.message.parts.at(0)).toMatchObject({
+      output: ended,
+      state: "error",
+    });
+    for (const other of [
+      { ...ended, error: "Another error" },
+      { ...ended, ended: "completed" },
+      { ...ended, note: "more" },
+    ]) {
+      expect(Result.isError(await withContent(other))).toBe(true);
+    }
+  });
+
   const snapshotDenial = {
     id: chatMessageId("msg_snapshot_denial"),
     role: "assistant",
@@ -4176,11 +4258,13 @@ const SEND_FIELD_WHEN_QUEUED = {
   devModelId: "kept",
   docxEditRepresentation: "kept",
   editApplyMode: "kept",
+  expectedThread: "left_out",
   message: "kept",
   runId: "left_out",
   runMode: "kept",
   runTarget: "kept",
   sendMode: "kept",
+  shownCallInputs: "not_queued",
   shownPlace: "kept",
   threadId: "left_out",
   toolScope: "kept",

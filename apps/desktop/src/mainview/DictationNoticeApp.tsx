@@ -23,6 +23,7 @@ import {
 } from "./dictation-notice";
 import type {
   DictationNoticeAction,
+  DictationNoticeKind,
   DictationNoticeSnapshot,
 } from "./dictation-notice";
 
@@ -36,20 +37,21 @@ const NOTICE_CHANGED_EVENT = "dictation-notice-changed";
  */
 const DictationNoticeApp = () => {
   const t = useTranslations("dictation.notice");
-  const systemDefault = useTranslations("dictation.microphone")(
-    "systemDefault",
-  );
+  const microphoneT = useTranslations("dictation.microphone");
+  const trayT = useTranslations("tray");
   const [snapshot, setSnapshot] = useState<DictationNoticeSnapshot | null>(
     null,
   );
 
   useMountEffect(() => {
     let disposed = false;
+    let latestRequest = 0;
     const read = async () => {
+      const requestId = ++latestRequest;
       const result = await Result.tryPromise(async () =>
         invoke<unknown>("dictation_notice_get_state"),
       );
-      if (disposed) {
+      if (disposed || requestId !== latestRequest) {
         return;
       }
       if (Result.isError(result) || !isDictationNoticeSnapshot(result.value)) {
@@ -70,9 +72,14 @@ const DictationNoticeApp = () => {
       handler: () => {
         void read();
       },
-      onError: reportFailure,
+      onError: () => {
+        reportFailure();
+        void read();
+      },
+      onSubscribed: () => {
+        void read();
+      },
     });
-    void read();
     return () => {
       disposed = true;
       stopListening();
@@ -83,7 +90,7 @@ const DictationNoticeApp = () => {
     return <main className="dictation-notice-window" />;
   }
   const copy = dictationNoticeCopy(snapshot, DESKTOP_PLATFORM);
-  const usingDevice = snapshot.inputDevice ?? systemDefault;
+  const usingDevice = snapshot.inputDevice ?? microphoneT("systemDefault");
 
   return (
     <main
@@ -96,12 +103,18 @@ const DictationNoticeApp = () => {
       />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         <p className="text-sm font-medium">
-          {t(copy.title, { missing: snapshot.missing ?? "" })}
+          {copy.title === "noSound"
+            ? microphoneT("noSound", { device: usingDevice })
+            : t(copy.title, { missing: snapshot.missing ?? "" })}
         </p>
         <p className="text-muted-foreground text-xs leading-snug">
-          {t(copy.body, { device: usingDevice })}
+          {copy.body === "pasteUnreadBody"
+            ? t(copy.body, { shortcut: copy.shortcut })
+            : t(copy.body, { device: usingDevice })}
         </p>
-        {snapshot.inputDevice === null || copy.body === "missingBody" ? null : (
+        {snapshot.inputDevice === null ||
+        copy.body === "missingBody" ||
+        copy.title === "noSound" ? null : (
           <p className="text-muted-foreground text-xs">
             {t("inputDevice", { device: snapshot.inputDevice })}
           </p>
@@ -110,34 +123,42 @@ const DictationNoticeApp = () => {
           {copy.action === null ? null : (
             <Button
               onClick={() => {
-                respond("fix");
+                respond(
+                  copy.action === "chooseMicrophone"
+                    ? "chooseMicrophone"
+                    : "fix",
+                  snapshot.kind,
+                  copy.action === "retype"
+                    ? (snapshot.retypeGeneration ?? undefined)
+                    : undefined,
+                );
               }}
               size="sm"
             >
-              {t(copy.action)}
+              {copy.action === "retype"
+                ? trayT("dictationRetype")
+                : t(copy.action)}
             </Button>
           )}
-          {copy.action === "chooseMicrophone" ||
-          snapshot.kind === "modelWithdrawn" ||
-          snapshot.kind === "lengthLimit" ||
-          snapshot.kind === "instructionNotApplied" ? null : (
+          {snapshot.kind === "microphone" ||
+          snapshot.kind === "nothingHeard" ? (
             <Button
               onClick={() => {
-                respond("chooseMicrophone");
+                respond("chooseMicrophone", snapshot.kind);
               }}
               size="sm"
               variant="outline"
             >
               {t("chooseMicrophone")}
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
       <Button
         aria-label={t("dismiss")}
         className="shrink-0"
         onClick={() => {
-          respond("dismiss");
+          respond("dismiss", snapshot.kind);
         }}
         size="icon-xs"
         variant="ghost"
@@ -148,9 +169,18 @@ const DictationNoticeApp = () => {
   );
 };
 
-const respond = (action: DictationNoticeAction) => {
+const respond = (
+  action: DictationNoticeAction,
+  kind: DictationNoticeKind,
+  generation?: number,
+) => {
   void Result.tryPromise(async () =>
-    invoke("dictation_notice_respond", { action }),
+    invoke(
+      "dictation_notice_respond",
+      generation === undefined
+        ? { action, kind }
+        : { action, generation, kind },
+    ),
   ).then((result) => {
     if (Result.isError(result)) {
       reportFailure();

@@ -117,7 +117,7 @@ jobs:
       # run from the workflow revision; the copy is removed before it can enter
       # the build context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@3696140ee165bd795c038c15e48d33806a8856ac
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling

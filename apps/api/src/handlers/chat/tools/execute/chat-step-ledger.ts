@@ -3,6 +3,7 @@ import type * as v from "valibot";
 
 import {
   CHAT_STEP_LEDGER_LIMITS,
+  type ChatStepAppRead,
   type ChatStepCall,
   type ChatStepCallOutcome,
   type ChatStepFilter,
@@ -52,11 +53,14 @@ import { isRecord } from "@/api/lib/type-guards";
 /** Where one read of a script leaves its answer for the ledger. */
 export type ChatStepCallSink = {
   answered: (answer: RegistryReadAnswer) => void;
+  /** The turn named the read for an app to show. */
+  keptForApp: (read: ChatStepAppRead) => void;
 };
 
 /** A sink that keeps nothing, for reads outside a recorded step. */
 const DISCARDING_STEP_CALL_SINK: ChatStepCallSink = {
   answered: () => undefined,
+  keptForApp: () => undefined,
 };
 
 /**
@@ -714,6 +718,7 @@ type RecordStepCallProps = {
 /** One step's ledger, filled as its reads settle. */
 export type ChatStepLedgerRecorder = {
   record: (props: RecordStepCallProps) => void;
+  keepForApp: (read: ChatStepAppRead) => void;
   ledger: () => ChatStepLedger;
 };
 
@@ -721,8 +726,13 @@ export const createChatStepLedgerRecorder = (
   scope?: ChatStepRefScope,
 ): ChatStepLedgerRecorder => {
   const calls: ChatStepCall[] = [];
+  const apps: ChatStepAppRead[] = [];
   let callsOmitted = 0;
   return {
+    // The turn names no more reads than a ledger holds.
+    keepForApp: (read) => {
+      apps.push(read);
+    },
     record: ({ tool, callArgs, answer, outcome }) => {
       if (calls.length >= CHAT_STEP_LEDGER_LIMITS.calls) {
         callsOmitted += 1;
@@ -759,7 +769,11 @@ export const createChatStepLedgerRecorder = (
         ),
       });
     },
-    ledger: () => ({ calls: [...calls], callsOmitted }),
+    ledger: () => ({
+      calls: [...calls],
+      callsOmitted,
+      ...(apps.length === 0 ? {} : { apps: [...apps] }),
+    }),
   };
 };
 
@@ -787,6 +801,7 @@ export const runRecordedStepCall = async <T>({
     answered: (value) => {
       answer = value;
     },
+    keptForApp: recorder.keepForApp,
   };
   // The read's own settlement decides its entry; whatever it resolves or
   // rejects with reaches the script untouched. A read that rejected never

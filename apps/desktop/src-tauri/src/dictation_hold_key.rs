@@ -1,11 +1,12 @@
 //! Which key dictation listens for, and how its presses become dictations.
 //!
-//! On a Mac the default is the right Option key held on its own, which the
-//! system gives no meaning; the speaker can pick another modifier. On Windows the default is the combination of Control, Alt and
-//! Space, which the global shortcut plugin registers without watching any
-//! other key. Holding Control and the Windows key, or the right Control key,
-//! needs a keyboard hook that sees every key going down, so Windows offers
-//! those only as a choice the speaker makes.
+//! On a Mac the default is the right Command key held on its own, which types
+//! no characters; the speaker can pick another modifier. On Windows the
+//! default is the combination of Control, Alt and Space, which the global
+//! shortcut plugin registers without watching any other key. Holding Control and
+//! the Windows key, or the right Control key, needs a keyboard hook that sees
+//! every key going down, so Windows offers those only as a choice the speaker
+//! makes.
 //!
 //! A modifier is also part of shortcuts typed on it, so a press becomes a
 //! dictation only when it is the key alone and held long enough:
@@ -67,9 +68,9 @@ impl HoldChoice {
     &[Self::Combination, Self::ControlWindows, Self::RightControl]
   } else if cfg!(target_os = "macos") {
     &[
+      Self::RightCommand,
       Self::RightOption,
       Self::Fn,
-      Self::RightCommand,
       Self::RightControl,
       Self::Combination,
     ]
@@ -256,6 +257,16 @@ pub enum MenuCommand {
   Cancel,
 }
 
+/// Only the bar of the current hands-free dictation can send these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Control {
+  Pause,
+  Resume,
+  Discard,
+  Finish,
+}
+
 /// What a dictation does about an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -266,6 +277,8 @@ pub enum Action {
   Confirm,
   /// The dictation goes on hands-free; confirms it if not confirmed yet.
   Lock,
+  Pause,
+  Resume,
   /// Stop recording and transcribe.
   Finish,
   /// The speaker cancelled the dictation: stop and keep nothing.
@@ -275,6 +288,10 @@ pub enum Action {
   AskCancel,
   /// The ask to cancel again lapsed: recording goes on as before.
   KeepRecording,
+  /// A clean tap timed out. Discard its recording and offer the key hint.
+  SingleTap,
+  /// As above, but released before the typing delay opened the microphone.
+  UnrecordedTap,
   /// A tap or a shortcut on the key, not a dictation: stop and keep nothing.
   Discard,
 }
@@ -283,10 +300,16 @@ impl Action {
   /// Whether this action ends the dictation in progress.
   pub const fn ends(self) -> bool {
     match self {
-      Self::Finish | Self::Cancel | Self::Discard => true,
+      Self::Finish
+      | Self::Cancel
+      | Self::Discard
+      | Self::SingleTap
+      | Self::UnrecordedTap => true,
       Self::Start
       | Self::Confirm
       | Self::Lock
+      | Self::Pause
+      | Self::Resume
       | Self::AskCancel
       | Self::KeepRecording => false,
     }
@@ -400,18 +423,14 @@ impl Gesture {
     }
     let (state, action) = match self.state {
       State::Waiting { since } => (State::Pressed { since }, Action::Start),
-      // Nothing was recorded, so there is nothing to discard.
-      State::Tapped { .. } => {
-        self.state = State::Idle;
-        return None;
-      }
+      State::Tapped { .. } => (State::Idle, Action::UnrecordedTap),
       State::Pressed { since } => (
         State::Held {
           cancel: CancelConfirm::new(since),
         },
         Action::Confirm,
       ),
-      State::TapPending { .. } => (State::Idle, Action::Discard),
+      State::TapPending { .. } => (State::Idle, Action::SingleTap),
       State::Held { cancel } => (
         State::Held {
           cancel: cancel.lapse(now)?,
@@ -432,8 +451,15 @@ impl Gesture {
   }
 
   /// Every deadline `now` reached, in order.
-  fn elapse_all(&mut self, now: Duration) -> Vec<Action> {
-    std::iter::from_fn(|| self.elapse(now)).collect()
+  pub fn elapse_all(&mut self, now: Duration) -> Vec<Action> {
+    // When already handling the next input, never flash an overdue hint.
+    std::iter::from_fn(|| self.elapse(now))
+      .filter_map(|action| match action {
+        Action::SingleTap => Some(Action::Discard),
+        Action::UnrecordedTap => None,
+        other => Some(other),
+      })
+      .collect()
   }
 
   /// One input at `now`, after the deadlines it comes after: the actions, in
@@ -454,6 +480,49 @@ impl Gesture {
     self.state = state;
     actions.extend_from_slice(stepped);
     actions
+  }
+
+  /// Pointer discard always asks, sharing Escape's deadline. Ignore repeated
+  /// clicks before the user has had time to read the question.
+  pub fn control(&mut self, control: Control, now: Duration) -> Vec<Action> {
+    const READ_PROMPT: Duration = Duration::from_millis(500);
+    let mut actions = self.elapse_all(now);
+    let State::Locked { key, cancel } = self.state else {
+      return actions;
+    };
+    match control {
+      Control::Pause => actions.push(Action::Pause),
+      Control::Resume => actions.push(Action::Resume),
+      Control::Finish => {
+        self.state = Self::after_key(key);
+        actions.push(Action::Finish);
+      }
+      Control::Discard => match cancel {
+        CancelConfirm::Recording { started } => {
+          self.state = State::Locked {
+            key,
+            cancel: CancelConfirm::Asking {
+              started,
+              asked: now,
+            },
+          };
+          actions.push(Action::AskCancel);
+        }
+        CancelConfirm::Asking { asked, .. }
+          if now.saturating_sub(asked) >= READ_PROMPT =>
+        {
+          self.state = Self::after_key(key);
+          actions.push(Action::Cancel);
+        }
+        CancelConfirm::Asking { .. } => {}
+      },
+    }
+    actions
+  }
+
+  /// A delayed start still belongs to the original key down.
+  pub const fn waiting_to_record(&self) -> bool {
+    matches!(self.state, State::Waiting { .. })
   }
 
   /// The keys the listener takes for dictation now.
@@ -937,9 +1006,48 @@ mod tests {
     assert_eq!(gesture.handle(Input::Up, ms(120)), []);
     assert_eq!(gesture.deadline(), Some(ms(120) + DOUBLE_TAP));
     assert_eq!(gesture.claim(), Claim::Nothing);
-    assert_eq!(after_deadline(&mut gesture), Some(Action::Discard));
+    assert_eq!(after_deadline(&mut gesture), Some(Action::SingleTap));
     // The next press is a new dictation.
     assert_eq!(gesture.handle(ALONE, ms(900)), [Action::Start]);
+  }
+
+  #[test]
+  fn only_a_clean_single_tap_offers_the_hint() {
+    for choice in [
+      HoldChoice::RightCommand,
+      HoldChoice::Combination,
+      HoldChoice::RightOption,
+    ] {
+      for duration in [
+        Duration::from_millis(80),
+        MINIMUM_HOLD - Duration::from_millis(1),
+      ] {
+        let mut tap = locking(choice);
+        tap.handle(ALONE, START);
+        tap.handle(Input::Up, START + duration);
+        let deadline = START + duration + DOUBLE_TAP;
+        assert_eq!(tap.elapse(deadline - Duration::from_millis(1)), None);
+        for input in [Input::Ended, Input::Escape, CHORD, ALONE] {
+          let mut interrupted = tap;
+          interrupted.handle(input, deadline - Duration::from_millis(1));
+          assert_eq!(interrupted.elapse(deadline), None);
+        }
+        let expected = if duration < record_delay(choice) {
+          Action::UnrecordedTap
+        } else {
+          Action::SingleTap
+        };
+        assert_eq!(tap.elapse(deadline), Some(expected));
+        assert_eq!(tap.deadline(), None);
+      }
+      for input in [TYPED, MODIFIER, Input::Escape, Input::Ended] {
+        let mut shortcut = locking(choice);
+        shortcut.handle(ALONE, START);
+        shortcut.handle(input, ms(40));
+        shortcut.handle(Input::Up, ms(80));
+        assert_eq!(shortcut.elapse(ms(80) + DOUBLE_TAP), None);
+      }
+    }
   }
 
   #[test]
@@ -1026,6 +1134,46 @@ mod tests {
 
     gesture.handle(ALONE, ms(2_000));
     assert_eq!(gesture.handle(Input::Escape, ms(2_100)), [Action::Discard]);
+  }
+
+  #[test]
+  fn pointer_controls_require_a_lock_and_discard_requires_a_deliberate_confirmation() {
+    for age in [Duration::ZERO, LONG_DICTATION] {
+      let mut gesture = hold_only();
+      gesture.handle(ALONE, START);
+      after_deadline(&mut gesture);
+      for control in [
+        Control::Pause,
+        Control::Resume,
+        Control::Discard,
+        Control::Finish,
+      ] {
+        assert_eq!(gesture.control(control, ms(500)), []);
+      }
+      gesture.handle(Input::Up, ms(600));
+      gesture.menu(MenuCommand::Start, ms(700));
+      let at = ms(700) + age;
+      assert_eq!(gesture.control(Control::Pause, at), [Action::Pause]);
+      assert_eq!(gesture.control(Control::Resume, at), [Action::Resume]);
+      assert_eq!(gesture.control(Control::Discard, at), [Action::AskCancel]);
+      assert_eq!(
+        gesture.control(Control::Discard, at + Duration::from_millis(300)),
+        []
+      );
+      assert_eq!(gesture.claim(), Claim::Locked);
+      assert_eq!(
+        gesture.control(Control::Discard, at + CONFIRM_WINDOW),
+        [Action::KeepRecording, Action::AskCancel]
+      );
+      assert_eq!(
+        gesture.control(
+          Control::Discard,
+          at + CONFIRM_WINDOW + Duration::from_secs(1)
+        ),
+        [Action::Cancel]
+      );
+      assert_eq!(gesture.claim(), Claim::Nothing);
+    }
   }
 
   #[test]
@@ -1227,8 +1375,8 @@ mod tests {
 
   #[cfg(target_os = "macos")]
   #[test]
-  fn a_mac_defaults_to_right_option_and_offers_no_windows_key() {
-    assert_eq!(HoldChoice::OFFERED[0], HoldChoice::RightOption);
+  fn a_mac_defaults_to_right_command_and_offers_no_windows_key() {
+    assert_eq!(HoldChoice::OFFERED[0], HoldChoice::RightCommand);
     assert_eq!(HoldChoice::offered("controlWindows"), None);
   }
 
@@ -1287,7 +1435,7 @@ mod tests {
     once.handle(ALONE, START);
     once.handle(Input::Up, ms(80));
     assert_eq!(once.deadline(), Some(ms(80) + DOUBLE_TAP));
-    assert_eq!(after_deadline(&mut once), None);
+    assert_eq!(after_deadline(&mut once), Some(Action::UnrecordedTap));
     assert_eq!(once.deadline(), None);
   }
 
@@ -1375,6 +1523,12 @@ mod tests {
         });
       }
       (Some(_), Action::Start) => panic!("two dictations at once"),
+      (None, Action::UnrecordedTap) => {}
+      (Some(_), Action::UnrecordedTap) => panic!("a recording was started"),
+      (Some(current), Action::SingleTap) => {
+        assert!(!current.confirmed);
+        *dictation = None;
+      }
       (None, other) => panic!("{other:?} without a dictation"),
       (Some(current), Action::Confirm) => {
         assert!(!current.confirmed, "confirmed twice");
@@ -1385,6 +1539,7 @@ mod tests {
         current.confirmed = true;
       }
       (Some(current), Action::Lock) => current.confirmed = true,
+      (Some(current), Action::Pause | Action::Resume) => assert!(current.confirmed),
       (Some(current), Action::Finish) => {
         assert!(current.confirmed, "typed a dictation never confirmed");
         *dictation = None;

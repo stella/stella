@@ -35,8 +35,21 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
-import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
-import { DIGEST_VERSION, type FailedTest } from "./ci-failure-digest";
+import {
+  DIGEST_VERSION,
+  type FailedTest,
+  testFileCandidates,
+} from "./ci-failure-digest";
+import {
+  CI_WORKFLOW,
+  DIGEST_EVIDENCE,
+  type EvidenceArtifact,
+  FLAKE_REPORT_EVIDENCE,
+  flakeReportFileSchema,
+  HISTORY_WINDOW_DAYS,
+  QUARANTINE_EVIDENCE,
+  RANDOM_ORDER_WORKFLOW,
+} from "./flaky-test-evidence";
 import {
   annotationData,
   annotationProperty,
@@ -54,23 +67,14 @@ import {
   testId,
 } from "./flaky-test-quarantine";
 
-export const HISTORY_WINDOW_DAYS = 7;
 // Distinct commits on which a test failed and then passed before a quarantine
 // is proposed: one retry is noise, a pattern across commits is a flake.
 export const PROPOSAL_THRESHOLD = 3;
 export const PROPOSED_QUARANTINE_DAYS = 14;
 export const HISTORY_ARTIFACT = "flaky-test-history";
 export const HISTORY_FILE = "flaky-test-history.json";
-const FAILURE_DIGEST_ARTIFACT = "ci-failures";
-const FLAKE_REPORT_ARTIFACT = "flake-gate-report";
-const CI_WORKFLOW = "ci.yml";
 const FULL_DEPTH_WORKFLOWS = ["main-heavy.yml", "main-pr-depth.yml"] as const;
 const SHOWN_OBSERVATIONS = 10;
-
-// One report artifact per ci-tests matrix job.
-export const quarantineArtifactName = (
-  shard: (typeof FULL_TEST_JOB_SHARDS)[number],
-): string => `flaky-test-quarantine-${shard}`;
 
 const sourceFields = {
   at: v.string(),
@@ -81,7 +85,8 @@ const sourceFields = {
 const observationSchema = v.variant("kind", [
   // Failed in a CI attempt; a later attempt on the same commit succeeded.
   v.strictObject({ kind: v.literal("retry-pass"), ...sourceFields }),
-  // Failed in some, not all, repeats of the changed-test flake gate.
+  // Failed in some, not all, repeats of the changed-test flake gate or of the
+  // nightly random order.
   v.strictObject({
     kind: v.literal("repeat-flake"),
     ...sourceFields,
@@ -259,17 +264,7 @@ export const resolveTestFile = (
   test: FailedTest,
   exists: (file: string) => boolean,
 ): string | undefined => {
-  const file = path.posix.normalize(test.file);
-  if (path.posix.isAbsolute(file) || file.startsWith("../")) {
-    return undefined;
-  }
-  const directory = /^@stll\/([\w.-]+)$/u.exec(test.scope)?.at(1);
-  let candidates: string[] = [];
-  if (test.scope === "") {
-    candidates = [file];
-  } else if (directory !== undefined) {
-    candidates = [`apps/${directory}/${file}`, `packages/${directory}/${file}`];
-  }
+  const candidates = testFileCandidates(test);
   const found = candidates.filter(exists);
   return found.length === 1 ? found.at(0) : undefined;
 };
@@ -650,7 +645,10 @@ type ScanSummaryOptions = {
   readonly tests: Readonly<Record<string, readonly Observation[]>>;
   readonly registry: Registry;
   readonly proposal: Proposal;
+  /** Artifacts whose content this version cannot parse. */
   readonly skipped: number;
+  /** GitHub reads that failed twice. */
+  readonly unread: number;
   readonly flakyChecks: readonly FlakyCheck[];
 };
 
@@ -674,6 +672,7 @@ export const scanSummary = ({
   registry,
   proposal,
   skipped,
+  unread,
   flakyChecks,
 }: ScanSummaryOptions): string => {
   const section = (id: string): string =>
@@ -685,6 +684,9 @@ export const scanSummary = ({
     `Window: ${HISTORY_WINDOW_DAYS} days. A test is proposed when it failed and passed on the same commit, on ${PROPOSAL_THRESHOLD} commits.`,
     ...(skipped > 0
       ? ["", `${skipped} artifacts could not be read and were skipped.`]
+      : []),
+    ...(unread > 0
+      ? ["", `${unread} GitHub reads failed twice; their evidence is left out.`]
       : []),
     "",
     `Proposed: ${proposal.added.length}. Without an owner: ${proposal.unowned.length}.`,
@@ -776,6 +778,7 @@ const runPagesSchema = v.array(
         head_sha: v.string(),
         conclusion: v.nullable(v.string()),
         run_started_at: v.string(),
+        head_repository: v.nullish(v.object({ full_name: v.string() })),
       }),
     ),
   }),
@@ -813,31 +816,85 @@ const ARTIFACT_EXPIRY_MARGIN_MS = 30 * 60 * 1000;
 const GH_DOWNLOADS_IN_FLIGHT = 8;
 
 /**
- * Each item's GitHub read, {@link GH_DOWNLOADS_IN_FLIGHT} at a time, in input
- * order. The first failure starts no further reads: a broken read would
- * otherwise retry once for every item left.
+ * Reads a scan may lose, over all its evidence. GitHub answers short bursts of
+ * 5xx that outlast one read's own retries; a scan makes well over a thousand
+ * reads, so one lost read must not end it. More than this is an outage or a
+ * broken read, and the scan fails.
  */
-const readEach = async <Item, Value>(
-  items: readonly Item[],
-  read: (item: Item) => Promise<Result<Value, GhCommandError>>,
-): Promise<Result<Value[], GhCommandError>> => {
-  let failure: GhCommandError | undefined;
-  const values = await mapWithConcurrency({
-    items,
-    limit: GH_DOWNLOADS_IN_FLIGHT,
-    operation: async (item): Promise<readonly Value[]> => {
-      if (failure !== undefined) {
-        return [];
-      }
-      const result = await read(item);
-      if (result.isErr()) {
-        failure ??= result.error;
-        return [];
-      }
-      return [result.value];
-    },
+export const MAX_UNREAD_READS = 20;
+
+type ReadEachOptions<Item, Value> = {
+  readonly items: readonly Item[];
+  readonly read: (item: Item) => Promise<Result<Value, GhCommandError>>;
+  /** Reads the scan already lost; the ones lost here are added. */
+  readonly lost: GhCommandError[];
+};
+
+type ReadEachResult<Item, Value> = Result<
+  { readonly values: Value[]; readonly unread: Item[] },
+  GhCommandError
+>;
+
+/**
+ * Each item's GitHub read, {@link GH_DOWNLOADS_IN_FLIGHT} at a time, in input
+ * order. Items that failed are read once more after the others; those that
+ * fail again come back as `unread`, for the caller to say what their absence
+ * means. Past {@link MAX_UNREAD_READS} no further read starts.
+ */
+const readEach = async <Item, Value>({
+  items,
+  read,
+  lost,
+}: ReadEachOptions<Item, Value>): Promise<ReadEachResult<Item, Value>> => {
+  const readValues = new Map<number, Value>();
+  const pass = async (
+    indexed: readonly (readonly [number, Item])[],
+  ): Promise<{
+    failed: (readonly [number, Item])[];
+    errors: GhCommandError[];
+  }> => {
+    const failed: (readonly [number, Item])[] = [];
+    const errors: GhCommandError[] = [];
+    await mapWithConcurrency({
+      items: indexed,
+      limit: GH_DOWNLOADS_IN_FLIGHT,
+      operation: async (entry) => {
+        if (lost.length + errors.length > MAX_UNREAD_READS) {
+          return;
+        }
+        const result = await read(entry[1]);
+        if (result.isErr()) {
+          failed.push(entry);
+          errors.push(result.error);
+          return;
+        }
+        readValues.set(entry[0], result.value);
+      },
+    });
+    return { failed, errors };
+  };
+  let outcome = await pass(items.map((item, index) => [index, item] as const));
+  if (
+    outcome.errors.length > 0 &&
+    lost.length + outcome.errors.length <= MAX_UNREAD_READS
+  ) {
+    outcome = await pass(outcome.failed);
+  }
+  pushEach(lost, outcome.errors);
+  const last = lost.at(-1);
+  if (last !== undefined && lost.length > MAX_UNREAD_READS) {
+    return Result.err(
+      new GhCommandError({
+        message: `More than ${MAX_UNREAD_READS} GitHub reads failed, the last with: ${last.message}`,
+      }),
+    );
+  }
+  return Result.ok({
+    values: [...readValues]
+      .toSorted(([left], [right]) => left - right)
+      .map(([, value]) => value),
+    unread: outcome.failed.map(([, item]) => item),
   });
-  return failure === undefined ? Result.ok(values.flat()) : Result.err(failure);
 };
 
 const artifactPagesSchema = v.array(
@@ -867,19 +924,6 @@ const digestFileSchema = v.object({
       tests: v.array(
         v.object({ scope: v.string(), file: v.string(), name: v.string() }),
       ),
-    }),
-  ),
-});
-
-const flakeReportFileSchema = v.object({
-  results: v.array(
-    v.object({
-      file: v.string(),
-      runs: v.number(),
-      // Reports from before this field judged every run. Once they have left
-      // the history window it can be required.
-      judgedRuns: v.optional(v.number()),
-      failedTests: v.record(v.string(), v.number()),
     }),
   ),
 });
@@ -934,6 +978,8 @@ type CollectOptions = {
 export type Collected = {
   readonly evidence: Evidence;
   readonly skipped: number;
+  /** What each GitHub read that failed twice said. */
+  readonly unread: readonly string[];
 };
 
 type ListWorkflowRunsOptions = Pick<
@@ -944,6 +990,11 @@ type ListWorkflowRunsOptions = Pick<
 // GitHub stops returning runs after this many results for a filtered listing.
 const RUN_LISTING_CAP = 1000;
 const SECOND_MS = 1000;
+/**
+ * The listing ends this long before the scan: a run created while its pages are
+ * read shifts them, so the count and the returned runs would disagree.
+ */
+const RUN_LISTING_SETTLE_MS = 60 * SECOND_MS;
 
 const isoSecond = (ms: number): string =>
   `${new Date(ms).toISOString().slice(0, 19)}Z`;
@@ -1020,25 +1071,31 @@ const listWorkflowRuns = async ({
     start.getUTCMonth(),
     start.getUTCDate(),
   );
-  const lastDay = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate(),
-  );
-  for (const workflow of [CI_WORKFLOW, ...FULL_DEPTH_WORKFLOWS]) {
-    for (let day = firstDay; day <= lastDay; day += DAY_MS) {
+  const end = now.getTime() - RUN_LISTING_SETTLE_MS;
+  for (const workflow of [
+    CI_WORKFLOW,
+    ...FULL_DEPTH_WORKFLOWS,
+    RANDOM_ORDER_WORKFLOW,
+  ]) {
+    for (let day = firstDay; day <= end; day += DAY_MS) {
       const runs = await listCreatedRuns({
         gh,
         repository,
         workflow,
         date: isoDay(day),
         from: day,
-        to: day + DAY_MS - SECOND_MS,
+        to: Math.min(day + DAY_MS - SECOND_MS, end),
       });
       if (runs.isErr()) {
         return runs;
       }
-      pushEach(workflowRuns, runs.value);
+      // Evidence comes from the runs of this repository's branches.
+      pushEach(
+        workflowRuns,
+        runs.value.filter(
+          (run) => run.head_repository?.full_name === repository,
+        ),
+      );
     }
   }
   return Result.ok(workflowRuns);
@@ -1053,14 +1110,19 @@ type ReadReceiptsOptions = {
     readonly headSha: string;
     readonly createdAt: string;
   }[];
+  readonly lost: GhCommandError[];
 };
 
-/** The checks proved by each run that passed a commit an earlier run failed. */
+/**
+ * The checks proved by each run that passed a commit an earlier run failed. A
+ * run whose jobs could not be read proves nothing.
+ */
 const readReceipts = async ({
   gh,
   repository,
   workflowRuns,
   failedCommits,
+  lost,
 }: ReadReceiptsOptions): Promise<
   Result<
     Map<number, { readonly job: string; readonly step: string }[]>,
@@ -1085,25 +1147,79 @@ const readReceipts = async ({
       Date.parse(run.run_started_at) > failedAt
     );
   });
-  const jobs = await readEach(receiptRuns, async (run) =>
-    (
-      await gh([
-        "api",
-        "--paginate",
-        "--slurp",
-        `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-      ])
-    ).map((jobsJson) => ({ runId: run.id, jobsJson })),
-  );
+  const jobs = await readEach({
+    items: receiptRuns,
+    lost,
+    read: async (run) =>
+      (
+        await gh([
+          "api",
+          "--paginate",
+          "--slurp",
+          `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+        ])
+      )
+        .map((jobsJson) => ({ runId: run.id, jobsJson }))
+        .mapError(
+          (error) =>
+            new GhCommandError({
+              message: `Failed to list the jobs of run ${run.id}: ${error.message}`,
+            }),
+        ),
+  });
   return jobs.map(
-    (read) =>
+    ({ values }) =>
       new Map(
-        read.map(({ runId, jobsJson }) => [
+        values.map(({ runId, jobsJson }) => [
           runId,
           successfulJobFamilySteps(jobsJson),
         ]),
       ),
   );
+};
+
+type Located = ArtifactSource & {
+  readonly runId: number;
+  readonly dir: string;
+};
+type Downloaded = {
+  readonly located: readonly Located[];
+  /** Runs whose artifact exists but could not be downloaded. */
+  readonly unreadRunIds: readonly number[];
+};
+
+/**
+ * The quarantine reports, and the runs whose report exists but could not be
+ * read. A quarantined test's failure leaves its run green and shows only in
+ * the report, so such a run is no proof that its tests passed.
+ */
+const readQuarantineReports = async (
+  download: (
+    artifact: EvidenceArtifact,
+  ) => Promise<Result<Downloaded, GhCommandError>>,
+) => {
+  const reports: Evidence["quarantineReports"][number][] = [];
+  const runsWithoutReport = new Set<number>();
+  let skipped = 0;
+  for (const evidence of QUARANTINE_EVIDENCE) {
+    const downloaded = await download(evidence);
+    if (downloaded.isErr()) {
+      return Result.err(downloaded.error);
+    }
+    for (const runId of downloaded.value.unreadRunIds) {
+      runsWithoutReport.add(runId);
+    }
+    for (const { dir, ...source } of downloaded.value.located) {
+      const records = Result.try(() => readQuarantineRecords(dir));
+      if (records.isErr()) {
+        skipped += 1;
+        runsWithoutReport.add(source.runId);
+        continue;
+      }
+      reports.push({ ...source, records: records.value });
+    }
+  }
+  return Result.ok({ reports, runsWithoutReport, skipped });
 };
 
 export const collectEvidence = async ({
@@ -1121,10 +1237,10 @@ export const collectEvidence = async ({
   const workflowRuns = listedRuns.value;
   const listedRunIds = new Set(workflowRuns.map(({ id }) => id));
 
-  type Located = ArtifactSource & { readonly dir: string };
-  const download = async (
-    name: string,
-  ): Promise<Result<Located[], GhCommandError>> => {
+  const lost: GhCommandError[] = [];
+  const download = async ({
+    artifact: name,
+  }: EvidenceArtifact): Promise<Result<Downloaded, GhCommandError>> => {
     const listed = await gh([
       "api",
       "--paginate",
@@ -1178,28 +1294,39 @@ export const collectEvidence = async ({
     }
     // A week holds one digest per failed CI run, and each download is a
     // listing and a fetch: one at a time, the scan outlasts its step.
-    return await readEach(sources, async ({ runId, source }) => {
-      const dir = path.join(workdir, `${runId}-${name}`);
-      const response = await gh([
-        "run",
-        "download",
-        String(runId),
-        "--repo",
-        repository,
-        "--name",
-        name,
-        "--dir",
-        dir,
-      ]);
-      if (response.isErr()) {
-        return Result.err(
-          new GhCommandError({
-            message: `Failed to download ${name} for run ${runId}: ${response.error.message}`,
-          }),
-        );
-      }
-      return Result.ok({ ...source, dir });
+    const downloaded = await readEach({
+      items: sources,
+      lost,
+      read: async ({
+        runId,
+        source,
+      }): Promise<Result<Located, GhCommandError>> => {
+        const dir = path.join(workdir, `${runId}-${name}`);
+        const response = await gh([
+          "run",
+          "download",
+          String(runId),
+          "--repo",
+          repository,
+          "--name",
+          name,
+          "--dir",
+          dir,
+        ]);
+        if (response.isErr()) {
+          return Result.err(
+            new GhCommandError({
+              message: `Failed to download ${name} for run ${runId}: ${response.error.message}`,
+            }),
+          );
+        }
+        return Result.ok({ ...source, runId, dir });
+      },
     });
+    return downloaded.map(({ values, unread }) => ({
+      located: values,
+      unreadRunIds: unread.map(({ runId }) => runId),
+    }));
   };
 
   let skipped = 0;
@@ -1207,24 +1334,24 @@ export const collectEvidence = async ({
     schema: v.GenericSchema<unknown, T>,
     file: string,
   ): T | undefined => {
-    const parsed = existsSync(file)
-      ? v.safeParse(schema, readJson(file))
-      : undefined;
-    if (parsed?.success !== true) {
+    const parsed = Result.try(() => readJson(file)).map((json) =>
+      v.safeParse(schema, json),
+    );
+    if (parsed.isErr() || !parsed.value.success) {
       skipped += 1;
       return undefined;
     }
-    return parsed.output;
+    return parsed.value.output;
   };
 
-  const digests = await download(FAILURE_DIGEST_ARTIFACT);
+  const digests = await download(DIGEST_EVIDENCE);
   if (digests.isErr()) {
     return digests;
   }
-  const parsedDigests = digests.value.flatMap(({ dir, ...source }) => {
+  const parsedDigests = digests.value.located.flatMap(({ dir, ...source }) => {
     const records = readOr(
       digestFileSchema,
-      path.join(dir, "ci-failures.json"),
+      path.join(dir, DIGEST_EVIDENCE.file),
     )?.failures;
     return records === undefined
       ? []
@@ -1243,22 +1370,20 @@ export const collectEvidence = async ({
     repository,
     workflowRuns,
     failedCommits: parsedDigests,
+    lost,
   });
   if (receipts.isErr()) {
     return receipts;
   }
-  const flakeReports = await download(FLAKE_REPORT_ARTIFACT);
+  const flakeReports = await download(FLAKE_REPORT_EVIDENCE);
   if (flakeReports.isErr()) {
     return flakeReports;
   }
-  const quarantineReports: Located[] = [];
-  for (const shard of FULL_TEST_JOB_SHARDS) {
-    const reports = await download(quarantineArtifactName(shard));
-    if (reports.isErr()) {
-      return reports;
-    }
-    pushEach(quarantineReports, reports.value);
+  const quarantine = await readQuarantineReports(download);
+  if (quarantine.isErr()) {
+    return quarantine;
   }
+  skipped += quarantine.value.skipped;
   return Result.ok({
     evidence: {
       runs: workflowRuns.map((run) => ({
@@ -1266,13 +1391,15 @@ export const collectEvidence = async ({
         conclusion: run.conclusion,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
         startedAt: run.run_started_at,
-        successfulChecks: receipts.value.get(run.id) ?? [],
+        successfulChecks: quarantine.value.runsWithoutReport.has(run.id)
+          ? []
+          : (receipts.value.get(run.id) ?? []),
       })),
       digests: parsedDigests,
-      flakeReports: flakeReports.value.flatMap(({ dir, ...source }) => {
+      flakeReports: flakeReports.value.located.flatMap(({ dir, ...source }) => {
         const report = readOr(
           flakeReportFileSchema,
-          path.join(dir, "flake-gate-report.json"),
+          path.join(dir, FLAKE_REPORT_EVIDENCE.file),
         );
         return report === undefined
           ? []
@@ -1289,12 +1416,10 @@ export const collectEvidence = async ({
               },
             ];
       }),
-      quarantineReports: quarantineReports.map(({ dir, ...source }) => ({
-        ...source,
-        records: readQuarantineRecords(dir),
-      })),
+      quarantineReports: quarantine.value.reports,
     },
     skipped,
+    unread: lost.map(({ message }) => message),
   });
 };
 
@@ -1344,10 +1469,51 @@ const latestArtifactSchema = v.object({
   artifacts: v.array(
     v.object({
       expired: v.boolean(),
-      workflow_run: v.nullable(v.object({ id: v.number() })),
+      workflow_run: v.nullable(
+        v.object({
+          id: v.number(),
+          repository_id: v.number(),
+          head_repository_id: v.nullish(v.number()),
+        }),
+      ),
     }),
   ),
 });
+
+/** The run of this repository's branches that published the newest history. */
+const latestHistoryRun = async ({
+  gh,
+  repository,
+}: Pick<LatestHistoryOptions, "gh" | "repository">): Promise<
+  Result<number | undefined, GhCommandError>
+> => {
+  // The listing is newest first, and a short page is the last one.
+  for (let page = 1; ; page += 1) {
+    const listed = await gh([
+      "api",
+      `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=${ARTIFACT_PAGE_SIZE}&page=${page}`,
+    ]);
+    if (listed.isErr()) {
+      return listed;
+    }
+    const { artifacts } = v.parse(
+      latestArtifactSchema,
+      JSON.parse(listed.value),
+    );
+    for (const { expired, workflow_run: run } of artifacts) {
+      if (
+        !expired &&
+        run !== null &&
+        run.head_repository_id === run.repository_id
+      ) {
+        return Result.ok(run.id);
+      }
+    }
+    if (artifacts.length < ARTIFACT_PAGE_SIZE) {
+      return Result.ok(undefined);
+    }
+  }
+};
 
 /** The newest history the scheduled scan published, if any is retained. */
 export const fetchLatestHistory = async ({
@@ -1357,26 +1523,18 @@ export const fetchLatestHistory = async ({
 }: LatestHistoryOptions): Promise<
   Result<History | undefined, GhCommandError>
 > => {
-  const listed = await gh([
-    "api",
-    `repos/${repository}/actions/artifacts?name=${HISTORY_ARTIFACT}&per_page=1`,
-  ]);
-  if (listed.isErr()) {
-    return listed;
+  const runId = await latestHistoryRun({ gh, repository });
+  if (runId.isErr()) {
+    return runId;
   }
-  const latest = v
-    .parse(latestArtifactSchema, JSON.parse(listed.value))
-    .artifacts.find(
-      ({ expired, workflow_run }) => !expired && workflow_run !== null,
-    );
-  if (latest?.workflow_run === undefined || latest.workflow_run === null) {
+  if (runId.value === undefined) {
     return Result.ok(undefined);
   }
   const dir = path.join(workdir, HISTORY_ARTIFACT);
   const fetched = await gh([
     "run",
     "download",
-    String(latest.workflow_run.id),
+    String(runId.value),
     "--repo",
     repository,
     "--name",
@@ -1462,6 +1620,11 @@ const runScan = async (args: readonly string[]): Promise<void> => {
     process.exitCode = 1;
     return;
   }
+  for (const message of collected.value.unread) {
+    console.log(
+      `::warning title=Flake evidence left out::${annotationData(message)}`,
+    );
+  }
   const tests = buildHistory({ evidence: collected.value.evidence, exists });
   const flakyChecks = findFlakyChecks(collected.value.evidence);
   const history: History = {
@@ -1491,6 +1654,7 @@ const runScan = async (args: readonly string[]): Promise<void> => {
         registry,
         proposal,
         skipped: collected.value.skipped,
+        unread: collected.value.unread.length,
         flakyChecks,
       }),
     );

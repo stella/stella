@@ -124,6 +124,7 @@ import {
   useMarginCitationFilter,
 } from "@/features/case-law/components/case-viewer/margin-citation-filter";
 import { READER_ASIDE_RESIZE_SLOT } from "@/features/case-law/components/case-viewer/reader-aside-slots";
+import { UnavailableMarksNotice } from "@/features/case-law/components/case-viewer/unavailable-marks-notice";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";
@@ -1199,6 +1200,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
           </>
         )}
         <GuestAnnotationPrompt count={annotations.guestCount} />
+        <UnavailableMarksNotice marks={annotations.unavailable} />
         <OrphanedAnnotationsNotice
           removal={{ type: "undoable", run: annotations.removeOrphaned }}
           orphaned={shownOrphans(annotations.orphaned, wholeShown)}

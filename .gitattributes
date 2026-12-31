@@ -1,3 +1,28 @@
+# Check every file out as it is stored, whatever core.autocrlf says: publisher
+# captures keep their own line endings, and checks compare generated files.
+* -text
+# Sources are stored with LF, also when an editor writes CRLF.
+*.cjs text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.jsonc text eol=lf
+*.jsx text eol=lf
+*.md text eol=lf
+*.mdx text eol=lf
+*.mjs text eol=lf
+*.mts text eol=lf
+*.rs text eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+# Captured documents are evidence: never rewrite them.
+**/__fixtures__/** -text
+
 # Patch payloads preserve upstream whitespace in their diff context.
 patches/*.patch -whitespace
 packages/pdf-engine/editor/*.patch -whitespace
@@ -30,6 +55,3 @@ packages/cli/capabilities/*.json linguist-generated=true
 # Preserve byte offsets and fixed-width cross-reference rows in PDF fixtures.
 apps/web/src/routes/dev/-components/*.pdf binary
 apps/api/src/tests/fixtures/signed/*.pdf binary
-
-# Keep Rust checkouts consistent with rustfmt on Windows.
-*.rs text eol=lf

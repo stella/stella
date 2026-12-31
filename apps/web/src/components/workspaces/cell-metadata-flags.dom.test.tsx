@@ -35,8 +35,9 @@ const { IntlProvider } = await import("use-intl");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { entitiesKeys } = await import("@/lib/workspaces/queries/entities");
 const { useCellMetadataOverridesStore, cellOverrideKey } =
-  await import("./cell-metadata-overrides-store");
-const { useCellMetadataFlags } = await import("./cell-metadata-flags");
+  await import("../../routes/_protected.workspaces/$workspaceId/-components/cell-metadata-overrides-store");
+const { useCellMetadataFlags } =
+  await import("../../routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags");
 installReadyTranslators("en", messages);
 
 afterEach(() => {

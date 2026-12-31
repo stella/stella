@@ -843,14 +843,16 @@ if (!databaseUrl || !runPostgresTests) {
     const stored = await processDescriptionRun(
       Result.ok({ type: "period_exhausted", until }),
     );
-    expect(stored).toMatchObject({
-      status: "queued",
-      // The refused claim gives its attempt back.
-      attemptCount: 0,
-      claimedBy: null,
-      errorCode: ACTION_ADMISSION_CODES.periodExhausted,
-      nextAttemptAt: until,
-    });
+    expect(stored).toEqual(
+      expect.objectContaining({
+        status: "queued",
+        // The refused claim gives its attempt back.
+        attemptCount: 0,
+        claimedBy: null,
+        errorCode: ACTION_ADMISSION_CODES.periodExhausted,
+        nextAttemptAt: until,
+      }),
+    );
   });
 
   test("a description run whose file is still being read waits without using an attempt", async () => {

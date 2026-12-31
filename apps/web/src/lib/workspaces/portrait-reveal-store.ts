@@ -22,6 +22,8 @@ export type PortraitRevealRef = {
 type PortraitRevealStore = {
   revealed: Readonly<Record<string, Readonly<Record<string, true>>>>;
   reveal: (ref: PortraitRevealRef) => void;
+  /** Back to what an upright phone shows instead of the table. */
+  conceal: (ref: PortraitRevealRef) => void;
   /** Forget every view of `workspaceId` that `keep` rejects. */
   forget: (workspaceId: string, keep: (viewId: string) => boolean) => void;
 };
@@ -39,6 +41,9 @@ export const usePortraitRevealStore = create<PortraitRevealStore>()(
           [workspaceId]: { ...state.revealed[workspaceId], [viewId]: true },
         },
       }));
+    },
+    conceal: ({ workspaceId, viewId }) => {
+      get().forget(workspaceId, (id) => id !== viewId);
     },
     forget: (workspaceId, keep) => {
       const views = get().revealed[workspaceId];

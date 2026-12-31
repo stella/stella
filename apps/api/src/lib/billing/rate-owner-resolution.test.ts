@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { billingCodes, rateEntries, rateTables } from "@/api/db/schema";
@@ -63,6 +63,11 @@ const insertLine = async (
 
 beforeAll(async () => {
   db = await getTestDb();
+});
+
+// Every test owns its organization, matters and cards, so a card one test adds
+// prices nothing in another.
+beforeEach(async () => {
   ids = createTestIds();
   await setupRlsTestData(db, ids);
 

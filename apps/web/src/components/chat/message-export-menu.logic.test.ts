@@ -35,7 +35,20 @@ describe("message export menu", () => {
       ],
     } satisfies PersistedChatMessage;
 
+    const memoryCited = {
+      id: "memory-cited",
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          content:
+            "Northstar is [being sold](#stella-memory=11111111-1111-4111-8111-111111111111).",
+        },
+      ],
+    } satisfies PersistedChatMessage;
+
     expect(hasMessageExportCitations(plain)).toBe(false);
+    expect(hasMessageExportCitations(memoryCited)).toBe(false);
     expect(hasMessageExportCitations(cited)).toBe(true);
     expect(hasMessageExportCitations(officeCited)).toBe(true);
   });

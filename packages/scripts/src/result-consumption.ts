@@ -5,7 +5,11 @@ import path from "node:path";
 import * as ts from "tsrs/ast";
 import { type Checker, IndexKind, type Program, type Type } from "tsrs/async";
 
-import { isPathInside, repoRelativePath } from "@stll/portable-path";
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 
 import {
   CODE_CHECK_LEGS,
@@ -61,8 +65,13 @@ export const scanResultConsumption = async ({
   program,
   checker,
   repositoryRoot,
-  sourceFiles,
+  sourceFiles: requested,
 }: ScanProgramOptions): Promise<ResultConsumptionDiagnostic[]> => {
+  // The program names its files with forward slashes on every platform.
+  const sourceFiles =
+    requested === undefined
+      ? undefined
+      : new Set([...requested].map((file) => portablePath(file)));
   const diagnostics: ResultConsumptionDiagnostic[] = [];
   const reportedDiscardedExpressions = new Set<ts.Expression>();
 
@@ -966,7 +975,13 @@ const createDiagnostic = ({
 };
 
 type CliOptions = (
-  { readonly mode: "all" } | { readonly base: string; readonly mode: "changed" }
+  | { readonly mode: "all" }
+  | {
+      readonly base: string;
+      readonly mode: "changed";
+      /** Leave out the modules that import a changed one. */
+      readonly withoutImporters?: true;
+    }
 ) & { readonly leg?: CodeCheckLeg };
 
 export const parseResultConsumptionArgs = (
@@ -978,7 +993,11 @@ export const parseResultConsumptionArgs = (
   if (legIndex !== -1 && leg === undefined) {
     panic("--leg requires api, web or rest");
   }
+  const withoutImporters = args.includes("--without-importers");
   if (args.includes("--all")) {
+    if (withoutImporters) {
+      panic("--without-importers has no meaning with --all");
+    }
     return { mode: "all", ...(leg === undefined ? {} : { leg }) };
   }
 
@@ -990,6 +1009,7 @@ export const parseResultConsumptionArgs = (
   return {
     base: explicitBase ?? process.env["TURBO_SCM_BASE"] ?? "origin/main",
     mode: "changed",
+    ...(withoutImporters ? { withoutImporters } : {}),
     ...(leg === undefined ? {} : { leg }),
   };
 };
@@ -1187,18 +1207,24 @@ const run = async (): Promise<number> => {
   // them.
   let checkedFiles: string[] | undefined;
   if (changedFiles !== undefined) {
-    const importers = importDependents({
-      repositoryRoot,
-      candidates: importGraphFiles(repositoryRoot),
-      changed: changedFiles,
-    });
+    const withoutImporters =
+      cli.mode === "changed" && cli.withoutImporters === true;
+    const importers = withoutImporters
+      ? new Set<string>()
+      : importDependents({
+          repositoryRoot,
+          candidates: importGraphFiles(repositoryRoot),
+          changed: changedFiles,
+        });
     checkedFiles = [...changedFiles, ...importers]
       .filter((file) =>
         isProductSourcePath(repoRelativePath(repositoryRoot, file)),
       )
       .toSorted();
     console.log(
-      `result-consumption: ${changedFiles.length} changed file(s) and ${importers.size} importer(s), ${checkedFiles.length} product file(s) checked`,
+      withoutImporters
+        ? `result-consumption: ${checkedFiles.length} changed product file(s). Not checked: unchanged callers of a function that now returns a Result; CI checks them.`
+        : `result-consumption: ${changedFiles.length} changed file(s) and ${importers.size} importer(s), ${checkedFiles.length} product file(s) checked`,
     );
     if (checkedFiles.length === 0) {
       return 0;

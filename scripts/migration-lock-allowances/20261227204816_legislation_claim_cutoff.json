@@ -1,0 +1,3 @@
+{
+  "add-column": "The nullable date has no default, so adding it to legislation_documents changes only the catalog. Lock acquisition is bounded by 1s and each statement by 5s."
+}

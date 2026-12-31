@@ -23,6 +23,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/api-test-memory.yml/random-order": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/api-test-memory.yml/refresh": {
     "kind": "priority",
     "qualifier": "Publishes the refreshed API test memory profile as a signed-commit pull request."
@@ -106,6 +110,14 @@
   "candidate:.github/workflows/catalogue-upstream.yml/catalogue-upstream": {
     "kind": "priority",
     "qualifier": "Publishes refreshed catalogue upstream inputs as a signed-commit pull request."
+  },
+  "candidate:.github/workflows/changed-journeys.yml/journeys": {
+    "kind": "ordinary",
+    "qualifier": "Runs the core journeys a pull request can have broken by its own files, report only, with read-only repository and package tokens; no publication or deployment."
+  },
+  "candidate:.github/workflows/changed-journeys.yml/select": {
+    "kind": "ordinary",
+    "qualifier": "Selects those journeys with a read-only repository token; no publication or deployment."
   },
   "candidate:.github/workflows/ci-runner-loss-retry.yml/retry": {
     "kind": "ordinary",
@@ -387,9 +399,25 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/desktop-starts.yml/first": {
+    "kind": "support",
+    "qualifier": "Starts the previous and candidate signed apps on a disposable runner without publishing."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/replacement": {
+    "kind": "support",
+    "qualifier": "Repeats the startup prerequisite only if the first runner never started."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/verdict": {
+    "kind": "support",
+    "qualifier": "Requires both app starts before the platform can pass."
+  },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."
+  },
+  "candidate:.github/workflows/failed-queue-entry.yml/remove": {
+    "kind": "ordinary",
+    "qualifier": "Removes a failed pull request from the merge queue with a pull-request write token while the trial variable allows it; adds, arms and merges nothing."
   },
   "candidate:.github/workflows/flaky-test-quarantine.yml/expiry": {
     "kind": "ordinary",
@@ -447,6 +475,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/manual-checks.yml/install-cache-windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/marketing-screenshots-capture.yml/capture": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -479,6 +511,10 @@
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
+  "candidate:.github/workflows/mobile-fingerprint-check.yml/fingerprint-macos": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/mobile-fingerprint-check.yml/label": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -486,6 +522,14 @@
   "candidate:.github/workflows/mobile-fingerprint-check.yml/release-build": {
     "kind": "ordinary",
     "qualifier": "Read-only unsigned device build on the standard GitHub-hosted xcode-27 runner for public repositories. No release credentials, publication or deployment."
+  },
+  "candidate:.github/workflows/mobile-preview-promotion.yml/replan": {
+    "kind": "priority",
+    "qualifier": "Requests a preview plan on main after a successful stable release. Dispatch only, no checkout or secrets."
+  },
+  "candidate:.github/workflows/mobile-release-plan.yml/builds": {
+    "kind": "ordinary",
+    "qualifier": "Reads release history and production readiness to select the matching main commit. No dispatch or upload."
   },
   "candidate:.github/workflows/mobile-release-plan.yml/release-preview": {
     "kind": "priority",
@@ -626,6 +670,10 @@
   "candidate:.github/workflows/publish-npm.yml/cli-native-sign": {
     "kind": "support",
     "qualifier": "Applies platform signing and verification to built standalone CLI artifacts before publication."
+  },
+  "candidate:.github/workflows/publish-npm.yml/cli-native-smoke": {
+    "kind": "support",
+    "qualifier": "Starts each signed standalone CLI on a fresh runner before publication."
   },
   "candidate:.github/workflows/publish-npm.yml/cli-native-upload": {
     "kind": "priority",
@@ -794,6 +842,22 @@
   "candidate:.github/workflows/release-desktop.yml/carry-forward": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-inputs": {
+    "kind": "support",
+    "qualifier": "Requires the original installers and a live receipt before either platform starts."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-mac": {
+    "kind": "support",
+    "qualifier": "Requires macOS startup on the previous version’s data before publication."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-pair": {
+    "kind": "support",
+    "qualifier": "Records public installer identities for the desktop startup checks."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-windows": {
+    "kind": "support",
+    "qualifier": "Requires Windows startup on the previous version’s data before publication."
   },
   "candidate:.github/workflows/release-desktop.yml/manifest": {
     "kind": "priority",
@@ -971,27 +1035,27 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier21:.github/workflows/audit-branch-protection.yml/audit": {
+  "supplier23:.github/workflows/audit-branch-protection.yml/audit": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier21:.github/workflows/changeset-release-pr.yml/version": {
+  "supplier23:.github/workflows/changeset-release-pr.yml/version": {
     "kind": "priority",
     "qualifier": "Publishes the shared changeset release pull request."
   },
-  "supplier21:.github/workflows/label-sync.yml/sync": {
+  "supplier23:.github/workflows/label-sync.yml/sync": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier21:.github/workflows/npm-independent-release.yml/release": {
+  "supplier23:.github/workflows/npm-independent-release.yml/release": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "supplier21:.github/workflows/pr-lint.yml/pr-lint": {
+  "supplier23:.github/workflows/pr-lint.yml/pr-lint": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "supplier21:.github/workflows/provenance-update.yml/update": {
+  "supplier23:.github/workflows/provenance-update.yml/update": {
     "kind": "priority",
     "qualifier": "Publishes provenance updates with contents write."
   }

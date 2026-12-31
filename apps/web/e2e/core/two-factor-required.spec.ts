@@ -141,7 +141,7 @@ test(
     // The colleague's page asks for matters and its other lists, and is
     // refused as well.
     browserErrors.expectCaptured(
-      /status of 403 \(Forbidden\).*\/(?:v1\/(?:workspaces|chat|notifications|organization-settings|signals)\/|v1\/(?:notifications|organization-settings)\)|api\/auth\/organization\/get-active-member-role)/u,
+      /status of 403 \(Forbidden\)(?: \(https?:\/\/[^/()\s]+\/v1\/inbox\/count\)$|.*\/(?:v1\/(?:workspaces|chat|notifications|organization-settings)\/|v1\/(?:notifications|organization-settings)\)|api\/auth\/organization\/get-active-member-role))/u,
     );
     const other = await openBrowserOf({
       api: null,

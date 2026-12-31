@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 
 import type { SkillState } from "@stll/api-contract";
 import {
@@ -21,10 +22,12 @@ import {
   agentSkillDrafts,
   type AgentSkillOrigin,
   agentSkills,
+  type AgentSkillScope,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
-  canEditActiveSkill,
   canReadActiveSkillBody,
+  skillEditAccess,
 } from "@/api/lib/agent-skills/access";
 import { skillBindingCondition, UNBOUND } from "@/api/lib/agent-skills/binding";
 import type {
@@ -32,6 +35,7 @@ import type {
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
 import { publishedCopyVersion } from "@/api/lib/agent-skills/copy-version";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import {
   readSkillCopy,
   readSkillFolder,
@@ -40,7 +44,7 @@ import {
   skillNotPublished,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readLeading } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -103,7 +107,13 @@ export type AvailableChatSkill = SkillMetadata & {
   /** Applied by `offerSkillsToModel` before any model sees the skill. */
   invocation: SkillInvocation;
 } & (
-    | { source: typeof CHAT_SKILL_SOURCE.installed; id: SafeId<"agentSkill"> }
+    | {
+        source: typeof CHAT_SKILL_SOURCE.installed;
+        id: SafeId<"agentSkill">;
+        /** The word that starts it from a message box, when it has one. */
+        command: string | null;
+        scope: AgentSkillScope;
+      }
     | { source: typeof CHAT_SKILL_SOURCE.builtIn }
   );
 
@@ -316,16 +326,12 @@ const resolveInstalledActiveSkill = async ({
           skillId: activeSkill.skillId,
           state: activeSkill.state,
         },
-        async ({ published }) => {
-          const canEdit = canEditActiveSkill({
-            boundClientId: published.boundClientId,
-            boundWorkspaceId: published.boundWorkspaceId,
-            memberRole,
-            origin: published.origin,
-            scope: published.scope,
-            skillUserId: published.userId,
-            userId,
-          });
+        async ({ published, tier }) => {
+          const canEdit =
+            skillEditAccess({
+              memberRole,
+              skill: { origin: published.origin, tier },
+            }) === "content";
           // A thread keeps the skill it was opened with. One whose member may
           // no longer edit the skill goes on with what everybody gets.
           const state = canEdit ? activeSkill.state : "published";
@@ -348,6 +354,7 @@ const resolveInstalledActiveSkill = async ({
     contents: { canEdit, paths, state },
     draft,
     published,
+    tier,
   } = folder;
   const skill = state === activeSkill.state ? folder.skill : published;
   if (state === "published" && published.publication === "unpublished") {
@@ -361,13 +368,8 @@ const resolveInstalledActiveSkill = async ({
   }
   if (
     !canReadActiveSkillBody({
-      boundClientId: skill.boundClientId,
-      boundWorkspaceId: skill.boundWorkspaceId,
-      enabled: skill.enabled,
       memberRole,
-      origin: skill.origin,
-      scope: skill.scope,
-      skillUserId: skill.userId,
+      skill: { ...skill, tier },
       userId,
     })
   ) {
@@ -406,44 +408,222 @@ const resolveInstalledActiveSkill = async ({
   });
 };
 
-export const listAvailableChatSkillMetadata = async ({
-  bindingScope,
-  organizationId,
-  safeDb,
-  userId,
-}: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> => {
-  const rows = await safeDb((tx) =>
-    tx
-      .select({
-        id: agentSkills.id,
-        scope: agentSkills.scope,
-        name: agentSkills.name,
-        slug: agentSkills.slug,
-        description: agentSkills.description,
-        invocation: agentSkills.invocation,
-        version: agentSkills.version,
-        license: agentSkills.license,
-        compatibility: agentSkills.compatibility,
-        metadata: agentSkills.metadata,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.organizationId, organizationId),
-          eq(agentSkills.enabled, true),
-          or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
-          skillBindingCondition(bindingScope),
-        ),
-      )
-      .orderBy(agentSkills.scope, agentSkills.slug, agentSkills.id)
-      .limit(LIMITS.agentSkillsChatMetadataMax),
-  );
+// JavaScript counts a supplementary character twice against the prompt
+// limit. PostgreSQL counts it once. Only inspect text near the limit.
+const supplementary = "[\u{10000}-\u{10ffff}]";
+const instructionsTooLong = sql<boolean>`case
+  when octet_length(${agentSkills.body}) <= ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS} then false
+  when char_length(${agentSkills.body}) > ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS} then true
+  else char_length(${agentSkills.body}) + regexp_count(${agentSkills.body} collate "C", ${supplementary}) > ${ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS}
+end`;
 
-  if (Result.isError(rows)) {
-    return Result.err(rows.error);
+type ChatSkillCatalogOptions = Omit<ChatSkillContext, "safeDb"> & {
+  forMenu: boolean;
+  catalog: "caller" | "team";
+  builtIn?: ReturnType<typeof listSkillMetadata>;
+  /** Extra installed rows to diagnose, never candidates for slug precedence. */
+  diagnostics?: { curated: SQL; custom: SQL };
+};
+
+const readChatSkillRows = async (
+  tx: Transaction,
+  {
+    forMenu,
+    bindingScope,
+    organizationId,
+    userId,
+    catalog,
+    diagnostics,
+  }: ChatSkillCatalogOptions,
+) => {
+  const visible = and(
+    eq(agentSkills.organizationId, organizationId),
+    catalog === "team"
+      ? eq(agentSkills.scope, "team")
+      : or(eq(agentSkills.scope, "team"), eq(agentSkills.userId, userId)),
+  );
+  const eligible = and(
+    visible,
+    eq(agentSkills.enabled, true),
+    skillBindingCondition(bindingScope),
+  );
+  // Property extraction looks up team slugs directly. Chat and templates take
+  // a leading window before precedence, even for members over today's caps.
+  // C orders ASCII slugs like compareSkillMenuPosition. UUID order matches
+  // their canonical text representation.
+  const order = [
+    sql`${agentSkills.scope} collate "C"`,
+    sql`${agentSkills.slug} collate "C"`,
+    agentSkills.id,
+  ] as const;
+  const limit = LIMITS.agentSkillsChatMetadataMax;
+  const fields = {
+    id: agentSkills.id,
+    icon: agentSkills.icon,
+    origin: agentSkills.origin,
+    long: forMenu ? instructionsTooLong : sql<boolean>`false`,
+    scope: agentSkills.scope,
+    name: agentSkills.name,
+    slug: agentSkills.slug,
+    command: agentSkills.command,
+    description: agentSkills.description,
+    invocation: agentSkills.invocation,
+    version: agentSkills.version,
+    license: agentSkills.license,
+    compatibility: agentSkills.compatibility,
+    metadata: agentSkills.metadata,
+  };
+  if (diagnostics === undefined) {
+    const query = tx.select(fields).from(agentSkills).where(eligible);
+    return catalog === "team"
+      ? await query
+      : await readLeading(query.orderBy(...order), limit);
   }
 
-  return Result.ok(resolveSkillPrecedence(rows.value));
+  // Keep the independently bounded ID sets in SQL. Only one copy of each
+  // row crosses the wire even when it belongs to several sets.
+  const inCatalog =
+    catalog === "team"
+      ? eligible
+      : inArray(
+          agentSkills.id,
+          tx
+            .select({ id: agentSkills.id })
+            .from(agentSkills)
+            .where(eligible)
+            .orderBy(...order)
+            .limit(limit),
+        );
+  const idsFor = (condition: SQL | undefined) =>
+    tx
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(and(visible, condition));
+  return await tx
+    .select({ ...fields, inCatalog: sql<boolean>`${inCatalog}` })
+    .from(agentSkills)
+    .where(
+      inArray(
+        agentSkills.id,
+        unionAll(
+          idsFor(inCatalog),
+          idsFor(diagnostics.custom),
+          idsFor(diagnostics.curated),
+        ),
+      ),
+    );
+};
+
+export const readChatSkillCatalog = async (
+  tx: Transaction,
+  options: ChatSkillCatalogOptions,
+) => {
+  const rows = await readChatSkillRows(tx, options);
+  return {
+    rows,
+    skills: resolveSkillPrecedence(
+      rows.filter((row) => !("inCatalog" in row) || row.inCatalog === true),
+      options.builtIn,
+    ),
+  };
+};
+
+export const listAvailableChatSkillMetadata = async ({
+  safeDb,
+  ...context
+}: ChatSkillContext): Promise<Result<AvailableChatSkill[], SafeDbError>> =>
+  (
+    await safeDb(
+      async (tx) =>
+        await readChatSkillRows(tx, {
+          ...context,
+          forMenu: false,
+          catalog: "caller",
+        }),
+    )
+  ).map(resolveSkillPrecedence);
+
+// A person can explicitly choose a manual skill. Give the picker just its
+// display and selection data, never a catalog for the model.
+const chatSkillChoice = (
+  skill: AvailableChatSkill,
+  details: ReadonlyMap<
+    string,
+    { long: boolean; icon: ReturnType<typeof skillIconOf> }
+  >,
+) => {
+  const display = {
+    name: skill.name,
+    displayName: skill.displayName,
+    description: skill.description,
+    requiresTools: readSkillRequiredTools(skill.metadata).length > 0,
+  };
+  return skill.source === CHAT_SKILL_SOURCE.installed
+    ? ({
+        ...display,
+        long: details.get(skill.id)?.long ?? true,
+        icon: details.get(skill.id)?.icon,
+        source: skill.source,
+        id: skill.id,
+        command: skill.command,
+        scope: skill.scope,
+      } as const)
+    : ({ ...display, source: skill.source } as const);
+};
+
+export type ChatSkillChoice = ReturnType<typeof chatSkillChoice>;
+
+export const listChatSkillChoices = async ({
+  forActiveSkill,
+  ...context
+}: ChatSkillContext & { forActiveSkill: boolean }): Promise<
+  Result<ChatSkillChoice[], SafeDbError>
+> => {
+  const available = await context.safeDb(
+    async (tx) =>
+      await readChatSkillRows(tx, {
+        ...context,
+        forMenu: true,
+        catalog: "caller",
+      }),
+  );
+  if (Result.isError(available)) {
+    return Result.err(available.error);
+  }
+  const details = new Map(
+    available.value.map(
+      (row) => [row.id, { long: row.long, icon: skillIconOf(row) }] as const,
+    ),
+  );
+  const skills = resolveSkillPrecedence(available.value).map((skill) =>
+    chatSkillChoice(skill, details),
+  );
+  if (!forActiveSkill) {
+    return Result.ok(skills);
+  }
+  const { organizationId, safeDb, userId } = context;
+  // An active built-in is selected by name. Like resolveActiveSkillContext,
+  // check shadowing before applying the matter binding. An installed row
+  // outside this matter must neither be selected nor stand in for a built-in.
+  const installed = await findInstalledSkills({
+    bindingScope: ANY_READABLE_BINDING,
+    organizationId,
+    safeDb,
+    skillNames: skills.flatMap((skill) =>
+      skill.source === CHAT_SKILL_SOURCE.builtIn ? [skill.name] : [],
+    ),
+    userId,
+  });
+  if (Result.isError(installed)) {
+    return Result.err(installed.error);
+  }
+  return Result.ok(
+    skills.filter(
+      (skill) =>
+        skill.source === CHAT_SKILL_SOURCE.installed ||
+        resolvesToBuiltInSkill(skill.name, installed.value),
+    ),
+  );
 };
 
 /** A skill the caller can load right now, with the source it came from. */
@@ -888,6 +1068,7 @@ export const loadReadableChatSkillBindings = async ({
 };
 
 type InstalledSkillMetadataRow = {
+  command: string | null;
   compatibility: string | null;
   description: string;
   id: SafeId<"agentSkill">;
@@ -907,6 +1088,7 @@ type InstalledSkillMetadataRow = {
  */
 const resolveSkillPrecedence = (
   installedRows: readonly InstalledSkillMetadataRow[],
+  builtIn = listSkillMetadata(),
 ): AvailableChatSkill[] => {
   const skills: AvailableChatSkill[] = [];
   const seen = new Set<string>();
@@ -919,6 +1101,7 @@ const resolveSkillPrecedence = (
     }
     seen.add(row.slug);
     skills.push({
+      command: row.command,
       compatibility: row.compatibility,
       description: row.description,
       displayName: row.name,
@@ -927,12 +1110,13 @@ const resolveSkillPrecedence = (
       license: row.license,
       metadata: row.metadata,
       name: row.slug,
+      scope: row.scope,
       source: CHAT_SKILL_SOURCE.installed,
       version: row.version,
     });
   }
 
-  for (const skill of listSkillMetadata()) {
+  for (const skill of builtIn) {
     if (seen.has(skill.name)) {
       continue;
     }

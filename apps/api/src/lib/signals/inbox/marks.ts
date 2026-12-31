@@ -1,43 +1,62 @@
 import { Result } from "better-result";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND } from "@stll/api-contract/signals";
 
-import { inboxItemMarks } from "@/api/db/schema";
+import {
+  entities,
+  inboxItemMarks,
+  signals,
+  taskAssignees,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockInboxItem } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   INBOX_ITEM_COLUMNS,
+  reopenedSince,
   waitingInboxItems,
 } from "@/api/lib/signals/inbox/items";
 import type { InboxReader } from "@/api/lib/signals/inbox/items";
+import { signalVisibilityCondition } from "@/api/lib/signals/read";
 
 /**
  * One row of the Inbox. Each kind has its own key: the check that a request
  * names only visible records reads the kind of an ID from its schema.
  */
-export const inboxItemRefSchema = v.variant("type", [
-  v.strictObject({
+export const INBOX_ITEM_REF_ENTRIES = {
+  [INBOX_ITEM_TYPE.TASK]: {
     type: v.literal(INBOX_ITEM_TYPE.TASK),
     taskId: resourceIdSchema("entity"),
-  }),
-  v.strictObject({
+  },
+  [INBOX_ITEM_TYPE.SIGNAL]: {
     type: v.literal(INBOX_ITEM_TYPE.SIGNAL),
     signalId: resourceIdSchema("signal"),
-  }),
+  },
+} as const;
+export const inboxItemRefSchema = v.variant("type", [
+  v.strictObject(INBOX_ITEM_REF_ENTRIES[INBOX_ITEM_TYPE.TASK]),
+  v.strictObject(INBOX_ITEM_REF_ENTRIES[INBOX_ITEM_TYPE.SIGNAL]),
 ]);
 export type InboxItemRef = v.InferOutput<typeof inboxItemRefSchema>;
 
-const itemId = (item: InboxItemRef) =>
+export const itemId = (item: InboxItemRef) =>
   item.type === INBOX_ITEM_TYPE.TASK ? item.taskId : item.signalId;
 
-const itemNotFound = () =>
+/** The row of `item` among those `INBOX_ITEM_COLUMNS` is selected from. */
+export const isInboxItem = (item: InboxItemRef) =>
+  sql`${INBOX_ITEM_COLUMNS.type} = ${item.type} AND ${INBOX_ITEM_COLUMNS.id} = ${itemId(item)}::uuid`;
+
+export const inboxItemNotFound = () =>
   new HandlerError({
     status: 404,
     code: "inbox_item_not_found",
@@ -45,7 +64,7 @@ const itemNotFound = () =>
   });
 
 /** The item, while it waits for the reader: on their list or put off. */
-const waitingItem = async (
+export const waitingItem = async (
   tx: Pick<Transaction, "select">,
   reader: InboxReader,
   item: InboxItemRef,
@@ -57,16 +76,12 @@ const waitingItem = async (
       finishable: INBOX_ITEM_COLUMNS.finishable,
     })
     .from(waitingInboxItems(reader))
-    .where(
-      sql`${INBOX_ITEM_COLUMNS.type} = ${item.type} AND ${INBOX_ITEM_COLUMNS.id} = ${itemId(item)}::uuid`,
-    )
+    .where(isInboxItem(item))
     .limit(1);
   return row ?? null;
 };
 
-type MarkChange = Partial<
-  Pick<typeof inboxItemMarks.$inferInsert, "laterUntil" | "seenAt">
->;
+type MarkChange = { laterUntil: string } | { seenAt: typeof markedAt };
 
 type WriteMarkOptions = {
   tx: Transaction;
@@ -75,12 +90,16 @@ type WriteMarkOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
-type MarkMetadata = { change: string; laterUntil?: string | null };
+type MarkMetadata = {
+  change: string;
+  laterUntil?: string | null;
+  toUserId?: string;
+};
 
 type ItemMatter = (typeof inboxItemMarks.$inferSelect)["workspaceId"];
 
 /** Names the matter: who cannot open it must not read the event either. */
-const markEvent = (
+export const markEvent = (
   item: InboxItemRef,
   workspaceId: ItemMatter,
   metadata: MarkMetadata,
@@ -93,6 +112,33 @@ const markEvent = (
       : AUDIT_RESOURCE_TYPE.SIGNAL,
   resourceId: itemId(item),
   metadata,
+});
+
+/** The database's clock, under `lockInboxItem`; a request's own is too early. */
+export const markedAt = sql<Date>`clock_timestamp()`;
+
+const handedOver = alias(inboxItemMarks, "handed_over");
+
+/** A handover or reopening supersedes the earlier mark. */
+const markExpired = (
+  moment: SQLWrapper,
+  reader: InboxReader,
+  item: InboxItemRef,
+) =>
+  sql`(${reopenedSince(inboxItemMarks.signalId, moment)} OR ${moment} <= (SELECT max(${handedOver.passedOnAt}) FROM ${inboxItemMarks} "handed_over" WHERE ${and(
+    eq(handedOver.passedOnTo, reader.userId),
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? eq(handedOver.entityId, item.taskId)
+      : eq(handedOver.signalId, item.signalId),
+  )}))`;
+
+/**
+ * A day chosen before a hand-over is over for good: the write that moves
+ * `updatedAt` past the hand-over must not bring it back.
+ */
+const standing = (reader: InboxReader, item: InboxItemRef) => ({
+  laterUntil: sql`CASE WHEN ${markExpired(inboxItemMarks.updatedAt, reader, item)}
+    THEN NULL ELSE ${inboxItemMarks.laterUntil} END`,
 });
 
 /** Stores a mark; storing the same one again changes and records nothing. */
@@ -114,17 +160,18 @@ const upsertMark = async (
       entityId: isTask ? item.taskId : null,
       signalId: isTask ? null : item.signalId,
       ...change,
+      updatedAt: markedAt,
     })
     .onConflictDoUpdate({
       target: [
         inboxItemMarks.userId,
         isTask ? inboxItemMarks.entityId : inboxItemMarks.signalId,
       ],
-      set: { ...change, updatedAt: new Date() },
+      set: { ...standing(reader, item), ...change, updatedAt: markedAt },
       setWhere:
-        change.laterUntil === undefined
-          ? isNull(inboxItemMarks.seenAt)
-          : sql`${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date`,
+        "seenAt" in change
+          ? sql`(${inboxItemMarks.seenAt} IS NULL OR ${markExpired(inboxItemMarks.seenAt, reader, item)})`
+          : sql`(${inboxItemMarks.laterUntil} IS DISTINCT FROM ${change.laterUntil}::date OR ${markExpired(inboxItemMarks.updatedAt, reader, item)})`,
     })
     .returning({ id: inboxItemMarks.id });
   if (written.length > 0) {
@@ -154,12 +201,56 @@ const clearMark = async (
   const { tx, reader, item, recordAuditEvent } = options;
   const [cleared] = await tx
     .update(inboxItemMarks)
-    .set({ [mark]: null, updatedAt: new Date() })
+    .set({ ...standing(reader, item), [mark]: null, updatedAt: markedAt })
     .where(and(readersMark(reader, item), isNotNull(inboxItemMarks[mark])))
     .returning({ workspaceId: inboxItemMarks.workspaceId });
   if (cleared !== undefined) {
     await recordAuditEvent(tx, markEvent(item, cleared.workspaceId, metadata));
   }
+};
+
+/**
+ * Whether the reader gave the item to this person and it is still theirs, as
+ * far as the reader can see it now.
+ */
+export const isWithColleague = async (
+  tx: Pick<Transaction, "select">,
+  reader: InboxReader,
+  item: InboxItemRef,
+  toUserId: SafeId<"user">,
+) => {
+  const given = and(
+    readersMark(reader, item),
+    eq(inboxItemMarks.passedOnTo, toUserId),
+  );
+  const [mark] =
+    item.type === INBOX_ITEM_TYPE.TASK
+      ? await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(entities, eq(entities.id, inboxItemMarks.entityId))
+          .innerJoin(
+            taskAssignees,
+            and(
+              eq(taskAssignees.entityId, entities.id),
+              eq(taskAssignees.userId, toUserId),
+            ),
+          )
+          .where(given)
+          .limit(1)
+      : await tx
+          .select({ id: inboxItemMarks.id })
+          .from(inboxItemMarks)
+          .innerJoin(signals, eq(signals.id, inboxItemMarks.signalId))
+          .where(
+            and(
+              given,
+              eq(signals.assigneeUserId, toUserId),
+              signalVisibilityCondition(reader.memberRole),
+            ),
+          )
+          .limit(1);
+  return mark !== undefined;
 };
 
 /** Whether the reader has already ended the item by seeing it. */
@@ -171,7 +262,13 @@ const alreadySeen = async (
   const [mark] = await tx
     .select({ id: inboxItemMarks.id })
     .from(inboxItemMarks)
-    .where(and(readersMark(reader, item), isNotNull(inboxItemMarks.seenAt)))
+    .where(
+      and(
+        readersMark(reader, item),
+        isNotNull(inboxItemMarks.seenAt),
+        sql`NOT ${reopenedSince(inboxItemMarks.signalId, inboxItemMarks.seenAt)}`,
+      ),
+    )
     .limit(1);
   return mark !== undefined;
 };
@@ -184,6 +281,7 @@ export const putInboxItemOff = async (
   options: WriteMarkOptions & { laterUntil: string | null },
 ) => {
   const { tx, reader, item, laterUntil } = options;
+  await lockInboxItem(tx, itemId(item));
   const metadata = { change: "inbox-put-off", laterUntil };
   if (laterUntil === null) {
     await clearMark(options, "laterUntil", metadata);
@@ -199,7 +297,7 @@ export const putInboxItemOff = async (
     }
     const waiting = await waitingItem(tx, reader, item);
     if (waiting === null) {
-      return Result.err(itemNotFound());
+      return Result.err(inboxItemNotFound());
     }
     await upsertMark(options, waiting.workspaceId, { laterUntil }, metadata);
   }
@@ -214,13 +312,14 @@ export const markInboxItemSeen = async (
   options: WriteMarkOptions & { seen: boolean },
 ) => {
   const { tx, reader, item, seen } = options;
+  await lockInboxItem(tx, itemId(item));
   const metadata = { change: seen ? "inbox-seen" : "inbox-unseen" };
   if (seen) {
     const waiting = await waitingItem(tx, reader, item);
     if (waiting === null) {
       return (await alreadySeen(tx, reader, item))
         ? Result.ok({ seen })
-        : Result.err(itemNotFound());
+        : Result.err(inboxItemNotFound());
     }
     const endsBySeeing =
       item.type === INBOX_ITEM_TYPE.TASK
@@ -238,7 +337,7 @@ export const markInboxItemSeen = async (
     await upsertMark(
       options,
       waiting.workspaceId,
-      { seenAt: reader.now },
+      { seenAt: markedAt },
       metadata,
     );
   } else {

@@ -1,6 +1,7 @@
 {
   "platforms": ["apple"],
   "apple": {
-    "modules": ["LayoutMetricsModule"]
+    "modules": ["LayoutMetricsModule"],
+    "appDelegateSubscribers": ["RecycledViewsAppDelegateSubscriber"]
   }
 }

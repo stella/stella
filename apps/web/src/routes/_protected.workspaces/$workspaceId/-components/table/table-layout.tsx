@@ -1,10 +1,10 @@
-import { lazy, Suspense, useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 
 import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useTable } from "@tanstack/react-table";
+import { flexRender, useTable } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -13,20 +13,24 @@ import { useMountEffect } from "@stll/ui/effects";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { useAIKeyGate } from "@/components/require-ai-key";
-import { toTableEntities } from "@/components/workspaces/entity-utils";
+import {
+  getInternalPropertyId,
+  toTableEntities,
+} from "@/components/workspaces/entity-utils";
 import { useSyncJustificationChunks } from "@/components/workspaces/hooks/use-sync-justifications";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
 import {
   useClearEntityFind,
   useEntityTableFind,
 } from "@/components/workspaces/table/use-entity-table-find";
+import { getOrderedColumns } from "@/components/workspaces/table/workspace-grid-order";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
 import { detached } from "@/lib/detached";
 import type { EntityKind, WorkspaceView } from "@/lib/types";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
+import { usePageNumbersShown } from "@/lib/workspaces/page-numbers-store";
 import {
   DEFAULT_ENTITY_WINDOW_SIZE,
   visibleEntityFieldIds,
@@ -37,24 +41,14 @@ import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspace
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
+import { CitedPagesShown } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
 import { useTableColumns } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-columns";
+import { TablePhoneList } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-phone-list";
 import { UploadDocumentsFirstUseScreen } from "@/routes/_protected.workspaces/$workspaceId/-components/upload-documents-screen";
 import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { useSyncSelectedEntities } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-sync-selected-entities";
 import { useViewColumnLayout } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-column-layout";
 import { useViewTableState } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-table-state";
-
-const loadTableDevtoolsGate = async () => {
-  const tableDevtoolsModule =
-    await import("@/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools-gate");
-
-  return tableDevtoolsModule;
-};
-
-// Keeps the devtools package out of production bundles.
-const TableDevtoolsGate = import.meta.env.DEV
-  ? lazy(loadTableDevtoolsGate)
-  : null;
 
 type TableLayoutProps = {
   workspaceId: string;
@@ -74,25 +68,32 @@ const getWorkspaceTableKey = ({
 export const TableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const { openIfAIUnavailable } = useAIKeyGate("workflow.start");
   const tableKey = getWorkspaceTableKey({ workspaceId, viewId: view.id });
+  const pageNumbers = usePageNumbersShown({ workspaceId, viewId: view.id });
 
   useMountEffect(() => {
     openIfAIUnavailable();
   });
 
-  if (isGroupedTableView(view)) {
-    return (
-      <GroupedTableLayout
-        key={tableKey}
-        view={view}
-        workspaceId={workspaceId}
-      />
-    );
-  }
-
   return (
-    <FlatTableLayout key={tableKey} view={view} workspaceId={workspaceId} />
+    <CitedPagesShown value={pageNumbers}>
+      {isGroupedTableView(view) ? (
+        <GroupedTableLayout
+          key={tableKey}
+          view={view}
+          workspaceId={workspaceId}
+        />
+      ) : (
+        <FlatTableLayout key={tableKey} view={view} workspaceId={workspaceId} />
+      )}
+    </CitedPagesShown>
   );
 };
+
+const TASK_DETAILS: readonly string[] = [
+  getInternalPropertyId("status"),
+  getInternalPropertyId("priority"),
+  getInternalPropertyId("due-date"),
+];
 
 const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   const t = useTranslations();
@@ -207,11 +208,37 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
   }
 
   return (
-    <MobileTableOrientationGate
-      fit="container"
-      view={{ workspaceId, viewId: view.id }}
-    >
-      <FindHighlightScope highlight={find.highlight}>
+    <FindHighlightScope highlight={find.highlight}>
+      <TablePhoneList
+        entities={treeData}
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        onLoadMore={() => {
+          detached(fetchNextPage(), "table-layout.phone-list-next-page");
+        }}
+        taskDetails={(id) =>
+          table
+            .getRowModel()
+            .rowsById[id]?.getVisibleCells()
+            .filter((cell) => TASK_DETAILS.includes(cell.column.id))
+            .map((cell) => (
+              <span className="text-muted-foreground text-xs" key={cell.id}>
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              </span>
+            ))
+        }
+        properties={getOrderedColumns({
+          startColumns: table.getStartLeafColumns(),
+          centerColumns: table.getCenterLeafColumns(),
+          endColumns: table.getEndLeafColumns(),
+        })
+          .filter((column) => column.getIsVisible())
+          .map((column) =>
+            properties.find((property) => property.id === column.id),
+          )
+          .filter((property) => property !== undefined)}
+        view={{ workspaceId, viewId: view.id }}
+      >
         <TableWithUploadFooter
           onFolderCreated={startEditing}
           workspaceId={workspaceId}
@@ -227,12 +254,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
             contentMode={tableState.contentMode}
           />
         </TableWithUploadFooter>
-      </FindHighlightScope>
-      {TableDevtoolsGate ? (
-        <Suspense fallback={null}>
-          <TableDevtoolsGate table={table} />
-        </Suspense>
-      ) : null}
-    </MobileTableOrientationGate>
+      </TablePhoneList>
+    </FindHighlightScope>
   );
 };

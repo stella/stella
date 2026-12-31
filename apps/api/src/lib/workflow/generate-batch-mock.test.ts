@@ -5,6 +5,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { generateBatchMock } from "@/api/lib/workflow/generate-batch-mock";
 import type { InputFieldRow } from "@/api/lib/workflow/generate-batch-shared";
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
@@ -35,6 +36,11 @@ const textColumn = (
 test("the stand-in words the answer of the marked column alone", async () => {
   const { aiResults } = Result.unwrap(
     await generateBatchMock({
+      usageMetering: {
+        ...testUsageMetering(),
+        organizationId,
+        workspaceId: toSafeId<"workspace">("workspace_test"),
+      },
       abortSignal: new AbortController().signal,
       admission: testModelAdmission(organizationId),
       batch: {

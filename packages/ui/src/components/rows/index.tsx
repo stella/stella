@@ -471,6 +471,22 @@ const ActionControl = ({
       );
     }
     case "menu": {
+      const [only, ...rest] = action.items;
+      if (only !== undefined && rest.length === 0) {
+        return (
+          <Button
+            aria-label={only.ariaLabel}
+            disabled={disabled || pending}
+            disabledReason={disabledReason}
+            loading={pending}
+            onClick={only.onSelect}
+            size="sm"
+            variant={quietVariant(placement)}
+          >
+            {only.label}
+          </Button>
+        );
+      }
       const Icon = action.icon;
       return (
         <Menu>
@@ -892,6 +908,11 @@ const ItemRow = ({
   value,
 }: ItemRowProps) => {
   const ids = useRowIds();
+  // A disabled item is still there and its status still true: only its
+  // actions stop, so its text keeps full strength and the reason takes the
+  // free line under the title.
+  const reasonAsDescription =
+    state.type === "disabled" && description === undefined;
   return (
     <RowItem media={media} slot="item-row" state={state}>
       <div
@@ -926,10 +947,10 @@ const ItemRow = ({
             help === undefined
           }
           badge={badge}
-          description={description}
+          description={reasonAsDescription ? state.reason : description}
           descriptionId={ids.description}
           help={help}
-          state={state}
+          state={READY}
           title={title}
           titleId={ids.title}
         />
@@ -957,7 +978,7 @@ const ItemRow = ({
             ))}
           </Trailing>
         )}
-        <StateLine state={state} />
+        {!reasonAsDescription && <StateLine state={state} />}
       </div>
     </RowItem>
   );
@@ -1055,7 +1076,18 @@ const RowsGrid = ({
   return (
     <RowsSection description={description} footnote={footnote} title={title}>
       <li className={cn(GRID_LINE_CLASS, "py-2")} data-slot="rows-grid-header">
-        <span aria-hidden="true" />
+        {/* Beside the labels, so the rows start at the same place with and
+            without a reason. */}
+        {reasons.length > 0 ? (
+          <span
+            className="text-muted-foreground text-xs leading-tight text-pretty"
+            id={grid.reasonId}
+          >
+            {reasons.join(" ")}
+          </span>
+        ) : (
+          <span aria-hidden="true" />
+        )}
         <GridCells>
           {columns.map((column, index) => (
             <span
@@ -1070,14 +1102,6 @@ const RowsGrid = ({
             </span>
           ))}
         </GridCells>
-        {reasons.length > 0 && (
-          <span
-            className="text-muted-foreground text-desc col-span-2 pt-1 text-pretty"
-            id={grid.reasonId}
-          >
-            {reasons.join(" ")}
-          </span>
-        )}
       </li>
       <GridColumnsContext value={grid}>{children}</GridColumnsContext>
     </RowsSection>
@@ -1126,7 +1150,7 @@ const GridRow = ({
             <Checkbox
               aria-describedby={describedBy([
                 description === undefined ? null : ids.description,
-                // A column that cannot change says why, once, under the
+                // A column that cannot change says why, once, beside the
                 // headers; each of its boxes points there.
                 column.disabledReason === undefined ? null : grid.reasonId,
               ])}

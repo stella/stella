@@ -8,6 +8,7 @@ import { notificationParamsSchema } from "@/api/handlers/notifications/read-mode
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isLiveNotification } from "@/api/lib/notifications/live-notifications";
 import {
   isLaterNotification,
   readUnreadCountInTx,
@@ -60,6 +61,7 @@ const markNotificationRead = createSafeRootHandler(
             and(
               eq(notifications.userId, user.id),
               eq(notifications.organizationId, session.activeOrganizationId),
+              isLiveNotification(notifications),
               // Preserve the original read instant on a repeat click.
               isNull(notifications.readAt),
               exists(
@@ -69,6 +71,7 @@ const markNotificationRead = createSafeRootHandler(
                   .where(
                     and(
                       eq(opened.id, params.notificationId),
+                      isLiveNotification(opened),
                       or(
                         eq(notifications.id, opened.id),
                         and(
@@ -95,6 +98,7 @@ const markNotificationRead = createSafeRootHandler(
               eq(notifications.id, params.notificationId),
               eq(notifications.userId, user.id),
               eq(notifications.organizationId, session.activeOrganizationId),
+              isLiveNotification(notifications),
             ),
           );
           if (known === 0) {

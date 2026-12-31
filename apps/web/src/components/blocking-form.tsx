@@ -9,7 +9,7 @@ import {
 
 import { DialogFormState } from "@stll/ui/dialog";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
-import { Form, type FormProps } from "@stll/ui/form";
+import { focusDateDraft, Form, type FormProps } from "@stll/ui/form";
 import { cn } from "@stll/ui/utils";
 
 import { type SharedFlight, useSingleFlight } from "@/hooks/use-single-flight";
@@ -78,7 +78,11 @@ export const useBlockingSubmission = ({
     (event: SyntheticEvent<HTMLElement>) => {
       event.preventDefault();
       event.stopPropagation();
-      if (pending || validate?.() === false) {
+      if (
+        pending ||
+        focusDateDraft(event.currentTarget.closest("form")) ||
+        validate?.() === false
+      ) {
         return;
       }
       const owner = event.currentTarget;

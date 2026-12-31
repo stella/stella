@@ -10,6 +10,9 @@ import { at, seedId } from "./seed-utils";
 // read one source of truth here.
 
 export const EXPORT_TABLE_MATTER_LABEL = "ws-export-review";
+/** A company form ("B.V.") brings the stop that ends the sentence. */
+const withOneFullStop = (sentence: string) => sentence.replace(/\.\.$/u, ".");
+
 const EXPORT_TABLE_FILE_COUNT = 72;
 export const EXPORT_TABLE_FOLDER_COUNT = 6;
 
@@ -308,7 +311,7 @@ export const buildExportReviewCitationSeeds = (
     blockIndex: number,
   ): ExportReviewCitationSeed => ({
     fieldSuffix,
-    statement: copy.statements[fieldSuffix](metadata),
+    statement: withOneFullStop(copy.statements[fieldSuffix](metadata)),
     quote: `${label}: ${value}`,
     blockIndex,
   });

@@ -26,12 +26,14 @@ export const INBOX_GROUP = {
   OVERDUE: "overdue",
   TODAY: "today",
   NEXT_DAYS: "next-days",
+  NO_DATE: "no-date",
 } as const;
 export type InboxGroup = (typeof INBOX_GROUP)[keyof typeof INBOX_GROUP];
 export const INBOX_GROUPS = [
   INBOX_GROUP.OVERDUE,
   INBOX_GROUP.TODAY,
   INBOX_GROUP.NEXT_DAYS,
+  INBOX_GROUP.NO_DATE,
 ] as const satisfies readonly InboxGroup[];
 
 /** A dated task enters the list this many days before its day. */

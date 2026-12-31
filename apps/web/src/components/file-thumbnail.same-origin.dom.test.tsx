@@ -92,6 +92,7 @@ test("a recent image file draws the thumbnail of its own file field", () => {
       currentVersionCreatedAt: recent.openedAt,
       currentVersionReference: null,
       extractionFileFieldId: null,
+      hasUnsavedCopies: false,
       emailFilingRefusal: null,
       fields: [
         {

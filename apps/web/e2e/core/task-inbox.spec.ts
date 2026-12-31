@@ -1,3 +1,5 @@
+import { todayFor } from "@stll/time";
+
 import { CORE_WORKFLOW } from "../core/workflows";
 import { answered } from "../helpers/answered";
 import {
@@ -13,6 +15,7 @@ import { matterAgenda, matterAgendaHeading } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { test } from "../helpers/own-organization-test";
 import type { ApiOk } from "../helpers/route-mock";
+import { nameSignedInUser } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -38,6 +41,7 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const colleagueSession = await readOrganizationSession(member.api);
     const secondColleagueApi = await ownOrganization.addMember("reviewer");
+    await nameSignedInUser(secondColleagueApi, "Alex Reviewer");
     const secondColleague = await readOrganizationSession(secondColleagueApi);
 
     const matter = await createTestWorkspace(request, "litigation-prep", {
@@ -48,7 +52,7 @@ test(
     const createdTask = await apiPut<ApiOk<"v1/tasks/:workspaceId", "put">>(
       member.api,
       `/tasks/${matter.id}`,
-      { name: TASK_NAME },
+      { name: TASK_NAME, dueDate: todayFor("UTC").toString() },
     );
 
     const readTask = async (api = request) =>
@@ -130,19 +134,80 @@ test(
 
     try {
       await colleaguePage.goto("/inbox", { waitUntil: "commit" });
-      await colleaguePage
-        .getByText(TASK_NAME, { exact: true })
-        .first()
-        .click(ready);
-
+      // The open item's tab and title carry the same name as its row.
+      const row = colleaguePage
+        .locator('[data-slot="inbox-rows"]')
+        .getByRole("link", { name: TASK_NAME, exact: true });
       const colleaguePane = colleaguePage.locator(
-        '[data-slot="inspector-dock-pane"]',
+        '[data-slot="inspector"]:visible',
       );
-      const statusTrigger = colleaguePane
-        .getByRole("combobox")
-        .filter({ hasText: "Open" })
-        .first();
-      await expect(statusTrigger).toBeVisible(ready);
+      const finish = colleaguePane.getByRole("button", {
+        name: "Done",
+        exact: true,
+      });
+      const inspectorTitle = colleaguePage.locator(
+        '[data-slot="inspector-title"]:visible',
+      );
+      const address = `/workspaces/${matter.id}?task=${createdTask.entityId}`;
+      await expect(row).toHaveAttribute("href", address, ready);
+      await colleaguePage.goto(address, { waitUntil: "commit" });
+      await expect(colleaguePage).toHaveURL(
+        (url) =>
+          url.pathname.startsWith(`/workspaces/${matter.id}/`) &&
+          url.pathname.split("/")[3]?.length === 36 &&
+          !url.searchParams.has("task"),
+        ready,
+      );
+      await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+      await colleaguePane
+        .getByRole("button", { name: "Close", exact: true })
+        .click(ready);
+      await expect(inspectorTitle).toBeHidden(ready);
+      await colleaguePage.goto("/inbox", { waitUntil: "commit" });
+      await row.press("Enter", ready);
+      await expect(colleaguePane).toBeFocused(ready);
+      await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+      await expect(row).toHaveAttribute("aria-expanded", "true", ready);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(inspectorTitle).toBeHidden(ready);
+      await expect(row).toBeFocused(ready);
+      // The shell renders one of the two only once it has taken the new width.
+      const narrow = colleaguePage.locator('[data-slot="sidebar-trigger"]');
+      const wide = colleaguePage.locator('[data-slot="sidebar-container"]');
+      for (const { width, height, shell } of [
+        { width: 390, height: 844, shell: narrow },
+        { width: 240, height: 844, shell: narrow },
+        { width: 1440, height: 900, shell: wide },
+      ]) {
+        await colleaguePage.setViewportSize({ width, height });
+        await expect(shell).toBeVisible(ready);
+        await row.press("Space", ready);
+        await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+        await expect(finish).toBeInViewport(ready);
+        await colleaguePane
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect(inspectorTitle).toBeHidden(ready);
+        await expect(row).toBeVisible(ready);
+      }
+      await row.press("Enter", ready);
+      await colleaguePane
+        .getByRole("button", { name: "Pass on", exact: true })
+        .click(ready);
+      await expect(
+        colleaguePage.getByRole("menuitem", {
+          name: secondColleague.user.name,
+          exact: true,
+        }),
+      ).toBeVisible(ready);
+      await expect(
+        colleaguePage.getByRole("menuitem", {
+          name: colleagueSession.user.name,
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(finish).toBeVisible(ready);
 
       // Interruption: owner reassigns the task to a second colleague while the
       // first colleague has it open in their inbox.
@@ -160,17 +225,17 @@ test(
       });
 
       // The colleague completes the task from the inbox.
-      await statusTrigger.click(ready);
       await answered(
         colleaguePage,
         { ...ready, method: "PATCH", path: `/v1/tasks/${matter.id}` },
-        async () =>
-          await colleaguePage
-            .getByRole("option", { name: "Done", exact: true })
-            .click(ready),
+        async () => await finish.click(ready),
       );
+      await expect(inspectorTitle).toBeHidden(ready);
+      await colleaguePage
+        .getByRole("tab", { name: "Done", exact: true })
+        .click(ready);
       await expect(
-        colleaguePane.getByRole("combobox").filter({ hasText: "Done" }).first(),
+        colleaguePage.getByRole("link", { name: TASK_NAME, exact: true }),
       ).toBeVisible(ready);
 
       // Reload both browsers and verify completion plus preserved reassignment.
@@ -182,7 +247,7 @@ test(
 
       const openWork = await answered(
         colleaguePage,
-        { ...ready, method: "POST", path: "/v1/entity-views/query-window" },
+        { ...ready, method: "GET", path: "/v1/inbox" },
         async () => await colleaguePage.reload({ waitUntil: "commit" }),
       );
       expect(
@@ -190,8 +255,6 @@ test(
         "the inbox is read without the finished task",
       ).not.toContain(createdTask.entityId);
       await expect(colleaguePage.getByRole("tab").first()).toBeVisible(ready);
-      // The side panel keeps the task open across the reload, so only the
-      // inbox itself is asked.
       await expect(
         colleaguePage.getByRole("main").getByText(TASK_NAME, { exact: true }),
       ).toHaveCount(0);

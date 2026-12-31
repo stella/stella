@@ -11,6 +11,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -46,6 +47,11 @@ import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LibraryRailFrame,
+  LibraryRailHeading,
+  LibraryRailScopes,
+} from "@/features/library/components/library-frame.pending";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -385,16 +391,23 @@ const CollectionNameDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={mutation.isPending || name.trim().length === 0}
-              disabledReason={t("internalLibrary.collectionNameLabel")}
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={mutation.isPending || name.trim().length === 0}
+                  disabledReason={t("internalLibrary.collectionNameLabel")}
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </BlockingForm>
       </DialogPopup>
@@ -780,11 +793,8 @@ export const LibraryCollectionsRail = <TError,>({
   };
 
   return (
-    <aside
-      aria-label={t("internalLibrary.collectionsHeading")}
-      className="bg-muted/20 hidden w-56 shrink-0 flex-col border-e md:flex"
-    >
-      <div className="flex flex-col gap-0.5 p-2">
+    <LibraryRailFrame label={t("internalLibrary.collectionsHeading")}>
+      <LibraryRailScopes>
         <Button
           aria-current={scope.kind === "all" ? "page" : undefined}
           className="w-full justify-start"
@@ -818,29 +828,30 @@ export const LibraryCollectionsRail = <TError,>({
             </span>
           </Button>
         ) : null}
-      </div>
+      </LibraryRailScopes>
 
-      <div className="flex items-center justify-between border-t px-3 pt-2.5 pb-1">
-        <span className="text-muted-foreground text-2xs font-medium">
-          {t("internalLibrary.collectionsHeading")}
-        </span>
-        {canCreate ? (
-          <Button
-            aria-label={t("internalLibrary.newCollection")}
-            onClick={() =>
-              setNameDialog({
-                mode: "create",
-                parentId: null,
-                parentName: null,
-              })
-            }
-            size="icon-xs"
-            variant="ghost"
-          >
-            <PlusIcon className="size-3.5" />
-          </Button>
-        ) : null}
-      </div>
+      <LibraryRailHeading
+        action={
+          canCreate ? (
+            <Button
+              aria-label={t("internalLibrary.newCollection")}
+              onClick={() =>
+                setNameDialog({
+                  mode: "create",
+                  parentId: null,
+                  parentName: null,
+                })
+              }
+              size="icon-xs"
+              variant="ghost"
+            >
+              <PlusIcon className="size-3.5" />
+            </Button>
+          ) : null
+        }
+      >
+        {t("internalLibrary.collectionsHeading")}
+      </LibraryRailHeading>
 
       {collections.length > COLLECTION_SEARCH_THRESHOLD ? (
         <div className="px-2 pb-1.5">
@@ -934,6 +945,6 @@ export const LibraryCollectionsRail = <TError,>({
         onClose={() => setDeleteTarget(null)}
         onDeleted={handleDeleted}
       />
-    </aside>
+    </LibraryRailFrame>
   );
 };

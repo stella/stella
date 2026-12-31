@@ -10,6 +10,7 @@ import type {
   ChatLocalRunTarget,
   ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import type { SafeErrorBody } from "@stll/api-contract/handler-refusal";
 import {
   AI_PROVIDER_CONFIGURATION,
   AI_UNAVAILABLE_REASON,
@@ -27,7 +28,11 @@ import {
   isDisabledControl,
   pressWhenEnabled,
 } from "@/__fixtures__/disabled-control";
-import { isProviderValue } from "@/components/ai-config-role-models.logic";
+import {
+  REFUSED_GOOGLE_KEY,
+  refusedGoogleKeyText,
+} from "@/__fixtures__/provider-refusal";
+import { isProviderValue } from "@/components/ai-providers.logic";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
@@ -77,7 +82,7 @@ const submissionSchema = v.object({
   providers: v.array(v.object({ provider: v.string() })),
 });
 const submissions: unknown[] = [];
-let saveFailure: { code: string; status: number } | null = null;
+let saveFailure: (Partial<SafeErrorBody> & { status: number }) | null = null;
 const availabilityAnswer = (): OrganizationAIAvailability => {
   if (unavailableReason === "unreadable") {
     return aiUnavailableResponse({ providerConfiguration, unavailableReason });
@@ -147,7 +152,7 @@ globalThis.fetch = Object.assign(
         submissions.push(submission);
         if (saveFailure) {
           return Response.json(
-            { code: saveFailure.code, message: "Internal diagnostic" },
+            { message: "Internal diagnostic", ...saveFailure },
             { status: saveFailure.status },
           );
         }
@@ -248,7 +253,7 @@ const {
   within,
   isInaccessible,
 } = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -615,6 +620,67 @@ test("a provider under another provider reuses the outer gate", async () => {
 const { AIProviderSettingsBoundary: AIProviderSettingsAdmission } =
   await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-settings-boundary");
 
+const { AIConfigPageShell } =
+  await import("@/routes/_protected.settings/-organization.models.pending");
+const { useProviderRules, ProviderRules } =
+  await import("@/routes/_protected.settings/organization/-components/organization/ai-provider-rules");
+
+test("a failed refresh hides provider rules but preserves independent firm drafts", async () => {
+  const title = messages.settings.organization.billingDrafts.title;
+  const label = messages.organization.aiInstructions.title;
+  const Boundary = () => {
+    const slots = useProviderRules(
+      <AIProviderSettingsAdmission pending={null} withheld={null}>
+        {() => (
+          <ProviderRules>
+            <li>
+              <input aria-label={label} dir="ltr" />
+            </li>
+          </ProviderRules>
+        )}
+      </AIProviderSettingsAdmission>,
+    );
+    return (
+      <AIConfigPageShell
+        {...slots}
+        billingDrafts={
+          <li>
+            <input aria-label={title} dir="ltr" />
+          </li>
+        }
+        whereAIRuns={<li>{WHERE_AI_RUNS}</li>}
+      />
+    );
+  };
+  const { queryClient } = renderSurface(Boundary);
+  const field = await screen.findByRole("textbox", { name: label });
+  const billing = screen.getByRole("textbox", { name: title });
+  fireEvent.change(field, { target: { value: "instructions" } });
+  fireEvent.change(billing, { target: { value: "guidelines" } });
+  availabilityStatus = 500;
+  await act(async () => queryClient.invalidateQueries());
+  expect(await screen.findByRole("alert")).toBeDefined();
+  expect(screen.queryByRole("textbox", { name: label })).toBeNull();
+  expect(screen.getByRole("textbox", { name: title })).toBe(billing);
+  expect(billing).toHaveProperty("value", "guidelines");
+  availabilityStatus = 200;
+  await pressControl(
+    screen.getByRole("button", { name: messages.common.retry }),
+  );
+  expect(await screen.findByRole("textbox", { name: label })).toHaveProperty(
+    "value",
+    "instructions",
+  );
+  providerConfiguration = "permission_required";
+  await act(async () => queryClient.invalidateQueries());
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: label }) === null).toBe(true),
+  );
+  expect(screen.getByRole("textbox", { name: title })).toBe(billing);
+  expect(screen.getAllByText(WHERE_AI_RUNS)).toHaveLength(1);
+  queryClient.clear();
+});
+
 /** Where AI runs: beside the settings while they show, else on its own. */
 const WHERE_AI_RUNS = messages.settings.organization.desktopAIActions.title;
 
@@ -778,6 +844,42 @@ test.each([
     queryClient.clear();
   },
 );
+
+test("a refused key is explained once, in the window, in the provider's words", async () => {
+  configStatus = 200;
+  saveFailure = { ...REFUSED_GOOGLE_KEY, status: 400 };
+  const toast = spyOn(stellaToast, "add");
+  try {
+    const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+    await pressControl(
+      await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const input = await dialog.findByLabelText(
+      messages.organization.aiConfig.apiKey,
+    );
+    fireEvent.change(input, { target: { value: "example-credential" } });
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", {
+        name: messages.organization.aiConfig.configure,
+      }),
+    );
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      refusedGoogleKeyText(messages.organization.aiConfig.providerKeyInvalid),
+    );
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input).toHaveProperty("value", "example-credential");
+    expect(
+      dialog.queryByText(
+        messages.errors.apiCodes.aiConfigProviderValidationFailed,
+      ),
+    ).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+    queryClient.clear();
+  } finally {
+    toast.mockRestore();
+  }
+});
 
 // These are the production admission boundaries mounted by the two surfaces;
 // send remains independently authorized by the API.
@@ -1175,6 +1277,48 @@ test("a key typed before the configuration was read is saved over it without a w
   queryClient.clear();
 });
 
+test("a refused save says so when the connection goes before the settings are read again", async () => {
+  configStatus = 200;
+  const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
+  queryClient.setDefaultOptions({
+    // Without a connection a write is still sent, as in the app.
+    ...createAppQueryClient().getDefaultOptions(),
+    queries: { retry: false },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(
+    await dialog.findByLabelText(messages.organization.aiConfig.apiKey),
+    { target: { value: "example-credential" } },
+  );
+  const save = dialog.getByRole("button", {
+    name: messages.organization.aiConfig.configure,
+  });
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+
+  orgConfigured = true;
+  storedProviders = ["openai"];
+  const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "pending") {
+      onlineManager.setOnline(false);
+    }
+  });
+  try {
+    fireEvent.click(save);
+    expect((await dialog.findByRole("alert")).textContent).toBe(
+      messages.common.networkError,
+    );
+    expect(submissions).toHaveLength(1);
+    expect(dialog.getByDisplayValue("example-credential")).toBeDefined();
+  } finally {
+    unsubscribe();
+    onlineManager.setOnline(true);
+    queryClient.clear();
+  }
+});
+
 test("a refused save whose stored settings cannot be read again claims no merge", async () => {
   configStatus = 200;
   const { queryClient } = renderSurface(surfaceBoundaries.chat, null);
@@ -1184,7 +1328,9 @@ test("a refused save whose stored settings cannot be read again claims no merge"
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.change(
     await dialog.findByLabelText(messages.organization.aiConfig.apiKey),
-    { target: { value: "example-credential" } },
+    {
+      target: { value: "example-credential" },
+    },
   );
   const save = dialog.getByRole("button", {
     name: messages.organization.aiConfig.configure,

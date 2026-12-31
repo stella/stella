@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { usePrefersReducedMotion } from "@stll/ui/hooks/use-prefers-reduced-motion";
 import { CheckIcon, CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { EASE_OUT_CURVE } from "@stll/ui/motion";
 import {
   SetupDocument,
   SetupDone,
@@ -29,7 +31,7 @@ import { alignSpokenWords, useDictationFilm } from "./dictation-film";
 import type { DictationFilmStage } from "./dictation-film";
 import type { OnboardingSnapshot, TrayMenuEntry } from "./onboarding-types";
 import { SAMPLE_SPEECH } from "./sample-speech";
-import { OnStage } from "./SetupStage";
+import { OnStage, useStageInteractive } from "./SetupStage";
 import { TrayLocationPreview } from "./TrayLocationPreview";
 
 /**
@@ -128,7 +130,7 @@ const dictatedState = (cleanup: boolean, stage: DictationFilmStage) => {
   return stage === "finishing" ? "dropping" : "clean";
 };
 
-const CLOSING_UP = { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
+const CLOSING_UP = { duration: 420, easing: EASE_OUT_CURVE };
 
 /** Glides each kept word from where it stood to where it stands once the
  *  dropped ones are gone. */
@@ -230,15 +232,17 @@ const useMatterName = () => useTranslations("activity")("welcomePreviewMatter");
 const DocumentSheet = ({
   className,
   clause,
+  clauseText,
 }: {
   className: string;
   clause?: SetupFocusState;
+  clauseText?: string;
 }) => {
   const t = useTranslations("onboarding.scenes");
   return (
     <SetupDocument
       className={className}
-      clause={t("clip")}
+      clause={clauseText ?? t("clip")}
       clauseAfter={t("clauseRepairs")}
       clauseBefore={t("clauseTerm")}
       matter={useMatterName()}
@@ -405,67 +409,128 @@ export const PermissionsScene = ({ allowed }: { allowed: boolean }) => {
 const MINUTES_AGO = -4;
 const HOURS_AGO = -2;
 
+export const SAMPLE_CLIP_COUNT = 3;
+
+/** The three sample clip labels in visual order, shared between the scene and
+ *  TryItStep's screen-reader announcement outside the aria-hidden stage. */
+export const useSampleClipLabels = (): readonly string[] => {
+  const t = useTranslations("onboarding.scenes");
+  return [t("typed"), t("clip"), "eur-lex.europa.eu"];
+};
+
 /** One copied thing, laid out as the Clips window lays it out: what was
  *  copied, then the app it came from and when. */
 const Clip = ({
   children,
   chosen,
   icon,
+  onSelect,
   when,
 }: {
   children: ReactNode;
   chosen: boolean;
   icon: string;
+  onSelect?: () => void;
   when: string;
 }) => (
-  <div
+  <Button
     className={cn(
-      "bg-background flex w-44 shrink-0 flex-col overflow-hidden rounded-2xl shadow-xl ring-2 transition-[translate] duration-300 ease-out motion-reduce:transition-none",
+      "bg-background hover:bg-background flex h-auto w-44 shrink-0 flex-col items-stretch justify-between gap-0 overflow-hidden rounded-2xl border-0 p-0 text-start font-normal shadow-xl ring-2 transition-[translate] duration-300 ease-out motion-reduce:transition-none",
       chosen ? "-translate-y-3 ring-(--option-blue)" : "ring-border/64",
     )}
+    data-sample-clip-selected={chosen ? "true" : "false"}
+    layout="wrap"
+    onClick={onSelect}
+    onMouseDown={(event) => {
+      // Keep focus out of the aria-hidden stage so keyboard navigation continues.
+      event.preventDefault();
+    }}
+    onPointerDown={(event) => {
+      event.preventDefault();
+    }}
+    tabIndex={-1}
+    variant="ghost"
   >
     <span className="flex-1 p-4 text-sm leading-5 text-pretty">{children}</span>
-    <span className="bg-muted text-muted-foreground flex h-11 items-center justify-between gap-2 border-t px-4 text-xs">
+    <span className="bg-muted text-muted-foreground flex h-11 w-full items-center justify-between gap-2 border-t px-4 text-xs">
       <AppIcon className="size-5" src={icon} />
       {when}
     </span>
-  </div>
+  </Button>
 );
 
-/** What was copied earlier, over the document being written. Holding the
- *  shortcut picks an older clip, and it lands in the document. */
-export const ClipboardScene = ({ pressed }: { pressed: boolean }) => {
-  const t = useTranslations("onboarding.scenes");
+type ClipboardSceneProps = {
+  onSelectClip?: (index: number) => void;
+  open: boolean;
+  pastedIndex?: number | null;
+  selectedIndex?: number;
+};
+
+/** What was copied earlier, over the document being written. Pressing the
+ *  shortcut opens the sample clipboard; arrows or clicks pick a clip, and
+ *  Enter pastes it into the document. */
+export const ClipboardScene = ({
+  onSelectClip,
+  open,
+  pastedIndex = null,
+  selectedIndex = 0,
+}: ClipboardSceneProps) => {
+  useStageInteractive(open);
+  const labels = useSampleClipLabels();
   const locale = useLocale();
   const ago = new Intl.RelativeTimeFormat(locale, {
     numeric: "auto",
     style: "short",
   });
+  const clips = [
+    {
+      content: labels[0],
+      icon: outlookIcon,
+      label: labels[0] ?? "",
+      when: ago.format(MINUTES_AGO, "minute"),
+    },
+    {
+      content: labels[1],
+      icon: wordIcon,
+      label: labels[1] ?? "",
+      when: ago.format(HOURS_AGO, "hour"),
+    },
+    {
+      content: <bdi>{labels[2]}</bdi>,
+      icon: chromeIcon,
+      label: labels[2] ?? "",
+      when: ago.format(-1, "day"),
+    },
+  ] as const;
+  const activeIndex = Math.max(0, Math.min(clips.length - 1, selectedIndex));
+  const pastedClip = pastedIndex === null ? undefined : clips.at(pastedIndex);
   return (
     <Scene name="clipboard">
       <DocumentSheet
         className="absolute start-14 -end-24 top-14 -bottom-10"
-        clause={pressed ? "shown" : "gone"}
+        clause={pastedClip === undefined ? "gone" : "shown"}
+        {...(pastedClip === undefined ? {} : { clauseText: pastedClip.label })}
       />
-      <div className="absolute start-8 bottom-12 flex h-52 gap-3">
-        <Clip
-          chosen={false}
-          icon={outlookIcon}
-          when={ago.format(MINUTES_AGO, "minute")}
+      {open ? (
+        <div
+          className="absolute start-8 bottom-12 flex h-52 gap-3"
+          data-sample-clipboard="open"
         >
-          {t("typed")}
-        </Clip>
-        <Clip
-          chosen={pressed}
-          icon={wordIcon}
-          when={ago.format(HOURS_AGO, "hour")}
-        >
-          {t("clip")}
-        </Clip>
-        <Clip chosen={false} icon={chromeIcon} when={ago.format(-1, "day")}>
-          <bdi>eur-lex.europa.eu</bdi>
-        </Clip>
-      </div>
+          {clips.map((clip, index) => (
+            <Clip
+              chosen={index === activeIndex}
+              icon={clip.icon}
+              key={clip.label}
+              {...(onSelectClip === undefined
+                ? {}
+                : { onSelect: () => onSelectClip(index) })}
+              when={clip.when}
+            >
+              {clip.content}
+            </Clip>
+          ))}
+        </div>
+      ) : null}
     </Scene>
   );
 };

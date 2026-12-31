@@ -311,6 +311,8 @@ if (!databaseUrl || !runPostgresTests) {
             break;
           case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
             throw new TypeError("One source's twins have no foreign owner");
+          case DECISION_IDENTITY_OUTCOME.HELD_CONFLICT:
+            throw new TypeError("Neither twin carries an attachment");
           case DECISION_IDENTITY_OUTCOME.ABSORBED:
             throw new TypeError("No twin is retired here");
           default:

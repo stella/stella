@@ -3,6 +3,7 @@ import { Fragment, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
@@ -150,6 +151,7 @@ export const ProvisionWording = ({
           <Fragment key={printed.anchorId}>
             {provision?.type === "undetermined" && (
               <PrintedWordingRange
+                end={legislationWindowEnd(statute)}
                 date={printed.wording?.date ?? null}
                 type={printed.wording?.type ?? null}
               />

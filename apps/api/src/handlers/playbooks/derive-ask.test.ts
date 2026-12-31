@@ -32,6 +32,7 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const testFetchState = createTestFetch();
 
@@ -103,6 +104,7 @@ const storedAsk = (result: PlaybookPositions) => {
 };
 
 const deps = {
+  safeDb: createScopedDbMock({}).safeDb,
   admitModelAction: testModelActionAdmitter(toSafeId<"organization">("org_1")),
   organizationId: toSafeId<"organization">("org_1"),
   orgAIConfig: null,

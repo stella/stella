@@ -11,7 +11,7 @@ import entry9 from "./chat.sweepSubagentRuns.tenMinute";
 import entry10 from "./contacts.sweepExtractionUploads.hourly";
 import entry11 from "./dataExports.maintain.fiveMinute";
 import entry12 from "./dictation.deleteKeptTranscripts.minute";
-import entry13 from "./flows.reconcileSchedules.fifteenMinute";
+import entry13 from "./legalHolds.finishAccountDeletions.hourly";
 import entry14 from "./legalHolds.finishMatterDeletions.hourly";
 import entry15 from "./legislation.backfillExpressionIds.fiveMinute";
 import entry16 from "./library.recountUsage.minute";
@@ -40,7 +40,7 @@ export default {
   "contacts.sweepExtractionUploads.hourly": entry10,
   "dataExports.maintain.fiveMinute": entry11,
   "dictation.deleteKeptTranscripts.minute": entry12,
-  "flows.reconcileSchedules.fifteenMinute": entry13,
+  "legalHolds.finishAccountDeletions.hourly": entry13,
   "legalHolds.finishMatterDeletions.hourly": entry14,
   "legislation.backfillExpressionIds.fiveMinute": entry15,
   "library.recountUsage.minute": entry16,

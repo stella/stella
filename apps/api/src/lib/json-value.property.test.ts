@@ -1,6 +1,6 @@
 import { deepEquals } from "bun";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -34,8 +34,8 @@ const nonNullJsonValue = fc.oneof(
 );
 
 describe("JSON value folds keep every own key as data", () => {
-  test("withNullsOmitted drops exactly the null members", () => {
-    assertProperty(
+  test("withNullsOmitted drops exactly the null members", async () => {
+    await assertProperty(
       "withNullsOmitted drops exactly the null members",
       fc.property(ownKeyJsonObject({ nulls: true }), (value) => {
         const folded = withNullsOmitted(value);
@@ -45,8 +45,8 @@ describe("JSON value folds keep every own key as data", () => {
     );
   });
 
-  test("withNullsOmitted separates values that differ in one own key", () => {
-    assertProperty(
+  test("withNullsOmitted separates values that differ in one own key", async () => {
+    await assertProperty(
       "withNullsOmitted separates values that differ in one own key",
       fc.property(
         ownKeyJsonObject({ nulls: true }),
@@ -62,8 +62,8 @@ describe("JSON value folds keep every own key as data", () => {
     );
   });
 
-  test("toJsonObject copies every own key as data", () => {
-    assertProperty(
+  test("toJsonObject copies every own key as data", async () => {
+    await assertProperty(
       "toJsonObject copies every own key as data",
       fc.property(ownKeyJsonObject({ nulls: true }), (value) => {
         const copied = toJsonObject(value);
@@ -87,8 +87,8 @@ describe("withNullsOmitted", () => {
   });
 });
 
-test("JSON conversion retains own object keys through persistence", () => {
-  assertProperty(
+test("JSON conversion retains own object keys through persistence", async () => {
+  await assertProperty(
     "JSON conversion retains own object keys through persistence",
     fc.property(
       fc.constantFrom("__proto__", "constructor", "toString"),

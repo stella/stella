@@ -25,8 +25,8 @@ import {
   denyStellaAccessPolicies,
 } from "@/api/db/rls";
 import type {
-  MaskedRunMessage,
   SealedStepText,
+  StoredRunMessage,
 } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   DESKTOP_RUNNER_COMMAND_KINDS,
@@ -452,8 +452,11 @@ export const desktopRunnerEvents = p.pgTable.withRLS(
      * the question's interrupt).
      */
     requestId: p.uuid("request_id"),
-    /** The desktop message as validated, without the credentials in it. */
-    message: jsonb("message").$type<MaskedRunMessage>().notNull(),
+    /**
+     * The desktop message as validated, without the credentials in it, and
+     * the keyed hashes of what it asks to approve.
+     */
+    message: jsonb("message").$type<StoredRunMessage>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -550,7 +553,7 @@ export const desktopRunnerToolGrants = p.pgTable.withRLS(
     /** The approval request the card answers. */
     requestId: p.uuid("request_id").notNull(),
     toolName: p.varchar("tool_name", { length: 128 }).notNull(),
-    /** SHA-256 of the arguments as the card shows them. */
+    /** Keyed hash of the arguments the request asked about. */
     argumentsHash: p.varchar("arguments_hash", { length: 64 }).notNull(),
     /** When the member approved the call; null while they have not. */
     approvedAt: timestamptz("approved_at"),

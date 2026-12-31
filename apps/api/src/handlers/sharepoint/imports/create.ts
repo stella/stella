@@ -32,8 +32,6 @@ import {
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { uploadFlowsWork } from "@/api/lib/flows/upload-flows-work";
-import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
@@ -251,12 +249,10 @@ const importSharepointFiles = createSafeHandler(
                 return Result.ok(imported);
               }
               const result = answer.value;
-              // Flows and the matter-list update start per document as it
-              // commits: a later file that ends the import (throttling, a
-              // revoked grant) must not skip them for documents already
-              // created.
+              // The matter-list update goes out per document as it commits: a
+              // later file that ends the import (throttling, a revoked grant)
+              // must not skip it for documents already created.
               if (result.status === "created") {
-                startOwedWork(uploadFlowsWork, { sourceId: result.entityId });
                 broadcastOrganizationResourceSetUpdated(
                   organizationId,
                   RESOURCE_TYPE.WORKSPACE,

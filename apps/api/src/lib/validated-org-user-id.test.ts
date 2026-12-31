@@ -1,94 +1,100 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import { member, user } from "@/api/db/auth-schema";
+import type { Transaction } from "@/api/db/types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  lockOrgUserIdsForAssignment,
   validateOrgUserId,
   validateOrgUserIds,
 } from "@/api/lib/validated-org-user-id";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // `user.id` and `member.user_id` are text columns holding whatever the auth
-// provider mints. The default generator produces base62 text and a configured
-// one may produce UUIDs, so both shapes are stored ids, not just accepted input.
-const AUTH_GENERATED_ID = mintAuthProviderIdValue();
-const UUID_ID = "0191d14d-9a63-7d2e-a021-06053e542c85";
+// provider mints. The default generator produces base62 text, as the fixture's
+// members have, and a configured one may produce UUIDs.
+const uuidMember = toSafeId<"user">("0191d14d-9a63-7d2e-a021-06053e542c85");
 
-const txReturning = (rows: { userId: string }[]) =>
-  transactionDouble({
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => rows,
-        }),
-      }),
-    }),
+let testDb: TestDatabase;
+let ids: TestIds;
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  await testDb.insert(user).values({
+    id: uuidMember,
+    name: "Zoë Müller",
+    email: `${uuidMember}@example.test`,
   });
-
-const organizationId = toSafeId<"organization">(AUTH_GENERATED_ID);
-
-describe("validateOrgUserId", () => {
-  test.each([
-    ["auth-generated", AUTH_GENERATED_ID],
-    ["UUID", UUID_ID],
-  ])("brands a confirmed member holding an %s id", async (_shape, userId) => {
-    const validated = await validateOrgUserId(
-      txReturning([{ userId }]),
-      toSafeId<"user">(userId),
-      organizationId,
-    );
-
-    expect(String(validated)).toBe(userId);
-  });
-
-  test("returns null when the user is not a member", async () => {
-    const validated = await validateOrgUserId(
-      txReturning([]),
-      toSafeId<"user">(AUTH_GENERATED_ID),
-      organizationId,
-    );
-
-    expect(validated).toBeNull();
+  await testDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId: ids.orgA,
+    userId: uuidMember,
+    role: "member",
+    createdAt: new Date("2026-11-02T08:30:00.000Z"),
   });
 });
 
-const txWhereReturning = (rows: { userId: string }[]) =>
-  transactionDouble({
-    select: () => ({
-      from: () => ({
-        where: async () => rows,
-      }),
-    }),
-  });
+afterAll(async () => {
+  await testDb.delete(user).where(eq(user.id, uuidMember));
+  await releaseRlsFixture();
+});
 
-describe("validateOrgUserIds", () => {
-  test("brands every member in input order", async () => {
-    const validated = await validateOrgUserIds(
-      txWhereReturning([{ userId: UUID_ID }, { userId: AUTH_GENERATED_ID }]),
-      [toSafeId<"user">(AUTH_GENERATED_ID), toSafeId<"user">(UUID_ID)],
-      organizationId,
+const inTransaction = async <T>(run: (tx: Transaction) => Promise<T>) =>
+  await testDb.transaction(async (tx) => await run(testTransaction(tx)));
+
+test("one person is confirmed only in an organization they belong to", async () => {
+  const validate = async (
+    userId: SafeId<"user">,
+    organizationId: SafeId<"organization">,
+  ) =>
+    await inTransaction(
+      async (tx) => await validateOrgUserId(tx, userId, organizationId),
     );
 
-    expect(validated?.map(String)).toEqual([AUTH_GENERATED_ID, UUID_ID]);
+  expect(String(await validate(ids.userA1, ids.orgA))).toBe(ids.userA1);
+  expect(String(await validate(uuidMember, ids.orgA))).toBe(uuidMember);
+  expect(await validate(ids.userB1, ids.orgA)).toBeNull();
+  expect(await validate(uuidMember, ids.orgB)).toBeNull();
+});
+
+describe.each([
+  ["validateOrgUserIds", validateOrgUserIds],
+  [
+    "lockOrgUserIdsForAssignment",
+    async (
+      tx: Transaction,
+      userIds: readonly SafeId<"user">[],
+      organizationId: SafeId<"organization">,
+    ) => await lockOrgUserIdsForAssignment({ tx, userIds, organizationId }),
+  ],
+] as const)("%s", (_name, validate) => {
+  const inOrgA = async (userIds: readonly SafeId<"user">[]) =>
+    await inTransaction(async (tx) => await validate(tx, userIds, ids.orgA));
+
+  test("confirms every member in the order given", async () => {
+    // Both orders: whichever one the database answers in, the other differs.
+    const forwards = [ids.userA2, uuidMember, ids.userA1, ids.userA2];
+    const backwards = forwards.toReversed();
+
+    expect((await inOrgA(forwards))?.map(String)).toEqual(forwards);
+    expect((await inOrgA(backwards))?.map(String)).toEqual(backwards);
   });
 
-  test("returns null when any id is not a member", async () => {
-    const validated = await validateOrgUserIds(
-      txWhereReturning([{ userId: UUID_ID }]),
-      [toSafeId<"user">(AUTH_GENERATED_ID), toSafeId<"user">(UUID_ID)],
-      organizationId,
-    );
-
-    expect(validated).toBeNull();
+  test("one member of another organization refuses the whole list", async () => {
+    // Each has one membership, so a read across organizations finds both.
+    expect(await inOrgA([ids.userA2, ids.userB1])).toBeNull();
   });
 
-  test("an empty list validates without a read", async () => {
-    const validated = await validateOrgUserIds(
-      transactionDouble({}),
-      [],
-      organizationId,
-    );
-
-    expect(validated).toEqual([]);
+  test("an empty list is confirmed", async () => {
+    expect(await inOrgA([])).toEqual([]);
   });
 });

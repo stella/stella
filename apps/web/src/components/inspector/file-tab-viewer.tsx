@@ -12,11 +12,14 @@ import { useTranslations } from "use-intl";
 import { signatureFormatCandidate } from "@stll/api-contract/document-format";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { useLatestCallback } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
+import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
 import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
@@ -60,6 +63,7 @@ import { detached } from "@/lib/detached";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
+import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
 const AsicFileViewer = lazy(async () => {
   const m = await import("@/components/inspector/asic-file-viewer");
@@ -274,7 +278,7 @@ type FileTabViewerProps = {
   desktopEditTarget: Pick<DesktopOpenTarget, "fileType" | "propertyId"> | null;
   display: FileTabDisplayState;
   docxEditor: DocxEditorBindings;
-  docxInitialScrollTop: number | undefined;
+  docxInitialPosition: DocxReadingPosition | undefined;
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
@@ -328,6 +332,75 @@ const SignatureProbe = ({
     </RecoverableViewerBoundary>
   );
 
+type DocxFilePreviewProps = Pick<
+  FileTabViewerProps,
+  | "canUpdateEntity"
+  | "docxEditor"
+  | "docxInitialPosition"
+  | "entity"
+  | "isEditingNativeDocx"
+  | "tab"
+> & {
+  scaleOffset: FileTabDisplayState["scaleOffset"];
+  onResetZoom: (() => void) | undefined;
+  onZoom: ((direction: "in" | "out") => void) | undefined;
+};
+
+const DocxFilePreview = ({
+  canUpdateEntity,
+  docxEditor,
+  docxInitialPosition,
+  entity,
+  isEditingNativeDocx,
+  scaleOffset,
+  tab,
+  onResetZoom,
+  onZoom,
+}: DocxFilePreviewProps) => {
+  const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
+  const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
+  const docxDocument = {
+    entityId: tab.entityId,
+    fileFieldId: tab.id,
+    propertyId: entity.filePropertyId ?? "",
+    workspaceId: tab.workspaceId,
+  };
+  const docxFallback = <PeekSuspenseFallback />;
+  if (entity.filePropertyId === undefined) {
+    // Still resolving the field's property, or the entity no longer
+    // holds this field: never fall through to the PDF viewer, which has
+    // nothing to draw for a DOCX.
+    return entity.query.data === undefined && !entity.query.isError ? (
+      <PeekSuspenseFallback />
+    ) : (
+      <InspectorPdfErrorFallback />
+    );
+  }
+  return (
+    <>
+      {/* Beside the slot, not inside the editor: the chat overlay travels
+                with the editor's chunk, and its two reads would otherwise queue
+                behind that fetch instead of running alongside it. */}
+      <FileChatWarmup
+        entityId={tab.entityId}
+        fileFieldId={tab.id}
+        workspaceId={tab.workspaceId}
+      />
+      <InspectorRestoreHold ready={docxEditor.isDocumentReady || unreadable} />
+      <DocxEditorSlot
+        bindings={bindings}
+        canUnlock={canUpdateEntity}
+        document={docxDocument}
+        fallback={docxFallback}
+        initialPosition={docxInitialPosition}
+        isEditing={isEditingNativeDocx}
+        scaleOffset={scaleOffset}
+        slot={DOCX_EDITOR_SLOT.inspector}
+      />
+    </>
+  );
+};
+
 const FileTabViewerComponent = ({
   canUpdateEntity,
   closeAll,
@@ -340,7 +413,7 @@ const FileTabViewerComponent = ({
     scaleOffset,
   },
   docxEditor,
-  docxInitialScrollTop,
+  docxInitialPosition,
   emailAttachments: { emailPreviewOverlayActivation, openEmailAttachment },
   entity,
   handleResetZoom,
@@ -356,6 +429,7 @@ const FileTabViewerComponent = ({
   tab,
 }: FileTabViewerProps) => {
   const t = useTranslations();
+  const hasPages = useOptionalPDFStore((state) => state.document !== null);
   const pdfColorControl = getPeekPDFColorControl({
     colorMode: pdfColorMode,
     mimeType: tab.mimeType,
@@ -367,19 +441,13 @@ const FileTabViewerComponent = ({
       {t("common.loading")}
     </div>
   );
-  const docxDocument = {
-    entityId: tab.entityId,
-    fileFieldId: tab.id,
-    propertyId: entity.filePropertyId ?? "",
-    workspaceId: tab.workspaceId,
-  };
-  const docxFallback = <PeekSuspenseFallback />;
   const refusal = entity.query.data?.emailFilingRefusal;
   const handlePdfWheelZoom = (deltaY: number) =>
     handleWheelZoom(tab.id, deltaY);
-  const handleReset = () => handleResetZoom(tab.id);
-  const handleZoomDirection = (direction: "in" | "out") =>
-    handleZoom(tab.id, direction);
+  const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
+  const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
+    handleZoom(tab.id, direction),
+  );
   const zoomOverlay = (
     colorControl: ReturnType<typeof getPeekPDFColorControl>,
   ) => (
@@ -407,6 +475,13 @@ const FileTabViewerComponent = ({
   const handleDownload = () => {
     detached(
       downloadTabFile({
+        target: desktopEditTarget
+          ? {
+              ...desktopEditTarget,
+              entityId: tab.entityId,
+              workspaceId: tab.workspaceId,
+            }
+          : null,
         fieldId: tab.id,
         fileName: tab.fileName,
         variant: "original",
@@ -522,38 +597,18 @@ const FileTabViewerComponent = ({
           </QuerySuspenseBoundary>
         );
       case "docx":
-        if (entity.filePropertyId === undefined) {
-          // Still resolving the field's property, or the entity no longer
-          // holds this field: never fall through to the PDF viewer, which has
-          // nothing to draw for a DOCX.
-          return entity.query.data === undefined && !entity.query.isError ? (
-            <PeekSuspenseFallback />
-          ) : (
-            <InspectorPdfErrorFallback />
-          );
-        }
         return (
-          <>
-            {/* Beside the slot, not inside the editor: the chat overlay travels
-                with the editor's chunk, and its two reads would otherwise queue
-                behind that fetch instead of running alongside it. */}
-            <FileChatWarmup
-              entityId={tab.entityId}
-              fileFieldId={tab.id}
-              workspaceId={tab.workspaceId}
-            />
-            <InspectorRestoreHold ready={docxEditor.isDocumentReady} />
-            <DocxEditorSlot
-              bindings={docxEditor.bindings}
-              canUnlock={canUpdateEntity}
-              document={docxDocument}
-              fallback={docxFallback}
-              initialScrollTop={docxInitialScrollTop}
-              isEditing={isEditingNativeDocx}
-              scaleOffset={scaleOffset}
-              slot={DOCX_EDITOR_SLOT.inspector}
-            />
-          </>
+          <DocxFilePreview
+            canUpdateEntity={canUpdateEntity}
+            docxEditor={docxEditor}
+            docxInitialPosition={docxInitialPosition}
+            entity={entity}
+            isEditingNativeDocx={isEditingNativeDocx}
+            scaleOffset={scaleOffset}
+            tab={tab}
+            onResetZoom={isZoomOverlayVisible ? handleReset : undefined}
+            onZoom={isZoomOverlayVisible ? handleZoomDirection : undefined}
+          />
         );
       case "pdf":
       case null: {
@@ -637,7 +692,11 @@ const FileTabViewerComponent = ({
           {/* Floating preview-only toolbar mounted on top of the
               viewer body — zoom controls only. The edit-mode exit
               (Save / Create version) lives in the tab header. */}
-          {isZoomOverlayVisible ? zoomOverlay(pdfColorControl) : null}
+          {isZoomOverlayVisible &&
+          nativePreviewKind !== "docx" &&
+          (tab.mimeType !== PDF_MIME_TYPE || hasPages)
+            ? zoomOverlay(pdfColorControl)
+            : null}
         </div>
       </div>
     </div>

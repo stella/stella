@@ -117,7 +117,7 @@
       "fingerprint": "716e42c83448a9687d2dc7d84d6ebe29604167a755353dcdd791eabc21215d39",
       "storedInputIdentity": "35330947a92bc11916b20df9693c8d3b696c5d4f00b9b107840b2b69a7af5912",
       "version": 0,
-      "parserVersion": 52
+      "parserVersion": 53
     },
     "es-tc-boe::decision": {
       "fingerprint": "0b036a64be65c149d02b3c0b79a8267c0e892000c7856c2f00c3f9a39bea91b3",
@@ -136,21 +136,21 @@
       "version": 0
     },
     "it-constitutional::decision": {
-      "fingerprint": "f968f868562db6a8f417a386c0953f3bf60257a7ea5e6b60eae9e05e6c6aabcf",
-      "storedInputIdentity": "07b909c388cf8a8f3873e093727b6c6ec9b29fbe21f99bd7df3ff2319ccac9cb",
+      "fingerprint": "205ca5b4da4457dd41fb101c1884441efca29364af66f3b4e362754b85ad5756",
+      "storedInputIdentity": "ad404d5750e8d1aebbfdb8aa798eadbf5db486ecedc184e8c3fe43f25dabeaa5",
       "version": 0
     },
     "pl-courts::decision": {
       "fingerprint": "9fae365d3a5029b47b69ac97a69f5d41a1b868cd938f3b31648b565e96b31dd4",
       "storedInputIdentity": "af103e7701eb5fe09e5b247a40e9c5cb7eeb9f8b42dcdc3d91f2b9cf95179e54",
       "version": 0,
-      "parserVersion": 43
+      "parserVersion": 44
     },
     "pl-courts::search": {
       "fingerprint": "fb82fcc295d16c8627a05552c11d8c3617d63ce4881da8c7e9332ce89b01277a",
       "storedInputIdentity": "9cc0b4d15a83484a46727a2c8b10be8a31e8e2485bf6248fa25d2bcf0a9391e9",
       "version": 0,
-      "parserVersion": 43
+      "parserVersion": 44
     },
     "pl-kio::decision": {
       "fingerprint": "278f7080a00c24394cd393f4f7e864973c6d7549b3d0109c68da648ca1619b5c",
@@ -226,7 +226,7 @@
       "fingerprint": "6834d901d93db99b40342b5b274f0f271a1d59cc18c9acebc6aae76111a19edd",
       "storedInputIdentity": "d5d5179e2bd7892b8815d8f1949416aa57bbc8ddebf97772fef2093379b9621a",
       "version": 0,
-      "parserVersion": 33
+      "parserVersion": 35
     }
   },
   "files": {

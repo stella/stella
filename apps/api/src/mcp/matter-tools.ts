@@ -77,7 +77,6 @@ import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
 import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { unarchiveWorkspaceHandler } from "@/api/handlers/workspaces/unarchive";
 import { updateWorkspaceHandler } from "@/api/handlers/workspaces/update";
-import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { COURT_PROCEEDING_OUTPUT } from "@/api/lib/business-registries/court-proceedings";
 import {
@@ -122,16 +121,14 @@ import {
   emailColumnMatches,
   normalizeEmail,
 } from "@/api/lib/email/normalized-email";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import { ENTITY_PRIORITIES, TASK_STATUSES } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
-import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
-import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import { LIMITS } from "@/api/lib/limits";
 import { occurredOnSchema } from "@/api/lib/lists/fact-details";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   brandPersistedContactId,
@@ -175,6 +172,7 @@ import {
   countryNormalization,
   cursorInput,
   nullAsAbsent,
+  plainObjectInput,
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
@@ -511,6 +509,7 @@ const deleteMatterArgsSchema = nullAsAbsent(
         ),
       ),
     ),
+    confirmed_unsaved_text: confirmedUnsavedTextSchema,
   }),
 );
 
@@ -539,6 +538,7 @@ const handleDeleteMatterTool: TypedMcpToolHandler<
   const deleted = await Result.gen(() =>
     deleteWorkspaceHandler({
       actorUserId: context.userId,
+      confirmedUnsavedText: parsed.output.confirmed_unsaved_text,
       workspaceId,
       organizationId: context.organizationId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
@@ -1212,7 +1212,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     ),
     facility: v.optional(
       v.pipe(
-        registryFacilityFilterSchema,
+        plainObjectInput(registryFacilityFilterSchema),
         v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
@@ -1661,6 +1661,8 @@ const readTaskDetail = async ({
       where: { id: { eq: taskId }, workspaceId: { eq: workspaceId } },
       columns: {
         id: true,
+        updatedAt: true,
+        createdAt: true,
         name: true,
         status: true,
         priority: true,
@@ -1813,7 +1815,10 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  let tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  let tasks: ListedTask[] = listed.value.items.map(
+    // The version an update needs is in `detail.updatedAt`.
+    ({ updatedAt: _version, ...task }) => task,
+  );
   if (selection.full !== undefined) {
     // A full read answers the one task it names, or says it is not there.
     const found = fullReadPage(tasks, selection.full);
@@ -1903,6 +1908,7 @@ const readFullTask = async ({
     ok: true,
     value: {
       taskId: taskRow.id,
+      updatedAt: (taskRow.updatedAt ?? taskRow.createdAt).toISOString(),
       name: taskRow.name,
       status: taskRow.status,
       priority: taskRow.priority,
@@ -1924,14 +1930,18 @@ const readFullTask = async ({
 const saveTaskArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description(
+            "When changing task fields copy detail.updatedAt from a full list_tasks read.",
+          ),
+        ),
+      ),
       task_id: v.optional(
         entityIdInputSchema("Task entity ID to update; omit to create"),
       ),
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to create the task in; required when creating.",
-        ),
-      ),
+      matter_id: v.optional(uuidInputSchema("Matter ID required on creation.")),
       name: v.optional(
         v.pipe(
           taskNameSchema,
@@ -2456,7 +2466,12 @@ const handleSaveTaskTool: TypedMcpToolHandler<
     input.item_type !== undefined ||
     input.due_date !== undefined ||
     input.workflow_reason !== undefined;
-  const completionNotices: FlowRunCompletionNotice[] = [];
+  const expectedUpdatedAt = input.expected_updated_at;
+  if (hasTaskUpdate && !v.is(expectedUpdatedAtSchema, expectedUpdatedAt)) {
+    return errorResult(
+      "Read the task with list_tasks first and pass detail.updatedAt as expected_updated_at.",
+    );
+  }
   const saveTaskAndAssignee = async function* (safeDb: SafeDb) {
     if (hasTaskUpdate) {
       const updated = yield* updateTaskHandler({
@@ -2464,18 +2479,9 @@ const handleSaveTaskTool: TypedMcpToolHandler<
         workspaceId,
         userId: context.userId,
         recordAuditEvent,
-        // Standalone decisions commit before later field updates, so their notices must survive a later refusal.
-        decideGate:
-          assigneeUserId === null
-            ? decideGateForTask
-            : async (options) =>
-                await decideGateForTask(options, {
-                  notifyRunCompleted: (notice) => {
-                    completionNotices.push(notice);
-                  },
-                }),
         body: {
           taskId,
+          ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }),
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
@@ -2523,20 +2529,6 @@ const handleSaveTaskTool: TypedMcpToolHandler<
       "mcp.handleSaveTaskTool.updated_and_assigned_error",
     );
   }
-
-  // The owner connection files notices only after the combined write commits and releases its locks.
-  await Promise.all(
-    completionNotices.map(
-      async (notice) =>
-        await notifyFlowRunActorOfCompletion(notice).catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "handleSaveTaskTool.notifyFlowRunActorOfCompletion",
-            ),
-          ),
-        ),
-    ),
-  );
 
   if (input.remove_assignee_user_id !== undefined) {
     const userId = brandPersistedUserId(input.remove_assignee_user_id);
@@ -2652,6 +2644,7 @@ const handleDeleteTaskTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       body: { entityIds: [taskId] },
     }),
@@ -2894,9 +2887,9 @@ const MATTER_TOOL_DEFINITIONS = [
       readOnlyHint: false,
     },
     description:
-      "Permanently delete a matter with its documents, tasks, fields and " +
-      "chat history; irreversible. Refused (409) when it has time, expenses " +
-      "or invoices: archive it instead.",
+      "Permanently delete a matter and everything in it, chats and " +
+      "unpublished changes included. Refused (409) when it has time, " +
+      "expenses or invoices: archive it instead.",
     inputSchema: deleteMatterArgsSchema,
     access: "write",
     accountAccess: "sandbox",
@@ -3122,18 +3115,13 @@ const MATTER_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create or update a task and its assignees and links. " +
-      "Omit task_id to create (matter_id and name required). Pass task_id to " +
-      "update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; " +
-      "null clears). Assign a colleague by ID or email (assignee), or " +
-      "unassign by remove_assignee_user_id. Link with link_entity_id; unlink " +
-      "with unlink_link_id. Returns the task ID.",
+      "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     featureInput: {
       featureId: LEGAL_LISTS_FEATURE_ID,
       usesFeature: nativeTaskInputUsesLegalLists,
       projectInputSchema: projectNativeTaskListInput,
       unavailableDescription:
-        "Create or update an ordinary task, manage its assignees and entity links. Omit task_id to create (matter_id and name required). Pass task_id to update name, status, priority or due_date, add or remove an assignee, or manage entity links. The assignee must be able to open the matter. Returns the task ID.",
+        "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Assignees need matter access. Link by entity ID or unlink by link ID.",
     },
     inputSchema: saveTaskArgsSchema,
     jsonSchemaProjectionWaiver: {

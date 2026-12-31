@@ -1,6 +1,10 @@
+import { abortTransaction } from "@/api/db/safe-db";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { tryLockAccountMemberCleanup } from "@/api/lib/member-assignment-offboarding";
+import {
+  memberCleanupBusy,
+  tryLockAccountMemberCleanup,
+} from "@/api/lib/member-assignment-offboarding";
 import { lockAccountHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 type OpenAccountDeletionOptions = {
@@ -15,6 +19,10 @@ export const openAccountDeletion = async ({
   organizationIds,
   userId,
 }: OpenAccountDeletionOptions): Promise<void> => {
-  await lockAccountHoldFences({ tx, organizationIds, userId });
+  if (
+    (await lockAccountHoldFences({ tx, organizationIds, userId })) === "busy"
+  ) {
+    abortTransaction(memberCleanupBusy());
+  }
   await tryLockAccountMemberCleanup(tx, userId);
 };

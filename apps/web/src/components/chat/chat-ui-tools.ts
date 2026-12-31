@@ -88,6 +88,7 @@ import type {
   SharedChatUITools,
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
+import { withLocalRunHarness } from "@/features/chat/chat-local-run-harness";
 import { withLocalRunLimitResetsAt } from "@/features/chat/chat-local-run-limit";
 import type { TranslationKey } from "@/i18n/types";
 import type {
@@ -485,7 +486,7 @@ export const getChatToolTitleKey = (toolName: string): ChatToolTitleKey => {
 };
 
 /** The glyph a card leads with for a step of a tool. */
-export type ChatToolIcon = "browser" | "edit" | "web";
+export type ChatToolIcon = "browser" | "edit" | "memory" | "web";
 
 /**
  * Keyed by title, not tool name: tools that share a title (the web chat's
@@ -496,12 +497,19 @@ export type ChatToolIcon = "browser" | "edit" | "web";
 const CHAT_TOOL_ICON_BY_LABEL = {
   fetch_url: "web",
   harness_web_search: "web",
+  remember: "memory",
+  "search-memory": "memory",
   "use-browser": "browser",
   web_search: "web",
 } as const satisfies Record<
   Extract<
     ChatToolLabel,
-    "fetch_url" | "harness_web_search" | "use-browser" | "web_search"
+    | "fetch_url"
+    | "harness_web_search"
+    | "remember"
+    | "search-memory"
+    | "use-browser"
+    | "web_search"
   >,
   ChatToolIcon
 >;
@@ -1344,12 +1352,15 @@ export const getChatAssistantTurnError = (
   switch (outcome.type) {
     case "failed":
       return outcome.refusal === undefined
-        ? withLocalRunLimitResetsAt(
-            withProviderDiagnostic(
-              new Error(outcome.error),
-              outcome.providerDiagnostic,
+        ? withLocalRunHarness(
+            withLocalRunLimitResetsAt(
+              withProviderDiagnostic(
+                new Error(outcome.error),
+                outcome.providerDiagnostic,
+              ),
+              outcome.limitResetsAt,
             ),
-            outcome.limitResetsAt,
+            outcome.harness,
           )
         : toAPIError({
             status: ACTION_ADMISSION_REFUSALS[outcome.refusal.code].status,

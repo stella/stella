@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -54,7 +54,7 @@ describe("migration query fingerprints", () => {
   });
 });
 
-test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", () => {
+test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", async () => {
   const nonAscii = fc
     .oneof(
       fc.integer({ min: 0x80, max: 0xd7_ff }),
@@ -69,7 +69,7 @@ test("fingerprints discard every PostgreSQL Unicode dollar-quote tag", () => {
       }),
     )
     .map(([first, rest]) => first + rest.join(""));
-  assertProperty(
+  await assertProperty(
     "fingerprints discard every PostgreSQL Unicode dollar-quote tag",
     fc.property(tag, (delimiter) => {
       expect(
@@ -236,7 +236,7 @@ test("observer failure cancels pending work and emits one failed attempt", async
       },
     }),
   );
-  expect(result).toMatchObject({ cause: failure });
+  expect(result).toEqual(expect.objectContaining({ cause: failure }));
   expect(cancellations).toBe(1);
   expect(records).toHaveLength(1);
   expect(records.at(0)).toMatchObject({ outcome: "failed", retriesSpent: 0 });
@@ -273,7 +273,9 @@ test("observer failure after completed work does not cancel the committed sessio
   await workCompleted.promise;
   query.reject(failure);
 
-  expect(await rejectionOf(observation)).toMatchObject({ cause: failure });
+  expect(await rejectionOf(observation)).toEqual(
+    expect.objectContaining({ cause: failure }),
+  );
   expect(cancellations).toBe(0);
   expect(records).toHaveLength(1);
   expect(records.at(0)).toMatchObject({ outcome: "failed" });

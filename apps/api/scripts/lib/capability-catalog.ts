@@ -211,7 +211,7 @@ export const CANONICAL_ACTION_VERBS = [
  * Every entry is ONE word. A compound action (`categories-create`,
  * `read-versions`, `run-start`) is a resource plus a verb, and becomes a nested
  * resource directory instead (`clauses/categories/create.ts`,
- * `entities/versions/list.ts`, `flows/runs/start.ts`). The
+ * `entities/versions/list.ts`, `lists/verifications/create.ts`). The
  * `capability-domain-action-verbs` ratchet in `scripts/ratchet.ts` counts
  * hyphenated entries and holds at 0.
  */
@@ -219,7 +219,6 @@ export const DOMAIN_ACTION_VERBS = [
   "add",
   "approve",
   "archive",
-  "cancel",
   "check",
   "clear",
   "clip",

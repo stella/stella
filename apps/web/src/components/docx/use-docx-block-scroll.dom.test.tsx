@@ -48,7 +48,7 @@ const commented = {
   },
 };
 
-const harness = () => {
+const harness = (missing = false) => {
   const calls: string[] = [];
   const listeners = new Set<() => void>();
   let painted = false;
@@ -77,7 +77,7 @@ const harness = () => {
       text: string;
     }) => {
       calls.push(`${blockId}/${text}`);
-      return "block" as const;
+      return missing ? ("none" as const) : ("block" as const);
     },
     getCommentAnchors: () => [
       { commentId: 7, blockId: "three", quote: "24 000 Kč" },
@@ -262,4 +262,15 @@ test("a queued citation opens a real deferred read-only Folio view from a DOCX b
       state?.doc.textBetween(state.selection.from, state.selection.to),
     ).toBe("Synthetic evidence");
   });
+});
+
+test("a deleted passage is consumed once a real view can resolve it", () => {
+  request();
+  const h = harness(true);
+  h.mount();
+  h.live();
+  expect(useInspectorCommandStore.getState().pendingBlockScroll).not.toBeNull();
+  h.paint();
+  expect(h.calls).toEqual(["one/quote"]);
+  expect(useInspectorCommandStore.getState().pendingBlockScroll).toBeNull();
 });

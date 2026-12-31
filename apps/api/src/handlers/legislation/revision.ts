@@ -1,8 +1,12 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { LEGISLATION_BINDING_NOT_STATED } from "@stll/api-contract/legislation-expression";
+import {
+  LEGISLATION_BINDING_NOT_STATED,
+  openClaimCutoff,
+} from "@stll/api-contract/legislation-expression";
 import type { LegislationBindingStatus } from "@stll/api-contract/legislation-expression";
+import { allowsClaimCutoff } from "@stll/api-contract/legislation-publication";
 import { legislationWordingPublicationSchema } from "@stll/api-contract/legislation-wording-publication";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
@@ -199,6 +203,9 @@ export const legislationSourceHash = (
       ...(bindingStatusOf(input) === LEGISLATION_BINDING_NOT_STATED
         ? []
         : [{ bindingStatus: input.bindingStatus }]),
+      ...(window.versionValidTo !== null || input.claimCutoff === undefined
+        ? []
+        : [{ claimCutoff: input.claimCutoff }]),
       ...(input.documentAbsence === undefined
         ? []
         : [{ documentAbsence: input.documentAbsence }]),
@@ -291,13 +298,30 @@ type RevisionSourceRaw = {
   sourceRawContentType: string | null;
 };
 
+export class LegislationCutoffRefused extends TaggedError(
+  "LegislationCutoffRefused",
+)<{ message: string; country: string }> {}
+
 /** One fetched revision owns both its database fields and corpus payload. */
 export class LegislationRevision {
   readonly #input: SanitizedLegislationDocumentInput;
   readonly #contentHash: string;
   readonly #amendmentObservation: LegislationAmendmentObservation;
 
-  constructor(input: LegislationDocumentInput) {
+  static create(input: LegislationDocumentInput) {
+    const country = input.country.trim().toUpperCase();
+    if (input.claimCutoff !== undefined && !allowsClaimCutoff(country)) {
+      return Result.err(
+        new LegislationCutoffRefused({
+          message: "This jurisdiction does not allow a wording cutoff",
+          country,
+        }),
+      );
+    }
+    return Result.ok(new LegislationRevision({ ...input, country }));
+  }
+
+  private constructor(input: LegislationDocumentInput) {
     const observed = input.amendments;
     const amendments =
       observed === undefined
@@ -416,6 +440,10 @@ export class LegislationRevision {
       language: input.language,
       documentType: input.documentType ?? null,
       status: storedLegislationStatus(input.status, classification),
+      claimCutoff: openClaimCutoff({
+        ...window,
+        claimCutoff: input.claimCutoff ?? null,
+      }),
       effectiveDate: input.effectiveDate ?? null,
       ...window,
       wordingPublication: input.wordingPublication ?? null,

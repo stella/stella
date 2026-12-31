@@ -16,14 +16,17 @@ import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockTemplateForMetadataEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { pickDefined } from "@/api/lib/pick-defined";
 import {
   MAX_TEMPLATE_LANGUAGES,
   normalizeTemplateLanguages,
 } from "@/api/lib/templates/template-languages";
 import type { TemplateMetadataUpdate } from "@/api/lib/templates/write-template";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateTemplateBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   name: v.exactOptional(displayNameSchema()),
   categoryId: v.exactOptional(v.nullable(resourceIdSchema("templateCategory"))),
   tags: v.exactOptional(
@@ -111,6 +114,17 @@ const updateTemplateHandler = async function* ({
       if (!current) {
         return { status: "template-not-found" as const };
       }
+      const conflict = enforceWritePrecondition({
+        type: "updatedAt",
+        field: "expectedUpdatedAt",
+        resource: "Template",
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        storedUpdatedAt: current.updatedAt,
+        recovery: "editor",
+      });
+      if (conflict) {
+        return { status: "conflict" as const, conflict };
+      }
       if (categoryId !== undefined && categoryId !== null) {
         const category = await tx.query.templateCategories.findFirst({
           where: {
@@ -171,6 +185,8 @@ const updateTemplateHandler = async function* ({
   );
 
   switch (updateResult.status) {
+    case "conflict":
+      return Result.err(updateResult.conflict);
     case "template-not-found":
       return Result.err(
         new HandlerError({ status: 404, message: "Template not found" }),
@@ -194,8 +210,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/templates/update.ts",
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
   },
   description:
     "Change a template's record: name, category, tags, languages, whenToUse " +

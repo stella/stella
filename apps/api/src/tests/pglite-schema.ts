@@ -2,14 +2,12 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
-import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { ASCII_FOLD_TABLE } from "@stll/text-normalize";
 
 import { WORKSPACE_ACCESS_VIEW_NAME } from "@/api/db/rls";
-import { chatMessages, chatThreads, fileChatThreads } from "@/api/db/schema";
 import { FLOW_TRANSITION_SPECS_V1 } from "@/api/lib/db/flow-run-transition-spec";
 import { transitionTriggerSql } from "@/api/lib/db/transition-sql";
 
@@ -46,6 +44,11 @@ const MATTER_VISIBILITY_MIGRATION_PATH = nodePath.join(
   "20261124200000_matter_visibility",
   "migration.sql",
 );
+const MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261227213000_matter_access_from_assignments",
+  "migration.sql",
+);
 const CHAT_THREAD_TURN_WORKSPACE_CASCADE_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260803120000_chat_thread_turn_workspace_cascade",
@@ -64,16 +67,6 @@ const SCHEDULER_OPERATOR_PAUSES_MIGRATION_PATH = nodePath.join(
 const SCHEDULER_PAUSE_BOUND_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261022120000_scheduler_pause_bound",
-  "migration.sql",
-);
-const DOCX_SUGGESTION_SOURCE_MATTERS_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20260827120000_docx_suggestion_source_matters",
-  "migration.sql",
-);
-const LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH = nodePath.join(
-  DRIZZLE_DIR,
-  "20261109180000_list_generation_fact_details",
   "migration.sql",
 );
 const SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH = nodePath.join(
@@ -449,6 +442,14 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     ),
   );
+  // The index that answers whether a seller used a number compares through it.
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION public.stella_invoice_number_key(",
+      ),
+    ),
+  );
   const invoiceAccessDefinition =
     readMigrationStatements(CLIENT_INVOICES_MIGRATION_PATH)
       .map(executableSql)
@@ -468,6 +469,20 @@ export const installPgliteSchemaPrerequisites = async (
   // they must exist before the push creates the policies; their bodies name
   // tables the push creates afterwards, so body validation waits for first use.
   await db.execute(sql.raw("SET check_function_bodies = off"));
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE FUNCTION agent_skill_has_tier(",
+      ),
+    ),
+  );
+  await db.execute(
+    sql.raw(
+      latestMigrationStatementContaining(
+        "CREATE OR REPLACE FUNCTION public.agent_skill_sharing_source(",
+      ),
+    ),
+  );
   for (const name of READER_ANNOTATION_MATTER_ROW_FUNCTIONS) {
     await db.execute(
       sql.raw(
@@ -486,6 +501,19 @@ export const installPgliteSchemaPrerequisites = async (
       ),
     ),
   );
+  // An issue asks the first definer which numbers its seller used, a deletion
+  // asks the second whether another invoice keeps the number; both read the
+  // invoices the push creates afterwards.
+  for (const name of [
+    "stella_taken_invoice_numbers",
+    "stella_invoice_number_on_other",
+  ]) {
+    await db.execute(
+      sql.raw(
+        latestMigrationStatementContaining(`CREATE FUNCTION public.${name}(`),
+      ),
+    );
+  }
   await db.execute(sql.raw("RESET check_function_bodies"));
   // Drizzle emits policies that reference this view before its backing tables
   // exist. Install a harmless shape-compatible stub for schema creation; the
@@ -536,83 +564,10 @@ export const installPgliteWorkspaceAccessObjects = async (
       await db.execute(sql.raw(statement));
     }
   }
-  // The replay above rewrites every `workspace_*` policy to the plain matter
-  // check, so a table whose policies carry a further predicate in the schema
-  // needs its own ALTER POLICY statements replayed afterwards. The column
-  // itself already exists from the push, so only the policy statements run.
-  const policyStatements = [
-    DOCX_SUGGESTION_SOURCE_MATTERS_MIGRATION_PATH,
-    LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH,
-  ]
-    .flatMap(readMigrationStatements)
-    .filter((statement) => executableSql(statement).startsWith("ALTER POLICY"));
-  for (const statement of policyStatements) {
-    await db.execute(sql.raw(statement));
-  }
-  await restoreSchemaPolicies(db, POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY);
-};
-
-/**
- * Tables whose every policy the replayed authorization migration recreates
- * in its shape at that release. Their policies are restated from the schema
- * afterwards, so a later change to them reaches the test database the way
- * the push meant it to instead of being silently rolled back by the replay.
- */
-const POLICIES_REWRITTEN_BY_AUTHORIZATION_REPLAY = [
-  chatThreads,
-  chatMessages,
-  fileChatThreads,
-] as const;
-
-const policyRoleName = (role: unknown): string => {
-  if (typeof role === "string") {
-    return role === "public" ? role : `"${role}"`;
-  }
-  if (typeof role === "object" && role !== null && "name" in role) {
-    return `"${String(role.name)}"`;
-  }
-  return panic("A schema policy names a role this restore cannot render");
-};
-
-/** Recreate each policy of `tables` exactly as the schema declares it. */
-const restoreSchemaPolicies = async (
-  db: PgliteSchemaDb,
-  tables: readonly PgTable[],
-): Promise<void> => {
-  const dialect = new PgDialect();
-  const render = (clause: SQL | undefined): string | null => {
-    if (clause === undefined) {
-      return null;
-    }
-    const query = dialect.sqlToQuery(clause);
-    return query.params.length === 0
-      ? query.sql
-      : panic("A schema policy carries bound parameters");
-  };
-  for (const table of tables) {
-    const { name: tableName, policies } = getTableConfig(table);
-    for (const policy of policies) {
-      const using = render(policy.using);
-      const withCheck = render(policy.withCheck);
-      const roles = [policy.to ?? "public"].flat().map(policyRoleName);
-      await db.execute(
-        sql.raw(`DROP POLICY IF EXISTS "${policy.name}" ON "${tableName}"`),
-      );
-      await db.execute(
-        sql.raw(
-          [
-            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the schema's own policies, which role-policy-schema.test.ts holds equal to the migrated census
-            `CREATE POLICY "${policy.name}" ON "${tableName}"`,
-            `AS ${(policy.as ?? "permissive").toUpperCase()}`,
-            `FOR ${(policy.for ?? "all").toUpperCase()}`,
-            `TO ${roles.join(", ")}`,
-            using === null ? "" : `USING (${using})`,
-            withCheck === null ? "" : `WITH CHECK (${withCheck})`,
-          ].join(" "),
-        ),
-      );
-    }
-  }
+  await installPgliteMigration({
+    db,
+    migrationPath: MATTER_ACCESS_FROM_ASSIGNMENTS_MIGRATION_PATH,
+  });
 };
 
 // Drizzle's schema (and therefore pushSchema) has no construct for trigger
@@ -659,6 +614,10 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     ),
   ).filter((statement) => {
     const source = executableSql(statement);
+    // The policies name it, so it exists before the push creates them.
+    if (source.startsWith("CREATE FUNCTION agent_skill_has_tier(")) {
+      return false;
+    }
     return (
       source.startsWith("GRANT EXECUTE ON FUNCTION") ||
       AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
@@ -668,6 +627,19 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   });
   for (const statement of grants) {
     await db.execute(sql.raw(statement));
+  }
+  for (const prefix of [
+    "CREATE OR REPLACE FUNCTION public.agent_skill_capacity(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_capacity(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_capacity(",
+    "CREATE OR REPLACE FUNCTION public.agent_skill_admin_reachable(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_admin_reachable(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_admin_reachable(",
+    "CREATE OR REPLACE FUNCTION public.seed_agent_skill_grants(",
+    "REVOKE ALL ON FUNCTION public.agent_skill_sharing_source(",
+    "GRANT EXECUTE ON FUNCTION public.agent_skill_sharing_source(",
+  ]) {
+    await db.execute(sql.raw(latestMigrationStatementContaining(prefix)));
   }
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
@@ -788,6 +760,31 @@ export const installPgliteWakeMemoryExtractionOnCloudReturn = async (
       "migration.sql",
     ),
   });
+};
+
+/** Install how what a connected service is sent and returned ends, omitted by
+ *  schema push. */
+export const installPgliteConnectorCallsEnd = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261230095303_chat_connector_calls",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|CREATE TRIGGER)\s/u.test(
+      executableSql(statement),
+    ),
+  );
+  if (statements.length !== 11) {
+    panic("Expected four functions, their revokes and three triggers");
+  }
+  for (const statement of statements) {
+    // db-await-in-loop: a trigger needs the function before it.
+    await db.execute(sql.raw(statement));
+  }
 };
 
 const TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH = nodePath.join(
@@ -1369,6 +1366,26 @@ export const installPgliteInvoiceLinks = async (
   for (const statement of [...statements, ...balance]) {
     await db.execute(sql.raw(statement));
   }
+  await replacePgliteInvoiceLinkDocument(db);
+};
+
+/** Install the projection and both access checks in the caller's transaction. */
+export const replacePgliteInvoiceLinkDocument = async (db: PgliteSchemaDb) => {
+  const invoice = readMigrationStatements(
+    latestInvoiceLinkMigration('CREATE FUNCTION public."invoice_link_invoice"'),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("DO $invoice_link_acl$") ||
+      source.includes('FUNCTION public."invoice_link_invoice"')
+    );
+  });
+  if (invoice.length !== 6) {
+    panic("Invoice link document projection, ACL checks or grants are missing");
+  }
+  for (const statement of invoice) {
+    await db.execute(sql.raw(statement));
+  }
 };
 
 const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
@@ -1379,12 +1396,11 @@ const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
 ] as const;
 
 /**
- * The newest migration that recreates the invoice link's seller projection.
+ * The newest migration that recreates an invoice link projection.
  * Found, not named, so a migration adding a column to it cannot leave tests
  * on an older definition. Migrations sort by their timestamp prefix.
  */
-const latestInvoiceLinkSellerMigration = (): string => {
-  const recreated = INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1];
+const latestInvoiceLinkMigration = (recreated: string): string => {
   for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
     const migrationPath = nodePath.join(
       DRIZZLE_DIR,
@@ -1400,7 +1416,7 @@ const latestInvoiceLinkSellerMigration = (): string => {
       return migrationPath;
     }
   }
-  return panic("No migration creates the invoice link's seller projection");
+  return panic(`No migration contains ${recreated}`);
 };
 
 /**
@@ -1411,7 +1427,7 @@ export const installPgliteInvoiceLinkSeller = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
-    latestInvoiceLinkSellerMigration(),
+    latestInvoiceLinkMigration(INVOICE_LINK_SELLER_STATEMENT_PREFIXES[1]),
   ).filter((statement) =>
     INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
@@ -2644,6 +2660,30 @@ export const installPgliteMigration = async ({
   }
 };
 
+// Schema push supplies the columns. Use the migration for trigger behaviour
+// and permissions, even if its timestamp changes before merge.
+const installColumnTriggers = async (
+  db: PgliteSchemaDb,
+  suffix: "_editor_write_versions" | "_activity_matter_cohort",
+) => {
+  const directories = readdirSync(DRIZZLE_DIR).filter((name) =>
+    name.endsWith(suffix),
+  );
+  const directory =
+    (directories.length === 1 ? directories.at(0) : undefined) ??
+    panic(`Expected one ${suffix} migration`);
+  const migration = nodePath.join(DRIZZLE_DIR, directory, "migration.sql");
+  for (const statement of readMigrationStatements(migration)) {
+    if (
+      /^(?:CREATE FUNCTION|REVOKE|CREATE TRIGGER)\b/iu.test(
+        executableSql(statement),
+      )
+    ) {
+      await db.execute(sql.raw(statement));
+    }
+  }
+};
+
 export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
   await installPgliteMigration({
     db,
@@ -2653,7 +2693,11 @@ export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
       "migration.sql",
     ),
   });
+  await installColumnTriggers(db, "_editor_write_versions");
 };
+
+export const installPgliteMatterActivity = async (db: PgliteSchemaDb) =>
+  await installColumnTriggers(db, "_activity_matter_cohort");
 
 export const installPgliteDocumentProcessingPreference = async (
   db: PgliteSchemaDb,

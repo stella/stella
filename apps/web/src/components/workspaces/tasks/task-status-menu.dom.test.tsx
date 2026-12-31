@@ -81,13 +81,16 @@ test("a picked status refreshes that task and the lists, not other open items", 
   const { result } = renderHook(() => useTaskStatusAction(workspaceId), {
     wrapper,
   });
-  const action = result.current(taskId, "open");
+  const expectedUpdatedAt = "2026-01-01T00:00:00.000Z";
+  const action = result.current(taskId, "open", expectedUpdatedAt);
   await act(async () => {
     action.submenu
       ?.find((option) => option.label === messages.tasks.statusValues.done)
       ?.onClick?.();
   });
-  await waitFor(() => expect(writes).toEqual([{ taskId, status: "done" }]));
+  await waitFor(() =>
+    expect(writes).toEqual([{ taskId, status: "done", expectedUpdatedAt }]),
+  );
   await waitFor(() => expect(client.isMutating()).toBe(0));
   expect(
     Object.entries(readers).flatMap(([name, queryKey]) =>

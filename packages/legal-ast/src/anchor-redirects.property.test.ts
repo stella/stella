@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -114,8 +114,8 @@ const applyEdits = (input: readonly string[], list: readonly Edit[]) => {
 };
 
 describe("anchor redirects", () => {
-  test("anchor redirects land on the same text or report the anchor gone", () => {
-    assertProperty(
+  test("anchor redirects land on the same text or report the anchor gone", async () => {
+    await assertProperty(
       "anchor redirects land on the same text or report the anchor gone",
       fc.property(texts, edits, fc.boolean(), (input, list, legacy) => {
         // A legacy row keeps positional anchors; a rewritten one has stable ones.
@@ -200,8 +200,8 @@ describe("anchor redirects", () => {
     ]).toEqual([["op1-p-1", null]]);
   });
 
-  test("anchor redirects stay one hop across successive writes", () => {
-    assertProperty(
+  test("anchor redirects stay one hop across successive writes", async () => {
+    await assertProperty(
       "anchor redirects stay one hop across successive writes",
       fc.property(texts, edits, edits, (input, first, second) => {
         const v1 = parse(input);

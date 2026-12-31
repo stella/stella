@@ -93,6 +93,7 @@ const skillDetail = ({
   publication: "published" as const,
   draft: null,
   enabled: true,
+  icon: "cap" as const,
   invocation: "auto" as const,
   boundClientId: null,
   boundWorkspaceId: null,

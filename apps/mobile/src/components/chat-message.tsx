@@ -35,9 +35,10 @@ import {
 } from "@/components/thread-comments";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useChatFailureText } from "@/components/use-chat-failure-text";
 import { APP_VARIANT } from "@/env";
 import { FileCheckIcon, SaveIcon } from "@/icons.gen";
-import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { chatFailureStepsKey } from "@/state/chat-failure";
 import { deliveredFileAction } from "@/state/chat-file-save";
 import type { ChatFileDocument } from "@/state/chat-file-save";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
@@ -138,9 +139,15 @@ export const ChatMessage = ({
       {keyedFiles(entry.files).map(({ file, key }) => (
         <DeliveredFile file={file} key={`file:${key}`} />
       ))}
+      {entry.answeredFromVersion === undefined ? null : (
+        <AnsweredFromVersion version={entry.answeredFromVersion} />
+      )}
       {entry.failure === undefined ? null : (
         <FailedAnswer
+          answerParts={entry.answerParts}
           failure={entry.failure}
+          harness={entry.failureHarness}
+          provider={entry.failureProvider}
           limitResetsAt={entry.limitResetsAt}
           onRetry={onRetry}
         />
@@ -323,27 +330,40 @@ const UserMessage = ({
  * continue by itself, or notify, once the limit resets.
  */
 const FailedAnswer = ({
+  answerParts,
   failure,
+  harness,
   limitResetsAt,
   onRetry,
+  provider,
 }: {
+  answerParts: ChatEntry["answerParts"];
   failure: AIErrorKind;
+  harness: ChatEntry["failureHarness"];
   limitResetsAt: string | undefined;
   onRetry: (() => void) | undefined;
+  provider: string | undefined;
 }) => {
   const t = useTranslations("chat");
+  const { reason, whereToChange } = useChatFailureText()({
+    answerParts,
+    failure,
+    harness,
+    provider,
+  });
   const steps = chatFailureStepsKey(failure);
   return (
     <View className="items-start gap-2">
       {limitResetsAt === undefined ? (
-        <Text variant="error">
-          {t(`failure.${CHAT_FAILURE_KEYS[failure]}`)}
-        </Text>
+        <Text variant="error">{reason}</Text>
       ) : (
         <LimitResetMessage resetsAt={limitResetsAt} />
       )}
       {steps === null ? null : (
         <Text variant="caption">{t(`localRun.${steps}`)}</Text>
+      )}
+      {whereToChange === null ? null : (
+        <Text variant="caption">{whereToChange}</Text>
       )}
       {onRetry === undefined ? null : (
         <Button onPress={onRetry} variant="outline">
@@ -458,6 +478,16 @@ const LocalRunSilence = () => {
   );
 };
 
+/** The earlier version the answer went by, as the web says it. */
+const AnsweredFromVersion = ({ version }: { version: number }) => {
+  const t = useTranslations("chat");
+  return (
+    <Text variant="caption">
+      {t("answeredFromVersion", { version: String(version) })}
+    </Text>
+  );
+};
+
 /** What the answer's context left out, in the words the web uses. */
 const ContextNotice = ({ notice }: { notice: ChatContextNotice }) => {
   const t = useTranslations("chat");
@@ -477,7 +507,7 @@ const ContextNotice = ({ notice }: { notice: ChatContextNotice }) => {
  * as the text a person reads: each mention as its name, no markdown.
  */
 const ShareAnswer = ({ text }: { text: string }) => {
-  const t = useTranslations("link");
+  const t = useTranslations("chat");
   const matterId = use(ThreadMatter);
   return (
     <Button
@@ -492,7 +522,7 @@ const ShareAnswer = ({ text }: { text: string }) => {
       size="inline"
       variant="muted"
     >
-      <Text variant="caption">{t("share")}</Text>
+      <Text variant="caption">{t("shareAnswer")}</Text>
     </Button>
   );
 };

@@ -10,7 +10,6 @@
     "contacts.fields.registrationNumber",
     "contacts.type.organization",
     "contacts.type.person",
-    "flows.runs.review.approve",
     "flows.status.failed",
     "flows.status.running",
     "folio.comments.cancel",
@@ -25,7 +24,6 @@
     "folio.somethingWentWrong",
     "folio.undo",
     "internalLibrary.filterAll",
-    "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",
     "internalLibrary.notesTab",
     "internalLibrary.organizationVisibility",
@@ -65,7 +63,6 @@
     "avt.mode.review",
     "avt.review.status.reviewed",
     "avt.verification.documentView.original",
-    "billing.approval.title",
     "billing.codes.activity",
     "billing.codes.codeLabelField",
     "billing.codes.task",
@@ -74,6 +71,7 @@
     "billing.invoices.dueDate",
     "billing.invoices.statuses.draft",
     "billing.invoices.statuses.paid",
+    "billing.invoices.statuses.sent",
     "billing.loading",
     "billing.statuses.approved",
     "billing.statuses.draft",
@@ -131,32 +129,24 @@
     "errors.failedToDeleteTemplate",
     "errors.failedToSaveTemplate",
     "fileDetail.label",
+    "fileDetail.recoveryDrafts",
     "fileDetail.redlinePreview",
     "fileDetail.versionHistory",
     "filters.contains",
     "filters.eq",
     "filters.neq",
-    "flows.fileUpload.allWorkspaces",
-    "flows.runs.review.approved",
-    "flows.runs.review.reject",
-    "flows.runs.review.rejected",
     "flows.status.cancelled",
     "flows.status.completed",
-    "flows.status.pending",
-    "flows.status.skipped",
-    "flows.steps.createDocument",
     "flows.trigger.manual",
     "folio.comments.unknownAuthor",
     "folio.comments.visibility",
     "folio.deleted",
     "folio.loadingEditor",
     "folio.markupView.original",
-    "guides.status.skipped",
     "inbox.view.new",
     "inspector.anonymization.deleteAction",
     "inspector.anonymization.labelPickerPlaceholder",
     "inspector.facet.anonymization",
-    "inspector.matterPicker.allMatters",
     "inspector.metadata.documentProperties.keys.createdAt",
     "inspector.metadata.documentProperties.keys.description",
     "inspector.metadata.documentProperties.keys.template",
@@ -176,7 +166,6 @@
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
     "internalLibrary.optionalPlaceholder",
-    "internalLibrary.searchTab",
     "internalLibrary.statutesHeading",
     "internalLibrary.titleLabel",
     "internalLibrary.workTitleLabel",
@@ -211,9 +200,8 @@
     "knowledge.sections.tools.title",
     "memory.kinds.decision",
     "navigation.chat",
-    "navigation.search",
     "navigation.templates",
-    "notifications.preferences.kinds.flowRunAwaitingApproval.title",
+    "notifications.preferences.kinds.draftKept.title",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
     "onboarding.catalogueDetailLicense",
@@ -226,7 +214,6 @@
     "organization.aiConfig.roles.chat",
     "organization.aiConfig.roles.reasoning",
     "organization.invitations.statuses.accepted",
-    "organization.invitations.statuses.pending",
     "organization.invitations.statuses.rejected",
     "organization.members.noMembersFound",
     "publicTools.contribute.form.costLabel",
@@ -244,6 +231,7 @@
     "search.updatedWithinOptions.week",
     "session.signIn",
     "settings.account.betaActivity",
+    "settings.account.security.emails.outcome.accepted",
     "settings.account.title",
     "settings.connections.cliLoginLabel",
     "settings.organization.anonymization.deleteAction",
@@ -382,6 +370,9 @@
       "pt-BR",
       "sk"
     ],
+    "billing.invoiceComposer.aiNote.chat": [
+      "it"
+    ],
     "billing.total": [
       "es",
       "fr",
@@ -409,9 +400,6 @@
     "catalogue.setup.account": [
       "it"
     ],
-    "chat.contextMeter.conversation": [
-      "fr"
-    ],
     "chat.contextMeter.tools": [
       "de"
     ],
@@ -432,14 +420,6 @@
     ],
     "chat.requestSecret.kind.token": [
       "it"
-    ],
-    "chat.runOn.agent": [
-      "cs",
-      "de",
-      "et",
-      "fr",
-      "pl",
-      "sk"
     ],
     "chat.runOn.cloud": [
       "cs",
@@ -586,8 +566,9 @@
       "de",
       "fr"
     ],
-    "common.workflows": [
-      "de"
+    "consent.summaryChat": [
+      "es",
+      "pt-BR"
     ],
     "contacts.communication.emailPlaceholder": [
       "ar",
@@ -653,13 +634,6 @@
       "hu",
       "pl",
       "pt-BR"
-    ],
-    "flows.steps.prompt": [
-      "cs",
-      "de",
-      "it",
-      "pl",
-      "sk"
     ],
     "flows.trigger.manual": [
       "es",
@@ -879,9 +853,6 @@
     ],
     "memory.kinds.preference": [
       "cs"
-    ],
-    "memory.suggestionsTitle": [
-      "fr"
     ],
     "navigation.chat": [
       "cs",

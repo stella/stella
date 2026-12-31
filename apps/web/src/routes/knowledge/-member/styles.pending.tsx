@@ -14,6 +14,7 @@ import {
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 
 import {
+  BUILT_IN_STYLE_NAME,
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
@@ -35,7 +36,7 @@ export const StyleSetsShell = ({ children }: { children: ReactNode }) => (
 
 /** The groups' stack, inside the scroll. */
 export const StyleSetsBody = ({ children }: { children: ReactNode }) => (
-  <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-6">
+  <div className="mx-auto flex w-full max-w-[920px] flex-col gap-8 px-4 py-6 sm:px-10 sm:py-10">
     {children}
   </div>
 );
@@ -74,16 +75,16 @@ export const StyleSetsPending = framePendingView(() => {
         <StyleSetsBody>
           <StyleSetSection
             title={
-              <PendingText
-                barClassName="w-24"
-                id="knowledge.library.kinds.styles.title"
-              />
+              <PendingText barClassName="w-24" id="folio.textFormattingGroup" />
             }
             actions={
               canCreate && (
-                <ButtonFace size="xs" variant="ghost">
+                <ButtonFace size="sm" variant="default">
                   <PlusIcon />
-                  <PendingText barClassName="w-8" id="common.add" />
+                  <PendingText
+                    barClassName="w-8"
+                    id="styleSets.compose.addStyle"
+                  />
                 </ButtonFace>
               )
             }
@@ -94,32 +95,27 @@ export const StyleSetsPending = framePendingView(() => {
                   <TruncatedTextFace>
                     <PendingText
                       barClassName="w-48"
-                      id="styleSets.stellaDescription"
+                      id="styleSets.compose.standardFormatting"
                     />
                   </TruncatedTextFace>
                 </span>
               }
               name={
                 <span className="text-sm font-medium">
-                  <TruncatedTextFace>
-                    <PendingText
-                      barClassName="w-24"
-                      id="styleSets.stellaStyle"
-                    />
-                  </TruncatedTextFace>
+                  <TruncatedTextFace>{BUILT_IN_STYLE_NAME}</TruncatedTextFace>
                 </span>
               }
               trailing={
                 <StyleSetDefaultBadge>
                   <PendingText
                     barClassName="w-10"
-                    id="styleSets.compose.defaultStyle"
+                    id="styleSets.defaultBadge"
                   />
                 </StyleSetDefaultBadge>
               }
             />
             {ROW_KEYS.map((key, index) => (
-              <ListItemSkeleton index={index} key={key} media />
+              <ListItemSkeleton index={index} key={key} />
             ))}
           </StyleSetSection>
         </StyleSetsBody>

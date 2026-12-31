@@ -72,6 +72,10 @@ export const BidiText = (props: BidiTextProps) => {
   );
 };
 
+// Read by the box that cuts it (./truncated-value.ts). Defined rather than
+// assigned: an assignment would join the component's published type.
+Object.defineProperty(BidiText, "rendersLoneBdi", { value: true });
+
 export const UserText = BidiText;
 
 type BidiDirection = "auto" | "ltr" | "rtl";

@@ -21,26 +21,44 @@ import { useSharedInspectorPaneWidth } from "@/components/inspector/pane-width-s
 import { useSidebarInlineSize } from "@/components/sidebar";
 import Tooltip from "@/components/tooltip";
 
+export const PUBLIC_RAIL_STATUS = {
+  /** Who is visiting, or their inspector, is not known yet. */
+  pending: "pending",
+  ready: "ready",
+} as const;
+
+type PublicInspectorRailProps =
+  | { status: typeof PUBLIC_RAIL_STATUS.pending }
+  | { status: typeof PUBLIC_RAIL_STATUS.ready; onActivate: () => void };
+
 /**
  * Public twin of the inspector side rail: same geometry and chrome as the
- * authenticated rail, with every affordance routed by the host.
+ * authenticated rail, with every affordance routed by the host. While pending
+ * they are in place and do nothing: a member still being recognised must not
+ * be asked to sign in, nor taken off the page.
  */
-export const PublicInspectorRail = ({
-  onActivate,
-}: {
-  onActivate: () => void;
-}) => {
+export const PublicInspectorRail = (props: PublicInspectorRailProps) => {
   const t = useTranslations();
+  const onActivate =
+    props.status === PUBLIC_RAIL_STATUS.ready ? props.onActivate : undefined;
 
   return (
     <PublicInspectorDock>
       <div className="bg-background flex h-full shadow-lg">
         <WorkspaceEndRail
-          chatAction={{
-            label: t("inspector.openChat"),
-            onActivate,
-            status: "enabled",
-          }}
+          chatAction={
+            onActivate === undefined
+              ? {
+                  label: t("inspector.openChat"),
+                  reason: t("common.loading"),
+                  status: "unavailable",
+                }
+              : {
+                  label: t("inspector.openChat"),
+                  onActivate,
+                  status: "enabled",
+                }
+          }
           className="h-full"
           label={t("inspector.title")}
           topAction={
@@ -49,6 +67,7 @@ export const PublicInspectorRail = ({
               render={
                 <InspectorRailIconButton
                   aria-label={t("inspector.showPane")}
+                  disabled={onActivate === undefined}
                   onClick={onActivate}
                 />
               }

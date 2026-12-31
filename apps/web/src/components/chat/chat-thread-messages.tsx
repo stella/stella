@@ -13,7 +13,10 @@ import { panic } from "better-result";
 import type { PluggableList } from "unified";
 import { useTranslations } from "use-intl";
 
-import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
+import {
+  aiErrorKindFromMessage,
+  isFixedInDesktopSettings,
+} from "@stll/api-contract/ai-errors";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import {
@@ -30,7 +33,10 @@ import {
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
-import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import {
+  chatLocalRunParentCallId,
+  isChatLocalRunToolName,
+} from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
 import {
@@ -58,10 +64,10 @@ import {
   summarizeProcessRun,
 } from "@stll/api-contract/chat-tool-activity";
 import type { ProcessSummaryPiece } from "@stll/api-contract/chat-tool-activity";
-import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
 import {
@@ -86,6 +92,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useExternalSyncEffect,
@@ -117,6 +124,8 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { THREAD_QUESTION_CLASS } from "@/components/ai-elements/message.pending";
+import { AISettingsButton } from "@/components/ai-settings-button";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
@@ -155,10 +164,7 @@ import type { RichChatPart } from "@/components/chat/chat-rich-message-part";
 import type { ChatBranchSource } from "@/components/chat/chat-selection-branch.logic";
 import { ChatSelectionToolbar } from "@/components/chat/chat-selection-toolbar";
 import { ChatSteeredMessage } from "@/components/chat/chat-steered-message";
-import {
-  formatChatElapsed,
-  processSummaryText,
-} from "@/components/chat/chat-step-summary";
+import { processSummaryText } from "@/components/chat/chat-step-summary";
 import type { SubagentChatPart } from "@/components/chat/chat-subagent-parts.logic";
 import {
   pairSubagentRuns,
@@ -179,7 +185,6 @@ import {
   stickyUserHeaderLayout,
 } from "@/components/chat/chat-thread-messages.logic";
 import { ChatTranscriptCopy } from "@/components/chat/chat-transcript-copy";
-import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
 import { ChatTurnStatus } from "@/components/chat/chat-turn-status";
 import { turnPhaseFromParts } from "@/components/chat/chat-turn-status.logic";
 import type {
@@ -193,6 +198,7 @@ import type {
   ChatUITools,
   PersistedChatMessage,
   RegisteredChatUIToolCallPart,
+  ResolvedChatAssistantTurnOutcome,
 } from "@/components/chat/chat-ui-tools";
 import {
   getAwaitedAssistantMessageId,
@@ -201,18 +207,19 @@ import {
   isApprovalPart,
   isOpaquePersistedChatToolCallPart,
   isPendingApprovalPart,
+  resolveChatAssistantTurnOutcome,
   savedPlaybookId,
 } from "@/components/chat/chat-ui-tools";
 import {
-  answerAgainRefusalKey,
   canForkAssistantMessage,
   canRetryAssistantMessage,
   canRetryChatRequest,
-  finalChatRefusalKey,
   isChatMessageEditRefusal,
+  settledChatErrorKey,
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
@@ -245,12 +252,14 @@ import { RequestSecretCard } from "@/components/chat/request-secret-card";
 import { SkillLawNotices } from "@/components/chat/skill-law-notices";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
 import { SpawnSubagentsCard } from "@/components/chat/spawn-subagents-card";
+import { StepDisclosures } from "@/components/chat/step-disclosures";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   PendingToolApprovalCard,
   ToolApprovalCard,
 } from "@/components/chat/tool-approval-card";
 import {
+  mayHaveChangedSomething,
   TOOL_FAILURE_TREATMENT,
   ToolCallCard,
   toolFailureLabelKey,
@@ -265,8 +274,8 @@ import {
   TurnSkills,
 } from "@/components/chat/turn-skill-actions";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
+import { useChatErrorText } from "@/components/chat/use-chat-error-text";
 import { useSteadyValue } from "@/components/chat/use-steady-value";
-import { useToolCallTiming } from "@/components/chat/use-tool-call-timing";
 import {
   EditableUserMessage,
   useUserMessageEdit,
@@ -277,11 +286,15 @@ import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { ReferenceRenderScope } from "@/components/references/reference-chip";
+import {
+  ReferenceRenderScope,
+  useReferenceRenderWorkspaceId,
+} from "@/components/references/reference-chip";
 import {
   mentionAttrsToHref,
   mentionTagAttrs,
 } from "@/components/references/reference.logic";
+import { useAISettingsStep } from "@/components/use-ai-settings-step";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
 import { chatMessageRowKey } from "@/features/chat/chat-message-row-keys";
@@ -293,7 +306,7 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import {
-  chatErrorTranslationKey,
+  findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -306,10 +319,12 @@ import {
   EarlierVersionComments,
   MessageCommentButton,
   MessageComments,
+  useMessageCommentCount,
 } from "@/features/chat/comments/thread-comments";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import {
   ChatAnswerAttribution,
   ChatMessageSender,
@@ -325,8 +340,11 @@ import { dedupeById } from "@/lib/dedupe-by-id";
 import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
-import { aiErrorKindFromMessage } from "@/lib/errors/ai-failure";
-import { chatRefusal, isDisplayableAPIError } from "@/lib/errors/api";
+import {
+  aiSettingsFailureKind,
+  chatRefusal,
+  isDisplayableAPIError,
+} from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -493,22 +511,32 @@ const ActiveTurnStatus = memo(
   ({
     assistant,
     sentAt,
+    plan,
   }: {
     assistant: ChatUIMessage | undefined;
     sentAt: number | null | undefined;
+    plan: string | null;
   }) => {
     const t = useTranslations();
     const turnSentAt = sentAt ?? null;
+    const phase =
+      assistant &&
+      turnPhaseFromParts(assistant.parts, (call) =>
+        toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
+      );
     return (
       <ChatTurnStatus
         turn={
-          assistant === undefined
+          phase === undefined || assistant === undefined
             ? { state: "submitted", phase: null, sentAt: turnSentAt }
             : {
                 state: "streaming",
-                phase: turnPhaseFromParts(assistant.parts, (call) =>
-                  toolCallTitleText(getToolCallTitle(call), (key) => t(key)),
-                ),
+                phase:
+                  plan &&
+                  phase.type !== "waiting-for-input" &&
+                  phase.type !== "waiting-for-approval"
+                    ? { type: "using-tool", label: plan }
+                    : phase,
                 timing: assistant.metadata?.turnTiming,
                 sentAt: turnSentAt,
               }
@@ -524,7 +552,9 @@ const ActiveTurnStatus = memo(
  * naming the current step with the turn's clock, instead of a summary above
  * a second line saying the same. Null everywhere else.
  */
-const LiveTurnStatusContext = createContext<ReactNode>(null);
+const LiveTurnStatusContext = createContext<
+  ((plan: string | null) => ReactNode) | null
+>(null);
 
 /**
  * Whether a message ends in a run of steps that draws something: the run
@@ -534,11 +564,10 @@ const LiveTurnStatusContext = createContext<ReactNode>(null);
 const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
   const entries = toAssistantPartRenderEntries(message.parts);
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const last = toAssistantPartRenderGroups(
-    entries,
-    drawnIntentIndex(message.parts, answeredCalls),
-    answeredCalls,
-  ).at(-1);
+  const intent = drawnIntentIndex(message, entries, answeredCalls, true);
+  const last = toAssistantPartRenderGroups(entries, intent, answeredCalls).at(
+    -1,
+  );
   if (
     last?.kind !== "process" ||
     last.startIndex + last.items.length !== entries.length
@@ -549,7 +578,11 @@ const endsInDrawnStepRun = (message: ChatUIMessage): boolean => {
     toToolCallRenderEntries(entries),
   );
   return last.items
-    .filter(isVisibleProcessEntry)
+    .filter(
+      (entry) =>
+        (intent === null || entry !== entries[intent]) &&
+        isVisibleProcessEntry(entry),
+    )
     .some(
       (entry) =>
         !(
@@ -579,15 +612,15 @@ const placeLiveTurnStatus = ({
   const assistant = turnBody.findLast(
     (item) => item.message.role === "assistant",
   )?.message;
-  const line = isActive ? (
-    <ActiveTurnStatus assistant={assistant} sentAt={sentAt} />
-  ) : null;
+  const line = (plan: string | null) => (
+    <ActiveTurnStatus assistant={assistant} sentAt={sentAt} plan={plan} />
+  );
   const inRun =
-    line !== null &&
+    isActive &&
     assistant?.id === latestAssistantId &&
     endsInDrawnStepRun(assistant);
   return {
-    afterTurn: inRun ? null : line,
+    afterTurn: isActive && !inRun ? line(null) : null,
     body: (messages) => (
       <LiveTurnStatusContext value={inRun ? line : null}>
         {messages}
@@ -618,6 +651,7 @@ type ChatMessageNodeProps = {
   followUps: ChatThreadMessagesProps["followUps"];
   isAwaitingUser: boolean;
   isGenerating: boolean;
+  isLastAnswer: boolean;
   isLatestAssistantMessage: boolean;
   message: ChatUIMessage;
   onAnswerEdited: ChatThreadMessagesProps["onAnswerEdited"];
@@ -660,6 +694,7 @@ const ChatMessageNodeImpl = ({
   followUps,
   isAwaitingUser,
   isGenerating,
+  isLastAnswer,
   isLatestAssistantMessage,
   message,
   onAnswerEdited,
@@ -692,7 +727,17 @@ const ChatMessageNodeImpl = ({
       resetOn={message.parts}
       surface="chat-message"
     >
-      <Message from={message.role} data-chat-message-id={message.id}>
+      <Message
+        className={cn(
+          "group/answer",
+          // Only the standalone transcript reserves space between turns.
+          // Keep the full height when sources, comments or suggestions follow.
+          !isLatestAssistantMessage &&
+            "last:has-[[data-chat-answer-footer]:last-child>[data-chat-answer-actions]:only-child]:-mb-(--answer-gap-credit)",
+        )}
+        from={message.role}
+        data-chat-message-id={message.id}
+      >
         <ChatMessageActionsScope
           canExport={hasNonBlankTextPart(message)}
           canFork={canFork}
@@ -755,6 +800,7 @@ const ChatMessageNodeImpl = ({
                           onContinue={continuePaused}
                         >
                           <AnswerFooterMeta
+                            latest={isLastAnswer}
                             attribution={attribution}
                             canFork={canFork}
                             canRetry={canRetry}
@@ -827,6 +873,7 @@ const areAssistantStatePropsEqual = (
   prev.followUps === next.followUps &&
   prev.isAwaitingUser === next.isAwaitingUser &&
   prev.isGenerating === next.isGenerating &&
+  prev.isLastAnswer === next.isLastAnswer &&
   prev.isLatestAssistantMessage === next.isLatestAssistantMessage &&
   prev.readOnly === next.readOnly &&
   prev.revisionThreadId === next.revisionThreadId &&
@@ -881,6 +928,16 @@ const areChatMessageNodePropsEqual = (
  * streamed chunk appended to the active turn.
  */
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
+
+// The page-wide Switch back notice owns this refusal. Keep the runtime
+// error so the thread can rejoin a live turn after the switch.
+const showThreadError = (error: Error | undefined): error is Error => {
+  if (!error || hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+    return false;
+  }
+  const draft = findDraftSendFailure(error);
+  return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
+};
 
 export const ChatThreadMessages = ({
   activeSkill,
@@ -948,10 +1005,8 @@ export const ChatThreadMessages = ({
     turnActionFor,
   );
   const generationActive = error === undefined && isGenerating;
-  const retryableAssistantMessageId = useMemo(
-    () => getRetryableAssistantMessageId(messages),
-    [messages],
-  );
+  const { lastAnswerId, retryableAssistantMessageId } =
+    useAnswerTargets(messages);
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
@@ -1019,6 +1074,7 @@ export const ChatThreadMessages = ({
         followUps={followUps}
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
+        isLastAnswer={message.id === lastAnswerId}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
         key={chatMessageRowKey(activitySession, message.id)}
         message={message}
@@ -1180,8 +1236,9 @@ export const ChatThreadMessages = ({
             </ConsultDisclosureScope>
           );
         })}
-        {error && (
+        {showThreadError(error) && (
           <ChatErrorMessage
+            answer={messages.at(-1)}
             error={error}
             isGenerating={generationActive}
             onResend={onResend}
@@ -1268,6 +1325,36 @@ const StickyUserTurn = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  const holdAt = useMaybeStickToBottomContext()?.holdAt;
+  const [expanded, setExpanded] = useState(false);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const [longQuestion, setLongQuestion] = useState(false);
+  // Expanding a letter grows the transcript just like a streamed answer.
+  // Hold its opening in view before the follow-to-bottom observer runs.
+  useLayoutSyncEffect(() => {
+    const start = sentinelRef.current;
+    const viewport = scrollRef?.current;
+    if (
+      expanded &&
+      start &&
+      viewport &&
+      viewport.scrollHeight > viewport.clientHeight
+    ) {
+      holdAt?.(start, "start");
+    }
+  }, [expanded, holdAt, scrollRef]);
+  useExternalSyncEffect(() => {
+    const question = questionRef.current;
+    if (!question || expanded || textDensity !== "default") {
+      return undefined;
+    }
+    const measure = () => {
+      setLongQuestion(question.scrollHeight > question.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(question);
+    return () => observer.disconnect();
+  }, [expanded, headerMessage.parts, messageEdit.editing, textDensity]);
   const [isStuck, setIsStuck] = useState(false);
   // An open edit stays in flow at full size: pinned, the editor would cover
   // the answer it is being edited above.
@@ -1284,6 +1371,12 @@ const StickyUserTurn = ({
       !isChatPastedTextPart(part) &&
       part.content.trim().length > 0,
   );
+
+  // A clamped paragraph would hide a focusable pencil. Put it beside
+  // Show more until the last word is actually visible.
+  const pencil = messageEdit.editing ? null : messageEdit.editor;
+  const inlinePencil =
+    textDensity === "default" && hasVisibleText && (!longQuestion || expanded);
 
   // The compact pinned header must be a visual change only. If collapsing
   // its text also changes this turn's in-flow height, Chrome's scroll
@@ -1373,7 +1466,7 @@ const StickyUserTurn = ({
 
   return (
     <section
-      className="relative flex flex-col gap-3"
+      className="group/question relative flex flex-col gap-4"
       data-chat-turn-id={headerMessage.id}
       ref={turnRef}
     >
@@ -1399,36 +1492,28 @@ const StickyUserTurn = ({
           // open edit scrolls away whole instead of leaving its last slice
           // stuck over the answer.
           !messageEdit.editing &&
-            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+            "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)] group-last-of-type/question:sticky group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:sticky",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
+        data-heading={textDensity === "default"}
         data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
-            "pointer-events-auto relative",
+            "bg-background pointer-events-auto relative",
             // Stuck: the pinned bubble starts at the top of the slice left in
             // view. Its height is the compact bubble's own, never a clip, so
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
-            // Unstuck: opaque band flush with the page (no chrome/box).
-            "group-data-[stuck=false]/sticky:bg-background",
+            // The answer fades out as it scrolls under the pinned question.
+            "after:from-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:hidden after:h-6 after:bg-linear-to-b after:to-transparent group-data-[stuck=true]/sticky:after:block",
           )}
         >
-          {/* Stuck: the answer fades out under the pinned bubble instead of
-              running beside it, and the band ends in a gradient rather than
-              an edge, so the bubble is the only shape in the slice. */}
-          {isPinned && (
-            <div
-              aria-hidden="true"
-              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
-            />
-          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
@@ -1443,11 +1528,11 @@ const StickyUserTurn = ({
             />
           )}
           <ChatMessageSender
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             person={sender}
           />
           <TranscriptRewriteNote
-            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            className="mt-3 justify-start group-data-[stuck=true]/sticky:hidden"
             messageId={headerMessage.id}
             note={rewriteNote}
             threadRef={threadRef}
@@ -1466,9 +1551,7 @@ const StickyUserTurn = ({
               className={cn(
                 textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
-                // Pinned, the bubble floats over the transcript: a soft shadow
-                // lifts it off the answer scrolling beneath.
-                "group-data-[stuck=true]/sticky:shadow-floating",
+                textDensity === "default" && THREAD_QUESTION_CLASS,
               )}
             >
               {/* Only a turn with files draws the row: an empty one would
@@ -1486,9 +1569,6 @@ const StickyUserTurn = ({
               )}
               <div
                 className={cn(
-                  // The idle edit action is anchored to the bubble itself
-                  // (`MessageContent`), as in the flat layout's
-                  // `EditableUserMessage`, so it sits outside the text.
                   // Two of the bubble's 24px lines.
                   "group-data-[stuck=true]/sticky:max-h-12 group-data-[stuck=true]/sticky:overflow-hidden",
                   // Fade the clipped overflow so a long pinned message dissolves
@@ -1499,17 +1579,49 @@ const StickyUserTurn = ({
                   "group-data-[stuck=true]/sticky:[mask-image:linear-gradient(to_bottom,black_1.5rem,transparent)]",
                 )}
               >
-                {headerMessage.parts.map((part, partIndex) =>
-                  part.type === "text" && !isChatPastedTextPart(part) ? (
-                    <UserMessageText
-                      // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
-                      key={`${headerMessage.id}-user-text-${partIndex}`}
-                      restorationPairs={restorationPairs}
-                      text={normalizeUserMessageTextForDisplay(part.content)}
-                    />
-                  ) : null,
+                <TruncatedText
+                  hint={false}
+                  render={<div ref={questionRef} />}
+                  lines={textDensity === "default" && !expanded ? 3 : "none"}
+                  className={cn(
+                    expanded && "text-base/6 font-normal",
+                    // Reserve the pencil even when clamped, so measuring the
+                    // overflow never changes the line breaks. Follow the last
+                    // Streamdown block's direction even in a different UI language.
+                    pencil !== null &&
+                      textDensity === "default" && [
+                        "pe-8 [&>span]:-me-7",
+                        "[&>[data-chat-prose]:last-of-type>div]:inline [&>[data-chat-prose]:last-of-type>div>div[dir]:last-child]:inline",
+                        "[&>[data-chat-prose]:last-of-type>div>div[dir]:last-child>p:last-child]:inline [&>[data-chat-prose]:last-of-type>div>p:last-child]:inline",
+                        "has-[>[data-chat-prose]:last-of-type>div>div[dir=ltr]:last-child]:[direction:ltr] has-[>[data-chat-prose]:last-of-type>div>div[dir=rtl]:last-child]:[direction:rtl]",
+                      ],
+                  )}
+                >
+                  {headerMessage.parts.map((part, partIndex) =>
+                    part.type === "text" && !isChatPastedTextPart(part) ? (
+                      <UserMessageText
+                        // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
+                        key={`${headerMessage.id}-user-text-${partIndex}`}
+                        sent
+                        restorationPairs={restorationPairs}
+                        text={normalizeUserMessageTextForDisplay(part.content)}
+                      />
+                    ) : null,
+                  )}
+                  {inlinePencil && pencil}
+                </TruncatedText>
+                {longQuestion && (
+                  <Button
+                    aria-expanded={expanded}
+                    className="group-data-[stuck=true]/sticky:hidden"
+                    onClick={() => setExpanded(!expanded)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {expanded ? t("common.showLess") : t("common.showMore")}
+                  </Button>
                 )}
-                {!messageEdit.editing && messageEdit.editor}
+                {!inlinePencil && pencil}
               </div>
             </MessageContent>
             {messageEdit.editing && messageEdit.editor}
@@ -1558,16 +1670,6 @@ const LoadOlderSentinel = ({
       )}
     </div>
   );
-};
-
-const USER_STREAMDOWN_COMPONENTS = {
-  a: (props: ComponentProps<"a">) => (
-    <StreamdownMentionLink
-      externalLinks="written"
-      interactive={false}
-      {...props}
-    />
-  ),
 };
 
 // A just-sent message still holds the composer's `<entity-mention>` tags; show
@@ -1687,7 +1789,11 @@ const downloadDataAttachment = ({
     return;
   }
 
-  downloadFile(new Blob([decoded.value], { type: mimeType }), fileName);
+  downloadFile(
+    new Blob([decoded.value], { type: mimeType }),
+    fileName,
+    "user-attachment",
+  );
 };
 
 type UserAttachmentPart = ChatAttachmentPart | ChatPastedTextPart;
@@ -2003,13 +2109,9 @@ const ScopeLockedWayOut = ({
     />
   ) : null;
 
-export const ChatErrorMessage = ({
-  error,
-  isGenerating,
-  onResend,
-  onSendWithoutAnonymization,
-  threadRef,
-}: {
+type ChatErrorMessageProps = {
+  /** The answer that failed, for what its turn did before it ended. */
+  answer?: ChatUIMessage | undefined;
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2017,21 +2119,45 @@ export const ChatErrorMessage = ({
   onResend?:
     ((options?: ChatResendOptions) => void | PromiseLike<void>) | undefined;
   onSendWithoutAnonymization?: (() => void | PromiseLike<void>) | undefined;
-}) => {
+};
+
+const errorActions = (props: ChatErrorMessageProps) => {
+  // These actions regenerate the last stored answer, which belongs to a
+  // different question when the new message is back in the composer.
+  const draft = findDraftSendFailure(props.error);
+  return {
+    onResend: draft ? undefined : props.onResend,
+    onSendWithoutAnonymization:
+      !draft && offersSendWithoutAnonymization(props.error)
+        ? props.onSendWithoutAnonymization
+        : undefined,
+    unconfirmed: draft?.delivery === "unknown",
+  };
+};
+
+export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
+  const { answer, error, isGenerating, threadRef } = props;
   const t = useTranslations();
-  const canSendWithoutAnonymization =
-    onSendWithoutAnonymization !== undefined &&
-    offersSendWithoutAnonymization(error);
+  const errorText = useChatErrorText();
+  const { onResend, onSendWithoutAnonymization, unconfirmed } =
+    errorActions(props);
+  const providerDiagnostic = providerDiagnosticFromThrown(error);
+  const settingsFailure = aiSettingsFailureKind(error);
+  const settingsStep = useAISettingsStep({
+    kind: settingsFailure,
+    provider: providerDiagnostic?.provider,
+  });
   const refusal = chatRefusal(error);
-  const refusalKey = finalChatRefusalKey(error) ?? answerAgainRefusalKey(error);
+  const refusalKey = settledChatErrorKey(error);
   // A provider refusal shows its typed message and, for a known setup
   // problem, the fix; the provider's own wording is never shown.
-  const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
+  const setupCode = providerDiagnostic?.code ?? null;
   const rejectedInput =
     refusal !== null &&
     (refusal.status === 400 || refusal.status === 422) &&
     !isDisplayableAPIError(refusal);
-  let errorMessage = refusal?.message ?? t(chatErrorTranslationKey(error));
+  let errorMessage =
+    settingsStep ?? refusal?.message ?? errorText({ answer, error });
   if (isChatMessageEditRefusal(error)) {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
@@ -2102,12 +2228,15 @@ export const ChatErrorMessage = ({
             <LocalRunLimitResetMessage resetsAt={limitResetsAt} />
           )}
         </p>
+        {unconfirmed && (
+          <p className="text-sm">{t("chat.replyKept.messageUnconfirmed")}</p>
+        )}
         {desktopSettingsFix && (
           <p className="text-sm">{t("chat.localRun.desktopSettingsSteps")}</p>
         )}
         <ProviderSetupGuidanceNotice code={setupCode} />
         <div className="flex flex-wrap gap-2">
-          {canSendWithoutAnonymization && (
+          {onSendWithoutAnonymization && (
             <Button
               disabled={isGenerating}
               disabledReason={t("chat.answerEdit.waitForAnswer")}
@@ -2148,6 +2277,9 @@ export const ChatErrorMessage = ({
             />
           )}
           <ScopeLockedWayOut error={error} threadRef={threadRef} />
+          {settingsFailure !== null && (
+            <AISettingsButton variant="destructive-outline" />
+          )}
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}
@@ -2217,7 +2349,16 @@ const AnswerFooter = ({
   followUps: SuggestedFollowupsProps | undefined;
 }) => (
   <>
-    <ActionRow data-chat-answer-footer data-chat-copy-exclude density={density}>
+    <ActionRow
+      data-chat-answer-footer
+      data-chat-turn-finished={
+        notice.message.metadata?.turnTiming?.status === "finished"
+          ? ""
+          : undefined
+      }
+      data-chat-copy-exclude
+      density={density}
+    >
       <PausedTurnNotice {...notice} />
       {children}
     </ActionRow>
@@ -2260,7 +2401,17 @@ const PausedTurnNotice = ({
   );
 };
 
+const answerRetryLabelKey = (
+  outcome: ResolvedChatAssistantTurnOutcome,
+  endedUnfinished: boolean,
+) =>
+  !endedUnfinished &&
+  (outcome.type === "completed" || outcome.type === "legacy-completed")
+    ? "common.regenerate"
+    : "common.retry";
+
 const AssistantMessageActions = ({
+  latest,
   turnRunning,
   canFork: forkOffered,
   canRetry: retryOffered,
@@ -2269,6 +2420,7 @@ const AssistantMessageActions = ({
   onResend,
   threadRef,
 }: {
+  latest: boolean;
   turnRunning: boolean;
   /** `canForkAssistantMessage`: also whether the answer may be exported. */
   canFork: boolean;
@@ -2284,12 +2436,20 @@ const AssistantMessageActions = ({
   threadRef?: ChatThreadRef | undefined;
 }) => {
   const t = useTranslations();
-  const text = useMemo(() => getMessageText(message), [message]);
+  const text = useMemo(
+    () =>
+      turnRunning && !hasAssistantAnswerContent(message.parts)
+        ? ""
+        : getMessageText(message),
+    [message, turnRunning],
+  );
+  const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
-  const outcome = message.metadata?.turnOutcome;
+  const outcome = resolveChatAssistantTurnOutcome(message);
+  const retryLabel = t(answerRetryLabelKey(outcome, endedUnfinished));
   const stoppedByUser =
-    outcome?.type === "cancelled" && outcome.reason === "user-stop";
+    outcome.type === "cancelled" && outcome.reason === "user-stop";
 
   const unfinished = endedUnfinished && !stoppedByUser;
 
@@ -2309,40 +2469,67 @@ const AssistantMessageActions = ({
           {t("chat.answerNotFinished")}
         </ActionRowMeta>
       )}
-      {text && <ActionRowCopyControl text={text} />}
-      {canRetry && (
-        <ActionRowButton
-          aria-label={t("common.retry")}
-          onClick={() => {
-            detached(
-              onResend?.({ messageId: message.id }),
-              "chat-thread-messages.resend",
-            );
-          }}
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          !unfinished && !stoppedByUser && "-ms-2",
+        )}
+      >
+        {!turnRunning && comments > 0 && (
+          <MessageCommentButton messageId={message.id} />
+        )}
+        <div
+          data-chat-answer-controls
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-1",
+            !latest &&
+              !unfinished &&
+              !stoppedByUser &&
+              "group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0",
+          )}
         >
-          <RotateCcwIcon />
-          {t("common.retry")}
-        </ActionRowButton>
-      )}
-      {!turnRunning && <MessageCommentButton messageId={message.id} />}
-      {text && !turnRunning && !unfinished && !stoppedByUser && (
-        <TurnSkillActions />
-      )}
-      {canFork && <ChatMessageActionsButton />}
+          {text && <ActionRowCopyControl text={text} />}
+          {canRetry && (
+            <ActionRowButton
+              aria-label={retryLabel}
+              onClick={() => {
+                detached(
+                  onResend?.({ messageId: message.id }),
+                  "chat-thread-messages.resend",
+                );
+              }}
+            >
+              <RotateCcwIcon />
+              {retryLabel}
+            </ActionRowButton>
+          )}
+          {!turnRunning && comments === 0 && (
+            <MessageCommentButton messageId={message.id} />
+          )}
+          {text && !turnRunning && !unfinished && !stoppedByUser && (
+            <TurnSkillActions />
+          )}
+          {canFork && <ChatMessageActionsButton />}
+        </div>
+      </div>
     </ActionRowGroup>
   );
 };
 
-const getRetryableAssistantMessageId = (
-  messages: readonly PersistedChatMessage[],
-) => {
-  const message = messages.at(-1);
-  if (message?.role === "assistant") {
-    return message.id;
-  }
-
-  return null;
-};
+// A new question can already be on screen before its answer arrives.
+// Its predecessor still shows its controls, without enabling Retry.
+const useAnswerTargets = (messages: readonly ChatUIMessage[]) =>
+  useMemo(() => {
+    const final = messages.at(-1);
+    const retryableAssistantMessageId =
+      final?.role === "assistant" ? final.id : null;
+    const lastAnswerId =
+      retryableAssistantMessageId ??
+      messages.findLast(
+        (item) => item.role === "assistant" && hasNonBlankTextPart(item),
+      )?.id;
+    return { lastAnswerId, retryableAssistantMessageId };
+  }, [messages]);
 
 type ChatThreadMessagesProps = {
   activeSkill?: { skillId?: string | undefined } | undefined;
@@ -2644,19 +2831,26 @@ const QueuedUserMessages = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (confirming !== null) {
-                  actions.replaceWith(confirming);
-                }
-                setConfirming(null);
-              }}
-            >
-              {t("chat.sendQueuedMessageNow")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (confirming !== null) {
+                      actions.replaceWith(confirming);
+                    }
+                    setConfirming(null);
+                  }}
+                >
+                  {t("chat.sendQueuedMessageNow")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -2939,6 +3133,7 @@ const keptMessageRenderer = (message: KeptMessage): ReactNode => {
  * answers, and its own edits and sources.
  */
 const AnswerFooterMeta = ({
+  latest,
   attribution,
   canFork,
   canRetry,
@@ -2951,6 +3146,7 @@ const AnswerFooterMeta = ({
   turnRunning,
   workspaceId,
 }: {
+  latest: boolean;
   attribution: { person: ChatThreadPerson; ofEdit: boolean } | null;
   canFork: boolean;
   canRetry: boolean;
@@ -2966,6 +3162,7 @@ const AnswerFooterMeta = ({
 }) => (
   <>
     <AssistantMessageActions
+      latest={latest}
       turnRunning={turnRunning}
       canFork={canFork}
       canRetry={canRetry}
@@ -2974,7 +3171,6 @@ const AnswerFooterMeta = ({
       onResend={onResend}
       threadRef={threadRef}
     />
-    {!turnRunning && <ChatTurnDuration timing={message.metadata?.turnTiming} />}
     <ChatRanOnModel metadata={message.metadata} />
     <ChatAnswerAttribution attribution={attribution} />
     {!turnRunning && <ChatMemoryAttribution message={message} />}
@@ -3084,6 +3280,7 @@ const TextMessageParts = ({
         <UserMessageText
           // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
           key={`${message.id}-user-text-${partIndex}`}
+          sent
           restorationPairs={restorationPairs}
           text={normalizeUserMessageTextForDisplay(part.content)}
         />
@@ -3291,12 +3488,29 @@ const answeredLocalRunCallsOf = (
   );
 };
 
-// "Process" parts are the low-emphasis progress rows of a turn
-// (`isProcessPart`, shared with the phone). On the web an approval card
-// reads as answer content too, so it stays outside the folded process
-// disclosure; an approval-gated call is one from its first input byte,
-// before the request arrives.
-// So does a coding agent's question once answered: the member's own words.
+// A decision on an agent's own step belongs with that step. Questions
+// and cards still waiting for a decision stay outside the disclosure.
+const answeredAgentApproval = (part: ChatUIPart): boolean =>
+  part.type === "tool-call" &&
+  isChatLocalRunToolName(part.name) &&
+  isApprovalPart(part) &&
+  (part.state === "complete" ||
+    part.state === "error" ||
+    (part.state === "approval-responded" &&
+      typeof part.approval.approved === "boolean"));
+
+const needsOwnCard = (part: ChatUIPart) =>
+  (isApprovalPart(part) && !answeredAgentApproval(part)) ||
+  isPendingApprovalPart(part);
+
+const runSummary = (
+  parts: ChatUIPart[],
+  stepCount: number,
+): readonly ProcessSummaryPiece[] =>
+  parts.some(answeredAgentApproval)
+    ? [{ phrase: "steps", count: stepCount }]
+    : summarizeProcessRun(parts, { stepCount });
+
 const isProcessRenderEntry = (
   entry: AssistantPartRenderEntry,
   answeredCalls: AnsweredLocalRunCalls,
@@ -3308,8 +3522,7 @@ const isProcessRenderEntry = (
   return (
     isProcessPart(part) &&
     !(part.type === "tool-call" && answeredCalls.has(part.id)) &&
-    !isApprovalPart(part) &&
-    !isPendingApprovalPart(part)
+    !needsOwnCard(part)
   );
 };
 
@@ -3438,40 +3651,56 @@ const toLocalRunSubagentGroups = (toolCalls: readonly ToolCallRenderEntry[]) =>
       parentCallId: chatLocalRunParentCallId(
         "metadata" in part ? part.metadata : undefined,
       ),
-      shownAs:
-        isApprovalPart(part) || isPendingApprovalPart(part) ? "card" : "row",
+      shownAs: needsOwnCard(part) ? "card" : "row",
     })),
   );
 
-// Chunks render entries into runs of consecutive process parts so a
-// multi-step turn packs its reasoning/tool rows tightly instead of
-// spreading them across the message's standard part gap.
-// The message's narrated intent (`narratedIntentIndex`) joins the run it
-// introduces, so the run reads its plan above its steps and its reasoning
-// stays one of those steps.
-/**
- * The narrated intent (`narratedIntentIndex`) as this view draws it: above
- * the run of steps it narrates. An approval card is answer content here, not
- * a step (`isProcessRenderEntry`), so a text written before one stays a text
- * of its own instead of an intent with no run to sit above.
- */
+/** Only fold a plain opening into its steps once there is answer text.
+ * While the run is live it can name the single status line. Leave questions,
+ * formatted text and restored names to the normal prose renderer. */
 const drawnIntentIndex = (
-  parts: readonly ChatUIPart[],
+  message: ChatUIMessage,
+  entries: readonly AssistantPartRenderEntry[],
   answeredCalls: AnsweredLocalRunCalls,
+  hasLiveLine: boolean,
 ): number | null => {
+  const { parts } = message;
   const index = narratedIntentIndex(parts);
   if (index === null) {
     return null;
   }
-  const next = toAssistantPartRenderEntries(parts)
-    .slice(index + 1)
-    .find(
+  const plan = parts[index];
+  if (
+    plan?.type !== "text" ||
+    /[?؟？*_~`<>[\]]/u.test(plan.content) ||
+    collectAnonRestorations(message).some(({ placeholder }) =>
+      plan.content.includes(placeholder),
+    )
+  ) {
+    return null;
+  }
+  // Until an answer follows, the opening can leave the prose only for
+  // a live line in this very run. A separate card ends the run.
+  const later = entries.slice(index + 1);
+  if (
+    !later.some(
       (entry) =>
-        entry.type !== "standard" ||
-        (entry.part.type !== "thinking" &&
-          entry.part.type !== "tool-result" &&
-          !(entry.part.type === "text" && entry.part.content.trim() === "")),
-    );
+        entry.type === "standard" &&
+        entry.part.type === "text" &&
+        entry.part.content.trim().length > 0,
+    ) &&
+    (!hasLiveLine ||
+      !later.every((entry) => isProcessRenderEntry(entry, answeredCalls)))
+  ) {
+    return null;
+  }
+  const next = later.find(
+    (entry) =>
+      entry.type !== "standard" ||
+      (entry.part.type !== "thinking" &&
+        entry.part.type !== "tool-result" &&
+        !(entry.part.type === "text" && entry.part.content.trim() === "")),
+  );
   return next !== undefined && isProcessRenderEntry(next, answeredCalls)
     ? index
     : null;
@@ -3520,11 +3749,14 @@ const openPlaybookAction = ({
 const ThreadAskUserCard = (
   props: Omit<ComponentProps<typeof AskUserCard>, "answer" | "onUnsentWords">,
 ) => {
-  const { questionAnswers, threadRef } = useChatApproval();
+  const { questionAnswers, threadRef, buildPicks } = useChatApproval();
   const { appendParagraphToThread } = useChatEditorManager();
   return (
     <AskUserCard
       {...props}
+      initialDrafts={
+        buildPicks?.toolCallId === props.part.id ? buildPicks.picks : undefined
+      }
       answer={questionAnswers.get(props.part.id)}
       onUnsentWords={(words) => appendParagraphToThread(threadRef, words)}
     />
@@ -3687,7 +3919,6 @@ const renderToolCallPart = (
       key={part.id}
       failureOutcome={failureOutcome}
       part={part}
-      turnStatus={turnStatus}
       showDetails={shouldShowToolCalls}
       stepRefTargets={stepRefTargets}
       threadId={threadRef?.threadId}
@@ -3706,6 +3937,9 @@ const renderToolCallPart = (
         reason={unanswered}
       />
     );
+  }
+  if (answeredAgentApproval(part)) {
+    return toolCallCard;
   }
   if (isApprovalPart(askedPart)) {
     return approvalCard(askedPart, isAwaitingUser);
@@ -3755,7 +3989,13 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       ? "recovered"
       : "terminal";
   const answeredCalls = answeredLocalRunCallsOf(message);
-  const intentIndex = drawnIntentIndex(message.parts, answeredCalls);
+  const liveLine = use(LiveTurnStatusContext);
+  const intentIndex = drawnIntentIndex(
+    message,
+    renderEntries,
+    answeredCalls,
+    isTurnActive && liveLine !== null,
+  );
   const intentEntry =
     intentIndex === null ? undefined : renderEntries[intentIndex];
   const renderGroups = toAssistantPartRenderGroups(
@@ -3836,7 +4076,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               // UI's, with the line height a paragraph of prose needs.
               textDensity === "default" && "text-base/6.5",
               textDensity === "compact" &&
-                "text-[0.8125rem] leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:text-[0.8125rem] [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:text-[0.8125rem] [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:text-[0.8125rem] [&_h6]:leading-5",
+                "text-desc [&_h4]:text-desc [&_h5]:text-desc [&_h6]:text-desc leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:leading-5",
             )}
             components={streamdownComponents}
             isStreaming={index === streamingEntryIndex}
@@ -3865,7 +4105,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
           key={part.id}
           failureOutcome={failureOutcome}
           part={part}
-          turnStatus={turnStatus}
           showDetails={shouldShowToolCalls}
           stepRefTargets={stepRefTargets}
           threadId={threadRef?.threadId}
@@ -3946,19 +4185,21 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     return null;
   };
   return (
-    <>
+    <StepDisclosures runs={runDisclosures}>
       <ContextNotice metadata={message.metadata} />
       <SkillLawNotices notices={message.metadata?.skillLawNotices} />
       {renderGroups.map((group) => {
         if (group.kind === "standard") {
           return renderEntry(group.item, group.index);
         }
-        // The run's plan reads above it, never as one of its steps.
+        // The opening sentence does not count as a step.
         const stepEntries = group.items.filter((item) => item !== intentEntry);
-        const visibleEntries = stepEntries.filter(isVisibleProcessEntry);
+        const visibleEntries = stepEntries.filter(
+          (entry) => isVisibleProcessEntry(entry) && !isShownInSubagent(entry),
+        );
         // A run whose steps all show inside a subagent's group draws nothing
         // of its own.
-        if (visibleEntries.every(isShownInSubagent)) {
+        if (visibleEntries.length === 0) {
           return null;
         }
         const renderStep = (entry: AssistantPartRenderEntry, index: number) =>
@@ -3983,33 +4224,33 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
           group.startIndex + group.items.length === renderEntries.length;
         const lastVisibleEntry = visibleEntries.at(-1);
         const disclosureIds = runDisclosureIds(group, intentEntry);
+        const isOpen = runIsOpen({
+          visibleEntries,
+          toolCallByEntry,
+          stepsByParentId,
+          runDisclosures,
+          disclosureIds,
+          shouldShowToolCalls,
+        });
         return (
           <AssistantProcessGroup
             intent={
               intentEntry?.type === "standard" &&
               intentEntry.part.type === "text" &&
-              group.items.includes(intentEntry) ? (
-                <NarratedIntent
-                  components={streamdownComponents}
-                  restorationPairs={restorationPairs}
-                  text={intentEntry.part.content}
-                />
-              ) : null
+              group.items.includes(intentEntry)
+                ? intentEntry.part.content
+                : null
             }
             isLive={isLiveGroup}
-            isOpen={
-              chosenRunDisclosure(runDisclosures, disclosureIds) ??
-              shouldShowToolCalls
-            }
+            isOpen={isOpen}
             onOpenChange={(open) => {
               setRunDisclosures((chosen) =>
                 withRunDisclosure(chosen, disclosureIds, open),
               );
             }}
-            turnStatus={turnStatus}
             // Keyed by its place (`runDisclosureIds`), so a run its intent
             // joins keeps its state.
-            key={`${message.id}-process-${String(
+            key={`process-${String(
               disclosureIds.find((id) => id.startsWith("at:")),
             )}`}
             liveStep={
@@ -4019,9 +4260,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
             }
             // Read over every entry: completed web searches and fetches
             // render in the sources tray, not as steps, but are still work.
-            summary={summarizeProcessRun(
+            summary={runSummary(
               stepEntries.map((entry) => entry.part),
-              { stepCount: visibleEntries.length },
+              visibleEntries.length,
             )}
           >
             {group.items.map((entry, offset) =>
@@ -4036,7 +4277,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         message={message}
         threadRef={threadRef}
       />
-    </>
+    </StepDisclosures>
   );
 };
 
@@ -4052,6 +4293,7 @@ const AssistantMessageTrailingParts = ({
   threadRef: ChatThreadRef | undefined;
 }) => (
   <>
+    <AnsweredFromVersionNotice metadata={message.metadata} />
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
       chat={
@@ -4199,6 +4441,45 @@ const runDisclosureIds = (
   ];
 };
 
+// When a pending card joins two runs, the reader's choice for a warning
+// belongs to its own call. A choice for the other run cannot override it.
+const runIsOpen = ({
+  visibleEntries: entries,
+  toolCallByEntry: calls,
+  stepsByParentId: children,
+  runDisclosures: choices,
+  disclosureIds: ids,
+  shouldShowToolCalls: showTools,
+}: {
+  visibleEntries: readonly AssistantPartRenderEntry[];
+  toolCallByEntry: ReadonlyMap<AssistantPartRenderEntry, ToolCallRenderEntry>;
+  stepsByParentId: ReadonlyMap<string, readonly ToolCallRenderEntry[]>;
+  runDisclosures: RunDisclosures;
+  disclosureIds: readonly string[];
+  shouldShowToolCalls: boolean;
+}) => {
+  let hasWarning = false;
+  for (const entry of entries) {
+    const part = calls.get(entry)?.part;
+    if (
+      part &&
+      (mayHaveChangedSomething(part) ||
+        children
+          .get(part.id)
+          ?.some((child) => mayHaveChangedSomething(child.part)))
+    ) {
+      hasWarning = true;
+      if (choices.get(`call:${part.id}`) !== false) {
+        return true;
+      }
+    }
+  }
+  if (hasWarning) {
+    return false;
+  }
+  return chosenRunDisclosure(choices, ids) ?? showTools;
+};
+
 const chosenRunDisclosure = (
   chosen: RunDisclosures,
   ids: readonly string[],
@@ -4214,8 +4495,8 @@ const withRunDisclosure = (
 
 type AssistantProcessGroupProps = {
   children: ReactNode;
-  /** The plan the model wrote for this run, read above its line. */
-  intent: ReactNode;
+  /** The opening sentence, read once in the live line or inside the finished run. */
+  intent: string | null;
   /** The run is still receiving parts at the end of a streaming message. */
   isLive: boolean;
   /** The member's choice for the run's steps (`RunDisclosures`), else open
@@ -4224,7 +4505,6 @@ type AssistantProcessGroupProps = {
   onOpenChange: (open: boolean) => void;
   /** Title of the run's current step while it is still streaming. */
   liveStep: ProcessStepTitle | null;
-  turnStatus: "running" | "finished";
   /** What the run accomplished, in its settled summary's phrases. */
   summary: readonly ProcessSummaryPiece[];
 };
@@ -4239,21 +4519,9 @@ const AssistantProcessGroup = ({
   liveStep,
   onOpenChange,
   summary,
-  turnStatus,
 }: AssistantProcessGroupProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const turnLiveStatus = use(LiveTurnStatusContext);
-  const timing = useToolCallTiming({
-    durationMs: undefined,
-    isRunning: isLive,
-  });
-  const reading =
-    turnStatus === "finished" &&
-    timing.status === "finished" &&
-    timing.durationMs !== undefined
-      ? chatElapsedReading(timing.durationMs, { live: false })
-      : null;
   // A run that appears mid-stream fades in where the thinking indicator was;
   // one that renders settled (a reload) simply is there.
   const [appearedLive] = useState(isLive);
@@ -4261,33 +4529,37 @@ const AssistantProcessGroup = ({
   const liveStepLabel =
     liveStep === null ? null : toolCallTitleText(liveStep, (key) => t(key));
   // Quick steps would otherwise swap the label several times a second.
-  const shownStepLabel = useSteadyValue(liveStepLabel, LIVE_STEP_MIN_DWELL_MS);
+  const steadyLabel = useSteadyValue(liveStepLabel, LIVE_STEP_MIN_DWELL_MS);
+  const shownStepLabel = isLive ? steadyLabel : null;
   // Live, the run's line is the turn's status line: the current step and
   // the clock, once. Settled, it says what the run did, in plain words
   // ("Searched legislation and case law · 5 lookups").
-  const liveLine = isLive ? turnLiveStatus : null;
+  const liveLine = isLive ? turnLiveStatus?.(intent) : null;
   const label = shownStepLabel ?? processSummaryText(summary, t);
   return (
     <div
       data-slot="chat-step-list"
-      className={cn(appearedLive && "motion-safe:animate-text-fade")}
+      className={cn(
+        "mb-2 last:mb-0",
+        appearedLive && "motion-safe:animate-text-fade",
+      )}
     >
-      {intent}
-      <Collapsible onOpenChange={onOpenChange} open={isOpen}>
+      <Collapsible
+        className="flex flex-col"
+        onOpenChange={onOpenChange}
+        open={isOpen}
+      >
         <CollapsibleTrigger
-          render={<Button className="max-w-full" variant="plain" />}
+          render={<Button className="max-w-full self-start" variant="plain" />}
         >
           <span
             className={cn(
-              "inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 text-xs pointer-coarse:min-h-11",
+              "flex min-h-6 max-w-full min-w-0 items-center gap-1 text-sm",
               "text-muted-foreground hover:text-foreground",
             )}
           >
             {liveLine ?? (
               <ProcessSummaryLabel
-                elapsed={
-                  reading === null ? null : formatChatElapsed(format, reading)
-                }
                 label={label}
                 pending={shownStepLabel !== null}
               />
@@ -4303,21 +4575,28 @@ const AssistantProcessGroup = ({
           </span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="flex flex-col gap-1 pt-1 pb-1">{children}</div>
+          <div className="flex flex-col gap-1 pt-1 pb-1">
+            {intent && !isLive && (
+              <p
+                data-chat-narrated-intent
+                dir="auto"
+                className="px-3 text-sm wrap-anywhere"
+              >
+                {intent}
+              </p>
+            )}
+            {children}
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </div>
   );
 };
 
-/** A run's own line: its current step while it streams, else its summary
- *  and how long it took when this view saw it run. */
 const ProcessSummaryLabel = ({
-  elapsed,
   label,
   pending,
 }: {
-  elapsed: string | null;
   label: string;
   pending: boolean;
 }) => (
@@ -4328,48 +4607,7 @@ const ProcessSummaryLabel = ({
         text={label}
       />
     </TruncatedText>
-    {elapsed !== null && (
-      <>
-        <span aria-hidden="true">·</span>
-        <span className="shrink-0" data-process-duration>
-          {elapsed}
-        </span>
-      </>
-    )}
   </span>
-);
-
-/**
- * The plan the model wrote before its first step, in the user's language:
- * quiet prose above the run's line, no box, cut at three lines. Its
- * reasoning, where it shows any, stays behind the run's "Reasoning" step.
- */
-const NarratedIntent = ({
-  components,
-  restorationPairs,
-  text,
-}: {
-  components: ChatThreadMessagesProps["streamdownComponents"];
-  restorationPairs: readonly ChatAnonRestoration[];
-  text: string;
-}) => (
-  <TruncatedText
-    className="text-muted-foreground mb-0.5 text-sm text-pretty"
-    data-chat-narrated-intent
-    lines={3}
-    render={<div />}
-  >
-    <ChatProse>
-      <AssistantTextPart
-        blockMeasure="column"
-        className="[&_p]:my-0"
-        components={components}
-        isStreaming={false}
-        restorationPairs={restorationPairs}
-        text={text}
-      />
-    </ChatProse>
-  </TruncatedText>
 );
 
 type SubagentRenderEntry = Extract<
@@ -4607,8 +4845,8 @@ const AssistantThinkingPart = ({
     return null;
   }
 
-  // The same row anatomy as `ToolCallCard`: a rail segment, label, elapsed
-  // time, and a trailing chevron that shows on hover, so every step in a
+  // The same row anatomy as `ToolCallCard`: a rail segment, label,
+  // and a trailing chevron that shows on hover, so every step in a
   // run lines up and reads at one size.
   return (
     <div className="group/reasoning border-border/60 border-s text-sm leading-5">
@@ -4775,17 +5013,32 @@ const AssistantTextPart = ({
   );
 };
 
-const USER_TEXT_STREAMDOWN_COMPONENTS = {
-  ...USER_STREAMDOWN_COMPONENTS,
-  "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) => (
-    <AnonymizedSpan {...props} />
-  ),
+const userTextComponents = (interactive: boolean) => {
+  const UserMessageLink = (props: ComponentProps<"a">) => (
+    <StreamdownMentionLink
+      workspaceId={useReferenceRenderWorkspaceId()}
+      externalLinks="written"
+      interactive={interactive}
+      {...props}
+    />
+  );
+  return {
+    a: UserMessageLink,
+    "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) => (
+      <AnonymizedSpan {...props} />
+    ),
+  };
 };
 
+const sentTextComponents = userTextComponents(true);
+const previewTextComponents = userTextComponents(false);
+
 const UserMessageText = ({
+  sent = false,
   text,
   restorationPairs,
 }: {
+  sent?: boolean;
   text: string;
   /**
    * Server-side placeholder → original pairs from the *following*
@@ -4810,12 +5063,14 @@ const UserMessageText = ({
   return (
     <ChatProse>
       {rehypePlugins === undefined ? (
-        <MessageResponse components={USER_TEXT_STREAMDOWN_COMPONENTS}>
+        <MessageResponse
+          components={sent ? sentTextComponents : previewTextComponents}
+        >
           {text}
         </MessageResponse>
       ) : (
         <MessageResponse
-          components={USER_TEXT_STREAMDOWN_COMPONENTS}
+          components={sent ? sentTextComponents : previewTextComponents}
           rehypePlugins={rehypePlugins}
         >
           {text}

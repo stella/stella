@@ -7,7 +7,10 @@
 import * as v from "valibot";
 
 import { NOTIFICATION_KINDS } from "./notifications";
-import type { NotificationKind } from "./notifications";
+import type {
+  NotificationKind,
+  RetiredNotificationKind,
+} from "./notifications";
 
 export const NOTIFICATION_CHANNEL = {
   /** The inbox under the bell, on web, desktop and mobile. */
@@ -35,7 +38,12 @@ export type NotificationPreferenceMatrix = Record<
 
 /** `GET` and `PATCH /v1/me/notification-preferences`. */
 export type NotificationPreferencesResponse = {
-  preferences: NotificationPreferenceMatrix;
+  /**
+   * Retired kinds are answered too, always off: installed phone builds refuse
+   * an answer without them. Drop them once no build older than 2027 is in use.
+   */
+  preferences: NotificationPreferenceMatrix &
+    Record<RetiredNotificationKind, NotificationChannelSet>;
   /** Whether the person has a phone registered for alerts. */
   pushDeviceRegistered: boolean;
 };

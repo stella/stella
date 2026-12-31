@@ -7,6 +7,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   type HarnessEvent,
   harnessEventsToChunks,
   harnessSessionId,
+  type HarnessToolCall,
 } from "@stll/agent-engine";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
@@ -25,6 +27,11 @@ import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
 } from "@stll/api-contract/chat";
+import {
+  NO_RUN_AGENT_PERMISSIONS,
+  type RunAgentPermissions,
+} from "@stll/api-contract/chat-agent-permission-subject";
+import { runAgentPermissionsOf } from "@stll/api-contract/chat-agent-permissions";
 import {
   CHAT_BACKGROUND_STOP_CONFIRM_MS,
   type ChatBackgroundTasks,
@@ -98,6 +105,7 @@ import {
   desktopRunnerFolderRestores,
   desktopRunnerRuns,
   desktopRunners,
+  desktopRunnerToolGrants,
   featureEnrolments,
   userFiles,
   workspaceMembers,
@@ -132,6 +140,7 @@ import {
   toChatMessage,
 } from "@/api/handlers/chat/stream-chat";
 import { createChatMessageIdMapper } from "@/api/handlers/chat/stream-message-identity";
+import answerTurnRequest from "@/api/handlers/chat/turns/answer-request";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createResponseSet, type HttpServer } from "@/api/http/context";
 import { status as httpStatus } from "@/api/http/status";
@@ -192,6 +201,7 @@ import {
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { normalizeChatMessageHtml } from "@/api/lib/markdown/chat-message";
+import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
@@ -756,6 +766,7 @@ const startInput = (
   approvals,
   network: OPEN_NETWORK,
   browserSiteGrants: [],
+  agentPermissions: NO_RUN_AGENT_PERMISSIONS,
   session: { type: "fresh" } as const satisfies ChatRunSession,
   instructions: "Summarize the matter.",
   messages: [{ role: "user" as const, content: "Summarize the matter." }],
@@ -1312,6 +1323,75 @@ describe("run messages", () => {
     }
   });
 
+  test("a request named by a UUID that is not in lower case is refused unstored", async () => {
+    const requestId = Bun.randomUUIDv7();
+    const respelled = requestId.toUpperCase();
+    const asking = (...requestIds: string[]) => ({
+      type: "run.event",
+      chunk: {
+        type: "RUN_FINISHED",
+        runId: "desktop-run",
+        threadId: "desktop-thread",
+        outcome: {
+          type: "interrupt",
+          interrupts: requestIds.map((id) => ({
+            id,
+            reason: "approval",
+            toolCallId: "item_a",
+            metadata: { kind: "approval" },
+          })),
+        },
+      },
+    });
+    const desktopId = Bun.randomUUIDv7();
+    for (const message of [
+      asking(respelled),
+      asking(requestId, respelled),
+      {
+        type: "run.approval_request",
+        requestId: respelled,
+        kind: "command",
+        summary: "Run the test suite",
+      },
+    ]) {
+      // One installation throughout: the account holds few runners.
+      const desktop = await openDesktop(first, desktopId);
+      await desktop.hello();
+      const runId = await assignRun(desktopId);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      desktop.send({ ...message, runId, seq: 1 });
+      expect(await desktop.closed).toEqual({ code: 1008, reason: "invalid" });
+      expect(await storedSeqs(runId)).toEqual([]);
+    }
+  });
+
+  test("a chunk that asks no request is stored whatever ids it carries", async () => {
+    const { runId, desktop } = await acceptedRun(first);
+    const id = Bun.randomUUIDv7().toUpperCase();
+    const chunks = [
+      // The close of a request no card shows, under the harness's own id.
+      {
+        type: "CUSTOM",
+        name: DESKTOP_RUNNER_REQUEST_EVENT,
+        value: { requestId: id, status: "cancelled" },
+      },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "message",
+        delta: "text",
+        outcome: { type: "interrupt", interrupts: [{ id }] },
+      },
+    ];
+    for (const [index, chunk] of chunks.entries()) {
+      const seq = index + 1;
+      desktop.send({ type: "run.event", runId, seq, chunk });
+      expect(await desktop.receive("ack")).toEqual({ type: "ack", runId, seq });
+    }
+    expect(await storedSeqs(runId)).toHaveLength(chunks.length);
+    await desktop.close();
+  });
+
   test("a frame over the limit closes the socket with 1009", async () => {
     const desktop = await openDesktop(first, Bun.randomUUIDv7());
     await desktop.hello();
@@ -1660,6 +1740,54 @@ describe("routing and delivery across API tasks", () => {
             silentDesktopId,
           ]),
         );
+    }
+  });
+
+  test("a computer is sent standing permissions only once it says it understands them", async () => {
+    const understanding: readonly {
+      listed: readonly string[];
+      sent: RunAgentPermissions | undefined;
+    }[] = [
+      { listed: [], sent: undefined },
+      {
+        listed: ["web_search_permission"],
+        sent: { granted: [{ type: "web_search" }], offered: ["web_search"] },
+      },
+    ];
+    for (const { listed, sent } of understanding) {
+      const desktopId = Bun.randomUUIDv7();
+      const desktop = await openDesktop(first, desktopId);
+      try {
+        await desktop.hello([], undefined, undefined, listed);
+        const picked = (
+          await control.pickDesktop({ owner, harness: "codex", desktopId })
+        ).unwrap();
+        if (picked.type !== "available") {
+          panic(`the computer was not picked: ${picked.type}`);
+        }
+        const outcome = (
+          await control.startRun({
+            ...startInput(desktopId),
+            agentPermissions: runAgentPermissionsOf({
+              harness: "codex",
+              limit: "none",
+              permissions: [
+                { harness: "codex", subject: { type: "web_search" } },
+              ],
+              understood: picked.agentPermissionTypes,
+            }),
+          })
+        ).unwrap();
+        if (outcome.type !== "assigned") {
+          panic(`the run was not assigned: ${outcome.type}`);
+        }
+        const start = chatStartOf(
+          await desktop.receive("run.start", ofRun(outcome.runId)),
+        );
+        expect(start.policy.agentPermissions).toEqual(sent);
+      } finally {
+        await desktop.close();
+      }
     }
   });
 
@@ -2916,6 +3044,55 @@ describe("runs whose access ended", () => {
       await first.gateway.sweep();
       expect((await runState(runId, account))?.state).toBe("assigned");
     });
+
+    test("a matter-scoped completion gets no MCP token on reconnect and ends when its matter is lost", async () => {
+      const { account, credential } = await newMember();
+      const matter = await newMatter([account]);
+      const { desktop, desktopId } = await connect(credential);
+      await desktop.hello([], undefined, ["completion"]);
+      const started = (
+        await control.startCompletionRun({
+          owner: account,
+          desktopId,
+          harness: "codex",
+          harnessVersion: HARNESS_VERSION,
+          model: MODEL,
+          reasoningEffort: null,
+          instructions: "Summarize the matter.",
+          messages: [{ role: "user", content: LEASE_TEXT }],
+          workspaceIds: [matter],
+        })
+      ).unwrap();
+      const runId =
+        started.type === "assigned"
+          ? started.runId
+          : panic(`the completion was not assigned: ${started.type}`);
+      await desktop.receive("run.start", ofRun(runId));
+      desktop.send({ type: "run.accepted", runId });
+      await waitFor(
+        async () => (await runState(runId, account))?.state === "running",
+        { description: "completion run reaches running" },
+      );
+
+      await desktop.close();
+      const { desktop: reconnected } = await connect(credential, desktopId);
+      await reconnected.hello([{ runId, lastSeq: 0 }], undefined, [
+        "completion",
+      ]);
+      expect(mintedKinds.get(runId)).toBeUndefined();
+      expect(
+        reconnected.received.some(
+          (message) => message.type === "run.token" && message.runId === runId,
+        ),
+      ).toBe(false);
+
+      await leaveMatter(account, matter);
+      await first.gateway.sweep();
+      expect(await runState(runId, account)).toMatchObject({
+        state: "lost",
+        lostReason: "access_removed",
+      });
+    });
   });
 });
 
@@ -3877,6 +4054,7 @@ describe("chat turns on a computer", () => {
   const START_PLAN: LocalRunPlan = {
     type: "start",
     browserSiteGrants: [],
+    agentPermissions: { limit: "none", stored: [] },
     target: {
       kind: "local",
       harness: "codex",
@@ -5817,7 +5995,7 @@ describe("chat turns on a computer", () => {
     await read.turn.done;
   };
 
-  test("an approval waits beside the running turn, and its answer reaches the same run, which the same read streams on", async () => {
+  test("a running approval waits through another member's 404 and takes only its sender's answer on the same stream", async () => {
     const chatThreadId = await newThread();
     const chatTurnId = turnOf(chatThreadId);
     const { desktop } = shared();
@@ -5885,6 +6063,46 @@ describe("chat turns on a computer", () => {
       },
     ]);
     expect(turn.chunks.some(isAsk)).toBe(false);
+
+    // A second member names the exact request. Both the turn read and the
+    // runner lookup independently require its sender.
+    const other = { ...owner, userId: ids.userA2 };
+    const params = { threadId: chatThreadId, turnId: chatTurnId, requestId };
+    const refused = await answerTurnRequest.handler(
+      asTestRaw<never>({
+        params,
+        body: { answer: APPROVE },
+        safeDb: createMembershipSafeDb(db, {
+          ...other,
+          serverValidatedWorkspaceIds: [],
+        }),
+        session: { activeOrganizationId: other.organizationId },
+        user: { id: other.userId },
+        memberRole: sessionMemberRole("member"),
+        request: new Request("https://example.test/chat", { method: "POST" }),
+        route:
+          "/v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
+        set: createResponseSet(),
+        status: httpStatus,
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: 404,
+      response: expect.objectContaining({ message: "Chat turn not found" }),
+    });
+    expect(
+      (
+        await control.readChatRunForRequest({
+          owner: other,
+          chat: { threadId: chatThreadId, turnId: chatTurnId },
+          requestId,
+        })
+      ).unwrap(),
+    ).toBeNull();
+    expect(await commandsOf(runId, "run.approval")).toEqual([]);
+    expect(requestsOf(turn.chunks)).toMatchObject([
+      { requestId, status: "pending" },
+    ]);
 
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, APPROVE),
@@ -6696,6 +6914,112 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toEqual([]);
     expect(await commandsOf(runId, "run.answer")).toEqual([]);
     await stopRead(asked);
+  });
+
+  test("an approval holds for the arguments the run asked about, and only its hash is kept of them", async () => {
+    const info = spyOn(logger, "info");
+    const warn = spyOn(logger, "warn");
+    const error = spyOn(logger, "error");
+    try {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const asked = CREDENTIALS.openai;
+      const other = `${asked.slice(0, -1)}X`;
+      const argsWith = (token: string) => ({
+        title: "Renew the key",
+        note: `It is ${token} until Friday`,
+      });
+      const toolCall: HarnessToolCall = {
+        id: "item_save",
+        name: "mcp__stella__save_task",
+        servedBy: "stella",
+        input: argsWith(asked),
+      };
+      const events: HarnessEvent[] = [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-exact"),
+          continuation: { type: "fresh" },
+        },
+        { type: "tool.started", toolCall },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "mcp_tool",
+            toolCall,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+      ];
+      const turn = collect(
+        createLocalChatRun(contextFor(chatThreadId), START_PLAN).stream({
+          chatRunId: "chat-run-exact",
+          chatTurnId: turnOf(chatThreadId),
+          messages: [{ role: "user", content: "Note the key" }],
+          instructions: "You are stella.",
+          resume: undefined,
+          abortSignal: new AbortController().signal,
+          handOverSignal: new AbortController().signal,
+          historyTrimmed: false,
+        }),
+      );
+      const { runId } = await desktop.receive("run.start");
+      desktop.send({ type: "run.accepted", runId });
+      const run = desktopRun(desktop, runId);
+      await run.events(stillAsking(await harnessChunks(runId, events)));
+      await run.approvalRequest(requestId);
+      await turn.reached(restates(requestId, "pending"));
+
+      expect(requestsOf(turn.chunks)).toMatchObject([
+        { ask: { input: argsWith("[redacted-secret]") } },
+      ]);
+      const answered = await control.answerApproval({
+        owner,
+        runId,
+        requestId,
+        decision: "approve",
+      });
+      expect(answered.unwrap()).toEqual({ type: "queued" });
+      const callWith = async (token: string) =>
+        (
+          await control.admitRunCall({
+            owner,
+            runId,
+            toolName: "save_task",
+            args: argsWith(token),
+          })
+        ).unwrap().type;
+      expect(await callWith(other)).toBe("not_approved");
+      expect(await callWith("[redacted-secret]")).toBe("not_approved");
+      expect(await callWith(asked)).toBe("approved");
+      expect(await callWith(asked)).toBe("not_approved");
+
+      await run.finish("completed", "codex-session-exact");
+      const kept = JSON.stringify({
+        events: await storedSeqs(runId),
+        grants: await db
+          .select()
+          .from(desktopRunnerToolGrants)
+          .where(eq(desktopRunnerToolGrants.runId, runId)),
+        logs: [info, warn, error].map(({ mock }) => mock.calls),
+        shown: await turn.done,
+      });
+      expect(kept).toContain("[redacted-secret]");
+      expect(kept).not.toContain(asked);
+      expect(kept).not.toContain(other);
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
   });
 
   test("stopping the turn interrupts the run on the computer", async () => {

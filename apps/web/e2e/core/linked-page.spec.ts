@@ -1,7 +1,6 @@
 import * as v from "valibot";
 
-import { escapeRegExp } from "@stll/text-normalize";
-
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiGet } from "../helpers/api";
 import { runApiScript } from "../helpers/api-script";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -30,7 +29,7 @@ test(
     browser,
     browserErrors,
     colleague,
-    ownOrganization: { email, organizationId },
+    ownOrganization: { email, organizationId, organizationName },
     page,
     request,
   }) => {
@@ -43,7 +42,9 @@ test(
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u, ready);
     const chat = new URL(page.url()).pathname;
     await expect(
-      page.getByRole("log").getByRole("button", { name: "Retry" }),
+      page
+        .getByRole("log")
+        .getByRole("button", { name: messages.common.regenerate }),
     ).toBeVisible(ready);
     const shares = async () =>
       (
@@ -80,7 +81,8 @@ test(
       await other.goto(link, { waitUntil: "commit" });
       await expect(
         other.getByText(
-          new RegExp(`Continue as ${escapeRegExp(email)} in `, "u"),
+          `This device will be signed in as ${email} in ${organizationName}.`,
+          { exact: true },
         ),
       ).toBeVisible(ready);
       await other.reload({ waitUntil: "commit" });
@@ -138,7 +140,7 @@ test(
           .getByRole("button", { name: "Share", exact: true })
           .click(ready);
         const picker = dialog.getByRole("combobox", {
-          name: "Add a colleague",
+          name: "Add people",
         });
         await picker.click(ready);
         await picker.fill(COLLEAGUE);

@@ -1,14 +1,22 @@
 import { Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   CHAT_FILE_TYPE_CONFIG,
   chatFileMimeType,
 } from "@stll/api-contract/chat-file-types";
 import type { ChatFileMimeType } from "@stll/api-contract/chat-file-types";
 import {
+  CHAT_FILE_ANONYMIZATION_REFUSAL_CODE,
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
   type ChatLocalRunSteerRefusal,
 } from "@stll/api-contract/chat-run-target";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  CHAT_INPUT_REFUSAL_CODE,
+  ENCRYPTED_CONTENT_ERROR_CODE,
+} from "@stll/api-contract/error";
+import type { ChatInputRefusalCode } from "@stll/api-contract/error";
 import {
   CHAT_CONTEXT_FILE_MAX_BYTES,
   CHAT_FILES_PER_MESSAGE,
@@ -64,6 +72,21 @@ export type SentFile = {
   readonly mimeType: string;
 };
 
+const validByteLength = (
+  value: number | null | undefined,
+): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+
+const parseContentLength = (header: string | null): number | undefined => {
+  if (header === null) {
+    return undefined;
+  }
+  const parsed = parseIntegerToken(header.trim(), { sign: "unsigned" });
+  return Result.isOk(parsed) ? parsed.value : undefined;
+};
+
 /**
  * Picked files added to those already in the composer, each to be read.
  * Files chat does not take, files over the size limit and files past the
@@ -71,10 +94,13 @@ export type SentFile = {
  */
 export const admitPickedFiles = ({
   current,
+  fileSize,
   newId,
   picked,
 }: {
   readonly current: readonly ChatAttachment[];
+  /** Fallback size check when the picker omits `file.size`. */
+  readonly fileSize?: (uri: string) => number | undefined;
   readonly newId: () => string;
   readonly picked: readonly PickedFile[];
 }): {
@@ -85,11 +111,12 @@ export const admitPickedFiles = ({
   let refused: AttachmentRefusal | undefined = undefined;
   for (const file of picked) {
     const mimeType = chatFileMimeType(file.name, file.mimeType);
-    const size = typeof file.size === "number" ? file.size : undefined;
     if (mimeType === undefined) {
       refused ??= "unsupported";
       continue;
     }
+    const size =
+      validByteLength(file.size) ?? validByteLength(fileSize?.(file.uri));
     if (size !== undefined && size > CHAT_FILE_MAX_BYTES) {
       refused ??= "too-large";
       continue;
@@ -108,6 +135,52 @@ export const admitPickedFiles = ({
     });
   }
   return { added, refused };
+};
+
+/** What reading a file URI into a data URL came to. */
+export type DataUrlReadOutcome =
+  | { readonly status: "ok"; readonly dataUrl: string }
+  | { readonly status: "too-large" }
+  | { readonly status: "failed" };
+
+/**
+ * Reads a file URI into a data URL while checking its length on disk, from
+ * response metadata, and on the blob before base64-encoding into memory.
+ */
+export const readBoundedDataUrl = async (
+  uri: string,
+  {
+    fetchUri,
+    fileSize,
+    maxBytes = CHAT_FILE_MAX_BYTES,
+    readBlob,
+  }: {
+    readonly fetchUri: (uri: string) => Promise<Response>;
+    readonly fileSize?: (uri: string) => number | undefined;
+    readonly maxBytes?: number;
+    readonly readBlob: (blob: Blob) => Promise<string>;
+  },
+): Promise<DataUrlReadOutcome> => {
+  const diskSize = validByteLength(fileSize?.(uri));
+  if (diskSize !== undefined && diskSize > maxBytes) {
+    return { status: "too-large" };
+  }
+  const read = await Result.tryPromise(async () => {
+    const response = await fetchUri(uri);
+    const headerLength = parseContentLength(
+      response.headers.get("content-length"),
+    );
+    if (headerLength !== undefined && headerLength > maxBytes) {
+      return { status: "too-large" } as const;
+    }
+    const blob = await response.blob();
+    if (blob.size > maxBytes) {
+      return { status: "too-large" } as const;
+    }
+    const dataUrl = await readBlob(blob);
+    return { status: "ok", dataUrl } as const;
+  });
+  return Result.isOk(read) ? read.value : { status: "failed" };
 };
 
 /** The bytes a base64 payload holds. */
@@ -308,6 +381,8 @@ type NamedSendRefusal =
   | "failed"
   | "file-refused"
   | "file-not-anonymizable"
+  /** An earlier message of the chat holds the file. */
+  | "earlier-file-not-anonymizable"
   | "local-run-not-anonymizable"
   | SharedChatRefusal;
 
@@ -390,6 +465,29 @@ export const sendRefusal = (
     : { type: "unconfirmed", refusal };
 };
 
+/** What each refusal of a message's content says of the files with it. */
+const INPUT_REFUSAL = {
+  [CHAT_INPUT_REFUSAL_CODE.activeFileNoText]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.activeFileTooLarge]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.agentRunsDisabled]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.attachmentNoText]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.attachmentUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.documentUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.pdfNotChecked]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "failed",
+} as const satisfies Record<ChatInputRefusalCode, NamedSendRefusal>;
+
+const FILE_REFUSAL_BY_CODE: ReadonlyMap<string, NamedSendRefusal> = new Map([
+  ...Object.entries(INPUT_REFUSAL),
+  [API_FILE_SECURITY_REJECTED_ERROR_CODE, "file-refused"],
+  [ENCRYPTED_CONTENT_ERROR_CODE, "file-refused"],
+  [CHAT_FILE_ANONYMIZATION_REFUSAL_CODE.sent, "file-not-anonymizable"],
+]);
+
 const namedRefusal = (
   error: ApiError,
   withFiles: boolean,
@@ -398,18 +496,23 @@ const namedRefusal = (
   if (shared !== null) {
     return shared;
   }
-  const status = error._tag === "ApiRequestError" ? error.status : undefined;
-  if (
-    error._tag === "ApiRequestError" &&
-    error.code === CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE
-  ) {
+  const { code, status } =
+    error._tag === "ApiRequestError"
+      ? error
+      : { code: undefined, status: undefined };
+  if (code === CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE) {
     return "local-run-not-anonymizable";
+  }
+  if (code === CHAT_FILE_ANONYMIZATION_REFUSAL_CODE.earlier) {
+    return "earlier-file-not-anonymizable";
   }
   if (!withFiles) {
     return "failed";
   }
-  if (status === 422) {
-    return "file-not-anonymizable";
+  const named = code === undefined ? undefined : FILE_REFUSAL_BY_CODE.get(code);
+  if (named !== undefined) {
+    return named;
   }
+  // A 422 without one of these codes says nothing of the files.
   return status === 400 || status === 413 ? "file-refused" : "failed";
 };

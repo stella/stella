@@ -33,7 +33,6 @@ export const statements = {
   view: ["create", "update", "delete"],
   property: ["create", "update", "delete"],
   playbook: ["create", "update", "delete", "apply", "approve"],
-  flow: ["create", "update", "delete", "run", "review"],
   signal: ["create", "resolve", "triage"],
   billingCode: ["create", "update", "delete"],
   rate: ["read", "create", "update", "delete"],
@@ -117,7 +116,6 @@ const externalStellaGrants = {
   view: [],
   property: [],
   playbook: [],
-  flow: [],
   signal: ["create"],
   billingCode: [],
   rate: [],
@@ -169,7 +167,6 @@ const memberStellaGrants = {
   view: ["create", "update", "delete"],
   property: ["create", "update", "delete"],
   playbook: ["create", "update", "delete", "apply"],
-  flow: ["create", "update", "delete", "run", "review"],
   signal: ["create", "resolve", "triage"],
   billingCode: ["create", "update", "delete"],
   rate: [],
@@ -210,27 +207,6 @@ const managementStellaGrants = {
   firmMemory: ["create", "update"],
   conflictCheck: ["run", "review"],
 } satisfies StellaPermissionMap;
-
-/**
- * Closing a task can decide the workflow review gate that raised it, so a
- * role that edits tasks must also hold the review permission. The task paths
- * rely on this binding rather than checking twice.
- */
-type TaskEditWithoutFlowReview<G extends StellaPermissionMap> =
-  "update" extends G["entity"][number]
-    ? "review" extends G["flow"][number]
-      ? never
-      : G
-    : never;
-
-true satisfies [
-  TaskEditWithoutFlowReview<typeof externalStellaGrants>,
-  TaskEditWithoutFlowReview<typeof internStellaGrants>,
-  TaskEditWithoutFlowReview<typeof memberStellaGrants>,
-  TaskEditWithoutFlowReview<typeof managementStellaGrants>,
-] extends [never, never, never, never]
-  ? true
-  : never;
 
 /** Whoever approves time approves expenses, and nobody else does. */
 type ApprovesOnlyOneOfTimeAndExpenses<G extends StellaPermissionMap> =

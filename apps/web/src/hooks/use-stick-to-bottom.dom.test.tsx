@@ -15,15 +15,12 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("follows the room below the transcript, which only its border box shows", () => {
-  const boxes: (ResizeObserverBoxOptions | undefined)[] = [];
+test("tracks both transcript padding and viewport resizing", () => {
+  const boxes = new Map<string, ResizeObserverBoxOptions | undefined>();
   globalThis.ResizeObserver = class extends previousObserver {
     override observe(target: Element, options?: ResizeObserverOptions) {
-      if (
-        target instanceof HTMLElement &&
-        target.dataset["slot"] === "conversation-content"
-      ) {
-        boxes.push(options?.box);
+      if (target instanceof HTMLElement && target.dataset["slot"]) {
+        boxes.set(target.dataset["slot"], options?.box);
       }
       super.observe(target, options);
     }
@@ -33,5 +30,6 @@ test("follows the room below the transcript, which only its border box shows", (
       <ConversationContent />
     </ConversationScrollProvider>,
   );
-  expect(boxes).toEqual(["border-box"]);
+  expect(boxes.get("conversation-content")).toBe("border-box");
+  expect(boxes.get("scroll-area-viewport")).toBe("border-box");
 });

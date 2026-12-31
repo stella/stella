@@ -18,12 +18,19 @@ import {
   installDockedLegalFixtures,
 } from "../helpers/docked-chat-legal-fixtures";
 import { installDockedChatPageFixtures } from "../helpers/docked-chat-page-fixtures";
+import {
+  DOCKED_CHAT_CATALOGUE_PACK,
+  DOCKED_CHAT_CATALOGUE_TEMPLATE,
+} from "../helpers/docked-chat-page-payloads";
+import { openSkillText } from "../helpers/skill-page";
 import { expect, test as base } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 
 const skillRoute = "/knowledge/tools/skills/$skillId";
 const newSkillRoute = "/knowledge/tools/skills/new";
 const documentRoute = "/workspaces/$workspaceId/$viewId/document";
+const catalogueTemplateRoute =
+  "/knowledge/templates/catalogue/$packId/$templateId";
 const { hosts, providerSources } = readDockedChatHosts();
 const viewports = [
   { width: 1280, height: 800 },
@@ -71,8 +78,8 @@ const routePath = (host: DockedChatHost, world: DockedChatWorld): string => {
     correspondenceId: world.document.entityId,
     invoiceId: world.document.entityId,
     exportId: world.document.entityId,
-    packId: "general-legal",
-    templateId: "mutual-nda",
+    packId: DOCKED_CHAT_CATALOGUE_PACK.id,
+    templateId: DOCKED_CHAT_CATALOGUE_TEMPLATE.id,
     entry: "contract-review-anthropic",
     skillId: world.skillId,
     // No guidance is served in the e2e world; the reader shows its not-found page.
@@ -164,6 +171,7 @@ const expectSkillReaderGeometry = async (
     presentation: "reader",
   });
   await page.goto(routePath(host, world), { waitUntil: "commit" });
+  await openSkillText(page);
   const viewer = page.locator(
     '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
   );
@@ -299,6 +307,22 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
           await pushRouterPath(page, destination);
           await expect(
             page.locator('nav a[href="/law"]').first(),
+          ).toBeAttached();
+        } else if (host.template === catalogueTemplateRoute) {
+          // The server reads the catalogue itself on a cold load, past the
+          // browser's fixtures, so the page is opened from inside the app.
+          await page.goto("/chat", { waitUntil: "commit" });
+          await expectDockGeometry(page);
+          await pushRouterPath(page, destination);
+          // On a phone the panel covers the page it stands on.
+          await expect(
+            page.getByRole("heading", {
+              name: DOCKED_CHAT_CATALOGUE_TEMPLATE.title,
+              exact: true,
+              includeHidden: true,
+              level: 1,
+            }),
+            "the template's page needs a web app with VITE_PUBLIC_KNOWLEDGE_ENABLED=true",
           ).toBeAttached();
         } else {
           await page.goto(destination, { waitUntil: "commit" });

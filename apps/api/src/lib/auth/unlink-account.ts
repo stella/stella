@@ -4,6 +4,7 @@ import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { SSO_SIGN_IN_METHOD_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 
 import { account } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
@@ -14,6 +15,7 @@ import {
 import type { verifyConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { isOnlyAccountForRequiredSso } from "@/api/lib/db/sso-management";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const unlinkBody = v.object({
@@ -116,6 +118,20 @@ export const createConfirmedAccountUnlinker =
               new APIError("BAD_REQUEST", {
                 code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
                 message: "Keep one linked account",
+              }),
+            );
+          }
+          if (
+            await isOnlyAccountForRequiredSso(tx, {
+              userId,
+              accountId: parsed.output.accountId,
+            })
+          ) {
+            return Result.err(
+              new APIError("BAD_REQUEST", {
+                code: SSO_SIGN_IN_METHOD_REQUIRED_CODE,
+                message:
+                  "Your organization requires SSO and this is your only way to sign in to it. An administrator has to make SSO an option first",
               }),
             );
           }

@@ -11,6 +11,7 @@ import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeou
 import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  decisionTextReadableSql,
   decisionTextShownSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
@@ -519,7 +520,7 @@ export const buildSearchPreviewQuery = ({
         })}
         WHERE clsd.decision_id = ${resultId}
           -- The copy is read from the text: none is shown while it is not.
-          AND ${decisionTextShownSql(previewDecision)}
+          AND ${decisionTextReadableSql(previewDecision)}
         LIMIT 1
       `;
     case "chat": {
@@ -803,6 +804,7 @@ const isTextArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
 type SearchPreviewDependencies = {
+  readDecision?: StoredTextStatementRunner;
   readCaseLawText?: (
     source: CaseLawDecisionTextSource,
   ) => ReturnType<typeof readCaseLawDecisionText>;
@@ -896,18 +898,14 @@ const renderSearchPreviewRow = (preview: SearchPreviewRow): SearchPreview => {
  */
 const readCaseLawDecisionPreview = async (
   input: SearchPreviewQuery,
-  scopedDb: ScopedDb,
   {
+    readDecision = runStoredTextStatementReadOnly,
     readCaseLawText = readCaseLawDecisionText,
     runStoredTextStatement = runStoredTextStatementReadOnly,
   }: SearchPreviewDependencies,
 ): Promise<Result<SearchPreview | null, UnhandledException>> => {
-  const rows = await scopedDb(
-    async (tx) =>
-      await tx.execute(
-        buildCaseLawDecisionPreviewQuery(input.resultId),
-        "objects",
-      ),
+  const rows = await readDecision(
+    buildCaseLawDecisionPreviewQuery(input.resultId),
   );
   const row = rows.at(0);
   if (row === undefined) {
@@ -1008,6 +1006,17 @@ const readCaseLawDecisionPreview = async (
       return panic("Unhandled stored text match");
   }
 };
+
+// The scoped role sees the projection passages. Only the public reader
+// sees aliases, so check the returned hit there before serving it.
+const projectedTextShown = async (
+  id: string,
+  { readDecision = runStoredTextStatementReadOnly }: SearchPreviewDependencies,
+) =>
+  (
+    await readDecision(sql`SELECT 1 FROM case_law_published_decisions d
+  WHERE d.id = ${id} AND ${decisionTextShownSql(previewDecision)}`)
+  ).length > 0;
 
 /** Preview of one search hit, read on the request's scoped handle. */
 export const readSearchPreview = async (
@@ -1153,7 +1162,7 @@ export const readSearchPreview = async (
     input.type === "case-law" &&
     !maintainsPgFtsProjection(dependencies.provider)
   ) {
-    return await readCaseLawDecisionPreview(input, scopedDb, dependencies);
+    return await readCaseLawDecisionPreview(input, dependencies);
   }
 
   const rows = await scopedDb(
@@ -1162,8 +1171,14 @@ export const readSearchPreview = async (
   const preview = rows.at(0)?.["preview"];
   if (!isSearchPreviewRow(preview)) {
     return input.type === "case-law"
-      ? await readCaseLawDecisionPreview(input, scopedDb, dependencies)
+      ? await readCaseLawDecisionPreview(input, dependencies)
       : Result.ok(null);
+  }
+  if (
+    input.type === "case-law" &&
+    !(await projectedTextShown(input.resultId, dependencies))
+  ) {
+    return Result.ok(null);
   }
   return Result.ok(renderSearchPreviewRow(preview));
 };

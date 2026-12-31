@@ -469,6 +469,7 @@ describe("every kind of fix, from the reading to the accepted edit", () => {
         })),
         proposedText,
         supportingEvidenceVerified: true,
+        deviatingBlockId: null,
         targetLanguage: "EN-GB",
       });
       expect(fix).toMatchObject({ kind });
@@ -551,6 +552,7 @@ describe("review fixes staged as folio suggestions", () => {
           targetAnchors: citations,
           proposedText: `${invoices}\n${proposed}`,
           supportingEvidenceVerified: true,
+          deviatingBlockId: null,
           targetLanguage: "EN-GB",
         }),
       },
@@ -591,6 +593,7 @@ describe("review fixes staged as folio suggestions", () => {
           targetAnchors: citations,
           proposedText: `${updatedInvoices}\n${updatedPayment}`,
           supportingEvidenceVerified: true,
+          deviatingBlockId: null,
           targetLanguage: "EN-GB",
         }),
       },
@@ -826,7 +829,7 @@ describe("review fixes staged as folio suggestions", () => {
       },
       body: { status: "rejected" },
     });
-    expect(rejected).toEqual({ updated: true });
+    expect(rejected).toEqual({ updated: true, ownDraftText: "none" });
 
     expect(await findingState(findingId)).toEqual({
       decision: "dismissed",

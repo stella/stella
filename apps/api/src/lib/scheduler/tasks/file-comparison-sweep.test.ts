@@ -284,6 +284,20 @@ describe("comparison sweep replay and runner capture", () => {
       expect(
         rowWarnings.every(({ severityText }) => severityText === "WARN"),
       ).toBe(true);
+      const counts = {
+        read: { scanned: 0, swept: 0, failed: 0 },
+        remove: { scanned: 3, swept: 0, failed: 3 },
+      }[stage] ?? { scanned: 3, swept: 1, failed: 2 };
+      expect(
+        logs.records.find(
+          ({ message }) =>
+            message === "scheduler.file_comparison_uploads_swept",
+        )?.attributes,
+      ).toMatchObject({
+        "fileComparisonUploads.failed": counts.failed,
+        "fileComparisonUploads.scanned": counts.scanned,
+        "fileComparisonUploads.swept": counts.swept,
+      });
       const retained =
         stage === "objects" || stage === "ledger" ? failedIds : uploadIds;
       expect(await remainingIds()).toEqual(retained.toSorted());
@@ -305,6 +319,59 @@ describe("comparison sweep replay and runner capture", () => {
       expect(analytics.exceptions()).toHaveLength(grade === "defect" ? 1 : 0);
     },
   );
+
+  test("reports the longest expired upload's failure, though another failed sooner", async () => {
+    const [firstId, secondId] = uploadIds;
+    if (firstId === undefined || secondId === undefined) {
+      panic("Expected two uploads");
+    }
+    await testDb
+      .update(fileComparisonUploads)
+      .set({ expiresAt: dbClock.ago(120_000) })
+      .where(eq(fileComparisonUploads.id, firstId));
+    const keyOf = (id: string) => `${ids.orgA}/tmp/comparisons/${id}`;
+    const firstCause = new TypeError("First object failed");
+    const secondFailed = Promise.withResolvers<undefined>();
+    const failed: string[] = [];
+    let calls = 0;
+
+    const { outcome } = await runOnce({
+      rootSafeDb: async (run) => {
+        calls += 1;
+        // The first call reads the uploads, the second removes their rows.
+        return calls === 2
+          ? await Result.tryPromise(async () => {
+              throw new TypeError("Row removal failed");
+            })
+          : await safeDb(run);
+      },
+      deleteObject: async (key) => {
+        if (key === keyOf(firstId)) {
+          await secondFailed.promise;
+          failed.push(key);
+          throw firstCause;
+        }
+        if (key === keyOf(secondId)) {
+          failed.push(key);
+          secondFailed.resolve(undefined);
+          throw new TypeError("Second object failed");
+        }
+        return Result.ok(undefined);
+      },
+    });
+
+    expect(failed).toEqual([keyOf(secondId), keyOf(firstId)]);
+    if (!outcome || Result.isOk(outcome)) {
+      panic("Expected task failure");
+    }
+    const failure = outcome.error.cause;
+    if (!FileComparisonSweepError.is(failure)) {
+      panic("Expected a sweep failure");
+    }
+    expect(failure.cause).toBe(firstCause);
+    expect(failure.summary).toEqual({ failed: 3, scanned: 3, sweptUploads: 0 });
+    expect(await remainingIds()).toEqual(uploadIds.toSorted());
+  });
 
   test("counts only rows still expired at the removal fence", async () => {
     const renewedId = uploadIds.at(0) ?? panic("Expected a renewed upload");

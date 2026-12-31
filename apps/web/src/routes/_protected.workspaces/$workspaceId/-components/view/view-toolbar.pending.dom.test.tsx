@@ -1,10 +1,19 @@
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import messages from "@/i18n/langs/en.json";
@@ -19,7 +28,14 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { WorkspaceViewSwitcher } =
+  await import("@stll/workspace-ui/view-switcher");
+const { INLINE_OVERFLOW_ITEM_ATTRIBUTE, INLINE_OVERFLOW_TRIGGER_ATTRIBUTE } =
+  await import("@stll/ui/use-inline-overflow");
+const { workspaceFilesOptions, workspaceFoldersOptions } =
+  await import("@/lib/workspaces/queries/entities");
 const { ViewToolbarChrome } = await import("@stll/ui/view-toolbar-shell");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -37,10 +53,27 @@ const { useInspectorTabsStore } =
 const { ViewChromeActions } = await import("../../-$viewId.route.pending");
 const { OverviewChatAction } = await import("./overview-chat-action");
 const { ViewToolbar } = await import("./view-toolbar");
-const { ViewToolbarFace } = await import("./view-toolbar.pending");
+const { usePageNumbersStore } =
+  await import("@/lib/workspaces/page-numbers-store");
+const { ViewToolbarChipsFace, ViewToolbarFace } =
+  await import("./view-toolbar.pending");
 
+// A page still reads its session while a test ends: the server answers for as
+// long as anything is mounted.
+const answerWith = (answer: (url: string) => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => answer(requestUrl(input)),
+      { preconnect: () => undefined },
+    ),
+  );
+beforeEach(() => {
+  answerWith(() => Response.json(null));
+});
 afterEach(() => {
   testing.cleanup();
+  mock.restore();
+  usePageNumbersStore.setState({ shown: {} });
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
 });
 afterAll(async () => {
@@ -127,7 +160,9 @@ const renderInApp = async (
   children: ReactElement,
   ai = true,
   client = warmClient(),
+  role: "member" | "external" = "member",
 ) => {
+  client.setQueryData(roleOptions.queryKey, role);
   const rootRoute = router.createRootRoute({ component: router.Outlet });
   const memberRoute = router.createRoute({
     getParentRoute: () => rootRoute,
@@ -165,7 +200,7 @@ const renderInApp = async (
           >
             <ActionCapabilitiesProvider
               value={resolveActionCapabilities({
-                role: "member",
+                role,
                 ai,
                 deepl: false,
                 ocr: undefined,
@@ -202,7 +237,7 @@ const boxOf = (box: Element) =>
 const boxesOf = (boxes: Iterable<Element>) => [...boxes].map(boxOf);
 
 const toolbarOf = (container: Element, slot: string) => {
-  const toolbar = container.querySelector(`[data-slot="${slot}"]`);
+  const toolbar = container.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
   if (toolbar === null) {
     throw new Error(`no ${slot}`);
   }
@@ -229,26 +264,21 @@ const CASES: readonly { gatedTail: number; view: WorkspaceView }[] = [
 for (const { gatedTail, view } of CASES) {
   test(`a ${view.layout.type} view's face lays out the loaded toolbar's controls, none of them usable`, async () => {
     const face = await renderInApp(
-      <ViewToolbarChrome aria-hidden="true" data-slot="toolbar-face">
-        <ViewToolbarFace view={view} />
-      </ViewToolbarChrome>,
+      <>
+        <ViewToolbarChipsFace view={view} />
+        <ViewToolbarChrome aria-hidden="true" data-slot="toolbar-face">
+          <ViewToolbarFace view={view} />
+        </ViewToolbarChrome>
+      </>,
     );
+    // One filter and one sort: a chip each, with nothing to add one there.
+    const faceChips = toolbarOf(face, "view-toolbar-chips");
+    expect(faceChips.querySelectorAll(FOCUSABLE).length).toBe(0);
+    const faceChipBoxes = boxesOf(faceChips.children);
+    expect(faceChipBoxes).toHaveLength(2);
     const faceRow = toolbarOf(face, "toolbar-face");
     expect(faceRow.querySelectorAll(FOCUSABLE).length).toBe(0);
     const faceBoxes = boxesOf(faceRow.children);
-    // The controls inside a row's boxes: a select's trigger, a toggle's items.
-    const faceSelects = boxesOf(
-      faceRow.querySelectorAll(
-        '[data-slot="button-face"]:has([data-slot="view-toolbar-chip-select-icon"])',
-      ),
-    );
-    const faceToggleItems = boxesOf(
-      faceRow.querySelectorAll('[data-slot="segmented-icon-toggle-face"] > *'),
-    );
-    // The table's group-by select and its two content modes; a board has none.
-    expect([faceSelects.length, faceToggleItems.length]).toEqual(
-      view.layout.type === "table" ? [1, 2] : [0, 0],
-    );
     testing.cleanup();
     useInspectorTabsStore.setState(
       useInspectorTabsStore.getInitialState(),
@@ -282,12 +312,15 @@ for (const { gatedTail, view } of CASES) {
 
       expect(liveBoxes.length).toBe(faceBoxes.length + gatedTail);
       expect(liveBoxes.slice(0, faceBoxes.length)).toEqual(faceBoxes);
+      expect(boxesOf(toolbarOf(live, "view-toolbar-chips").children)).toEqual(
+        faceChipBoxes,
+      );
+      // Choices live in the View menu, never beside it.
       expect(
-        boxesOf(liveRow.querySelectorAll('[data-slot="select-trigger"]')),
-      ).toEqual(faceSelects);
-      expect(
-        boxesOf(liveRow.querySelectorAll('[data-slot="toggle-group-item"]')),
-      ).toEqual(faceToggleItems);
+        liveRow.querySelectorAll(
+          '[data-slot="select-trigger"], [data-slot="toggle-group-item"]',
+        ),
+      ).toHaveLength(0);
       if (view.layout.type === "table") {
         await sessionRead.promise;
       }
@@ -346,6 +379,133 @@ const sharedParts = (): Pick<
   sorts: [],
   hiddenProperties: [],
   calculations: [],
+});
+
+const filesToolbar = (
+  <ViewToolbar
+    paneRef={{ current: null }}
+    view={{ ...tableView, layout: { ...sharedParts(), type: "filesystem" } }}
+    workspaceId={WORKSPACE_ID}
+  />
+);
+
+const filesKey = workspaceFilesOptions(WORKSPACE_ID).queryKey;
+const foldersKey = workspaceFoldersOptions(WORKSPACE_ID).queryKey;
+const tabNames = ["Overview", "Table", "Files", "Tasks", "Correspondence"];
+
+for (const [room, count] of [
+  [550, 5],
+  [350, 3],
+] as const) {
+  test(`Files keeps the same ${count} visible tabs and focus while the organizer loads`, async () => {
+    const client = warmClient();
+    // happy-dom has no layout. Each tab needs 100px, Show more needs 30px
+    // and each inline loading message takes 80px from the adjacent strip.
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: HTMLElement) {
+        if (this.hasAttribute(INLINE_OVERFLOW_ITEM_ATTRIBUTE)) {
+          return new DOMRect(0, 0, 100, 32);
+        }
+        if (this.hasAttribute(INLINE_OVERFLOW_TRIGGER_ATTRIBUTE)) {
+          return new DOMRect(0, 0, 30, 32);
+        }
+        if (this.parentElement?.dataset["slot"] === "workspace-view-switcher") {
+          const loading = document.querySelectorAll(
+            '[data-slot="workspace-view-toolbar"] > [role="status"]',
+          );
+          return new DOMRect(0, 0, room - loading.length * 80, 32);
+        }
+        return original.call(this);
+      },
+    );
+    const Observer = globalThis.ResizeObserver;
+    const observers = new Set<() => void>();
+    globalThis.ResizeObserver = class extends Observer {
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        observers.add(() => callback([], this));
+      }
+    };
+    try {
+      const container = await renderInApp(
+        <>
+          <WorkspaceViewSwitcher
+            activeViewId="Files"
+            ariaLabel="Views"
+            direction="ltr"
+            overflowLabel="Show more"
+            onViewChange={() => undefined}
+            renderIcon={() => null}
+            reorder={null}
+            views={tabNames.map((name) => ({ id: name, name }))}
+          />
+          {filesToolbar}
+        </>,
+        false,
+        client,
+      );
+      const strip = toolbarOf(container, "workspace-view-switcher");
+      const visible = () =>
+        testing
+          .within(strip)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent);
+      const selected = () =>
+        testing
+          .within(strip)
+          .getByRole("tab", { selected: true, name: "Files" });
+      const first = visible();
+      const files = selected();
+      testing.act(() => files.focus());
+      const organizer = testing.screen.getByRole("button", {
+        name: messages.workspaces.importOrganizer.action,
+      });
+      expect(organizer.getAttribute("aria-disabled")).toBe("true");
+      client.setQueryData(foldersKey, []);
+      client.setQueryData(filesKey, []);
+      await testing.waitFor(() => {
+        expect(organizer.parentElement?.textContent).toContain(
+          messages.workspaces.importOrganizer.noFilesToOrganize,
+        );
+      });
+      testing.act(() => {
+        for (const notify of observers) {
+          notify();
+        }
+      });
+      expect(visible()).toEqual(first);
+      expect(selected()).toBe(files);
+      expect(document.activeElement).toBe(files);
+      expect(first).toEqual(tabNames.slice(0, count));
+    } finally {
+      globalThis.ResizeObserver = Observer;
+      testing.cleanup();
+      client.clear();
+    }
+  });
+}
+
+test("a failed organizer read still offers retry in the Files toolbar", async () => {
+  const client = warmClient();
+  client.setQueryData(foldersKey, []);
+  const container = await renderInApp(filesToolbar, false, client);
+  const read = client.query({
+    queryKey: filesKey,
+    queryFn: async () => {
+      throw new Error("Files unavailable");
+    },
+  });
+  expect(await rejectionOf(read)).toMatchObject({
+    message: "Files unavailable",
+  });
+  const toolbar = toolbarOf(container, "workspace-view-toolbar");
+  expect(
+    await testing
+      .within(toolbar)
+      .findByRole("button", { name: messages.common.retry }),
+  ).toBeTruthy();
+  client.clear();
 });
 
 const groupedBoard: ViewLayout = {
@@ -497,6 +657,289 @@ for (const { title, layout, select, option, sent } of PART_CHANGES) {
   });
 }
 
+/** A choice in the table's View menu or on its chips, and what it saves. */
+const TABLE_CHANGES: readonly {
+  title: string;
+  grouped?: true;
+  /** The names pressed one after another: buttons first, then menu rows. */
+  presses: readonly {
+    role: "button" | "menuitem" | "menuitemradio";
+    name: string | RegExp;
+  }[];
+  sent: Record<string, unknown>;
+}[] = [
+  {
+    title: "a table's group",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.workspaces.views.group },
+      { role: "menuitemradio", name: "Court" },
+    ],
+    sent: { type: "table", groupByPropertyId: COURT_ID },
+  },
+  {
+    title: "a table's group removed on its chip",
+    grouped: true,
+    presses: [
+      {
+        role: "button",
+        name: `${messages.common.remove} ${messages.workspaces.views.groupBy} Court`,
+      },
+    ],
+    sent: { type: "table", groupByPropertyId: null },
+  },
+  {
+    title: "a table's sort",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.common.sort },
+      { role: "menuitem", name: "Filed on" },
+    ],
+    sent: { type: "table", sorts: [{ propertyId: FILED_ID, desc: false }] },
+  },
+  {
+    title: "a table's hidden columns",
+    presses: [
+      { role: "button", name: messages.workspaces.views.view },
+      { role: "menuitem", name: messages.common.columns },
+      { role: "menuitem", name: /^Court/u },
+    ],
+    sent: { type: "table", hiddenProperties: [COURT_ID] },
+  },
+];
+
+const plainTable = (groupByPropertyId?: string): WorkspaceView => ({
+  ...tableView,
+  layout: {
+    ...sharedParts(),
+    type: "table",
+    columnOrder: [],
+    columnPinning: [],
+    ...(groupByPropertyId !== undefined && { groupByPropertyId }),
+  },
+});
+
+for (const { title, grouped, presses, sent } of TABLE_CHANGES) {
+  test(`changing ${title} saves no other part of the layout`, async () => {
+    const bodies: unknown[] = [];
+    const networkFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (...args: Parameters<typeof fetch>) => {
+        if (requestUrl(args[0]).endsWith("/view/view-table")) {
+          bodies.push(await new Request(...args).json());
+          return Response.json({});
+        }
+        return Response.json(null);
+      },
+      { preconnect: networkFetch.preconnect },
+    );
+    const client = clientWithCourtAndFiled();
+    const { act, fireEvent, screen, waitFor } = testing;
+    try {
+      await renderInApp(
+        <ViewToolbar
+          paneRef={{ current: null }}
+          view={plainTable(grouped && COURT_ID)}
+          workspaceId={WORKSPACE_ID}
+        />,
+        true,
+        client,
+      );
+      for (const { role, name } of presses) {
+        const target = await screen.findByRole(role, { name });
+        await act(async () => {
+          fireEvent.click(target);
+        });
+      }
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies).toEqual([{ layout: sent }]);
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    } finally {
+      testing.cleanup();
+      globalThis.fetch = networkFetch;
+      client.clear();
+    }
+  });
+}
+
+test("one detail explains all unapplied filters even when no known chips remain", async () => {
+  const container = await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={{ ...plainTable(), unknownFilterCount: 2 }}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  expect(toolbarOf(container, "view-toolbar-chips").children).toHaveLength(1);
+  const button = testing.screen.getByRole("button", {
+    name: `${messages.workspaces.views.unknownFilter} 2`,
+  });
+  testing.fireEvent.click(button);
+  await testing.screen.findByText(
+    messages.workspaces.views.unknownFilterDetail,
+  );
+});
+
+test("a read-only Files viewer can open the unknown filter explanation without a remove action", async () => {
+  const client = warmClient();
+  try {
+    const container = await renderInApp(
+      <ViewToolbar
+        paneRef={{ current: null }}
+        view={{
+          ...tableView,
+          layout: {
+            ...sharedParts(),
+            type: "filesystem",
+            filters: [subjectFilter],
+          },
+          unknownFilterCount: 1,
+        }}
+        workspaceId={WORKSPACE_ID}
+      />,
+      false,
+      client,
+      "external",
+    );
+    const { screen, fireEvent } = testing;
+    const label = messages.workspaces.views.unknownFilter;
+    const button = screen.getByRole("button", { name: label });
+    expect(button.closest("fieldset[disabled]")).toBeNull();
+    const chips = toolbarOf(container, "view-toolbar-chips");
+    const knownActions = [...chips.querySelectorAll("button")].filter(
+      (action) => action !== button,
+    );
+    expect(knownActions).toHaveLength(2);
+    for (const action of knownActions) {
+      expect(action.closest("fieldset[disabled]")).not.toBeNull();
+    }
+    expect(
+      screen.queryByRole("button", {
+        name: `${messages.common.remove} ${label}`,
+      }),
+    ).toBeNull();
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(messages.workspaces.views.unknownFilterDetail),
+    ).toBeTruthy();
+  } finally {
+    testing.cleanup();
+    client.clear();
+  }
+});
+
+test("the unknown chip removes only unapplied filters and both export starts explain them", async () => {
+  const bodies: unknown[] = [];
+  const networkFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (...args: Parameters<typeof fetch>) => {
+      if (requestUrl(args[0]).endsWith("/view/view-table")) {
+        bodies.push(await new Request(...args).json());
+        return Response.json({});
+      }
+      return Response.json(null);
+    },
+    { preconnect: networkFetch.preconnect },
+  );
+  const client = clientWithCourtAndFiled();
+  try {
+    await renderInApp(
+      <ViewToolbar
+        paneRef={{ current: null }}
+        view={{ ...tableView, unknownFilterCount: 2 }}
+        workspaceId={WORKSPACE_ID}
+      />,
+      true,
+      client,
+    );
+    const { fireEvent, screen, waitFor } = testing;
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.actions }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.workspaces.views.exportTable,
+      }),
+    );
+    await screen.findByText(
+      messages.workspaces.views.unknownFiltersNotApplied,
+      {
+        exact: false,
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.workspaces.views.exportDocxTemplate,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      messages.workspaces.views.unknownFiltersNotApplied,
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `${messages.common.remove} ${messages.workspaces.views.unknownFilter}`,
+      }),
+    );
+    await waitFor(() =>
+      expect(bodies).toEqual([{ removeUnknownFilters: true }]),
+    );
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+  } finally {
+    testing.cleanup();
+    globalThis.fetch = networkFetch;
+    client.clear();
+  }
+});
+
+test("a table with nothing active shows no chips, and one button adds a column", async () => {
+  const container = await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={plainTable()}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  expect(
+    container.querySelector('[data-slot="view-toolbar-chips"]'),
+  ).toBeNull();
+  expect(
+    await testing.screen.findAllByRole("button", {
+      name: messages.workspaces.properties.newColumn,
+    }),
+  ).toHaveLength(1);
+});
+
+test("page numbers are off until the reader asks for them, for that view alone", async () => {
+  await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={plainTable()}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: messages.workspaces.views.view,
+    }),
+  );
+  const choice = await testing.screen.findByRole("menuitemcheckbox", {
+    name: messages.workspaces.table.pageNumbers,
+  });
+  expect(choice.getAttribute("aria-checked")).toBe("false");
+  testing.fireEvent.click(choice);
+  await testing.waitFor(() =>
+    expect(choice.getAttribute("aria-checked")).toBe("true"),
+  );
+  expect(usePageNumbersStore.getState().shown).toEqual({
+    [WORKSPACE_ID]: { [tableView.id]: true },
+  });
+});
+
 const overview = {
   version: 1,
   id: "view-overview",
@@ -568,14 +1011,11 @@ for (const [status, title] of [
   [409, messages.workspaces.views.exportRowsChanged],
 ] as const) {
   test(`a refused table export explains how to recover from HTTP ${status}`, async () => {
-    const original = globalThis.fetch;
     const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
-    globalThis.fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0]) =>
-        requestUrl(input).includes("/export?format=csv")
-          ? Response.json({}, { status })
-          : Response.json(null),
-      { preconnect: original.preconnect },
+    answerWith((url) =>
+      url.includes("/export?format=csv")
+        ? Response.json({}, { status })
+        : Response.json(null),
     );
     try {
       await renderInApp(
@@ -586,9 +1026,14 @@ for (const [status, title] of [
         />,
       );
       const trigger = await testing.screen.findByRole("button", {
-        name: messages.workspaces.views.exportTable,
+        name: messages.common.actions,
       });
       testing.fireEvent.click(trigger);
+      testing.fireEvent.click(
+        await testing.screen.findByRole("menuitem", {
+          name: messages.workspaces.views.exportTable,
+        }),
+      );
       testing.fireEvent.click(
         await testing.screen.findByRole("menuitem", {
           name: messages.workspaces.views.exportCsv,
@@ -600,7 +1045,130 @@ for (const [status, title] of [
       expect(trigger.getAttribute("aria-busy")).not.toBe("true");
     } finally {
       toasts.mockRestore();
-      globalThis.fetch = original;
     }
   });
 }
+
+const RENAMED_TYPE_REFUSAL = {
+  status: 409,
+  code: "playbook_document_type_renamed",
+  message: "Server wording",
+  playbookType: { current: "Tenancy", columns: "Lease" },
+};
+const RENAMED_TYPE_REASON =
+  "This playbook’s columns in this matter are for the document type “Lease”, but the playbook is now for “Tenancy”. Nothing was changed. If the type was renamed, you can change the name back in Settings. Or delete the playbook’s columns in this matter, with their answers, and run it again.";
+
+/** Picks `item` in the Run playbook menu and answers the run it starts. */
+const runFromMenu = async (item: string, answer: () => Response) => {
+  const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
+  answerWith((url) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/auto-run") || pathname.endsWith("/run")) {
+      return answer();
+    }
+    return pathname === "/v1/playbooks"
+      ? Response.json({
+          items: [{ id: "playbook-1", name: "Lease review" }],
+          nextCursor: null,
+        })
+      : Response.json(null);
+  });
+  await renderInApp(
+    <ViewToolbar
+      paneRef={{ current: null }}
+      view={tableView}
+      workspaceId={WORKSPACE_ID}
+    />,
+  );
+  testing.fireEvent.click(
+    await testing.screen.findByRole("button", {
+      name: messages.workspaces.playbooks.run,
+    }),
+  );
+  testing.fireEvent.click(await testing.screen.findByText(item));
+  await testing.waitFor(() => expect(toasts).toHaveBeenCalled());
+  return toasts.mock.calls.map(([{ type, title, description }]) => ({
+    type,
+    title,
+    description,
+  }));
+};
+
+test("a playbook whose type has another name says so once, with both names and what to do", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(RENAMED_TYPE_REFUSAL, { status: 409 }),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description: RENAMED_TYPE_REASON,
+    },
+  ]);
+});
+
+test("a playbook whose type no longer exists does not repeat its title", async () => {
+  const notices = await runFromMenu("Lease review", () =>
+    Response.json(
+      { code: "playbook_scope_unresolved", message: "Server wording" },
+      { status: 400 },
+    ),
+  );
+  expect(notices).toEqual([
+    {
+      type: "error",
+      title: messages.workspaces.playbooks.runFailed,
+      description: undefined,
+    },
+  ]);
+});
+
+test("an auto-run names each playbook that did not run beside those that did", async () => {
+  const notices = await runFromMenu(messages.workspaces.playbooks.autoRun, () =>
+    Response.json({
+      playbooksRun: 1,
+      runPropertyCount: 2,
+      documentRunCount: 1,
+      refusals: [
+        {
+          ...RENAMED_TYPE_REFUSAL,
+          playbookId: "playbook-1",
+          playbookName: "Lease review",
+        },
+        {
+          status: 400,
+          code: "properties_limit_reached",
+          message: "Server wording",
+          playbookId: "playbook-2",
+          playbookName: "NDA review",
+        },
+      ],
+    }),
+  );
+  expect(notices).toEqual([
+    { type: "success", title: "Running 1 playbook", description: undefined },
+    {
+      type: "error",
+      title: "2 playbooks did not run",
+      description: `Lease review: ${RENAMED_TYPE_REASON}\nNDA review: ${messages.workspaces.playbooks.runFailed}`,
+    },
+  ]);
+});
+
+test("an auto-run that finds no playbook does not report a success", async () => {
+  const notices = await runFromMenu(messages.workspaces.playbooks.autoRun, () =>
+    Response.json({
+      playbooksRun: 0,
+      runPropertyCount: 0,
+      documentRunCount: 0,
+      refusals: [],
+    }),
+  );
+  expect(notices).toEqual([
+    {
+      type: "info",
+      title: messages.workspaces.playbooks.autoRunNoMatch,
+      description: undefined,
+    },
+  ]);
+});

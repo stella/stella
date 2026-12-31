@@ -1,0 +1,48 @@
+name: Replan mobile preview
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] metadata only, no checkout or artifacts
+    workflows: ["Release Artifacts"]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: mobile-preview-promotion
+  cancel-in-progress: false
+
+jobs:
+  replan:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      ((github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')) ||
+       (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main')) &&
+      startsWith(github.event.workflow_run.display_title, 'Release Artifacts v') &&
+      !contains(github.event.workflow_run.display_title, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # The planner verifies that this exact stable tag is published and live.
+      - name: Replan on main
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          retries: 3
+          script: |
+            const match = /^Release Artifacts (v\d+\.\d+\.\d+)$/.exec(context.payload.workflow_run.display_title);
+            if (!match) return;
+            const run = context.payload.workflow_run;
+            if (run.event === "push" && run.head_branch !== match[1]) return;
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo,
+              ref: "main",
+              workflow_id: "mobile-release-plan.yml",
+              inputs: { promotion: match[1] },
+            });

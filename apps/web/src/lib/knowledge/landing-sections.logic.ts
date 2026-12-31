@@ -8,8 +8,6 @@ import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launc
 
 /** What decides which sections a member's landing opens. */
 type MemberLandingAccess = {
-  /** The workflows preview is on for this deployment or browser. */
-  workflowsEnabled: boolean;
   /** The member's role may use house styles. */
   styleSetsGranted: boolean;
 };
@@ -17,12 +15,9 @@ type MemberLandingAccess = {
 /** The sections a member's Knowledge landing shows, in its order. */
 export const memberLandingSections = ({
   styleSetsGranted,
-  workflowsEnabled,
 }: MemberLandingAccess): readonly KnowledgeSection[] =>
   knowledgeSections.filter(
-    (section) =>
-      (section.key !== "workflows" || workflowsEnabled) &&
-      (section.key !== "styles" || styleSetsGranted),
+    (section) => section.key !== "styles" || styleSetsGranted,
   );
 
 /** The sections a landing kept in this browser named, in the landing's

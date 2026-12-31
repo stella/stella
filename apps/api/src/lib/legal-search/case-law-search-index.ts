@@ -64,7 +64,7 @@ const matchingSearchBackfillSourceVersion = sql`${caseLawSearchBackfillFailures.
 // A marker is only authoritative for the source version that failed. The
 // decision PK probe excludes cooling and parked work without walking the
 // failure table ahead of the created-at candidate index.
-const eligibleSearchBackfillDecision = sql`NOT EXISTS (
+const eligibleSearchBackfillDecision = sql`${publishedCaseLawDecisions.textWithdrawnAt} IS NULL AND NOT EXISTS (
   SELECT 1 FROM ${caseLawSearchBackfillFailures}
   WHERE ${caseLawSearchBackfillFailures.decisionId} = ${publishedCaseLawDecisions.id}
     AND ${matchingSearchBackfillSourceVersion}
@@ -97,6 +97,34 @@ const transientSearchBackfillError = (error: unknown): boolean =>
     PG_ERROR.DEADLOCK_DETECTED,
     PG_ERROR.SERIALIZATION_FAILURE,
   ].some((code) => isPgError(error, code));
+
+const settleBackfillError = async (
+  scopedDb: ScopedDb,
+  { decisionId, sourceUpdatedAt, error }: SearchBackfillFailure,
+) => {
+  if (isPgError(error, PG_ERROR.CASE_LAW_MARKED_DECISION)) {
+    return;
+  }
+  const retry = await recordSearchBackfillFailure(scopedDb, {
+    decisionId,
+    sourceUpdatedAt,
+    error,
+  });
+  captureError(
+    error,
+    handlerErrorContext("legalsearch.indexRow.indexed_error", {
+      decisionId,
+      step: "backfillSearchIndex",
+    }),
+  );
+  logger.error("case_law.search_index.backfill_failed", {
+    decisionId,
+    retry: retry.type,
+    ...("attempts" in retry ? { attempts: retry.attempts } : {}),
+    ...errorSystemFields(error),
+    ...pgErrorFields(error),
+  });
+};
 
 export const recordSearchBackfillFailure = async (
   scopedDb: ScopedDb,
@@ -145,6 +173,7 @@ export const recordSearchBackfillFailure = async (
             sql`${caseLawDecisions.updatedAt} = ${sourceUpdatedAt}::timestamptz`,
             redistributableCaseLawSource,
             publishedCaseLawDecisionFor(caseLawDecisions),
+            sql`${caseLawDecisions.textWithdrawnAt} IS NULL`,
           ),
         )
         .limit(1)
@@ -307,6 +336,7 @@ export const indexDecision = async (
       .where(
         and(
           eq(publishedCaseLawDecisions.id, decisionId),
+          sql`${publishedCaseLawDecisions.textWithdrawnAt} IS NULL`,
           redistributableCaseLawSource,
         ),
       )
@@ -358,6 +388,7 @@ export const indexDecision = async (
           and(
             eq(caseLawDecisions.id, decision.id),
             publishedCaseLawDecisionFor(caseLawDecisions),
+            sql`${caseLawDecisions.textWithdrawnAt} IS NULL`,
           ),
         )
         .limit(1);
@@ -426,6 +457,12 @@ export const indexDecision = async (
     writeProjection,
   );
   if (Result.isError(projection)) {
+    if (
+      projectionWriteScope.type === "shared" &&
+      isPgError(projection.error, PG_ERROR.CASE_LAW_MARKED_DECISION)
+    ) {
+      return Result.ok(undefined);
+    }
     return Result.err(projection.error);
   }
   if (projection.value.bounded) {
@@ -609,24 +646,10 @@ export const backfillSearchIndex = async (
     if (Result.isOk(indexed)) {
       return 1;
     }
-    const retry = await recordSearchBackfillFailure(scopedDb, {
+    await settleBackfillError(scopedDb, {
       decisionId,
       sourceUpdatedAt: row.sourceUpdatedAt,
       error: indexed.error,
-    });
-    captureError(
-      indexed.error,
-      handlerErrorContext("legalsearch.indexRow.indexed_error", {
-        decisionId: row.id,
-        step: "backfillSearchIndex",
-      }),
-    );
-    logger.error("case_law.search_index.backfill_failed", {
-      decisionId: row.id,
-      retry: retry.type,
-      ...("attempts" in retry ? { attempts: retry.attempts } : {}),
-      ...errorSystemFields(indexed.error),
-      ...pgErrorFields(indexed.error),
     });
     return 0;
   };

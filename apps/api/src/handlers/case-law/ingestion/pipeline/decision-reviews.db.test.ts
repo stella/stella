@@ -51,7 +51,7 @@ const prepare = async () => {
     CREATE ROLE stella_caselaw_reader; CREATE ROLE stella_public_law_reader;
     CREATE TABLE case_law_decisions (
       id uuid PRIMARY KEY, country text NOT NULL, court text NOT NULL,
-      case_number text NOT NULL, docket_family_key text, decision_date date,
+      court_id text, case_number text NOT NULL, docket_family_key text, decision_date date,
       sheet_number text, ecli text, redacted_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}',
       language text NOT NULL DEFAULT 'cs',

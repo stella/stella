@@ -31,6 +31,7 @@ export type ColumnToggleGroup = {
 };
 
 type ColumnToggleProps = {
+  disabled?: boolean;
   /** The toggleable columns, grouped as the reader thinks of them. */
   groups: readonly ColumnToggleGroup[];
   hidden: readonly string[];
@@ -38,19 +39,19 @@ type ColumnToggleProps = {
 };
 
 /**
- * Which columns show.
+ * The columns a reader shows and hides, as a menu's groups.
  *
  * The list is the host's: a matter's metadata, its properties and its AI
  * columns, or a results page's decision columns and its questions. The menu
  * knows only that a column has a name, an icon and an id that is either in
  * the hidden set or not, so every kind of column is toggled the same way.
  */
-export const ColumnToggle = ({
+export const ColumnToggleItems = ({
+  disabled = false,
   groups,
   hidden,
   onChange,
 }: ColumnToggleProps) => {
-  const t = useTranslations();
   const toggleColumn = (columnId: string) => {
     onChange(
       hidden.includes(columnId)
@@ -59,6 +60,34 @@ export const ColumnToggle = ({
     );
   };
   const populated = groups.filter((group) => group.columns.length > 0);
+
+  return populated.map((group, groupIndex) => (
+    <Fragment key={group.id}>
+      {groupIndex > 0 && <MenuSeparator />}
+      <MenuGroup>
+        <MenuGroupLabel>{group.label}</MenuGroupLabel>
+        {group.columns.map((column) => (
+          <MenuItem
+            closeOnClick={false}
+            disabled={disabled}
+            key={column.id}
+            onClick={() => toggleColumn(column.id)}
+          >
+            {column.icon}
+            <span className="flex-1">{column.name}</span>
+            {!hidden.includes(column.id) && (
+              <span className="text-primary">{"✓"}</span>
+            )}
+          </MenuItem>
+        ))}
+      </MenuGroup>
+    </Fragment>
+  ));
+};
+
+/** Which columns show, behind a button of its own. */
+export const ColumnToggle = (props: ColumnToggleProps) => {
+  const t = useTranslations();
 
   return (
     <Menu>
@@ -69,27 +98,7 @@ export const ColumnToggle = ({
         <EyeIcon className="size-3.5" />
       </MenuTrigger>
       <MenuPopup>
-        {populated.map((group, groupIndex) => (
-          <Fragment key={group.id}>
-            {groupIndex > 0 && <MenuSeparator />}
-            <MenuGroup>
-              <MenuGroupLabel>{group.label}</MenuGroupLabel>
-              {group.columns.map((column) => (
-                <MenuItem
-                  closeOnClick={false}
-                  key={column.id}
-                  onClick={() => toggleColumn(column.id)}
-                >
-                  {column.icon}
-                  <span className="flex-1">{column.name}</span>
-                  {!hidden.includes(column.id) && (
-                    <span className="text-primary">{"✓"}</span>
-                  )}
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          </Fragment>
-        ))}
+        <ColumnToggleItems {...props} />
       </MenuPopup>
     </Menu>
   );

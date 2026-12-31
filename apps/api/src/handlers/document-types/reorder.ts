@@ -5,15 +5,15 @@ import { documentTypes } from "@/api/db/schema";
 import { reorderDocumentTypesBodySchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { lockDocumentTypesForReorder } from "@/api/lib/db/aggregate-lock";
+import { LIMITS } from "@/api/lib/limits";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { checkOrder } from "@/api/lib/write-contract/order";
 
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/document-types/reorder.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedOrder"] },
   description:
     "Set the display order of the organization's document types: each id's " +
     "position in orderedIds becomes its sort order. Ids that do not belong " +
@@ -38,21 +38,27 @@ const reorderDocumentTypes = createSafeRootHandler(
   async function* ({ safeDb, session, body }) {
     const organizationId = session.activeOrganizationId;
 
-    yield* Result.await(
+    const conflict = yield* Result.await(
       safeDb(async (tx) => {
         // audit: skip — cosmetic sortOrder reordering only; no
         // governance-relevant field (key/label) changes, so no audit row.
-        const owned = await tx
-          .select({ id: documentTypes.id })
-          .from(documentTypes)
-          .where(eq(documentTypes.organizationId, organizationId));
-        const ownedIds = new Set(owned.map((row) => row.id));
+        const locked = await lockDocumentTypesForReorder(
+          tx,
+          organizationId,
+          LIMITS.documentTypesCount + 1,
+        );
+        const ownedIds = new Set(locked.ids);
         const orderedOwnedIds = body.orderedIds.filter((id) =>
           ownedIds.has(id),
         );
 
         if (orderedOwnedIds.length === 0) {
-          return;
+          return null;
+        }
+
+        const mismatch = checkOrder(locked.rows, body.expectedOrder);
+        if (mismatch) {
+          return mismatch;
         }
 
         // Single batched write: one CASE expression sets every row's
@@ -75,14 +81,20 @@ const reorderDocumentTypes = createSafeRootHandler(
             updatedAt: now,
           })
           .where(
-            and(
-              eq(documentTypes.organizationId, organizationId),
-              inArray(documentTypes.id, orderedOwnedIds),
+            locked.where(
+              and(
+                eq(documentTypes.organizationId, organizationId),
+                inArray(documentTypes.id, orderedOwnedIds),
+              ),
             ),
           );
+        return null;
       }),
     );
 
+    if (conflict) {
+      return Result.err(conflict);
+    }
     return Result.ok({});
   },
 );

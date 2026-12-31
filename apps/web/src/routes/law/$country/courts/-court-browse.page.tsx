@@ -1,9 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isCaseLawBrowsePeriodSplit } from "@stll/api-contract/case-law-browse-hubs";
 import { createCaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
+import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
+import { Heading } from "@stll/ui/heading";
 
 import {
   caseLawBrowseMonthLabel,
@@ -15,9 +18,12 @@ import {
   decisionLinkElement,
   formatDecisionDate,
 } from "@/features/case-law/components/decision-cells";
+import { decisionsPageOptions } from "@/features/case-law/queries/decisions";
+import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { caseLawCountryName } from "@/lib/case-law-route";
+import { DecisionSummary } from "@/routes/law/-components/law-summary-row";
 import {
   CaseLawBrowseLink,
   CaseLawBrowsePager,
@@ -71,6 +77,52 @@ const childTarget = (
       target satisfies never;
       return panic("Unhandled browse level");
   }
+};
+
+const NewestDecisions = ({
+  court,
+  scope,
+}: {
+  court: string;
+  scope: string;
+}) => {
+  const t = useTranslations();
+  const { data, isPending, isError } = useQuery(
+    decisionsPageOptions({
+      filters: {
+        country: scope,
+        court,
+        sort: "newest",
+        excerpt: DEFAULT_SEARCH_EXCERPT,
+      },
+      page: 1,
+      readingLanguages: useCaseLawReadingLanguages(),
+    }),
+  );
+  return (
+    <section aria-busy={isPending}>
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <Heading level={2} variant="section">
+          {t("caseLaw.newestDecisions")}
+        </Heading>
+        <Link
+          className="text-sm underline-offset-4 hover:underline"
+          search={{ country: toCaseLawCountryParam(scope), court }}
+          to="/law/cases"
+        >
+          {t("common.showAll")}
+        </Link>
+      </div>
+      {isError && <p role="status">{t("common.loadFailed")}</p>}
+      {data?.decisions.slice(0, 5).map((decision) => (
+        <DecisionSummary
+          key={decision.id}
+          decision={decision}
+          showCourt={false}
+        />
+      ))}
+    </section>
+  );
 };
 
 export const CourtBrowsePage = () => {
@@ -173,7 +225,40 @@ export const CourtBrowsePage = () => {
           />
         }
       >
-        {page.kind === "periods" ? (
+        {target.level === "court" && (
+          <NewestDecisions court={court} scope={scope} />
+        )}
+        {page.kind === "periods" && target.level === "court" && (
+          <section className="@container/years">
+            <Heading level={2} variant="section" className="mb-2">
+              {t("lawHome.decisionsByYear")}
+            </Heading>
+            <ul className="grid grid-cols-5 gap-x-1 gap-y-1 @lg/years:grid-cols-8 @2xl/years:grid-cols-10">
+              {page.periods.map(({ value, count }) => (
+                <li
+                  key={value}
+                  className="text-center tabular-nums [&>a]:w-full [&>a]:justify-center [&>a]:py-1"
+                >
+                  <CaseLawBrowseLink
+                    countryParam={countryParam}
+                    target={childTarget(target, value)}
+                  >
+                    <span className="flex flex-col items-center gap-0.5">
+                      <span className="font-medium">{value}</span>
+                      {countLabel(count) !== null && (
+                        <span className="text-muted-foreground text-xs">
+                          <span aria-hidden="true">{format.number(count)}</span>
+                          <span className="sr-only">{countLabel(count)}</span>
+                        </span>
+                      )}
+                    </span>
+                  </CaseLawBrowseLink>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {page.kind === "periods" && target.level !== "court" && (
           <PublicLawHubSection heading={t(PERIOD_HEADING_KEYS[target.level])}>
             {page.periods.map(({ count, value }) => {
               const next = childTarget(target, value);
@@ -186,7 +271,8 @@ export const CourtBrowsePage = () => {
               );
             })}
           </PublicLawHubSection>
-        ) : (
+        )}
+        {page.kind !== "periods" && (
           <>
             <PublicLawHubSection heading={t("common.decisions")}>
               {page.decisions.map((decision) => (

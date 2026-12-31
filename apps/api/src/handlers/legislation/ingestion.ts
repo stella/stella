@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   isEligibleLegislationExpression,
   LEGISLATION_IDENTITY_MODES,
+  openClaimCutoff,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -39,6 +40,7 @@ import {
 import type {
   LegislationAmendmentObservation,
   LegislationCorpusDependencies,
+  LegislationCutoffRefused,
   LegislationRevisionProjection,
 } from "@/api/handlers/legislation/revision";
 import {
@@ -158,6 +160,7 @@ export type ProcessLegislationResult =
    * written. Nothing was written; the caller holds its cursor.
    */
   | { type: "corpus-address-busy" }
+  | { type: "cutoff-refused"; error: LegislationCutoffRefused }
   | CountryRefreshRefused;
 
 /**
@@ -294,6 +297,7 @@ const closeWorkWindowsTx = async (
       .update(legislationDocuments)
       .set({
         versionValidTo: sql`closes.valid_to::date`,
+        claimCutoff: null,
         metadata: storedWithSuccessorClose(sql`closes.valid_to`),
       })
       .from(
@@ -647,6 +651,11 @@ type CountryRefreshRefused = {
   error: LegislationCountryChangeRefused;
 };
 
+const cutoffFailure = failureSink({
+  event: "legislation.ingestion.cutoff_refused",
+  expected: [],
+});
+
 const countryRefreshFailure = failureSink({
   event: "legislation.ingestion.country_refresh_refused",
   expected: [],
@@ -988,6 +997,10 @@ const writeDecidedVersionTx = async (
       : {
           ...stated,
           versionValidTo: windows.own.validTo,
+          claimCutoff: openClaimCutoff({
+            versionValidTo: windows.own.validTo,
+            claimCutoff: stated.claimCutoff,
+          }),
           metadata: withSuccessorClose(stated.metadata, windows.own),
         };
   await writeVersionRowTx(tx, {
@@ -1055,15 +1068,20 @@ const keepStoredDocumentTx = async (
       windows: windows.outcome(null),
     } as const;
   }
+  const versionValidTo =
+    windows.own === null ? window.versionValidTo : windows.own.validTo;
   await writeVersionRowTx(tx, {
     type: "update",
     id: row.id,
     values: {
       ...decided,
       ...window,
-      versionValidTo:
-        windows.own === null ? window.versionValidTo : windows.own.validTo,
+      versionValidTo,
       status: storedLegislationStatus(input.status, decided),
+      claimCutoff: openClaimCutoff({
+        versionValidTo,
+        claimCutoff: input.claimCutoff ?? null,
+      }),
       effectiveDate: input.effectiveDate,
       publisherExpressionId,
       sourceObservationOrder: order,
@@ -1641,10 +1659,11 @@ export const processLegislationDocument = async (
   ) {
     panic("Legislation work aliases require a publisher-identity source");
   }
-  const revision = new LegislationRevision({
-    ...input,
-    country: input.country.trim().toUpperCase(),
-  });
+  const admitted = LegislationRevision.create(input);
+  if (Result.isError(admitted)) {
+    return { type: "cutoff-refused", error: admitted.error };
+  }
+  const revision = admitted.value;
   const revisionInput = revision.input;
   if (revisionInput.documentAbsence !== undefined && revision.carriesDocument) {
     panic(
@@ -1975,6 +1994,14 @@ export const runLegislationIngestion = async ({
         scopedDb,
         { corpus, writeSourceRaw, observation },
       );
+      if (result.type === "cutoff-refused") {
+        observeFailure(result.error, {
+          sink: cutoffFailure,
+          ctx: { source: source.id, stage: "cutoff" },
+        });
+        uploadFailed = true;
+        continue;
+      }
       if (result.type === "country-refresh-refused") {
         countryRefreshRefused += 1;
         const error = result.error;

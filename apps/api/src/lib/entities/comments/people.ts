@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import type { OrganizationRoleName } from "@stll/auth-model";
 
@@ -26,6 +27,8 @@ type MentionablePeopleScope = {
 type ReadMentionablePeopleOptions = MentionablePeopleScope & {
   /** Only these people, where a write checks the ones it names. */
   userIds?: readonly string[];
+  /** Further restrictions on the membership, e.g. who can finish an item. */
+  where?: SQL | undefined;
 };
 
 /**
@@ -42,6 +45,7 @@ export const readMentionablePeople = async (
     organizationId,
     userIds,
     viewerId,
+    where,
     workspaceId,
   }: ReadMentionablePeopleOptions,
 ) => {
@@ -87,6 +91,7 @@ export const readMentionablePeople = async (
         and(
           eq(member.organizationId, organizationId),
           isNull(user.deletedAt),
+          where,
           userIds === undefined
             ? undefined
             : inArray(member.userId, [...userIds]),

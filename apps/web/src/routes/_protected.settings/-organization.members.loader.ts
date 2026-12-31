@@ -2,42 +2,68 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
-import { detached } from "@/lib/detached";
+import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
 import {
   organizationGroupsOptions,
   organizationOptions,
 } from "@/lib/organization/queries";
-import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
+import {
+  ensureRouteQueryData,
+  prefetchRouteQuery,
+  settlePageParts,
+} from "@/lib/react-query";
 
+const reportPrefetchError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "organization.members.loader:prefetch-failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/settings/organization/members",
+    },
+  });
+};
+
+/**
+ * The page is drawn once, with the sections under the member list in place:
+ * read later, each would push the next one down. A section whose read fails
+ * says so itself and offers the retry.
+ */
 export const loadOrganizationMembers = async (
   queryClient: QueryClient,
   user: { activeOrganizationId: string; id: string },
 ) => {
-  // The group list has its own pending and retry UI.
-  detached(
-    prefetchRouteQuery(
+  const caller = { organizationId: user.activeOrganizationId, userId: user.id };
+  const loadAiClientAccess = async () => {
+    const role = await ensureRouteQueryData(queryClient, roleOptions);
+    // Only owners and admins may read who may connect AI assistants.
+    if (!hasOrganizationManagementAccess(role)) {
+      return;
+    }
+    await prefetchRouteQuery(
       queryClient,
-      organizationGroupsOptions({
-        organizationId: user.activeOrganizationId,
-        userId: user.id,
-      }),
-      (error) =>
-        getAnalytics().captureError(error, {
-          fingerprintKey: "organization.groups.loader:failure",
-          scope: {
-            type: "request",
-            method: "GET",
-            routeTemplate: "/_protected/settings/organization/members",
-          },
-        }),
-    ),
-    "organization-settings.groups-prefetch",
-  );
+      organizationAiClientAccessOptions(caller),
+      reportPrefetchError,
+    );
+  };
   await Promise.all([
     ensureRouteQueryData(
       queryClient,
       organizationOptions(user.activeOrganizationId),
     ),
     ensureRouteQueryData(queryClient, roleOptions),
+    settlePageParts(
+      async () =>
+        await Promise.all([
+          prefetchRouteQuery(
+            queryClient,
+            organizationGroupsOptions(caller),
+            reportPrefetchError,
+          ),
+          loadAiClientAccess(),
+        ]),
+      reportPrefetchError,
+    ),
   ]);
 };

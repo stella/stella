@@ -4,7 +4,9 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
+import { MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -14,7 +16,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { LibraryIcon } from "@stll/ui/icons";
 import { ItemRow, type RowAction, RowsSection } from "@stll/ui/rows";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -91,6 +92,7 @@ export const useSharepointConnectionRow = (
       ? (state.connection?.accountLabel ?? "")
       : "";
   return matchesConnectionQuery(query, [
+    "Microsoft 365",
     t("sharepoint.title"),
     t("sharepoint.description"),
     accountLabel,
@@ -109,20 +111,23 @@ export const SharepointGroup = ({
 }: {
   state: SharepointRowState;
   access: SharepointAccessView;
-}) => (
-  <>
-    <RowsSection>
-      <SharepointRowContent state={state} />
-    </RowsSection>
-    {state.type !== "failed" && <QueryViewFeedback view={access} />}
-  </>
-);
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      <RowsSection title={t("settings.connections.filesElsewhere")}>
+        <SharepointRowContent state={state} />
+      </RowsSection>
+      {state.type !== "failed" && <QueryViewFeedback view={access} />}
+    </>
+  );
+};
 
-const SHAREPOINT_MEDIA = { type: "icon", icon: LibraryIcon } as const;
+const SHAREPOINT_MEDIA = { type: "mark", icon: MicrosoftIcon } as const;
 
 const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
   const t = useTranslations();
-  const title = t("sharepoint.title");
+  const title = "Microsoft 365";
   switch (state.type) {
     case "failed":
       return (
@@ -144,11 +149,9 @@ const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
         <ItemRow
           title={title}
           media={SHAREPOINT_MEDIA}
-          description={t("sharepoint.askAdmin")}
-          status={{
-            tone: "inactive",
-            label: t("settings.connections.turnedOff"),
-          }}
+          description={[t("sharepoint.title"), t("sharepoint.askAdmin")].join(
+            " · ",
+          )}
         />
       );
     case SHAREPOINT_ACCESS.enabled:
@@ -196,13 +199,13 @@ const SharepointConnectionRowContent = ({
     label: t("common.disconnect"),
     onPress: () => setOpen(true),
   } as const satisfies RowAction;
-  const title = t("sharepoint.title");
+  const title = "Microsoft 365";
   if (connection === null) {
     return (
       <ItemRow
         media={SHAREPOINT_MEDIA}
         title={title}
-        description={t("sharepoint.description")}
+        description={t("sharepoint.title")}
         actions={[connectAction]}
       />
     );
@@ -223,9 +226,10 @@ const SharepointConnectionRowContent = ({
       <ItemRow
         media={SHAREPOINT_MEDIA}
         title={title}
-        description={
-          writeGrantMissing ? t("sharepoint.write.notGranted") : account
-        }
+        description={[
+          t("sharepoint.title"),
+          writeGrantMissing ? t("sharepoint.write.notGranted") : account,
+        ].join(" · ")}
         status={
           reconnect
             ? { tone: "attention", label: t("sharepoint.reconnectRequired") }
@@ -245,20 +249,27 @@ const SharepointConnectionRowContent = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            loading={disconnect.isPending}
-            onClick={() => {
-              disconnect.mutate(undefined, {
-                onSuccess: () => setOpen(false),
-              });
-            }}
-            variant="destructive"
-          >
-            {t("common.disconnect")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                loading={disconnect.isPending}
+                onClick={() => {
+                  disconnect.mutate(undefined, {
+                    onSuccess: () => setOpen(false),
+                  });
+                }}
+                variant="destructive"
+              >
+                {t("common.disconnect")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

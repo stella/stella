@@ -1,12 +1,24 @@
 import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createTestClock } from "@stll/test-kit";
 
-import type { Transaction } from "@/api/db/root";
-import type { SafeDb } from "@/api/db/safe-db";
+import { entities, entityVersions, fields } from "@/api/db/schema";
+import type { FieldContent } from "@/api/db/schema-validators";
+import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   loadEntityVersionDocxBuffer,
   loadEntityVersionFileBuffer,
@@ -17,205 +29,245 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const organizationId = toSafeId<"organization">("org_1");
-const workspaceId = toSafeId<"workspace">("ws_1");
-const entityId = toSafeId<"entity">("entity_1");
-const versionId = toSafeId<"entityVersion">("version_1");
-const fileFieldId = toSafeId<"field">("field_1");
-const otherFieldId = toSafeId<"field">("field_2");
-const fileId = "file_1";
+const clock = createTestClock();
+const BYTES = new Uint8Array([1, 2, 3]);
 
-type StoredEntity = {
-  currentVersionId: string | null;
-  readOnly: boolean;
-};
+let ids: ReturnType<typeof createTestIds>;
+let database: TestDatabase;
+let store: FakeS3;
 
-type StoredField = {
-  id: string;
-  propertyId: string;
-  content:
-    | {
-        type: "file";
-        id: string;
-        fileName: string;
-        mimeType: string;
-        encrypted: boolean;
-        sizeBytes: number;
-      }
-    | { type: "text"; value: string };
-};
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-let entity: StoredEntity;
-let versionFields: StoredField[];
-let fake: FakeS3;
-
-const pdfField = (
-  overrides: Partial<Extract<StoredField["content"], { type: "file" }>> = {},
-): StoredField => ({
-  id: fileFieldId,
-  propertyId: "prop_1",
-  content: {
-    type: "file",
-    id: fileId,
-    fileName: "brief.pdf",
-    mimeType: PDF_MIME_TYPE,
-    encrypted: false,
-    sizeBytes: 1024,
-    ...overrides,
-  },
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  store = startFakeS3();
 });
 
-const safeDb = asTestRaw<SafeDb>(
-  async <T>(run: (tx: Transaction) => Promise<T>) =>
-    await Result.tryPromise({
-      try: async () =>
-        await run(
-          transactionDouble({
-            query: {
-              entities: { findFirst: async () => entity },
-              entityVersions: {
-                findFirst: async () => ({
-                  id: versionId,
-                  fields: versionFields,
-                }),
-              },
-            },
-          }),
-        ),
-      catch: (cause) => cause,
-    }),
-);
+afterEach(() => {
+  store.stop();
+});
 
-const baseOptions = { safeDb, workspaceId, entityId, fileFieldId };
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type StoredFile = Extract<FieldContent, { type: "file" }>;
+
+const pdf = (changes: Partial<StoredFile> = {}): StoredFile => ({
+  encrypted: false,
+  fileName: "brief.pdf",
+  id: ids.fileObjectA1,
+  mimeType: PDF_MIME_TYPE,
+  pdfFileId: null,
+  sha256Hex: "a".repeat(64),
+  sizeBytes: 1024,
+  type: "file",
+  version: 1,
+  ...changes,
+});
+
+const storeField = async (content: FieldContent) =>
+  await database
+    .update(fields)
+    .set({ content })
+    .where(eq(fields.id, ids.fileFieldA1));
+
+/** A new current version, whose file has a field of its own. */
+const addVersion = async (): Promise<SafeId<"field">> => {
+  const versionId = createSafeId<"entityVersion">();
+  const fieldId = createSafeId<"field">();
+  await database.insert(entityVersions).values({
+    entityId: ids.entityA1,
+    id: versionId,
+    versionNumber: 2,
+    workspaceId: ids.wsA1,
+  });
+  await database.insert(fields).values({
+    content: pdf({ fileName: "second.pdf" }),
+    entityVersionId: versionId,
+    id: fieldId,
+    propertyId: ids.filePropertyA1,
+    workspaceId: ids.wsA1,
+  });
+  await database
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, ids.entityA1));
+  return fieldId;
+};
+
+const baseOptions = () => ({
+  entityId: ids.entityA1,
+  fileFieldId: ids.fileFieldA1,
+  safeDb: createSafeDb(
+    applicationRoleDatabase(database),
+    [ids.wsA1],
+    ids.orgA,
+    ids.userA1,
+  ),
+  workspaceId: ids.wsA1,
+});
+
+type ResolveOptions = Partial<Parameters<typeof resolveEntityVersionFile>[0]>;
+
+const resolve = async (options: ResolveOptions = {}) =>
+  await resolveEntityVersionFile({ ...baseOptions(), ...options });
 
 /** The error's status, or `null` for a success, which no status matches. */
 const errorStatus = <T>(
   result: Result<T, { status: number }>,
 ): number | null => (Result.isError(result) ? result.error.status : null);
 
-describe("resolveEntityVersionFile", () => {
-  beforeEach(() => {
-    entity = { currentVersionId: versionId, readOnly: false };
-    versionFields = [pdfField()];
-  });
+describe("the file of a document's version", () => {
+  test("is named with its version, column and type", async () => {
+    await storeField(pdf());
 
-  test("resolves the current version's file with its identity and type", async () => {
-    const resolved = Result.unwrap(
-      await resolveEntityVersionFile({ ...baseOptions, allowReadOnly: true }),
-    );
-    expect(resolved).toEqual({
-      entityId,
-      workspaceId,
-      entityVersionId: versionId,
-      fileId: toSafeId<"userFile">(fileId),
+    expect((await resolve()).unwrap()).toEqual({
+      entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
+      fileId: toSafeId<"userFile">(ids.fileObjectA1),
       fileName: "brief.pdf",
+      filePropertyId: ids.filePropertyA1,
       mimeType: PDF_MIME_TYPE,
       sizeBytes: 1024,
-      filePropertyId: toSafeId<"property">("prop_1"),
+      workspaceId: ids.wsA1,
     });
   });
 
-  test("rejects a file of another type when one is expected", async () => {
+  test("is refused when it is encrypted, of another type, or no file", async () => {
+    await storeField(pdf());
+    expect(errorStatus(await resolve({ expectMimeType: DOCX_MIME_TYPE }))).toBe(
+      400,
+    );
+
+    await storeField(pdf({ encrypted: true }));
+    expect(errorStatus(await resolve())).toBe(400);
+
+    expect(errorStatus(await resolve({ fileFieldId: ids.fieldA1 }))).toBe(400);
+  });
+
+  test("of a read-only document is only for a caller that writes nothing back", async () => {
+    await database
+      .update(entities)
+      .set({ readOnly: true })
+      .where(eq(entities.id, ids.entityA1));
+
+    expect(errorStatus(await resolve())).toBe(409);
+    expect((await resolve({ allowReadOnly: true })).isOk()).toBe(true);
+  });
+
+  test("is the current one, and an earlier one only when it is named", async () => {
+    await storeField(pdf());
+    const currentFieldId = await addVersion();
+
+    expect(errorStatus(await resolve())).toBe(400);
     expect(
-      errorStatus(
-        await resolveEntityVersionFile({
-          ...baseOptions,
-          expectMimeType: DOCX_MIME_TYPE,
-        }),
-      ),
-    ).toBe(400);
-  });
-
-  test("rejects an encrypted file, a non-file field, and a missing field", async () => {
-    versionFields = [pdfField({ encrypted: true })];
-    expect(errorStatus(await resolveEntityVersionFile(baseOptions))).toBe(400);
-
-    versionFields = [
-      {
-        id: fileFieldId,
-        propertyId: "prop_1",
-        content: { type: "text", value: "" },
-      },
-    ];
-    expect(errorStatus(await resolveEntityVersionFile(baseOptions))).toBe(400);
-
-    versionFields = [{ ...pdfField(), id: otherFieldId }];
-    expect(errorStatus(await resolveEntityVersionFile(baseOptions))).toBe(400);
-  });
-
-  test("rejects a read-only entity unless the caller only reads", async () => {
-    entity = { currentVersionId: versionId, readOnly: true };
-    expect(errorStatus(await resolveEntityVersionFile(baseOptions))).toBe(409);
+      (await resolve({ fileFieldId: currentFieldId })).unwrap().fileName,
+    ).toBe("second.pdf");
     expect(
-      Result.isOk(
-        await resolveEntityVersionFile({ ...baseOptions, allowReadOnly: true }),
-      ),
-    ).toBe(true);
+      (await resolve({ entityVersionId: ids.entityVersionA1 })).unwrap()
+        .fileName,
+    ).toBe("brief.pdf");
   });
 
-  test("reports a missing document", async () => {
-    entity = { currentVersionId: null, readOnly: false };
-    expect(errorStatus(await resolveEntityVersionFile(baseOptions))).toBe(404);
+  test("is not served once that version was withdrawn", async () => {
+    await addVersion();
+    await database
+      .update(entityVersions)
+      .set({ deletedAt: new Date(clock.now()) })
+      .where(eq(entityVersions.id, ids.entityVersionA1));
+
+    expect(
+      errorStatus(await resolve({ entityVersionId: ids.entityVersionA1 })),
+    ).toBe(404);
+  });
+
+  test("proposed for an earlier version answers that the document changed", async () => {
+    await addVersion();
+
+    const resolved = await resolve({
+      expectedCurrentVersionId: ids.entityVersionA1,
+    });
+
+    expect(resolved.isErr() && resolved.error).toMatchObject({
+      code: "current_version_changed",
+      status: 409,
+    });
+  });
+
+  test("is not found for a document of another matter, or without a version", async () => {
+    expect(errorStatus(await resolve({ entityId: ids.entityA2 }))).toBe(404);
+
+    await database
+      .update(entities)
+      .set({ currentVersionId: null })
+      .where(eq(entities.id, ids.entityA1));
+    expect(errorStatus(await resolve())).toBe(404);
   });
 });
 
-describe("loadEntityVersionFileBuffer", () => {
-  beforeEach(() => {
-    entity = { currentVersionId: versionId, readOnly: false };
-    versionFields = [pdfField()];
-    fake = startFakeS3();
-  });
-
-  afterEach(() => {
-    fake.stop();
-  });
-
-  test("reads the bytes under the file's own key", async () => {
+describe("the bytes of a document's version", () => {
+  test("are read under the file's own key", async () => {
+    await storeField(pdf());
     const key = createFileKey({
-      organizationId,
-      workspaceId,
-      fileId,
+      fileId: ids.fileObjectA1,
       mimeType: PDF_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
     });
-    fake.put(envBase.S3_BUCKET, key, new Uint8Array([1, 2, 3]), PDF_MIME_TYPE);
+    store.put(envBase.S3_BUCKET, key, BYTES, PDF_MIME_TYPE);
 
-    const loaded = Result.unwrap(
-      await loadEntityVersionFileBuffer({ ...baseOptions, organizationId }),
-    );
-    expect(new Uint8Array(loaded.buffer)).toEqual(new Uint8Array([1, 2, 3]));
+    const loaded = (
+      await loadEntityVersionFileBuffer({
+        ...baseOptions(),
+        organizationId: ids.orgA,
+      })
+    ).unwrap();
+
+    expect(new Uint8Array(loaded.buffer)).toEqual(BYTES);
     expect(loaded.mimeType).toBe(PDF_MIME_TYPE);
     expect(
-      fake.requests
+      store.requests
         .filter((request) => request.method === "GET")
         .map((request) => request.key),
     ).toEqual([key]);
   });
 
-  test("the DOCX loader refuses any other file type before reading", async () => {
+  test("are not read for an editor that takes only DOCX", async () => {
+    await storeField(pdf());
+
     expect(
       errorStatus(
-        await loadEntityVersionDocxBuffer({ ...baseOptions, organizationId }),
+        await loadEntityVersionDocxBuffer({
+          ...baseOptions(),
+          organizationId: ids.orgA,
+        }),
       ),
     ).toBe(400);
-    expect(fake.requests).toHaveLength(0);
+    expect(store.requests).toEqual([]);
   });
 
-  test("refuses an oversized version before object storage is read", async () => {
-    const file = Result.unwrap(
-      await resolveEntityVersionFile({ ...baseOptions, allowReadOnly: true }),
-    );
+  test("are not read above the size limit", async () => {
+    await storeField(pdf({ sizeBytes: FILE_SIZE_LIMIT_BYTES.document + 1 }));
 
     const result = await readEntityVersionFile(
-      { ...file, sizeBytes: FILE_SIZE_LIMIT_BYTES.document + 1 },
-      organizationId,
+      (await resolve()).unwrap(),
+      ids.orgA,
     );
 
-    expect(Result.isError(result) ? result.error.code : null).toBe(
-      "document_too_large",
-    );
-    expect(fake.requests).toHaveLength(0);
+    expect(result.isErr() && result.error.code).toBe("document_too_large");
+    expect(store.requests).toEqual([]);
   });
 });

@@ -17,6 +17,7 @@ import {
   chatDraftDocPlainText,
   chatDraftTextContent,
 } from "@/components/chat/chat-draft-text";
+import type { DraftNotice } from "@/features/chat/draft-notice";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
@@ -40,6 +41,11 @@ export type ChatDraftPlace = {
 };
 
 type ChatDraftStore = {
+  noticesByThreadKey: Record<string, DraftNotice>;
+  setDraftNotice: (
+    threadKey: string,
+    key: DraftNotice["key"] | undefined,
+  ) => void;
   /** The composer clears its draft before a send it may get back, so the
    *  draft's matters stay; `dropDraftMatters` ends them. */
   clearDraft: (threadKey: string) => void;
@@ -238,6 +244,24 @@ export const shouldApplyStoredDraftToEditor = ({
 };
 
 export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
+  noticesByThreadKey: {},
+  setDraftNotice: (threadKey, key) =>
+    set((state) => {
+      const { [threadKey]: _previous, ...noticesByThreadKey } =
+        state.noticesByThreadKey;
+      if (!key) {
+        return { noticesByThreadKey };
+      }
+      return {
+        noticesByThreadKey: {
+          ...noticesByThreadKey,
+          [threadKey]: {
+            key,
+            dismiss: () => get().setDraftNotice(threadKey, undefined),
+          },
+        },
+      };
+    }),
   clearDraft: (threadKey) =>
     set((state) => {
       const { [threadKey]: _removed, ...draftsByThreadKey } =
@@ -245,7 +269,9 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
       const { [threadKey]: _filled, ...filledTextByThreadKey } =
         state.filledTextByThreadKey;
 
-      return { draftsByThreadKey, filledTextByThreadKey };
+      const { [threadKey]: _notice, ...noticesByThreadKey } =
+        state.noticesByThreadKey;
+      return { draftsByThreadKey, filledTextByThreadKey, noticesByThreadKey };
     }),
   appendParagraph: (threadKey, text) =>
     set((state) => {
@@ -381,7 +407,7 @@ export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
   return only?.type === "paragraph" && (only.content?.length ?? 0) === 0;
 };
 
-const isDraftEmpty = (draft: ChatDraftState | null): boolean => {
+export const isChatDraftEmpty = (draft: ChatDraftState | null): boolean => {
   if (!draft) {
     return true;
   }
@@ -391,15 +417,21 @@ const isDraftEmpty = (draft: ChatDraftState | null): boolean => {
 export const useIsChatDraftEmpty = (threadRef: ChatThreadRef): boolean => {
   const threadKey = getChatThreadKey(threadRef);
   return useChatDraftStore((state) =>
-    isDraftEmpty(state.draftsByThreadKey[threadKey] ?? null),
+    isChatDraftEmpty(state.draftsByThreadKey[threadKey] ?? null),
   );
 };
 
 export const useHasUnsentChatDraft = (): boolean =>
   useChatDraftStore((state) =>
     Object.values(state.draftsByThreadKey).some(
-      (draft) => !isDraftEmpty(draft),
+      (draft) => !isChatDraftEmpty(draft),
     ),
+  );
+
+/** Whether any unsent draft holds a file. */
+export const hasFileInChatDraft = (): boolean =>
+  Object.values(useChatDraftStore.getState().draftsByThreadKey).some(
+    ({ attachments }) => attachments.length > 0,
   );
 
 /** Whether any unsent draft holds words of the person's own: not only chips,

@@ -1,4 +1,5 @@
 import { Suspense, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -101,11 +102,14 @@ import { useDockedComposerFocus } from "@/components/inspector/use-docked-compos
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import { useOfferBuildQuestion } from "@/features/chat/build-interview";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
+import { ChatThreadGate } from "@/features/chat/components/chat-thread-gone";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
@@ -137,11 +141,7 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import {
-  type ChatThreadRef,
-  createChatThreadId,
-  getChatThreadKey,
-} from "@/lib/chat-thread-ref";
+import { type ChatThreadRef, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -150,7 +150,8 @@ import { REQUIREMENT } from "@/lib/platform/requirements.logic";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
-  useSuggestedSkills,
+  useSuggestedSkillPages,
+  useSuggestedSkillsForChat,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { holdQueryRead } from "@/lib/react-query";
@@ -164,8 +165,6 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
-type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
-
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -175,32 +174,40 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-/**
- * A chat tab: its shell until the messages are in, then the whole chat. Both
- * offer the same skills, read here: a read of the shell's own would stop with
- * the shell and start again in the chat.
- */
 export const ChatTabPanel = (props: ChatTabPanelProps) => {
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  const skillPages = useSuggestedSkillPages();
   return (
     // A boundary of its own, so the thread read of a new tab does not reach
     // the route's pending view.
-    <Suspense
-      fallback={
-        <ChatTabPanelShell suggestedSkills={suggestedSkills} tab={props.tab} />
-      }
+    <ChatThreadGate
+      frame={(notice) => (
+        <ChatTabPanelChrome
+          onClose={props.onClose}
+          onLabelContextMenu={props.onLabelContextMenu}
+          onStartRename={noop}
+          rename={inactiveRename(props.tab.label)}
+          tab={props.tab}
+        >
+          {notice}
+        </ChatTabPanelChrome>
+      )}
+      threadRef={chatTabThreadRef(props.tab)}
     >
-      <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
-    </Suspense>
+      <Suspense fallback={<ChatTabPanelShell tab={props.tab} />}>
+        <LoadedChatTabPanel {...props} skillPages={skillPages} />
+      </Suspense>
+    </ChatThreadGate>
   );
 };
 
 const LoadedChatTabPanel = ({
+  skillPages,
   tab,
   onClose,
   onLabelContextMenu,
-  suggestedSkills,
-}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
+}: ChatTabPanelProps & {
+  skillPages: ReturnType<typeof useSuggestedSkillPages>;
+}) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -321,17 +328,31 @@ const LoadedChatTabPanel = ({
     holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: tab.contextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestedSkills = offeredSuggestedSkills(
+    useSuggestedSkillsForChat(skillChat, skillPages),
+  );
   const sendGate = useChatSendGate(composerModels);
-  const chat = useChatThreadRuntime({
+  const surface = {
     activeOrganizationId,
     context: { ...chatThreadContext, getRunTarget },
-    data,
     key: threadRef,
-  });
+  };
+  const chat = useChatThreadRuntime({ ...surface, data });
   const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
     activitySession,
+    draftNotice,
     error,
     hasSentMessages,
     hasSentOrQueuedMessages,
@@ -398,6 +419,19 @@ const LoadedChatTabPanel = ({
     threadRef,
     workspaceId: tabWorkspaceId,
   });
+  const buildPicks = useOfferBuildQuestion({
+    threadId: threadRef.threadId,
+    organizationId: activeOrganizationId,
+    userId,
+    surface,
+    question:
+      tabActiveSkill?.skillName === SKILL_BUILDER_SKILL_NAME &&
+      !anonymized &&
+      !data.usedAnonymization
+        ? messageAnswers
+        : null,
+    submit: handleAskUserSubmit,
+  });
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
     holdQueueForMessageEdit,
@@ -410,7 +444,9 @@ const LoadedChatTabPanel = ({
       destination,
       prompt,
       files,
+      source = "composer",
     }: {
+      source?: "composer" | "action";
       destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
@@ -431,9 +467,14 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination, {
-          body: { runTarget },
-        });
+        return await sendMessage(
+          message.value,
+          destination,
+          {
+            body: { runTarget },
+          },
+          source,
+        );
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -486,10 +527,6 @@ const LoadedChatTabPanel = ({
   const decisionPrompts = useDecisionChatPrompts(tabLegalKey);
   const emptyStatePrompts =
     tabActiveSkill !== undefined ? [] : (decisionPrompts ?? suggestedSkills);
-  const handleSelectPrompt = (prompt: PromptSuggestion) => {
-    editorController.setContent(composerStoredMarkdown(prompt.body));
-    editorController.focus();
-  };
 
   // Inline rename — same UX as file tabs, plus a write-through to the
   // persisted conversation title once the thread has messages. Without the
@@ -611,7 +648,7 @@ const LoadedChatTabPanel = ({
   const routeWorkspaceId = useRouteWorkspaceId();
   const startNewThread = () => {
     openChat({
-      ...dockNewChatArgs({ id: createChatThreadId(), routeWorkspaceId, tab }),
+      ...dockNewChatArgs({ id: startChatThread(), routeWorkspaceId, tab }),
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
   };
@@ -636,7 +673,8 @@ const LoadedChatTabPanel = ({
     isPageReady: composerModels.models.state.type !== "loading",
     onSubmitError: capturePromptSubmitError,
     sendGate,
-    submit: handlePromptSubmit,
+    submit: async (draft) =>
+      await handlePromptSubmit({ ...draft, source: "action" }),
     threadRef,
   });
 
@@ -656,7 +694,7 @@ const LoadedChatTabPanel = ({
             return;
           }
           leave();
-          const freshThreadId = createChatThreadId();
+          const freshThreadId = startChatThread();
           resetChatTabId(tab.id, freshThreadId);
           useInspectorCommandStore
             .getState()
@@ -709,7 +747,7 @@ const LoadedChatTabPanel = ({
       if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
-      const newThreadId = createChatThreadId();
+      const newThreadId = startChatThread();
       const newThreadRef: ChatThreadRef =
         tabWorkspaceId === undefined
           ? { scope: "global", threadId: newThreadId }
@@ -744,6 +782,7 @@ const LoadedChatTabPanel = ({
 
   const chatMatters = { createDocumentMattersView };
   const chatApproval = {
+    buildPicks,
     activeOrganizationId,
     threadRef,
     approvalIdsAwaitedAtOpen,
@@ -815,7 +854,7 @@ const LoadedChatTabPanel = ({
               {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
-                  onSelectPrompt={handleSelectPrompt}
+                  onSelectPrompt={editorController.selectPrompt}
                   prompts={emptyStatePrompts}
                 />
               ) : (
@@ -831,6 +870,7 @@ const LoadedChatTabPanel = ({
                   threadId={threadRef.threadId}
                 >
                   <ChatThreadMessages
+                    textDensity="compact"
                     activeSkill={tabActiveSkill}
                     activitySession={activitySession}
                     followUps={{
@@ -927,6 +967,7 @@ const LoadedChatTabPanel = ({
               in the transcript, not over it. */}
           <PromptBar
             sendGate={sendGate}
+            draftNotice={draftNotice}
             anonymized={anonymized}
             attachmentsEnabled
             context={{ activeOrganizationId, threadRef }}
@@ -949,16 +990,7 @@ const LoadedChatTabPanel = ({
             queueWhileGenerating
             reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
             models={composerModels.models}
-            skillChat={{
-              contextMatterIds: tab.contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch: {
-                available: data.webSearchAvailable,
-                enabled: data.webSearchEnabled,
-              },
-            }}
+            skillChat={skillChat}
             skillsOrganizationId={activeOrganizationId}
             status={isGenerating ? "generating" : "idle"}
             dock={
@@ -1032,7 +1064,7 @@ const useChatComposerPlaceholder = (
 
 type ChatEmptyStateProps = {
   activeSkill: ChatTab["activeSkill"];
-  prompts: readonly PromptSuggestion[];
+  prompts: readonly PromptSuggestion[] | undefined;
   onSelectPrompt: (prompt: PromptSuggestion) => void;
 };
 
@@ -1045,7 +1077,7 @@ const ChatEmptyState = ({
     {activeSkill === undefined ? (
       <>
         <StellaMark className="text-foreground size-10" />
-        {prompts.length > 0 ? (
+        {prompts !== undefined && prompts.length > 0 ? (
           <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
         ) : null}
       </>
@@ -1188,6 +1220,17 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
   return <PromptBarPending>{composerPlaceholder}</PromptBarPending>;
 };
 
+/** The header's label where the tab cannot be renamed. */
+const inactiveRename = (
+  label: string,
+): ComponentProps<typeof ChatTabPanelChrome>["rename"] => ({
+  active: false,
+  value: label,
+  onChange: noop,
+  onCommit: noop,
+  onCancel: noop,
+});
+
 /**
  * Visually-faithful placeholder rendered while the chat thread
  * fetch resolves. Identical chrome to the hydrated panel — the
@@ -1196,13 +1239,7 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-const ChatTabPanelShell = ({
-  suggestedSkills,
-  tab,
-}: {
-  suggestedSkills: SuggestedSkillPrompts;
-  tab: ChatTab;
-}) => {
+const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (
@@ -1211,13 +1248,7 @@ const ChatTabPanelShell = ({
       onLabelContextMenu={noop}
       onMoveToMain={noop}
       onStartRename={noop}
-      rename={{
-        active: false,
-        value: tab.label,
-        onChange: noop,
-        onCommit: noop,
-        onCancel: noop,
-      }}
+      rename={inactiveRename(tab.label)}
       tab={tab}
     >
       <Conversation className="min-h-0 flex-1">
@@ -1225,11 +1256,7 @@ const ChatTabPanelShell = ({
           <ChatEmptyState
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
-            prompts={
-              tab.activeSkill !== undefined
-                ? []
-                : (decisionPrompts ?? suggestedSkills)
-            }
+            prompts={decisionPrompts}
           />
         </ConversationContent>
       </Conversation>

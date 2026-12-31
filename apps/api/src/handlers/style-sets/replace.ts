@@ -10,10 +10,12 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { extractStyleSetFile } from "@/api/lib/style-sets";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const bodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   styleSource: fileSchema({
     maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument,
   }),
@@ -22,10 +24,7 @@ const bodySchema = v.object({
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/style-sets/replace.ts",
-  },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   contentDelivery: {
     type: "none",
     reason:
@@ -36,7 +35,9 @@ const config = {
     "DOCX, keeping its id and name. Any upload whose file name ends in .docx " +
     "is accepted whatever media type it declares. Documents and templates " +
     "already created from the style set are unaffected, because they copied " +
-    "its styles at creation time.",
+    "its styles at creation time. Pass expectedUpdatedAt from " +
+    "style-sets.list so a change made in the meantime is rejected instead " +
+    "of overwritten.",
   permissions: { styleSet: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: styleSetRealtimeUpdates,
@@ -100,6 +101,7 @@ export default createSafeRootHandler(
         styleSetId: params.styleSetId,
         replacementName: { type: "preserve" },
         file,
+        expectedUpdatedAt: body.expectedUpdatedAt,
         editorId: user.id,
         recordAuditEvent,
       }),

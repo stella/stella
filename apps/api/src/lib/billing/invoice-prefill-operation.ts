@@ -5,6 +5,7 @@ import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { invoiceIssueBlockers } from "@stll/invoicing";
 import { todayFor } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   BILLING_STATUS,
   billingArrangements,
@@ -20,6 +21,10 @@ import {
   issueSellerOf,
   readIssueNumbering,
 } from "@/api/lib/billing/invoice-issue-readiness";
+import {
+  paymentInstructionWritesEnabled,
+  supportsPaymentInstruction,
+} from "@/api/lib/billing/invoice-payment-instruction";
 import {
   readInvoicePrefillContext,
   resolveInvoicePrefillContext,
@@ -97,7 +102,7 @@ const readInvoicePrefillSources = async (
         periodStart ? gte(timeEntries.dateWorked, periodStart) : undefined,
         periodEnd ? lte(timeEntries.dateWorked, periodEnd) : undefined,
         eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         eq(timeEntries.billable, true),
         isNull(timeEntries.invoiceId),
         ne(timeEntries.currency, UNPRICED_TIME_ENTRY_CURRENCY),
@@ -313,6 +318,15 @@ export const readMatterInvoicePrefills = async (
     return {
       workspaceId,
       prefill: {
+        ...(paymentInstructionWritesEnabled() &&
+        currency !== null &&
+        supportsPaymentInstruction({
+          currency,
+          buyerCountry: prefill.buyer.buyerCountry,
+          sellerCountry: prefill.seller?.country ?? null,
+        })
+          ? { paymentInstructionCurrency: currency }
+          : {}),
         currency,
         language: prefill.language,
         invoiceDate: loaded.invoiceDate,

@@ -203,12 +203,6 @@ const advisoryAcquisitions = () => {
         id: { organizationId, userId },
         tx,
       }),
-    automatedFlowRunCap: async (tx: AggregateAcquireTransaction) =>
-      await withAggregateLock({
-        aggregate: "automatedFlowRunCap",
-        id: definitionId,
-        tx,
-      }),
     invoiceSendCapacity: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "invoiceSendCapacity",

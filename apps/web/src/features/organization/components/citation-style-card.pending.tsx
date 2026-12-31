@@ -5,14 +5,6 @@ import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 
-/*
- * The organization's citation style in its settings: one row with the
- * select at its end and an example in that style under it. While the
- * organization's settings load, and in the General page's pending phase, it
- * is `OrganizationCitationStyleCardPending`: the select's trigger face and a
- * bar where the example will be.
- */
-
 const ROW_ID = "organization-citation-style";
 /** Names the select by its row's title. */
 export const CITATION_STYLE_LABEL_ID = settingsRowIds(ROW_ID).label;
@@ -20,36 +12,48 @@ export const CITATION_STYLE_LABEL_ID = settingsRowIds(ROW_ID).label;
 /** The row in both phases. */
 export const OrganizationCitationStyleRow = ({
   children,
+  title,
   example,
 }: {
   /** The select, or its face. */
   children: ReactNode;
+  title?: ReactNode;
   /** An invented source in the style in use. */
-  example: ReactNode;
+  example?: ReactNode;
 }) => (
   <SettingsRow
-    control="fill"
-    footer={example}
+    control="value"
+    footer={
+      <div className="text-muted-foreground flex flex-col gap-1 text-xs">
+        <span>
+          <PendingText
+            barClassName="w-52 max-w-full"
+            id="settings.organization.citationStyle.hint"
+          />
+        </span>
+        {/* An organization without a country has no example: its line stays,
+            so the rows under it do not move. */}
+        <div className="min-h-lh">{example}</div>
+      </div>
+    }
     id={ROW_ID}
     title={
-      <PendingText
-        barClassName="w-24"
-        id="settings.organization.citationStyle.title"
-      />
+      title ?? (
+        <PendingText
+          barClassName="w-24"
+          id="settings.organization.citationStyle.title"
+        />
+      )
     }
   >
-    <div className="w-64 max-w-full">{children}</div>
+    {children}
   </SettingsRow>
 );
 
 /** The row while the organization's settings are on their way. */
 export const OrganizationCitationStyleCardPending = () => (
   <OrganizationCitationStyleRow
-    example={
-      <span className="text-xs">
-        <FaceLabelPending className="w-96 max-w-full" />
-      </span>
-    }
+    example={<FaceLabelPending className="w-72 max-w-full" />}
   >
     <FieldTriggerFace>
       <FaceLabelPending className="w-40" />

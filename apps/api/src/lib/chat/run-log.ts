@@ -1,11 +1,12 @@
 import { EventType, uiMessagesToWire } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability, UIMessage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
 import type { ChatTurnTiming } from "@stll/api-contract/chat";
 import { Temporal } from "@stll/time";
 
+import { lifecycleIs, lifecycleIsNot } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -1282,14 +1283,6 @@ type RunLogOwnerOptions = Pick<
   tx: Transaction;
 };
 
-const assertRunLogOwner = async (options: RunLogOwnerOptions) => {
-  if (!(await holdsRunLogFence(options))) {
-    throw new ChatRunLogError({
-      message: CHAT_RUN_LOG_REFUSALS["fence-lost"],
-    });
-  }
-};
-
 /** Locks the turn row while this execution still owns the running turn. */
 const holdsRunLogFence = async ({
   tx,
@@ -1306,7 +1299,7 @@ const holdsRunLogFence = async ({
         eq(chatTurns.organizationId, organizationId),
         eq(chatTurns.runId, runId),
         eq(chatTurns.executionId, execution.executionId),
-        eq(chatTurns.status, "running"),
+        lifecycleIs(chatTurns.status, "running"),
       ),
     )
     .for("update")
@@ -1553,9 +1546,11 @@ export const createChatRunLog = ({
       }
     },
     // Settlement/recovery must close while holding the execution fence; the
-    // SDK's later close call may only acknowledge an already-closed log.
+    // SDK's later close call may only acknowledge an already-closed log. A log
+    // that went with its chat, or that another owner closes, refuses this one
+    // as it refuses an append.
     close: async () => {
-      await db(async (tx) => {
+      const outcome = await db(async (tx) => {
         const [closed] = await tx
           .select({
             turnId: chatRunLogs.turnId,
@@ -1570,9 +1565,13 @@ export const createChatRunLog = ({
           });
         }
         if (closed !== undefined && closed.closedAt !== null) {
-          return;
+          return "closed" as const;
         }
-        await assertRunLogOwner({ tx, execution, organizationId, runId });
+        if (
+          !(await holdsRunLogFence({ tx, execution, organizationId, runId }))
+        ) {
+          return "fence-lost" as const;
+        }
         const [log] = await tx
           .select({
             turnId: chatRunLogs.turnId,
@@ -1605,7 +1604,17 @@ export const createChatRunLog = ({
             .set({ closedAt: sql`now()` })
             .where(logKey(organizationId, runId));
         }
+        return "closed" as const;
       });
+      switch (outcome) {
+        case "closed":
+          return;
+        case "fence-lost":
+          throw refusal(outcome);
+        default:
+          outcome satisfies never;
+          panic("Unhandled chat run log close outcome");
+      }
     },
   };
 };
@@ -1686,7 +1695,12 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
           eq(chatTurns.organizationId, chatRunLogs.organizationId),
         ),
       )
-      .where(and(isNull(chatRunLogs.closedAt), ne(chatTurns.status, "running")))
+      .where(
+        and(
+          isNull(chatRunLogs.closedAt),
+          lifecycleIsNot(chatTurns.status, "running"),
+        ),
+      )
       .orderBy(
         asc(chatRunLogs.createdAt),
         asc(chatRunLogs.organizationId),

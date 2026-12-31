@@ -65,9 +65,11 @@ test("every step has its turn whichever other one fails, and every failure is re
     ["scheduler.step_failed", "first"],
     ["scheduler.step_failed", "second"],
   ]);
-  expect(outcome).toMatchObject({
+  expect(outcome).toEqual({
     status: "rejected",
-    reason: { errors: [FAILURES.first, FAILURES.second] },
+    reason: expect.objectContaining({
+      errors: [FAILURES.first, FAILURES.second],
+    }),
   });
 });
 

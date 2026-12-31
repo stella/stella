@@ -9,9 +9,16 @@ import {
   PRIMARY_MARKETING_LOCALE,
 } from "@stll/playwright-tools/marketing-locales";
 
-import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
+import {
+  API_REQUEST_TIMEOUT_MS,
+  apiDownloadFileField,
+  apiGet,
+  apiUploadDocx,
+  E2E_API_ORIGIN,
+} from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { buildLetterheadDocx } from "../helpers/letterhead";
+import { readOrganizationSession } from "../helpers/member-test";
 import { readOrganizations } from "../helpers/organization";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer } from "../helpers/people";
@@ -95,14 +102,34 @@ test(
       await handleSeenBy(request),
       "a refused handle leaves the old one in place",
     ).toBe(oldHandle);
-    expect((await takeHandle(newHandle)).status).toBe(200);
+    // No page changes the handle, so the signed-in browser sends the write.
     await openGeneral();
+    expect(
+      await page.evaluate(
+        async ({ url, slug, timeoutMs }) => {
+          const { status } = await fetch(url, {
+            method: "POST",
+            credentials: "include",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ type: "explicit", slug }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          return status;
+        },
+        {
+          url: `${E2E_API_ORIGIN}/v1/organizations/slug`,
+          slug: newHandle,
+          timeoutMs: API_REQUEST_TIMEOUT_MS,
+        },
+      ),
+      "a free handle is taken",
+    ).toBe(200);
 
     // 2. The first country leads until another one is made primary.
     const country = (name: string) =>
       page.getByRole("button", { name: new RegExp(`^${name}`, "u") });
     const makePrimary = page.getByRole("button", {
-      name: "Make Czechia primary",
+      name: "Make main: Czechia",
       exact: true,
     });
     const search = page.getByRole("textbox", {
@@ -114,7 +141,9 @@ test(
       path: "/v1/organization-settings/practice-jurisdictions",
     };
     const openCountries = async () =>
-      await page.getByRole("button", { name: /^Jurisdictions:/u }).click(ready);
+      await page
+        .getByRole("button", { name: /^Countries you practise in:/u })
+        .click(ready);
     await openCountries();
     for (const name of ["Germany", "Czechia"]) {
       await search.fill(name, ready);
@@ -127,9 +156,11 @@ test(
 
     // The owner comes back later: the page shows what was stored.
     await openGeneral();
+    expect(await handleSeenBy(request), "the owner keeps the new handle").toBe(
+      newHandle,
+    );
     await expect(
-      page.getByText(newHandle, { exact: true }),
-      "the page shows the handle the firm took",
+      page.getByRole("button", { name: "Copy ID", exact: true }),
     ).toBeVisible(ready);
     await openCountries();
     await expect(country("Germany")).toHaveAttribute(
@@ -138,9 +169,9 @@ test(
       ready,
     );
     await expect(
-      makePrimary,
+      country("Czechia"),
       "the country the owner made primary leads",
-    ).toHaveAttribute("aria-pressed", "true", ready);
+    ).toHaveAttribute("aria-current", "true", ready);
     const settings = await apiGet<ApiOk<"v1/organization-settings", "get">>(
       request,
       "/organization-settings",
@@ -303,7 +334,10 @@ test(
     // 4. Removing the letterhead leaves the letter already written as it is.
     await openDocumentDesign();
     await letterhead
-      .getByRole("button", { name: "Remove", exact: true })
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Remove", exact: true })
       .click(ready);
     const question = page.getByRole("alertdialog", {
       name: "Are you sure?",
@@ -339,11 +373,20 @@ test(
     await page
       .getByRole("textbox", { name: "Item type", exact: true })
       .fill("organization settings", ready);
-    // One person's changes to one item, one after another, stand as one row.
-    const settingsChanges = page.getByRole("button", { name: /\d+ times/u });
-    await expect(settingsChanges).toHaveCount(1, ready);
-    await settingsChanges.click(ready);
-    await page.getByRole("button", { name: /^Show all \d+$/u }).click(ready);
+    // The colleague's invitation and membership have their own activity row.
+    const { user: owner } = await readOrganizationSession(request);
+    const changeRows = page
+      .getByRole("button", { name: /^Changed the organization settings/u })
+      .filter({ hasText: owner.name });
+    await expect(changeRows.filter({ hasText: /\d+ times/u })).toHaveCount(
+      1,
+      ready,
+    );
+    // An intervening action starts another row for the same owner.
+    for (const row of await changeRows.all()) {
+      await row.click(ready);
+      await expect(row).toHaveAttribute("aria-expanded", "true", ready);
+    }
     const changesOf = (field: string) =>
       page.getByRole("row").filter({
         has: page.getByRole("cell", { name: field, exact: true }),

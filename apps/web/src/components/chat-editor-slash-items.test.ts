@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
+import { AGENT_SKILLS_CHAT_METADATA_MAX } from "@stll/api-contract";
+
 import {
   buildChatSlashItems,
-  commandShortcutRowsFromSkillPages,
   SKILL_CHIP_CATALOG,
   skillLastChange,
   skillPagesForChips,
+  suggestedSkillsFromPages,
 } from "@/components/chat-editor-slash-items";
+import {
+  slashItemChipAttrs,
+  slashItemSearchFields,
+} from "@/components/chat/prompt-slash-extension";
+import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
 
 const NONE_UNAVAILABLE: ReadonlySet<string> = new Set();
 const SEEDED_AT = "2026-01-01T00:00:00.000Z";
@@ -61,12 +68,10 @@ describe("buildChatSlashItems", () => {
   test("includes reserved commands only for chat composers that support them", () => {
     const withoutReserved = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [],
     });
     const withReserved = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [],
       reservedCommands: {
         hasSentMessages: true,
@@ -109,7 +114,6 @@ describe("buildChatSlashItems", () => {
   test("offers /rename-chat only when the composer has a persisted thread", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [],
       reservedCommands: {
         hasSentMessages: false,
@@ -125,7 +129,6 @@ describe("buildChatSlashItems", () => {
   test("includes built-in skills when no installed skill shadows them", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [
@@ -147,11 +150,13 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Review a clause.",
           id: "review-clause",
           name: "review-clause",
           scope: "built-in",
           slug: "review-clause",
+          command: null,
         },
       },
     ]);
@@ -160,7 +165,6 @@ describe("buildChatSlashItems", () => {
   test("includes installed skills from every fetched page", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [],
@@ -197,15 +201,16 @@ describe("buildChatSlashItems", () => {
   });
 
   test("excludes installed skills outside the backend chat metadata cap", () => {
-    const visibleInstalled = Array.from({ length: 200 }, (_, index) =>
-      skillRow({
-        id: `installed-${index.toString().padStart(3, "0")}`,
-        slug: `allowed-${index.toString().padStart(3, "0")}`,
-      }),
+    const visibleInstalled = Array.from(
+      { length: AGENT_SKILLS_CHAT_METADATA_MAX },
+      (_, index) =>
+        skillRow({
+          id: `installed-${index.toString().padStart(3, "0")}`,
+          slug: `allowed-${index.toString().padStart(3, "0")}`,
+        }),
     );
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [
@@ -220,6 +225,7 @@ describe("buildChatSlashItems", () => {
             ...visibleInstalled,
             skillRow({
               description: "Outside chat metadata cap.",
+              command: "outside",
               id: "installed-over-limit",
               slug: "zz-over-limit",
             }),
@@ -237,31 +243,51 @@ describe("buildChatSlashItems", () => {
     expect(items).toContainEqual({
       kind: "skill",
       skill: {
+        icon: "cap",
         description: "Built-in fallback.",
         id: "zz-over-limit",
         name: "zz-over-limit",
         scope: "built-in",
         slug: "zz-over-limit",
+        command: null,
       },
     });
+    expect(
+      suggestedSkillsFromPages(
+        [
+          {
+            installed: [
+              ...visibleInstalled,
+              skillRow({
+                command: "outside",
+                id: "installed-over-limit",
+                slug: "zz-over-limit",
+              }),
+            ],
+          },
+        ],
+        NONE_UNAVAILABLE,
+      ).some((skill) => skill.id === "installed-over-limit"),
+    ).toBe(false);
   });
 
   test("uses the private installed skill when private and team skills share a slug", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [],
           installed: [
             skillRow({
               description: "Team version.",
+              command: "team-summarize",
               id: "team-summarize",
               scope: "team",
               slug: "summarize",
             }),
             skillRow({
               description: "Private version.",
+              command: "private-summarize",
               id: "private-summarize",
               scope: "private",
               slug: "summarize",
@@ -275,20 +301,44 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Private version.",
           id: "private-summarize",
           name: "summarize",
           scope: "private",
           slug: "summarize",
+          command: "private-summarize",
         },
       },
     ]);
+    expect(
+      suggestedSkillsFromPages(
+        [
+          {
+            installed: [
+              skillRow({
+                command: "team-summarize",
+                id: "team-summarize",
+                scope: "team",
+                slug: "summarize",
+              }),
+              skillRow({
+                command: "private-summarize",
+                id: "private-summarize",
+                scope: "private",
+                slug: "summarize",
+              }),
+            ],
+          },
+        ],
+        NONE_UNAVAILABLE,
+      ).map((skill) => skill.id),
+    ).toEqual(["private-summarize"]);
   });
 
   test("hides built-in skills shadowed by enabled installed skills", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [
@@ -328,15 +378,6 @@ describe("buildChatSlashItems", () => {
     // (custom) skill — misleading the user about what they invoke.
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [
-        {
-          id: "summarize-default",
-          scope: "private",
-          name: "Custom summarise",
-          command: "summarize",
-          prompt: "Custom body…",
-        },
-      ],
       skillPages: [
         {
           builtIn: [
@@ -364,77 +405,25 @@ describe("buildChatSlashItems", () => {
       ],
     });
 
-    expect(items.some((item) => item.kind === "skill")).toBe(false);
     expect(items).toEqual([
       {
-        kind: "prompt",
-        prompt: {
+        kind: "skill",
+        skill: {
+          icon: "cap",
+          description: "Custom summarise — shadows the built-in.",
           id: "summarize-default",
-          scope: "private",
           name: "Custom summarise",
+          scope: "private",
+          slug: "summarize",
           command: "summarize",
-          body: "Custom body…",
         },
       },
     ]);
   });
 
-  test("derives prompt rows from command-bearing skill pages", () => {
-    const rows = commandShortcutRowsFromSkillPages(
-      [
-        {
-          installed: [
-            skillRow({
-              body: "Summarise this document.",
-              command: "summarize",
-              id: "summarize-default",
-              name: "Summarise",
-              scope: "private",
-              slug: "summarize-default",
-            }),
-            skillRow({
-              body: "Disabled body.",
-              command: "disabled",
-              enabled: false,
-              id: "disabled-command",
-              slug: "disabled-command",
-            }),
-            skillRow({
-              body: null,
-              command: "missing-body",
-              id: "missing-body",
-              slug: "missing-body",
-            }),
-          ],
-        },
-      ],
-      NONE_UNAVAILABLE,
-    );
-
-    expect(rows).toEqual([
-      {
-        id: "summarize-default",
-        scope: "private",
-        name: "Summarise",
-        command: "summarize",
-        prompt: "Summarise this document.",
-        lastChange: { type: "unknown" },
-      },
-    ]);
-  });
-
-  test("hides installed skills that carry a slash command (covered by prompt feed)", () => {
+  test("keeps command skills in the same skill-chip item shape", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [
-        {
-          id: "summarize-default",
-          scope: "private",
-          name: "Summarise a document",
-          command: "summarize",
-          prompt: "Summarise...",
-        },
-      ],
       skillPages: [
         {
           builtIn: [],
@@ -455,19 +444,141 @@ describe("buildChatSlashItems", () => {
 
     expect(items).toEqual([
       {
-        kind: "prompt",
-        prompt: {
+        kind: "skill",
+        skill: {
+          icon: "cap",
+          description: "Same skill that backs /summarize.",
           id: "summarize-default",
           scope: "private",
           name: "Summarise a document",
           command: "summarize",
-          body: "Summarise...",
+          slug: "summarize-default",
         },
       },
     ]);
   });
 
-  test("omits skills chat cannot offer, from the chips and the commands", () => {
+  test("every offered installed skill is a body-free chip item", () => {
+    const items = buildChatSlashItems({
+      unavailableSkillIds: NONE_UNAVAILABLE,
+      skillPages: [
+        {
+          builtIn: [],
+          installed: [
+            skillRow({ id: "plain-id", slug: "plain-skill" }),
+            skillRow({
+              command: "review",
+              id: "review-id",
+              slug: "review-skill",
+            }),
+          ],
+        },
+      ],
+    });
+
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.kind).toBe("skill");
+      if (item.kind === "skill") {
+        expect(item.skill).not.toHaveProperty("body");
+        expect(slashItemSearchFields(item)).toEqual([
+          item.skill.name,
+          item.skill.slug,
+          item.skill.command,
+          item.skill.description,
+        ]);
+        expect(slashItemChipAttrs(item)).toEqual({
+          label: item.skill.name,
+          source: "skill",
+          text: item.skill.slug,
+        });
+      }
+    }
+    expect(
+      items.map((item) => (item.kind === "skill" ? item.skill.slug : "")),
+    ).toEqual(["review-skill", "plain-skill"]);
+  });
+
+  test("command skills keep the shared slug order across display-name pages", () => {
+    const pages = [
+      {
+        builtIn: [],
+        installed: [
+          skillRow({
+            command: "alpha",
+            id: "alpha-id",
+            name: "Alpha",
+            slug: "z-last",
+          }),
+        ],
+      },
+      {
+        builtIn: [],
+        installed: [
+          skillRow({
+            command: "zulu",
+            id: "zulu-id",
+            name: "Zulu",
+            slug: "a-first",
+          }),
+        ],
+      },
+    ];
+
+    expect(
+      buildChatSlashItems({
+        skillPages: pages,
+        unavailableSkillIds: NONE_UNAVAILABLE,
+      }).map((item) => (item.kind === "skill" ? item.skill.name : "")),
+    ).toEqual(["Zulu", "Alpha"]);
+    expect(
+      suggestedSkillsFromPages(pages, NONE_UNAVAILABLE).map(
+        (skill) => skill.name,
+      ),
+    ).toEqual(["Zulu", "Alpha"]);
+  });
+
+  test("suggestions reuse installed row usage and omit skill bodies", () => {
+    const usage = {
+      uses: 7,
+      people: 3,
+      weekly: [1],
+      allTime: { uses: 12, lastUsedAt: CHANGED_AT },
+    } satisfies InstalledSkillListRow["usage"];
+    const suggestions = suggestedSkillsFromPages(
+      [
+        {
+          installed: [
+            skillRow({
+              command: "review",
+              description: "Review a contract.",
+              id: "review",
+              slug: "review",
+              usage,
+            }),
+          ],
+        },
+      ],
+      NONE_UNAVAILABLE,
+    );
+
+    expect(suggestions).toEqual([
+      {
+        id: "review",
+        scope: "private",
+        slug: "review",
+        name: "review",
+        icon: "cap",
+        command: "review",
+        description: "Review a contract.",
+        lastChange: { type: "unknown" },
+        usage,
+      },
+    ]);
+    expect(suggestions.at(0)).not.toHaveProperty("body");
+  });
+
+  test("omits skills chat cannot offer", () => {
     const pages = [
       {
         builtIn: [],
@@ -475,7 +586,6 @@ describe("buildChatSlashItems", () => {
           skillRow({ id: "offered", slug: "offered" }),
           skillRow({ id: "playbook-builder", slug: "playbook-builder" }),
           skillRow({
-            body: "Build a playbook.",
             command: "playbook",
             id: "playbook-command",
             slug: "playbook-command",
@@ -489,7 +599,6 @@ describe("buildChatSlashItems", () => {
     ]);
 
     const items = buildChatSlashItems({
-      shortcuts: commandShortcutRowsFromSkillPages(pages, unavailableSkillIds),
       skillPages: pages,
       unavailableSkillIds,
     });
@@ -499,16 +608,16 @@ describe("buildChatSlashItems", () => {
         item.kind === "skill" ? item.skill.slug : item.kind,
       ),
     ).toEqual(["offered"]);
+    expect(suggestedSkillsFromPages(pages, unavailableSkillIds)).toEqual([]);
   });
 
-  test("offers no skill before chat's availability is known", () => {
+  test("offers no skill before chat availability is known", () => {
     const pages = [
       {
         builtIn: [],
         installed: [
           skillRow({ id: "plain", slug: "plain" }),
           skillRow({
-            body: "Summarise.",
             command: "summarize",
             id: "summarize",
             slug: "summarize",
@@ -517,9 +626,9 @@ describe("buildChatSlashItems", () => {
       },
     ];
 
+    expect(suggestedSkillsFromPages(pages, undefined)).toEqual([]);
     expect(
       buildChatSlashItems({
-        shortcuts: commandShortcutRowsFromSkillPages(pages, undefined),
         skillPages: pages,
         unavailableSkillIds: undefined,
       }),
@@ -529,7 +638,6 @@ describe("buildChatSlashItems", () => {
   test("keeps built-in skills shadowed only by disabled installed skills", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: [
         {
           builtIn: [
@@ -560,11 +668,13 @@ describe("buildChatSlashItems", () => {
       {
         kind: "skill",
         skill: {
+          icon: "cap",
           description: "Built-in.",
           id: "draft",
           name: "draft",
           scope: "built-in",
           slug: "draft",
+          command: null,
         },
       },
     ]);
@@ -598,7 +708,6 @@ describe("skillPagesForChips", () => {
   test("a team-only prompt offers team and built-in skill chips alone", () => {
     const items = buildChatSlashItems({
       unavailableSkillIds: NONE_UNAVAILABLE,
-      shortcuts: [],
       skillPages: skillPagesForChips(chipPages(), SKILL_CHIP_CATALOG.team),
     });
 
@@ -615,7 +724,6 @@ describe("skillPagesForChips", () => {
 });
 
 type SkillRowInput = {
-  body?: string | null;
   command?: string | null;
   description?: string;
   enabled?: boolean;
@@ -623,10 +731,10 @@ type SkillRowInput = {
   name?: string;
   scope?: "built-in" | "private" | "team";
   slug: string;
+  usage?: InstalledSkillListRow["usage"];
 };
 
 const skillRow = ({
-  body,
   command,
   description = "Skill description.",
   enabled = true,
@@ -634,9 +742,15 @@ const skillRow = ({
   name,
   scope = "private",
   slug,
+  usage = {
+    uses: 0,
+    people: 0,
+    weekly: [],
+    allTime: { uses: 0, lastUsedAt: null },
+  },
 }: SkillRowInput) => ({
-  ...(body === undefined ? {} : { body }),
   ...(command === undefined ? {} : { command }),
+  body: "Instructions only the server resolves.",
   description,
   enabled,
   id,
@@ -647,4 +761,5 @@ const skillRow = ({
   origin: "authored" as const,
   updatedAt: SEEDED_AT,
   updatedBy: null,
+  usage,
 });

@@ -13,7 +13,7 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { templateVersionsOptions } from "@/lib/knowledge/queries";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import { openTemplateSource } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 
 // ── Types ────────────────────────────────────────────
@@ -64,7 +64,7 @@ export const TemplateVersionsTab = ({
 
     const { data: version } = response;
     if ("download" in version) {
-      openIsolatedWindow(version.download.downloadUrl);
+      openTemplateSource(version.download.downloadUrl, "template-source");
     }
   };
 

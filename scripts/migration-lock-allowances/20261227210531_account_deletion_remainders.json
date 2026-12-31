@@ -1,0 +1,4 @@
+{
+  "add-foreign-key": "Both foreign keys start at the new empty account_deletion_remainders table, so no row is scanned; the locks on user and organization are awaited up to 1s and each statement runs up to 5s.",
+  "row-level-security": "ENABLE affects only the new empty account_deletion_remainders table and changes only the catalog; the lock is awaited up to 1s and the statement runs up to 5s."
+}

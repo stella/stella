@@ -114,10 +114,16 @@ describe("a listed skill's last change", () => {
       updatedAt: at,
     });
 
-    expect(await listedSkill(skillId)).toMatchObject({
-      updatedBy: { id: ids.userB1, name: "User B1", image: null },
-      updatedAt: at,
-    });
+    expect(await listedSkill(skillId)).toEqual(
+      expect.objectContaining({
+        updatedBy: expect.objectContaining({
+          id: ids.userB1,
+          name: "User B1",
+          image: null,
+        }),
+        updatedAt: at,
+      }),
+    );
   });
 
   test("does not name an editor outside the organization", async () => {

@@ -205,6 +205,37 @@ test("an entry the promoted release cannot be read for is not one it lacks", () 
   expect(unread.stderr).toContain("scripts/prefetch-comparison-objects.sh");
 });
 
+// The record gains a release only with the next one. The finalize check relies
+// on that delay: it never looks at whether the online drain has finished, so
+// a release production already serves must not count before it is recorded.
+test("an entry stays pending until the release record names its release", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  const entry = "apps/api/src/db/online-migration-entries/fixture.ts";
+  const record = "apps/landing/src/data/changelog-release-dates.json";
+  const body = (lifecycle: string) =>
+    `export default {\n  lifecycle: "${lifecycle}",\n};\n`;
+  const recorded = { "v1.0.0": "2026-01-01T00:00:00Z" };
+  commitFiles(origin, {
+    [record]: `${JSON.stringify(recorded)}\n`,
+    "scripts/online-migration-lifecycle-exemptions.json": `${JSON.stringify({ entries: {} })}\n`,
+  });
+  fixtureGit(origin, ["tag", "v1.0.0"]);
+  commitFiles(origin, { [entry]: body("pending") });
+  fixtureGit(origin, ["tag", "v1.1.0"]);
+  commitFiles(origin, { [entry]: body("finalized") });
+  const command = ["bun", script("check-online-migration-lifecycle.ts")];
+  const early = runIn(origin, command);
+  expect(early.exitCode).not.toBe(0);
+  expect(early.stderr).toContain("finalized, but v1.0.0 does not carry");
+
+  commitFiles(origin, {
+    [record]: `${JSON.stringify({ ...recorded, "v1.1.0": "2026-01-02T00:00:00Z" })}\n`,
+  });
+  const later = runIn(origin, command);
+  expect(later.exitCode, later.stderr).toBe(0);
+});
+
 test("a lockfile that cannot be read is not one without pins", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -597,7 +628,7 @@ describe("a listing that fails stops the step that reads it", () => {
       reader: (root, origin) => {
         commitFiles(origin, { "file.txt": "kept\n" });
         const gh = `case "$*" in
-  "pr list "*) printf '42\\t%s\\tfalse\\n' ${"a".repeat(40)} ;;
+  "api graphql "*) printf '42\\t%s\\tfalse\\n' ${"a".repeat(40)} ;;
   *) echo '[[]]' ;;
 esac
 `;

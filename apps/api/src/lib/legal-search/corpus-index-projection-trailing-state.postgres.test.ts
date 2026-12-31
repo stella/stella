@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -316,7 +316,7 @@ if (!databaseUrl || !runPostgresTests) {
         try {
           await assertProperty(
             "no state leads the canonical epoch, a changed tuple takes the canonical epoch, and a trailing state still takes bookkeeping",
-            fc.asyncProperty(
+            fc.property(
               fc.array(operation, { minLength: 1, maxLength: 24 }),
               async (operations) => {
                 const entityId = await seedDocument(db, sourceId);

@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { invoiceAllocationBalance } from "@stll/invoicing/payment-amounts";
 import {
   formatLocaleMinorUnitsInput,
   type LocaleInputText,
@@ -175,3 +176,33 @@ export const deductionChoicesChanged = (
       ? choice.type !== "skip"
       : JSON.stringify(before) !== JSON.stringify(choice);
   });
+
+const shareOf = ({ advanceInvoiceId, amount }: CurrentDeduction) => ({
+  id: advanceInvoiceId,
+  amount,
+});
+
+type AdvanceBalanceOptions = {
+  totalAmount: number;
+  totals: { grossAmountMinor: number };
+  advanceDeductions: readonly CurrentDeduction[];
+};
+
+/**
+ * The draft total already has each grouped advance taken off. Add back
+ * those issued amounts before replacing the set. This checks gross only;
+ * the server still allocates and checks the net and VAT of each bucket.
+ */
+export const advanceBalance = (
+  invoice: AdvanceBalanceOptions,
+  deductions: readonly AdvanceDeductionInput[],
+) => {
+  if (invoice.totalAmount !== invoice.totals.grossAmountMinor) {
+    return null;
+  }
+  return invoiceAllocationBalance({
+    available: invoice.totalAmount,
+    replacing: invoice.advanceDeductions.map(shareOf),
+    shares: deductions.map(shareOf),
+  });
+};

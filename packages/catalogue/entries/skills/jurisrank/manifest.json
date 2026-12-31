@@ -9,6 +9,7 @@
   "license": "CC-BY-4.0",
   "cost": "free",
   "setup": "none",
+  "skillIcon": "court",
   "homepage": "https://github.com/lawve-ai/awesome-legal-skills/tree/main/skills/argentine-supreme-court-analysis-adrian-lerer",
   "tags": ["litigation", "dispute-resolution"],
   "jurisdictions": ["AR"],

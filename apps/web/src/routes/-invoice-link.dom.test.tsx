@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { afterAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { INVOICE_EXPORT_FORMATS } from "@stll/api-contract/invoice-report";
 import { cents } from "@stll/money";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -85,6 +86,31 @@ const renderSummary = (summary: Summary) => {
   return host;
 };
 
+test.each(
+  INVOICE_EXPORT_FORMATS.filter(
+    (format) => format === "isdoc" || format === "ubl",
+  ),
+)("a %s download identifies the file beside the PDF", (format) => {
+  const fileName = v.parse(
+    v.pipe(v.string(), v.brand("SanitizedFileName")),
+    format === "ubl"
+      ? "invoice-2026-18-ubl.xml"
+      : "invoice-2026-18-isdoc.isdoc",
+  );
+  const host = renderSummary({
+    ...invoice,
+    files: { pdf: invoice.files.pdf, eInvoice: { format, fileName } },
+  });
+  const labels = [...host.querySelectorAll("button")].map(
+    (button) => button.textContent,
+  );
+  expect(labels).toContain(messages.invoiceLink.downloadEInvoice[format]);
+  expect(labels).not.toContain(
+    messages.invoiceLink.downloadEInvoice[format === "ubl" ? "isdoc" : "ubl"],
+  );
+  expect(labels).toContain(messages.templates.downloadPdf);
+});
+
 test("a fully credited invoice says nothing is due and requests no payment", () => {
   const host = renderSummary({
     ...invoice,
@@ -148,6 +174,16 @@ test("an open invoice leads with what is due and by when, and states each fact o
   );
   expect(host.querySelector("img")?.getAttribute("src")).toBe(
     qrImageSource(PAYMENT.qrSvg),
+  );
+});
+
+test("an invoice without a customer starts with its first stated fact", () => {
+  const host = renderSummary({ ...invoice, buyer: null });
+  expect(statedFacts(host)).toEqual(
+    [...invoice.meta, ...invoice.totals].map(({ label, value }) => [
+      label,
+      value,
+    ]),
   );
 });
 

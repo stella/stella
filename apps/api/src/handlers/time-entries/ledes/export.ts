@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
@@ -8,6 +8,7 @@ import type { CentsAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
+import { lifecycleIsNot } from "@/api/db/literal-comparison";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import {
   deliverTimeEntryExport,
@@ -216,7 +217,7 @@ export const renderLedes = ({
 const LEDES_CONDITIONS = [
   eq(timeEntries.billable, true),
   eq(timeEntries.noCharge, false),
-  ne(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
+  lifecycleIsNot(timeEntries.status, BILLING_STATUS.WRITTEN_OFF),
 ];
 
 export const exportLedesHandler = async ({

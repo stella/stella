@@ -12,14 +12,12 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { checkOrder } from "@/api/lib/write-contract/order";
 
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/case-law/research/columns-reorder.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedOrder"] },
   description:
     "Set the order of the organization's question columns. The list must " +
     "name every column the organization keeps, exactly once.",
@@ -31,7 +29,12 @@ const config = {
 
 const reorderResearchColumns = createSafeRootHandler(
   config,
-  async function* ({ body: { columnIds }, recordAuditEvent, safeDb, session }) {
+  async function* ({
+    body: { columnIds, expectedOrder },
+    recordAuditEvent,
+    safeDb,
+    session,
+  }) {
     if (new Set(columnIds).size !== columnIds.length) {
       return Result.err(
         new HandlerError({ status: 400, message: "Columns repeat" }),
@@ -53,6 +56,10 @@ const reorderResearchColumns = createSafeRootHandler(
         // omission; the client sends the whole set or nothing.
         if (existingIds.size !== columnIds.length) {
           return { status: "mismatch" as const };
+        }
+        const conflict = checkOrder(existing, expectedOrder);
+        if (conflict) {
+          return { status: "conflict" as const, conflict };
         }
         await tx
           .update(caseLawResearchColumns)
@@ -94,6 +101,8 @@ const reorderResearchColumns = createSafeRootHandler(
     );
 
     switch (outcome.status) {
+      case "conflict":
+        return Result.err(outcome.conflict);
       case "not-found":
         return Result.err(
           new HandlerError({

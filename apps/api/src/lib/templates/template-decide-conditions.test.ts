@@ -13,7 +13,11 @@ import {
   createSystemOneClient,
   SystemOneError,
 } from "@/api/lib/workflow/decisions/system-one";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
 
 import {
   decideTemplateConditions,
@@ -31,8 +35,21 @@ import {
 
 /** The decisions of a call no computer owns, which nothing refuses. */
 const decidedConditions = async (
-  options: Parameters<typeof decideTemplateConditions>[0],
-) => (await decideTemplateConditions(options)).unwrap();
+  options: Omit<
+    Parameters<typeof decideTemplateConditions>[0],
+    "usageMetering" | "skillContext"
+  > &
+    Partial<
+      Pick<Parameters<typeof decideTemplateConditions>[0], "skillContext">
+    >,
+) =>
+  (
+    await decideTemplateConditions({
+      skillContext: { type: "plain-text" },
+      ...options,
+      usageMetering: testUsageMetering(),
+    })
+  ).unwrap();
 
 const CONSUMER_PROMPT = "Is this a consumer contract?";
 const ARBITRATION_PROMPT = "Does the agreement carry an arbitration clause?";
@@ -769,8 +786,66 @@ test("condition preview reports an incomplete state before reading an excessive 
   });
 });
 
-test("mixed preview conditions reserve tools only for the referenced methodology", async () => {
+test("a session preview sends unavailable links to the decision model and isolates failed reads", async () => {
   const result = await decidedConditions({
+    fields: [
+      {
+        path: "broken",
+        inputType: "boolean",
+        aiPrompt: "Apply [A](#stella-skill-ref=method-a).",
+      },
+      {
+        path: "ordinary",
+        inputType: "boolean",
+        aiPrompt: "Apply [B](#stella-skill-ref=method-b).",
+      },
+    ],
+    skillContext: {
+      type: "session",
+      organizationId: toSafeId<"organization">("org_preview"),
+      userId: toSafeId<"user">("user_preview"),
+      safeDb: createScopedDbMock({}).safeDb,
+      reader: async (names) =>
+        names.has("method-a")
+          ? Result.err(new DatabaseError({ message: "Read unavailable" }))
+          : Result.ok([]),
+    },
+    values: {},
+    orgAIConfig: null,
+    client: answering({ ordinary: 0.94 }),
+    generator: async () => expect.unreachable("No generative model available"),
+  });
+  expect(result.conditions.map(({ decision }) => decision)).toEqual([
+    { state: "undecided", reason: "failed" },
+    expect.objectContaining({
+      state: "decided",
+      decidedBy: "decision_model",
+      value: true,
+    }),
+  ]);
+  expect(JSON.stringify(sent)).toContain("not available here: method-b");
+  expect(JSON.stringify(sent)).not.toContain("method-a");
+});
+
+test("mixed preview conditions reserve tools only for the referenced methodology", async () => {
+  const skill = {
+    slug: "condition-methodology",
+    name: "Condition methodology",
+    id: toSafeId<"agentSkill">("skl_condition"),
+    scope: "private",
+    invocation: "auto",
+    metadata: {},
+    description: "Check the condition.",
+  };
+  const result = await decidedConditions({
+    skillContext: {
+      type: "member",
+      organizationId: toSafeId<"organization">("org_preview"),
+      userId: toSafeId<"user">("user_preview"),
+      safeDb: createScopedDbMock({
+        select: () => createSelectQueryMock([skill]),
+      }).safeDb,
+    },
     fields: [
       {
         path: "ordinary",
@@ -780,8 +855,7 @@ test("mixed preview conditions reserve tools only for the referenced methodology
       {
         path: "methodology",
         inputType: "boolean",
-        aiPrompt:
-          "Apply [Methodology](#stella-skill-ref=condition-methodology).",
+        aiPrompt: `Apply [Methodology](#stella-skill-ref=${skill.slug}).`,
       },
     ],
     values: { party_name: "Acme s.r.o." },
@@ -847,6 +921,7 @@ test("preview catalog failure preserves supplied decisions without starting a mo
     orgAIConfig: null,
     client: answering({ ordinary: 0.94 }),
     skillContext: {
+      type: "member",
       organizationId: toSafeId<"organization">("org_preview"),
       userId: toSafeId<"user">("user_preview"),
       safeDb,

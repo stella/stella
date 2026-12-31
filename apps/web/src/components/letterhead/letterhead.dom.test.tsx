@@ -103,6 +103,17 @@ const mount = (role: "owner" | "member" | "external") => {
 };
 
 const fileButton = (name: string) => screen.getByRole("button", { name });
+const selectAction = async (name: string) => {
+  await waitFor(() =>
+    expect(isDisabledControl(fileButton(messages.common.actions))).toBe(false),
+  );
+  fireEvent.keyDown(fileButton(messages.common.actions), {
+    key: "ArrowDown",
+    code: "ArrowDown",
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+};
+
 const customize = async () => {
   const button = await screen.findByRole("button", {
     name: messages.common.customize,
@@ -180,16 +191,24 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   const { client, picker, templatePicker, creations } = mount("owner");
   // The signed-in frame has read the session; a save refreshes for its owner.
   await act(async () => await client.query(sessionOptions));
-  const { chooseFile, letterhead, remove } = messages.common;
+  const { actions, chooseFile, letterhead, remove } = messages.common;
+  const replace = async () => {
+    await selectAction(letterhead.replace);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText(letterhead.description);
+    await pressWhenEnabled(() =>
+      dialog.getByRole("button", { name: chooseFile }),
+    );
+  };
   fireEvent.click(await screen.findByRole("button", { name: chooseFile }));
   selectFile("first.docx");
   await waitFor(() => expect(reads).toContain("first.docx"));
-  await pressWhenEnabled(() => fileButton(letterhead.replace));
+  await replace();
   revision = "other-admin";
   selectFile("stale.docx");
   await waitFor(() => expect(reads).toContain("other-admin"));
   expect(saved).toEqual(["first.docx"]);
-  await pressWhenEnabled(() => fileButton(letterhead.replace));
+  await replace();
   selectFile("replacement.docx");
   await waitFor(() => expect(reads).toContain("replacement.docx"));
   expect(saved).toEqual(["first.docx", "replacement.docx"]);
@@ -219,7 +238,7 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   ]);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   await waitFor(() =>
-    expect(isDisabledControl(fileButton(remove))).toBe(false),
+    expect(isDisabledControl(fileButton(actions))).toBe(false),
   );
   templatePicker();
   const template = within(await screen.findByRole("dialog"));
@@ -231,7 +250,7 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
   ).toBe(false);
   picker(false);
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
-  fireEvent.click(fileButton(remove));
+  await selectAction(remove);
   const dialog = within(await screen.findByRole("alertdialog"));
   fireEvent.change(dialog.getByRole("textbox"), {
     target: { value: letterhead.title },
@@ -262,7 +281,7 @@ test("members see status without administration and external collaborators never
     screen.queryByRole("button", { name: messages.common.remove }),
   ).toBeNull();
   expect(
-    screen.queryByRole("button", { name: messages.common.letterhead.replace }),
+    screen.queryByRole("button", { name: messages.common.actions }),
   ).toBeNull();
   cleanup();
   client.clear();
@@ -555,7 +574,7 @@ test("a removal another administrator beat closes, and the next one asks about t
   await act(async () => await client.query(sessionOptions));
   const { letterhead, remove } = messages.common;
   const confirmRemoval = async () => {
-    await pressWhenEnabled(() => fileButton(remove));
+    await selectAction(remove);
     const dialog = within(await screen.findByRole("alertdialog"));
     fireEvent.change(dialog.getByRole("textbox"), {
       target: { value: letterhead.title },
@@ -565,7 +584,7 @@ test("a removal another administrator beat closes, and the next one asks about t
       expect(screen.queryByRole("alertdialog") === null).toBe(true),
     );
   };
-  await screen.findByRole("button", { name: remove });
+  await screen.findByRole("button", { name: messages.common.actions });
   revision = "other-admin";
   await confirmRemoval();
   await confirmRemoval();

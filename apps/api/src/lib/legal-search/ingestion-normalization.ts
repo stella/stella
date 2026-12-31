@@ -11,6 +11,7 @@ import {
   isPersistableSourceDocumentId,
   type RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   courtListenerClusterReference,
@@ -209,6 +210,31 @@ const isPreparedDocumentAst = (
   ast: PreparedCorpusAst["ast"],
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
 
+type PersistedMetadataValueOptions = {
+  key: string;
+  value: unknown;
+  metadataUrlSchema: unknown;
+};
+
+/**
+ * A value an adapter states under a metadata key, as its row keeps it, so a
+ * listing can be compared with a stored row. It takes the write's steps in the
+ * write's order: the adapter's plain-text assembly, then the cleaning and the
+ * assembly with the source's address rules in {@link sanitizeResult}. A value
+ * an assembly refuses stays as stated.
+ */
+export const persistedMetadataValueOf = ({
+  key,
+  value,
+  metadataUrlSchema,
+}: PersistedMetadataValueOptions): unknown => {
+  const persisted = toPlainTextMetadataObject({ [key]: value }).andThen(
+    (assembled) =>
+      toPlainTextMetadataObject(sanitizeMetadata(assembled), metadataUrlSchema),
+  );
+  return persisted.isOk() ? (persisted.value[key] ?? null) : value;
+};
+
 /**
  * Metadata keys only the pipeline writes, from the typed result: whatever an
  * adapter's own metadata holds under them is dropped first.
@@ -241,6 +267,21 @@ const decisionReferenceOf = (result: RawIngestionResult) => {
     });
   }
   return { caseNumber, caseNumberType, identifiers };
+};
+
+// A later spread can supply a value after the parser refuted it. Resolve
+// both instructions before identity planning and protected replacement.
+const withDetailRefutations = (
+  { refutedFields, ...result }: RawIngestionResult,
+  detail: PartialObservation["detail"],
+): RawIngestionResult => {
+  const open =
+    detail === OBSERVATION_DETAIL.LISTING_ONLY
+      ? undefined
+      : refutedFields?.filter((key) => result[key] === undefined);
+  return open === undefined || open.length === 0
+    ? result
+    : { ...result, refutedFields: open };
 };
 
 /**
@@ -434,7 +475,7 @@ export const sanitizeResult = (
   return Result.ok(
     plainTextIngestionResult(
       {
-        ...result,
+        ...withDetailRefutations(result, observationDetail),
         observationDetail,
         caseNumber,
         court,

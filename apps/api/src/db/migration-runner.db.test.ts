@@ -15,7 +15,7 @@ import nodePath from "node:path";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { waitForExternalState } from "@stll/property-testing/external-state";
-import { settledWithin } from "@stll/test-kit";
+import { createTestClock, settledWithin } from "@stll/test-kit";
 
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
@@ -777,6 +777,120 @@ if (!runPostgresTests || databaseUrl === undefined) {
       });
     });
 
+    test.each([
+      {
+        failing: "a statement over its time",
+        stoppedBy: "statement_timeout",
+        hint: null,
+        sql: "SELECT pg_sleep(30)",
+      },
+      {
+        failing: "a cancelled statement",
+        stoppedBy: "user_request",
+        hint: null,
+        sql: "SELECT pg_cancel_backend(pg_backend_pid()), pg_sleep(30)",
+      },
+      {
+        failing: "a value the server refuses",
+        stoppedBy: null,
+        hint: null,
+        sql: "SELECT 'private-value'::integer",
+      },
+      {
+        failing: "a refusal with its own hint",
+        stoppedBy: null,
+        hint: "Install the server's release before this one first.",
+        sql: "DO $$ BEGIN RAISE EXCEPTION 'Not usable: %', 'private-value' USING HINT = 'Install the server''s release before this one first.'; END $$",
+      },
+      {
+        failing: "a refusal whose hint holds a value",
+        stoppedBy: null,
+        hint: null,
+        sql: "DO $$ DECLARE found text := 'private-value'; BEGIN RAISE EXCEPTION 'Not usable' USING HINT = 'Remove ' || found; END $$",
+      },
+      {
+        failing: "a refusal whose hint is a value",
+        stoppedBy: null,
+        hint: null,
+        sql: "DO $$ DECLARE found text := 'private-value'; BEGIN RAISE EXCEPTION 'Not usable' USING HINT = found; END $$",
+      },
+      {
+        failing: "a mistake the server explains with a hint",
+        stoppedBy: null,
+        hint: null,
+        sql: "SELECT 'private-value' || missing_function(1)",
+      },
+    ])(
+      "a failed migration is reported by file and statement: $failing",
+      async ({ stoppedBy, hint, sql }) => {
+        const SHORT = "SET statement_timeout = '200ms';";
+        const joined = (...statements: string[]) =>
+          statements.join("--> statement-breakpoint\n");
+        const failureOf = async (files: readonly MigrationFile[]) =>
+          await withBundle(
+            files,
+            async (folder) =>
+              await withScratch(async ({ scratchUrl, openClient }) => {
+                const records: MigrationTimingRecord[] = [];
+                const connection = await openClient().reserve();
+                try {
+                  await rejectionOf(
+                    async () =>
+                      await runMigrations({
+                        connection,
+                        migrationsFolder: folder,
+                        ebs: DISABLED_EBS,
+                        databaseUrl: scratchUrl,
+                        timing: {
+                          clock: () => 0,
+                          emit: (record) => {
+                            records.push(record);
+                          },
+                        },
+                        runOnline: async () => ONLINE_COMPLETE,
+                      }),
+                  );
+                } finally {
+                  await connection.release();
+                }
+                expect(JSON.stringify(records)).not.toContain("private-value");
+                return records.at(1);
+              }),
+          );
+        const inB = { migration: B, position: 2, of: 2 };
+        expect(
+          await failureOf([
+            { name: A, sql: SHORT },
+            { name: B, sql: joined(SHORT, sql) },
+          ]),
+        ).toMatchObject({
+          outcome: "failed",
+          failure: {
+            hint,
+            statement: { places: 1, first: inB, last: inB },
+            stoppedBy,
+          },
+        });
+        // The same text again: the query alone cannot tell which one failed.
+        expect(
+          await failureOf([
+            { name: A, sql: SHORT },
+            { name: B, sql: joined(SHORT, sql) },
+            { name: C, sql: joined(SHORT, sql) },
+          ]),
+        ).toMatchObject({
+          failure: {
+            statement: {
+              places: 2,
+              first: inB,
+              last: { migration: C, position: 2, of: 2 },
+            },
+            stoppedBy,
+          },
+        });
+      },
+    );
+
     /**
      * A held index build reports no completion, keeps the lane open while it
      * waits, and a later run resumes it.
@@ -1399,6 +1513,14 @@ if (!runPostgresTests || databaseUrl === undefined) {
                   step: "apply",
                   migrations: [A, B],
                   outcome: "failed",
+                  failure: {
+                    statement: {
+                      places: 1,
+                      first: { migration: B, position: 2, of: 2 },
+                      last: { migration: B, position: 2, of: 2 },
+                    },
+                    stoppedBy: "lock_timeout",
+                  },
                   attempts: 2,
                   retriesSpent: 1,
                 });
@@ -1429,6 +1551,65 @@ if (!runPostgresTests || databaseUrl === undefined) {
           );
         },
       );
+    });
+
+    test("a settings lock rolls back the complete firm tool migration before a clean retry", async () => {
+      const clock = createTestClock();
+      const name = "20261229023303_firm_tool_services";
+      const sql = readFileSync(
+        nodePath.join(CORPUS_DIR, name, "migration.sql"),
+        "utf-8",
+      );
+      await withBundle([{ name, sql }], async (folder) => {
+        await withScratch(async ({ observer, openClient, run, scratchUrl }) => {
+          await observer.unsafe(`
+            CREATE TABLE organization(id text PRIMARY KEY);
+            CREATE TABLE "user"(id text PRIMARY KEY);
+            CREATE TABLE organization_settings(organization_id varchar(128) PRIMARY KEY);
+          `);
+          const holder = holdLockProbe(openClient(), "organization_settings");
+          const connection = await openClient().reserve();
+          try {
+            await holder.held;
+            const error = await rejectionOf(
+              async () =>
+                await runMigrations({
+                  connection,
+                  databaseUrl: scratchUrl,
+                  ebs: DISABLED_EBS,
+                  migrationsFolder: folder,
+                  runOnline: async () => ONLINE_COMPLETE,
+                  lockWaitRetry: {
+                    lockTimeoutsMs: [250],
+                    pauseBaseMs: 10,
+                    pauseCapMs: 10,
+                    random: () => 1,
+                    budgetMs: MIGRATION_LOCK_WAIT_RETRY_BUDGET_MS,
+                    now: () => clock.now(),
+                    sleep: async () => await Promise.resolve(),
+                  },
+                }),
+            );
+            expect(isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE)).toBe(true);
+            expect([...(await ledgerRows(observer))]).toEqual([]);
+            const [probe] = await observer.unsafe<{ absent: boolean }[]>(
+              "SELECT to_regclass('organization_tool_credentials') IS NULL AS absent",
+            );
+            expect(probe?.absent).toBe(true);
+          } finally {
+            await holder.release();
+            await connection.release();
+          }
+          expect(appliedResult(await run(folder)).insertedNames).toEqual([
+            name,
+          ]);
+          expect(appliedResult(await run(folder)).insertedNames).toEqual([]);
+          const [installed] = await observer.unsafe<{ present: boolean }[]>(
+            "SELECT to_regclass('organization_tool_credentials') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='organization_settings' AND column_name='search_service') AS present",
+          );
+          expect(installed?.present).toBe(true);
+        });
+      });
     });
 
     const LEDGER = "drizzle.__drizzle_migrations";

@@ -188,6 +188,17 @@
               "examples": ["document", "decision", "statute"],
               "type": "string"
             },
+            "missingText": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Names the pages of the file that text has nothing of; null when it is whole."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "charCount": {
               "type": "number"
             },
@@ -450,6 +461,9 @@
               },
               "headline": {
                 "type": ["string", "null"]
+              },
+              "missingText": {
+                "type": ["string", "null"]
               }
             },
             "required": [
@@ -458,7 +472,8 @@
               "workspaceName",
               "name",
               "kind",
-              "headline"
+              "headline",
+              "missingText"
             ]
           }
         }
@@ -1239,6 +1254,24 @@
         "asOf": {
           "type": "string"
         },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "stored": {
+              "type": "object",
+              "properties": {
+                "decisions": {
+                  "type": "number"
+                },
+                "asOf": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["decisions", "asOf"]
+            }
+          },
+          "required": ["stored"]
+        },
         "freshness": {
           "type": "object",
           "properties": {
@@ -1302,6 +1335,10 @@
                 "examples": ["complete", "incomplete", "unmeasured"],
                 "type": "string"
               },
+              "stored": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "decisions": {
                 "type": "number"
               },
@@ -1333,6 +1370,7 @@
               "latestSourceSyncAt",
               "sourcesBehind",
               "censusVerdict",
+              "stored",
               "decisions",
               "decisionYearFrom",
               "decisionYearTo",
@@ -1359,7 +1397,7 @@
       }
     },
     "name": "read_content_across_matters",
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -1406,6 +1444,9 @@
           "examples": ["document", "folder", "task", "message", "link"],
           "type": "string"
         },
+        "missingText": {
+          "type": ["string", "null"]
+        },
         "name": {
           "type": "string"
         },
@@ -1426,6 +1467,7 @@
         "charCount",
         "documentId",
         "kind",
+        "missingText",
         "name",
         "text",
         "truncated",
@@ -3164,6 +3206,20 @@
           },
           "required": ["status"]
         },
+        "windowEnd": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "examples": ["stated-until"],
+              "type": "string"
+            },
+            "on": {
+              "type": "string",
+              "maxLength": 10
+            }
+          },
+          "required": ["type", "on"]
+        },
         "headings": {
           "type": "array",
           "items": {
@@ -3546,6 +3602,10 @@
                 "examples": ["dated_wording", "date_unchecked"],
                 "type": "string"
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "versionValidFrom": {
                 "type": ["string", "null"]
               },
@@ -3803,6 +3863,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "expressionKind": {
               "examples": [
@@ -4078,6 +4152,10 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4263,6 +4341,10 @@
                   "unknown"
                 ],
                 "type": "string"
+              },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
               },
               "expressionKind": {
                 "examples": [
@@ -5395,26 +5477,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "none_found",
-                    "not_read",
-                    "upheld",
-                    "overturned",
-                    "partly",
-                    "under_review",
-                    "unknown"
-                  ],
                   "type": "string"
                 },
                 "reason": {
-                  "examples": [
-                    "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register"
-                  ],
                   "type": "string"
                 },
                 "basis": {
-                  "examples": ["available_corpus"],
                   "type": "string"
                 },
                 "reviewedBy": {
@@ -5466,6 +5534,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "inForce": {
               "type": "object",
@@ -5803,6 +5885,9 @@
               "id": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "name": {
                 "type": "string"
               },
@@ -5828,6 +5913,7 @@
             },
             "required": [
               "id",
+              "updatedAt",
               "name",
               "fieldCount",
               "tags",
@@ -6501,7 +6587,7 @@
       "localFileBase64Prop": "docx_base64"
     },
     "name": "create_template",
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -6511,6 +6597,10 @@
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -8245,7 +8335,7 @@
       "scope": "read"
     },
     "name": "read_document",
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -8391,6 +8481,7 @@
               "examples": [
                 "not_applicable",
                 "ready",
+                "partial",
                 "pending",
                 "requires_processing",
                 "failed",
@@ -8407,6 +8498,29 @@
             },
             "updatedAt": {
               "type": "string"
+            },
+            "pagesWithoutText": {
+              "type": "string"
+            },
+            "unreadPages": {
+              "type": "string"
+            },
+            "recognition": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "examples": ["pending", "failed", "not_started"],
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                },
+                "remediation": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "required": ["status"]
             },
             "processingKind": {
               "examples": ["document-processing"],
@@ -9124,6 +9238,10 @@
                       "additionalProperties": true
                     }
                   },
+                  "unresolvedTrackedChanges": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
                   "error": {
                     "type": "object",
                     "additionalProperties": true
@@ -9365,6 +9483,10 @@
                   "type": "object",
                   "additionalProperties": true
                 }
+              },
+              "unresolvedTrackedChanges": {
+                "type": "object",
+                "additionalProperties": true
               },
               "error": {
                 "type": "object",
@@ -9785,6 +9907,11 @@
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     },
@@ -9885,12 +10012,22 @@
               "status": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "writeMethod": {
                 "examples": ["set_field_value", "unsupported"],
                 "type": "string"
               }
             },
-            "required": ["id", "name", "valueType", "status", "writeMethod"]
+            "required": [
+              "id",
+              "name",
+              "valueType",
+              "status",
+              "updatedAt",
+              "writeMethod"
+            ]
           }
         },
         "nextCursor": {
@@ -9912,7 +10049,7 @@
       "scope": "documents_write"
     },
     "name": "set_field_value",
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id", "property_id", "content"],
@@ -9922,6 +10059,19 @@
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": ["empty"],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -10203,7 +10353,7 @@
       "scope": "matters_write"
     },
     "name": "delete_matter",
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id"],
@@ -10217,6 +10367,11 @@
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     },
@@ -12525,12 +12680,16 @@
       "scope": "matters_write"
     },
     "name": "save_task",
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -12539,7 +12698,7 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to create the task in; required when creating."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -13246,7 +13405,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_clause",
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13347,6 +13506,10 @@
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
+        },
         "expected_body": {
           "type": "array",
           "items": {
@@ -13361,7 +13524,7 @@
             "additionalProperties": {}
           },
           "minItems": 1,
-          "description": "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving."
+          "description": "Require this exact body. Reread on conflict."
         },
         "category_id": {
           "anyOf": [
@@ -14277,6 +14440,9 @@
               "createdAt": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "passages": {
                 "type": "array",
                 "items": {
@@ -14295,6 +14461,7 @@
               "mine",
               "authorName",
               "createdAt",
+              "updatedAt",
               "passages"
             ]
           }
@@ -14477,16 +14644,20 @@
       "scope": "knowledge_write"
     },
     "name": "update_reader_annotation",
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "inputSchema": {
       "type": "object",
       "required": ["annotation_id", "change"],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
-          "description": "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks."
+          "description": "annotationId from list_reader_annotations or chat."
         },
         "change": {
           "description": "One change: { type: body, body } rewrites a comment; { type: color, color } and { type: style, style } restyle a highlight; { type: visibility, visibility } shares or unshares either.",

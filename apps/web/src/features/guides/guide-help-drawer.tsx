@@ -34,7 +34,7 @@ import {
 import { useGuideRunner } from "@/features/guides/use-guide-runner";
 import { useOnboardingProgress } from "@/features/guides/use-onboarding-progress";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
+import { pageStays } from "@/lib/account/page-stays";
 import { roleOptions } from "@/lib/auth-queries";
 import { COMMUNITY_FORUM_URL, GITHUB_FEEDBACK_URL } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -58,6 +58,8 @@ export type GuideWorkspaceListState =
   | { status: "failed"; isRetrying: boolean; retry: () => void };
 
 type GuideHelpDrawerProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   workspaceList: GuideWorkspaceListState;
@@ -65,6 +67,8 @@ type GuideHelpDrawerProps = {
 };
 
 export const GuideHelpDrawer = ({
+  finalFocus,
+  popupRef,
   onOpenChange,
   open,
   workspaceList,
@@ -75,12 +79,10 @@ export const GuideHelpDrawer = ({
   // drawer would briefly render a checklist missing every permission-gated
   // tour instead of the skeleton.
   const { isPending: rolePending } = useQuery(roleOptions);
-  const workflowsEnabled = useWorkflowsPreviewEnabled();
   const canUseChat = usePermissions({ chat: ["create"] });
   const canCreateDocument = usePermissions({ entity: ["create"] });
   const canCreateProperty = usePermissions({ property: ["create"] });
   const canCreatePlaybook = usePermissions({ playbook: ["create"] });
-  const canCreateWorkflow = usePermissions({ flow: ["create"] });
   const availabilityWorkspaceId = workspaceId ?? "";
   const matterToursPermitted = canCreateDocument || canCreateProperty;
   const entitiesCountQuery = useQuery({
@@ -132,9 +134,7 @@ export const GuideHelpDrawer = ({
         propertiesCount !== undefined &&
         viewsAvailable &&
         propertiesCount < PROPERTIES_PER_WORKSPACE_MAX,
-      workflowsAvailable: workflowsEnabled,
       canCreatePlaybook,
-      canCreateWorkflow,
     }),
   );
   const expectedTours = GUIDE_TOURS.filter((tour) =>
@@ -152,9 +152,7 @@ export const GuideHelpDrawer = ({
         (viewsQuery.data === undefined || viewsAvailable) &&
         (propertiesCount === undefined ||
           propertiesCount < PROPERTIES_PER_WORKSPACE_MAX),
-      workflowsAvailable: workflowsEnabled,
       canCreatePlaybook,
-      canCreateWorkflow,
     }),
   );
   const progress = useOnboardingProgress(tours);
@@ -171,7 +169,12 @@ export const GuideHelpDrawer = ({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup side="inline-start" closeLabel={t("common.close")}>
+      <SheetPopup
+        finalFocus={finalFocus}
+        ref={popupRef}
+        side="inline-start"
+        closeLabel={t("common.close")}
+      >
         <SheetHeader>
           <SheetTitle>{t("guides.help.title")}</SheetTitle>
         </SheetHeader>
@@ -228,15 +231,21 @@ type GuideSupportFooterProps = {
   onLeave: () => void;
 };
 
-export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
+export const GuideSupportFooter = (props: GuideSupportFooterProps) => (
+  <SheetFooter>
+    <GuideSupportLinks {...props} />
+  </SheetFooter>
+);
+
+const GuideSupportLinks = ({ onLeave }: GuideSupportFooterProps) => {
   const t = useTranslations();
   const openShortcuts = useKeyboardShortcutsDialogStore((state) => state.open);
 
   return (
-    <SheetFooter className="flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
+    <nav className="flex grow flex-col gap-2">
       <div className="grid grid-cols-3 gap-2">
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               // The label duplicates the visible text: the anchor's children
@@ -254,7 +263,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           <bdi>{SUPPORT_CHANNEL_NAMES.discord}</bdi>
         </Button>
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               aria-label={SUPPORT_CHANNEL_NAMES.github}
@@ -270,7 +279,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           <bdi>{SUPPORT_CHANNEL_NAMES.github}</bdi>
         </Button>
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               aria-label={t("common.documentation")}
@@ -303,6 +312,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
             <a
               aria-label={t("guides.community.personalSupport")}
               href={`mailto:${CONTACT_EMAIL}`}
+              onClick={() => pageStays("other-app")}
             />
           }
           size="sm"
@@ -312,6 +322,6 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           {t("guides.community.personalSupport")}
         </Button>
       </div>
-    </SheetFooter>
+    </nav>
   );
 };

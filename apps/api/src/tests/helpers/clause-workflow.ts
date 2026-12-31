@@ -83,7 +83,9 @@ const seedClauseLibrary = async ({
       { ...target, ...author },
       { ...sibling, ...author },
     ]);
-    await tx.insert(clauseVariants).values({ ...variant, organizationId });
+    await tx
+      .insert(clauseVariants)
+      .values({ ...variant, organizationId, updatedAt: stamps.updatedAt });
     await tx.insert(clauseVersions).values({ ...version, organizationId });
     await tx.insert(templates).values({
       ...author,

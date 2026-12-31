@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -15,6 +15,7 @@ import { Avatar, AvatarFallback } from "@stll/ui/avatar";
 import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
 import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
@@ -24,9 +25,20 @@ import {
   UNTINTED_APP_SIDEBAR_SURFACE,
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
-import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
+import { useSidebarFeedback } from "@/components/feedback-sidebar-item";
+import {
+  controlledDialog,
+  frameDialog,
+  FrameNoticeTarget,
+} from "@/components/frame-dialog";
+import { framePart } from "@/components/frame-part";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
-import { PublicInspectorRail } from "@/components/public-inspector-rail";
+import { pendingDeletion, pendingMatter } from "@/components/pending-dialogs";
+import {
+  PUBLIC_RAIL_STATUS,
+  PublicInspectorRail,
+} from "@/components/public-inspector-rail";
+import { PublicMemberDock } from "@/components/public-member-dock";
 import { PublicSignInRequestContext } from "@/components/public-sign-in-request";
 import {
   Sidebar,
@@ -39,6 +51,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarToggleHotkey,
+  useSidebarDialogFocus,
   useSidebarLayout,
 } from "@/components/sidebar";
 import Tooltip from "@/components/tooltip";
@@ -59,37 +72,46 @@ import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
-import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
-const SignInDialog = lazy(async () => {
+const SignInDialog = frameDialog(async () => {
   const module = await import("@/components/auth/sign-in-dialog");
   return { default: module.SignInDialog };
-});
+}, controlledDialog("settings.menu.signIn"));
 
-const AppSidebar = lazy(async () => {
-  const module = await import("@/components/app-sidebar");
-  return { default: module.AppSidebar };
-});
+const AppSidebar = framePart(
+  async () => {
+    const module = await import("@/components/app-sidebar");
+    return { default: module.AppSidebar };
+  },
+  { wrap: (notice) => <MemberSidebarLoading notice={notice} /> },
+  () => <MemberSidebarLoading />,
+);
 
-const CreateMatterDialog = lazy(async () => {
+const CreateMatterDialog = frameDialog(async () => {
   const module = await import("@/components/workspaces/create-matter-dialog");
   return { default: module.CreateMatterDialog };
-});
+}, pendingMatter);
 
-const SearchDialog = lazy(async () => {
+const EntityDeletionDialog = frameDialog(async () => {
+  const module = await import("@/components/workspaces/entity-deletion-dialog");
+  return { default: module.EntityDeletionDialog };
+}, pendingDeletion);
+
+const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-});
+}, controlledDialog("workspaces.partSearch"));
 
 // Loaded lazily so its authed deps (the browser auth client via
 // use-sign-out, and the organization query module) never enter the
 // SSR-reachable graph of this public shell. It only renders client-side
 // once auth resolves to authenticated.
-const SidebarUserMenu = lazy(async () => {
+const SidebarUserMenu = framePart(async () => {
   const module = await import("@/components/sidebar-user-menu");
   return { default: module.SidebarUserMenu };
-});
+}, "quiet");
 
 type PublicWorkspaceShellProps = {
   /**
@@ -99,9 +121,9 @@ type PublicWorkspaceShellProps = {
    */
   content?: ReactElement | undefined;
   /**
-   * The surface's own inspector dock. It replaces the anonymous rail, so a
-   * surface that supplies one owns the whole right column, sign-in
-   * affordances included.
+   * The surface's own inspector dock. It replaces the default (a member's
+   * inspector, the anonymous rail for anyone else), so a surface that supplies
+   * one owns the whole right column, sign-in affordances included.
    */
   inspector?: ReactElement | undefined;
   topBar: ReactElement;
@@ -109,7 +131,7 @@ type PublicWorkspaceShellProps = {
 
 /**
  * Shared chrome for the public, selectively-SSR'd surfaces (`/law`,
- * `/tools`). Owns the sidebar, the anonymous inspector rail, the
+ * `/knowledge`). Owns the sidebar, the anonymous inspector rail, the
  * sign-in round-trip, and the authenticated-user context; each surface
  * supplies its own breadcrumb `topBar`.
  */
@@ -124,30 +146,14 @@ export const PublicWorkspaceShell = ({
   const createMatterDialogMounted = useCreateMatterStore(
     (state) => state.dialog.status !== "closed",
   );
+  const deletionAsked = useEntityDeletionStore(
+    (state) => state.requests.at(0)?.id,
+  );
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [authRedirectTo, setAuthRedirectTo] = useState<string | null>(null);
   const requestAuth = (redirectTo: string) => {
     setAuthRedirectTo(redirectTo);
   };
-  const navigate = useNavigate();
-  const openChat = () => {
-    if (!authStatus.isAuthenticated) {
-      requestAuth("/chat/new");
-      return;
-    }
-
-    navigate({ to: "/chat/new" }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "PublicWorkspaceShell.openChat:failure",
-        scope: {
-          type: "handler",
-          handlerId: "PublicWorkspaceShell.openChat:failure",
-        },
-      });
-    });
-  };
-
-  const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
-
   // Always mounted, for every audience: the session answers while the page is
   // on screen, and a provider added then would replace all of it.
   return (
@@ -157,27 +163,40 @@ export const PublicWorkspaceShell = ({
       <AppHotkeysProvider>
         <div className="contents" style={matterChromeStyle(null)}>
           <PublicSignInRequestContext value={requestAuth}>
-            <SidebarProvider>
-              <SidebarToggleHotkey />
-              <WorkspaceShell
-                endDock={inspector ?? defaultInspector}
-                navigation={{
-                  content: (
-                    <PublicShellSidebar
-                      audience={audience}
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  ),
-                  mode: "responsive",
-                }}
-                skipToContentLabel={t("common.skipToContent")}
-                topBar={() => topBar}
-              >
-                {content ?? <Outlet />}
-              </WorkspaceShell>
-              {authRedirectTo !== null && (
-                <Suspense fallback={null}>
+            <FrameNoticeTarget value={target}>
+              <SidebarProvider>
+                <SidebarToggleHotkey />
+                <WorkspaceShell
+                  endDock={
+                    inspector ?? (
+                      <DefaultInspector
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    )
+                  }
+                  navigation={{
+                    content: (
+                      <PublicShellSidebar
+                        audience={audience}
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    ),
+                    mode: "responsive",
+                  }}
+                  skipToContentLabel={t("common.skipToContent")}
+                  topBar={() => (
+                    <>
+                      {topBar}
+                      <div ref={setTarget} />
+                    </>
+                  )}
+                >
+                  {content ?? <Outlet />}
+                </WorkspaceShell>
+                {authRedirectTo !== null && (
                   <SignInDialog
                     onOpenChange={(open) => {
                       if (!open) {
@@ -187,14 +206,15 @@ export const PublicWorkspaceShell = ({
                     open
                     redirectTo={authRedirectTo}
                   />
-                </Suspense>
-              )}
-              {authStatus.isAuthenticated && createMatterDialogMounted && (
-                <Suspense fallback={null}>
+                )}
+                {audience.type === "member" && deletionAsked !== undefined && (
+                  <EntityDeletionDialog />
+                )}
+                {authStatus.isAuthenticated && createMatterDialogMounted && (
                   <CreateMatterDialog />
-                </Suspense>
-              )}
-            </SidebarProvider>
+                )}
+              </SidebarProvider>
+            </FrameNoticeTarget>
           </PublicSignInRequestContext>
         </div>
       </AppHotkeysProvider>
@@ -202,17 +222,37 @@ export const PublicWorkspaceShell = ({
   );
 };
 
-type PublicShellSidebarProps = {
+type PublicShellPanelProps = {
   audience: PublicAudience;
   authStatus: ReturnType<typeof useClientAuthStatus>;
   requestAuth: (redirectTo: string) => void;
+};
+
+/** The inspector of a surface that brings none of its own. */
+const DefaultInspector = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellPanelProps) => {
+  if (audience.type === "member") {
+    return <PublicMemberDock user={audience.user} />;
+  }
+  if (authStatus.status === "checking") {
+    return <PublicInspectorRail status={PUBLIC_RAIL_STATUS.pending} />;
+  }
+  return (
+    <PublicInspectorRail
+      onActivate={() => requestAuth("/chat/new")}
+      status={PUBLIC_RAIL_STATUS.ready}
+    />
+  );
 };
 
 const PublicShellSidebar = ({
   audience,
   authStatus,
   requestAuth,
-}: PublicShellSidebarProps) => {
+}: PublicShellPanelProps) => {
   switch (audience.type) {
     case "visitor":
       return (
@@ -223,11 +263,7 @@ const PublicShellSidebar = ({
     case "member-loading":
       return <MemberSidebarLoading />;
     case "member":
-      return (
-        <Suspense fallback={<MemberSidebarLoading />}>
-          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-        </Suspense>
-      );
+      return <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />;
     default:
       audience satisfies never;
       return panic("Unhandled public audience");
@@ -248,9 +284,18 @@ const PublicSidebar = ({
   });
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
-  const feedbackChannel = resolveFeedbackChannel(authStatus.status);
+  const feedback = useSidebarFeedback(
+    resolveFeedbackChannel(authStatus.status),
+  );
   const formatHotkey = useFormatHotkey();
   const searchHotkeyLabel = formatHotkey(HOTKEYS.SEARCH);
+  const {
+    trigger: searchTrigger,
+    finalFocus: searchFinalFocus,
+    popupRef: searchPopup,
+    rememberItem: searchRememberItem,
+    rememberShortcut: searchRememberShortcut,
+  } = useSidebarDialogFocus();
   const [searchOpen, setSearchOpen] = useState(false);
   // The Inbox has no isomorphic gate of its own (a beta host must not show
   // it to every visitor), so this defers the browser toggle past mount
@@ -262,7 +307,6 @@ const PublicSidebar = ({
   const primaryNavItems = getWorkspacePrimaryNavItems({
     includeInbox: inboxEntryEnabled,
     includePublicLaw: isPublicLawEnabled(),
-    includePublicTools: isPublicToolsRouteEnabled(),
     includeTimesheets: false,
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
@@ -288,10 +332,16 @@ const PublicSidebar = ({
     requestPrivateFeature(currentHref);
   };
 
-  useHotkey(HOTKEYS.SEARCH, openSearch);
+  useHotkey(HOTKEYS.SEARCH, (event) => {
+    if (authStatus.isAuthenticated && !searchOpen) {
+      searchRememberShortcut(event);
+    }
+    openSearch();
+  });
 
-  return (
+  const navigation = (
     <Sidebar
+      dialogOpen={feedback.open || searchOpen}
       {...appSidebarSurfaceProps(UNTINTED_APP_SIDEBAR_SURFACE)}
       aria-label={t("navigation.toggleSidebar")}
       collapsible="icon"
@@ -311,7 +361,13 @@ const PublicSidebar = ({
                       <SidebarMenuButton
                         aria-label={label}
                         disabled={authStatus.status === "checking"}
-                        onClick={openSearch}
+                        ref={searchTrigger}
+                        onClick={containedEventHandler(() => {
+                          if (authStatus.isAuthenticated) {
+                            searchRememberItem();
+                          }
+                          openSearch();
+                        })}
                         tooltip={label}
                       >
                         <Icon />
@@ -378,9 +434,7 @@ const PublicSidebar = ({
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          {feedbackChannel !== null && (
-            <FeedbackSidebarItem channel={feedbackChannel} />
-          )}
+          {feedback.item}
           {/* Signing in is also how an unreadable session recovers. */}
           {(authStatus.status === "anonymous" ||
             authStatus.status === "unavailable") && (
@@ -405,21 +459,25 @@ const PublicSidebar = ({
             </SidebarMenuItem>
           )}
           {authStatus.isAuthenticated && (
-            <Suspense fallback={null}>
-              <SidebarUserMenu user={authStatus.user} />
-            </Suspense>
+            <SidebarUserMenu user={authStatus.user} />
           )}
         </SidebarMenu>
       </SidebarFooter>
-      {authStatus.isAuthenticated && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            initialQuery=""
-            onOpenChange={setSearchOpen}
-            open={searchOpen}
-          />
-        </Suspense>
-      )}
     </Sidebar>
+  );
+  return (
+    <>
+      {navigation}
+      {feedback.dialog}
+      {authStatus.isAuthenticated && (
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery=""
+          onOpenChange={setSearchOpen}
+          open={searchOpen}
+        />
+      )}
+    </>
   );
 };

@@ -49,7 +49,11 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { getS3 } from "@/api/lib/s3";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import {
   parseContentLengthHeader,
   secureDocumentResponse,
@@ -245,12 +249,12 @@ type PrintPdfHandlerProps = {
   recordAuditEvent: AuditRecorder;
 };
 
-const pdfFileName = (fileName: string): string => {
+const pdfFileName = (fileName: string): SanitizedFileName => {
   const dotIndex = fileName.lastIndexOf(".");
-  if (dotIndex <= 0) {
-    return `${fileName}.pdf`;
-  }
-  return `${fileName.slice(0, dotIndex)}.pdf`;
+  return fileNameWithExtension({
+    name: dotIndex <= 0 ? fileName : fileName.slice(0, dotIndex),
+    extension: ".pdf",
+  });
 };
 
 const STORED_FILE_UNREADABLE = failureSink({
@@ -294,16 +298,19 @@ const fetchStoredFileResponse = async (
     : Result.err(storedFileUnavailable(response.value.status));
 };
 
-const pdfResponse = (buffer: ArrayBuffer, fileName: string) =>
+const pdfResponse = (buffer: ArrayBuffer, fileName: SanitizedFileName) =>
   secureDocumentResponse({
     body: buffer,
     contentLength: buffer.byteLength,
     contentType: PDF_MIME_TYPE,
     disposition: "inline",
-    fileName: sanitizeFilename(fileName),
+    fileName,
   });
 
-const streamedPdfResponse = (response: Response, fileName: string) => {
+const streamedPdfResponse = (
+  response: Response,
+  fileName: SanitizedFileName,
+) => {
   const contentLength = parseContentLengthHeader(
     response.headers.get("Content-Length"),
   );
@@ -312,7 +319,7 @@ const streamedPdfResponse = (response: Response, fileName: string) => {
     ...(contentLength === undefined ? {} : { contentLength }),
     contentType: PDF_MIME_TYPE,
     disposition: "inline",
-    fileName: sanitizeFilename(fileName),
+    fileName,
   });
 };
 

@@ -58,6 +58,7 @@ import {
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 import {
+  externalMcpConnectorSlugOf,
   isChatToolCoveredByGrantOn,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
@@ -460,6 +461,9 @@ export type PendingAnswer =
   | {
       readonly type: "steps";
       readonly allowed: Readonly<Record<string, boolean>>;
+      /** The approvals whose card showed what the server keeps for their
+       *  call to send, by interrupt id. */
+      readonly shown: readonly string[];
       readonly asked: Readonly<Record<string, AskUserOutput>>;
       readonly documents: Readonly<Record<string, unknown>>;
     }
@@ -550,6 +554,7 @@ export const pendingAnswerOfReply = (
   return {
     type: "steps",
     allowed: {},
+    shown: [],
     asked: Object.fromEntries(
       pending.asks.map(({ interruptId, questions }) => [
         interruptId,
@@ -780,14 +785,19 @@ const resolvedByClient = (
  * results the client adds, and the resume item of each interrupt, as the
  * web sends them. An approval moves its call to `approval-responded`; the
  * model's questions and a draft move their call to `complete` with the
- * answer as its output and add the result that answers it.
+ * answer as its output and add the result that answers it. An allowed call
+ * whose card showed what is kept for it to send is named beside them.
  * Undefined when the answer does not answer every interrupt.
  */
 export const continuationOf = (
   pending: Exclude<PendingInput, { type: "elsewhere" }>,
   answer: PendingAnswer,
 ):
-  | { readonly parts: readonly unknown[]; readonly resume: ResumeItem[] }
+  | {
+      readonly parts: readonly unknown[];
+      readonly resume: ResumeItem[];
+      readonly shownCallInputs: readonly string[];
+    }
   | undefined => {
   if (answer.type !== "steps") {
     return undefined;
@@ -842,6 +852,12 @@ export const continuationOf = (
       ...own.flatMap(({ result }) => (result === undefined ? [] : [result])),
     ],
     resume: complete.map(({ resume }) => resume),
+    shownCallInputs: pending.approvals.flatMap(({ call, interruptId }) =>
+      given(answer.allowed, interruptId) === true &&
+      answer.shown.includes(interruptId)
+        ? [call.id]
+        : [],
+    ),
   };
 };
 
@@ -849,16 +865,22 @@ export const continuationOf = (
  * The approvals once a grant on `toolName` is stored: every other approval
  * of the step the grant covers is allowed too, as the web's cards answer
  * themselves once a grant covers them. A tool asked about on every call is
- * never covered, and an approval already answered keeps its answer.
+ * never covered, nor is a connected service's call unless the server said a
+ * grant may cover it (`coverable`). An approval already answered keeps its
+ * answer.
  */
 export const allowedWithGrant = (
   approvals: readonly PendingApproval[],
   allowed: Readonly<Record<string, boolean>>,
   toolName: string,
+  /** The calls to connected services that a grant may cover, by interrupt. */
+  coverable: readonly string[],
 ): Record<string, boolean> => ({
   ...Object.fromEntries(
     approvals.flatMap(({ interruptId, toolName: approvalTool }) =>
       grantableApproval(approvalTool) &&
+      (externalMcpConnectorSlugOf(approvalTool) === null ||
+        coverable.includes(interruptId)) &&
       isChatToolCoveredByGrantOn(toolName, approvalTool)
         ? [[interruptId, true] as const]
         : [],

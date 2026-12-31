@@ -55,7 +55,9 @@ removal when every run passes.
 
 The same workflow scans the last seven days of CI evidence: the result gate's
 failure digests (`ci-failures`, failed tests per attempt), the changed-test
-flake gate's per-test repeat counts, and the quarantine outcomes. A test that
+flake gate's per-test repeat counts, those of the nightly random order
+([API test memory](../test-memory.md#random-order)), and the quarantine
+outcomes. A test that
 failed and then passed on the same commit, on three commits, is proposed in a
 pull request on `chore/flaky-test-quarantine`, owned by the last matching rule
 in `.github/CODEOWNERS`, and expiring after 14 days. Files without a matching

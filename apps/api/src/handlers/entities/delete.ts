@@ -11,6 +11,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  desktopEditSessions,
   documentProcessingRuns,
   entities,
   entityDeletionCleanupRequests,
@@ -19,6 +20,7 @@ import {
   folioCollabRooms,
   workspaces,
 } from "@/api/db/schema";
+import { onMatter } from "@/api/db/scoped";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -28,12 +30,22 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
+  lockEditsBeforeDocuments,
   lockWorkspaceLifecycle,
   withAggregateEntityBatch,
   withAggregateFolioCollabRoomBatch,
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  detachKeptDraftsOnTx,
+  endEditsKeepingText,
+} from "@/api/lib/entities/end-edits";
+import {
+  confirmedUnsavedTextSchema,
+  refuseEndingText,
+} from "@/api/lib/entities/ending-text";
 import { validateEntityRemovalState } from "@/api/lib/entities/entity-removal-state";
+import { unsavedCopyObjectKeys } from "@/api/lib/entities/unsaved-document-copies";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -67,6 +79,7 @@ import {
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 import { selectCanonicalFileContents } from "./delete-file-snapshot";
+import { withContents } from "./deletion-tree";
 
 const deleteEntitiesBodySchema = v.object({
   entityIds: v.pipe(
@@ -85,6 +98,7 @@ const deleteEntitiesBodySchema = v.object({
       ),
     ),
   ),
+  confirmedUnsavedText: confirmedUnsavedTextSchema,
 });
 
 type DeleteEntitiesBodySchema = v.InferOutput<typeof deleteEntitiesBodySchema>;
@@ -97,6 +111,7 @@ export type DeleteEntitiesHandlerProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
+  deletedByUserId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: DeleteEntitiesBodySchema;
 };
@@ -107,11 +122,15 @@ export const deleteEntitiesHandler = async function* ({
   safeDb,
   organizationId,
   workspaceId,
+  deletedByUserId,
   recordAuditEvent,
   body,
 }: DeleteEntitiesHandlerProps) {
   const txOutcome = yield* Result.await(
-    safeDb(async (tx) => {
+    onMatter(
+      safeDb,
+      workspaceId,
+    )(async (tx) => {
       await lockLegalHoldOrganization({
         tx,
         organizationId,
@@ -125,18 +144,7 @@ export const deleteEntitiesHandler = async function* ({
       const selected =
         body.mode === ENTITY_DELETE_MODE.onlyIfEmpty
           ? named
-          : sql`${entities.id} IN (
-              WITH RECURSIVE deletion_tree AS (
-                SELECT id FROM ${entities}
-                WHERE ${entities.workspaceId} = ${workspaceId}
-                  AND ${named}
-                UNION
-                SELECT child.id FROM ${entities} child
-                INNER JOIN deletion_tree parent ON child.parent_id = parent.id
-                WHERE child.workspace_id = ${workspaceId}
-              )
-              SELECT id FROM deletion_tree
-            )`;
+          : withContents(workspaceId, body.entityIds);
       const deletionEntities = await tx
         .select({ id: entities.id })
         .from(entities)
@@ -170,6 +178,11 @@ export const deleteEntitiesHandler = async function* ({
           }),
         };
       }
+
+      await lockEditsBeforeDocuments(tx, {
+        workspaceId,
+        entityIds: deletionEntityIds,
+      });
 
       // Room pointer publication and version deletion both lock a room before
       // its entity. Follow that order so the cleanup request captures the last
@@ -270,6 +283,19 @@ export const deleteEntitiesHandler = async function* ({
           error: removalState.error,
         };
       }
+      // Under the locks of the edits and the documents: text saved since the
+      // person was asked is read here, and none can follow.
+      const endingText = await refuseEndingText({
+        tx,
+        organizationId,
+        workspaceId,
+        userId: deletedByUserId,
+        ending: { type: "documents", entityIds: deletionEntityIds },
+        confirmedUnsavedText: body.confirmedUnsavedText,
+      });
+      if (endingText !== null) {
+        return { status: "rejected" as const, error: endingText };
+      }
 
       const entityVersionIds = tx
         .select({ id: entityVersions.id })
@@ -353,6 +379,13 @@ export const deleteEntitiesHandler = async function* ({
           ),
         ),
       );
+      await recordCleanupRequest(
+        await unsavedCopyObjectKeys(tx, {
+          organizationId,
+          workspaceId,
+          entityIds: deletionEntityIds,
+        }),
+      );
       await forEachOcrDerivativePage({
         readPage: async (cursor, limit) =>
           await tx
@@ -379,6 +412,25 @@ export const deleteEntitiesHandler = async function* ({
           ),
       });
 
+      const endedEdits =
+        deletionEntityIds.length === 0
+          ? []
+          : await endEditsKeepingText({
+              tx,
+              organizationId,
+              workspaceId,
+              where: inArray(desktopEditSessions.entityId, deletionEntityIds),
+              reason: "document_deleted",
+              actorUserId: deletedByUserId,
+              now: new Date(),
+            });
+      await detachKeptDraftsOnTx({
+        tx,
+        workspaceId,
+        entityIds: deletionEntityIds,
+        recordAuditEvent,
+      });
+
       // Cascade: entities → entityVersions → fields →
       // justifications (all cascade).
       const deleted = await tx
@@ -402,9 +454,9 @@ export const deleteEntitiesHandler = async function* ({
         .where(eq(workspaces.id, workspaceId));
       await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
-      await recordAuditEvent(
-        tx,
-        deleted.map((entity) => {
+      await recordAuditEvent(tx, [
+        ...endedEdits,
+        ...deleted.map((entity) => {
           const file = currentFileByEntityId.get(entity.id);
           return {
             action: AUDIT_ACTION.DELETE,
@@ -428,7 +480,7 @@ export const deleteEntitiesHandler = async function* ({
             },
           };
         }),
-      );
+      ]);
 
       return {
         status: "deleted" as const,
@@ -481,11 +533,19 @@ const config = {
 
 const deleteEntities = createSafeHandler(
   config,
-  async function* ({ safeDb, session, workspaceId, body, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    user,
+    workspaceId,
+    body,
+    recordAuditEvent,
+  }) {
     return yield* deleteEntitiesHandler({
       safeDb,
       organizationId: session.activeOrganizationId,
       workspaceId,
+      deletedByUserId: user.id,
       recordAuditEvent,
       body,
     });

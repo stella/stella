@@ -3,15 +3,15 @@ import { Suspense, useState, useTransition } from "react";
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Platform, ScrollView, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
-import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { ChoiceChip } from "@/components/choice-chip";
+import { DetailFieldRow } from "@/components/detail-field-row";
 import { DictateButton } from "@/components/dictate-button";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { screenStyles } from "@/components/empty-state-screen";
@@ -19,7 +19,8 @@ import {
   linkedFormAction,
   useLinkedScreen,
 } from "@/components/linked-screen-header";
-import { MatterPicker } from "@/components/matter-picker";
+import { MatterChoice } from "@/components/matter-picker";
+import { NameField } from "@/components/name-field";
 import { PeopleChecklist } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -64,6 +65,10 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const [intent] = useState(() => createPutIntent(randomUUID));
   const [name, setName] = useState("");
   const field = useDictationField(name, setName);
+  const [when, setWhen] = useState(false);
+  const [where, setWhere] = useState(false);
+  // Sent without a matter, so its row says it is needed.
+  const [tried, setTried] = useState(false);
   const [due, setDue] = useState<DueChoice>("none");
   const [pickedOn, setPickedOn] = useState(() =>
     today.add({ days: 1 }).toString(),
@@ -92,17 +97,30 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
     fallback: "/tasks",
     presentation: "modal",
   });
-  const [matters] = useState(async () => {
+  const loadMatters = async () => {
     const result = await listMatters({ fetch, source });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
       end(source);
     }
     return result;
-  });
-  const ready = matterId !== null && !adding && !dictating;
+  };
+  const [matters, setMatters] = useState(loadMatters);
+  const dueLabel =
+    due === "pick"
+      ? format.dateTime(
+          pickerDate(pickedOn, { timeZone, plainTime: "12:00" }),
+          { day: "numeric", month: "short", weekday: "short", timeZone },
+        )
+      : t(`dueChoice.${due}`);
 
   const add = () => {
-    if (matterId === null || adding || dictating) {
+    if (adding || dictating) {
+      return;
+    }
+    if (matterId === null) {
+      setTried(true);
+      setWhere(true);
+      Keyboard.dismiss();
       return;
     }
     const days = DUE_CHOICES.find((choice) => choice.key === due)?.days ?? null;
@@ -147,7 +165,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           title: t("newTask"),
           ...screen.options,
           ...linkedFormAction({
-            disabled: !ready,
+            busy: adding || dictating,
             label: t("add"),
             onPress: add,
           }),
@@ -160,87 +178,110 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <Input
-          accessibilityLabel={t("name")}
-          autoFocus
-          {...field.inputProps}
-          onSubmitEditing={add}
-          placeholder={t("name")}
-          returnKeyType="done"
-          value={name}
-        />
-        <DictateButton
-          field="task"
-          matterId={matterId ?? undefined}
-          onBusyChange={setDictating}
-          onText={field.insert}
-        />
-        <WriteFailureNotice failure={failure} message={t("addFailed")} />
-        <View className="gap-2">
-          <View className="px-1">
-            <Text variant="section">{t("dueTitle")}</Text>
-          </View>
-          <View className="flex-row flex-wrap gap-2">
-            {DUE_CHOICES.map((choice) => (
-              <ChoiceChip
-                key={choice.key}
-                label={t(`dueChoice.${choice.key}`)}
-                onPress={() => {
-                  setDue(choice.key);
-                }}
-                selected={due === choice.key}
-              />
-            ))}
-            {/* The web build has no calendar to pick a day from. */}
-            {Platform.OS === "web" ? null : (
-              <ChoiceChip
-                label={
-                  due === "pick"
-                    ? format.dateTime(
-                        pickerDate(pickedOn, { timeZone, plainTime: "12:00" }),
-                        {
-                          day: "numeric",
-                          month: "short",
-                          timeZone,
-                          weekday: "short",
-                        },
-                      )
-                    : t("dueChoice.pick")
-                }
-                onPress={() => {
-                  setDue("pick");
-                }}
-                selected={due === "pick"}
-              />
-            )}
-          </View>
-          {due === "pick" ? (
-            <DueDatePicker
-              day={pickedOn}
-              earliest={today.toString()}
-              onChange={setPickedOn}
+        <View className="flex-row flex-wrap items-center gap-2">
+          <View className="grow basis-48">
+            <NameField
+              autoFocus
+              label={t("name")}
+              {...field.inputProps}
+              onSubmitEditing={add}
+              value={name}
             />
-          ) : null}
+          </View>
+          <DictateButton
+            atEdge
+            field="task"
+            matterId={matterId ?? undefined}
+            onBusyChange={setDictating}
+            onText={field.insert}
+          />
         </View>
-        <View className="gap-2">
-          <View className="px-1">
-            <Text variant="section">{t("matterTitle")}</Text>
+        <WriteFailureNotice failure={failure} message={t("addFailed")} />
+        <View className="border-border border-y">
+          <DetailFieldRow
+            label={t("dueTitle")}
+            disabled={adding}
+            expanded={when}
+            onPress={() => setWhen((open) => !open)}
+            empty={due === "none"}
+            value={due === "none" ? t("addDate") : dueLabel}
+          />
+          {when ? (
+            <View className="gap-2 pb-2">
+              <View className="flex-row flex-wrap gap-2">
+                {DUE_CHOICES.map((choice) => (
+                  <ChoiceChip
+                    key={choice.key}
+                    label={t(`dueChoice.${choice.key}`)}
+                    onPress={() => {
+                      setDue(choice.key);
+                      setWhen(false);
+                    }}
+                    selected={due === choice.key}
+                  />
+                ))}
+                {/* The web build has no calendar to pick a day from. */}
+                {Platform.OS === "web" ? null : (
+                  <ChoiceChip
+                    label={
+                      due === "pick"
+                        ? format.dateTime(
+                            pickerDate(pickedOn, {
+                              timeZone,
+                              plainTime: "12:00",
+                            }),
+                            {
+                              day: "numeric",
+                              month: "short",
+                              timeZone,
+                              weekday: "short",
+                            },
+                          )
+                        : t("dueChoice.pick")
+                    }
+                    onPress={() => {
+                      setDue("pick");
+                    }}
+                    selected={due === "pick"}
+                  />
+                )}
+              </View>
+              {due === "pick" ? (
+                <DueDatePicker
+                  day={pickedOn}
+                  earliest={today.toString()}
+                  onChange={setPickedOn}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          <View className="border-border border-t">
+            <Suspense fallback={<Loader />}>
+              <MatterChoice
+                label={t("matterTitle")}
+                matters={matters}
+                missing={tried && matterId === null}
+                selected={matterId}
+                onRetry={() => {
+                  setWhere(true);
+                  setMatters(loadMatters());
+                }}
+                expanded={where}
+                onPress={() => setWhere((open) => !open)}
+                disabled={adding}
+                onSelect={(id) => {
+                  setWhere(false);
+                  setMatterId(id);
+                  setPeople(peopleOf(id));
+                }}
+              />
+            </Suspense>
           </View>
-          <Suspense fallback={<Loader />}>
-            <MatterPicker
-              matters={matters}
-              onSelect={(id) => {
-                setMatterId(id);
-                setPeople(peopleOf(id));
-              }}
-              selected={matterId}
-            />
-          </Suspense>
         </View>
         {people === null ? null : (
           <View className="gap-2">
             <View className="px-1">
-              <Text variant="section">{t("assignedTo")}</Text>
+              <Text variant="section">{t("people")}</Text>
             </View>
             <Suspense fallback={<Loader />}>
               <PeopleChecklist

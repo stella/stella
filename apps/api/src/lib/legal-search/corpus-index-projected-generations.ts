@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 import { declareFingerprintFields } from "@stll/errors";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import {
   caseLawDecisions,
   corpusIndexGenerationRouteModes,
@@ -40,7 +41,6 @@ import {
   lockCorpusIndexProjectionFlipTx,
   lockCorpusIndexProjectionWriterTx,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
-import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 // The one reading of which generations a canonical writer owes a projection,

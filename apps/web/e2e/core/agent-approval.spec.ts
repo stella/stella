@@ -102,11 +102,16 @@ test(
       ).toBeVisible(ready);
 
       await page.goto(address, { waitUntil: "commit" });
+      const permissions = page.locator('[data-slot="permission-row"]').filter({
+        has: page.getByText("Can read", { exact: true }),
+      });
       await expect(
-        page.getByText("Read and search access", { exact: true }),
+        permissions.getByText("Documents, matters and contacts and search", {
+          exact: true,
+        }),
       ).toBeVisible(ready);
       const code = page.getByRole("textbox", {
-        name: "Enter the code shown by your agent",
+        name: "Enter the code shown in your AI app",
         exact: true,
       });
       await expect(code).toHaveValue(claim.user_code);
@@ -125,7 +130,7 @@ test(
       ).toBeVisible(ready);
       await approve(page);
       const connected = page.getByRole("heading", {
-        name: "Your agent is connected",
+        name: "Your AI app is connected",
         exact: true,
       });
       await expect(

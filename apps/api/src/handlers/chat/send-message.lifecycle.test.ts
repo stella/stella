@@ -7,11 +7,12 @@ import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatTurns } from "@/api/db/schema";
+import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import type { AdmittedActionIdentity } from "@/api/lib/rate-limit/action-kinds";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { replacedMessageContent } from "@/api/tests/helpers/replaced-message-content";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import {
   createScopedDbMock,
@@ -32,6 +33,7 @@ describe("send lifecycle checkpoint indexing", () => {
     for (const turn of ["turn-a", "turn-b"]) {
       const db = createScopedDbMock({});
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
@@ -145,7 +147,13 @@ describe("send lifecycle checkpoint indexing", () => {
       const writtenMessages: Record<string, unknown>[] = [];
       const writtenTurns: Record<string, unknown>[] = [];
       const db = createScopedDbMock({
-        select: () => createSelectQueryMock([]),
+        // The settlement locks the thread it writes under.
+        select: () => ({
+          from: (table: unknown) =>
+            createSelectQueryMock(
+              table === chatThreads ? [{ id: "thread_lifecycle" }] : [],
+            ).from(),
+        }),
         query: {
           chatThreadCompactions: {
             findFirst: async () => await Promise.resolve(null),
@@ -179,6 +187,7 @@ describe("send lifecycle checkpoint indexing", () => {
       const indexedThreads: string[] = [];
       const threadId = toSafeId<"chatThread">("thread_lifecycle");
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
@@ -257,7 +266,7 @@ describe("send lifecycle checkpoint indexing", () => {
       await lifecycle.cleanup();
       expect(indexedThreads).toEqual([threadId]);
       expect(writtenMessages).toHaveLength(1);
-      expect(writtenMessages.at(0)?.["content"]).toEqual(
+      expect(replacedMessageContent(writtenMessages.at(0))).toEqual(
         chatMessageContentFromMessage(checkpoint),
       );
       expect(writtenTurns).toHaveLength(1);

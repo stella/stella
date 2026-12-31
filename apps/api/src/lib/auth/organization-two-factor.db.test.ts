@@ -432,7 +432,9 @@ describe("an organization's two-factor requirement", () => {
         { sessionIds: [sessionId], workspaceId: matterId },
         testDb,
       );
-      const access = await readTwoFactorAccessOf(browser.headers());
+      const access =
+        (await readTwoFactorAccessOf(browser.headers())) ??
+        panic("Expected a live session while checking organization access");
       return {
         memberRoute: memberRoute.status,
         organizationMembers: organizationMembers.status,
@@ -1173,9 +1175,10 @@ describe("an organization's two-factor requirement", () => {
     expect(await sessionIdOf(lostSession)).toBeNull();
     const again = await signInHuman(lost.email);
     await again.setActiveOrganization(organization.id);
-    expect((await readTwoFactorAccessOf(again.headers())).status).toBe(
-      TWO_FACTOR_ACCESS_STATUS.setupRequired,
-    );
+    const access =
+      (await readTwoFactorAccessOf(again.headers())) ??
+      panic("Expected a live session after signing back in");
+    expect(access.status).toBe(TWO_FACTOR_ACCESS_STATUS.setupRequired);
   });
 
   test("records a refusal the server's own work met as that work, with the member accountable", async () => {

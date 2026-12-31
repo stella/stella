@@ -106,6 +106,7 @@ const PROBES: Record<string, Probe[]> = {
     {
       schema: updateProperty.config.body,
       place: (nodes) => ({
+        expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
         name: "Summary",
         content: { version: 1, type: "text" },
         tool: {

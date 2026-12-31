@@ -5,7 +5,7 @@ import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { resultTx } from "@/api/db/safe-db";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
+import { standardInvoiceBody } from "@/api/lib/billing/invoice-create-contract";
 import {
   createDraftInvoice,
   createInvoiceInput,
@@ -28,7 +28,8 @@ const createInvoice = createSafeHandler(
       "from their billed minutes and recorded rates; nothing is converted. The " +
       "optional invoice number must not already be in use. An omitted number " +
       "is allocated from the document type’s default series at finalize. Credit " +
-      "notes require an original finalized, sent, or paid invoice in the same matter; " +
+      "notes require an original finalized, sent, or paid invoice in the same matter " +
+      "and take its seller (another is refused with credit_note_seller_differs); " +
       "creditLines credits lines of the original (full, or an amount) and refuses a line " +
       "already credited in full with invoice_line_not_creditable. " +
       "A flat-fee matter snapshots its agreed fee as one protected manual line; selected approved client entries are covered without time charges. Hourly matters reserve time charges against any cap and refuse an excess without write-down. " +
@@ -51,7 +52,7 @@ const createInvoice = createSafeHandler(
       reason: "billing_admin",
       consumesServices: false,
     },
-    body: createInvoiceBodySchema,
+    body: standardInvoiceBody,
   },
   async function* ({
     safeDb,
@@ -80,7 +81,6 @@ const createInvoice = createSafeHandler(
             organizationId: session.activeOrganizationId,
             workspaceId,
             body: createInvoiceInput(body),
-            now: new Date(),
             recordAuditEvent,
           }),
       ).then((txResult) => txResult.mapError(invoiceCreationError)),

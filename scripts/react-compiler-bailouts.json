@@ -17,7 +17,7 @@
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
-  "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx::FileChatOverlayInner": {
+  "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx::OpenFileChatOverlay": {
     "memos": 5,
     "reasons": ["Cannot access refs during render"]
   },
@@ -37,7 +37,7 @@
     "reasons": ["This value cannot be modified"]
   },
   "apps/web/src/components/chat/needs-matter-card.tsx::MatterPickerSection": {
-    "memos": 0,
+    "memos": 1,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
@@ -93,13 +93,6 @@
       "Cannot access refs during render"
     ]
   },
-  "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
-    "memos": 0,
-    "reasons": [
-      "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/workspaces/table/select-row-content.tsx::SelectRowContent": {
     "memos": 0,
     "reasons": ["This value cannot be modified"]
@@ -117,7 +110,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 62,
+    "memos": 63,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -161,10 +154,6 @@
     "memos": 1,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx::ChatIndexPage": {
-    "memos": 4,
-    "reasons": ["Cannot access refs during render"]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx::RouteComponentInner": {
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
@@ -176,6 +165,12 @@
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx::KanbanColumn": {
     "memos": 0,
     "reasons": ["Use of incompatible library"]
+  },
+  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx::RowActions": {
+    "memos": 0,
+    "reasons": [
+      "`try`/`finally` without `catch` is not supported by React Compiler"
+    ]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx::SelectionActions": {
     "memos": 0,
@@ -193,7 +188,7 @@
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
-  "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx::TemplateStudioChatInner": {
+  "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx::OpenTemplateStudioChat": {
     "memos": 4,
     "reasons": ["Cannot access refs during render"]
   },

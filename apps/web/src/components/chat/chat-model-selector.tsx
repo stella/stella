@@ -25,8 +25,8 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { ChatComposerChipsPending } from "@/components/chat/chat-composer-dock.pending";
 import { ChatConsultPicker } from "@/components/chat/chat-consult-picker";
 import { isAllLocalConsult } from "@/components/chat/chat-consult-picker.logic";
@@ -88,9 +88,7 @@ type TriggerView =
  * computer sees the model chip alone.
  */
 /**
- * A status-row chip keeps its width and its glyph's size in a narrow row (its
- * label truncates inside it instead), and dims while it cannot be used, as a
- * disabled button does.
+ * Keep the glyph visible when a long model name has to shrink.
  */
 const STATUS_CHIP_TRIGGER_CLASS =
   "shrink-0 aria-disabled:cursor-default aria-disabled:opacity-64 [&_svg]:shrink-0";
@@ -460,6 +458,7 @@ const ModelChip = ({
           aria-label={trigger.label}
           className={cn(
             STATUS_CHIP_TRIGGER_CLASS,
+            "min-w-16 shrink",
             trigger.chosen &&
               "bg-accent text-accent-foreground hover:text-accent-foreground",
           )}
@@ -471,10 +470,7 @@ const ModelChip = ({
           tooltip={modelChipTooltip}
         >
           {trigger.icon}
-          {/* A fixed cap, narrower in a narrow status row (a side pane),
-              rather than a chip that shrinks with the row: a menu trigger
-              whose width follows the row re-renders its open menu's
-              positioning as the row settles. */}
+          {/* Leave room for the usage indicator even in the side pane. */}
           <TruncatedText
             className="max-w-36 @max-xl/composer-status:max-w-20"
             render={<BidiText as="span" />}

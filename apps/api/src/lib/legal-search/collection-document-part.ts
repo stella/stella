@@ -2,7 +2,10 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { documentAstSchema, hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  documentAstAnyOrderSchema,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 import {
   emptyAstSchema,
   persistedDecisionSectionsSchema,
@@ -75,7 +78,7 @@ const collectionDocumentBodySchema = v.object({
     v.pipe(v.string(), v.maxLength(COLLECTION_DOCUMENT_BODY_MAX_BYTES)),
   ),
   sections: persistedDecisionSectionsSchema,
-  ast: v.nullable(v.union([documentAstSchema, emptyAstSchema])),
+  ast: v.nullable(v.union([documentAstAnyOrderSchema, emptyAstSchema])),
 });
 
 class CollectionDocumentPartInvalid extends TaggedError(

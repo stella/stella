@@ -260,7 +260,9 @@ describe("case-law analysis writer role", () => {
         });
 
         await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(WRITER_ROLE)}`));
-        const store = createDbAnalysisStore(tx);
+        const store = createDbAnalysisStore(tx, {
+          writer: "restricted-script",
+        });
         const sentinel = await store.claim({
           decisionId,
           fingerprint,

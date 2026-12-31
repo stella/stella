@@ -441,6 +441,7 @@ if (!databaseUrl || !enabled) {
         decisionId,
         sourceId,
         result: observed.observed,
+        printedCaseNumber: observed.printedCaseNumber,
         persistedDecisionDate: observed.persistedDecisionDate,
         storageIdentity: observed.storageIdentity,
         composedSupplements: [],
@@ -1922,12 +1923,10 @@ if (!databaseUrl || !enabled) {
       const results = await withInterleaving({
         databaseUrl,
         reset: async () => {
-          sourceId = (await createSource("uuid-guard-overlap")).id;
-          // A decision's first insert for a country registers the country;
-          // registered up front, the two inserts share nothing but the guard.
-          await db.execute(
-            sql`INSERT INTO case_law_corpus_jurisdictions (country) VALUES ('CZE') ON CONFLICT DO NOTHING`,
-          );
+          // Register both the corpus country and the extraction scope
+          // (country, language) before the two inserts race on a fresh database.
+          sourceId = (await seedBareDecisions("uuid-guard-overlap", 1))
+            .sourceId;
         },
         a: { steps: [insert] },
         b: { steps: [insert] },

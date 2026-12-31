@@ -19,21 +19,26 @@ describe("test workspace setup", () => {
         name: "property request",
         properties: async () => await Promise.reject(new Error("properties")),
         views: async () => firstView,
+        reason: "properties",
       },
       {
         name: "missing file property",
         properties: async () => [],
         views: async () => firstView,
+        reason:
+          "workspace created-missing file property has no file property: []",
       },
       {
         name: "view request",
         properties: async () => fileProperty,
         views: async () => await Promise.reject(new Error("views")),
+        reason: "views",
       },
       {
         name: "missing view",
         properties: async () => fileProperty,
         views: async () => [],
+        reason: "workspace created-missing view has no views",
       },
     ];
 
@@ -57,7 +62,7 @@ describe("test workspace setup", () => {
         );
 
         const rejection = await rejectionOf(result);
-        expect(rejection).toBeInstanceOf(Error);
+        expect(rejection).toMatchObject({ message: failure.reason });
         expect(deletedId).toBe(createdId);
       }),
     );
@@ -96,6 +101,43 @@ describe("deleteTestWorkspace", () => {
       expect(requests).toEqual([
         `DELETE ${deletePath}`,
         `DELETE ${deletePath}`,
+      ]);
+    } finally {
+      await apiRequest.dispose();
+      await server.stop();
+    }
+  });
+
+  test("confirms the unpublished text a test left behind", async () => {
+    const bodies: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const body = await request.text();
+        bodies.push(body);
+        return body === ""
+          ? Response.json(
+              {
+                code: "unsaved_text_would_end",
+                endingText: { confirmation: "asked" },
+              },
+              { status: 409 },
+            )
+          : new Response(null, { status: 204 });
+      },
+    });
+    const apiRequest = await playwrightRequest.newContext();
+    const originalDelete = apiRequest.delete.bind(apiRequest);
+    apiRequest.delete = async (url, options) => {
+      const localUrl = new URL(new URL(url).pathname, server.url);
+      return await originalDelete(localUrl.href, options);
+    };
+
+    try {
+      await deleteTestWorkspace(apiRequest, workspaceId);
+      expect(bodies).toEqual([
+        "",
+        JSON.stringify({ confirmedUnsavedText: "asked" }),
       ]);
     } finally {
       await apiRequest.dispose();

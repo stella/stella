@@ -239,6 +239,9 @@ describe("encryptMcpSecret / decryptMcpSecret", () => {
       userId,
     });
 
-    expect(await rejectionOf(decrypt)).not.toBeNull();
+    // The other organization's key does not open the ciphertext at all.
+    expect(await rejectionOf(decrypt)).toMatchObject({
+      name: "OperationError",
+    });
   });
 });

@@ -11,6 +11,7 @@ test("a skill response retains its invocation and binding", () => {
       id: toSafeId<"agentSkill">(Bun.randomUUIDv7()),
       scope: "private",
       origin: "authored",
+      icon: "cap",
       userId: "skill-author",
       slug: "review-document",
       name: "Review document",

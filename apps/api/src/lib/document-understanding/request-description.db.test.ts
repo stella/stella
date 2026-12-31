@@ -127,14 +127,16 @@ describe("requesting a description", () => {
       runIds: [],
       queuedRunIds: [],
     });
-    expect(await storedRun(runId)).toMatchObject({
-      status: "failed",
-      attemptCount: DOCUMENT_PROCESSING_MAX_ATTEMPTS,
-      errorAt: FAILED_AT,
-      errorCode: "description_failed",
-      finishedAt: FAILED_AT,
-      requestedBy: ids.userA1,
-    });
+    expect(await storedRun(runId)).toEqual(
+      expect.objectContaining({
+        status: "failed",
+        attemptCount: DOCUMENT_PROCESSING_MAX_ATTEMPTS,
+        errorAt: FAILED_AT,
+        errorCode: "description_failed",
+        finishedAt: FAILED_AT,
+        requestedBy: ids.userA1,
+      }),
+    );
 
     // Once the hold has passed, the run is queued again with a fresh budget.
     const after = new Date(FAILED_AT.getTime() + DESCRIPTION_FAILURE_HOLD_MS);
@@ -142,15 +144,17 @@ describe("requesting a description", () => {
       runIds: [runId],
       queuedRunIds: [runId],
     });
-    expect(await storedRun(runId)).toMatchObject({
-      status: "queued",
-      attemptCount: 0,
-      errorAt: null,
-      errorCode: null,
-      finishedAt: null,
-      nextAttemptAt: after,
-      requestedBy: ids.userA2,
-    });
+    expect(await storedRun(runId)).toEqual(
+      expect.objectContaining({
+        status: "queued",
+        attemptCount: 0,
+        errorAt: null,
+        errorCode: null,
+        finishedAt: null,
+        nextAttemptAt: after,
+        requestedBy: ids.userA2,
+      }),
+    );
   });
 
   test("waits on a failed run with a retry scheduled without resetting its budget", async () => {
@@ -176,11 +180,13 @@ describe("requesting a description", () => {
       runIds: [runId],
       queuedRunIds: [],
     });
-    expect(await storedRun(runId)).toMatchObject({
-      status: "failed",
-      attemptCount: 2,
-      nextAttemptAt: retryAt,
-    });
+    expect(await storedRun(runId)).toEqual(
+      expect.objectContaining({
+        status: "failed",
+        attemptCount: 2,
+        nextAttemptAt: retryAt,
+      }),
+    );
   });
 
   test("finds and queues again each organization's own run in one request", async () => {

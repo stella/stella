@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -164,10 +164,12 @@ const entity = (
   ...partial,
 });
 
+type DownloadTableOptions = { matterName?: string; missing?: boolean };
+
 const downloadTable = async (
   format: "csv" | "docx" | "xlsx",
   total: number,
-  missing = false,
+  { matterName = "Lease review", missing = false }: DownloadTableOptions = {},
 ) => {
   const workspaceId = toSafeId<"workspace">("workspace-1");
   const viewId = toSafeId<"workspaceView">("leases");
@@ -181,7 +183,7 @@ const downloadTable = async (
           layout: tableLayout(),
         }),
       },
-      workspaces: { findFirst: async () => ({ name: "Lease review" }) },
+      workspaces: { findFirst: async () => ({ name: matterName }) },
       properties: { findMany: async () => [] },
     },
   });
@@ -262,10 +264,27 @@ describe("table export", () => {
   }
 
   test("does not export a partial review when a document disappears during the read", async () => {
-    const { response, audit } = await downloadTable("csv", 2, true);
+    const { response, audit } = await downloadTable("csv", 2, {
+      missing: true,
+    });
     expect(response).toMatchObject({ code: 409 });
     expect(audit).not.toHaveBeenCalled();
   });
+
+  test.each(["csv", "xlsx", "docx"] as const)(
+    "a matter named after a company downloads as a %s file",
+    async (format) => {
+      const { response } = await downloadTable(format, 1, {
+        matterName: "Alfa s.r.o.",
+      });
+      if (!(response instanceof Response)) {
+        panic("Expected a table download");
+      }
+      expect(response.headers.get("content-disposition")).toBe(
+        `attachment; filename="Alfa s.r.o.${format}"`,
+      );
+    },
+  );
 
   test("adds List columns and values for task-scoped tables", () => {
     const columns = buildExportColumns(
@@ -325,7 +344,15 @@ describe("table export", () => {
       tableLayout({
         hiddenProperties: ["p3", "_updated-at"],
         calculations: [],
-        columnOrder: ["_version", "p2", "missing", "p1"],
+        columnOrder: [
+          "_version",
+          "p2",
+          "missing",
+          "p2",
+          "p3",
+          "_updated-at",
+          "p1",
+        ],
       }),
       [
         { id: "p1", name: "A", tool: manualTool },
@@ -748,7 +775,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx uses the same flag color family as table metadata flags",
-        fc.asyncProperty(fc.constantFrom(...cellFlagIds), async (flagId) => {
+        fc.property(fc.constantFrom(...cellFlagIds), async (flagId) => {
           const columns = buildExportColumns(tableLayout(), [
             { id: "p1", name: "AI status", tool: manualTool },
           ]);
@@ -811,7 +838,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: arbitrary text remains inline string data",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.string({ maxLength: 80 }), {
             minLength: 1,
             maxLength: 20,
@@ -863,7 +890,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: long arbitrary values are capped before XML output",
-        fc.asyncProperty(
+        fc.property(
           fc
             .integer({ min: 1, max: 200 })
             .map((extraChars) =>
@@ -899,7 +926,7 @@ describe("table export", () => {
     async () => {
       await assertProperty(
         "xlsx property: generated column widths stay readable and bounded",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.string({ minLength: 1, maxLength: 40 }), {
             minLength: 1,
             maxLength: 8,

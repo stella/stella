@@ -92,6 +92,11 @@ export const queryPerfRequired = (
         file.startsWith("apps/api/src/lib/search/") ||
         file.startsWith("apps/api/src/handlers/search/") ||
         file.startsWith("apps/api/src/lib/workspaces/") ||
+        // The owner's approval queue (`approval-queue.test.ts`) gates every
+        // change to the queue's reads and to who decides an entry.
+        file.startsWith("apps/api/src/handlers/time-entries/approval-queue/") ||
+        file === "apps/api/src/lib/billing/approval-queue.ts" ||
+        file === "apps/api/src/lib/billing/time-entry-authorization.ts" ||
         // The citation resolution slice the case-law handlers build on.
         file.startsWith("apps/api/src/lib/case-law/citation-") ||
         file.startsWith("apps/api/src/lib/case-law/polarity/") ||

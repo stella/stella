@@ -11,6 +11,7 @@ import type {
   AnyTextAdapter,
   ModelMessage,
   RunErrorEvent,
+  StreamChunk,
   StructuredOutputPart,
   SystemPrompt,
   TokenUsage,
@@ -116,6 +117,7 @@ import {
 import type { ModelRunFinish } from "@/api/lib/errors/provider-call-error";
 import {
   createProviderCallError,
+  kindWithProviderSetup,
   providerFailureKind,
   providerRequestIdFrom,
 } from "@/api/lib/errors/provider-call-failure";
@@ -131,6 +133,7 @@ import {
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
+import { createProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 import {
   AIGenerationCancelledError,
   ChatEmptyCompletionError,
@@ -175,7 +178,10 @@ import type {
   TanStackModelOptions,
 } from "@/api/lib/tanstack-ai-models";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
-import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+import {
+  answeredModelIdOf,
+  tokenUsageFromTerminalChunk,
+} from "@/api/lib/tanstack-ai-usage";
 
 // Preserve the provider and deployment-family discriminants when selecting options.
 type GenerationOptionsModel<
@@ -212,7 +218,6 @@ type SystemPromptOrigin = "server-built" | "embeds-untrusted";
 
 type GenerateTanStackBaseOptions = {
   abortSignal?: AbortSignal | undefined;
-  analytics?: TanStackAIAnalyticsCallbacks | undefined;
   /**
    * The bounded generation this call runs in, as `withGenerationDeadline`
    * hands it to its run: the call's requests count as that generation's.
@@ -255,7 +260,14 @@ type GenerateTanStackBaseOptions = {
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
   temperature?: number | undefined;
 } & AIRequestPolicy &
-  ModelDispatchScope;
+  (
+    | (Extract<ModelDispatchScope, { organizationId: null }> & {
+        analytics?: TanStackAIAnalyticsCallbacks | undefined;
+      })
+    | (Exclude<ModelDispatchScope, { organizationId: null }> & {
+        analytics: TanStackAIAnalyticsCallbacks;
+      })
+  );
 
 type TanStackTextForTaskOptions = GenerateTanStackBaseOptions &
   GenerateTanStackInputOptions;
@@ -1005,16 +1017,41 @@ export const sendThrough = (
   request: ProviderRequest,
   adapter: AnyTextAdapter,
 ): SentRun => {
-  const { attempt, dispatch } = request.send();
+  const { attempt, dispatch, answeredBy } = request.send();
+  // Read as the adapter yields it: the engine reports a structured call's
+  // usage before its middleware sees the event that names the model.
+  const readAnsweredModel = async function* (
+    chunks: AsyncIterable<StreamChunk>,
+  ): AsyncIterable<StreamChunk> {
+    let answered: string | undefined;
+    for await (const chunk of chunks) {
+      if (
+        chunk.type === EventType.RUN_STARTED ||
+        chunk.type === EventType.RUN_FINISHED ||
+        chunk.type === EventType.RUN_ERROR
+      ) {
+        const named = answeredModelIdOf(chunk);
+        // An event without the provider's own name restates the model asked
+        // for (Gemini's run error), which displaces no answering one.
+        if (answered === undefined || named !== adapter.model) {
+          answered = named ?? answered;
+          answeredBy(answered);
+        }
+      }
+      yield chunk;
+    }
+  };
   const chatStream: AnyTextAdapter["chatStream"] = (options) => {
     dispatch();
-    return adapter.chatStream(options);
+    return readAnsweredModel(adapter.chatStream(options));
   };
   const structuredOutput: AnyTextAdapter["structuredOutput"] = async (
     options,
   ) => {
     dispatch();
-    return await adapter.structuredOutput(options);
+    const answer = await adapter.structuredOutput(options);
+    answeredBy(answer.model);
+    return answer;
   };
   const rawStructuredStream = adapter.structuredOutputStream;
   const structuredOutputStream: AnyTextAdapter["structuredOutputStream"] =
@@ -1022,7 +1059,7 @@ export const sendThrough = (
       ? undefined
       : (options) => {
           dispatch();
-          return rawStructuredStream.call(adapter, options);
+          return readAnsweredModel(rawStructuredStream.call(adapter, options));
         };
   const sending = new Proxy(adapter, {
     get: (wrapped, key) => {
@@ -1652,6 +1689,8 @@ const PROVIDER_OWNED_ERROR_KIND = {
   local_runner_model_unavailable: false,
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
+  local_runner_permissions_not_kept: false,
+  local_runner_permissions_changed: false,
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,
@@ -1701,7 +1740,10 @@ const recoveredProviderStatus = ({
     body === undefined
       ? error
       : { cause: body, requestId: providerRequestIdFrom(error) };
-  const kind = providerFailureKind(evidence);
+  const kind = kindWithProviderSetup(
+    providerFailureKind(evidence),
+    createProviderDiagnostic({ model, evidence }),
+  );
   // An answer that arrived but cannot be used is named from the code the
   // engine or adapter reported, whatever else the chain carries: left to the
   // fallback below it would leave as a bare `ModelRunError` and grade as an
@@ -2855,7 +2897,10 @@ export const resolveTanStackTextModel = async (
           modelId,
           orgAIConfig,
           modelLookupTask(lookup),
-          { dataClass: policy.dataClass, modelTier },
+          {
+            dataClass: policy.dataClass,
+            modelTier,
+          },
         )
       : getTanStackTextModelInfoForLookup(lookup, orgAIConfig, {
           organizationId,

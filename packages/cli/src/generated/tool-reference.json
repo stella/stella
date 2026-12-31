@@ -16,7 +16,7 @@
   {
     "access": "destructive",
     "command": ["matter", "delete"],
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "name": "delete_matter",
     "title": "Delete matter"
   },
@@ -107,7 +107,7 @@
   {
     "access": "read",
     "command": ["document", "content"],
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "name": "read_content_across_matters",
     "title": "Read content across matters"
   },
@@ -128,7 +128,7 @@
   {
     "access": "read",
     "command": ["document", "read"],
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "name": "read_document",
     "title": "Read document"
   },
@@ -184,7 +184,7 @@
   {
     "access": "destructive",
     "command": ["document", "field", "set"],
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "name": "set_field_value",
     "title": "Set field value"
   },
@@ -352,7 +352,7 @@
   {
     "access": "destructive",
     "command": ["template", "create"],
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "name": "create_template",
     "title": "Create template"
   },
@@ -394,7 +394,7 @@
   {
     "access": "destructive",
     "command": ["task", "save"],
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "name": "save_task",
     "title": "Save task"
   },
@@ -415,7 +415,7 @@
   {
     "access": "destructive",
     "command": ["clause", "save"],
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "name": "save_clause",
     "title": "Save clause"
   },
@@ -464,7 +464,7 @@
   {
     "access": "destructive",
     "command": ["annotation", "update"],
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "name": "update_reader_annotation",
     "title": "Update reader annotation"
   },
@@ -646,7 +646,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "firm-update"],
-    "description": "Change one firm-wide billing code's code string, label, sort order, or active flag. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded.",
+    "description": "Change one firm-wide billing code's label, sort order or active flag, or a task code's code string. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded. A firm-wide activity code keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.firm.update",
     "title": "billing-codes.firm.update"
   },
@@ -660,7 +660,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "update"],
-    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it.",
+    "description": "Change one billing code's code string, label, sort order, or active flag in a matter. Only the fields you pass are written, the code string must stay unique within the matter for its type, and deactivating a code stops it being offered without rewriting entries already recorded under it. An activity code that rates use keeps its code string: add a new code with that string instead.",
     "name": "capability:billing-codes.update",
     "title": "billing-codes.update"
   },
@@ -856,7 +856,7 @@
   {
     "access": "read",
     "command": ["capability", "clauses", "list"],
-    "description": "List the organization's clause library. Without q, clauses come back newest first with cursor pagination; with q they are matched on the title as a substring or on the clause text as a prefix search, ordered by title, and no cursor is returned. Filter by categoryId. Items carry title, category, language, description, and current version but not the body: read that with clauses.get.",
+    "description": "List the organization's clause library. Without q, clauses come back newest first with cursor pagination; with q they are matched on the title as a substring or on the clause text as a prefix search, ordered by title, and no cursor is returned. Filter by categoryId. Items carry title, category, language, description, a short preview, and current version but not the body: read that with clauses.get.",
     "name": "capability:clauses.list",
     "title": "clauses.list"
   },
@@ -877,7 +877,7 @@
   {
     "access": "write",
     "command": ["capability", "clauses", "update"],
-    "description": "Change a clause's title, category, language, body, description, usage notes, or metadata; only the fields you pass are written. By default a new body is saved as the working copy without touching history. Pass snapshotVersion true to also append a version snapshot and move the current version forward: that is skipped when the body is identical to the latest snapshot, and refused when the clause is at its version limit. Pass expectedBody from your last read to require the working copy still matches; a changed body returns a conflict without writing.",
+    "description": "Change a clause's title, category, language, body, description, usage notes, or metadata; only the fields you pass are written. By default a new body is saved as the working copy without touching history. Pass snapshotVersion true to also append a version snapshot and move the current version forward: that is skipped when the body is identical to the published snapshot, and refused when the clause is at its version limit. Pass expectedBody from your last read to require the working copy still matches; a changed body returns a conflict without writing.",
     "name": "capability:clauses.update",
     "title": "clauses.update"
   },
@@ -1154,7 +1154,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "create"],
-    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused once the organization holds the maximum number of document types.",
+    "description": "Add one document type to the organization's classification list. Its key is slugified from the label and de-duplicated automatically, and the type is appended at the end of the display order. Refused when another document type has the name, and once the organization holds the maximum number of document types.",
     "name": "capability:document-types.create",
     "title": "document-types.create"
   },
@@ -1182,7 +1182,7 @@
   {
     "access": "write",
     "command": ["capability", "document-types", "update"],
-    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder.",
+    "description": "Rename one document type. Only the label changes: the key is immutable, and the display order is set through document-types.reorder. Refused when another document type has the name.",
     "name": "capability:document-types.update",
     "title": "document-types.update"
   },
@@ -1203,7 +1203,7 @@
   {
     "access": "write",
     "command": ["capability", "docx-suggestions", "resolve"],
-    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. An acceptance that names the caller's open edit session stays pending until that edit is finished with the change in it. A suggestion left as it is answers { updated: false } with the reason: not_found, decided (no longer pending), applied_by_other (someone else is applying it), held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out) or session_ended. A linked document-review finding takes the same decision.",
+    "description": "Record a decision on one pending redline suggestion: accepted (with the mode the change was applied in) or rejected. This records the decision only and does not edit the document file, so accept a suggestion only once its change is in the document. An acceptance that names the caller's open edit session stays pending until that edit is finished with the change in it. A suggestion left as it is answers { updated: false } with the reason: not_found, decided (no longer pending), applied_by_other (someone else is applying it), held_in_draft (its change is saved in the caller's unfinished edit; continue that edit to take it out) or session_ended. A rejection also answers ownDraftText: possible when the caller's own unfinished edit of the document may still contain the rejected clause, so check it there; none; or unknown when it could not be read. A linked document-review finding takes the same decision.",
     "name": "capability:docx-suggestions.resolve",
     "title": "docx-suggestions.resolve"
   },
@@ -1245,7 +1245,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "copy"],
-    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
+    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused, and so is a move while an edit holds text that is in no version: nothing moves, and the answer names the document. A move also removes the links between its items and tasks: it is refused with their number until you repeat it with that number as confirmedTaskLinks. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
     "name": "capability:entities.copy",
     "title": "entities.copy"
   },
@@ -1413,7 +1413,7 @@
   {
     "access": "read",
     "command": ["capability", "entities", "versions-list"],
-    "description": "List one document's version history, newest first, with a before cursor for older pages. Each version carries its number, stamp, label, description, the words added and removed against its predecessor, its author, the file attached to it (with its uploadedFileName where the document's name took its place), and, for a file imported from another system, its importOrigin (source, id, original dates and author), and, for a file the member's browser downloaded for a chat, its browserDownload (the file's address, the page it came from when known, and when it arrived); tombstoned versions are left out. The response also names the entity's current version.",
+    "description": "List one document's version history, newest first, with a before cursor for older pages. Each version carries its number, stamp, label, description, the words added and removed against its predecessor, its author, the file attached to it (with its uploadedFileName where the document's name took its place), and, for a file imported from another system, its importOrigin (source, id, original dates and author), and, for a file the member's browser downloaded for a chat, its browserDownload (the file's address, the page it came from when known, and when it arrived), and, for a saved comparison, its unresolvedTrackedChanges (per compared version, the tracked changes that could not be accepted or rejected and are still in its text); tombstoned versions are left out. The response also names the entity's current version.",
     "name": "capability:entities.versions.list",
     "title": "entities.versions.list"
   },
@@ -1532,79 +1532,9 @@
   {
     "access": "write",
     "command": ["capability", "fields", "upsert"],
-    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
+    "description": "Set a document's value for a property (a cell in the matter's table). Pass expectedFieldId from the cell you read, or empty for a blank cell. Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
     "name": "capability:fields.upsert",
     "title": "fields.upsert"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "create"],
-    "description": "Create an automation flow definition in the organization: name, description, ordered steps, a trigger, and whether it is enabled. The definition is validated before it is stored, and a schedule trigger is registered with the scheduler afterwards. Refused once the organization holds its maximum number of flows.",
-    "name": "capability:flows.create",
-    "title": "flows.create"
-  },
-  {
-    "access": "destructive",
-    "command": ["capability", "flows", "delete"],
-    "description": "Permanently delete one automation flow definition from the organization and remove its schedule trigger. Past runs survive on their own definition snapshot; an enabled flow with runs in flight is deleted without warning.",
-    "name": "capability:flows.delete",
-    "title": "flows.delete"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "get"],
-    "description": "Read one flow definition: its name, description, steps, trigger, and enabled flag, plus updatedAt. Send that updatedAt value as expectedUpdatedAt when replacing the definition with flows.update. Use flows.list to browse the organization's flows and flows.runs.get to read a run of one.",
-    "name": "capability:flows.get",
-    "title": "flows.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "list"],
-    "description": "List flow definitions available to the organization, with optional status filtering and pagination.",
-    "name": "capability:flows.list",
-    "title": "flows.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-cancel"],
-    "description": "Cancel a flow run that is still in progress in a matter, returning the run id and the status it settled on. Work already committed by steps that finished is not undone.",
-    "name": "capability:flows.runs.cancel",
-    "title": "flows.runs.cancel"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-get"],
-    "description": "Read one flow run, including its current status, inputs, outputs, steps, and review state.",
-    "name": "capability:flows.runs.get",
-    "title": "flows.runs.get"
-  },
-  {
-    "access": "read",
-    "command": ["capability", "flows", "runs-list"],
-    "description": "List flow runs in a matter, including lifecycle state and pagination metadata.",
-    "name": "capability:flows.runs.list",
-    "title": "flows.runs.list"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-review"],
-    "description": "Resolve a flow run waiting at a review gate: pass decision approved or rejected, with an optional note. The run continues or stops accordingly, and its id and new status come back. Send as stepIndex the index that flows.runs.get lists for the step under review; a decision on a step the run no longer waits on is refused.",
-    "name": "capability:flows.runs.review",
-    "title": "flows.runs.review"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "runs-start"],
-    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
-    "name": "capability:flows.runs.start",
-    "title": "flows.runs.start"
-  },
-  {
-    "access": "write",
-    "command": ["capability", "flows", "update"],
-    "description": "Replace one flow definition's name, description, steps, trigger, and enabled flag. The whole definition is revalidated and written, so this is not a partial update. Read flows.get and send its updatedAt as expectedUpdatedAt; stale snapshots return HTTP 409 (version_conflict) without writing. After a conflict, read the current definition and reconcile the intended changes before retrying. The scheduler row is reconciled afterwards, so changing or removing a schedule trigger, or disabling the flow, also stops it from firing.",
-    "name": "capability:flows.update",
-    "title": "flows.update"
   },
   {
     "access": "write",
@@ -1622,6 +1552,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "inbox", "passed-on-update"],
+    "description": "Pass an item of the caller's Inbox on to a colleague who can open it. The colleague is told, and the item stays under what is with others until it is finished.",
+    "name": "capability:inbox.passed-on.update",
+    "title": "inbox.passed-on.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "inbox", "seen-update"],
     "description": "Mark a new hearing, or a task nobody can change any more, as seen by the caller, or take that back. Refused for anything that has to be finished or dismissed.",
     "name": "capability:inbox.seen.update",
@@ -1630,35 +1567,35 @@
   {
     "access": "write",
     "command": ["capability", "invoice-reports", "monthly-export"],
-    "description": "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
+    "description": "Download a monthly ZIP of accessible invoice PDFs, document, payment and VAT tables, and optional accounting XML by seller and currency. Legacy settlements appear separately in legacy-settlements.csv by record date when present. Current excess payments on selected documents appear in current-excess.csv when present. Use the same month, basis and revision as invoice-reports.monthly.get. Choose none for no XML.",
     "name": "capability:invoice-reports.monthly.export",
     "title": "invoice-reports.monthly.export"
   },
   {
     "access": "read",
     "command": ["capability", "invoice-reports", "monthly-get"],
-    "description": "Preview monthly issued documents and cash movements across accessible matters, grouped by seller and currency. Amounts are minor units. Outstanding is current for the selected documents. Returns the revision needed by invoice-reports.monthly.export.",
+    "description": "Preview monthly issued documents and cash movements across accessible matters, grouped by seller and currency. Received and refunded count recorded payments only. Legacy settlements list their record date separately. Amounts are minor units. Outstanding and currentExcess are current balances on the selected documents, not month-end balances. Returns the revision needed by invoice-reports.monthly.export.",
     "name": "capability:invoice-reports.monthly.get",
     "title": "invoice-reports.monthly.get"
   },
   {
     "access": "write",
     "command": ["capability", "invoices", "corrections-create"],
-    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Edit the replacement, then finalize both with invoices.transition. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
+    "description": "Correct a VAT payer's invoice that already reached the client (its removal.type from invoices.get is correct-only): creates a draft credit note crediting the amount of every line (the work stays billed) and a draft replacement invoice with the original's buyer, dates, currency and lines as editable manual lines, whose correctsInvoiceId names the original. Finalize the credit note first, then edit and finalize the replacement, both with invoices.transition. workOnRemoval from invoices.get says where the work goes if the replacement is deleted or voided. Returns creditNoteId and replacementInvoiceId. Any other invoice is refused: delete it with invoices.delete, or follow the hint of invoice_removal_blocked.",
     "name": "capability:invoices.corrections.create",
     "title": "invoices.corrections.create"
   },
   {
     "access": "write",
     "command": ["capability", "invoices", "create"],
-    "description": "Create a draft invoice from approved, not-yet-invoiced client time entries in a matter, marking them billed. Hourly invoices require billable entries in the invoice currency and calculate time charges from their billed minutes and recorded rates; nothing is converted. The optional invoice number must not already be in use. An omitted number is allocated from the document type’s default series at finalize. Credit notes require an original finalized, sent, or paid invoice in the same matter; creditLines credits lines of the original (full, or an amount) and refuses a line already credited in full with invoice_line_not_creditable. A flat-fee matter snapshots its agreed fee as one protected manual line; selected approved client entries are covered without time charges. Hourly matters reserve time charges against any cap and refuse an excess without write-down. Pass empty timeEntryIds for a draft with manual lines. expenseIds bills approved expenses in the same call. entryAdjustments sets billed minutes and no-charge on included entries first (approvers only). The draft is prefilled like invoices.prefill returns it: the default seller profile (or sellerProfileId), the buyer copied from the matter's client, every line's VAT from the seller's VAT-payer flag and the buyer (not a VAT payer, reverse charge when the client's VAT ID names another country, or the highest organization VAT rate in force), the taxable supply date as the last included work day, and the due date from the client's payment term or 14 days; explicit dueDate and taxableSupplyDate win. Without a seller profile, lines keep 0 % VAT. Credit notes are not prefilled.",
+    "description": "Create a draft invoice from approved, not-yet-invoiced client time entries in a matter, marking them billed. Hourly invoices require billable entries in the invoice currency and calculate time charges from their billed minutes and recorded rates; nothing is converted. The optional invoice number must not already be in use. An omitted number is allocated from the document type’s default series at finalize. Credit notes require an original finalized, sent, or paid invoice in the same matter and take its seller (another is refused with credit_note_seller_differs); creditLines credits lines of the original (full, or an amount) and refuses a line already credited in full with invoice_line_not_creditable. A flat-fee matter snapshots its agreed fee as one protected manual line; selected approved client entries are covered without time charges. Hourly matters reserve time charges against any cap and refuse an excess without write-down. Pass empty timeEntryIds for a draft with manual lines. expenseIds bills approved expenses in the same call. entryAdjustments sets billed minutes and no-charge on included entries first (approvers only). The draft is prefilled like invoices.prefill returns it: the default seller profile (or sellerProfileId), the buyer copied from the matter's client, every line's VAT from the seller's VAT-payer flag and the buyer (not a VAT payer, reverse charge when the client's VAT ID names another country, or the highest organization VAT rate in force), the taxable supply date as the last included work day, and the due date from the client's payment term or 14 days; explicit dueDate and taxableSupplyDate win. Without a seller profile, lines keep 0 % VAT. Credit notes are not prefilled.",
     "name": "capability:invoices.create",
     "title": "invoices.create"
   },
   {
     "access": "destructive",
     "command": ["capability", "invoices", "delete"],
-    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, gap that later numbers exist. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
+    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. For an invoice that replaces a corrected one, workOnRemoval (invoices.get) says what happens to the work billed on the original. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, later_reuses that a later one may, still_used that another invoice of the seller has it too, gap that the series never gives it again. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
     "name": "capability:invoices.delete",
     "title": "invoices.delete"
   },
@@ -1686,7 +1623,7 @@
   {
     "access": "read",
     "command": ["capability", "invoices", "get"],
-    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. removal says how the invoice can be taken back: deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or blocked with reason and nextStep. correctsInvoiceId and correctedInvoice name the invoice a replacement draft corrects. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
+    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice and creditNoteFinal (issued, and it can no longer be voided or reverted to draft), and for an original its creditNotes, each with final; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full). unreservedLineNet is the net left on a line with live credit links, including drafts, or null without links. The invoice total including VAT applies separately. Includes every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. removal says how the invoice can be taken back: deletable-draft, deletable-unsent or deletable-sent-non-vat (invoices.delete, with invoiceNumber and numberRelease), correct-only (invoices.corrections.create), or blocked with reason and nextStep. workOnRemoval says what deleting or voiding it does to its time entries and expenses: freed (unbilled again), or for a replacement freed_when_credited (once the draft creditNoteId is issued), freed_when_reissued (if the reverted credit note is issued again first), partly_freed (what is credited in full) or stays_billed (on invoiceId). correctsInvoiceId and correctedInvoice name the invoice a replacement draft corrects. replacementIssue says whether that draft can be finalized yet: ready, issue_credit_note (finalize creditNoteId first), credit_the_rest (invoiceId is not credited in full), correct_the_vat (its credit notes state other VAT: void one, issue it right) or vat_is_final (the ones that cannot be voided do: delete this draft, bill the work anew); null for any other invoice. draftNumber says whether a draft that was never finalized can take its invoiceNumber: available, or taken (its seller already used it: set another with invoices.update). On a credit note creditNoteReplacement names the invoice that replaces the credited one: waiting (that one is not credited in full yet), waiting_for_vat (as correct_the_vat), vat_is_final, ready (issue it next) or issued. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
     "name": "capability:invoices.get",
     "title": "invoices.get"
   },
@@ -1717,6 +1654,13 @@
     "description": "List a matter's invoices oldest first with cursor pagination, optionally only one documentType, returning each invoice's number (null before numbering), document type, original invoice id and number, reference, status, dates, currency, language, total, and paid and outstanding amounts, but not its line items. Use invoices.get to read the attached time entries and expenses.",
     "name": "capability:invoices.list",
     "title": "invoices.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "invoices", "payment-instructions-create"],
+    "description": "Save a single-matter domestic CZK draft requesting cash or card. Review the method. Set xml to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. Neither a payment nor bank details are recorded. Review invoices.get before issuing with finalize_with_payment_instruction.",
+    "name": "capability:invoices.payment-instructions.create",
+    "title": "invoices.payment-instructions.create"
   },
   {
     "access": "write",
@@ -1777,14 +1721,14 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "transition"],
-    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
+    "description": "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled), or, while an invoice replaces the original, once that one is deleted or voided; such a credit note can be neither voided nor reverted (credit_note_released_work), nor can an invoice that a live one replaces (invoice_replacement_live). After invoices.corrections.create, finalize the credit note first: the replacement is refused with correction_credit_note_first until issued credit notes credit its original in full or the original is voided; until then one with a credited_line may not also carry lines written by hand (credit_note_lines_mixed), and at no time lines with VAT the original does not state. Once the replacement was issued the credit note can be neither voided nor reverted (credit_note_replacement_issued) until the replacement is voided. Voiding releases attached entries; for a replacement, invoices.get workOnRemoval says what happens to the work billed on the invoice it corrects; voiding and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
     "name": "capability:invoices.transition",
     "title": "invoices.transition"
   },
   {
     "access": "write",
     "command": ["capability", "invoices", "update"],
-    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, buyer details as they should read on the document, or the advances it deducts. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type, original invoice, issuing seller profile, and assigned number become immutable after the first finalize, including after reverting to draft; changing one is refused with invoice_issued_identity_locked. Credit notes require an eligible original in the same matter. Currency cannot change while the invoice has lines or attached entries. advanceDeductions replaces the paid advances a draft final invoice (documentType invoice) deducts: each { advanceInvoiceId, amount } takes a gross amount in minor units, at most what the advance has paid and not yet deducted elsewhere, from an issued advance of the same seller, client, matter and currency; [] removes them. Only a draft that was never finalized can set or clear them: a reverted invoice keeps the deductions it was issued with. invoices.get lists the eligible ones as deductibleAdvances. The deduction is split across the advance's VAT rates and takes the VAT it stated, and the invoice's totals and amount due are its lines minus the deductions; refusals carry advance_deduction_refused.",
+    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, buyer details as they should read on the document, or the advances it deducts. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type, original invoice, issuing seller profile, and assigned number become immutable after the first finalize, including after reverting to draft; changing one is refused with invoice_issued_identity_locked. Credit notes require an eligible original in the same matter and keep its seller (credit_note_seller_differs). Currency cannot change while the invoice has lines or attached entries. advanceDeductions replaces the paid advances a draft final invoice (documentType invoice) deducts: each { advanceInvoiceId, amount } takes a gross amount in minor units, at most what the advance has paid and not yet deducted elsewhere, from an issued advance of the same seller, client, matter and currency; [] removes them. Only a draft that was never finalized can set or clear them: a reverted invoice keeps the deductions it was issued with. invoices.get lists the eligible ones as deductibleAdvances. The deduction is split across the advance's VAT rates and takes the VAT it stated, and the invoice's totals and amount due are its lines minus the deductions; refusals carry advance_deduction_refused.",
     "name": "capability:invoices.update",
     "title": "invoices.update"
   },
@@ -1812,7 +1756,7 @@
   {
     "access": "write",
     "command": ["capability", "legal-reader", "annotations-update"],
-    "description": "Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
+    "description": "Pass expectedUpdatedAt from the annotation you read. Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
     "name": "capability:legal-reader.annotations.update",
     "title": "legal-reader.annotations.update"
   },
@@ -2479,14 +2423,14 @@
   {
     "access": "read",
     "command": ["capability", "matters", "correspondence-get"],
-    "description": "Read one matter correspondence record with its filers and attachments. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the linked files as attachments (compare their count with dataBox.expectedAttachmentCount when present to detect incomplete filing), and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
+    "description": "Read one matter correspondence record with its filers and attachments. coverings summarises what forwarders sent with an original (own text, further files); read each in full by its id. coveringOf names the original such a message belongs to. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the linked files as attachments (compare their count with dataBox.expectedAttachmentCount when present to detect incomplete filing), and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
     "name": "capability:matters.correspondence.get",
     "title": "matters.correspondence.get"
   },
   {
     "access": "read",
     "command": ["capability", "matters", "correspondence-list"],
-    "description": "List correspondence filed in a matter, newest received first; filter by channel (email, data_box or pec). When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox (message ID, sender and recipient box IDs, names and reference numbers, delivery and acceptance times); its from and to addresses are box IDs and its subject is the message annotation. A pec record is an uploaded Italian certified email whose certifiedEmail carries the provider's certification data as stated in the file (not verified).",
+    "description": "List correspondence filed in a matter, newest received first; filter by channel (email, data_box or pec). What a forwarder sent with an original (own text, further files) is not an item of its own: the original's coverings carry its sender, the beginning of its text and its number of attachments, and each covering id reads the whole message with the detail read. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox (message ID, sender and recipient box IDs, names and reference numbers, delivery and acceptance times); its from and to addresses are box IDs and its subject is the message annotation. A pec record is an uploaded Italian certified email whose certifiedEmail carries the provider's certification data as stated in the file (not verified).",
     "name": "capability:matters.correspondence.list",
     "title": "matters.correspondence.list"
   },
@@ -2528,7 +2472,7 @@
   {
     "access": "destructive",
     "command": ["capability", "matters", "delete"],
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter with its documents, tasks, fields and chat history, unpublished changes included; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "name": "capability:matters.delete",
     "title": "matters.delete"
   },
@@ -2647,7 +2591,7 @@
   {
     "access": "write",
     "command": ["capability", "matters", "workflow-start"],
-    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds, set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
+    "description": "Start an extraction workflow in a matter, filling the AI columns of the documents that need it. Narrow it with entityIds and propertyIds: a named playbook column whose document type name the matter would no longer give its documents is refused, and without propertyIds such columns are left as they are while the rest run. Set the processing order with entityIdsOrder, and choose serviceTier standard or flex, where flex is the cheaper deferred tier and is refused when the configured provider does not offer it. Returns the run's status, including already-running when one is in flight.",
     "name": "capability:matters.workflow.start",
     "title": "matters.workflow.start"
   },
@@ -2682,7 +2626,7 @@
   {
     "access": "read",
     "command": ["capability", "notifications", "list"],
-    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, flow-run outcomes, announcements) and carry no work state; they are read or unread and nothing else.",
+    "description": "List the caller's own notifications in their active organization, one row per item they are about, newest first, with how many items are unread. Each row says the item's newest news and how many of its events are unread, and whether the caller silenced the item. Notifications are awareness pointers (mentions, comments, finished exports, announcements) and carry no work state; they are read or unread and nothing else.",
     "name": "capability:notifications.list",
     "title": "notifications.list"
   },
@@ -2703,7 +2647,7 @@
   {
     "access": "write",
     "command": ["capability", "number-series", "create"],
-    "description": "Create a document number series in the active organization.",
+    "description": "Create a document number series in the active organization. nextSequence makes the current period start from a later number, such as when numbering moves over from another program.",
     "name": "capability:number-series.create",
     "title": "number-series.create"
   },
@@ -2713,6 +2657,13 @@
     "description": "Set the default active series for its document type.",
     "name": "capability:number-series.default.update",
     "title": "number-series.default.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "number-series", "draft-preview"],
+    "description": "Preview what a number series would give next in the current period before it is created or changed. Pass numberSeriesId for a saved series and nextSequence for the number to count on from. skipped names the first and last number a higher start leaves unused.",
+    "name": "capability:number-series.draft.preview",
+    "title": "number-series.draft.preview"
   },
   {
     "access": "read",
@@ -2731,14 +2682,14 @@
   {
     "access": "read",
     "command": ["capability", "number-series", "preview"],
-    "description": "Preview the next number for a date without reserving it. A concurrent issue can change the result.",
+    "description": "Preview the next number for a date without reserving it: the one an invoice issued now would get, after numbers already used. variesBySeller says that a seller this series numbers already used it and gets a later one. A concurrent issue can change the result.",
     "name": "capability:number-series.preview",
     "title": "number-series.preview"
   },
   {
     "access": "write",
     "command": ["capability", "number-series", "update"],
-    "description": "Update an active number series. Pattern and padding lock after first allocation.",
+    "description": "Update an active number series. Pattern and padding lock after first allocation. nextSequence sets the number the current period counts on from; preview it first with number-series.draft.preview.",
     "name": "capability:number-series.update",
     "title": "number-series.update"
   },
@@ -2953,7 +2904,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (its sole zone or CLDR primary zone, otherwise UTC). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },
@@ -3077,7 +3028,7 @@
   {
     "access": "write",
     "command": ["capability", "playbooks", "applicable-run"],
-    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that hits a limit is skipped while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
+    "description": "Run every applicable playbook over a matter in one pass and materialize their columns onto its table: a playbook with no document-type scope always applies, one scoped to a document type only when that type is present among the matter's classified documents. Each playbook pins its own latest approved version and opens its own per-document runs; a playbook that cannot run is refused while the rest continue. Returns typed per-playbook refusals (code, status, message, hint, retryable), how many playbooks ran, how many columns were materialized, and how many document runs opened. Use playbooks.run for a single playbook.",
     "name": "capability:playbooks.applicable.run",
     "title": "playbooks.applicable.run"
   },
@@ -3217,7 +3168,7 @@
   {
     "access": "write",
     "command": ["capability", "properties", "update"],
-    "description": "Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
+    "description": "Pass expectedUpdatedAt from list_properties. Replace one property's name, value type, and tool (an AI prompt with its dependencies, or manual input) in a matter. A change that affects extraction marks the column, and every column that transitively depends on it, stale so the next run recomputes them. Refused on a circular dependency, on a second document-type classifier, on a file property without a manual-input tool, and on a select fallback that is not one of the supplied options. The dependency rows of a playbook-materialized manual column are preserved rather than rewritten. File types cannot be changed to or from another type. Keep the existing type when renaming; use properties.create for a custom column with another value type.",
     "name": "capability:properties.update",
     "title": "properties.update"
   },
@@ -3341,6 +3292,13 @@
     "title": "rates.entries.update"
   },
   {
+    "access": "write",
+    "command": ["capability", "rates", "first-create"],
+    "description": "Create a matter's first rate table and one person's hourly rate in its currency, effective from the given date. The amount is in minor currency units. If a table already exists, read the current rates before continuing.",
+    "name": "capability:rates.first.create",
+    "title": "rates.first.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "rates", "list"],
     "description": "List a matter's rate tables oldest first with cursor pagination, returning each table's name, currency, default flag, and how many rate lines it holds. Use rates.entries.list for the lines themselves and rates.resolve for the rate that actually applies to a user on a date.",
@@ -3353,6 +3311,13 @@
     "description": "Resolve the effective hourly rate for a user on a given date in a matter. Default tables are tried in order: the matter's, then its client's, then the firm's; the first with an applicable line prices it. Within a table: user plus activity, role plus activity, activity, user, role, then table default. Effective dates apply throughout. Returns the hourly rate in integer minor currency units (e.g. cents), the currency, and source (matter, client or organization: whose table priced it), or nulls when no rate applies.",
     "name": "capability:rates.resolve",
     "title": "rates.resolve"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "rates", "suggestions-list"],
+    "description": "Suggest up to three general hourly rates in integer minor units for an unpriced time entry. The person's usual rate across recent accessible matters comes first, then colleagues' rates in this matter.",
+    "name": "capability:rates.suggestions.list",
+    "title": "rates.suggestions.list"
   },
   {
     "access": "write",
@@ -3630,7 +3595,7 @@
   {
     "access": "write",
     "command": ["capability", "signals", "acceptances-create"],
-    "description": "Accept an inbox signal by taking one of its suggestions. Task and deadline suggestions are created here; for the others the client performs the action and reports what it produced.",
+    "description": "Accept an inbox signal by taking one of its suggestions. Task and deadline suggestions are created here and assigned to the caller, a task with the dueDate given; for the others the client performs the action and reports what it produced.",
     "name": "capability:signals.acceptances.create",
     "title": "signals.acceptances.create"
   },
@@ -3664,6 +3629,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "signals", "reopenings-create"],
+    "description": "Take back the answer to an inbox signal: it is open again for whoever had it. Refused for one accepted as a task or a matter, which is reopened there.",
+    "name": "capability:signals.reopenings.create",
+    "title": "signals.reopenings.create"
+  },
+  {
+    "access": "write",
     "command": ["capability", "signals", "requests-create"],
     "description": "Post a manual request into the inbox: a piece of work for the legal team, optionally scoped to a matter and assigned to a colleague.",
     "name": "capability:signals.requests.create",
@@ -3675,6 +3647,27 @@
     "description": "Snooze an inbox signal until a later time; it returns to the open feed once that time passes.",
     "name": "capability:signals.snoozes.create",
     "title": "signals.snoozes.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "skills", "access-list"],
+    "description": "List who has access to a team skill. Pass skillId for its own grants and those on all team skills, which have a null skillId. Organization owners and admins can instead pass groupId for the grants of one knowhow group. Each grant names one recipient by granteeType and its ID, and a tier: view reads and uses the skill, edit also changes and publishes it, admin also deletes it and changes who has access. Owners and admins of the organization administer every team skill without a grant. canAdmin tells whether you may change these grants with skills.access.update and skills.access.remove. Continue with nextCursor as cursor until null.",
+    "name": "capability:skills.access.list",
+    "title": "skills.access.list"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "skills", "access-remove"],
+    "description": "Take one grant on a team skill away. Pass skillId, granteeType, granteeGroupId and granteeUserId as skills.access.list returned them. Other grants can still give the same person access. Refused with 409 for a member who would remove the last admin grant of a skill, and for the organization's grant on a skill that holds a billing guideline.",
+    "name": "capability:skills.access.remove",
+    "title": "skills.access.remove"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "skills", "access-update"],
+    "description": "Lower an existing tier on a team skill you administer. To add or raise access to one skill, review its files in Share. For all team skills, set or change a tier. Take the target from skills.access.list, or set the ID matching granteeType and use null for the unused IDs; for organization both are null. Only organization owners and admins may pass a null skillId, which covers all team skills. A member cannot lower the last admin grant of a skill.",
+    "name": "capability:skills.access.update",
+    "title": "skills.access.update"
   },
   {
     "access": "read",
@@ -3721,7 +3714,7 @@
   {
     "access": "destructive",
     "command": ["capability", "skills", "delete"],
-    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. Team skills may only be deleted by an admin or owner and private skills only by their author; bundled skills, which cannot be edited, can still be deleted here.",
+    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. A team skill may only be deleted by somebody who administers it and a private one only by its author; bundled skills, which cannot be edited, can still be deleted here.",
     "name": "capability:skills.delete",
     "title": "skills.delete"
   },
@@ -3784,7 +3777,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. `editAccess` is what you may write: `content`, only `enablement` (a skill shipped with stella), or `none`. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. `citesLaw` says whether it cites a provision of a law; `lawSuggestionWaitsUntil` is until when the first suggested wording for a changed one waits for a member's own computer, null when none waits or you may not edit the skill. Pass copyVersion as expectedCopyVersion when editing the skill or its files. Team skills require access through a grant or organization management. A matter or client binding also requires access to the matter or a matter of that client. Only the author sees a private skill.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3942,7 +3935,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409. Pass proposal alone, with updatedAt from skills.proposals.get, to save an open proposal's text as the instructions; it is not accepted by that, and a draft holding other instructions is a 409.",
+    "description": "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command, or its `icon`, a name from the fixed set. Pass command as null to clear it; at least one field is required. Enabling, disabling, the invocation and the icon work on any skill you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409. Pass proposal alone, with updatedAt from skills.proposals.get, to save an open proposal's text as the instructions; it is not accepted by that, and a draft holding other instructions is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },
@@ -4145,7 +4138,7 @@
   {
     "access": "write",
     "command": ["capability", "tasks", "update"],
-    "description": "Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
+    "description": "Pass expectedUpdatedAt from the task (createdAt if updatedAt is null). Change one task in a matter: name, status, priority, due date, list item type, sort order, or the calendar fields of an agenda item (kind, start, end, occurrence, reminder, all-day, time zone, location, meeting URL, availability, sensitivity, organizer, attendees, recurrence). Only the fields you pass are written and a read-only task is refused. Where governed work is enabled a status change also records a lifecycle event, and workflowReason carries the explanation stored with it.",
     "name": "capability:tasks.update",
     "title": "tasks.update"
   },
@@ -4467,7 +4460,7 @@
   {
     "access": "read",
     "command": ["capability", "time-entries", "approval-queue-list"],
-    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an assigned approver. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
+    "description": "List submitted time entries awaiting the signed-in user's approval, including internal work and accessible client matters; drafts a timekeeper has not submitted never appear. Owners/admins also see entries without an approver who can decide them. Optionally filter work dates (from/to, YYYY-MM-DD), timekeeper (member), and matter. Each item carries the timekeeper's and matter's names, logged durationMinutes separately from adjusted billedMinutes, the rate, the last return comment, and the updatedAt to send back in expectedVersions. pendingCount counts the matching entries up to 1000. Follow nextCursor for the next bounded page.",
     "name": "capability:time-entries.approval-queue.list",
     "title": "time-entries.approval-queue.list"
   },
@@ -4803,7 +4796,7 @@
   {
     "access": "write",
     "command": ["capability", "views", "update"],
-    "description": "Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
+    "description": "Send removeUnknownFilters alone to discard only filters this version cannot apply. Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
     "name": "capability:views.update",
     "title": "views.update"
   },
@@ -4824,7 +4817,7 @@
   {
     "access": "write",
     "command": ["capability", "work-obligations", "transition"],
-    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history. Completing or cancelling the task a workflow review gate raised approves or rejects that gate.",
+    "description": "Complete, cancel, or reopen governed work while preserving its lifecycle history.",
     "name": "capability:work-obligations.transition",
     "title": "work-obligations.transition"
   },

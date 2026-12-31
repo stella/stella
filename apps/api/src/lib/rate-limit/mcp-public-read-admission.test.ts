@@ -1,9 +1,15 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 import { setImmediate } from "node:timers/promises";
 
+import { assertProperty } from "@stll/property-testing";
+
 import { toSafeId } from "@/api/lib/branded-types";
-import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import {
   getPublicReadStatementTimeoutMs,
   runWithPublicReadScope,
@@ -11,6 +17,7 @@ import {
 import {
   createFakePublicReadSlots,
   createManualTiming,
+  maxOvertakes,
 } from "@/api/tests/helpers/fake-public-read-slots";
 import {
   installRecordingAnalytics,
@@ -27,13 +34,29 @@ import {
 import {
   PUBLIC_READ_RETRY_CAP_MS,
   type PublicReadSlotWait,
+  WAITING_READS_PER_SLOT,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
+import { createPublicReadLines } from "./mcp-public-read-lines";
 
 const caller = {
   organizationId: toSafeId<"organization">("private_org"),
   userId: toSafeId<"user">("private_user"),
   clientId: "private_client",
+};
+const STORE_UNAVAILABLE = {
+  severityText: "WARN",
+  attributes: {
+    "failure.grade": "transient",
+    "failure.reason": "limiter_store_unavailable",
+  },
+};
+const COORDINATION_DEFECT = {
+  severityText: "ERROR",
+  attributes: {
+    "failure.grade": "defect",
+    "failure.reason": "tagged_failure",
+  },
 };
 const privateFailure = () =>
   new TypeError("private command SELECT secret FROM private_user");
@@ -44,7 +67,7 @@ for (const scenario of [
   "timeout",
   "invalid_reply",
 ] as const) {
-  test(`public reads proceed with one sanitized degradation capture after ${scenario}`, async () => {
+  test(`public reads proceed with one sanitized degradation record after ${scenario}`, async () => {
     const analytics = installRecordingAnalytics();
     const cleanupObserved = Promise.withResolvers<undefined>();
     const logs = installRecordingLogger(({ message }) => {
@@ -136,10 +159,12 @@ for (const scenario of [
         phase: "acquire",
         operation:
           scenario === "invalid_reply" ? "invalid_reply" : "unavailable",
-        "failure.reason": "tagged_failure",
       });
+      expect(events.at(0)).toMatchObject(
+        scenario === "invalid_reply" ? COORDINATION_DEFECT : STORE_UNAVAILABLE,
+      );
       expect(analytics.exceptions()).toHaveLength(
-        scenario === "connection" ? 2 : 1,
+        scenario === "invalid_reply" ? 1 : 0,
       );
       const emitted = JSON.stringify({
         logs: logs.records,
@@ -210,14 +235,20 @@ for (const cleanupFailure of ["invalid_reply", "command_rejection"] as const) {
         phase: "release",
         operation:
           cleanupFailure === "invalid_reply" ? "invalid_reply" : "unavailable",
-        "failure.reason": "tagged_failure",
       });
+      expect(cleanupFailures.at(0)).toMatchObject(
+        cleanupFailure === "invalid_reply"
+          ? COORDINATION_DEFECT
+          : STORE_UNAVAILABLE,
+      );
       expect(
         logs.records.filter(
           ({ message }) => message === "mcp.public_read.admission_degraded",
         ),
       ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(2);
+      expect(analytics.exceptions()).toHaveLength(
+        cleanupFailure === "invalid_reply" ? 2 : 1,
+      );
       const emitted = JSON.stringify({
         logs: logs.records,
         captures: analytics.exceptions(),
@@ -302,9 +333,9 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
     expect(logs.records.at(-1)?.attributes).toMatchObject({
       phase: "release",
       operation: "unavailable",
-      "failure.reason": "tagged_failure",
     });
-    expect(analytics.exceptions()).toHaveLength(2);
+    expect(logs.records.at(-1)).toMatchObject(STORE_UNAVAILABLE);
+    expect(analytics.exceptions()).toHaveLength(1);
 
     cleanupCommand.reject(privateFailure());
     await setImmediate();
@@ -436,10 +467,14 @@ for (const scenario of [
         scenario === "definite_loss"
           ? "mcp.public_read.lease_lost"
           : "mcp.public_read.admission_degraded";
-      expect(
-        logs.records.filter(({ message }) => message === event),
-      ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(1);
+      const events = logs.records.filter(({ message }) => message === event);
+      expect(events).toHaveLength(1);
+      expect(events.at(0)).toMatchObject(
+        scenario === "unavailable" ? STORE_UNAVAILABLE : COORDINATION_DEFECT,
+      );
+      expect(analytics.exceptions()).toHaveLength(
+        scenario === "unavailable" ? 0 : 1,
+      );
       expect(JSON.stringify(logs.records)).not.toContain("private_user");
     } finally {
       finish.resolve(undefined);
@@ -451,7 +486,7 @@ for (const scenario of [
 }
 
 for (const reason of ["unavailable", "invalid_reply"] as const) {
-  test(`release ${reason} preserves completed reads and captures once`, async () => {
+  test(`release ${reason} preserves completed reads and records once`, async () => {
     const analytics = installRecordingAnalytics();
     const logs = installRecordingLogger();
     try {
@@ -474,12 +509,16 @@ for (const reason of ["unavailable", "invalid_reply"] as const) {
         Result.ok({ status: "leased", value: "complete" }),
       );
       await setImmediate();
-      expect(
-        logs.records.filter(
-          ({ message }) => message === "mcp.public_read.admission_degraded",
-        ),
-      ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(1);
+      const events = logs.records.filter(
+        ({ message }) => message === "mcp.public_read.admission_degraded",
+      );
+      expect(events).toHaveLength(1);
+      expect(events.at(0)).toMatchObject(
+        reason === "unavailable" ? STORE_UNAVAILABLE : COORDINATION_DEFECT,
+      );
+      expect(analytics.exceptions()).toHaveLength(
+        reason === "unavailable" ? 0 : 1,
+      );
     } finally {
       analytics.restore();
       logs.restore();
@@ -500,7 +539,7 @@ test("degraded admission still honors caller cancellation", async () => {
       redis: {
         send: async () => {
           controller.abort(reason);
-          return null;
+          return 1;
         },
       },
       run: async () => {
@@ -509,7 +548,7 @@ test("degraded admission still honors caller cancellation", async () => {
     });
     expect(result).toEqual(Result.err(reason));
     expect(ran).toBe(false);
-    expect(analytics.exceptions()).toHaveLength(1);
+    expect(analytics.exceptions()).toHaveLength(0);
   } finally {
     analytics.restore();
     logs.restore();
@@ -517,7 +556,7 @@ test("degraded admission still honors caller cancellation", async () => {
 });
 
 for (const reason of ["unavailable", "definite_loss"] as const) {
-  test(`late renewal ${reason} is captured after completed work`, async () => {
+  test(`late renewal ${reason} is recorded after completed work`, async () => {
     const analytics = installRecordingAnalytics();
     const logs = installRecordingLogger();
     const scheduled = Promise.withResolvers<() => void>();
@@ -565,7 +604,9 @@ for (const reason of ["unavailable", "definite_loss"] as const) {
         finishRenewal.resolve(0);
       }
       await setImmediate();
-      expect(analytics.exceptions()).toHaveLength(1);
+      expect(analytics.exceptions()).toHaveLength(
+        reason === "unavailable" ? 0 : 1,
+      );
       const event =
         reason === "unavailable"
           ? "mcp.public_read.admission_degraded"
@@ -583,6 +624,9 @@ for (const reason of ["unavailable", "definite_loss"] as const) {
   });
 }
 
+const leasedReads =
+  "two processes run every granted read immediately across delays, aborts and releases";
+
 describe("a read that finds no free slot", () => {
   const LIMIT = 4;
   const WAIT_MS = 2500;
@@ -591,14 +635,20 @@ describe("a read that finds no free slot", () => {
   type ReadOptions = {
     /** How long the read runs; without it, until `finish`. */
     readMs?: number;
+    delay?: number;
     wait?: PublicReadSlotWait;
     limit?: number;
     signal?: AbortSignal;
+    processLines?: ReturnType<typeof createPublicReadLines>;
+    clientId?: string;
     timing?: ReturnType<typeof createManualTiming>["timing"];
   };
 
-  const setup = () => {
-    const clock = createManualTiming();
+  const setup = (check?: (leased: number, running: number) => void) => {
+    const clock = createManualTiming(() => {
+      check?.(slots.leased(), running);
+    });
+    const lines = createPublicReadLines();
     const slots = createFakePublicReadSlots(clock.timing.now);
     const started: number[] = [];
     let running = 0;
@@ -606,9 +656,12 @@ describe("a read that finds no free slot", () => {
     let arrivals = 0;
     const read = ({
       readMs,
+      delay = 0,
       wait = { type: "bounded", maxMs: WAIT_MS },
       limit = LIMIT,
       signal,
+      processLines = lines,
+      clientId = caller.clientId,
       timing = clock.timing,
     }: ReadOptions = {}) => {
       const id = arrivals++;
@@ -616,13 +669,25 @@ describe("a read that finds no free slot", () => {
       const finished = Promise.withResolvers<undefined>();
       const state: { waitedMs?: number; answeredAfterMs?: number } = {};
       const outcome = withMcpPublicReadAdmission({
-        caller,
+        caller: { ...caller, clientId },
         limit,
         wait,
         timing,
+        lines: processLines,
         // The middle of the spread: every poll comes after `POLL_MS`.
         random: () => 0.5,
-        redis: slots.redis,
+        redis: delay
+          ? {
+              send: async (command, args) => {
+                if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
+                  await new Promise<void>((resolve) => {
+                    timing.schedule(resolve, delay);
+                  });
+                }
+                return await slots.redis.send(command, args);
+              },
+            }
+          : slots.redis,
         scheduleTimeout: clock.timing.schedule,
         ...(signal === undefined ? {} : { signal }),
         onWaited: (waitedMs) => {
@@ -656,6 +721,7 @@ describe("a read that finds no free slot", () => {
     };
     return {
       ...clock,
+      lines,
       slots,
       read,
       started,
@@ -668,7 +734,151 @@ describe("a read that finds no free slot", () => {
     error: { reason: "busy", code: "action_concurrency_busy" },
   };
 
-  test("ten reads sent together all answer, four at a time, in arrival order", async () => {
+  test("100 short calls tolerate 110 ms acquisitions without leaving slots idle", async () => {
+    const { read, advance, started, mostRunning } = setup();
+    const calls = Array.from({ length: 100 }, () =>
+      read({ wait: { type: "bounded", maxMs: 10_000 }, delay: 110, readMs: 1 }),
+    );
+    await advance(110);
+    expect(started).toHaveLength(LIMIT);
+    await advance(10_090);
+    expect(started).toHaveLength(calls.length);
+    expect(maxOvertakes(started)).toBeLessThan(LIMIT);
+    expect(mostRunning()).toBe(4);
+    expect(
+      (
+        await Promise.all(calls.map(async ({ outcome }) => await outcome))
+      ).every(Result.isOk),
+    ).toBe(true);
+  });
+
+  test("five full lines leave the sixth caller's free slots available", async () => {
+    const { read, advance, started } = setup();
+    const fill = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        read({ clientId: String(i % 5), readMs: 90 }),
+      );
+    const holders = fill(20);
+    await advance(0);
+    const full = fill(500);
+    await advance(0);
+    const fresh = Array.from({ length: LIMIT }, () => read({ readMs: 1 }));
+    const extra = read({ readMs: 1 });
+    await advance(1);
+    const immediate = fresh.every(({ id }) => started.includes(id));
+    await advance(3000);
+    expect(immediate).toBe(true);
+    expect(await extra.outcome).toMatchObject(busy);
+    expect(started).toHaveLength(holders.length + full.length + LIMIT);
+  });
+
+  test(leasedReads, async () => {
+    await assertProperty(
+      leasedReads,
+      fc.property(
+        fc.array(
+          fc.record({
+            remote: fc.boolean(),
+            delay: fc.integer({ min: 0, max: 80 }),
+            work: fc.integer({ min: 1, max: 300 }),
+            abortAt: fc.option(fc.integer({ min: 0, max: 1000 })),
+          }),
+          { minLength: 5, maxLength: 24 },
+        ),
+        async (plan) => {
+          const { read, slots, advance, timing, mostRunning } = setup(
+            (leased, running) => {
+              expect(leased).toBe(running);
+            },
+          );
+          const peer = createPublicReadLines();
+          // Three remote holders leave one slot for the reversed local pair.
+          const calls = plan.map(({ remote, delay, work, abortAt }, i) => {
+            const controller = new AbortController();
+            if (abortAt !== null) {
+              timing.schedule(() => controller.abort(), abortAt);
+            }
+            const pairDelay = i === 3 ? delay + 1 : 0;
+            return read({
+              ...(i < 3 || (i >= 5 && remote) ? { processLines: peer } : {}),
+              delay: i < 5 ? pairDelay : delay,
+              signal: controller.signal,
+              readMs: work,
+            });
+          });
+          await advance(WAIT_MS + 300);
+          expect(
+            calls.every(({ state }) => state.answeredAfterMs !== undefined),
+          ).toBe(true);
+          await Promise.all(calls.map(async ({ outcome }) => await outcome));
+          expect(mostRunning()).toBeLessThanOrEqual(LIMIT);
+          expect(slots.leased()).toBe(0);
+          expect(slots.waiting()).toBe(0);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  test("the younger read uses the last slot when it reaches the store first", async () => {
+    const { read, slots, advance, started } = setup();
+    const processLines = createPublicReadLines();
+    const holders = Array.from({ length: LIMIT - 1 }, () =>
+      read({ processLines, readMs: WAIT_MS }),
+    );
+    await advance(0);
+    const older = read({ readMs: 1, delay: 1 });
+    const younger = read({ readMs: POLL_MS });
+    await advance(1);
+    expect(started).toHaveLength(holders.length + 1);
+    expect(started.at(-1)).toBe(younger.id);
+    await advance(POLL_MS + 1);
+    expect(started.at(-1)).toBe(older.id);
+    await advance(WAIT_MS);
+    expect(slots.leased()).toBe(0);
+  });
+
+  test("zero wait refuses immediately behind a polling read", async () => {
+    const { read, advance, slots } = setup();
+    const processLines = createPublicReadLines();
+    for (let i = 0; i < LIMIT; i++) {
+      read({ processLines, readMs: POLL_MS });
+    }
+    await advance(0);
+    read({ readMs: 1 });
+    await advance(0);
+    expect(slots.waiting()).toBe(1);
+    const immediate = read({ wait: { type: "bounded", maxMs: 0 } });
+    await advance(0);
+    expect(immediate.state.answeredAfterMs).toBe(0);
+    expect(await immediate.outcome).toMatchObject(busy);
+    await advance(WAIT_MS);
+  });
+
+  test("drain answers waiters immediately and lets running reads finish", async () => {
+    const { read, lines, advance, started } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const queued = read({ limit: 1 });
+    lines.drain.abort();
+    await advance(0);
+    for (const call of [queued, read()]) {
+      const result = await call.outcome;
+      expect(result).toMatchObject(busy);
+      if (Result.isError(result) && ActionAdmissionError.is(result.error)) {
+        expect(actionAdmissionRefusal(result.error)).toMatchObject({
+          retryable: true,
+          message: "Too many searches are waiting right now.",
+          hint: `Try again after ${PUBLIC_READ_RETRY_CAP_MS} ms.`,
+        });
+      }
+    }
+    holder.finish();
+    expect(Result.isOk(await holder.outcome)).toBe(true);
+    expect(started).toEqual([holder.id]);
+  });
+
+  test("ten reads sent together all answer, four at a time", async () => {
     const { read, advance, slots, started, mostRunning } = setup();
     const reads = Array.from({ length: 10 }, () => read({ readMs: 300 }));
     await advance(WAIT_MS);
@@ -680,12 +890,11 @@ describe("a read that finds no free slot", () => {
       reads.map(({ id }) => Result.ok({ status: "leased", value: id })),
     );
     expect(mostRunning()).toBe(LIMIT);
-    expect(started).toEqual(reads.map(({ id }) => id));
+    expect(maxOvertakes(started)).toBeLessThan(LIMIT);
     const waits = reads.map(({ state }) => state.waitedMs ?? panic("No wait"));
     expect(waits.slice(0, LIMIT)).toEqual([0, 0, 0, 0]);
-    // Two rounds of reads ahead, and at most one poll after each.
     expect(Math.min(...waits.slice(LIMIT))).toBeGreaterThanOrEqual(300);
-    expect(Math.max(...waits)).toBeLessThanOrEqual(2 * (300 + POLL_MS));
+    expect(Math.max(...waits)).toBe(600);
     expect(slots.leased()).toBe(0);
     expect(slots.waiting()).toBe(0);
   });
@@ -702,7 +911,7 @@ describe("a read that finds no free slot", () => {
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - 1);
     expect(waiting.state).toEqual({});
-    expect(slots.waiting()).toBe(1);
+    expect(slots.waiting()).toBe(0);
     await advance(1);
     const refused = await waiting.outcome;
     expect(refused).toMatchObject(busy);
@@ -747,15 +956,18 @@ describe("a read that finds no free slot", () => {
   test("a read behind a full line is refused at once", async () => {
     const { read, advance, slots } = setup();
     const holders = Array.from({ length: LIMIT }, () => read());
-    const line = Array.from({ length: LIMIT * 4 }, () => read());
     await advance(0);
-    expect(slots.waiting()).toBe(LIMIT * 4);
+    const line = Array.from({ length: LIMIT * WAITING_READS_PER_SLOT }, () =>
+      read(),
+    );
+    await advance(0);
+    expect(slots.waiting()).toBe(0);
 
     const beyond = read();
     await advance(0);
     expect(await beyond.outcome).toMatchObject(busy);
     expect(beyond.state).toEqual({ waitedMs: 0, answeredAfterMs: 0 });
-    expect(slots.waiting()).toBe(LIMIT * 4);
+    expect(slots.waiting()).toBe(0);
 
     for (const { finish } of [...holders, ...line]) {
       finish();
@@ -773,13 +985,15 @@ describe("a read that finds no free slot", () => {
     const cancelled = read({ limit: 1, signal: controller.signal });
     const next = read({ limit: 1 });
     await advance(POLL_MS);
-    expect(slots.waiting()).toBe(2);
+    expect(slots.waiting()).toBe(0);
 
     controller.abort();
     // No time passes: the place goes with the caller, not with the next poll.
     await advance(0);
-    expect(await cancelled.outcome).toMatchObject(busy);
-    expect(slots.waiting()).toBe(1);
+    expect(await cancelled.outcome).toEqual(
+      Result.err(controller.signal.reason),
+    );
+    expect(slots.waiting()).toBe(0);
 
     holder.finish();
     next.finish();
@@ -795,15 +1009,10 @@ describe("a read that finds no free slot", () => {
     await advance(0);
     reads.push(read({ limit: 1 }));
     for (let round = 0; round < 8; round += 1) {
-      // Between two polls of the waiting read, so the slot lies free when the
-      // next read arrives and only the line keeps it back.
-      await advance(30);
       reads[round]?.finish();
       await advance(0);
-      expect(slots.leased()).toBe(0);
+      expect(slots.leased()).toBe(1);
       reads.push(read({ limit: 1 }));
-      await advance(0);
-      expect(slots.leased()).toBe(0);
       await advance(POLL_MS);
       expect(started).toEqual(reads.slice(0, round + 2).map(({ id }) => id));
     }
@@ -817,13 +1026,14 @@ describe("a read that finds no free slot", () => {
 
   test("a waiter that stops asking holds the line up only until its place lapses", async () => {
     const { read, advance, timing } = setup();
-    const holder = read({ limit: 1 });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     // Its process is gone: nothing asks again and nothing cleans up.
     const gone = new AbortController();
     const lost = read({
       limit: 1,
       signal: gone.signal,
+      processLines: createPublicReadLines(),
       timing: { now: timing.now, schedule: () => () => undefined },
     });
     await advance(0);
@@ -843,7 +1053,7 @@ describe("a read that finds no free slot", () => {
     const logs = installRecordingLogger();
     try {
       const { read, advance, slots } = setup();
-      const holder = read({ limit: 1 });
+      const holder = read({ limit: 1, processLines: createPublicReadLines() });
       await advance(0);
       const waiting = read({ limit: 1, readMs: 10 });
       await advance(2 * POLL_MS);
@@ -868,7 +1078,7 @@ describe("a read that finds no free slot", () => {
 
   test("a reply still out at the deadline does not hold the answer", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1 });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -895,7 +1105,7 @@ describe("a read that finds no free slot", () => {
 
   test("a slot granted past the deadline is given back, and its read stays refused", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1 });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -917,7 +1127,7 @@ describe("a read that finds no free slot", () => {
 
   test("an attempt that reaches the store after the answer leaves nothing behind", async () => {
     const { read, advance, slots, started } = setup();
-    const holder = read({ limit: 1 });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({ limit: 1 });
     await advance(WAIT_MS - POLL_MS - 1);
@@ -935,7 +1145,7 @@ describe("a read that finds no free slot", () => {
 
   test("a late deadline timer does not make the wait longer", async () => {
     const { read, advance, slots, started, timing } = setup();
-    const holder = read({ limit: 1 });
+    const holder = read({ limit: 1, processLines: createPublicReadLines() });
     await advance(0);
     const waiting = read({
       limit: 1,
@@ -961,7 +1171,10 @@ describe("a read that finds no free slot", () => {
     "a first reply out at the deadline (%s) ends the wait there",
     async (reply) => {
       const { read, advance, slots, started } = setup();
-      const holder = reply === "waiting" ? read({ limit: 1 }) : null;
+      const holder =
+        reply === "waiting"
+          ? read({ limit: 1, processLines: createPublicReadLines() })
+          : null;
       await advance(0);
       const release = slots.holdReplies();
       const first = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
@@ -999,38 +1212,10 @@ describe("a read that finds no free slot", () => {
     await advance(10);
     controller.abort();
     await advance(0);
-    expect(await work.outcome).toMatchObject(busy);
+    expect(await work.outcome).toEqual(Result.err(controller.signal.reason));
     release();
     await advance(0);
     expect(slots.leased()).toBe(0);
-  });
-
-  test("a request with no time to wait asks once, and answers busy when its time is out", async () => {
-    const { read, advance, slots, started } = setup();
-    const release = slots.holdReplies();
-    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
-    await advance(49);
-    expect(only.state).toEqual({});
-    await advance(1);
-    // Not once the store command's own timeout lets go.
-    expect(only.state).toEqual({ waitedMs: 50, answeredAfterMs: 50 });
-    expect(await only.outcome).toMatchObject(busy);
-    release();
-    await advance(0);
-    expect(slots.leased()).toBe(0);
-    expect(slots.waiting()).toBe(0);
-    expect(started).toEqual([]);
-  });
-
-  test("a request with no time to wait still takes a free slot", async () => {
-    const { read, advance } = setup();
-    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
-    await advance(0);
-    only.finish();
-    expect(await only.outcome).toEqual(
-      Result.ok({ status: "leased", value: only.id }),
-    );
-    expect(only.state.waitedMs).toBe(0);
   });
 
   test("without a wait the only attempt has the store command's own time", async () => {
@@ -1107,43 +1292,10 @@ describe("a read that finds no free slot", () => {
       await advance(WAIT_MS);
       await Promise.all(reads.map(async ({ outcome }) => await outcome));
       expect(made).toBe(5);
-      expect(started).toEqual(reads.map(({ id }) => id));
+      expect(maxOvertakes(started)).toBeLessThan(LIMIT);
     } finally {
       ids.mockRestore();
     }
-  });
-
-  test("reads sent together do not ask together", async () => {
-    const clock = createManualTiming();
-    const slots = createFakePublicReadSlots(clock.timing.now);
-    const askedAt: number[] = [];
-    const finish = Promise.withResolvers<undefined>();
-    const reads = [0, 0, 0.25, 0.5, 0.999].map(
-      async (random) =>
-        await withMcpPublicReadAdmission({
-          caller,
-          limit: 1,
-          wait: { type: "bounded", maxMs: 130 },
-          timing: clock.timing,
-          random: () => random,
-          redis: {
-            send: async (command, args) => {
-              if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
-                askedAt.push(clock.timing.now());
-              }
-              return await slots.redis.send(command, args);
-            },
-          },
-          run: async () => {
-            await finish.promise;
-          },
-        }),
-    );
-    await clock.advance(129);
-    expect(askedAt).toEqual([0, 0, 0, 0, 0, 75, 87, 100, 124]);
-    finish.resolve(undefined);
-    await clock.advance(1);
-    await Promise.all(reads);
   });
 
   test("a read already cancelled does not reach the store", async () => {

@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import * as v from "valibot";
 
@@ -489,7 +489,7 @@ describe("legislation wording publication", () => {
     const reached = new Set<boolean>();
     await assertProperty(
       "the database stores exactly the evidence the contract admits",
-      fc.asyncProperty(evidence, async (value) => {
+      fc.property(evidence, async (value) => {
         const admitted = v.is(legislationWordingPublicationSchema, value);
         reached.add(admitted);
         expect(await stores(asStored(value))).toBe(admitted);

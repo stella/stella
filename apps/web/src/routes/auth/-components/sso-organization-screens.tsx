@@ -112,7 +112,7 @@ const SsoScreenLayout = ({
           {logo}
           <Heading
             className="min-w-0 flex-1 wrap-break-word"
-            level={2}
+            level={1}
             variant="display"
           >
             {title}

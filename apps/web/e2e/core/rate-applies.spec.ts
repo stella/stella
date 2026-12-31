@@ -179,7 +179,9 @@ test(
         .first()
         .click(ready);
       const form = page.getByRole("dialog", { name: "Log time" });
-      await form.getByRole("spinbutton", { name: "Hours" }).fill("1");
+      await form
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("1h");
       await form
         .getByRole("textbox", { name: "Description", exact: true })
         .fill(NARRATIVE);

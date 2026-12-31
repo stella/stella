@@ -63,9 +63,17 @@ type ChatRef = {
 /** A comment in a chat: the chat, opened at the comment. */
 type ChatCommentRef = ChatRef & { commentId: SafeId<"comment"> };
 
+/** An item of the Inbox, which opens there. */
+type SignalRef = {
+  entityType: typeof NOTIFICATION_ENTITY_TYPE.SIGNAL;
+  entityId: SafeId<"signal">;
+  /** The item's matter; null for one outside any. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
 /**
  * What each kind points at. The pointer is derived from the kind, not chosen
- * per call, so a producer cannot file a flow-run notification against a report
+ * per call, so a producer cannot file a task notification against a report
  * export id.
  *
  * `workspaceId` travels with the pointer because every target route is
@@ -105,6 +113,10 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   };
   [NOTIFICATION_KIND.CHAT_COMMENT]: ChatCommentRef;
   [NOTIFICATION_KIND.CHAT_SHARED]: ChatRef;
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: SignalRef;
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: SignalRef;
   [NOTIFICATION_KIND.TASK_ASSIGNED]: {
     entityType: "task";
     entityId: SafeId<"entity">;
@@ -120,24 +132,21 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
     entityId: SafeId<"reportExport">;
     workspaceId: SafeId<"workspace">;
   };
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: {
-    entityType: "flow_run";
-    entityId: SafeId<"flowRun">;
-    workspaceId: SafeId<"workspace">;
-  };
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: {
-    entityType: "flow_run";
-    entityId: SafeId<"flowRun">;
-    workspaceId: SafeId<"workspace">;
-  };
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: {
-    entityType: "flow_run";
-    entityId: SafeId<"flowRun">;
-    workspaceId: SafeId<"workspace">;
-  };
   // The chat the member asked to hear about; a chat outside a matter has no
   // workspace, and the link opens it from the chat list.
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ChatRef;
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: {
+    entityType: typeof NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP;
+    entityId: SafeId<"correspondenceDropLog">;
+    workspaceId: SafeId<"workspace">;
+  };
+  // The draft itself, since its document may be gone; it opens in the list of
+  // its matter's saved drafts.
+  [NOTIFICATION_KIND.DRAFT_KEPT]: {
+    entityType: typeof NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT;
+    entityId: SafeId<"desktopEditSession">;
+    workspaceId: SafeId<"workspace">;
+  };
   [NOTIFICATION_KIND.ANNOUNCEMENT]: {
     entityType: null;
     entityId: null;
@@ -290,17 +299,13 @@ const insertNotifications = async (
       if (values.length === 0) {
         return [];
       }
-      return await tx
+      const written = await tx
         .insert(notifications)
         .values(values)
         .onConflictDoNothing()
-        .returning({
-          id: notifications.id,
-          kind: notifications.kind,
-          userId: notifications.userId,
-          organizationId: notifications.organizationId,
-          inInbox: notifications.inInbox,
-        });
+        .returning({ id: notifications.id });
+      const writtenIds = new Set(written.map(({ id }) => id));
+      return values.filter(({ id }) => writtenIds.has(id));
     });
     pushEach(inserted, batchRows);
   }

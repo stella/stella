@@ -146,39 +146,47 @@ export const postgresSelectionOf = (
     : { mode: "all" };
 };
 
+/**
+ * Whether the changed paths alone keep the full suite, before discovery and
+ * the import graph. Only the graph follows the generated API sources, so a
+ * plan that ends here does not need them. Throws when a source it reads is
+ * unreadable, which is no answer.
+ */
+export const changedPathsKeepFullSuite = ({
+  event,
+  scopeUnknown,
+  changed,
+  root = repositoryRoot,
+}: PlanPostgresTestsOptions): boolean => {
+  if (
+    (event !== "merge_group" && event !== "pull_request") ||
+    scopeUnknown ||
+    changed.length === 0 ||
+    changed.some(hasApiWideningRule)
+  ) {
+    return true;
+  }
+  const plannerFiles = plannerSourceFiles();
+  // Only named, non-runtime paths may bypass the conservative outside-graph
+  // guard. Markdown ownership remains authoritative for documentation read
+  // by code, and selector tooling retains its explicit widening rules.
+  return changed.some(
+    (file) =>
+      plannerFiles.has(file) ||
+      (!isPostgresNoImpactPath(file, root) &&
+        !file.startsWith(".github/") &&
+        !/^(?:apps|packages)\/[^/]+\/.+\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file)),
+  );
+};
+
 export const planPostgresTests = async ({
   event,
   scopeUnknown,
   changed,
   root = repositoryRoot,
 }: PlanPostgresTestsOptions): Promise<GatedTestSelection> => {
-  if (
-    (event !== "merge_group" && event !== "pull_request") ||
-    scopeUnknown ||
-    changed.length === 0 ||
-    // A full-suite rule is conclusive before discovery or import-graph work.
-    changed.some(hasApiWideningRule)
-  ) {
-    return { mode: "all" };
-  }
-
   const planned = await Result.tryPromise(async () => {
-    const plannerFiles = plannerSourceFiles();
-    if (changed.some((file) => plannerFiles.has(file))) {
-      return { mode: "all" } as const;
-    }
-
-    // Only named, non-runtime paths may bypass the conservative outside-graph
-    // guard. Markdown ownership remains authoritative for documentation read
-    // by code, and selector tooling retains its explicit widening rules.
-    if (
-      changed.some(
-        (file) =>
-          !isPostgresNoImpactPath(file, root) &&
-          !file.startsWith(".github/") &&
-          !/^(?:apps|packages)\/[^/]+\/.+\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file),
-      )
-    ) {
+    if (changedPathsKeepFullSuite({ event, scopeUnknown, changed, root })) {
       return { mode: "all" } as const;
     }
 
@@ -234,25 +242,33 @@ export const planPostgresTests = async ({
   return planned.value;
 };
 
-if (import.meta.main) {
-  const input = Result.try(() =>
-    readFileSync(
-      path.join(
-        process.env["RUNNER_TEMP"] ?? panic("Missing RUNNER_TEMP"),
-        "api-test-changed-paths",
-      ),
-      "utf-8",
-    )
-      .split("\0")
-      .filter(Boolean),
+/** Asks only for the answer the changed paths give, on standard output. */
+const CHANGED_PATHS_ONLY = "--changed-paths-only";
+
+const readPlanInput = () => ({
+  event: process.env["EVENT_NAME"] ?? "",
+  scopeUnknown: process.env["API_SCOPE_UNKNOWN"] !== "false",
+  changed: readFileSync(
+    path.join(
+      process.env["RUNNER_TEMP"] ?? panic("Missing RUNNER_TEMP"),
+      "api-test-changed-paths",
+    ),
+    "utf-8",
+  )
+    .split("\0")
+    .filter(Boolean),
+});
+
+if (import.meta.main && process.argv.includes(CHANGED_PATHS_ONLY)) {
+  // A failure exits non-zero: the caller then prepares the import graph.
+  process.stdout.write(
+    changedPathsKeepFullSuite(readPlanInput()) ? "full-suite\n" : "graph\n",
   );
+} else if (import.meta.main) {
+  const input = Result.try(readPlanInput);
   const selection = input.isErr()
     ? ({ mode: "all" } as const)
-    : await planPostgresTests({
-        event: process.env["EVENT_NAME"] ?? "",
-        scopeUnknown: process.env["API_SCOPE_UNKNOWN"] !== "false",
-        changed: input.value,
-      });
+    : await planPostgresTests(input.value);
   const reasons = {
     all: "Full coverage retained: event policy, widening rule, selection size, or uncertain analysis.",
     none: "No Postgres files affected by the changed runtime import graph.",

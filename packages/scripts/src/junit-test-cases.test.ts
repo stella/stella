@@ -166,6 +166,7 @@ test("keeps a reference that is no XML entity as written, and reads paths with `
     file: "src/chat/a.test.ts",
     fullName: "&AMP; &Lt; &nbsp; ABC &#99999999; &",
     name: "&AMP; &Lt; &nbsp; ABC &#99999999; &",
+    scopes: [],
     line: undefined,
     ms: undefined,
     skipped: false,

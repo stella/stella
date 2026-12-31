@@ -23,6 +23,10 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { FieldDiffs } from "@/api/lib/audit-log";
 import {
+  creditNoteSellerRefusal,
+  readCreditNoteSeller,
+} from "@/api/lib/billing/credit-note-seller";
+import {
   advanceDeductionsInputSchema,
   applyAdvanceDeductionChange,
   planAdvanceDeductionChange,
@@ -34,6 +38,8 @@ import {
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
 import { recalculateInvoiceTotals } from "@/api/lib/billing/invoice-lines";
+import { paymentInstructionRefusal } from "@/api/lib/billing/invoice-payment-instruction";
+import { addressCountry } from "@/api/lib/billing/invoice-prefill.logic";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -47,6 +53,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
 const updateInvoiceBodySchema = v.object({
+  // Instructions belong to the original draft and cannot be patched away.
+  paymentInstruction: v.exactOptional(v.never()),
   invoiceNumber: v.exactOptional(
     v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   ),
@@ -84,6 +92,26 @@ const updateInvoiceBodySchema = v.object({
   advanceDeductions: v.exactOptional(advanceDeductionsInputSchema),
 });
 
+const retainsInstruction = (
+  existing: NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>,
+  body: v.InferOutput<typeof updateInvoiceBodySchema>,
+) => {
+  if (Object.hasOwn(body, "paymentInstruction")) {
+    return false;
+  }
+  if (
+    existing.paymentInstruction !== null &&
+    ((body.documentType ?? existing.documentType) !== existing.documentType ||
+      (body.sellerProfileId !== undefined &&
+        body.sellerProfileId !== existing.sellerProfileId) ||
+      (body.currency !== undefined && body.currency !== existing.currency) ||
+      (body.buyerCountry !== undefined &&
+        addressCountry(body.buyerCountry) !== "CZ"))
+  ) {
+    return false;
+  }
+  return true;
+};
 const BUYER_FIELDS = [
   "buyerName",
   "buyerRegistrationId",
@@ -119,8 +147,7 @@ type InvoiceUpdateChanges = Partial<InvoiceUpdateSource>;
 type InvoiceUpdateResult =
   | { status: "updated"; id: SafeId<"invoice"> }
   | { status: "not-updated" }
-  | { status: "currency-has-entries" }
-  | { status: "seller-profile-not-found" };
+  | { status: "currency-has-entries" };
 
 const buildInvoiceUpdateAuditChanges = (
   existing: InvoiceUpdateSource,
@@ -244,17 +271,20 @@ const updateDraftRow = async (
   {
     invoiceId,
     workspaceId,
+    documentType,
     set,
   }: {
     invoiceId: SafeId<"invoice">;
     workspaceId: SafeId<"workspace">;
+    /** Always written: an edit of the deductions alone names no other column. */
+    documentType: InvoiceDocumentType;
     set: Partial<typeof invoices.$inferInsert>;
   },
 ) =>
   // audit: skip - the calling update records the changed fields
   await tx
     .update(invoices)
-    .set(set)
+    .set({ ...set, documentType })
     .where(
       and(
         eq(invoices.id, invoiceId),
@@ -293,7 +323,7 @@ const creditedLinesPinDocument = async (
 ) =>
   (next.documentType !== existing.documentType ||
     next.originalInvoiceId !== existing.originalInvoiceId) &&
-  (await invoiceHasCreditedLines(tx, existing.id, "any"))
+  (await invoiceHasCreditedLines(tx, existing.id))
     ? new HandlerError({
         status: 409,
         code: "invoice_line_not_creditable",
@@ -357,6 +387,54 @@ const sellerProfileIsAvailable = async (
   return profile !== undefined;
 };
 
+type SellerChangeOptions = {
+  existing: IssuedIdentity;
+  next: IssuedIdentity;
+  requestedSellerId: SafeId<"sellerProfile"> | null | undefined;
+  workspaceId: SafeId<"workspace">;
+  organizationId: SafeId<"organization">;
+};
+const sellerChangeRefusal = async (
+  tx: Transaction,
+  {
+    existing,
+    next,
+    requestedSellerId,
+    workspaceId,
+    organizationId,
+  }: SellerChangeOptions,
+): Promise<HandlerError | null> => {
+  const creditedSellerId = await readCreditNoteSeller(tx, next, workspaceId);
+  // A draft stored with another seller stays editable otherwise.
+  if (
+    creditedSellerId !== null &&
+    next.sellerProfileId !== creditedSellerId &&
+    (next.sellerProfileId !== existing.sellerProfileId ||
+      next.documentType !== existing.documentType ||
+      next.originalInvoiceId !== existing.originalInvoiceId)
+  ) {
+    return creditNoteSellerRefusal(creditedSellerId);
+  }
+  if (
+    requestedSellerId === undefined ||
+    requestedSellerId === null ||
+    // The original's seller is right for its credit note even when archived.
+    requestedSellerId === creditedSellerId ||
+    (await sellerProfileIsAvailable(tx, {
+      sellerProfileId: requestedSellerId,
+      organizationId,
+    }))
+  ) {
+    return null;
+  }
+  return new HandlerError({
+    status: 400,
+    code: "seller_profile_not_found",
+    message: "Seller profile not found or archived",
+    hint: "List seller profiles with seller-profiles.list and pass an active sellerProfileId.",
+  });
+};
+
 const updateInvoice = createSafeHandler(
   {
     effect: "write",
@@ -371,7 +449,8 @@ const updateInvoice = createSafeHandler(
       "profile, and assigned number become immutable after the first finalize, " +
       "including after reverting to draft; changing one is refused with " +
       "invoice_issued_identity_locked. Credit notes " +
-      "require an eligible original in the same matter. Currency cannot change while " +
+      "require an eligible original in the same matter and keep its seller " +
+      "(credit_note_seller_differs). Currency cannot change while " +
       "the invoice has lines or attached entries. advanceDeductions replaces the " +
       "paid advances a draft final invoice (documentType invoice) deducts: each " +
       "{ advanceInvoiceId, amount } takes a gross amount in minor units, at most " +
@@ -420,8 +499,8 @@ const updateInvoice = createSafeHandler(
     const set = {
       ...changedFields,
       ...changedBuyerFields,
-      updatedAt: new Date(),
     };
+    const now = new Date();
 
     const result = yield* Result.await(
       resultTx(
@@ -449,13 +528,19 @@ const updateInvoice = createSafeHandler(
             changedFields.originalInvoiceId === undefined
               ? existing.originalInvoiceId
               : changedFields.originalInvoiceId;
-          const issued = issuedIdentityRefusal(existing, {
+          const next = {
             documentType,
             originalInvoiceId,
             sellerProfileId:
               changedFields.sellerProfileId === undefined
                 ? existing.sellerProfileId
                 : changedFields.sellerProfileId,
+          };
+          if (!retainsInstruction(existing, body)) {
+            return Result.err(paymentInstructionRefusal());
+          }
+          const issued = issuedIdentityRefusal(existing, {
+            ...next,
             invoiceNumber: changedFields.invoiceNumber,
           });
           if (issued !== null) {
@@ -496,15 +581,15 @@ const updateInvoice = createSafeHandler(
             return Result.err(valid.error);
           }
 
-          const { sellerProfileId } = changedFields;
-          if (sellerProfileId !== undefined && sellerProfileId !== null) {
-            const profile = await sellerProfileIsAvailable(tx, {
-              sellerProfileId,
-              organizationId: session.activeOrganizationId,
-            });
-            if (!profile) {
-              return Result.ok({ status: "seller-profile-not-found" });
-            }
+          const seller = await sellerChangeRefusal(tx, {
+            existing,
+            next,
+            requestedSellerId: changedFields.sellerProfileId,
+            workspaceId,
+            organizationId: session.activeOrganizationId,
+          });
+          if (seller !== null) {
+            return Result.err(seller);
           }
 
           if (
@@ -533,15 +618,19 @@ const updateInvoice = createSafeHandler(
             (documentType === "credit_note") !==
             (existing.documentType === "credit_note");
           if (signChanged) {
-            await negateLineAmounts(tx, params.invoiceId, set.updatedAt);
+            await negateLineAmounts(tx, params.invoiceId, now);
           }
 
           const scope = { invoiceId: params.invoiceId, workspaceId };
-          const updated = await updateDraftRow(tx, { ...scope, set });
+          const updated = await updateDraftRow(tx, {
+            ...scope,
+            documentType,
+            set,
+          });
           const written = await applyAdvanceDeductionChange(
             tx,
             deductionChange.value,
-            { ...scope, now: set.updatedAt, recordAuditEvent },
+            { ...scope, now, recordAuditEvent },
           );
           if (written.isErr()) {
             return Result.err(written.error);
@@ -550,7 +639,6 @@ const updateInvoice = createSafeHandler(
             const totals = await recalculateInvoiceTotals(
               tx,
               scope,
-              set.updatedAt,
               recordAuditEvent,
             );
             if (totals.isErr()) {
@@ -574,14 +662,6 @@ const updateInvoice = createSafeHandler(
       ),
     );
 
-    if (result.status === "seller-profile-not-found") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Seller profile not found or archived",
-        }),
-      );
-    }
     if (result.status === "currency-has-entries") {
       return Result.err(
         new HandlerError({

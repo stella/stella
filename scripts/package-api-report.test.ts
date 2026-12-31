@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -29,6 +29,7 @@ import {
   checkPackageApi,
   generateApiReport,
   printCanonicalDeclaration,
+  reportIsCurrent,
 } from "./package-api-report";
 import { selectReportPackages } from "./package-api-report-write";
 
@@ -158,6 +159,7 @@ test("additions require regeneration and then pass without a major changeset", a
   expect(await run(root)).toEqual([]);
   const packageDir = path.join(root, "packages/fixture");
   const report = await generateApiReport(packageDir);
+  expect(reportIsCurrent(packageDir, report)).toBe(true);
   expect(report.entrypoints["."]).toMatchObject({
     exports: [
       { name: "Input", kind: "type" },
@@ -168,6 +170,11 @@ test("additions require regeneration and then pass without a major changeset", a
   expect(
     await formattedLikeRepository(JSON.stringify(report, null, 2), "json"),
   ).toBe(readFileSync(path.join(packageDir, "api-report.json"), "utf-8"));
+  replace(root, "api-report.json", "{}");
+  expect(reportIsCurrent(packageDir, report)).toBe(false);
+  expect(readFileSync(path.join(packageDir, "api-report.json"), "utf-8")).toBe(
+    "{}",
+  );
 });
 
 test("only a package-specific major changeset introduced by this PR authorizes breakage", async () => {
@@ -840,7 +847,7 @@ const declarationTokens = (text: string): string[] => {
 test("a printed declaration does not depend on the order of any union's members or any type literal's properties", async () => {
   await assertProperty(
     "a printed declaration does not depend on the order of any union's members or any type literal's properties",
-    fc.asyncProperty(drawnType, async (drawn) => {
+    fc.property(drawnType, async (drawn) => {
       const drawnText = declarationText(drawn, "drawn");
       const printed = await printCanonicalDeclaration("api.d.ts", drawnText);
       expect(
@@ -901,7 +908,7 @@ test("one module's types never reorder another module's inferred unions or expan
   const reference = await inferredUnionsReport(WARM_LITERALS);
   await assertProperty(
     "one module's types never reorder another module's inferred unions or expanded properties",
-    fc.asyncProperty(
+    fc.property(
       fc.shuffledSubarray(WARM_LITERALS, {
         minLength: WARM_LITERALS.length,
         maxLength: WARM_LITERALS.length,

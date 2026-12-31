@@ -140,13 +140,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/chat/skill-availability/list.ts",
-    "function": "module/createListUnavailableChatSkills",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/clauses/export.ts",
     "function": "module/exportHandler",
     "kind": "constant-limit",
@@ -217,13 +210,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/entity-views/reorder.ts",
-    "function": "module/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/external-preview/preview.ts",
     "function": "module/fetchPreviewUrl",
     "kind": "numeric-timeout",
@@ -250,13 +236,6 @@
     "kind": "numeric-timeout",
     "count": 1,
     "reason": "Move the stamped-download source fetch to the @stll/fetch headers policy and an explicit idle-bounded reader before reading the full PDF for stamping."
-  },
-  {
-    "file": "apps/api/src/handlers/flows/run-read.ts",
-    "function": "module/getFlowRunHandler",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
     "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
@@ -464,13 +443,6 @@
   {
     "file": "apps/api/src/lib/agent-skills/skills.ts",
     "function": "module/findInstalledSkills",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/agent-skills/skills.ts",
-    "function": "module/listAvailableChatSkillMetadata",
     "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
@@ -698,27 +670,6 @@
     "kind": "total-timeout-body",
     "count": 2,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "function": "module/readPriorAiMarkdown",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/flows/flow-executor.ts",
-    "function": "module/readRunProgress",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/lib/flows/maybe-start-upload-triggered-flows.ts",
-    "function": "module/maybeStartUploadTriggeredFlows",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
     "file": "apps/api/src/lib/health/probe-document-converter.ts",
@@ -1233,20 +1184,6 @@
   },
   {
     "file": "apps/web/src/components/inspector/file-download-service.ts",
-    "function": "module/downloadTabFile",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/inspector/file-download-service.ts",
-    "function": "module/downloadTabFile",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/inspector/file-download-service.ts",
     "function": "module/fetchBuiltFile",
     "kind": "numeric-timeout",
     "count": 1,
@@ -1297,20 +1234,6 @@
   {
     "file": "apps/web/src/components/selfhost-update-banner.tsx",
     "function": "module/SelfhostUpdateBanner",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/workspaces/row-actions.tsx",
-    "function": "module/downloadEntityAsZip",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/workspaces/row-actions.tsx",
-    "function": "module/downloadEntityAsZip",
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
@@ -1402,6 +1325,20 @@
   {
     "file": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx",
     "function": "module/useProcuracaoExtraction/extractFile",
+    "kind": "total-timeout-body",
+    "count": 1,
+    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+    "function": "module/downloadEntityAsZip",
+    "kind": "numeric-timeout",
+    "count": 1,
+    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
+  },
+  {
+    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
+    "function": "module/downloadEntityAsZip",
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."

@@ -1,11 +1,15 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   IngestionResult,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  DETAIL_IDENTITY,
+  planIdentityFailures,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -143,12 +147,12 @@ describe("unread listed items", () => {
 
   const ITEM_IDS = ["a", "b", "c"] as const;
 
-  test("page holds exactly while an item is unavailable for fewer consecutive cycles than the bound", () => {
+  test("page holds exactly while an item is unavailable for fewer consecutive cycles than the bound", async () => {
     // Model: each cycle, each listed item is read or unavailable. The page
     // holds while any unavailable item's consecutive run is under the bound,
     // and advances (ending the model) on the first cycle where none is. A
     // read resets an item's run; two items cannot take turns holding it.
-    assertProperty(
+    await assertProperty(
       "page holds exactly while an item is unavailable for fewer consecutive cycles than the bound",
       fc.property(
         fc.array(fc.subarray([...ITEM_IDS]), { minLength: 1, maxLength: 12 }),
@@ -190,5 +194,26 @@ describe("unread listed items", () => {
         },
       ),
     );
+  });
+});
+
+describe("identity runs on a fetched page", () => {
+  const odd = (id: string) => ({
+    ...listing(id),
+    identityFailure: { reason: DETAIL_IDENTITY.MISSING, slice: "2024-01" },
+  });
+  const good = { ...listing("verified"), isListingOnly: false };
+  test("nine are bounded, ten stop, and a verified file breaks a run", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => odd(String(i)));
+    const bounded = planIdentityFailures(nine);
+    expect(bounded.stop).toBe(false);
+    expect(bounded.held).toEqual(nine);
+    expect(planIdentityFailures([...nine, odd("9")]).stop).toBe(true);
+    expect(planIdentityFailures([good, ...nine, odd("9"), good]).stop).toBe(
+      true,
+    );
+    const mixed = planIdentityFailures([...nine, good]);
+    expect(mixed.stop).toBe(false);
+    expect(mixed.ready).toEqual([good]);
   });
 });

@@ -1,10 +1,11 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
 
+import { HOSTED_SCAN_FACTOR } from "../../../scripts/script-test-timeout";
 import { listApiTestPaths, planApiTestBatches } from "./api-test-plan";
 import { TEST_BATCH_KIND, type TestBatchKind } from "./test-batch-plan";
 import {
@@ -211,29 +212,34 @@ const laneWorkload = fc
   });
 
 describe("orderBatchesForLanes", () => {
-  test("the ordered live API plan includes every test file exactly once", async () => {
-    const apiRoot = `${import.meta.dir}/..`;
-    const files = listApiTestPaths(apiRoot);
-    const composed = await planApiTestBatches({
-      apiRoot,
-      executionMode: "batched",
-      propertyOnly: false,
-      testPaths: files,
-    });
-    const batches = composed.flatMap(({ testBatches, ...group }) =>
-      testBatches.map((testFiles) => ({ ...group, testFiles })),
-    );
-    const ordered = orderBatchesForLanes(batches, {});
-    const scheduledFiles = ordered.flatMap(({ testFiles }) => testFiles);
-    expect(scheduledFiles.toSorted()).toEqual(files.toSorted());
-    expect(new Set(scheduledFiles).size).toBe(files.length);
-    expect(ordered.length).toBe(batches.length);
-    for (const planned of batches) {
-      expect(ordered.filter((candidate) => candidate === planned).length).toBe(
-        1,
+  // timeout: builds the live batch plan from every API test file.
+  test(
+    "the ordered live API plan includes every test file exactly once",
+    async () => {
+      const apiRoot = `${import.meta.dir}/..`;
+      const files = listApiTestPaths(apiRoot);
+      const composed = await planApiTestBatches({
+        apiRoot,
+        executionMode: "batched",
+        propertyOnly: false,
+        testPaths: files,
+      });
+      const batches = composed.flatMap(({ testBatches, ...group }) =>
+        testBatches.map((testFiles) => ({ ...group, testFiles })),
       );
-    }
-  });
+      const ordered = orderBatchesForLanes(batches, {});
+      const scheduledFiles = ordered.flatMap(({ testFiles }) => testFiles);
+      expect(scheduledFiles.toSorted()).toEqual(files.toSorted());
+      expect(new Set(scheduledFiles).size).toBe(files.length);
+      expect(ordered.length).toBe(batches.length);
+      const scheduled = new Set(ordered);
+      expect(scheduled.size).toBe(ordered.length);
+      for (const planned of batches) {
+        expect(scheduled.has(planned)).toBe(true);
+      }
+    },
+    9500 * HOSTED_SCAN_FACTOR,
+  );
 
   test("sums every file and starts the longest batch across kinds, keeping ties stable", () => {
     const batches = [
@@ -274,8 +280,8 @@ describe("orderBatchesForLanes", () => {
     expect(orderBatchesForLanes(batches, {})).toEqual(batches);
   });
 
-  test("lane ordering preserves every batch and file, descending weights and stable ties", () => {
-    assertProperty(
+  test("lane ordering preserves every batch and file, descending weights and stable ties", async () => {
+    await assertProperty(
       "lane ordering preserves every batch and file, descending weights and stable ties",
       fc.property(laneWorkload, ({ batches, durations }) => {
         const original = [...batches];
@@ -305,7 +311,7 @@ describe("orderBatchesForLanes", () => {
   test("lanes never start shorter work while longer startable work waits", async () => {
     await assertProperty(
       "lanes never start shorter work while longer startable work waits",
-      fc.asyncProperty(
+      fc.property(
         laneWorkload,
         fc.integer({ min: 1, max: 4 }),
         fc.integer({ min: 1, max: 3 }),
@@ -391,6 +397,41 @@ describe("orderBatchesForLanes", () => {
           expect(outcomes.every(({ exitCode }) => exitCode === 0)).toBe(true);
         },
       ),
+      {
+        examples: [
+          [
+            {
+              batches: [
+                {
+                  kind: TEST_BATCH_KIND.db,
+                  name: "batch-0",
+                  testFiles: ["0-0.test.ts"],
+                  seconds: 0,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-1",
+                  testFiles: ["1-0.test.ts"],
+                  seconds: 1,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-2",
+                  testFiles: ["2-0.test.ts"],
+                  seconds: 1,
+                },
+              ],
+              durations: {
+                "0-0.test.ts": 0,
+                "1-0.test.ts": 1,
+                "2-0.test.ts": 1,
+              },
+            },
+            2,
+            2,
+          ],
+        ],
+      },
     );
   });
 });

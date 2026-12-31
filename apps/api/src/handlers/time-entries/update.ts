@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/domain-schemas";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { timeEntries } from "@/api/db/schema";
 import { timeEntryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -429,7 +430,7 @@ export const updateTimeEntryHandler = async function* ({
           and(
             eq(timeEntries.id, body.id),
             eq(timeEntries.workspaceId, workspaceId),
-            eq(timeEntries.status, existing.status),
+            lifecycleIs(timeEntries.status, existing.status),
             eq(timeEntries.dateWorked, existing.dateWorked),
             eq(timeEntries.timezoneId, existing.timezoneId),
             eq(timeEntries.durationMinutes, existing.durationMinutes),

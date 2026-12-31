@@ -16,6 +16,7 @@
 
 import { Result } from "better-result";
 
+import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import {
   CHAT_TOOL_POLICY_KIND,
   copyChatToolPolicy,
@@ -25,6 +26,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 type WorkspaceId = SafeId<"workspace">;
@@ -115,6 +117,20 @@ export const recordToolReadScope = ({
       execute: async (input: unknown, context: unknown) => {
         const output: unknown = await execute(input, context);
         const recorded = await recorder.recordObservedReads();
+        if (Result.isError(recorded) && HandlerError.is(recorded.error)) {
+          // The chat went while its turn ran: nothing is left to record, and
+          // the turn's settlement ends it.
+          if (committedBeforeScope) {
+            return output;
+          }
+          return raiseChatToolError(
+            new ChatToolError({
+              kind: "unavailable",
+              message: "This chat no longer exists, so its tools cannot run.",
+              cause: recorded.error,
+            }),
+          );
+        }
         if (Result.isError(recorded) && committedBeforeScope) {
           captureError(
             recorded.error,

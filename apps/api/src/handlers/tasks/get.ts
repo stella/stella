@@ -5,7 +5,6 @@ import { entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { reviewGateForTask } from "@/api/lib/flows/review-gate-task";
 import {
   WORK_OBLIGATION_CONTEXT_EXTRAS,
   WORK_OBLIGATION_EVENT_CONTEXT_EXTRAS,
@@ -33,174 +32,163 @@ const readTaskById = createSafeHandler(
     params: readTaskByIdParamsSchema,
   },
   async function* ({ workspaceId, params, safeDb }) {
-    const loaded = yield* Result.await(
-      safeDb(async (tx) => {
-        const task = await tx.query.entities.findFirst({
-          columns: { parentId: false },
-          extras: {
-            parentId: (table) => parentContext.id(table.parentId),
-            parentReference: (table) => parentContext.reference(table.parentId),
-          },
-          where: {
-            id: { eq: params.taskId },
-            workspaceId: { eq: workspaceId },
-            kind: { eq: "task" },
-          },
-          with: {
-            assignees: {
-              with: {
-                user: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    image: true,
-                    deletedAt: true,
+    const task = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await tx.query.entities.findFirst({
+            columns: { parentId: false },
+            extras: {
+              parentId: (table) => parentContext.id(table.parentId),
+              parentReference: (table) =>
+                parentContext.reference(table.parentId),
+            },
+            where: {
+              id: { eq: params.taskId },
+              workspaceId: { eq: workspaceId },
+              kind: { eq: "task" },
+            },
+            with: {
+              assignees: {
+                with: {
+                  user: {
+                    columns: {
+                      id: true,
+                      name: true,
+                      image: true,
+                      deletedAt: true,
+                    },
                   },
                 },
               },
-            },
-            workObligation: {
-              columns: { sourceEntityId: false },
-              extras: WORK_OBLIGATION_CONTEXT_EXTRAS,
-              with: {
-                owner: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    image: true,
-                    deletedAt: true,
+              workObligation: {
+                columns: { sourceEntityId: false },
+                extras: WORK_OBLIGATION_CONTEXT_EXTRAS,
+                with: {
+                  owner: {
+                    columns: {
+                      id: true,
+                      name: true,
+                      image: true,
+                      deletedAt: true,
+                    },
                   },
-                },
-                acknowledgedBy: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    image: true,
-                    deletedAt: true,
+                  acknowledgedBy: {
+                    columns: {
+                      id: true,
+                      name: true,
+                      image: true,
+                      deletedAt: true,
+                    },
                   },
-                },
-                events: {
-                  columns: { details: false },
-                  extras: WORK_OBLIGATION_EVENT_CONTEXT_EXTRAS,
-                  orderBy: { occurredAt: "desc", id: "desc" },
-                  limit: 100,
-                  with: {
-                    actor: {
-                      columns: {
-                        id: true,
-                        name: true,
-                        image: true,
-                        deletedAt: true,
+                  events: {
+                    columns: { details: false },
+                    extras: WORK_OBLIGATION_EVENT_CONTEXT_EXTRAS,
+                    orderBy: { occurredAt: "desc", id: "desc" },
+                    limit: 100,
+                    with: {
+                      actor: {
+                        columns: {
+                          id: true,
+                          name: true,
+                          image: true,
+                          deletedAt: true,
+                        },
                       },
                     },
                   },
                 },
               },
-            },
-            children: {
-              where: { kind: { eq: "task" } },
-              columns: {
-                id: true,
-                name: true,
-                status: true,
-                priority: true,
-                dueDate: true,
-                listItemType: true,
-                agendaKind: true,
-                startAt: true,
-                endAt: true,
-                occurredAt: true,
-                remindAt: true,
-                allDay: true,
-                timeZone: true,
-                location: true,
-                onlineMeetingUrl: true,
-                availability: true,
-                sensitivity: true,
-                organizer: true,
-                attendees: true,
-                recurrence: true,
-                agendaSource: true,
-                externalSource: true,
-                externalId: true,
-                externalChangeKey: true,
-                externalICalUid: true,
-                readOnly: true,
-                sortOrder: true,
-                createdAt: true,
-              },
-              with: {
-                assignees: {
-                  with: {
-                    user: {
-                      columns: {
-                        id: true,
-                        name: true,
-                        image: true,
-                        deletedAt: true,
+              children: {
+                where: { kind: { eq: "task" } },
+                columns: {
+                  id: true,
+                  name: true,
+                  status: true,
+                  priority: true,
+                  dueDate: true,
+                  listItemType: true,
+                  agendaKind: true,
+                  startAt: true,
+                  endAt: true,
+                  occurredAt: true,
+                  remindAt: true,
+                  allDay: true,
+                  timeZone: true,
+                  location: true,
+                  onlineMeetingUrl: true,
+                  availability: true,
+                  sensitivity: true,
+                  organizer: true,
+                  attendees: true,
+                  recurrence: true,
+                  agendaSource: true,
+                  externalSource: true,
+                  externalId: true,
+                  externalChangeKey: true,
+                  externalICalUid: true,
+                  readOnly: true,
+                  sortOrder: true,
+                  createdAt: true,
+                  updatedAt: true,
+                },
+                with: {
+                  assignees: {
+                    with: {
+                      user: {
+                        columns: {
+                          id: true,
+                          name: true,
+                          image: true,
+                          deletedAt: true,
+                        },
                       },
                     },
                   },
                 },
               },
-            },
-            linksAsSource: {
-              with: {
-                targetEntity: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    kind: true,
+              linksAsSource: {
+                with: {
+                  targetEntity: {
+                    columns: {
+                      id: true,
+                      name: true,
+                      kind: true,
+                    },
                   },
                 },
               },
-            },
-            linksAsTarget: {
-              with: {
-                sourceEntity: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    kind: true,
+              linksAsTarget: {
+                with: {
+                  sourceEntity: {
+                    columns: {
+                      id: true,
+                      name: true,
+                      kind: true,
+                    },
                   },
                 },
               },
-            },
-            currentVersion: { columns: { emailFilingRefusal: false } },
-            createdByUser: {
-              columns: {
-                id: true,
-                name: true,
-                image: true,
-                deletedAt: true,
+              currentVersion: { columns: { emailFilingRefusal: false } },
+              createdByUser: {
+                columns: {
+                  id: true,
+                  name: true,
+                  image: true,
+                  deletedAt: true,
+                },
               },
             },
-          },
-        });
-        if (!task) {
-          return null;
-        }
-        // The task a workflow review gate raised opens onto its run: the gate's
-        // instructions and the AI output under review live there, not here.
-        const gate = await reviewGateForTask(tx, {
-          workspaceId,
-          taskEntityId: params.taskId,
-        });
-        return { task, gateRunId: gate?.runId ?? null };
-      }),
+          }),
+      ),
     );
 
-    if (loaded === null) {
+    if (!task) {
       return Result.err(
         new HandlerError({ status: 404, message: "Task not found" }),
       );
     }
 
-    return Result.ok({
-      ...loaded.task,
-      flowReview:
-        loaded.gateRunId === null ? null : { runId: loaded.gateRunId },
-    });
+    return Result.ok(task);
   },
 );
 

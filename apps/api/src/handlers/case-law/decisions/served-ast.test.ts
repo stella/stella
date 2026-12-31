@@ -5,7 +5,7 @@ import type {
   DecisionDocumentAst,
   DocumentAst,
 } from "@stll/legal-ast/document-ast";
-import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import { isDocumentAst, parseDocumentAst } from "@stll/legal-ast/document-ast";
 import { projectionDigest } from "@stll/legal-ast/projection-digest";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -16,8 +16,10 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
+import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { decisionOutline } from "@/api/mcp/case-law-decision-outline";
+import { uohsCaption } from "@/api/tests/helpers/uohs-caption";
 
 const ast = (text: string): DecisionDocumentAst => ({
   version: 1,
@@ -48,6 +50,33 @@ const ast = (text: string): DecisionDocumentAst => ({
 });
 
 const decisionId = createSafeId<"caseLawDecision">();
+
+test("the decision reader and index retain a stored ÚOHS caption after the address", async () => {
+  const stored = uohsCaption();
+  expect(stored.blocks.at(1)).toMatchObject({
+    role: "apparatus",
+    plainText: "UOHSX001MSSZ",
+  });
+  expect(isDocumentAst(stored)).toBe(false);
+  const served = await readServedDecisionAst({
+    availability: { redactedAt: null, textWithdrawnAt: null },
+    astS3Key: "ast-key",
+    contentHash: "content-hash",
+    pgAst: null,
+    decisionId,
+    corpusReadEnabled: true,
+    readStore: async () => stored,
+  });
+  const { chunks } = caseLawIndexText({ ast: stored, text: "" });
+  expect([
+    served.source,
+    chunks.some(
+      (chunk) => chunk.anchorId !== null && chunk.text.includes("UOHSX001MSSZ"),
+    ),
+  ]).toEqual(["store", true]);
+  expect(served.payload).toEqual(stored);
+  expect(served.projectionDigest).toBe(await projectionDigest(stored));
+});
 
 describe("served decision AST projection", () => {
   test("store wins over a disagreeing row and hashes the served content", async () => {

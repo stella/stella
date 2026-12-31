@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { withBillingRead } from "@stll/permissions";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { resultTx } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
@@ -327,7 +328,6 @@ const addEntries = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    const now = new Date();
     const { timeEntryIds, expenseIds } = body;
 
     const entryChangeScope = {
@@ -420,7 +420,7 @@ const addEntries = createSafeHandler(
                 eq(timeEntries.workspaceId, workspaceId),
                 eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
                 inArray(timeEntries.id, timeEntryIds),
-                eq(timeEntries.status, BILLING_STATUS.APPROVED),
+                lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
                 eq(timeEntries.billable, true),
                 isNull(timeEntries.invoiceId),
                 // Re-check currency under the claim so a concurrent edit
@@ -486,7 +486,6 @@ const addEntries = createSafeHandler(
         const totals = await recalculateInvoiceTotals(
           tx,
           scope,
-          now,
           recordAuditEvent,
         );
         if (totals.isErr()) {

@@ -8,6 +8,7 @@ import {
   LEGISLATION_APPLICABLE_WINDOW_DISPOSITION,
   type LegislationExpressionEligibility,
   type LegislationExpressionKind,
+  openClaimCutoff,
 } from "@stll/api-contract/legislation-expression";
 import {
   isLegislationWindowStatus,
@@ -34,7 +35,7 @@ export const versionSortKey = (validFrom: SQLWrapper): SQL =>
  * status that decides whether it may be called in force. Every read that asks
  * "which text applied then" takes the whole reference, so a window can never
  * be matched against a date without its disposition and kind, nor claimed in
- * force without its status.
+ * force without its status and claim cutoff.
  */
 export type LegislationVersionRef = {
   country: SQLWrapper;
@@ -42,6 +43,7 @@ export type LegislationVersionRef = {
   validTo: SQLWrapper;
   disposition: SQLWrapper;
   kind: SQLWrapper;
+  claimCutoff: SQLWrapper;
   status: SQLWrapper;
 };
 
@@ -51,6 +53,7 @@ type LegislationVersionColumns = {
   versionValidTo: SQLWrapper;
   windowDisposition: SQLWrapper;
   expressionKind: SQLWrapper;
+  claimCutoff: SQLWrapper;
   status: SQLWrapper;
 };
 
@@ -63,6 +66,7 @@ export const legislationVersionRef = (
   validTo: table.versionValidTo,
   disposition: table.windowDisposition,
   kind: table.expressionKind,
+  claimCutoff: table.claimCutoff,
   status: table.status,
 });
 
@@ -84,6 +88,7 @@ export const legislationVersionRefAt = (
     validTo: sql.raw(`${tableAlias}.version_valid_to`),
     disposition: sql.raw(`${tableAlias}.window_disposition`),
     kind: sql.raw(`${tableAlias}.expression_kind`),
+    claimCutoff: sql.raw(`${tableAlias}.claim_cutoff`),
     status: sql.raw(`${tableAlias}.status`),
   };
 };
@@ -266,16 +271,23 @@ const WINDOW_STATUSES_SQL = sql.raw(
 const statusReadsFromWindow = (ref: LegislationVersionRef): SQL =>
   sql`(${ref.status} IN (${WINDOW_STATUSES_SQL}))`;
 
-/**
- * Whether a version is in force on `asOf`: its window applies on that date
- * (`windowAppliesOn`) and its stored status is one the window answers
- * (`statusReadsFromWindow`). Every read that tells a reader a version is in
- * force, current or applicable on a date goes through this or
- * `inForceToday`; `window-claims.test.ts` holds the date-only predicates to
- * the reads that only select a wording.
- */
+const hasOpenClaimCutoff = (ref: LegislationVersionRef) =>
+  sql`(${ref.validTo} IS NULL AND ${ref.claimCutoff} IS NOT NULL)`;
+
+/** The cutoff bounds a claim only. It never closes or selects a wording. */
+export const claimExpiredOn = (
+  ref: LegislationVersionRef,
+  day: SQLWrapper,
+): SQL => sql`(${hasOpenClaimCutoff(ref)} AND ${ref.claimCutoff} <= ${day})`;
+
+/** Ranking reads the publisher window before checking the selected claim. */
+export const statedInForceOn = (
+  ref: LegislationVersionRef,
+  day: SQLWrapper,
+): SQL => sql`(${windowAppliesOn(ref, day)} AND ${statusReadsFromWindow(ref)})`;
+
 export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
-  sql`(${windowAppliesOn(ref, asOf)} AND ${statusReadsFromWindow(ref)})`;
+  sql`(${statedInForceOn(ref, asOf)} AND NOT ${claimExpiredOn(ref, asOf)})`;
 
 /** `inForceOn` at the version's own legal day. */
 export const inForceToday = (ref: LegislationVersionRef): SQL =>
@@ -290,14 +302,15 @@ export const inForceToday = (ref: LegislationVersionRef): SQL =>
  * yet in force, never outdated.
  */
 export const versionStandingOn = (
-  {
-    status,
-    versionValidFrom,
-    versionValidTo,
-  }: StoredWindow & { status: string },
+  version: StoredWindow & { status: string; claimCutoff: string | null },
   day: string,
 ): "current" | "not_yet_in_force" | "outdated" | "status_unknown" => {
-  if (!isLegislationWindowStatus(status)) {
+  const { status, versionValidFrom, versionValidTo } = version;
+  const claimCutoff = openClaimCutoff(version);
+  if (
+    !isLegislationWindowStatus(status) ||
+    (claimCutoff !== null && day >= claimCutoff)
+  ) {
     return "status_unknown";
   }
   if (versionValidFrom !== null && versionValidFrom > day) {
@@ -323,16 +336,21 @@ export const versionStandingOn = (
  */
 export const legislationStatusToday = (
   ref: LegislationVersionRef,
+  claims: "stored" | "none" = "stored",
 ): SQL<LegislationDocumentStatus> => sql<LegislationDocumentStatus>`(CASE
   WHEN NOT ${statusReadsFromWindow(ref)} THEN ${ref.status}
-  WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
+  WHEN ${legalDayAt(ref.country)} IS NULL${claims === "none" ? sql`` : sql` OR ${claimExpiredOn(ref, legalDayAt(ref.country))}`} THEN 'unknown'
   WHEN ${ref.validFrom} IS NOT NULL
     THEN CASE
-      WHEN ${inForceToday(ref)} THEN 'current'
+      WHEN ${statedInForceOn(ref, legalDayAt(ref.country))} THEN 'current'
       ELSE 'historical'
     END
   ELSE ${ref.status}
 END)`;
+
+/** An open wording with a cutoff never announces an opening. */
+export const eligibleAtOpening = (ref: LegislationVersionRef) =>
+  sql`(${isDated(ref)} AND ${eligibleExpression(ref)} AND NOT ${hasOpenClaimCutoff(ref)})`;
 
 /** A version reference plus the Work key and id it is ordered by. */
 export type LegislationVersionRow = LegislationVersionRef & {
@@ -395,6 +413,25 @@ export const isVersionOfWorkAt = (
         ${versionSortKey(row.validFrom)},
         ${row.id}
       )
+  )`;
+
+const winningVersionOn = (row: LegislationVersionRow, day: SQLWrapper) =>
+  sql<boolean>`(${windowAppliesOn(row, day)} AND ${isVersionOfWorkAt(row, day)})`;
+
+const candidate = legislationVersionRowAt("candidate");
+
+/** An expired winner disqualifies the whole Work even if only an older text matched. */
+export const winnerClaimEnded = (
+  row: LegislationVersionRow,
+  day: SQLWrapper,
+): SQL =>
+  sql`EXISTS (
+    SELECT 1 FROM legislation_documents AS candidate
+    WHERE candidate.source_id = ${row.sourceId}
+      AND candidate.eli = ${row.eli}
+      AND candidate.language = ${row.language}
+      AND ${claimExpiredOn(candidate, day)}
+      AND ${winningVersionOn(candidate, day)}
   )`;
 
 const INVALID_WINDOW_SQL = sql.raw(`'invalid-window'`);

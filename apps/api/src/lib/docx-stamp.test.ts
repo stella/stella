@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { SaxesParser } from "saxes";
 import * as slimdom from "slimdom";
 
@@ -682,6 +682,23 @@ describe("stripStamp", () => {
     expect(await stripStamp(result)).toBeNull();
   });
 
+  test("keeps both grouped text boxes beside a footer stamp", async () => {
+    const zip = await ZipArchive.read(await stampedDocx());
+    const path = "word/footer1.xml";
+    const footer = (await zip.entry(path)?.text()) ?? panic("Missing footer");
+    const box = (text: string) =>
+      `<v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>`;
+    const group = `<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:group>${box("Rent")}${box("Terms")}</v:group></w:pict></w:r></w:p>`;
+    zip.set(
+      path,
+      footer.replace("</w:ftr>", () => `${group}</w:ftr>`),
+    );
+    const result = await stripped((await zip.generate()).buffer);
+    const xml = await readZipFile(result, path);
+    expect(xml).toContain(group);
+    expect(xml).not.toContain("stella_dms_ref");
+  });
+
   test("drops the part declarations with the last custom property", async () => {
     const result = await stripped(await stampedDocx());
 
@@ -1031,7 +1048,7 @@ describe("spellings of one package", () => {
   test("a reference among the custom properties is read, replaced and removed", async () => {
     await assertProperty(
       "a reference among the custom properties is read, replaced and removed",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           prefix: listPrefix,
           rootTarget: fc.constantFrom("", "/"),
@@ -1160,7 +1177,7 @@ describe("spellings of one package", () => {
   test("the footers of a document are found and stamped once", async () => {
     await assertProperty(
       "the footers of a document are found and stamped once",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           prefix: listPrefix,
           spelling: tagSpelling,
@@ -1485,7 +1502,7 @@ describe("content beside the stamp", () => {
   test("a footer is the same again once its stamp is taken out", async () => {
     await assertProperty(
       "a footer is the same again once its stamp is taken out",
-      fc.asyncProperty(
+      fc.property(
         blocks,
         fc.integer({ min: 1, max: 3 }),
         async (content, times) => {
@@ -1510,7 +1527,7 @@ describe("content beside the stamp", () => {
   test("everything around a stamp stays where it was", async () => {
     await assertProperty(
       "everything around a stamp stays where it was",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           ahead: blocks,
           behind: blocks,
@@ -1664,7 +1681,7 @@ describe("content beside the stamp", () => {
   test("a footer is found again wherever its relationship points", async () => {
     await assertProperty(
       "a footer is found again wherever its relationship points",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(
           { target: "footer1.xml", path: "word/footer1.xml" },
           { target: "ftr_default.xml", path: "word/ftr_default.xml" },

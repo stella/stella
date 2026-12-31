@@ -35,6 +35,7 @@ import {
   createRootMembershipScopedDb,
 } from "@/api/lib/root-scoped-db";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /** What a draft is admitted as, wherever it runs. */
 export const LAW_REVISION_ACTION = {
@@ -260,7 +261,7 @@ const generateRevision = async (
                   safeDb,
                   actionType: "background",
                   serviceTier: "flex",
-                  workspaceId: null,
+                  workspaceId: noMatter("organization"),
                 },
               }),
               caching: resolveCaching({

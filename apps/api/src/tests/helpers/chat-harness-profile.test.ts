@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/db-query-counter";
 
 import { createChatHarnessProfile } from "./chat-harness-profile";
+import { testQueryLogger } from "./test-query-logger";
 
 const deferred = () => {
   let complete = () => {};
@@ -49,20 +50,28 @@ test("nested same-phase operations share one span and stay within wall time", as
   }
 });
 
+test("one profiled statement counts once in each measure", () => {
+  const profile = createChatHarnessProfile("single.test.ts");
+  runWithQueryCounter(() => {
+    testQueryLogger(profile.logger).logQuery("select 1", []);
+    expect(currentQueryCount()).toBe(1);
+    expect(profile.summary().statements).toBe(1);
+  });
+});
+
 test("nested SQL belongs once to its closest phase while the shared counter remains accurate", async () => {
   const profile = createChatHarnessProfile("nested.test.ts");
+  const logger = testQueryLogger(profile.logger);
   await runWithQueryCounter(async () => {
     await profile.measure("action", async () => {
-      profile.logger.logQuery(" SELECT secret FROM private", [
-        "private parameter",
-      ]);
+      logger.logQuery(" SELECT secret FROM private", ["private parameter"]);
       await profile.measure("oracle", async () => {
-        profile.logger.logQuery("insert into private values (?)", [
+        logger.logQuery("insert into private values (?)", [
           "private parameter",
         ]);
-        profile.logger.logQuery("UPDATE private set value = ?", []);
-        profile.logger.logQuery("delete from private", []);
-        profile.logger.logQuery("BEGIN", []);
+        logger.logQuery("UPDATE private set value = ?", []);
+        logger.logQuery("delete from private", []);
+        logger.logQuery("BEGIN", []);
       });
     });
     // The shared counter excludes transaction-control statements; the

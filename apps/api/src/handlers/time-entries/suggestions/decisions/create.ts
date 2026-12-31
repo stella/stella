@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
+  BILLING_STATUS,
   TIME_ENTRY_SOURCE,
   TIME_ENTRY_SUGGESTION_STATUS,
   timeEntrySuggestions,
@@ -216,6 +217,7 @@ const acceptSuggestion = async function* ({
         workspaceId,
         userId,
         source: TIME_ENTRY_SOURCE.SUGGESTED,
+        status: BILLING_STATUS.DRAFT,
         prepared,
         recordAuditEvent,
       });

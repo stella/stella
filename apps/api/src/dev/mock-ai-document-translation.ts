@@ -6,7 +6,7 @@ import { CELL_OPEN } from "@/api/handlers/workspaces/cells/translate-marks";
 
 const SEGMENTS = "Segments to translate:\n";
 const TARGET =
-  /^(?:Source language: .+?\. )?Target language: (?<target>[^.]+)\./u;
+  /^(?:Source language: .+?\. )?Target language: (?<target>[^.\r\n]+)\./mu;
 const OPENING_MARKER = /\[\[stella-translation:[^\]]+\]\]/gu;
 
 /** Long enough for a person to leave the page while the job still runs. */

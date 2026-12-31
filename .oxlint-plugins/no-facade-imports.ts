@@ -40,6 +40,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/api/db/eu-vat-id-format",
   "@/api/db/json-utils",
   "@/api/db/indicator-query",
+  "@/api/db/literal-comparison",
   "@/api/db/long-running-connection",
   "@/api/db/organization-settings-constants",
   "@/api/db/online-migration-connection",

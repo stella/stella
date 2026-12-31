@@ -1,179 +1,181 @@
-import { describe, expect, test } from "bun:test";
+/**
+ * Suggested changes to a stored document: each keeps the chat it came from and
+ * the matters that chat drew on, and only the chat's owner may name it.
+ */
 
-import { chatThreads, docxSuggestions, entities } from "@/api/db/schema";
-import createDocxSuggestions from "@/api/handlers/docx-suggestions/create";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { toSafeId } from "@/api/lib/branded-types";
+import { panic } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
+
+import type { SafeDb } from "@/api/db/safe-db";
+import {
+  chatThreads,
+  chatThreadShares,
+  docxSuggestions,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import type { SafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-type CreateDocxSuggestionsContext = Parameters<
-  typeof createDocxSuggestions.handler
->[0];
+import createDocxSuggestions from "./create";
 
-const WORKSPACE_ID = toSafeId<"workspace">(
-  "11111111-1111-4111-8111-111111111111",
-);
-const CONTRIBUTING_WORKSPACE_ID = toSafeId<"workspace">(
-  "22222222-2222-4222-8222-222222222222",
-);
-const ENTITY_ID = toSafeId<"entity">("33333333-3333-4333-8333-333333333333");
-const THREAD_ID = toSafeId<"chatThread">(
-  "44444444-4444-4444-8444-444444444444",
-);
-const CREATED_AT = new Date("2026-09-15T10:00:00.000Z");
-const USER_ID = toSafeId<"user">("member-owner-of-thread");
+const REPLACEMENT = {
+  id: "suggestion-1",
+  type: "replaceInBlock",
+  blockId: "block-1",
+  find: "before",
+  replace: "after",
+} satisfies FolioAIEditOperation;
 
-type OriginThreadRow = {
-  workspaceId: SafeId<"workspace">;
-  dataWorkspaceIds: SafeId<"workspace">[];
-};
+let database: TestDatabase;
+let ids: TestIds;
 
-// The rows the handler reads, per table: the origin thread lookup, the
-// document row lock, and the pending-count read.
-const rowsForTable = (
-  table: unknown,
-  thread: OriginThreadRow | null,
-): unknown[] => {
-  if (table === docxSuggestions) {
-    return [{ pending: 0 }];
-  }
-  if (table === entities) {
-    return [{ id: ENTITY_ID }];
-  }
-  if (table === chatThreads && thread !== null) {
-    return [thread];
-  }
-  return [];
-};
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-const createSuggestionTx = ({
-  thread,
-  onInsert,
-}: {
-  thread: OriginThreadRow | null;
-  onInsert: (rows: unknown) => void;
-}) => ({
-  select: () => ({
-    from: (table: unknown) => ({
-      where: () => ({
-        limit: async () => rowsForTable(table, thread),
-        for: async () => rowsForTable(table, thread),
-      }),
-    }),
-  }),
-  insert: () => ({
-    values: (rows: unknown) => {
-      onInsert(rows);
-      return { returning: async () => [{ createdAt: CREATED_AT }] };
-    },
-  }),
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
 });
 
-describe("DOCX suggestion creation", () => {
-  test("records the origin thread's contributing matters on every row", async () => {
-    let inserted: unknown = null;
-    const { safeDb } = createScopedDbMock(
-      createSuggestionTx({
-        thread: {
-          workspaceId: WORKSPACE_ID,
-          dataWorkspaceIds: [CONTRIBUTING_WORKSPACE_ID],
-        },
-        onInsert: (rows) => {
-          inserted = rows;
-        },
-      }),
-    );
-    const context = asTestRaw<CreateDocxSuggestionsContext>({
-      request: new Request("https://api.example.test/handler"),
-      route:
-        "/v1/docx-suggestions/:workspaceId/entity/:entityId" satisfies ApiRoutePath,
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type SuggestOptions = {
+  originThreadId?: SafeId<"chatThread"> | undefined;
+  opPayload?: unknown;
+};
+
+/** A member of both matters suggests one change to the first one's document. */
+const suggest = async ({
+  originThreadId,
+  opPayload = REPLACEMENT,
+}: SuggestOptions = {}) => {
+  const answer: unknown = await createDocxSuggestions.handler(
+    createTestHandlerContext<
+      Parameters<typeof createDocxSuggestions.handler>[0]
+    >({
+      audit: NO_AUDIT,
       body: {
-        originThreadId: THREAD_ID,
+        originThreadId,
         suggestions: [
-          {
-            ref: "ref-1",
-            opPayload: {
-              id: "suggestion-1",
-              type: "replaceInBlock",
-              blockId: "block-1",
-              find: "before",
-              replace: "after",
-            },
-            severity: "medium",
-            area: "clause",
-          },
+          { ref: "ref-1", opPayload, severity: "medium", area: "clause" },
         ],
       },
-      memberRole: sessionMemberRole("owner"),
-      params: { workspaceId: WORKSPACE_ID, entityId: ENTITY_ID },
-      user: { id: USER_ID },
-      safeDb,
-      workspaceId: WORKSPACE_ID,
-    });
+      params: { workspaceId: ids.wsA1, entityId: ids.entityA1 },
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(database, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+      ),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId: ids.wsA1,
+    }),
+  );
+  return answer;
+};
 
-    expect(await createDocxSuggestions.handler(context)).toEqual({
-      createdAt: CREATED_AT,
-      items: [{ ref: "ref-1", id: expect.any(String) }],
-    });
-    expect(inserted).toEqual([
-      expect.objectContaining({
-        workspaceId: WORKSPACE_ID,
-        entityId: ENTITY_ID,
-        originThreadId: THREAD_ID,
-        sourceDataWorkspaceIds: [CONTRIBUTING_WORKSPACE_ID],
-      }),
-    ]);
+const storedSuggestions = async () =>
+  await database
+    .select({
+      id: docxSuggestions.id,
+      workspaceId: docxSuggestions.workspaceId,
+      originThreadId: docxSuggestions.originThreadId,
+      sourceDataWorkspaceIds: docxSuggestions.sourceDataWorkspaceIds,
+      opPayload: docxSuggestions.opPayload,
+      status: docxSuggestions.status,
+      createdAt: docxSuggestions.createdAt,
+    })
+    .from(docxSuggestions)
+    .where(eq(docxSuggestions.entityId, ids.entityA1));
+
+test.each([
+  { from: "a chat keeps that chat and the matters it drew on", chat: true },
+  { from: "no chat names no matters", chat: false },
+])("a suggestion from $from", async ({ chat }) => {
+  await database
+    .delete(docxSuggestions)
+    .where(eq(docxSuggestions.entityId, ids.entityA1));
+  const originThreadId = chat ? ids.chatThreadWorkspaceA1 : undefined;
+  const drewOn = [ids.wsA1, ids.wsA2];
+  await database
+    .update(chatThreads)
+    .set({ dataWorkspaceIds: drewOn })
+    .where(eq(chatThreads.id, ids.chatThreadWorkspaceA1));
+
+  const answer = await suggest({ originThreadId });
+
+  const stored = await storedSuggestions();
+  const suggestion =
+    stored.at(0) ?? panic("The suggestion is stored", { cause: answer });
+  expect(stored).toEqual([
+    {
+      id: suggestion.id,
+      workspaceId: ids.wsA1,
+      originThreadId: originThreadId ?? null,
+      sourceDataWorkspaceIds: chat ? drewOn : [],
+      opPayload: REPLACEMENT,
+      status: "pending",
+      createdAt: suggestion.createdAt,
+    },
+  ]);
+  expect(answer).toEqual({
+    createdAt: suggestion.createdAt,
+    items: [{ ref: "ref-1", id: suggestion.id }],
   });
+});
 
-  test("records no contributing matters when there is no origin thread", async () => {
-    let inserted: unknown = null;
-    const { safeDb } = createScopedDbMock(
-      createSuggestionTx({
-        thread: null,
-        onInsert: (rows) => {
-          inserted = rows;
-        },
-      }),
-    );
-    const context = asTestRaw<CreateDocxSuggestionsContext>({
-      request: new Request("https://api.example.test/handler"),
-      route:
-        "/v1/docx-suggestions/:workspaceId/entity/:entityId" satisfies ApiRoutePath,
-      body: {
-        suggestions: [
-          {
-            ref: "ref-1",
-            opPayload: {
-              id: "suggestion-1",
-              type: "replaceInBlock",
-              blockId: "block-1",
-              find: "before",
-              replace: "after",
-            },
-            severity: "medium",
-            area: "clause",
-          },
-        ],
+test("a suggestion cannot name a colleague's chat, even one shared for working together, or one of another matter", async () => {
+  await database.insert(chatThreadShares).values({
+    organizationId: ids.orgA,
+    threadId: ids.chatThreadWorkspaceA1UserA2,
+    userId: ids.userA1,
+    invitedByUserId: ids.userA2,
+    targetKind: "member",
+    role: "cowork",
+  });
+  for (const originThreadId of [
+    ids.chatThreadWorkspaceA1UserA2,
+    ids.chatThreadWorkspaceA2,
+  ]) {
+    const { changes, result } = await changedRows(database, {
+      act: async () => await suggest({ originThreadId }),
+    });
+    expect(result).toEqual({
+      code: 400,
+      response: {
+        message: "originThreadId does not belong to this workspace.",
       },
-      memberRole: sessionMemberRole("owner"),
-      params: { workspaceId: WORKSPACE_ID, entityId: ENTITY_ID },
-      user: { id: USER_ID },
-      safeDb,
-      workspaceId: WORKSPACE_ID,
     });
+    expect(changes).toEqual({});
+  }
+});
 
-    expect(await createDocxSuggestions.handler(context)).toEqual({
-      createdAt: CREATED_AT,
-      items: [{ ref: "ref-1", id: expect.any(String) }],
-    });
-    expect(inserted).toEqual([
-      expect.objectContaining({
-        originThreadId: null,
-        sourceDataWorkspaceIds: [],
-      }),
-    ]);
+test("a change the editor could not read is not stored", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () => await suggest({ opPayload: { type: "replaceInBlock" } }),
   });
+  expect(result).toEqual({
+    code: 400,
+    response: { message: "Invalid suggestion operation payload." },
+  });
+  expect(changes).toEqual({});
 });

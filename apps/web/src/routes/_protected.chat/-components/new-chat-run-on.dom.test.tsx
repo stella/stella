@@ -20,6 +20,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import { chatDictationModels } from "@/__fixtures__/chat-dictation-models";
 import {
   isDisabledControl,
   pressWhenEnabled,
@@ -37,6 +38,11 @@ plugin({
     }));
   },
 });
+const { FakeRecorder, FakeTrack } =
+  await import("@/__fixtures__/dictation-recorder");
+const { Route: LayoutRoute } = await import("../route");
+const { Route: MatterNewRoute } =
+  await import("../workspaces/$workspaceId/new");
 const previousFetch = globalThis.fetch;
 
 const testing = await import("@testing-library/react");
@@ -66,7 +72,13 @@ const { chatThreadOptions } = await import("@/features/chat/queries");
 const { useChatWebSearchPreferenceStore } =
   await import("@/lib/chat-web-search-store");
 const { browserStorage } = await import("@/lib/account/browser-storage");
-const { userStorageKey } = await import("@/lib/account/user-scoped-storage");
+const { releaseUserStorage, userStorageKey } =
+  await import("@/lib/account/user-scoped-storage");
+const { installUserScopedStorage } =
+  await import("@/lib/account/install-user-scoped-storage");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { memberSessionFor } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
@@ -76,6 +88,8 @@ const { workspacesNavigationOptions } =
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { Route: ChatIndexRoute } = await import("../index");
+const { newChatSearch } = await import("@/features/chat/lib/chat-skill-link");
+const { loadLinkedChat } = await import("@/features/chat/lib/load-linked-chat");
 const { Route: NewChatRoute } = await import("../../_protected.chat_.new");
 const { ChatThreadPage } = await import("./chat-thread.page");
 const desktopBridge = await import("@/lib/desktop-bridge");
@@ -440,6 +454,23 @@ const serve = ({
           workspaces: [],
         } satisfies WebApiRoutes["chat"]["threads"]["get"]["response"][200]);
       }
+      if (
+        pathname.endsWith("/ai/email-skills") &&
+        searchParams.get("purpose") === "chat"
+      ) {
+        return Response.json({
+          skills: [
+            {
+              chat: { id: "a".repeat(64), workspaceId: null },
+              installedId: "00000000-0000-7000-8000-00000000eeee",
+              name: "Lease review",
+              slug: "lease-review",
+              description: "Review a lease",
+              needs: null,
+            },
+          ],
+        });
+      }
       if (pathname.endsWith("/skills")) {
         return Response.json({
           builtIn: [],
@@ -450,7 +481,11 @@ const serve = ({
         } satisfies WebApiRoutes["skills"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/chat/skill-availability")) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          catalogIds: [],
+        });
       }
       if (pathname.endsWith("/chat/model-options")) {
         return Response.json({
@@ -505,6 +540,10 @@ const serve = ({
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
+      const dictation = chatDictationModels(pathname, request);
+      if (dictation !== undefined) {
+        return dictation;
+      }
       state.unexpected.push(`${request.method} ${pathname}`);
       return Response.json(
         { message: `Unexpected page test request: ${pathname}` },
@@ -517,10 +556,16 @@ const serve = ({
 };
 
 const clients: InstanceType<typeof QueryClient>[] = [];
+let restoreMic: (() => void) | undefined;
+/** Whom the pages of `openNewChat` are opened for, read on each navigation. */
+let signedIn = user;
 
 afterEach(async () => {
+  signedIn = user;
   await testing.act(async () => stellaToast.dismiss());
   testing.cleanup();
+  restoreMic?.();
+  restoreMic = undefined;
   for (const client of clients) {
     client.clear();
   }
@@ -568,17 +613,26 @@ const createClient = () => {
  *  unless the test reads the thread page there. */
 const openNewChat = async (
   client: InstanceType<typeof QueryClient>,
-  { showsThread = false }: { showsThread?: boolean } = {},
+  {
+    showsThread = false,
+    matter = false,
+    beforeThread,
+  }: {
+    showsThread?: boolean;
+    matter?: boolean;
+    beforeThread?: () => Promise<void>;
+  } = {},
 ) => {
   const NewChat = ChatIndexRoute.options.component;
-  if (NewChat === undefined) {
-    throw new Error("The new-chat route renders no component");
+  const NewChatUrl = NewChatRoute.options.component;
+  if (NewChat === undefined || NewChatUrl === undefined) {
+    throw new Error("A new-chat route renders no component");
   }
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
     getParentRoute: () => root,
     id: "_protected",
-    beforeLoad: () => ({ user }),
+    beforeLoad: () => ({ user: signedIn }),
     // Above the pages, as the app mounts it.
     component: () => (
       <ToastProvider closeLabel="Close notification">
@@ -588,14 +642,48 @@ const openNewChat = async (
       </ToastProvider>
     ),
   });
-  const index = router.createRoute({
+  const Layout = LayoutRoute.options.component;
+  const MatterNew = MatterNewRoute.options.component;
+  if (!Layout || !MatterNew) {
+    throw new Error("Missing chat routes");
+  }
+  const layout = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/chat",
+    component: Layout,
+  });
+  const workspaceId = "00000000-0000-7000-8000-00000000aa11";
+  const matterNew = router.createRoute({
+    getParentRoute: () => layout,
+    path: "workspaces/$workspaceId/new",
+    component: MatterNew,
+  });
+  const matterThread = router.createRoute({
+    getParentRoute: () => layout,
+    path: "workspaces/$workspaceId/$threadId",
+    component: () => {
+      const threadId = matterThread.useParams({
+        select: (params) => toChatThreadId(params.threadId),
+      });
+      return (
+        <ChatThreadPage
+          threadRef={{ scope: "workspace", threadId, workspaceId }}
+          workspaceId={workspaceId}
+        />
+      );
+    },
+  });
+  const index = router.createRoute({
+    getParentRoute: () => layout,
+    path: "/",
     component: NewChat,
   });
   const thread = router.createRoute({
-    getParentRoute: () => protectedRoute,
-    path: "/chat/$threadId",
+    getParentRoute: () => layout,
+    path: "$threadId",
+    beforeLoad: async () => {
+      await beforeThread?.();
+    },
     component: () => {
       const threadId = thread.useParams({
         select: (params) => toChatThreadId(params.threadId),
@@ -610,11 +698,26 @@ const openNewChat = async (
     path: "/elsewhere",
     component: () => null,
   });
+  const newChatUrl = router.createRoute({
+    getParentRoute: () => protectedRoute,
+    path: "/chat/new",
+    validateSearch: newChatSearch,
+    beforeLoad: loadLinkedChat,
+    component: NewChatUrl,
+  });
   const appRouter = router.createRouter({
     routeTree: root.addChildren([
-      protectedRoute.addChildren([index, thread, elsewhere]),
+      protectedRoute.addChildren([
+        layout.addChildren([index, thread, matterNew, matterThread]),
+        newChatUrl,
+        elsewhere,
+      ]),
     ]),
-    history: router.createMemoryHistory({ initialEntries: ["/chat"] }),
+    history: router.createMemoryHistory({
+      initialEntries: [
+        matter ? `/chat/workspaces/${workspaceId}/new` : "/chat",
+      ],
+    }),
     isServer: false,
   });
   await appRouter.load();
@@ -642,7 +745,10 @@ const openNewChat = async (
  * the composer's (+) menu, `/new`): it redirects to a fresh id that the
  * thread page shows as a chat the server holds no row for.
  */
-const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
+const openNewChatUrl = async (
+  client: InstanceType<typeof QueryClient>,
+  startUrl = "/chat/new",
+) => {
   const Redirect = NewChatRoute.options.component;
   if (Redirect === undefined) {
     throw new Error("The /chat/new route renders no component");
@@ -657,6 +763,8 @@ const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
   const newChat = router.createRoute({
     getParentRoute: () => protectedRoute,
     path: "/chat/new",
+    validateSearch: newChatSearch,
+    beforeLoad: loadLinkedChat,
     component: Redirect,
   });
   const thread = router.createRoute({
@@ -677,7 +785,7 @@ const openNewChatUrl = async (client: InstanceType<typeof QueryClient>) => {
     routeTree: root.addChildren([
       protectedRoute.addChildren([newChat, thread]),
     ]),
-    history: router.createMemoryHistory({ initialEntries: ["/chat/new"] }),
+    history: router.createMemoryHistory({ initialEntries: [startUrl] }),
     isServer: false,
   });
   await appRouter.load();
@@ -723,6 +831,236 @@ const typeInto = (threadId: string, text: string) => {
   });
 };
 
+const recordFailedTake = async (
+  ui: Awaited<ReturnType<typeof openNewChat>>["ui"],
+) => {
+  const audio = await import("@/components/chat/chat-dictation-audio");
+  const post = spyOn(audio, "transcribeDictationAudio")
+    .mockResolvedValueOnce({ type: "error", error: new Error("Offline") })
+    .mockResolvedValue({ type: "text", text: "Recovered." });
+  const track = new FakeTrack();
+  const mic = mock(
+    async () =>
+      await Promise.resolve({
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      }),
+  );
+  const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  const recorder = Object.getOwnPropertyDescriptor(globalThis, "MediaRecorder");
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: mic },
+  });
+  Object.defineProperty(globalThis, "MediaRecorder", {
+    configurable: true,
+    value: FakeRecorder,
+  });
+  restoreMic = () => {
+    if (devices) {
+      Object.defineProperty(navigator, "mediaDevices", devices);
+    } else {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+    if (recorder) {
+      Object.defineProperty(globalThis, "MediaRecorder", recorder);
+    } else {
+      Reflect.deleteProperty(globalThis, "MediaRecorder");
+    }
+    FakeRecorder.made.length = 0;
+  };
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.dictate }),
+  );
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.dictationFinish }),
+  );
+  await ui.findByRole("button", { name: messages.chat.dictationSave });
+  return { post, mic };
+};
+
+test.each(["Send", "Enter", "matter", "saved", "transcribing"])(
+  "the first message keeps the recording in the opened chat (%s)",
+  async (via) => {
+    const reading = Promise.withResolvers<"read">();
+    const server = serve({
+      answerReads: async () =>
+        via === "transcribing" ? await reading.promise : "read",
+    });
+    const matter = via === "matter";
+    const { ui, appRouter } = await openNewChat(createClient(), {
+      showsThread: true,
+      matter,
+    });
+    const { post, mic } = await recordFailedTake(ui);
+    const original = post.mock.calls[0]?.[0].audio;
+    expect(await original?.text()).toBe("recorded");
+    const path = appRouter.state.location.pathname;
+    const field = ui.getByRole("textbox");
+    if (matter) {
+      expect(path).toMatch(/^\/chat\/workspaces\/[^/]+\/(?!new$)[^/]+$/u);
+    } else {
+      expect(path).toBe("/chat");
+    }
+    if (via === "saved") {
+      const downloads = await import("@/lib/utils");
+      const save = spyOn(downloads, "downloadFile").mockImplementation(
+        () => undefined,
+      );
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.dictationSave }),
+      );
+      expect(save).toHaveBeenCalledTimes(1);
+    }
+    field.textContent = "First message";
+    testing.fireEvent.input(field);
+    const send = () =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt });
+    await testing.waitFor(() => expect(isDisabledControl(send())).toBe(false));
+    if (via === "Enter") {
+      testing.fireEvent.keyDown(field, {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+      });
+    } else {
+      testing.fireEvent.click(send());
+    }
+    if (via === "transcribing") {
+      post.mockImplementationOnce(async ({ signal }) => {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => resolve());
+        });
+        return { type: "silent" };
+      });
+      await pressWhenEnabled(() =>
+        ui.getByRole("button", { name: messages.common.tryAgain }),
+      );
+      expect(post).toHaveBeenCalledTimes(2);
+      reading.resolve("read");
+    }
+    await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    if (matter) {
+      expect(appRouter.state.location.pathname).toBe(path);
+      expect(ui.getByRole("textbox") === field).toBe(true);
+    } else {
+      await testing.waitFor(() =>
+        expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+      );
+      await testing.waitFor(() => expect(field.isConnected).toBe(false));
+    }
+    await ui.findByRole("button", { name: messages.chat.dictationSave });
+    expect(server.unexpected).toEqual([]);
+    if (via === "saved") {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.common.delete }),
+      );
+      expect(ui.getByRole("alert").textContent).not.toContain(
+        messages.chat.dictationUnsaved,
+      );
+      return;
+    }
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.common.tryAgain }),
+    );
+    await testing.waitFor(() =>
+      expect(ui.getByRole("textbox").textContent).toContain("Recovered."),
+    );
+    expect(post.mock.calls.at(-1)?.[0].audio === original).toBe(true);
+    expect(post).toHaveBeenCalledTimes(via === "transcribing" ? 3 : 2);
+    expect(mic).toHaveBeenCalledTimes(1);
+    expect(server.sends).toHaveLength(1);
+  },
+);
+test.each(["save", "retry succeeds", "retry fails", "detour"])(
+  "the opening chat takes the latest dictation state (%s)",
+  async (change) => {
+    const server = serve();
+    const ready = Promise.withResolvers<undefined>();
+    const opened = mock(async () => await ready.promise);
+    const { ui, appRouter } = await openNewChat(createClient(), {
+      showsThread: true,
+      beforeThread: opened,
+    });
+    const { post } = await recordFailedTake(ui);
+    const field = ui.getByRole("textbox");
+    typeDraft(server, "A message");
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    expect(field.isConnected).toBe(true);
+    const save = () =>
+      ui.getByRole("button", { name: messages.chat.dictationSave });
+    if (change === "detour") {
+      const [id] = server.threadIds;
+      if (!id) {
+        throw new Error("Missing first thread");
+      }
+      const other = "00000000-0000-7000-8000-000000000022";
+      const sent = server.takenWithMatters;
+      server.takenWithMatters = null;
+      await testing.act(async () => {
+        const second = appRouter.navigate({ href: `/chat/${other}` });
+        ready.resolve(undefined);
+        await second;
+      });
+      expect(appRouter.state.location.pathname).toBe(`/chat/${other}`);
+      expect(
+        ui.queryByRole("button", { name: messages.chat.dictationSave }),
+      ).toBeNull();
+      server.takenWithMatters = sent;
+      await testing.act(async () => {
+        await appRouter.navigate({ href: `/chat/${id}` });
+      });
+    } else {
+      if (change === "save") {
+        const downloads = await import("@/lib/utils");
+        spyOn(downloads, "downloadFile").mockImplementation(() => undefined);
+        testing.fireEvent.click(save());
+      } else {
+        if (change === "retry fails") {
+          post.mockResolvedValueOnce({ type: "silent" });
+        }
+        await pressWhenEnabled(() =>
+          ui.getByRole("button", { name: messages.common.tryAgain }),
+        );
+        if (change === "retry succeeds") {
+          await testing.waitFor(() =>
+            expect(field.textContent).toBe("Recovered."),
+          );
+        } else {
+          await ui.findByText(messages.chat.dictationSilent);
+        }
+      }
+      ready.resolve(undefined);
+    }
+    await testing.waitFor(() => expect(field.isConnected).toBe(false));
+    const shown = await ui.findByRole("textbox");
+    if (change === "retry succeeds") {
+      await testing.waitFor(() => expect(shown.textContent).toBe("Recovered."));
+      expect(
+        ui.queryByRole("button", { name: messages.chat.dictationSave }),
+      ).toBeNull();
+    } else {
+      await testing.waitFor(() => expect(save()).toBeDefined());
+      if (change === "retry fails") {
+        expect(ui.getByText(messages.chat.dictationSilent)).toBeDefined();
+      }
+      if (change === "save") {
+        testing.fireEvent.click(
+          ui.getByRole("button", { name: messages.common.delete }),
+        );
+        expect(ui.getByRole("alert").textContent).not.toContain(
+          messages.chat.dictationUnsaved,
+        );
+      }
+    }
+    expect(server.sends).toHaveLength(1);
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
 const AUTO_LABEL = messages.chat.modelSelector.autoLabel;
 /** The where chip of a chat on the member's computer, by its full name. */
 const CODEX_LABEL = "Runs on: Your computer, Codex";
@@ -749,7 +1087,12 @@ test("a new chat runs on the member's computer when they choose it, and its firs
   // The choice is stored on the draft's row and reads back on the dock.
   await testing.waitFor(() =>
     expect(server.patches).toEqual([
-      { model: null, reasoningEffort: null, runTarget: CODEX },
+      {
+        expectedThread: "new",
+        model: null,
+        reasoningEffort: null,
+        runTarget: CODEX,
+      },
     ]),
   );
   expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
@@ -905,8 +1248,10 @@ test("a message whose chat's start could not be read stays in the composer until
     start: CODEX,
     answerReads: async () => await Promise.resolve(outcome),
   });
-  const { ui } = await openNewChat(createClient());
+  const { ui, appRouter } = await openNewChat(createClient());
   await testing.waitFor(() => expect(server.threadIds.size).toBe(1));
+  await recordFailedTake(ui);
+  const kept = ui.getByRole("button", { name: messages.chat.dictationSave });
   typeDraft(server, "Run the tests");
   const send = await ui.findByRole("button", {
     name: messages.chat.sendPrompt,
@@ -929,6 +1274,8 @@ test("a message whose chat's start could not be read stays in the composer until
   expect(server.sends).toEqual([]);
   expect(ui.getByRole("textbox").textContent).toContain("Run the tests");
 
+  expect(appRouter.state.location.pathname).toBe("/chat");
+  expect(kept.isConnected).toBe(true);
   // No place is claimed, least of all the cloud.
   expect(
     await ui.findByRole("button", { name: messages.chat.runOn.checkFailed }),
@@ -1106,6 +1453,48 @@ const READY_WITH_EFFORTS: ChatLocalRunReadiness = {
   ],
   maxApprovals: "full_auto",
 };
+
+test.each([
+  { name: "no settings", search: false, changeModel: false },
+  { name: "web search", search: true, changeModel: false },
+  { name: "model choice", search: false, changeModel: true },
+])(
+  "a skill link keeps the selection until manual send with $name",
+  async ({ search, changeModel }) => {
+    useChatWebSearchPreferenceStore.setState({ enabledPreference: search });
+    const server = serve({ webSearchAvailable: search });
+    const { ui, appRouter } = await openNewChatUrl(
+      createClient(),
+      `/chat/new?skill=${"a".repeat(64)}`,
+    );
+    expect(appRouter.state.location.searchStr).toBe("");
+    if (changeModel) {
+      const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
+      await testing.act(async () => {
+        testing.fireEvent.click(trigger);
+      });
+      const target = await ui.findByText("Codex");
+      await testing.act(async () => {
+        testing.fireEvent.click(target);
+      });
+      expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
+    }
+    if (changeModel || search) {
+      await testing.waitFor(() => expect(server.exists).toBe(true));
+    }
+    expect(server.sends).toHaveLength(0);
+    expect(await sendFirstTurn(server, ui)).toMatchObject({
+      forwardedProps: {
+        activeSkill: {
+          skillId: "00000000-0000-7000-8000-00000000eeee",
+          skillName: "lease-review",
+        },
+      },
+    });
+    expect(server.sends).toHaveLength(1);
+    expect(server.unexpected).toEqual([]);
+  },
+);
 
 // Guards the path every New chat control on a thread takes: `/chat/new`
 // lands on the thread page at a fresh id, which once ignored the member's
@@ -1608,6 +1997,395 @@ test("an accepted first message leaves no matters waiting with the draft", async
   await testing.waitFor(() =>
     expect(readDraftMatters(threadKey)).toBeUndefined(),
   );
+});
+
+const composerText = (ui: ReturnType<typeof testing.render>) =>
+  ui.getByRole("textbox").textContent;
+
+type AppRouter = Awaited<ReturnType<typeof openNewChat>>["appRouter"];
+
+const openElsewhere = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/elsewhere" });
+  });
+  expect(testing.screen.queryByRole("textbox")).toBeNull();
+};
+
+const goBack = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    appRouter.history.back();
+    await appRouter.load();
+  });
+};
+
+const pressNewChat = async (appRouter: AppRouter) => {
+  await testing.act(async () => {
+    await appRouter.navigate({ href: "/chat" });
+  });
+  await testing.screen.findByRole("textbox");
+};
+
+/** Adds a file to a chat's typed draft. */
+const attachAnnex = (threadId: string) => {
+  const threadKey = getChatThreadKey({
+    scope: "global",
+    threadId: toChatThreadId(threadId),
+  });
+  testing.act(() => {
+    const { getDraft, setDraft } = useChatDraftStore.getState();
+    const draft = getDraft(threadKey);
+    if (draft === null) {
+      throw new Error("Expected the typed draft to be stored");
+    }
+    setDraft(threadKey, {
+      ...draft,
+      attachments: [
+        {
+          type: "file",
+          file: new File(["Annex"], "annex.txt", { type: "text/plain" }),
+          filename: "annex.txt",
+          id: "file-1",
+          mimeType: "text/plain",
+        },
+      ],
+    });
+  });
+};
+
+test("the unsent new chat is there on every way back to it: its text, file and matters", async () => {
+  const [matter] = MATTERS;
+  if (matter === undefined) {
+    throw new Error("Expected a matter fixture");
+  }
+  const server = serve();
+  const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  typeDraft(server, "Return the signed annex");
+  attachAnnex([...server.threadIds].join(","));
+
+  for (const comeBack of [goBack, pressNewChat, goBack]) {
+    await openElsewhere(appRouter);
+    await comeBack(appRouter);
+
+    await testing.waitFor(() =>
+      expect(composerText(ui)).toBe("Return the signed annex"),
+    );
+    expect(await ui.findByText("annex.txt", { exact: false })).toBeTruthy();
+    expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+  }
+  // The same chat, so what the server keeps for it (its model) is there too.
+  expect(server.threadIds.size).toBe(1);
+
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { contextMatterIds: [matter.id] },
+  });
+});
+
+test("going straight from one entry of the new chat to another keeps its text", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+
+  // Past the page between them, so the new-chat page is never left.
+  for (const entries of [-2, 2, -2]) {
+    await testing.act(async () => {
+      appRouter.history.go(entries);
+      await appRouter.load();
+    });
+    expect(composerText(ui)).toBe("Return the signed annex");
+  }
+  expect(server.threadIds.size).toBe(1);
+});
+
+/** Opens `/chat/new` and waits for the page of the chat it leads to. */
+const openAtNewChatUrl = async (appRouter: AppRouter, search = "") => {
+  await testing.act(async () => {
+    appRouter.history.push(`/chat/new${search}`);
+    await appRouter.load();
+  });
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(
+      /^\/chat\/[0-9a-f-]{36}$/u,
+    ),
+  );
+  await testing.screen.findByRole("textbox");
+  return appRouter.state.location.pathname.split("/").at(-1) ?? "";
+};
+
+test("New chat at its own address and the new-chat page open one unsent chat, with the matter picked there", async () => {
+  const [matter] = MATTERS;
+  if (matter === undefined) {
+    throw new Error("Expected a matter fixture");
+  }
+  const server = serve();
+  const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+  const threadId = await openAtNewChatUrl(appRouter);
+  await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+  typeInto(threadId, "Return the signed annex");
+
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+  expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+
+  await openElsewhere(appRouter);
+  expect(await openAtNewChatUrl(appRouter)).toBe(threadId);
+  expect(composerText(ui)).toBe("Return the signed annex");
+  expect(ui.getByRole("button", { name: matter.name })).toBeTruthy();
+
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.sends.at(0)).toMatchObject({
+    forwardedProps: { contextMatterIds: [matter.id] },
+  });
+});
+
+test("New chat at its own address with nothing written there is another chat each time", async () => {
+  serve();
+  const { appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  const first = await openAtNewChatUrl(appRouter);
+  await openElsewhere(appRouter);
+
+  expect(await openAtNewChatUrl(appRouter)).not.toBe(first);
+});
+
+test("a link that starts a chat with a skill leaves the unsent new chat alone", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+
+  await openAtNewChatUrl(appRouter, `?skill=${"a".repeat(64)}`);
+  expect(composerText(ui)).toBe("");
+
+  await openElsewhere(appRouter);
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+});
+
+test.each(["sent", "cleared"])(
+  "the chat left by /new does not come back once the one after it is %s",
+  async (end) => {
+    const [matter] = MATTERS;
+    if (matter === undefined) {
+      throw new Error("Expected a matter fixture");
+    }
+    const server = serve();
+    const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+    await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+    typeDraft(server, "/new");
+    const pressSend = async () =>
+      await pressWhenEnabled(() =>
+        ui.getByRole("button", { name: messages.chat.sendPrompt }),
+      );
+    await pressSend();
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    if (end === "sent") {
+      typeInto([...server.threadIds].at(-1) ?? "", "Return the signed annex");
+      await pressSend();
+      await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+    } else {
+      // The list stays open after a choice; a second press takes it back.
+      const picked = await ui.findByRole("menuitemcheckbox", {
+        name: matter.name,
+      });
+      await testing.act(async () => {
+        testing.fireEvent.click(picked);
+      });
+    }
+
+    await openElsewhere(appRouter);
+    await pressNewChat(appRouter);
+
+    expect(
+      await ui.findByRole("button", {
+        name: messages.inspector.matterPicker.noMatter,
+      }),
+    ).toBeTruthy();
+    expect(composerText(ui)).toBe("");
+  },
+);
+
+test.each(["a matter", "a matter and a file"])(
+  "/new on the page of an unsent chat with %s opens an empty chat",
+  async (holds) => {
+    const [matter] = MATTERS;
+    if (matter === undefined) {
+      throw new Error("Expected a matter fixture");
+    }
+    serve();
+    const { ui, appRouter, pickMatter } = await openNewChatWithMatters();
+    const threadId = await openAtNewChatUrl(appRouter);
+    await pickMatter(messages.inspector.matterPicker.noMatter, matter.name);
+    typeInto(threadId, "/new");
+    if (holds === "a matter and a file") {
+      attachAnnex(threadId);
+      expect(await ui.findByText("annex.txt", { exact: false })).toBeTruthy();
+    }
+    await pressWhenEnabled(() =>
+      ui.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+
+    await testing.waitFor(() =>
+      expect(appRouter.state.location.pathname).toMatch(
+        /^\/chat\/[0-9a-f-]{36}$/u,
+      ),
+    );
+    await testing.waitFor(() =>
+      expect(appRouter.state.location.pathname).not.toBe(`/chat/${threadId}`),
+    );
+    expect(
+      await ui.findByRole("button", {
+        name: messages.inspector.matterPicker.noMatter,
+      }),
+    ).toBeTruthy();
+    expect(composerText(ui)).toBe("");
+    expect(ui.queryByText("annex.txt", { exact: false })).toBeNull();
+  },
+);
+
+test("the open new-chat page shows another person nothing of the unsent chat", async () => {
+  const server = serve();
+  const client = createClient();
+  const stop = installUserScopedStorage(client);
+  const signIn = (userId: string) =>
+    client.setQueryData(
+      sessionOptions.queryKey,
+      memberSessionFor({ userId, locale: "en", sessionId: `s_${userId}` }),
+    );
+  try {
+    signIn(user.id);
+    const { ui, appRouter } = await openNewChat(client);
+    typeDraft(server, "Return the signed annex");
+    await testing.waitFor(() =>
+      expect(composerText(ui)).toBe("Return the signed annex"),
+    );
+
+    signedIn = { ...user, id: "00000000-0000-7000-8000-00000000ff02" };
+    await testing.act(async () => {
+      signIn(signedIn.id);
+      await appRouter.invalidate();
+    });
+
+    await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+    expect(composerText(ui)).toBe("");
+  } finally {
+    stop();
+    releaseUserStorage();
+  }
+});
+
+test("the open new-chat page shows each organization its own unsent chat", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  const switchTo = async (activeOrganizationId: string) => {
+    signedIn = { ...user, activeOrganizationId };
+    await testing.act(async () => {
+      await appRouter.invalidate();
+    });
+  };
+
+  await switchTo("00000000-0000-7000-8000-00000000ff01");
+  await testing.waitFor(() => expect(composerText(ui)).toBe(""));
+
+  await switchTo(user.activeOrganizationId);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+});
+
+test("web search left off in the unsent new chat stays off, whatever is chosen elsewhere since", async () => {
+  const server = serve({ webSearchAvailable: true });
+  const { ui, appRouter } = await openNewChat(createClient());
+  typeDraft(server, "Return the signed annex");
+  await openElsewhere(appRouter);
+  useChatWebSearchPreferenceStore.setState({ enabledPreference: true });
+
+  await pressNewChat(appRouter);
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Return the signed annex"),
+  );
+  // The first send waits for a setting still being stored.
+  await pressWhenEnabled(() =>
+    ui.getByRole("button", { name: messages.chat.sendPrompt }),
+  );
+  await testing.waitFor(() => expect(server.sends).toHaveLength(1));
+  expect(server.webSearchEnabled).toBe(false);
+});
+
+test("a sent new chat is not the new chat any more", async () => {
+  const server = serve();
+  const { ui, appRouter } = await openNewChat(createClient());
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+
+  await goBack(appRouter);
+
+  await ui.findByRole("textbox");
+  expect(composerText(ui)).toBe("");
+  await testing.waitFor(() => expect(server.threadIds.size).toBe(2));
+});
+
+test("while a first message is on its way, its chat is not the new chat, whatever is typed there", async () => {
+  const server = serve({ holdTurns: true, refusesTurns: true });
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  const threadId = appRouter.state.location.pathname.split("/").at(-1) ?? "";
+  await ui.findByRole("textbox");
+  typeInto(threadId, "Then list the deadlines");
+  await testing.waitFor(() =>
+    expect(composerText(ui)).toBe("Then list the deadlines"),
+  );
+
+  await goBack(appRouter);
+
+  await testing.waitFor(() => expect(composerText(ui)).toBe(""));
+  server.finishTurns();
+});
+
+test("a first message the server refused is in the new chat again", async () => {
+  const server = serve({ holdTurns: true, refusesTurns: true });
+  const { ui, appRouter } = await openNewChat(createClient(), {
+    showsThread: true,
+  });
+  await sendFirstTurn(server, ui);
+  await testing.waitFor(() =>
+    expect(appRouter.state.location.pathname).toMatch(/^\/chat\/[^/]+$/u),
+  );
+  await ui.findByRole("textbox");
+  await testing.act(async () => server.finishTurns());
+  await testing.waitFor(() => expect(composerText(ui)).toBe("Run the tests"));
+
+  for (const comeBack of [goBack, pressNewChat]) {
+    await openElsewhere(appRouter);
+    await comeBack(appRouter);
+    await testing.waitFor(() => expect(composerText(ui)).toBe("Run the tests"));
+  }
+  expect(appRouter.state.location.pathname).toBe("/chat");
 });
 
 test("the thread page reads the first send's target while the turn runs", async () => {

@@ -29,6 +29,7 @@ import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-st
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisions,
   caseLawIngestionFailureEvidence,
   caseLawReplayAuditEvents,
@@ -44,6 +45,7 @@ import {
 } from "@/api/db/schema";
 import {
   getAdapter,
+  listAdapterKeys,
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import type {
@@ -71,7 +73,6 @@ import {
   type ReplayRowReport,
   selectScopeEnd,
 } from "@/api/handlers/case-law/ingestion/replay";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -85,6 +86,8 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   buildCaseLawReplayCompactionQuery,
   lockCaseLawReplayDailyBudget,
@@ -99,8 +102,14 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  admitReplayWorkers,
+  outwaitedLockLimit,
+  seeReplayAdmissionWait,
+  settleReplayAdmissions,
+  startReplayAdmission,
+} from "@/api/tests/helpers/replay-admission";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
-import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import {
   explainRoot,
   scanOccurrences,
@@ -428,19 +437,29 @@ if (!databaseUrl || !enabled) {
         batches: await db
           .select()
           .from(caseLawReplayBatches)
-          .where(eq(caseLawReplayBatches.sourceId, source.id)),
+          .where(eq(caseLawReplayBatches.sourceId, source.id))
+          .orderBy(caseLawReplayBatches.id),
         audit: await db
           .select()
           .from(caseLawReplayAuditEvents)
-          .where(eq(caseLawReplayAuditEvents.sourceId, source.id)),
+          .where(eq(caseLawReplayAuditEvents.sourceId, source.id))
+          .orderBy(caseLawReplayAuditEvents.id),
         daily: await db
           .select()
           .from(caseLawReplayDailyRows)
-          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id))
+          .orderBy(
+            caseLawReplayDailyRows.batchId,
+            caseLawReplayDailyRows.budgetDay,
+          ),
         receipts: await db
           .select()
           .from(caseLawReplayBlocked)
-          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+          .where(eq(caseLawReplayBlocked.sourceId, source.id))
+          .orderBy(
+            caseLawReplayBlocked.decisionId,
+            caseLawReplayBlocked.parserVersionTo,
+          ),
         progress: await db
           .select()
           .from(caseLawReplaySourceProgress)
@@ -448,7 +467,8 @@ if (!databaseUrl || !enabled) {
         decisions: await db
           .select()
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.sourceId, source.id)),
+          .where(eq(caseLawDecisions.sourceId, source.id))
+          .orderBy(caseLawDecisions.id),
         checkpoint: await db
           .select()
           .from(databaseBackfillStates)
@@ -618,7 +638,10 @@ if (!databaseUrl || !enabled) {
       ).toHaveLength(1);
     });
 
-    test("concurrent reopened reservations return one persisted claim epoch", async () => {
+    /** The clock of every worker below. */
+    const workerNow = () => Date.UTC(2026, 9, 1);
+    /** A completed claim whose row the sweep reads again. */
+    const reopenedClaim = async () => {
       const { source, ids, store } = await fixture(1);
       for (const id of ids.slice(1)) {
         await db
@@ -638,24 +661,12 @@ if (!databaseUrl || !enabled) {
         .update(caseLawDecisions)
         .set({ parserVersion: 1 })
         .where(eq(caseLawDecisions.id, first.batch.decisionId));
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const workers = [openClient(), openClient()].map(({ db: workerDb }) =>
-          createBackgroundReplayStore({
-            db: workerDb,
-            now: () => Date.UTC(2026, 9, 1),
-          }),
-        );
-        const results = await Promise.all(
-          workers.map(
-            async (worker) =>
-              await worker.reserveBatch(source, "2026-10-01", verdict()),
-          ),
-        );
-        expect(results).toEqual([
-          { ...first, batch: { ...first.batch, claimReadmission: 1 } },
-          { ...first, batch: { ...first.batch, claimReadmission: 1 } },
-        ]);
-      });
+      return { source, first };
+    };
+    const expectOneReopenedClaim = async ({
+      source,
+      first,
+    }: Awaited<ReturnType<typeof reopenedClaim>>) => {
       expect(
         (
           await db
@@ -670,6 +681,90 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplayDailyRows)
           .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
       ).toHaveLength(1);
+    };
+
+    test("concurrent reopened reservations return one persisted claim epoch", async () => {
+      const claim = await reopenedClaim();
+      const { source, first } = claim;
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const worker = () => ({
+          source,
+          now: workerNow,
+          store: createBackgroundReplayStore({
+            db: openClient().db,
+            now: workerNow,
+          }),
+        });
+        const reopened = {
+          ...first,
+          batch: { ...first.batch, claimReadmission: 1 },
+        };
+        expect(await admitReplayWorkers(worker(), worker())).toEqual([
+          reopened,
+          reopened,
+        ]);
+      });
+      await expectOneReopenedClaim(claim);
+    });
+
+    test("a reservation that outwaits the lock limit holds the same claim epoch on its next tick", async () => {
+      const claim = await reopenedClaim();
+      const { source, first } = claim;
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const holder = openClient();
+        const waiter = openClient();
+        const reserved = Promise.withResolvers<undefined>();
+        const commit = Promise.withResolvers<undefined>();
+        const transaction: CaseLawRootHandle["transaction"] = async (work) =>
+          await holder.db.transaction(async (tx) => {
+            const result = await work(tx);
+            reserved.resolve(undefined);
+            await commit.promise;
+            return result;
+          });
+        const holding = startReplayAdmission({
+          source,
+          now: workerNow,
+          store: createBackgroundReplayStore({
+            db: {
+              transaction,
+              execute: () => panic("A reservation runs in its transaction"),
+            },
+            now: workerNow,
+          }),
+        });
+        try {
+          await Promise.race([
+            reserved.promise,
+            holding.outcome.then(() =>
+              panic("The first reservation ended before its commit"),
+            ),
+          ]);
+          const waiting = startReplayAdmission({
+            source,
+            now: workerNow,
+            store: createBackgroundReplayStore({
+              db: waiter.db,
+              now: workerNow,
+            }),
+          });
+          // Only the first reservation holds a lock the second one needs.
+          await outwaitedLockLimit(waiting);
+          commit.resolve(undefined);
+          const reopened = {
+            ...first,
+            batch: { ...first.batch, claimReadmission: 1 },
+          };
+          expect(await settleReplayAdmissions(holding, waiting)).toEqual([
+            reopened,
+            reopened,
+          ]);
+        } finally {
+          commit.resolve(undefined);
+          await holding.outcome;
+        }
+      });
+      await expectOneReopenedClaim(claim);
     });
 
     test("persisted round-robin serves dry-run and enrolled sources fairly with bounded probes", async () => {
@@ -1482,10 +1577,12 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplaySourceProgress)
           .where(eq(caseLawReplaySourceProgress.sourceId, source.id))
       ).at(0);
-      expect(progress).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(progress).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
       expect(await store.reserveBatch(source, "2026-10-01", verdict())).toEqual(
         {
           type: "budget-exhausted",
@@ -2211,10 +2308,9 @@ if (!databaseUrl || !enabled) {
           db: openClient().db,
           now: () => Date.UTC(2026, 9, 1),
         });
-        const results = await Promise.all([
-          firstStore.reserveBatch(source, "2026-10-01", verdict()),
-          secondStore.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const firstWorker = { source, store: firstStore, now: workerNow };
+        const secondWorker = { source, store: secondStore, now: workerNow };
+        const results = await admitReplayWorkers(firstWorker, secondWorker);
         const first = results.at(0);
         expect(first?.type).toBe("reserved");
         expect(results.at(1)).toEqual(first);
@@ -2235,10 +2331,7 @@ if (!databaseUrl || !enabled) {
         ).toHaveLength(1);
         await persistParsedFixture(first.batch);
         await store.completeBatch(first.batch, applied(first.batch));
-        const denied = await Promise.all([
-          firstStore.reserveBatch(source, "2026-10-01", verdict()),
-          secondStore.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const denied = await admitReplayWorkers(firstWorker, secondWorker);
         expect(denied).toEqual([
           { type: "budget-exhausted" },
           { type: "budget-exhausted" },
@@ -2266,10 +2359,10 @@ if (!databaseUrl || !enabled) {
           now: () => Date.UTC(2026, 9, 1),
         });
         // The already-running decision worker can race the newly enrolled arm.
-        const [decision, retained] = await Promise.all([
-          store.reserveBatch(source, day, verdict()),
-          otherStore.reserveBatch(retainedSource, day, verdict()),
-        ]);
+        const [decision, retained] = await admitReplayWorkers(
+          { source, store, now: workerNow },
+          { source: retainedSource, store: otherStore, now: workerNow },
+        );
         if (decision.type === "reserved") {
           expect(retained).toMatchObject({
             type: "reserved",
@@ -2362,45 +2455,38 @@ if (!databaseUrl || !enabled) {
             sourceId: source.id,
             utcDay,
           });
-          const previewAdmission = preview.store.previewBatch(
-            previewSource,
-            null,
-          );
-          const evidenceAdmission = evidence.store.reserveBatch(
-            evidenceSource,
-            utcDay,
-            verdict(),
-          );
+          const previewAdmission = startReplayAdmission({
+            source: previewSource,
+            store: preview.store,
+            now: workerNow,
+          });
+          const evidenceAdmission = startReplayAdmission({
+            source: evidenceSource,
+            store: evidence.store,
+            now: workerNow,
+          });
           // Observe the server before committing the holder transaction. A
           // completed request here would have admitted work past the fence.
           await Promise.all([
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: preview.pid,
-                holdingPid,
-              }),
-              previewAdmission.then(() =>
-                panic("Preview did not wait for the budget"),
-              ),
-            ]),
-            Promise.race([
-              waitForBlockedPid(observer, {
-                waitingPid: evidence.pid,
-                holdingPid,
-              }),
-              evidenceAdmission.then(() =>
-                panic("Evidence did not wait for the budget"),
-              ),
-            ]),
+            seeReplayAdmissionWait(previewAdmission, {
+              observer,
+              waitingPid: preview.pid,
+              holdingPid,
+            }),
+            seeReplayAdmissionWait(evidenceAdmission, {
+              observer,
+              waitingPid: evidence.pid,
+              holdingPid,
+            }),
           ]);
           // Bun SQL awaits arrays returned by transaction callbacks before
           // committing. Keep these blocked admissions in an object.
           return { previewAdmission, evidenceAdmission };
         });
-        const admissions = await Promise.all([
+        const admissions = await settleReplayAdmissions(
           pendingAdmissions.previewAdmission,
           pendingAdmissions.evidenceAdmission,
-        ]);
+        );
         expect(admissions.map(({ type }) => type).toSorted()).toEqual(
           admissions[0].type === "reserved"
             ? ["budget-exhausted", "reserved"]
@@ -2645,11 +2731,21 @@ if (!databaseUrl || !enabled) {
       }
     });
 
-    test("every registered jurisdiction receipts all terminal outcomes and only reselects after a parser bump", async () => {
-      const outcomes = ["changed", "unchanged", "rejected"] as const;
-      for (const registered of listAdapters()) {
+    const registeredKeys = listAdapters().map(({ key }) => key);
+
+    test("every adapter key has a case below", () => {
+      expect(registeredKeys.length).toBeGreaterThan(0);
+      expect(registeredKeys.toSorted(compareCodeUnit)).toEqual(
+        listAdapterKeys().toSorted(compareCodeUnit),
+      );
+    });
+
+    test.each(registeredKeys)(
+      "%s receipts all terminal outcomes and only reselects after a parser bump",
+      async (adapterKey) => {
+        const outcomes = ["changed", "unchanged", "rejected"] as const;
         const { source: baseSource, ids, store } = await fixture(3);
-        const source = { ...baseSource, adapterKey: registered.key };
+        const source = { ...baseSource, adapterKey };
         for (const outcome of outcomes) {
           const reserved = await store.reserveBatch(
             source,
@@ -2773,8 +2869,8 @@ if (!databaseUrl || !enabled) {
         expect(
           (await store.reserveBatch(source, "2026-10-01", verdict())).type,
         ).toBe("empty");
-      }
-    });
+      },
+    );
 
     test("a row whose citations or reviews were derived again completes as applied, with a changed receipt", async () => {
       const { source, store } = await fixture(1);
@@ -3091,17 +3187,19 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplayBatches)
           .where(eq(caseLawReplayBatches.id, first.batch.id))
       ).at(0);
-      expect(failed).toMatchObject({
-        status: "retry-exhausted",
-        attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
-        readmissions: 0,
-        failed: 1,
-        failureCode: "adapter-exception",
-        failureMessageClass: "adapter",
-        retryAt: new Date(
-          currentTime + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs,
-        ),
-      });
+      expect(failed).toEqual(
+        expect.objectContaining({
+          status: "retry-exhausted",
+          attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
+          readmissions: 0,
+          failed: 1,
+          failureCode: "adapter-exception",
+          failureMessageClass: "adapter",
+          retryAt: new Date(
+            currentTime + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs,
+          ),
+        }),
+      );
       expect(await store.pendingBatch(source, "2026-10-01")).toEqual({
         type: "empty",
       });
@@ -3181,16 +3279,18 @@ if (!databaseUrl || !enabled) {
             .from(caseLawReplayBatches)
             .where(eq(caseLawReplayBatches.id, first.batch.id))
         ).at(0);
-        expect(exhausted).toMatchObject({
-          status: terminal ? "retry-terminal" : "retry-exhausted",
-          attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
-          readmissions,
-          failed: 1,
-          failureCode: "unexpected",
-          retryAt: terminal
-            ? null
-            : new Date(time + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs),
-        });
+        expect(exhausted).toEqual(
+          expect.objectContaining({
+            status: terminal ? "retry-terminal" : "retry-exhausted",
+            attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
+            readmissions,
+            failed: 1,
+            failureCode: "unexpected",
+            retryAt: terminal
+              ? null
+              : new Date(time + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs),
+          }),
+        );
         expect(await store.pickUpBatch(activeBatch)).toBe("waiting");
         expect(
           await db
@@ -3534,10 +3634,12 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplaySourceProgress)
           .where(eq(caseLawReplaySourceProgress.sourceId, source.id))
       ).at(0);
-      expect(progress).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(progress).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
     });
 
     test("a shared rule bump resumes a dry-run cursor and readmits an older rejected receipt", async () => {
@@ -3901,10 +4003,14 @@ if (!databaseUrl || !enabled) {
           db: openClient().db,
           now: () => Date.UTC(2026, 9, 1),
         });
-        const results = await Promise.all([
-          preview.previewBatch({ ...source, mode: "dry-run" }, null),
-          apply.reserveBatch(source, "2026-10-01", verdict()),
-        ]);
+        const results = await admitReplayWorkers(
+          {
+            source: { ...source, mode: "dry-run" },
+            store: preview,
+            now: workerNow,
+          },
+          { source, store: apply, now: workerNow },
+        );
         expect(results.filter((row) => row.type === "reserved")).toHaveLength(
           1,
         );
@@ -4455,12 +4561,12 @@ if (!databaseUrl || !enabled) {
           })
         )?.ticksWithoutProgress,
       ).toBe(3);
-      expect(
-        await restarted.recordTick({ ...report, applied: 1 }),
-      ).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(await restarted.recordTick({ ...report, applied: 1 })).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
     });
     test("held source selection performs no decision scan even while the corpus table is locked", async () => {
       const { source } = await fixture(10);
@@ -4660,6 +4766,7 @@ if (!databaseUrl || !enabled) {
       const end = toSafeId<"caseLawDecision">(
         "ffffffff-ffff-4fff-bfff-ffffffffffff",
       );
+      const rollback = new TypeError("restore synthetic plan statistics");
       const rolledBack = await Result.tryPromise(
         async () =>
           await db.transaction(async (tx) => {
@@ -4669,12 +4776,13 @@ if (!databaseUrl || !enabled) {
               sql.raw(`CREATE ROLE ${ownerRole} NOLOGIN NOSUPERUSER NOBYPASSRLS;
               GRANT ${ownerRole} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
               GRANT SELECT ON public.case_law_sources, public.case_law_decisions, public.case_law_replay_batches, public.case_law_replay_blocked TO ${ownerRole};
-              GRANT SELECT ON public.case_law_ingestion_failure_evidence TO ${ownerRole};
+              GRANT SELECT ON public.case_law_ingestion_failure_evidence, public.case_law_decision_aliases TO ${ownerRole};
               CREATE SCHEMA ${fixtureSchema} AUTHORIZATION ${ownerRole};
               SET LOCAL ROLE ${ownerRole};
               SET LOCAL search_path TO ${fixtureSchema}, public;
               CREATE TABLE case_law_sources (LIKE public.case_law_sources INCLUDING ALL);
               CREATE TABLE case_law_decisions (LIKE public.case_law_decisions INCLUDING ALL);
+              CREATE TABLE case_law_decision_aliases (LIKE public.case_law_decision_aliases INCLUDING ALL);
               CREATE TABLE case_law_replay_batches (LIKE public.case_law_replay_batches INCLUDING ALL);
               CREATE TABLE case_law_replay_blocked (LIKE public.case_law_replay_blocked INCLUDING ALL);
               CREATE TABLE case_law_ingestion_failure_evidence (LIKE public.case_law_ingestion_failure_evidence INCLUDING ALL);
@@ -4710,6 +4818,19 @@ if (!databaseUrl || !enabled) {
               sql`CREATE INDEX IF NOT EXISTS case_law_decisions_replay_walk_idx ON case_law_decisions (source_id, id, parser_version) WHERE redacted_at IS NULL AND source_raw_s3_key IS NOT NULL`,
             );
             await tx.execute(sql`ANALYZE case_law_decisions`);
+            await tx.execute(sql`INSERT INTO case_law_decision_aliases
+              (retired_decision_id, canonical_decision_id, pair_kind)
+              SELECT id, ${fixtureIds.at(0) ?? panic("Missing replay fixture")}, ${CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin} FROM case_law_decisions
+              WHERE case_number LIKE 'plan-%'`);
+            await tx.execute(sql`ANALYZE case_law_decision_aliases`);
+            await scaleTableToProfile(tx, "case_law_decision_aliases", {
+              tables: {
+                case_law_decision_aliases:
+                  SYNTHETIC_SCALE_PROFILE.tables.case_law_decisions,
+              },
+              attributes: [],
+              scaleRelationPages: true,
+            });
             await tx.execute(sql`ANALYZE case_law_replay_blocked`);
             await scaleTableToProfile(tx, "case_law_replay_blocked", {
               tables: {
@@ -4779,7 +4900,15 @@ if (!databaseUrl || !enabled) {
                     sql`EXPLAIN (FORMAT JSON) ${query.getSQL()}`,
                   ),
                 );
-                const decisions = scanOccurrences(root).filter(
+                const scans = scanOccurrences(root);
+                const aliases = scans.filter(
+                  ({ relation }) => relation === "case_law_decision_aliases",
+                );
+                expect(aliases.length).toBeGreaterThan(0);
+                for (const alias of aliases) {
+                  expect(alias.index).toBe("case_law_decision_aliases_pkey");
+                }
+                const decisions = scans.filter(
                   ({ relation }) => relation === "case_law_decisions",
                 );
                 expect(decisions.length).toBeGreaterThan(0);
@@ -4799,7 +4928,7 @@ if (!databaseUrl || !enabled) {
                     ),
                   ]),
                 );
-                const blocked = scanOccurrences(root).filter(
+                const blocked = scans.filter(
                   ({ relation }) => relation === "case_law_replay_blocked",
                 );
                 expect(blocked.length).toBeGreaterThan(0);
@@ -4814,15 +4943,15 @@ if (!databaseUrl || !enabled) {
                 expect(cost).toBeLessThan(10_000);
               }
             }
-            throw new TypeError("restore synthetic plan statistics");
+            throw rollback;
           }),
       );
       expect(Result.isError(rolledBack)).toBe(true);
       if (Result.isError(rolledBack)) {
         const cause = rejectionCause(rolledBack.error);
-        expect(
-          cause instanceof Error ? cause.message : JSON.stringify(cause),
-        ).toContain("restore synthetic plan statistics");
+        if (cause !== rollback) {
+          throw cause;
+        }
       }
     });
   });

@@ -1,10 +1,10 @@
 import { panic } from "better-result";
 
+import { SANDBOX_IDENTIFIER_PATTERN } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
 import type {
   SandboxNameGuide,
   SandboxNameVerdict,
-} from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
-import { SANDBOX_IDENTIFIER_PATTERN } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
+} from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import {
   didYouMean,

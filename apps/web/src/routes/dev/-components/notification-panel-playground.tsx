@@ -50,9 +50,9 @@ const items = [
   },
   {
     id: notificationId(3),
-    kind: "flow_run_awaiting_approval",
-    metadata: { flowName: "Share purchase agreement review" },
-    entityType: "flow_run",
+    kind: "report_export_succeeded",
+    metadata: {},
+    entityType: "report_export",
     entityId: PLACE_ID,
     workspaceId: toSafeId<"workspace">(PLACE_ID),
     commentId: null,

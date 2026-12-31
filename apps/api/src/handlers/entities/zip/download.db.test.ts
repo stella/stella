@@ -63,6 +63,13 @@ test("folder downloads follow current matter membership on each request", async 
       name: fileName,
       parentId: nestedId,
     },
+    {
+      id: createSafeId<"entity">(),
+      workspaceId,
+      kind: "folder",
+      name: `${fileName}.`,
+      parentId: nestedId,
+    },
   ]);
   await db
     .insert(entityVersions)
@@ -112,7 +119,8 @@ test("folder downloads follow current matter membership on each request", async 
       const response = await download(actor);
       expect(response.status).toBe(200);
       const zip = await ZipArchive.read(await response.arrayBuffer());
-      const path = `Documents/Annexes/${fileName}`;
+      // The folder beside it takes the plain name.
+      const path = "Documents/Annexes/Schedule (2).pdf";
       expect(zip.paths()).toEqual([path]);
       expect(await zip.entry(path)?.text()).toBe("Schedule A");
     };

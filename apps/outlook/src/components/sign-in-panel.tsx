@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 
+import { useLocale } from "use-intl";
+
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { SetupArrival } from "@stll/ui/setup-arrival";
 import { SetupCover } from "@stll/ui/setup-cover";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import type { Translate } from "@/components/panel";
@@ -18,15 +20,8 @@ import type { SignInFailure } from "@/lib/oauth/errors";
 const AUTH_BACKDROP =
   "linear-gradient(to bottom, var(--background) 40%, var(--auth-gradient-end))";
 
-/** The made-up matter every stella setup shows, and an email about it. */
-const SAMPLE = {
-  email: {
-    detail: "Eva Svobodová",
-    kind: "email",
-    title: "Signed lease attached",
-  },
-  matter: "Riverside lease renewal",
-} as const;
+/** Who writes about the made-up matter every stella setup shows. */
+const SAMPLE_SENDER = "Eva Svobodová";
 
 type SignInPanelProps = {
   onSignIn: () => void;
@@ -71,6 +66,7 @@ export const SignInPanel = ({
   signInUnsupported,
   t,
 }: SignInPanelProps) => {
+  const locale = useLocale();
   const message = signInMessage({ signInState, signInUnsupported });
   return (
     <SetupCover
@@ -78,7 +74,8 @@ export const SignInPanel = ({
         <div className="size-full" style={{ background: AUTH_BACKDROP }} />
       }
       header={
-        <StellaWordmarkLatin
+        <StellaWordmark
+          locale={locale}
           aria-label="stella"
           className="text-foreground h-6 w-auto"
           role="img"
@@ -94,8 +91,12 @@ export const SignInPanel = ({
       picture={
         <SetupArrival
           done={t("filedWithAttachments")}
-          item={SAMPLE.email}
-          matter={SAMPLE.matter}
+          item={{
+            detail: SAMPLE_SENDER,
+            kind: "email",
+            title: t("sampleEmail"),
+          }}
+          matter={t("sampleMatter")}
         />
       }
       primary={{

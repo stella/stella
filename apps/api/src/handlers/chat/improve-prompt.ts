@@ -26,6 +26,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const config = {
   effect: "write",
@@ -105,7 +106,7 @@ export const createImprovePrompt = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("unscoped_chat"),
         },
         feature: "chat.improve_prompt",
         modelTask: "short-text",

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useRef } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import type { Plugin } from "@tiptap/pm/state";
@@ -17,6 +17,9 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 import { Separator } from "@stll/ui/separator";
+
+import { useShownDocument } from "@/components/docx/use-shown-document";
+import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
 import "@stll/folio-react/editor.css";
 
 import "./peek-docx.css";
@@ -71,7 +74,7 @@ import {
   type PDFColorMode,
   resolvePDFInvertColors,
 } from "@/lib/pdf/pdf-color-mode";
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { usePDFRecovery, usePDFStore } from "@/lib/pdf/pdf-context";
 import { PDFPage } from "@/lib/pdf/pdf-page";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
@@ -136,6 +139,7 @@ type PeekPdfViewerProps = {
    * at the top of the scroll the bar covers none of it.
    */
   underOverlayBar: boolean;
+  filePending?: ReactElement | null | undefined;
   searchText?: SearchTextQuery | undefined;
   activeSearchMatchIndex?: number | undefined;
   onSearchMatchSummaryChange?:
@@ -181,13 +185,17 @@ export const PeekPdfViewer = (props: PeekPdfViewerProps) => {
     searchText,
     workspaceId,
   } = props;
+  const recovery = usePDFRecovery();
   const searchTextKey =
     searchText === undefined ? undefined : searchTextQueryKey(searchText);
 
   return (
     <QuerySuspenseBoundary
       area="peek-viewer"
-      errorFallback={errorFallback ?? defaultPeekViewerErrorFallback}
+      errorFallback={({ error, reset }): ReactNode =>
+        recovery?.renderFailure(error, reset) ??
+        (errorFallback ?? defaultPeekViewerErrorFallback)({ reset })
+      }
       suspenseFallback={<PeekSuspenseFallback />}
       onError={onError}
       resetKeys={[workspaceId, fieldId, filePurpose, searchTextKey]}
@@ -209,6 +217,7 @@ const PeekPdfViewerContent = ({
   interactionMode = "with-ai",
   searchText = "",
   underOverlayBar,
+  filePending = null,
   activeSearchMatchIndex = 0,
   onSearchMatchSummaryChange,
   onPeekNavigate,
@@ -269,13 +278,15 @@ const PeekPdfViewerContent = ({
     throw fileQuery.error;
   }
   if (!file) {
-    return null;
+    return filePending;
   }
 
   if (file.mimeType === DOCX_MIME_TYPE) {
     return (
       <Suspense fallback={<PeekSuspenseFallback />}>
         <PeekDocxViewer
+          entityId={entityId}
+          previewOnly={interactionMode === "preview-only"}
           buffer={file.buffer}
           fileName={file.fileName}
           activeSearchMatchIndex={activeSearchMatchIndex}
@@ -544,6 +555,8 @@ export const PeekPdfControls = ({
 const PeekDocxViewer = ({
   activeSearchMatchIndex,
   buffer,
+  entityId,
+  previewOnly,
   fieldId,
   fileName,
   fitMode,
@@ -557,6 +570,8 @@ const PeekDocxViewer = ({
 }: {
   activeSearchMatchIndex: number;
   buffer: ArrayBuffer;
+  entityId: string;
+  previewOnly: boolean;
   fieldId: string;
   fileName: string;
   fitMode: "text-area" | "page";
@@ -569,6 +584,12 @@ const PeekDocxViewer = ({
   searchText: SearchTextQuery | undefined;
   workspaceId: string;
 }) => {
+  const { retryDocument, loadError, noteEditorError, noteDocumentLoaded } =
+    useShownDocument({
+      editorBuffer: buffer,
+      previewFile: { fileId: fieldId },
+      collaborationSession: null,
+    });
   const t = useTranslations();
   const analytics = useAnalytics();
   const editorRef = useRef<DocxEditorRef>(null);
@@ -683,6 +704,9 @@ const PeekDocxViewer = ({
   }, [scheduleSearchHighlight]);
 
   const handleDocumentReady = () => {
+    if (!noteDocumentLoaded()) {
+      return;
+    }
     scroll.ready();
     searchResultCacheRef.current = null;
     // Folio paints a read-only document before it builds the editor view, and
@@ -737,6 +761,17 @@ const PeekDocxViewer = ({
     };
   }, [analytics, fieldId, printActionsRef, t, workspaceId]);
 
+  if (loadError && entityId) {
+    return (
+      <DocumentUnavailable
+        file={{ entityId, fieldId, fileName, workspaceId }}
+        retry={retryDocument}
+        error={loadError}
+        word
+        previewOnly={previewOnly}
+      />
+    );
+  }
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">
       <DocxEditor
@@ -748,6 +783,7 @@ const PeekDocxViewer = ({
         documentBuffer={buffer}
         initialZoom={targetZoom}
         loadingIndicator={null}
+        onError={noteEditorError}
         onCompatibilityChange={handleDocumentReady}
         onEditorViewReady={handleEditorViewReady}
         plugins={plugins}

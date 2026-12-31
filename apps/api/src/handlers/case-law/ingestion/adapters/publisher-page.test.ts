@@ -7,11 +7,27 @@ import {
   readPublisherTextPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
+import { ADAPTER_PUBLISHER_GATES } from "@stll/case-law-adapters/publisher-policy";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  checkDocumentResponse,
+  checkPublisherResponse,
+  CONSECUTIVE_DOCUMENT_REFUSALS,
+  createDocumentReadSequence,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { ingestionStopKindOf } from "@/api/lib/errors/tagged-errors";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+
+registerSharedPublisherGate();
 
 const context = {
   adapterKey: "cz-regional",
@@ -27,6 +43,7 @@ describe("publisher response failure grading inputs", () => {
     "too-small": "source_unreachable",
     "content-type": "source_unreachable",
     interstitial: "publisher_refusal",
+    [CONSECUTIVE_DOCUMENT_REFUSALS]: "publisher_refusal",
     "relayed-refusal": "publisher_refusal",
     "unexpected-format": "source_unreachable",
     "invalid-syntax": "adapter_error",
@@ -36,6 +53,7 @@ describe("publisher response failure grading inputs", () => {
     "too-small",
     "content-type",
     "interstitial",
+    CONSECUTIVE_DOCUMENT_REFUSALS,
     "relayed-refusal",
     "unexpected-format",
     "invalid-syntax",
@@ -64,6 +82,37 @@ describe("publisher response failure grading inputs", () => {
         headers: new Headers({ "retry-after": "5" }),
         inspect: missingContent,
       }),
+    [CONSECUTIVE_DOCUMENT_REFUSALS]: async () => {
+      const now = () => 1_800_000_000_000;
+      const store = publisherGateRedisFixture(now);
+      return await withPublisherGateFixture(
+        {
+          redis: () => store.redis,
+          now,
+          sleep: async () => await Promise.resolve(),
+        },
+        async () => {
+          const key = ADAPTER_KEYS.CZ_REGIONAL;
+          const read = createDocumentReadSequence(key);
+          let id = 0;
+          const refused = async () =>
+            await checkDocumentResponse(
+              async () => new Response(null, { status: 403 }),
+              {
+                gate: ADAPTER_PUBLISHER_GATES[key],
+                target: `https://example.com/${id++}`,
+                request: {},
+              },
+            );
+          await read(refused);
+          const error = await rejectionOf(read(refused));
+          if (!(error instanceof PublisherPageError)) {
+            panic("Expected consecutive document refusals");
+          }
+          return Result.err(error);
+        },
+      );
+    },
     "relayed-refusal": () =>
       readPublisherTextPage({
         ...context,
@@ -91,7 +140,9 @@ describe("publisher response failure grading inputs", () => {
       }),
   } satisfies Record<
     PublisherPageError["reason"],
-    () => Result<unknown, PublisherPageError>
+    () =>
+      | Result<unknown, PublisherPageError>
+      | Promise<Result<unknown, PublisherPageError>>
   >;
 
   test("covers every publisher response rejection", () => {
@@ -99,8 +150,9 @@ describe("publisher response failure grading inputs", () => {
   });
 
   for (const reason of reasons) {
-    test(`classifies ${reason} without losing the publisher outcome`, () => {
-      const error = pageError(evidence[reason]());
+    test(`classifies ${reason} without losing the publisher outcome`, async () => {
+      const error = pageError(await evidence[reason]());
+      expect(error.reason).toBe(reason);
       expect(error.stopKind).toBe(expected[reason]);
       expect(
         gradeFailure(
@@ -114,6 +166,60 @@ describe("publisher response failure grading inputs", () => {
     });
   }
 });
+
+for (const { label, first, second, stops } of [
+  {
+    label: "two byte ranges of one file",
+    first: { headers: { Range: "bytes=0-999" } },
+    second: { headers: { Range: "bytes=1000-1999" } },
+    stops: true,
+  },
+  {
+    label: "one byte range asked for twice",
+    first: { headers: { Range: "bytes=0-999" } },
+    second: { headers: new Headers({ range: "bytes=0-999" }) },
+    stops: false,
+  },
+  {
+    label: "two form bodies",
+    first: { body: new URLSearchParams({ id: "1" }) },
+    second: { body: new URLSearchParams({ id: "2" }) },
+    stops: true,
+  },
+]) {
+  test(`${label} count as ${stops ? "two documents" : "one document"}`, async () => {
+    const now = () => 1_800_000_000_000;
+    const store = publisherGateRedisFixture(now);
+    await withPublisherGateFixture(
+      {
+        redis: () => store.redis,
+        now,
+        sleep: async () => await Promise.resolve(),
+      },
+      async () => {
+        const key = ADAPTER_KEYS.PL_NSA;
+        const read = createDocumentReadSequence(key);
+        const refused = (request: typeof first | typeof second) => async () =>
+          await checkDocumentResponse(
+            async () => new Response(null, { status: 451 }),
+            {
+              gate: ADAPTER_PUBLISHER_GATES[key],
+              target: "https://example.com/shard",
+              request,
+            },
+          );
+        await read(refused(first));
+        if (stops) {
+          expect(await rejectionOf(read(refused(second)))).toBeInstanceOf(
+            PublisherPageError,
+          );
+        } else {
+          expect((await read(refused(second))).status).toBe(451);
+        }
+      },
+    );
+  });
+}
 
 describe("publisher response contracts", () => {
   const cases = [
@@ -398,6 +504,63 @@ const IMPERVA_BLOCK_PAGE =
   "Request unsuccessful. Incapsula incident ID: 0-0</iframe></body></html>";
 
 describe("a bot-management challenge in place of the publisher", () => {
+  test.each([
+    ...[
+      "Request Rejected",
+      "Access Denied",
+      "Too Many Requests",
+      "Attention Required",
+      "Just a moment...",
+    ].map((title) => `<title>${title}</title>`),
+    "<TITLE lang='en'>  request\n REJECTED </TITLE>",
+  ])(
+    "a whole refusal title takes precedence over article markup for %s",
+    (title) => {
+      const body = `<html><head>${title}</head></html>`;
+      const decision = { ruling: body };
+      const html = `<html><head>${title}</head><body><article>Request Rejected</article></body></html>`;
+      expect(
+        validatePublisherPage({
+          ...context,
+          body: JSON.stringify(decision),
+          expectation: { kind: "json" },
+        }).unwrap(),
+      ).toEqual(decision);
+      // Support pages can wrap their refusal message in an article too.
+      expect(
+        pageError(
+          validatePublisherPage({
+            ...context,
+            body: html,
+            expectation: {
+              kind: "html",
+              shape: (value) =>
+                typeof value === "string" && value.includes("<article>"),
+            },
+          }),
+        ),
+      ).toMatchObject({ stopKind: "publisher_refusal" });
+      const missing = (text: string) =>
+        pageError(
+          readPublisherTextPage({
+            ...context,
+            body: text,
+            inspect: () => Result.err({ type: "body-did-not-parse" }),
+          }),
+        );
+      expect(missing("<p>Request Rejected</p>").reason).toBe(
+        "unexpected-format",
+      );
+      expect(missing("<title>Request Rejected in part</title>").reason).toBe(
+        "unexpected-format",
+      );
+      expect(missing(body)).toMatchObject({
+        reason: "interstitial",
+        stopKind: "publisher_refusal",
+      });
+    },
+  );
+
   test("is the publisher refusing, where JSON was asked for", () => {
     const result = validatePublisherPage({
       ...context,
@@ -572,4 +735,192 @@ describe("a bot-management challenge in place of the publisher", () => {
       }).unwrap(),
     ).toBe(html);
   });
+});
+
+test("a refusal title precedes permissive inspection even on large pages", () => {
+  const body = `<head><title>Request Rejected</title></head><body>${" ".repeat(65_536)}</body>`;
+  for (const result of [
+    readPublisherTextPage({ ...context, body, inspect: Result.ok }),
+    readPublisherBytesPage({
+      ...context,
+      body: new TextEncoder().encode(body),
+      inspect: Result.ok,
+    }),
+  ]) {
+    expect(pageError(result)).toMatchObject({ stopKind: "publisher_refusal" });
+  }
+});
+
+test.each([
+  "<html><head><title>Judgment: Request Rejected in part</title></head><body>Request Rejected</body></html>",
+  "<html><head><title>Judgment</title></head><body><title>Request Rejected</title></body></html>",
+  "<body><p>The decision quotes &lt;title&gt;Request Rejected&lt;/title&gt;</p></body>",
+])("a quoted refusal stays in a decision: %s", (body) => {
+  expect(
+    readPublisherTextPage({ ...context, body, inspect: Result.ok }).unwrap(),
+  ).toBe(body);
+});
+
+test("a paragraph alone cannot establish legal content under a refusal title", () => {
+  expect(
+    pageError(
+      validatePublisherPage({
+        ...context,
+        body: "<head><title>Request Rejected</title></head><body><p>Request Rejected</p></body>",
+        expectation: {
+          kind: "html",
+          shape: (value) => typeof value === "string" && value.includes("<p>"),
+        },
+      }),
+    ),
+  ).toMatchObject({ stopKind: "publisher_refusal" });
+});
+
+test.each(["document", "part"] as const)(
+  "a challenge overrides %s scope before inspection",
+  (scope) => {
+    for (const [headers, body] of [
+      [new Headers(), IMPERVA_BLOCK_PAGE],
+      [new Headers(), '<iframe src="/_Incapsula_Resource"></iframe>'],
+      [
+        new Headers(),
+        '<iframe src="/cdn-cgi/challenge-platform/frame"></iframe>',
+      ],
+      [
+        new Headers(),
+        '<script src="/cdn-cgi/challenge-platform/h/orchestrate/x"></script>',
+      ],
+      [
+        new Headers(),
+        '<script src="/cdn-cgi/challenge-platform/chl_page"></script>',
+      ],
+      [
+        new Headers(),
+        '<script src="https://geo.captcha-delivery.com/x"></script>',
+      ],
+      [new Headers(), "<script>window._cf_chl_opt = {}</script>"],
+      [
+        new Headers(),
+        '<title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>',
+      ],
+      [
+        new Headers(),
+        '<article>Please wait</article><iframe src="https://geo.captcha-delivery.com/captcha/"></iframe>',
+      ],
+      [new Headers({ "cf-mitigated": "challenge" }), ""],
+    ] as const) {
+      expect(
+        pageError(
+          readPublisherTextPage({
+            ...context,
+            headers,
+            body,
+            refusalScope: scope,
+            inspect: Result.ok,
+          }),
+        ),
+      ).toMatchObject({ refusalScope: "source", classification: "refusal" });
+    }
+  },
+);
+test("recorded decisions can quote refusal titles", async () => {
+  for (const name of ["html-383875", "html-lawbox-2099017"]) {
+    const recorded = await Bun.file(
+      new URL(
+        `../parsers/courtlistener/__fixtures__/html/${name}.html`,
+        import.meta.url,
+      ),
+    ).text();
+    const body = `<html><body>${recorded}<p>Request Rejected, Access Denied, Too Many Requests, Attention Required, Just a moment...</p></body></html>`;
+    expect(
+      readPublisherTextPage({ ...context, body, inspect: Result.ok }).unwrap(),
+    ).toBe(body);
+  }
+});
+
+const PASSIVE_GUARD_SCRIPT =
+  "<script>AwsWafIntegration.checkForceRefresh()</script>";
+const LONG_HEAD = `<style>${"a{color:red}".repeat(6000)}</style>`;
+
+test.each([
+  {
+    name: "words behind a long head",
+    page: `<html><head>${PASSIVE_GUARD_SCRIPT}${LONG_HEAD}</head><body><p>The appeal is dismissed.</p></body></html>`,
+  },
+  {
+    name: "a scanned page",
+    page: `<html><head>${PASSIVE_GUARD_SCRIPT}</head><body><img src="/scan-1.png"></body></html>`,
+  },
+  {
+    name: "a count in a hidden field",
+    page: `<html><head>${PASSIVE_GUARD_SCRIPT}</head><body><input type="hidden" id="resultCounts" value="0"></body></html>`,
+  },
+  {
+    name: "a frameset",
+    page: `<html><head>${PASSIVE_GUARD_SCRIPT}</head><frameset cols="*"><frame src="/decision.html"></frameset></html>`,
+  },
+])("a guard script does not refuse $name", async ({ page }) => {
+  const response = await checkPublisherResponse(
+    ADAPTER_KEYS.CZ_REGIONAL,
+    new Response(page),
+  );
+  expect(await response.text()).toBe(page);
+});
+
+test("a guard script beside nothing to read is refused", async () => {
+  const refused = await Result.tryPromise(
+    async () =>
+      await checkPublisherResponse(
+        ADAPTER_KEYS.CZ_REGIONAL,
+        new Response(
+          `<html><head>${PASSIVE_GUARD_SCRIPT}</head><body></body></html>`,
+        ),
+      ),
+  );
+  expect(refused.isErr()).toBe(true);
+});
+
+test.each([
+  '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>',
+  "<script>AwsWafIntegration.checkForceRefresh()</script>",
+  '<script src="/_Incapsula_Resource"></script>',
+])("a recorded decision survives passive markup %s", async (script) => {
+  const recorded = await Bun.file(
+    new URL(
+      "../parsers/courtlistener/__fixtures__/html/html-383875.html",
+      import.meta.url,
+    ),
+  ).text();
+  const body = `<html><head>${script}</head><body>${recorded}</body></html>`;
+  const response = await checkPublisherResponse(
+    ADAPTER_KEYS.CZ_REGIONAL,
+    new Response(body),
+  );
+  expect(await response.text()).toBe(body);
+  const inspect = (html: string) =>
+    html.includes('class="case_cite"')
+      ? Result.ok(html)
+      : Result.err({ type: "expected-content-missing" } as const);
+  expect(readPublisherTextPage({ ...context, body, inspect }).unwrap()).toBe(
+    body,
+  );
+  expect(
+    pageError(
+      readPublisherTextPage({
+        ...context,
+        body: script,
+        inspect,
+      }),
+    ),
+  ).toMatchObject({ classification: "refusal" });
+  // A reader that takes any page still refuses one with no visible word.
+  expect(
+    pageError(
+      readPublisherTextPage({
+        ...context,
+        body: `<html><head><title>Un instant</title>${script}</head><body></body></html>`,
+        inspect: (html: string) => Result.ok(html),
+      }),
+    ),
+  ).toMatchObject({ classification: "refusal" });
 });

@@ -1,5 +1,35 @@
 # @stll/docx-utils
 
+## 0.5.1
+
+### Patch Changes
+
+- [#13572](https://github.com/stella/stella/pull/13572) [`efc1ead`](https://github.com/stella/stella/commit/efc1eadd42066a5c96ff96ef71af0b117de6441a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use docx-core 0.66.1 for Word document utilities.
+
+## 0.5.0
+
+### Minor Changes
+
+- [#11490](https://github.com/stella/stella/pull/11490) [`2939f79`](https://github.com/stella/stella/commit/2939f79cf71f42dcdd24913a384960f0f86207f4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose a document sharing inspection with collaboration details for supported Word files.
+
+## 0.4.9
+
+### Patch Changes
+
+- [#13232](https://github.com/stella/stella/pull/13232) [`0e8b19f`](https://github.com/stella/stella/commit/0e8b19f62d0dd1228526b8bd3705b28e6d479bd6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update @stll/docx-core to 0.66.0 for Word document parsing and serialization.
+
+## 0.4.8
+
+### Patch Changes
+
+- [#12908](https://github.com/stella/stella/pull/12908) [`a72da97`](https://github.com/stella/stella/commit/a72da977c346bcf6c3cc5b36a45f711d579908eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.65.0 for DOCX package operations.
+
+## 0.4.7
+
+### Patch Changes
+
+- [#12806](https://github.com/stella/stella/pull/12806) [`755c6de`](https://github.com/stella/stella/commit/755c6de7f936015083ef5668bc87c991dadb4096) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.64.0 for DOCX package operations.
+
 ## 0.4.6
 
 ### Patch Changes

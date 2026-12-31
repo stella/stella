@@ -1,0 +1,4 @@
+{
+  "add-column": "ACCESS EXCLUSIVE on agent_skills and skill_builds covers catalog changes only. The new columns are nullable without defaults, so no rows are rewritten. SET LOCAL limits lock waits to 1s and each statement to 5s. A refused lock aborts the transaction cleanly and the migration is run again.",
+  "add-constraint": "ACCESS EXCLUSIVE on agent_skills installs the icon CHECK as NOT VALID without scanning rows. The online phase validates it after the transaction releases its locks. SET LOCAL limits lock waits to 1s and each statement to 5s. A refused lock aborts the transaction cleanly and the migration is run again."
+}

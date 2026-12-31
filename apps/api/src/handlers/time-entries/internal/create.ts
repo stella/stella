@@ -8,6 +8,7 @@ import {
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
+import { BILLING_STATUS } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { lockTimePolicy, readTimePolicy } from "@/api/lib/billing-time";
 import { narrativeLanguageSchema } from "@/api/lib/billing/narrative-language";
@@ -79,6 +80,7 @@ const createInternalTimeEntry = createSafeRootHandler(
               prepared,
               recordAuditEvent,
               source: TIME_ENTRY_SOURCE.MANUAL,
+              status: BILLING_STATUS.DRAFT,
             });
             return Result.ok({
               id: entry.id,

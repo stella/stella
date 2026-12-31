@@ -13,6 +13,7 @@ import {
   correspondence,
   correspondenceAllowedSenders,
   correspondenceAttachments,
+  correspondenceCoverings,
   correspondenceFilers,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -21,6 +22,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { readCoverings } from "@/api/lib/email/correspondence/coverings";
 import { readOrganizationDataBoxIds } from "@/api/lib/email/correspondence/data-box/organization-boxes";
 import {
   readCorrespondenceChannel,
@@ -151,7 +153,7 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "Read one matter correspondence record with its filers and attachments. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the linked files as attachments (compare their count with dataBox.expectedAttachmentCount when present to detect incomplete filing), and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
+    "Read one matter correspondence record with its filers and attachments. coverings summarises what forwarders sent with an original (own text, further files); read each in full by its id. coveringOf names the original such a message belongs to. When intake is not direct, from, to, and the message date (sentAt) are asserted by the forwarder and are not verified; authentication verdicts in authenticatedSender describe the delivery, not the extracted original. A record whose source is upload was read from the file sourceEntityId in the matter (an email file, or a data-box .zfo file); its headers are as stated in that file and are not verified. A data_box record carries its envelope in dataBox, the linked files as attachments (compare their count with dataBox.expectedAttachmentCount when present to detect incomplete filing), and in dataBoxContacts the organization contacts whose data boxes list the sender or recipient box ID (null on email). A pec record is an uploaded Italian certified email: certifiedEmail carries the provider's certification data as stated in the file (kind, certified sender and recipients, delivery outcome, certification time, provider message ID; the provider signature is not verified), and from, to, subject and body are the original message's when the file carries it.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -186,6 +188,7 @@ const getCorrespondence = createSafeHandler(
         const [detail] = await tx
           .select({
             ...CORRESPONDENCE_DETAIL_COLUMNS,
+            coveringOf: correspondenceCoverings.originalId,
             attachments: sql<Attachment[]>`(
               SELECT coalesce(jsonb_agg(link.file ORDER BY link.ordinal), '[]'::jsonb)
               FROM (
@@ -205,6 +208,16 @@ const getCorrespondence = createSafeHandler(
             )`,
           })
           .from(correspondence)
+          .leftJoin(
+            correspondenceCoverings,
+            and(
+              eq(correspondenceCoverings.coveringId, correspondence.id),
+              eq(
+                correspondenceCoverings.workspaceId,
+                correspondence.workspaceId,
+              ),
+            ),
+          )
           .where(
             and(
               eq(correspondence.workspaceId, workspaceId),
@@ -258,6 +271,11 @@ const getCorrespondence = createSafeHandler(
           row.channel === "data_box"
             ? await readOrganizationDataBoxIds(tx, session.activeOrganizationId)
             : [];
+        const coveringsOf = await readCoverings({
+          tx,
+          workspaceId,
+          originalIds: [correspondenceId],
+        });
         const channel = readCorrespondenceChannel(row, organizationBoxIds);
         const dataBoxContacts =
           channel.channel === "data_box"
@@ -285,6 +303,7 @@ const getCorrespondence = createSafeHandler(
         return {
           record: {
             ...record,
+            coverings: coveringsOf(record.id),
             ...channel,
             ...readCorrespondenceProvenance({
               source,

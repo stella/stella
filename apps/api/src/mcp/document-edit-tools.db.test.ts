@@ -39,18 +39,14 @@ import { mount } from "@/api/http/route";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
-import {
-  approveRunCall,
-  seedChatRun,
-  seedComputer,
-} from "@/api/tests/helpers/chat-run-fixture";
+import { approveRunCall } from "@/api/tests/helpers/chat-run-fixture";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { startChatRun } from "@/api/tests/helpers/start-chat-run";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -188,13 +184,9 @@ const openChat = async ({ bound = true }: { bound?: boolean } = {}) => {
   });
   const fileFieldId = await addVersion(workspaceId, entityId, propertyId, 1);
   const document: ChatLocalRunDocument = { workspaceId, entityId, fileFieldId };
-  const desktopId = Bun.randomUUIDv7();
-  await seedComputer(testDb, { desktopId, owner });
-  const { runId, threadId } = await seedChatRun(testDb, {
-    desktopId,
+  const { runId, threadId, token } = await startChatRun(testDb, {
     matterId: workspaceId,
     owner,
-    tokenMatterIds: [workspaceId],
   });
   if (bound) {
     await testDb
@@ -202,13 +194,6 @@ const openChat = async ({ bound = true }: { bound?: boolean } = {}) => {
       .set({ openDocument: document })
       .where(eq(desktopRunnerRuns.runId, runId));
   }
-  const { token } = await mintAgentRunToken({
-    kind: "desktop_chat",
-    organizationId,
-    userId,
-    runId,
-    workspaceIds: [workspaceId],
-  });
   return { document, owner, propertyId, runId, threadId, token, workspaceId };
 };
 type OpenChat = Awaited<ReturnType<typeof openChat>>;

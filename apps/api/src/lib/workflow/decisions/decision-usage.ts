@@ -6,8 +6,14 @@ import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import { decisionUsageUnitsFromTokens } from "@/api/lib/usage/unit-model";
+import { usageSettlement } from "@/api/lib/usage/usage-attribution";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import {
+  NO_TOKENS_REPORTED,
+  reportedTokenCount,
+} from "@/api/lib/usage/usage-model-call";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
+import type { SystemOneUsage } from "@/api/lib/workflow/decisions/system-one";
 
 export type DecisionUsageMetering = AIUsageMetering & {
   /** One identity per provider call, retained across ledger transaction retries. */
@@ -17,7 +23,10 @@ export type DecisionUsageMetering = AIUsageMetering & {
 type RecordDecisionUsageOptions = {
   metering: DecisionUsageMetering;
   keySource: DecisionModel["keySource"];
-  inputTokens: number;
+  /** The model asked, and the one that says it answered. */
+  requestedModelId: string;
+  answeredModelId: string;
+  usage: SystemOneUsage;
   provider: DecisionModelProvider;
   region?: "eu" | "global" | undefined;
 };
@@ -25,28 +34,42 @@ type RecordDecisionUsageOptions = {
 export const recordDecisionUsage = async ({
   metering,
   keySource,
-  inputTokens,
+  requestedModelId,
+  answeredModelId,
+  usage,
   provider,
   region,
 }: RecordDecisionUsageOptions): Promise<void> => {
   const isByok = keySource === "byok";
   const { rawUsageMicroUnits, unitsConsumed } = decisionUsageUnitsFromTokens({
-    inputTokens,
+    inputTokens: usage.inputTokens,
     provider,
     region,
     actionType: metering.actionType,
     isByok,
   });
-  const lane = metering.lane ?? "pool";
+  const settlement = usageSettlement(unitsConsumed, metering.lane);
+  const { lane } = settlement;
   const result = await metering.safeDb(async (tx) => {
     const recorded = await recordUsageEvent({
       tx,
       organizationId: metering.organizationId,
-      workspaceId: metering.workspaceId,
+      workspaceId:
+        typeof metering.workspaceId === "string" ? metering.workspaceId : null,
       userId: metering.userId,
       actionType: metering.actionType,
       modelTask: "decision",
-      unitsConsumed: lane === "pool" ? unitsConsumed : 0,
+      modelCall: {
+        provider,
+        requestedModelId,
+        answeredModelId,
+        tokens: {
+          ...NO_TOKENS_REPORTED,
+          input: reportedTokenCount(usage.inputTokens),
+          output: reportedTokenCount(usage.outputTokens),
+        },
+      },
+      unitsConsumed: settlement.unitsConsumed,
       serviceTier: "standard",
       isByok,
       lane,

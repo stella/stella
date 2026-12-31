@@ -156,6 +156,45 @@ const mount = async (shown: SkillReviewChanges) => {
   };
 };
 
+test("the summary distinguishes a deleted file from a move with the same name", async () => {
+  const removed = toSafeId<"agentSkillResource">(
+    "019a0000-0000-7000-8000-000000000102",
+  );
+  const moved = toSafeId<"agentSkillResource">(
+    "019a0000-0000-7000-8000-000000000103",
+  );
+  const file = { changedLines: null, chars: 5, isText: true, version: "1" };
+  const side = { mediaType: null, sizeBytes: 5 };
+  await mount({
+    ...changes,
+    files: [
+      {
+        ...file,
+        id: removed,
+        change: "deleted",
+        path: "references/terms.md",
+        publishedPath: null,
+        before: { ...side, resourceId: removed },
+        after: null,
+      },
+      {
+        ...file,
+        id: moved,
+        change: "renamed",
+        path: "templates/terms.md",
+        publishedPath: "templates/old.md",
+        before: { ...side, resourceId: moved },
+        after: { ...side, resourceId: moved },
+      },
+    ],
+  });
+  const deletion = screen.getByText("references/terms.md").closest("li");
+  const rename = screen.getByText("templates/terms.md").closest("li");
+  expect(deletion?.textContent).toContain(messages.folio.deleted);
+  expect(rename?.textContent).toContain(agentSkills.publishing.fileRenamed);
+  expect(rename?.textContent).toContain("templates/old.md");
+});
+
 test("a conflict is decided on the page, which also names whose changes go out", async () => {
   const { publish, published, timesPublished } = await mount({
     ...changes,

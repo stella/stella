@@ -14,10 +14,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { detached } from "@/lib/detached";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law?country=cze" });
-const { act, cleanup, render, screen, waitFor, within } =
+const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -101,6 +102,17 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false } },
   });
+  if (reader === "unknown") {
+    // A read already under way that never answers. The page's own would load
+    // its code on demand and could send its request after the test has ended.
+    detached(
+      client.query({
+        queryKey: sessionOptions.queryKey,
+        queryFn: async () => await Promise.withResolvers<null>().promise,
+      }),
+      "law-home-test.unanswered-session",
+    );
+  }
   if (reader === "visitor") {
     client.setQueryData(sessionOptions.queryKey, null);
   }
@@ -186,6 +198,47 @@ const mount = async ({ history, reader = "member", shelf }: LawHomeState) => {
   return { client, columns: countColumns(), countColumns };
 };
 
+test("a decision links its summary and falls back to the case number", async () => {
+  const { client } = await mount({ history: "none", shelf: "empty" });
+  const decision = {
+    id: toSafeId<"caseLawDecision">("c0123456-0000-4000-8000-111111111111"),
+    citationCount: null,
+    decisionType: null,
+    ecli: null,
+    country: COUNTRY,
+    court: "Nejvyšší soud",
+    caseNumber: "DEMO 1/2026",
+    decisionDate: "2026-03-01",
+    language: "cs",
+    languageAlternates: [],
+    slug: "demo-1-2026",
+  };
+  const title = "Rozhodnutí o nákladech";
+  for (const headnote of [
+    { type: "present", text: title, truncated: false },
+    { type: "absent", reason: "not_published" },
+  ] as const) {
+    await act(async () => {
+      client.setQueryData(latestDecisionsOptions(COUNTRY).queryKey, {
+        country: COUNTRY,
+        courts: [
+          {
+            court: decision.court,
+            tierLabel: "supreme",
+            decisions: [{ ...decision, headnote }],
+          },
+        ],
+      });
+    });
+    const text = headnote.type === "present" ? title : decision.caseNumber;
+    await waitFor(() =>
+      expect(
+        screen.getByText(text).closest("a")?.getAttribute("href"),
+      ).toContain("/law/cze/cases/nejvyssi-soud/demo-1-2026"),
+    );
+  }
+});
+
 test("shows what moved in the law and what the reader searched for", async () => {
   const { columns } = await mount({ history: "one-search", shelf: "acts" });
   expect(columns).toBe(3);
@@ -194,16 +247,20 @@ test("shows what moved in the law and what the reader searched for", async () =>
     screen.getByRole("button", { name: new RegExp(RECENT_QUERY, "u") }),
   ).toBeTruthy();
   expect(
-    within(
-      screen.getByRole("group", { name: messages.common.filter }),
-    ).getAllByRole("button"),
-  ).toHaveLength(4);
+    screen.getByRole("button", {
+      name: new RegExp(`^${messages.common.filter} · `, "u"),
+    }),
+  ).toBeTruthy();
 });
 
 test("leaves out the columns that have nothing to say", async () => {
   const { columns } = await mount({ history: "none", shelf: "empty" });
   expect(columns).toBe(1);
-  expect(screen.queryByText(messages.lawHome.signals)).toBeNull();
+  expect(
+    screen.queryByText(messages.statutes.title, {
+      selector: "[data-slot=landing-columns] a *",
+    }),
+  ).toBeNull();
   expect(screen.queryByText(messages.lawHome.recent)).toBeNull();
 });
 
@@ -239,7 +296,11 @@ test("keeps the column whose last entry the reader removes", async () => {
 test("holds the signals' place while they load", async () => {
   const { columns } = await mount({ history: "none", shelf: "unread" });
   expect(columns).toBe(2);
-  expect(screen.getByText(messages.lawHome.signals)).toBeTruthy();
+  expect(
+    screen.getByText(messages.statutes.title, {
+      selector: "[data-slot=landing-columns] a *",
+    }),
+  ).toBeTruthy();
 });
 
 test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
@@ -247,7 +308,11 @@ test.each([{ shelf: "failed" }, { shelf: "failed-refresh" }] as const)(
   async ({ shelf }) => {
     const { columns } = await mount({ history: "none", shelf });
     expect(columns).toBe(2);
-    expect(screen.getByText(messages.lawHome.signals)).toBeTruthy();
+    expect(
+      screen.getByText(messages.statutes.title, {
+        selector: "[data-slot=landing-columns] a *",
+      }),
+    ).toBeTruthy();
     expect(screen.getByText(messages.common.loadFailed)).toBeTruthy();
   },
 );

@@ -3,7 +3,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 /** The meter's box: the ring centred in the status row's 24px seat. */
 export const CHAT_CONTEXT_METER_BOX_CLASS =
-  "text-muted-foreground inline-flex size-6 items-center justify-center";
+  "text-muted-foreground inline-flex size-6 shrink-0 items-center justify-center";
 
 /** The context ring: a muted track and the share of the window in use. */
 export const ContextRing = ({ percent }: { percent: number }) => {

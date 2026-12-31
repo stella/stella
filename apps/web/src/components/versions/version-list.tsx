@@ -142,12 +142,6 @@ export const VersionRow = ({
 
   const header = (
     <>
-      {isSelected && (
-        <span
-          aria-hidden="true"
-          className="bg-primary absolute inset-y-1 start-0 w-0.5 rounded-full"
-        />
-      )}
       {/* Row 1: version title + status chips + diff stats */}
       <div className="flex w-full items-center gap-1.5">
         <span className="text-sm font-medium">{title}</span>
@@ -175,7 +169,7 @@ export const VersionRow = ({
       <div className="flex items-center gap-1.5">
         {author && (
           <UserIdentityAvatar
-            className="size-4 shrink-0 text-[8px]"
+            className="size-4 shrink-0 text-(length:--avatar-initials-2xs)"
             image={author.image}
             name={author.name}
           />

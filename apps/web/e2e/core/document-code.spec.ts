@@ -26,7 +26,7 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
 const FILE = { name: "Engagement terms.docx", mimeType: DOCX_MIME_TYPE };
 const FIRST_TEXT = "Stella E2E test document.";
 const SECOND_TEXT = "E2E page fit document.";
-const UNKNOWN = "No document with this reference is available in your";
+const UNKNOWN = "No document with this reference";
 
 const fixture = async (name: string) =>
   await readFile(path.resolve(import.meta.dirname, `../fixtures/${name}`));
@@ -60,11 +60,14 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "document-code");
-    const { entityId } = await apiUploadDocx(
+    const { entityId, fieldId } = await apiUploadDocx(
       request,
       matter.id,
       matter.filePropertyId,
-      { ...FILE, buffer: await fixture("simple.docx") },
+      {
+        ...FILE,
+        buffer: await fixture("simple.docx"),
+      },
     );
     const { currentVersionReference } = await apiGet<Entity>(
       request,
@@ -118,17 +121,10 @@ test(
       ready,
     );
     expect(dropped).toBe(1);
-    await downloadWithReference();
-    // The copy keeps the file's properties, so its reader is asked first.
-    await expect(
-      page.getByText("Before sharing, review this copy."),
-    ).toBeVisible(ready);
+    // The reference and author properties alone need no confirmation.
     const [download] = await Promise.all([
       page.waitForEvent("download", ready),
-      page
-        .locator('[data-slot="toast-action"]')
-        .filter({ hasText: "Download" })
-        .click(ready),
+      downloadWithReference(),
     ]);
     const link = await printedLink(await readFile(await download.path()));
     const code = link.slice(link.lastIndexOf("/") + 1);
@@ -167,6 +163,7 @@ test(
       await apiUploadDocxVersion(request, {
         workspaceId: matter.id,
         entityId,
+        expectedFieldId: fieldId,
         file: { ...FILE, buffer: await fixture("template-fit.docx") },
       });
       await reader.goto(link, { waitUntil: "commit" });
@@ -207,7 +204,7 @@ test(
       for (const asked of [unprinted, code]) {
         await outside.page.goto(`/verify/${asked}`, { waitUntil: "commit" });
         await expect(
-          outside.page.getByText(UNKNOWN),
+          outside.page.getByRole("heading", { name: UNKNOWN, exact: true }),
           "a reference names nothing outside the matter",
         ).toBeVisible(ready);
         await expect(outside.page.getByText(matter.name)).toHaveCount(0);

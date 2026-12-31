@@ -20,13 +20,8 @@ describe("SSE Redis payload parsing", () => {
     expect(
       parseRedisPayload(
         redisPayload("workspace", {
-          type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-          data: {
-            runId: "00000000-0000-4000-8000-000000000002",
-            status: "running",
-            currentStepIndex: 0,
-            steps: [],
-          },
+          type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
+          resourceType: RESOURCE_TYPE.ENTITY,
         }),
       )?.scope,
     ).toBe("workspace");

@@ -1,23 +1,13 @@
-import type { ReactNode } from "react";
-
 import { useSearch } from "@tanstack/react-router";
 
 import { SignInPanelPending } from "@/components/auth/sign-in-panel-face.pending";
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-export const ReauthenticateShell = ({
-  children,
-  message,
-}: {
-  children: ReactNode;
-  message: ReactNode;
-}) => (
-  <div className="flex w-full max-w-md flex-col gap-4">
-    <p>{message}</p>
-    {children}
-  </div>
-);
+import { SignInShell } from "./-index.pending";
+
+/** Signing in again stands where signing in does. */
+export const ReauthenticateShell = SignInShell;
 
 const ReauthenticatePendingView = () => {
   const redirectTo = useSearch({
@@ -25,15 +15,15 @@ const ReauthenticatePendingView = () => {
     select: (search) => search.redirectTo,
   });
   return (
-    <ReauthenticateShell
-      message={
-        <PendingText
-          barClassName="w-48"
-          id="session.reauthenticationRequired"
-        />
-      }
-    >
+    <ReauthenticateShell>
       <SignInPanelPending
+        professionalUse="frame"
+        reason={
+          <PendingText
+            barClassName="w-48"
+            id="session.reauthenticationRequired"
+          />
+        }
         redirectTo={typeof redirectTo === "string" ? redirectTo : "/"}
         singleSignOn="offered"
       />

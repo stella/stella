@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -94,13 +95,13 @@ export const AuthorNameRequiredDialog = ({
             {t("chat.tool.suggestChangesAuthorNameDialogTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t("chat.tool.suggestChangesAuthorNameDialogDescription")}
+            {t("settings.account.preferredNameDescription")}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Field>
             <FieldLabel htmlFor="author-name-required-input">
-              {t("settings.account.preferredName")}
+              {t("settings.account.nameInWord")}
             </FieldLabel>
             <Input
               autoFocus
@@ -123,20 +124,27 @@ export const AuthorNameRequiredDialog = ({
           </Field>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={trimmedName.length === 0 || isPending}
-            disabledReason={
-              isPending ? t("common.saving") : t("chat.enterAuthorName")
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            enterSends={trimmedName.length > 0}
-            loading={isPending}
-            onClick={() => mutate()}
-          >
-            {t("common.save")}
-          </Button>
+            main={
+              <Button
+                disabled={trimmedName.length === 0 || isPending}
+                disabledReason={
+                  isPending ? t("common.saving") : t("chat.enterAuthorName")
+                }
+                enterSends={trimmedName.length > 0}
+                loading={isPending}
+                onClick={() => mutate()}
+              >
+                {t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

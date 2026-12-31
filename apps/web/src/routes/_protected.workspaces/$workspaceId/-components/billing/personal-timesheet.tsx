@@ -27,11 +27,13 @@ import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { EmptyScreen } from "@/components/empty-screen";
 import { TimePreview } from "@/components/empty-screen-scenes";
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { isRecordChanged, writtenUnlessChanged } from "@/lib/errors/api";
 import type { DayReading } from "@/lib/organization/day-reading";
+import { queryViewError } from "@/lib/query-view.logic";
 import {
   useDeleteTimeEntry,
   useUpdateTimeEntry,
@@ -41,6 +43,7 @@ import type { SeenTimeEntry } from "@/lib/workspaces/time-entries-api";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
 import { TimeSuggestionsLane } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/time-suggestions-lane";
 
+import { BillingMonthSkeleton } from "./billing-page.pending";
 import { PersonalMonth } from "./personal-month";
 import type {
   PersonalEntry,
@@ -151,6 +154,7 @@ export const PersonalTimesheet = ({
   const {
     entries: entriesView,
     isCurrent,
+    keepSuggestionDay,
     setSuggestionDate,
     suggestionDay,
     suggestions,
@@ -299,6 +303,7 @@ export const PersonalTimesheet = ({
       day={day}
       date={suggestionDay.date}
       onAccept={(suggestion, narrative) => {
+        keepSuggestionDay();
         detached(
           decisions
             .accept(
@@ -315,6 +320,7 @@ export const PersonalTimesheet = ({
         );
       }}
       onDismiss={(suggestion) => {
+        keepSuggestionDay();
         detached(
           decisions
             .dismiss({ suggestion, ...suggestionDay })
@@ -322,13 +328,14 @@ export const PersonalTimesheet = ({
           "personal-timesheet.dismiss-suggestion",
         );
       }}
-      onEdit={(suggestion, narrative) =>
+      onEdit={(suggestion, narrative) => {
+        keepSuggestionDay();
         setDialog({
           type: "accept",
           target: { suggestion, ...suggestionDay },
           narrative,
-        })
-      }
+        });
+      }}
       onSelectDate={setSuggestionDate}
       view={suggestions}
     />
@@ -337,7 +344,8 @@ export const PersonalTimesheet = ({
   // An edit that lost its entry stays open, also when that was the only one.
   return (
     <>
-      {timesheet.isUnused ? (
+      {timesheet.isDeciding && <BillingMonthSkeleton />}
+      {timesheet.isUnused && (
         <>
           <CollectionEmpty
             elsewhere={null}
@@ -355,10 +363,14 @@ export const PersonalTimesheet = ({
             }
             search={null}
           />
-          {/* Today suggests nothing, but an earlier day may. */}
-          {suggestionsLane}
+          {/* Nothing is suggested here; only a failed read has to say so. */}
+          {queryViewError(suggestions) !== undefined && suggestionsLane}
+          {timesheet.recentFailure !== null && (
+            <SettledQueryViewFeedback view={timesheet.recentFailure} />
+          )}
         </>
-      ) : (
+      )}
+      {!timesheet.isDeciding && !timesheet.isUnused && (
         <PersonalMonth
           onDelete={({ id, narrative, updatedAt }) =>
             setDeleting({ seen: { id, updatedAt }, narrative })

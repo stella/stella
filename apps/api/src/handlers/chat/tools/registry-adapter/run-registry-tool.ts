@@ -26,6 +26,7 @@ import { finalizeToolEgress } from "@/api/mcp/egress";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import { FEEDBACK_TOOL_HANDLERS } from "@/api/mcp/feedback-tools";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/gateway/list-tools";
+import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
@@ -75,6 +76,12 @@ import type {
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
 import { dehydrateInputRefs } from "./ref-mediation";
 import { toRegistryChatToolError } from "./registry-tool-error";
+import {
+  describeVersionRead,
+  recordCurrentVersion,
+  reportShownVersionRead,
+  withVersionRead,
+} from "./version-read-note";
 
 /**
  * The read-only registry handlers chat may drive, gathered from the per-domain
@@ -444,6 +451,8 @@ export const executeRegistryRead = async ({
     return { type: "refused", error: scoped.error };
   }
   const authorization = authorizeMcpToolContext({
+    templateSkillReader,
+    mode: "default",
     context,
     dataAccess: context,
     definition: staticDefinition,
@@ -539,10 +548,11 @@ export const runRegistryReadTool = async ({
     return Result.err(dehydrated.error);
   }
 
+  const current = recordCurrentVersion(context);
   const outcome = await executeRegistryRead({
     toolName,
     args: dehydrated.value.args,
-    context,
+    context: current.context,
     handler,
     scopeArgs,
   });
@@ -581,6 +591,16 @@ export const runRegistryReadTool = async ({
   if (Result.isError(projected)) {
     return projected;
   }
+  const versionRead = await describeVersionRead({
+    args: outcome.args,
+    context,
+    data: finished.data,
+    toolName,
+  });
+  if (Result.isError(versionRead)) {
+    return versionRead;
+  }
+  reportShownVersionRead({ args: outcome.args, context, toolName });
   onReadTargets?.([...dehydrated.value.inputTargets, ...outputTargets]);
   const appId =
     recordAppRead === undefined
@@ -592,6 +612,12 @@ export const runRegistryReadTool = async ({
           record: recordAppRead,
         });
   return Result.ok(
-    withAppId(withChatInputNotes(projected.value, outcome.notes), appId),
+    withAppId(
+      withVersionRead(
+        withChatInputNotes(projected.value, outcome.notes),
+        versionRead.value ?? current.savedSinceNote(),
+      ),
+      appId,
+    ),
   );
 };

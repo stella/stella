@@ -19,6 +19,7 @@ import {
   KEPT_TRANSCRIPT_FIRST_SWEEP_DELAY_MS,
   recordKeptTranscript,
 } from "@/api/lib/dictation/kept-transcript-store";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   KEPT_TRANSCRIPT_EVENTS,
@@ -164,7 +165,12 @@ describe("kept transcript store", () => {
           transcriptionId: "../escape",
         }),
       ),
-    ).toBeDefined();
+    ).toMatchObject({
+      cause: {
+        code: PG_ERROR.CHECK_VIOLATION,
+        constraint: "kept_transcript_deletions_transcription_id_shape",
+      },
+    });
   });
 });
 

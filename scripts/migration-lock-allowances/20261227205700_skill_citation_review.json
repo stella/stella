@@ -1,0 +1,3 @@
+{
+  "add-column": "ACCESS EXCLUSIVE on agent_skills covers a catalog change only. A nullable jsonb column without a default needs no table scan or row rewrite. SET LOCAL limits lock waits to 1s and each statement to 5s. A refused lock aborts the transaction cleanly and the migration is run again."
+}

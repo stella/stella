@@ -19,6 +19,7 @@ import {
   matterChangeBody,
   matterNumberHint,
   readMatter,
+  readMatterEndingText,
   readMatterNumbering,
   removeMatterMember,
   removeMatterParty,
@@ -206,7 +207,7 @@ describe("the whole matter", () => {
     await archiveMatter(request);
     await unarchiveMatter(request);
     const copy = await duplicateMatter({ ...request, includeContent: true });
-    await deleteMatter(request);
+    await deleteMatter({ ...request, confirmedUnsavedText: undefined });
     expect(copy.isOk() ? copy.value : copy.error).toBe("matter-2");
     expect(calls).toEqual([
       {
@@ -230,6 +231,60 @@ describe("the whole matter", () => {
         body: undefined,
       },
     ]);
+  });
+});
+
+describe("the question before a matter is deleted", () => {
+  const CHANGES = {
+    confirmation: "first",
+    documents: 2,
+    kept: { own: false, names: [], others: 0 },
+    keptDays: 30,
+    lost: { own: true, names: ["Eva Nova"], others: 1 },
+  };
+
+  test("asks about the matter and keeps whose changes would go", async () => {
+    const { calls, request } = server(() =>
+      Response.json({ endingText: CHANGES }),
+    );
+    const read = await readMatterEndingText(request);
+    expect(read.isOk() ? read.value : read.error).toEqual({
+      confirmation: "first",
+      documents: 2,
+      lost: { own: true, names: ["Eva Nova"], others: 1 },
+    });
+    expect(calls.map(({ route, body }) => [route, body])).toEqual([
+      ["POST /v1/entities/matter%2F1/ending-text", { type: "matter" }],
+    ]);
+  });
+
+  test("an unreadable answer is a failure, never 'no changes'", async () => {
+    const { request } = server(() => Response.json({}));
+    const read = await readMatterEndingText(request);
+    expect(read.isErr() ? read.error._tag : read.value).toBe("ApiRequestError");
+  });
+
+  test("the answer goes along, and only this refusal asks again", async () => {
+    const refusals = ["unsaved_text_would_end", "matter_under_hold"];
+    const { calls, request } = server(() => {
+      const code = refusals.shift();
+      return code === undefined
+        ? Response.json({})
+        : Response.json({ message: "Not deleted", code }, { status: 409 });
+    });
+    const confirmed = { ...request, confirmedUnsavedText: "first" };
+    const first = await deleteMatter(confirmed);
+    const second = await deleteMatter(confirmed);
+    const third = await deleteMatter(confirmed);
+    expect(first.isOk() ? first.value : first.error).toBe("ask-again");
+    expect(second.isErr() ? second.error._tag : second.value).toBe(
+      "ApiRequestError",
+    );
+    expect(third.isOk() ? third.value : third.error).toBe("deleted");
+    expect(calls.at(0)).toMatchObject({
+      route: "DELETE /v1/workspaces/matter%2F1",
+      body: { confirmedUnsavedText: "first" },
+    });
   });
 });
 

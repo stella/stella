@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
@@ -51,6 +51,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
+import { ecfrAuthority } from "@/api/tests/helpers/ecfr-authority";
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -480,8 +481,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     return entries.length > 0 ? 1 : 2;
   };
 
-  test("the ranked list is exactly the admitted countries, each once", () => {
-    assertProperty(
+  test("the ranked list is exactly the admitted countries, each once", async () => {
+    await assertProperty(
       "the ranked list is exactly the admitted countries, each once",
       fc.property(
         admittedArbitrary,
@@ -496,8 +497,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     );
   });
 
-  test("primary leads, then practised, then the rest, each in admitted order", () => {
-    assertProperty(
+  test("primary leads, then practised, then the rest, each in admitted order", async () => {
+    await assertProperty(
       "primary leads, then practised, then the rest, each in admitted order",
       fc.property(
         admittedArbitrary,
@@ -1145,7 +1146,7 @@ describe("compat search reaching the public corpus", () => {
     };
     await assertProperty(
       "the tiers hold the admitted countries, each once, whatever the practice jurisdictions",
-      fc.asyncProperty(
+      fc.property(
         fc.option(
           fc.array(
             fc.record({ countryCode: alpha2, isPrimary: fc.boolean() }),
@@ -2168,6 +2169,29 @@ describe("the anonymized audience", () => {
       expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
     });
   });
+});
+
+test("compat fetch reads a late authority without a plaintext fallback", async () => {
+  await withPublicLaw(
+    { featurePublicLaw: true, localDevOpen: false },
+    async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...statuteHit,
+        id: statuteHit.documentId,
+        documentAst: ecfrAuthority,
+        fulltext: null,
+        allowsDerivedAi: true,
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      });
+      expect(
+        await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
+      ).toMatchObject({
+        type: "read",
+        text: expect.stringContaining("15 U.S.C. 78j"),
+      });
+    },
+  );
 });
 
 test("compat statute read answers unavailable when neither structure nor text could be read", async () => {

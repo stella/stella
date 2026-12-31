@@ -30,16 +30,18 @@ export const useHandoffConfirmationContent = ({
     }),
     confirm: (
       <Button
+        className="w-full"
         onClick={onConfirm}
         disabled={submissionStatus === "submitting"}
         disabledReason={t("auth.confirmingHandoff")}
+        size="lg"
       >
         {t("common.confirm")}
       </Button>
     ),
     cancel: (
       <Button
-        variant="outline"
+        variant="ghost"
         onClick={onCancel}
         disabled={submissionStatus === "submitting"}
         disabledReason={t("auth.confirmingHandoff")}

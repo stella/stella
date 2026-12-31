@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * The AI wiring every template-fill entry point hands to the fill service: a
  * usage preflight and a collaborator builder over one lazily-loaded org AI
@@ -7,8 +8,6 @@
  * lib-level fill logic each route wraps — can depend on it without an
  * endpoint-module-to-endpoint-module import.
  */
-
-import { Result } from "better-result";
 
 import type { PermissionInput } from "@stll/permissions";
 
@@ -34,6 +33,7 @@ import {
   buildAiFieldGenerator,
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   authorizeOperation,
@@ -46,6 +46,7 @@ import {
   modelActionRefusal,
 } from "@/api/lib/rate-limit/model-action-admission";
 import type { FillModelTimeOf } from "@/api/lib/templates/fill-request-time";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import type {
   AiFillAdmission,
@@ -122,9 +123,8 @@ type TemplateFillAiWiringArgs = {
   /** The template's declared languages, so the aiAdapt rewriter conjugates in
    *  them. Absent for a raw upload, which has no stored template row. */
   documentLanguages?: readonly string[] | undefined;
-  /** Whether a skill an instruction links is applied; it stays plain text in
-   *  an entry point that offers none. */
-  linkedSkills?: "applied" | "plain-text" | undefined;
+  /** A restricted session supplies its own identity-bound reads. */
+  templateSkills: TemplateSkillAccess;
   /** The caller's own cancellation or deadline for the whole fill. */
   operationSignal?: AbortSignal | undefined;
   /** What the model work has of its request, for a fill that answers one. */
@@ -167,7 +167,7 @@ export const buildTemplateFillAiWiring = (
     workspaceId = null,
     feature,
     documentLanguages,
-    linkedSkills = "applied",
+    templateSkills,
     operationSignal: callerSignal,
     modelTime,
     getOrgAISettings = async () =>
@@ -249,10 +249,7 @@ export const buildTemplateFillAiWiring = (
             orgAIConfig,
             managedAIResidency,
             organizationId,
-            skillContext:
-              linkedSkills === "applied"
-                ? { organizationId, safeDb, userId }
-                : undefined,
+            skillContext: { ...templateSkills, organizationId, safeDb, userId },
             aiAnalytics: createTanStackAIAnalyticsCallbacks({
               dataClass: "customer",
               usageMetering: {
@@ -261,7 +258,7 @@ export const buildTemplateFillAiWiring = (
                 safeDb,
                 serviceTier: "standard",
                 userId,
-                workspaceId,
+                workspaceId: workspaceId ?? noMatter("organization"),
               },
               feature,
               modelTask: "short-text",

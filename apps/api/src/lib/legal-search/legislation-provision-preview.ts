@@ -52,6 +52,7 @@ export const previewVersionColumns = {
   slug: legislationDocuments.slug,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
+  claimCutoff: legislationDocuments.claimCutoff,
   windowDispositionBasis: legislationDocuments.windowDispositionBasis,
 };
 

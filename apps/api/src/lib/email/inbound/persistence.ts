@@ -8,6 +8,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   correspondence,
   correspondenceAttachments,
+  correspondenceCoverings,
   correspondenceSources,
   entities,
 } from "@/api/db/schema";
@@ -22,7 +23,11 @@ import {
   type InboundDeliveryStore,
   InboundPersistenceError,
 } from "@/api/lib/email/inbound/ingest";
-import { createInboundMailStore } from "@/api/lib/email/inbound/store";
+import { inboundRefusalNotices } from "@/api/lib/email/inbound/refusal-notice";
+import {
+  createInboundMailStore,
+  type FileInboundCandidateOptions,
+} from "@/api/lib/email/inbound/store";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import {
@@ -250,6 +255,98 @@ type InboundCompletion = {
   scope: InboundMatterScope;
   filer: InboundFiler;
   contentHash: string;
+  created: boolean;
+};
+
+type FileInboundRecordOptions = FileInboundCandidateOptions<Transaction> & {
+  message: FileInboundCandidateOptions<Transaction>["delivery"]["message"];
+};
+
+const fileInboundRecord = async ({
+  tx,
+  organizationId,
+  workspaceId,
+  filer,
+  message,
+}: FileInboundRecordOptions): Promise<
+  Result<InboundCompletion, InboundPersistenceError>
+> => {
+  const filed = await createCorrespondence({
+    safeDb: async (work) => await Result.tryPromise(async () => await work(tx)),
+    organizationId,
+    workspaceId,
+    filer,
+    parsed: message,
+    attachments: [],
+    recordAuditEvent: auditForFiler({ filer, organizationId, workspaceId }),
+  });
+  switch (filed.type) {
+    case "ok":
+      return Result.ok({
+        id: filed.id,
+        filer,
+        scope: {
+          organizationId,
+          workspaceId,
+          userId: filer.type === "user" ? filer.userId : null,
+        },
+        contentHash: filed.contentHash,
+        created: filed.created,
+      });
+    case "error":
+      return Result.err(
+        new InboundPersistenceError({
+          message: "Inbound correspondence could not be filed",
+          cause: filed.error,
+        }),
+      );
+    case "invalid_content":
+    case "invalid_authentication":
+    case "source_changed":
+      return Result.err(
+        new InboundPersistenceError({
+          message: "Inbound correspondence failed validation",
+        }),
+      );
+    default:
+      filed satisfies never;
+      return panic("Unhandled correspondence result");
+  }
+};
+
+/**
+ * The delivery's record and, linked to it, the one of what a forwarder sent
+ * with it, all in the store's transaction: never one without the other.
+ */
+const fileInboundRecords = async (
+  candidate: FileInboundCandidateOptions<Transaction>,
+): Promise<Result<InboundCompletion[], InboundPersistenceError>> => {
+  const { tx, organizationId, workspaceId, delivery } = candidate;
+  const original = await fileInboundRecord({
+    ...candidate,
+    message: delivery.message,
+  });
+  if (original.isErr() || delivery.covering === null) {
+    return original.map((completion) => [completion]);
+  }
+  const covering = await fileInboundRecord({
+    ...candidate,
+    message: delivery.covering.message,
+  });
+  if (covering.isErr()) {
+    return covering;
+  }
+  // audit: skip — both records are audited where they are filed.
+  await tx
+    .insert(correspondenceCoverings)
+    .values({
+      organizationId,
+      workspaceId,
+      coveringId: covering.value.id,
+      originalId: original.value.id,
+    })
+    .onConflictDoNothing({ target: correspondenceCoverings.coveringId });
+  return Result.ok([original.value, covering.value]);
 };
 
 type FinishCorrespondenceAttachmentsOptions = {
@@ -421,9 +518,16 @@ export const createInboundMailPersistence =
   async (options) => {
     const persisted = await Result.tryPromise({
       try: async () => {
-        const scannedFiles = [];
-        if (options.delivery.status === "candidate") {
-          for (const attachment of options.delivery.attachments) {
+        // One list for the delivery's record, then one for its covering.
+        const scannedByRecord = [];
+        const { delivery } = options;
+        const candidate = delivery.status === "candidate" ? delivery : null;
+        for (const sent of [candidate, candidate?.covering]) {
+          if (!candidate || !sent) {
+            continue;
+          }
+          const scannedFiles = [];
+          for (const attachment of sent.attachments) {
             const scanned = await scanAttachment({
               bytes: attachment.bytes,
               fileName: attachment.fileName,
@@ -431,7 +535,8 @@ export const createInboundMailPersistence =
             });
             if (scanned.isErr()) {
               observeScanFailures(scanned.error);
-              if (!FileScanRejectedError.is(scanned.error)) {
+              const isRejected = FileScanRejectedError.is(scanned.error);
+              if (!isRejected && options.attempt === "retryable") {
                 return Result.err(
                   new InboundPersistenceError({
                     message: "Inbound attachment scan could not complete",
@@ -443,112 +548,77 @@ export const createInboundMailPersistence =
                 database,
                 fileCandidate: () =>
                   panic("Rejected attachment reached filing"),
+                notices: inboundRefusalNotices,
               })({
                 ...options,
                 delivery: {
-                  status: "drop",
-                  sender: options.delivery.sender,
-                  reason: "attachment_rejected",
+                  ...(isRejected
+                    ? { status: "refused", reason: "attachment_rejected" }
+                    : { status: "unchecked" }),
+                  sender: candidate.sender,
+                  attachmentName: attachment.fileName,
+                  authentication: candidate.authentication,
+                  recordKey: candidate.recordKey,
                 },
               });
             }
             scannedFiles.push(scanned.value);
           }
+          scannedByRecord.push(scannedFiles);
         }
         // A delivery's recipient token resolves to one matter, so the store
         // files at most one candidate; its attachments are finished below.
-        const filed: { completion: InboundCompletion | null } = {
-          completion: null,
-        };
+        const filed: { completions: InboundCompletion[] } = { completions: [] };
         const persistRecord = createInboundMailStore({
           database,
-          fileCandidate: async (candidate) => {
-            const created = await createCorrespondence({
-              safeDb: async (work) =>
-                await Result.tryPromise(async () => await work(candidate.tx)),
-              organizationId: candidate.organizationId,
-              workspaceId: candidate.workspaceId,
-              filer: candidate.filer,
-              parsed: candidate.delivery.message,
-              attachments: [],
-              recordAuditEvent: auditForFiler({
-                filer: candidate.filer,
-                organizationId: candidate.organizationId,
-                workspaceId: candidate.workspaceId,
-              }),
-            });
-            switch (created.type) {
-              case "ok":
-                filed.completion = {
-                  id: created.id,
-                  filer: candidate.filer,
-                  scope: {
-                    organizationId: candidate.organizationId,
-                    workspaceId: candidate.workspaceId,
-                    userId:
-                      candidate.filer.type === "user"
-                        ? candidate.filer.userId
-                        : null,
-                  },
-                  contentHash: created.contentHash,
-                };
-                return Result.ok({
-                  status: created.created
-                    ? ("filed" as const)
-                    : ("duplicate" as const),
-                  correspondenceId: created.id,
-                });
-              case "error":
-                return Result.err(
-                  new InboundPersistenceError({
-                    message: "Inbound correspondence could not be filed",
-                    cause: created.error,
-                  }),
-                );
-              case "invalid_content":
-              case "invalid_authentication":
-              case "source_changed":
-                return Result.err(
-                  new InboundPersistenceError({
-                    message: "Inbound correspondence failed validation",
-                  }),
-                );
-              default:
-                created satisfies never;
-                return panic("Unhandled correspondence result");
-            }
-          },
+          notices: inboundRefusalNotices,
+          fileCandidate: async (toFile) =>
+            (await fileInboundRecords(toFile)).andThen((completions) => {
+              filed.completions = completions;
+              const [original] = completions;
+              return original === undefined
+                ? panic("An inbound candidate files its record")
+                : Result.ok({
+                    status: completions.some(({ created }) => created)
+                      ? ("filed" as const)
+                      : ("duplicate" as const),
+                    correspondenceId: original.id,
+                  });
+            }),
         });
         const outcome = await persistRecord(options);
         if (outcome.isErr()) {
           return outcome;
         }
-        const completion = filed.completion;
-        if (!completion) {
-          return outcome;
-        }
-        const finished = await finishCorrespondenceAttachments({
-          correspondenceId: completion.id,
-          scope: completion.scope,
-          scannedFiles,
-          scopedDb: scopedDbForMatter(completion.scope),
-          recordAuditEvent: auditForFiler({
-            filer: completion.filer,
-            ...completion.scope,
-          }),
-          createDocument,
-          parentId: null,
-          generation: { type: "delivery", contentHash: completion.contentHash },
-        });
-        if (finished.isErr()) {
-          return Result.err(
-            StaleCorrespondenceAttachmentError.is(finished.error)
-              ? new InboundPersistenceError({
-                  message: "Inbound attachment generation changed",
-                  cause: finished.error,
-                })
-              : finished.error,
-          );
+        for (const [index, completion] of filed.completions.entries()) {
+          // db-await-in-loop: at most two records, the original and its covering, in this order so a retry resumes at the missing attachments
+          const finished = await finishCorrespondenceAttachments({
+            correspondenceId: completion.id,
+            scope: completion.scope,
+            scannedFiles:
+              scannedByRecord[index] ?? panic("A filed record was scanned"),
+            scopedDb: scopedDbForMatter(completion.scope),
+            recordAuditEvent: auditForFiler({
+              filer: completion.filer,
+              ...completion.scope,
+            }),
+            createDocument,
+            parentId: null,
+            generation: {
+              type: "delivery",
+              contentHash: completion.contentHash,
+            },
+          });
+          if (finished.isErr()) {
+            return Result.err(
+              StaleCorrespondenceAttachmentError.is(finished.error)
+                ? new InboundPersistenceError({
+                    message: "Inbound attachment generation changed",
+                    cause: finished.error,
+                  })
+                : finished.error,
+            );
+          }
         }
         return outcome;
       },

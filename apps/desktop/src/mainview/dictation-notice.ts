@@ -1,31 +1,48 @@
 /**
- * What the dictation notice panel says when a dictation heard nothing, and
- * the one action it offers. Mirrors `dictation_notice.rs`.
+ * What the dictation notice panel says and the action it offers.
+ * Mirrors `dictation_notice.rs`.
  */
 
 import type { DesktopPlatform } from "../shared/shortcut-keys";
 
 /**
- * `microphone`: nothing could be heard; `nothingHeard`: sound, no words;
+ * `microphone`: the microphone could not be opened or access is missing;
+ * `microphoneSilent`: the microphone delivered only zeros with access granted;
+ * `nothingHeard`: sound, no words;
  * `modelWithdrawn`: the chosen stella AI model is no longer offered, so this
  * computer transcribed; `lengthLimit`: the dictation reached its length
- * limit and was transcribed up to there; `instructionNotApplied`: a spoken
- * instruction for AI cleanup was left out of the typed text.
+ * limit and was transcribed up to there; `cloudPartial`: stella AI did not
+ * answer for the end of a cloud-only dictation and the earlier text was
+ * inserted; `instructionNotApplied`: a spoken instruction for AI cleanup was
+ * left out of the typed text.
  */
-type DictationNoticeKind =
-  | "instructionNotApplied"
-  | "lengthLimit"
-  | "microphone"
-  | "microphoneMissing"
-  | "modelWithdrawn"
-  | "nothingHeard";
+const KINDS = [
+  "cloudPartial",
+  "instructionNotApplied",
+  "lengthLimit",
+  "lidClosed",
+  "microphone",
+  "microphoneMissing",
+  "microphoneSilent",
+  "modelWithdrawn",
+  "nothingHeard",
+  "pasteReplaced",
+  "pasteUnread",
+  "pasteUnreadInsert",
+] as const;
+export type DictationNoticeKind = (typeof KINDS)[number];
 
 /**
  * `request` asks the OS for the microphone, `openSettings` opens its privacy
  * page, `openSound` opens the sound input settings.
  */
 type DictationNoticeFix =
-  "chooseMicrophone" | "chooseModel" | "openSettings" | "openSound" | "request";
+  | "chooseMicrophone"
+  | "chooseModel"
+  | "openSettings"
+  | "openSound"
+  | "request"
+  | "retype";
 
 export type DictationNoticeSnapshot = {
   fix: DictationNoticeFix | null;
@@ -34,18 +51,12 @@ export type DictationNoticeSnapshot = {
   kind: DictationNoticeKind;
   /** The chosen microphone that was not connected. */
   missing: string | null;
+  /** Generation of the temporary dictation offered by `fix === "retype"`. */
+  retypeGeneration?: number | null;
 };
 
 export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
 
-const KINDS: readonly unknown[] = [
-  "instructionNotApplied",
-  "lengthLimit",
-  "microphone",
-  "microphoneMissing",
-  "modelWithdrawn",
-  "nothingHeard",
-];
 const FIXES: readonly unknown[] = [
   null,
   "chooseMicrophone",
@@ -53,6 +64,7 @@ const FIXES: readonly unknown[] = [
   "openSettings",
   "openSound",
   "request",
+  "retype",
 ];
 
 export const isDictationNoticeSnapshot = (
@@ -68,57 +80,115 @@ export const isDictationNoticeSnapshot = (
   ) {
     return false;
   }
+  const generation =
+    "retypeGeneration" in value ? value.retypeGeneration : undefined;
   return (
     FIXES.includes(value.fix) &&
-    KINDS.includes(value.kind) &&
+    KINDS.some((kind) => kind === value.kind) &&
     (value.inputDevice === null || typeof value.inputDevice === "string") &&
-    (value.missing === null || typeof value.missing === "string")
+    (value.missing === null || typeof value.missing === "string") &&
+    (generation === undefined ||
+      generation === null ||
+      typeof generation === "number")
   );
 };
 
 /** Message keys under `dictation.notice`. */
-type DictationNoticeCopy = {
-  title:
-    | "instructionTitle"
-    | "limitTitle"
-    | "missingTitle"
-    | "modelTitle"
-    | "nothingTitle"
-    | "title";
-  body:
-    | "allowBody"
-    | "checkBodyMac"
-    | "checkBodyPc"
-    | "instructionBody"
-    | "limitBody"
-    | "missingBody"
-    | "modelBody"
-    | "nothingBody";
-  /** The action button's key, or null where there is nothing to open. */
-  action:
-    | "allow"
-    | "chooseMicrophone"
-    | "chooseModel"
-    | "openSettingsMac"
-    | "openSettingsPc"
-    | "openSoundMac"
-    | "openSoundPc"
-    | null;
-};
+type DictationNoticeCopy =
+  | {
+      action: null;
+      body: "pasteUnreadBody";
+      shortcut: string;
+      title: "pasteTitle";
+    }
+  | {
+      title:
+        | "cloudPartialTitle"
+        | "instructionTitle"
+        | "lidClosedTitle"
+        | "limitTitle"
+        | "missingTitle"
+        | "modelTitle"
+        | "noSound"
+        | "nothingTitle"
+        | "pasteTitle"
+        | "title";
+      body:
+        | "allowBody"
+        | "checkBodyMac"
+        | "checkBodyPc"
+        | "cloudPartialBody"
+        | "instructionBody"
+        | "lidClosedBody"
+        | "limitBody"
+        | "missingBody"
+        | "modelBody"
+        | "nothingBody"
+        | "pasteReplacedBody"
+        | "silentBody";
+      /** The action button's key, or null where there is nothing to open. */
+      action:
+        | "allow"
+        | "chooseMicrophone"
+        | "chooseModel"
+        | "openSettingsMac"
+        | "openSettingsPc"
+        | "openSoundMac"
+        | "openSoundPc"
+        | "retype"
+        | null;
+    };
 
 export const dictationNoticeCopy = (
   { fix, kind }: Pick<DictationNoticeSnapshot, "fix" | "kind">,
   platform: DesktopPlatform,
 ): DictationNoticeCopy => {
   const mac = platform === "mac";
+  if (kind === "pasteUnread" || kind === "pasteUnreadInsert") {
+    const paste = mac ? "Command+V" : "Ctrl+V";
+    return {
+      action: null,
+      body: "pasteUnreadBody",
+      shortcut: kind === "pasteUnreadInsert" ? "Shift+Insert" : paste,
+      title: "pasteTitle",
+    };
+  }
+  if (kind === "pasteReplaced") {
+    return {
+      action: fix === "retype" ? "retype" : null,
+      body: "pasteReplacedBody",
+      title: "pasteTitle",
+    };
+  }
   if (kind === "lengthLimit") {
     return { action: null, body: "limitBody", title: "limitTitle" };
+  }
+  if (kind === "cloudPartial") {
+    return {
+      action: null,
+      body: "cloudPartialBody",
+      title: "cloudPartialTitle",
+    };
   }
   if (kind === "instructionNotApplied") {
     return {
       action: null,
       body: "instructionBody",
       title: "instructionTitle",
+    };
+  }
+  if (kind === "microphoneSilent") {
+    return {
+      action: "chooseMicrophone",
+      body: "silentBody",
+      title: "noSound",
+    };
+  }
+  if (kind === "lidClosed") {
+    return {
+      action: "chooseMicrophone",
+      body: "lidClosedBody",
+      title: "lidClosedTitle",
     };
   }
   if (kind === "microphoneMissing") {

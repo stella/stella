@@ -1,16 +1,20 @@
-import tailwindcss from "@tailwindcss/postcss";
 import { panic, Result } from "better-result";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import postcss from "postcss";
 
 import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 import { repoRelativePath } from "@stll/portable-path";
+import { MCP_APP_GENERATED_OUTPUTS } from "@stll/scripts/src/generated-files";
+import {
+  generationOutputPath,
+  generationOutputRoot,
+} from "@stll/scripts/src/generation-output";
 import { reportGenerationReads } from "@stll/scripts/src/generation-reads";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
+import { NODE_ENV, readBuildNodeEnv } from "../../runtime-mode/src/index";
 import { assembleMcpAppDocument } from "../src/app-document";
 import type { McpAppDocumentParts } from "../src/app-document";
 import {
@@ -42,34 +46,48 @@ import {
   unscannedStyleSources,
 } from "./style-sources";
 
+const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const checking = Bun.argv.includes("--check");
+// The current outputs stay on disk while new ones are made beside them.
+const beside = !checking && generationOutputRoot() !== undefined;
 const generatedAssets = new Map<string, string>();
 const writeGenerated = async (file: string, contents: string) => {
   if (checking) {
     generatedAssets.set(file, contents);
     return;
   }
-  await Bun.write(file, contents);
+  if (beside) {
+    generatedAssets.set(file, contents);
+  }
+  await Bun.write(generationOutputPath(repoRoot, file), contents);
+};
+const generatedLoader = (file: string) => {
+  if (file.endsWith(".css")) {
+    return "css";
+  }
+  return file.endsWith(".js") ? "js" : "json";
 };
 const generatedAssetPlugin = {
   name: "generated-mcp-assets",
   setup(builder: Bun.PluginBuilder) {
     builder.onResolve(
-      { filter: /generated\//u },
+      { filter: /generated[\\/]/u },
       ({ path: specifier, resolveDir }) => {
         const file = path.resolve(resolveDir, specifier);
-        if (generatedAssets.has(file)) {
-          return { path: file };
-        }
-        return undefined;
+        const found = [file, `${file}.js`].find((candidate) =>
+          generatedAssets.has(candidate),
+        );
+        return found === undefined ? undefined : { path: found };
       },
     );
     builder.onLoad({ filter: SHARED_GENERATED_MODULE }, ({ path: file }) => {
       const contents = generatedAssets.get(file);
       if (contents === undefined) {
-        return undefined;
+        return beside
+          ? panic(`MCP app build loaded an old output: ${file}`)
+          : undefined;
       }
-      return { contents, loader: file.endsWith(".css") ? "css" : "json" };
+      return { contents, loader: generatedLoader(file) };
     });
   },
 } satisfies Bun.BunPlugin;
@@ -78,12 +96,21 @@ const generatedRoot = path.resolve(
   import.meta.dirname,
   "../src/shared/generated",
 );
+if (beside) {
+  // The contracts made just before this build, not the ones still in place.
+  for (const output of MCP_APP_GENERATED_OUTPUTS.contracts) {
+    const file = path.join(repoRoot, output);
+    generatedAssets.set(
+      file,
+      readFileSync(generationOutputPath(repoRoot, file), "utf-8"),
+    );
+  }
+}
 await writeGenerated(
   path.join(generatedRoot, "messages.json"),
   `${JSON.stringify(MCP_APP_MESSAGES, null, 2)}\n`,
 );
 const webRoot = path.resolve(import.meta.dirname, "../../../apps/web");
-const repoRoot = path.resolve(import.meta.dirname, "../../..");
 /** Opens a source the bundler does not list, and reports the read. */
 const sourceFile = (file: string) => {
   reportGenerationReads(repoRoot, [file]);
@@ -91,9 +118,20 @@ const sourceFile = (file: string) => {
 };
 const styleInput = path.resolve(generatedRoot, "../style.css");
 const styleSource = await sourceFile(styleInput).text();
-const styles = await postcss([tailwindcss()]).process(styleSource, {
-  from: styleInput,
-});
+const tailwindBuild = Bun.spawnSync([
+  "bun",
+  "--bun",
+  "tailwindcss",
+  "-i",
+  styleInput,
+  ...(readBuildNodeEnv() === NODE_ENV.production ? ["--minify"] : []),
+]);
+if (!tailwindBuild.success) {
+  panic(
+    `Tailwind CSS failed for ${styleInput}:\n${tailwindBuild.stderr.toString()}`,
+  );
+}
+const stylesCss = tailwindBuild.stdout.toString();
 reportGenerationReads(
   repoRoot,
   declaredStyleSources(styleSource).map((file) => path.join(repoRoot, file)),
@@ -191,21 +229,11 @@ const inlineReaderFonts = {
 } satisfies Bun.BunPlugin;
 // The resource contract only allows data: fonts. UI text uses upright sans;
 // legal-body emphasis uses the reader's separate serif face, not sans italics.
-const fontStyles = postcss.parse(
-  await sourceFile(path.join(webRoot, "src/fonts.css")).text(),
+const rawFonts = await sourceFile(path.join(webRoot, "src/fonts.css")).text();
+let fonts = rawFonts.replace(
+  /@font-face\s*\{[^}]*font-style\s*:\s*italic\s*(?:;|(?=\}))[^}]*\}\s*/gu,
+  "",
 );
-fontStyles.walkAtRules("font-face", (face) => {
-  const italic = face.nodes?.some(
-    (node) =>
-      node.type === "decl" &&
-      node.prop === "font-style" &&
-      node.value === "italic",
-  );
-  if (italic) {
-    face.remove();
-  }
-});
-let fonts = fontStyles.toString();
 const paths = [...fonts.matchAll(/url\("(\/fonts\/[^" ]+)"\)/gu)].map((match) =>
   match.at(1),
 );
@@ -223,7 +251,7 @@ for (const fontPath of paths) {
 }
 await writeGenerated(
   path.join(generatedRoot, "style.css"),
-  `${fonts}\n${styles.css}`,
+  `${fonts}\n${stylesCss}`,
 );
 
 if (Bun.argv.includes("--shared-assets-only")) {
@@ -526,7 +554,10 @@ const analyseMcpApp = async (directory: McpAppDirectory) => {
       .toSorted();
     const loadModule = async (file: string) => ({
       file,
-      text: await Bun.file(path.join(repoRoot, file)).text(),
+      // A generated module as this build has it, not as it still is in place.
+      text:
+        generatedAssets.get(path.join(repoRoot, file)) ??
+        (await Bun.file(path.join(repoRoot, file)).text()),
     });
     const [sharedModules, astModules, bundleModules] = await Promise.all([
       Promise.all(MCP_SHARED_UI_MODULE_FILES.map(loadModule)),
@@ -1217,7 +1248,7 @@ const artifacts = await formattedArtifactsLikeRepository(
       path.join(sharedOutputRoot, "bundles.ts"),
     ].map(async (file) => ({
       path: file,
-      contents: await Bun.file(file).text(),
+      contents: await Bun.file(generationOutputPath(repoRoot, file)).text(),
     })),
   ),
 );

@@ -18,6 +18,7 @@ const renderWithIntl = (children: ReactNode) =>
   );
 
 const EFFECTIVE = {
+  claimCutoff: null,
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
@@ -28,6 +29,7 @@ describe("statute validity indicator", () => {
     const markup = renderWithIntl(
       <StatuteValidityIndicator
         expression={{
+          claimCutoff: null,
           expressionKind: "consolidation",
           windowDisposition: "invalid-window",
           windowDispositionBasis: "reversed",
@@ -50,6 +52,7 @@ describe("statute validity indicator", () => {
       const markup = renderWithIntl(
         <StatuteValidityIndicator
           expression={{
+            claimCutoff: null,
             expressionKind: "consolidation",
             windowDisposition: "invalid-window",
             windowDispositionBasis: "missing-end",

@@ -2,7 +2,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   annotationParamsSchema,
-  updateAnnotationBodySchema,
+  replaceAnnotationBodySchema,
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import { DOCUMENT_ANNOTATION_REACH } from "@/api/lib/legal-search/reader-annotations/target";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
@@ -10,17 +10,14 @@ import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/legal-reader/annotations/update.ts",
-  },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   permissions: { legalReaderAnnotation: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:
-    "Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
+    "Pass expectedUpdatedAt from the annotation you read. Change one of the caller's highlights or comments: its words, colour, style, or visibility.",
   mcp: { type: "tool", name: "update_reader_annotation" },
   params: annotationParamsSchema,
-  body: updateAnnotationBodySchema,
+  body: replaceAnnotationBodySchema,
 } satisfies HandlerConfig;
 
 const updateReaderAnnotation = createSafeRootHandler(
@@ -36,6 +33,7 @@ const updateReaderAnnotation = createSafeRootHandler(
     return yield* updateReaderAnnotationHandler({
       annotationId,
       change: body,
+      expectedUpdatedAt: body.expectedUpdatedAt,
       organizationId: session.activeOrganizationId,
       reach: DOCUMENT_ANNOTATION_REACH,
       recordAuditEvent,

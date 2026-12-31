@@ -271,6 +271,7 @@ export const SURFACE_ECHOES: Readonly<
 const AWAITING_FIRST_USE_TABLES = [
   "capabilityNonCalendarDateInputs",
   "idInputNames",
+  "nonCalendarDateInputs",
   "outputIdNames",
   "toolVerbs",
 ] as const;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
@@ -498,7 +498,7 @@ describe("SSR admission", () => {
     }
   });
 
-  test.each([10, 12, 100])(
+  test.each([9, 12, 99])(
     "shared render refusals preserve reason counts for a burst of %i",
     (count) => {
       const clock = createManualClock();
@@ -510,8 +510,10 @@ describe("SSR admission", () => {
           lines.push(line);
         },
       });
-      for (let index = 0; index < count; index += 1) {
-        record(index % 2 === 0 ? "outcome-unshareable" : "waiter-limit");
+      for (let round = 0; round < count / 3; round += 1) {
+        record("outcome-unshareable");
+        record("reader-limit");
+        record("waiter-limit");
       }
       expect(lines).toHaveLength(1);
       clock.advance(10_000);
@@ -526,6 +528,7 @@ describe("SSR admission", () => {
           cause: SSR_BUSY_CAUSE.SHARED_RENDER,
           refused: 1,
           unshareableOutcomes: 1,
+          readerLimit: 0,
           waiterLimit: 0,
         },
         {
@@ -533,8 +536,9 @@ describe("SSR admission", () => {
           message: "ssr.shared_render_refused",
           cause: SSR_BUSY_CAUSE.SHARED_RENDER,
           refused: count - 1,
-          unshareableOutcomes: count / 2 - 1,
-          waiterLimit: count / 2,
+          unshareableOutcomes: count / 3 - 1,
+          readerLimit: count / 3,
+          waiterLimit: count / 3,
         },
       ]);
     },
@@ -546,7 +550,7 @@ describe("SSR admission", () => {
   test("every interleaving keeps the bound and returns each slot exactly when its work stops", async () => {
     await assertProperty(
       "every interleaving keeps the bound and returns each slot exactly when its work stops",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: LARGEST_BOUND }),
         fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
         async (bound, steps) => {

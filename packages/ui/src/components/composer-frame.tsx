@@ -75,13 +75,23 @@ const COMPOSER_CONTROL_GROUP_CLASS =
 const COMPOSER_LARGE_TEXT_CLASS =
   "min-h-15 [&_[role=textbox]]:min-h-15 [&_textarea]:min-h-15";
 
+const OUTLINE_TONE = {
+  anonymized: "[--composer-tone:var(--color-info)]",
+  unsent: "[--composer-tone:var(--color-amber-600)]",
+} as const;
+
+const outline = (tone: keyof typeof OUTLINE_TONE) =>
+  cn(
+    OUTLINE_TONE[tone],
+    "border-(--composer-tone)/40 shadow-[0_0_0_4px_rgb(from_var(--composer-tone)_r_g_b_/_0.08)] ring-1 ring-(--composer-tone)/40 focus-within:border-(--composer-tone)/60",
+  );
+
 const COMPOSER_RING_CLASS = {
   none: "",
   focus: "focus-within:border-ring",
   // The next send is anonymized: a blue ring replaces the default focus
   // border (both together read as a double ring on click).
-  anonymized:
-    "ring-info/40 border-info/40 focus-within:border-info/60 shadow-[0_0_0_4px_rgb(from_var(--color-info)_r_g_b_/_0.08)] ring-1",
+  anonymized: outline("anonymized"),
   // A transient pulse that points someone at the box.
   attention: "border-primary ring-primary/40 ring-4",
 } as const satisfies Record<ComposerRing, string>;
@@ -91,8 +101,9 @@ type ComposerSurface = "page" | "document";
 
 const COMPOSER_SURFACE_CLASS = {
   page: "",
-  // Floating over a document: a shadow ring and the document's own paper.
-  document: cn("shadow-floating-ring", DOC_FLOAT_SURFACE_CLASS),
+  // Floating over a document: the document's own paper, see-through. The box
+  // draws the edge, because its colour tells the composer's state.
+  document: cn("[--soft-surface-line:0px]", DOC_FLOAT_SURFACE_CLASS),
 } as const satisfies Record<ComposerSurface, string>;
 
 type ComposerFrameProps = Omit<
@@ -105,6 +116,8 @@ type ComposerFrameProps = Omit<
      *  A phone's text field draws its own placeholder, so the native frame
      *  has no such slot. */
     placeholder?: ReactNode;
+    /** Shown above a returned draft until the next edit or send. */
+    draftNotice?: string | undefined;
     surface?: ComposerSurface | undefined;
   };
 
@@ -119,6 +132,7 @@ type ComposerFrameProps = Omit<
 export const ComposerFrame = ({
   above,
   attachments,
+  draftNotice,
   empty,
   leading,
   placeholder,
@@ -157,14 +171,14 @@ export const ComposerFrame = ({
     [measured],
   );
 
-  return (
+  const frame = (
     <div
       data-slot="composer-frame"
       {...boxProps}
       className={cn(
         COMPOSER_BOX_CLASS,
         "relative",
-        COMPOSER_RING_CLASS[ring],
+        draftNotice ? outline("unsent") : COMPOSER_RING_CLASS[ring],
         COMPOSER_SURFACE_CLASS[surface],
       )}
       data-composer-layout={layout}
@@ -204,7 +218,9 @@ export const ComposerFrame = ({
               {placeholder !== undefined && (
                 <div
                   className={cn(
-                    "text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2",
+                    // Clipped to its line: its own line height can be a pixel
+                    // taller, and an empty composer must have nothing to scroll.
+                    "text-foreground-placeholder pointer-events-none absolute inset-x-0 top-0 flex h-5 min-w-0 items-center gap-2 overflow-clip",
                     // Positioned against the padding box, so it takes the
                     // text's own end inset to stop where typed text wraps.
                     COMPOSER_TEXT_CONTENT_CLASS[layout],
@@ -238,5 +254,23 @@ export const ComposerFrame = ({
         </div>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <div
+        role={draftNotice ? "status" : undefined}
+        aria-live="polite"
+        aria-atomic="true"
+        className={cn(
+          "text-muted-foreground text-xs italic [font-synthesis:none] rtl:not-italic",
+          draftNotice ? "mx-px mb-1.5" : "sr-only",
+          layout === "bar" ? "ps-9.5" : "ps-3.5",
+        )}
+      >
+        {draftNotice}
+      </div>
+      {frame}
+    </>
   );
 };

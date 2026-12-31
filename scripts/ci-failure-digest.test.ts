@@ -54,6 +54,7 @@ import {
   parseJobs,
   playwrightEntry,
   POOLED_FAILURE_PREFIX,
+  recurringTests,
   renderTail,
   RESULT_GATE,
   runIdOf,
@@ -369,7 +370,7 @@ test("at most the first lines are kept, deduplicated", () => {
   expect(failureLines(many)).toHaveLength(MAX_LINES_PER_STEP);
 });
 
-test.each(["stall", "signal"])(
+test.each(["stall", "signal", "transport"])(
   "typed install %s failures remain infrastructure failures through the digest",
   (failureClass) => {
     const lines = failureLines([
@@ -2536,4 +2537,72 @@ test("watchdog reports never crowd out an independent failure", () => {
     messages.filter((message) => message.includes(WATCHDOG_MARKER)),
   ).toHaveLength(2);
   expect(messages.some((message) => message.includes("d adds up"))).toBe(true);
+});
+
+test("only independent changes report a repeated unchanged test, once and from the earliest run", () => {
+  const tests = failedTests(BUN_FAILURE);
+  const first = {
+    version: 1,
+    run_id: "101",
+    failures: [{ tests }],
+    change: { prs: [1], files: ["left.ts"], commits: ["a"] },
+  };
+  const change = { prs: [2], files: ["right.ts"], commits: ["b"] };
+  const current = { ...first, run_id: "103", change };
+  const middle = {
+    ...first,
+    run_id: "102",
+    change: { ...first.change, prs: [3] },
+  };
+  expect(recurringTests(current, [first, middle])).toEqual([
+    "@stll/api src/math.test.ts — math > adds failed on #1 and #2 in the last 6 hours. Probably unrelated to this change. First observed run: 101.",
+  ]);
+  expect(
+    recurringTests({ ...current, change: { ...change, prs: [2, 4] } }, [
+      first,
+    ]).at(0),
+  ).toContain("#1 and #2, #4");
+  for (const other of [
+    { ...current, change: { ...change, prs: [1] } },
+    { ...current, change: { ...change, prs: [2, 1] } },
+    { ...current, change: { ...change, prs: [] } },
+    { ...current, change: { ...change, commits: ["a", "b"] } },
+    { ...current, change: { ...change, files: ["left.ts", "right.ts"] } },
+    { ...current, change: { ...change, files: ["apps/api/src/math.test.ts"] } },
+    { ...current, change: undefined },
+    {
+      ...current,
+      failures: [
+        { tests: tests.map((t) => ({ ...t, name: "math > subtracts" })) },
+      ],
+    },
+    {
+      ...current,
+      failures: [{ tests: tests.map((t) => ({ ...t, scope: "@stll/web" })) }],
+    },
+  ]) {
+    expect(recurringTests(other, [first])).toEqual([]);
+    expect(recurringTests(first, [other])).toEqual([]);
+  }
+});
+
+test("a batch timeout names its source alongside independent failures", () => {
+  const cause = "API batch timeout: db batch 28/106; files: src/slow.test.ts";
+  const summary = [
+    `@stll/api:test: ${cause}`,
+    "@stll/api:test: Failed API test batches:",
+    "@stll/api:test:   db batch 28/106 (exit 124):",
+    "@stll/api:test:   db batch 13/106 stopped because db batch 28/106 hit its limit",
+  ];
+  expect(failureLines(summary)).toEqual([{ message: cause }]);
+  const lines = failureLines([
+    "@stll/api:test: src/other.test.ts:",
+    "@stll/api:test: (fail) parity > reload [30000ms]",
+    ...summary,
+  ]);
+  expect(lines).toContainEqual({ message: cause });
+  expect(lines.some(({ message }) => message.includes("parity > reload"))).toBe(
+    true,
+  );
+  expect(lines.some(({ message }) => message.includes("13/106"))).toBe(false);
 });

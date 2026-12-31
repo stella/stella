@@ -9,6 +9,7 @@ import type { Temporal } from "@stll/time";
 
 import { timeEntryStatusSchema } from "@/api/db/billing-validators";
 import { entityContextId } from "@/api/db/entity-feature-policies";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { timeEntries } from "@/api/db/schema";
@@ -86,7 +87,7 @@ const timeEntryExportConditions = ({
     conditions.push(lte(timeEntries.dateWorked, query.dateTo));
   }
   if (query.status) {
-    conditions.push(eq(timeEntries.status, query.status));
+    conditions.push(lifecycleIs(timeEntries.status, query.status));
   }
   if (query.workItemId) {
     conditions.push(eq(timeEntries.workItemId, query.workItemId));

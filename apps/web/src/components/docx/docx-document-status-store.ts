@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import type { DocxDocumentStatus } from "./docx-document-status.logic";
+import { docxEditorHostKey } from "./docx-editor-host.logic";
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 
 /** The shared session the document is open in. */
@@ -21,6 +22,8 @@ export type DocxDocumentRoom = {
 };
 
 type DocxDocumentReport = {
+  unreadable?: boolean;
+  copyExpanded?: boolean;
   room: DocxDocumentRoom | null;
   status: DocxDocumentStatus | null;
   surface: DocxEditorSurface;
@@ -29,6 +32,7 @@ type DocxDocumentReport = {
 type DocxDocumentStatusStore = {
   reports: Readonly<Record<string, DocxDocumentReport>>;
   setReport: (hostKey: string, report: DocxDocumentReport) => void;
+  toggleCopy: (hostKey: string) => void;
   clearReport: (hostKey: string) => void;
 };
 
@@ -38,6 +42,19 @@ export const useDocxDocumentStatusStore = create<DocxDocumentStatusStore>()(
     setReport: (hostKey, report) => {
       set((state) => ({ reports: { ...state.reports, [hostKey]: report } }));
     },
+    toggleCopy: (hostKey) =>
+      set((state) => {
+        const report = state.reports[hostKey];
+        if (report?.status !== "copyKept") {
+          return state;
+        }
+        return {
+          reports: {
+            ...state.reports,
+            [hostKey]: { ...report, copyExpanded: !report.copyExpanded },
+          },
+        };
+      }),
     clearReport: (hostKey) => {
       set((state) => {
         const { [hostKey]: _cleared, ...reports } = state.reports;
@@ -47,7 +64,27 @@ export const useDocxDocumentStatusStore = create<DocxDocumentStatusStore>()(
   }),
 );
 
+export const useUnreadableDocx = (
+  workspaceId: string,
+  entityId: string,
+  fileFieldId: string,
+) =>
+  useDocxDocumentStatusStore(
+    (state) =>
+      state.reports[docxEditorHostKey({ workspaceId, entityId, fileFieldId })]
+        ?.unreadable === true,
+  );
+
+/** A finish on its way holds the page the document is on, not a side panel. */
+export const useIsDocxFinishingOnPage = (hostKey: string) =>
+  useDocxDocumentStatusStore((state) => {
+    const report = state.reports[hostKey];
+    return report?.surface === "fullView" && report.status === "finishing";
+  });
+
 type UseReportDocxDocumentOptions = {
+  unreadable?: boolean;
+  openCopy?: boolean;
   awareness: Awareness | null;
   hostKey: string;
   leave: () => Promise<boolean>;
@@ -57,6 +94,8 @@ type UseReportDocxDocumentOptions = {
 
 export const useReportDocxDocument = ({
   awareness,
+  openCopy,
+  unreadable = false,
   hostKey,
   leave,
   status,
@@ -68,11 +107,22 @@ export const useReportDocxDocument = ({
 
   useExternalSyncEffect(() => {
     setReport(hostKey, {
+      unreadable,
+      copyExpanded: status === "copyKept" && openCopy === true,
       room: awareness === null ? null : { awareness, leave: leaveRoom },
       status,
       surface,
     });
-  }, [awareness, hostKey, leaveRoom, setReport, status, surface]);
+  }, [
+    awareness,
+    unreadable,
+    openCopy,
+    hostKey,
+    leaveRoom,
+    setReport,
+    status,
+    surface,
+  ]);
 
   // Apart from the report itself, so a change never shows an empty header.
   useExternalSyncEffect(

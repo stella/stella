@@ -197,6 +197,7 @@ describe("Antigravity over ACP", () => {
   test("execute commands outlive the prompt unless marked as a daemon", () => {
     const base = {
       id: "call-1",
+      name: "run_command",
       title: "Run tests",
       kind: "execute",
       status: "in_progress",
@@ -275,6 +276,59 @@ describe("Antigravity over ACP", () => {
         type: "provider_error",
         message: "Not found",
         code: "NOT_FOUND",
+      },
+      brokenSession: false,
+    });
+  });
+
+  test("classifies refusal with quota signals as usage_limit and refusal without quota signals as refusal", () => {
+    const now = Temporal.Instant.from("2026-11-22T09:00:00Z");
+
+    const quotaRefusal = classifyAntigravityError({
+      stderr:
+        "Error 429, Message: Quota exceeded reason:QUOTA_EXHAUSTED quotaResetDelay:1m, Status: RESOURCE_EXHAUSTED",
+      errorMessage: null,
+      stopReason: "refusal",
+      reachedModel: true,
+      now,
+    });
+    expect(quotaRefusal).toEqual({
+      failure: {
+        type: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
+        resetsAt: "2026-11-22T09:01:00Z",
+      },
+      brokenSession: false,
+    });
+
+    const resourceExhaustedRefusal = classifyAntigravityError({
+      stderr: "RESOURCE_EXHAUSTED (code 429): Rate limit exceeded",
+      errorMessage: null,
+      stopReason: "refusal",
+      reachedModel: true,
+      now,
+    });
+    expect(resourceExhaustedRefusal).toEqual({
+      failure: {
+        type: "usage_limit",
+        message: "Rate limit exceeded",
+        resetsAt: null,
+      },
+      brokenSession: false,
+    });
+
+    const contentFilterRefusal = classifyAntigravityError({
+      stderr: "",
+      errorMessage: null,
+      stopReason: "refusal",
+      reachedModel: true,
+      now,
+    });
+    expect(contentFilterRefusal).toEqual({
+      failure: {
+        type: "provider_error",
+        message: "The agent refused to continue this request.",
+        code: "refusal",
       },
       brokenSession: false,
     });

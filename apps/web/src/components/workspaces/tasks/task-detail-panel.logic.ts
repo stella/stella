@@ -34,6 +34,7 @@ type TaskUpdateType = keyof TaskUpdateValueByType;
 export type TaskUpdate = {
   [Type in TaskUpdateType]: {
     taskId: string;
+    expectedUpdatedAt?: string;
     type: Type;
     value: TaskUpdateValueByType[Type];
   };
@@ -218,10 +219,6 @@ export const captureReasonDraft = (
       return panic("Unhandled task draft update");
   }
 };
-
-export const acknowledgeReasonDraft =
-  (submitted: ReasonDraft | undefined) => (current: ReasonDraft) =>
-    current === submitted ? { text: "" } : current;
 
 export const getTaskStatusUpdate = (
   taskId: string,

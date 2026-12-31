@@ -1,9 +1,12 @@
 import { Heading } from "@stll/ui/heading";
-import { SkillIcon } from "@stll/ui/icons";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { useActiveSkillIntro } from "@/lib/knowledge/built-in-skills";
+import {
+  useActiveSkillIntro,
+  useSkillIconOf,
+} from "@/lib/knowledge/built-in-skills";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 
 type ChatActiveSkillIntroProps = {
@@ -16,6 +19,7 @@ export const ChatActiveSkillIntro = ({
   skill,
   onSelectPrompt,
 }: ChatActiveSkillIntroProps) => {
+  const iconOf = useSkillIconOf();
   const { title, description, prompts } = useActiveSkillIntro(skill);
   return (
     <div
@@ -23,10 +27,7 @@ export const ChatActiveSkillIntro = ({
       data-slot="chat-active-skill-intro"
     >
       <div className="flex flex-col items-center gap-2 text-center">
-        <SkillIcon
-          aria-hidden="true"
-          className="text-muted-foreground size-5"
-        />
+        <SkillMark icon={iconOf(skill)} size={40} />
         <Heading level={2} variant="section" dir="auto">
           {title}
         </Heading>

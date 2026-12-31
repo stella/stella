@@ -1437,7 +1437,8 @@ export const runSelectedCaseLawSources = async (
   // overlap is bounded by the deployment window.
   const deferredDocumentLoops = LEGAL_ATLAS_RUNNER_ENV.skDocumentBackfillEnabled
     ? listDeferredDocumentDrains().map(
-        async ({ adapterKey, processDocument }) => {
+        async ({ adapterKey, createProcessor }) => {
+          const processDocument = createProcessor();
           const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.skDocumentFetchDelayMs;
           logInfo(
             `[deferred-documents] Enabled source=${adapterKey} (one fetch per ${fetchDelayMs}ms)`,

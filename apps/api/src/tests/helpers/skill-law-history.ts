@@ -5,7 +5,7 @@ import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expre
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { legislationSources } from "@/api/db/schema";
+import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -17,6 +17,7 @@ const PREVIOUS =
 const NEXT = "(1) Odvolání se podává do třiceti dnů od doručení rozhodnutí.";
 
 type Publication = {
+  claimCutoff?: string;
   structure?: "blocks" | "plain";
   from?: string | null;
   text?: string;
@@ -49,6 +50,7 @@ export const seedSkillLawHistory = async (
     });
   };
   const publish = async ({
+    claimCutoff,
     from = kind === "dated" ? "2099-01-01" : null,
     text = NEXT,
     structure = "blocks",
@@ -120,6 +122,16 @@ export const seedSkillLawHistory = async (
     );
     if (result.type !== "stored") {
       return panic(`Expected a stored procedure act, got ${result.type}`);
+    }
+    // Model a published country with a stated limit independently of writer admission.
+    if (claimCutoff !== undefined) {
+      await scopedDb(
+        async (tx) =>
+          await tx
+            .update(legislationDocuments)
+            .set({ claimCutoff })
+            .where(eq(legislationDocuments.id, result.id)),
+      );
     }
     return result.id;
   };

@@ -96,6 +96,14 @@ export const visualRegistry = {
     label: "Connector sign-in confirmation",
     layout: "plain",
   },
+  "invoice-instructions": {
+    label: "Payment method on a saved invoice draft",
+    layout: "plain",
+  },
+  "invoice-xml-review": {
+    label: "Invoices from two sellers",
+    layout: "plain",
+  },
   "invoice-removal": { label: "Invoice delete and correct", layout: "plain" },
   "table-chart": { label: "Answer tables", layout: "plain" },
   "oauth-consent": { label: "OAuth consent", layout: "plain" },
@@ -114,6 +122,7 @@ export const visualRegistry = {
   "button-label": { label: "Button labels", layout: "plain" },
   "duration-input": { label: "Duration field languages", layout: "plain" },
   "decision-button": { label: "Approval decisions", layout: "plain" },
+  "entry-row": { label: "Recorded work", layout: "plain" },
   "sortable-head": { label: "Sortable table heads", layout: "plain" },
   "menu-commits": { label: "Menu commits", layout: "plain" },
   "storm-watch": { label: "Storm watch loops", layout: "plain" },
@@ -127,6 +136,10 @@ export const visualRegistry = {
     layout: "plain",
   },
   "chat-answer-footer": { label: "Chat answer footer", layout: "plain" },
+  "chat-answered-version": {
+    label: "Chat answer from an earlier version",
+    layout: "plain",
+  },
   "chat-matter-reads": { label: "Chat matter reads", layout: "plain" },
   "chat-answer-typography": {
     label: "Chat answer typography",
@@ -155,6 +168,7 @@ export const visualRegistry = {
     label: "Inspector phone header",
     layout: "plain",
   },
+  "task-add-menu": { label: "Task add menu", layout: "plain" },
   "playbook-editor": { label: "Playbook editor lifecycle", layout: "plain" },
   "provision-header": { label: "Provision header", layout: "provision-header" },
   "shell-pending": { label: "Shell pending", layout: "plain" },

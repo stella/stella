@@ -217,6 +217,35 @@ testPostgresWriteWorkflow(
           ),
           { code: undefined, value: { id: expenseId } },
         );
+
+        // Naming only the expense writes nothing and records nothing, and is
+        // refused like any other edit once the expense changed.
+        await refusesStaleWrite({
+          read: stored,
+          write: async () => await first("owner", {}),
+        });
+        const version = await versionOf(expenseId);
+        await accepts("owner", {}, { audited: null });
+        deepStrictEqual(await versionOf(expenseId), version);
+
+        // The same value under a currency with three decimals: 7 yen is 7.000
+        // dinars. Past the largest amount an answer can carry, the person has
+        // to state it.
+        await accepts("owner", { amount: 7 }, { audited: userId });
+        deepStrictEqual(await update("owner", { currency: "KWD" }), {
+          code: undefined,
+          value: { id: expenseId },
+        });
+        const restated = await stored();
+        deepStrictEqual(
+          [restated.expense?.currency, restated.expense?.amount],
+          ["KWD", cents(7000)],
+        );
+        const largest = { amount: Number.MAX_SAFE_INTEGER, currency: "JPY" };
+        await accepts("owner", largest, { audited: userId });
+        const unchanged = await stored();
+        deepStrictEqual((await update("owner", { currency: "KWD" })).code, 400);
+        deepStrictEqual(await stored(), unchanged);
       },
     );
   },

@@ -57,7 +57,8 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { propertiesOptions } =
   await import("@/lib/workspaces/queries/properties");
 const { toSafeId } = await import("@/lib/safe-id");
-const { RowActions } = await import("@/components/workspaces/row-actions");
+const { RowActions } =
+  await import("@/routes/_protected.workspaces/$workspaceId/-components/row-actions");
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: Infinity } },

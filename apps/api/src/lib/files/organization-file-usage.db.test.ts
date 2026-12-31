@@ -173,7 +173,7 @@ describe("organization file usage", () => {
   test("each stored object execution family admits checked input and refuses unavailable input", async () => {
     const attempted: string[] = [];
     const key = (family: string, allowed: boolean) =>
-      `fixture/evidence-${family}-${allowed}`;
+      `${ids.orgA}/evidence-${family}-${allowed}`;
     const runWrite = (family: string, allowed: boolean) => ({
       ...input(key(family, allowed), allowed ? 1 : 1000),
       content: key(family, allowed),
@@ -224,7 +224,7 @@ describe("organization file usage", () => {
   });
 
   test("reserved execution retains the checked object and nested input", async () => {
-    const objectKey = "fixture/evidence-snapshot";
+    const objectKey = `${ids.orgA}/evidence-snapshot`;
     const operation = {
       ...input(objectKey, 3),
       metadata: { label: "authorized" },
@@ -240,7 +240,7 @@ describe("organization file usage", () => {
       if (Result.isError(authorization)) {
         panic("Successful evidence fixture was refused", authorization.error);
       }
-      operation.objectKey = "fixture/evidence-changed";
+      operation.objectKey = `${ids.orgA}/evidence-changed`;
       operation.sizeBytes = 7;
       operation.metadata.label = "changed";
       const written = await authorization.value.execute(async (checked) => {
@@ -250,7 +250,7 @@ describe("organization file usage", () => {
         expect(Object.isFrozen(checked.input.value.operation.metadata)).toBe(
           true,
         );
-        checked.scratch.operation.objectKey = "fixture/execution-changed";
+        checked.scratch.operation.objectKey = `${ids.orgA}/execution-changed`;
         checked.scratch.operation.sizeBytes = 99;
         checked.scratch.operation.metadata.label = "scratch-only";
         checked.scratch.operation.write = async () =>
@@ -273,7 +273,7 @@ describe("organization file usage", () => {
 
   test("reservation and failure release restore available bytes", async () => {
     const first = await reserveOrganizationFileBytes(
-      input("fixture/release-a", 13),
+      input(`${ids.orgA}/release-a`, 13),
       db(),
     );
     expect(Result.isOk(first)).toBe(true);
@@ -283,7 +283,7 @@ describe("organization file usage", () => {
     expect((await counter())?.reservedBytes).toBe(13n);
 
     const blocked = await reserveOrganizationFileBytes(
-      input("fixture/release-b", 17),
+      input(`${ids.orgA}/release-b`, 17),
       db(),
     );
     expect(Result.isError(blocked)).toBe(true);
@@ -296,7 +296,7 @@ describe("organization file usage", () => {
     ).toBe(true);
     expect((await counter())?.reservedBytes).toBe(0n);
     const second = await reserveOrganizationFileBytes(
-      input("fixture/release-b", 17),
+      input(`${ids.orgA}/release-b`, 17),
       db(),
     );
     expect(Result.isOk(second)).toBe(true);
@@ -307,30 +307,30 @@ describe("organization file usage", () => {
 
   test("uncertain failure retains a reservation until confirmed cleanup", async () => {
     const failed = await writeOrganizationFile({
-      ...input("fixture/write", 11),
+      ...input(`${ids.orgA}/write`, 11),
       db: db(),
-      content: "fixture/write",
+      content: `${ids.orgA}/write`,
       write: async () => {
         throw new Error("provider failed");
       },
     });
     expect(Result.isError(failed)).toBe(true);
     expect((await counter())?.reservedBytes).toBe(11n);
-    await removeOrganizationFileBytes("fixture/write", db());
+    await removeOrganizationFileBytes(`${ids.orgA}/write`, db());
     expect((await counter())?.reservedBytes).toBe(11n);
-    await releaseConfirmedAbsentReservation("fixture/write");
+    await releaseConfirmedAbsentReservation(`${ids.orgA}/write`);
     expect((await counter())?.reservedBytes).toBe(0n);
 
     const written = await writeOrganizationFile({
-      ...input("fixture/write", 11),
+      ...input(`${ids.orgA}/write`, 11),
       db: db(),
-      content: "fixture/write",
+      content: `${ids.orgA}/write`,
       write: async () => "stored",
     });
     expect(Result.isOk(written)).toBe(true);
     expect((await counter())?.committedBytes).toBe(11n);
     const replay = await reserveOrganizationFileBytes(
-      input("fixture/write", 11),
+      input(`${ids.orgA}/write`, 11),
       db(),
     );
     expect(replay).toMatchObject({ value: { status: "already_committed" } });
@@ -338,13 +338,13 @@ describe("organization file usage", () => {
       await commitOrganizationFileBytes(replay.value, db());
     }
     expect((await counter())?.committedBytes).toBe(11n);
-    await removeOrganizationFileBytes("fixture/write", db());
-    await removeOrganizationFileBytes("fixture/write", db());
+    await removeOrganizationFileBytes(`${ids.orgA}/write`, db());
+    await removeOrganizationFileBytes(`${ids.orgA}/write`, db());
     expect((await counter())?.committedBytes).toBe(0n);
   });
 
   test("deleting a stored object removes its committed bytes", async () => {
-    const key = "fixture/tracked-delete";
+    const key = `${ids.orgA}/tracked-delete`;
     const fake = startFakeS3();
     try {
       fake.put(envBase.S3_BUCKET, key, "stored");
@@ -368,7 +368,7 @@ describe("organization file usage", () => {
   });
 
   test("a failed ledger decrement returns an error after storage deletion", async () => {
-    const key = "fixture/tracked-delete-ledger-failure";
+    const key = `${ids.orgA}/tracked-delete-ledger-failure`;
     const fake = startFakeS3();
     try {
       fake.put(envBase.S3_BUCKET, key, "stored");
@@ -416,7 +416,7 @@ describe("organization file usage", () => {
     fake.stop();
 
     const deleted = await deleteOrganizationFileWithSignal(
-      "fixture/unavailable-storage",
+      `${ids.orgA}/unavailable-storage`,
       AbortSignal.timeout(10_000),
       { fileUsageDb: db() },
     );
@@ -431,7 +431,7 @@ describe("organization file usage", () => {
   });
 
   test("reconciliation is idempotent and corrects changed lengths", async () => {
-    const object = input("fixture/reconcile", 7);
+    const object = input(`${ids.orgA}/reconcile`, 7);
     expect(
       Result.isOk(await reconcileOrganizationFileObject(object, db())),
     ).toBe(true);
@@ -452,15 +452,18 @@ describe("organization file usage", () => {
   });
 
   test("page reconciliation is a fixed point and skips active writes without losing sibling deltas", async () => {
-    const first = input("fixture/page-reconcile-first", 6);
-    const second = input("fixture/page-reconcile-second", 5);
-    const busy = input("fixture/page-reconcile-busy", 4);
-    const added = input("fixture/page-reconcile-added", 7);
+    const first = input(`${ids.orgA}/page-reconcile-first`, 6);
+    const second = input(`${ids.orgA}/page-reconcile-second`, 5);
+    const busy = input(`${ids.orgA}/page-reconcile-busy`, 4);
+    const added = input(`${ids.orgA}/page-reconcile-added`, 7);
     const foreign = {
-      ...input("fixture/page-reconcile-foreign", 4),
+      ...input(`${ids.orgA}/page-reconcile-foreign`, 4),
       organizationId: ids.orgB,
     };
-    const conflictSibling = input("fixture/page-reconcile-conflict-sibling", 1);
+    const conflictSibling = input(
+      `${ids.orgA}/page-reconcile-conflict-sibling`,
+      1,
+    );
     expect(
       await reconcileOrganizationFileObjects([first, second, foreign], db()),
     ).toMatchObject({ status: "ok", value: 3 });
@@ -558,19 +561,22 @@ describe("organization file usage", () => {
         sizeBytes,
       });
       const over = await reserveOrganizationFileBytes(
-        freeInput("fixture/free-over", 41),
+        freeInput(`${ids.orgA}/free-over`, 41),
         db(),
       );
       expect(over).toMatchObject({ error: { reason: "capacity_exceeded" } });
       const overBatch = await reserveOrganizationFilesBytes(
-        [freeInput("fixture/free-a", 20), freeInput("fixture/free-b", 21)],
+        [
+          freeInput(`${ids.orgA}/free-a`, 20),
+          freeInput(`${ids.orgA}/free-b`, 21),
+        ],
         db(),
       );
       expect(overBatch).toMatchObject({
         error: { reason: "capacity_exceeded" },
       });
       const fits = await reserveOrganizationFileBytes(
-        freeInput("fixture/free-fits", 40),
+        freeInput(`${ids.orgA}/free-fits`, 40),
         db(),
       );
       expect(Result.isOk(fits)).toBe(true);
@@ -596,7 +602,7 @@ describe("organization file usage", () => {
 
   test("zero-byte objects are recorded without consuming capacity", async () => {
     const zero = await reserveOrganizationFileBytes(
-      input("fixture/empty", 0),
+      input(`${ids.orgA}/empty`, 0),
       db(),
     );
     expect(Result.isOk(zero)).toBe(true);
@@ -611,30 +617,30 @@ describe("organization file usage", () => {
       await testDb
         .select({ objectKey: organizationFileObjects.objectKey })
         .from(organizationFileObjects)
-        .where(eq(organizationFileObjects.objectKey, "fixture/empty"))
+        .where(eq(organizationFileObjects.objectKey, `${ids.orgA}/empty`))
         .then((rows) => rows.at(0)?.objectKey),
-    ).toBe("fixture/empty");
-    await removeOrganizationFileBytes("fixture/empty", db());
+    ).toBe(`${ids.orgA}/empty`);
+    await removeOrganizationFileBytes(`${ids.orgA}/empty`, db());
   });
 
   test("uncertain copy failure retains its reservation", async () => {
     const copied = await copyOrganizationFile({
-      ...input("fixture/copy", 23),
-      source: "fixture/source",
+      ...input(`${ids.orgA}/copy`, 23),
+      source: `${ids.orgA}/source`,
       db: db(),
       copy: async () => Result.err(new Error("copy failed")),
     });
     expect(Result.isError(copied)).toBe(true);
     expect((await counter())?.reservedBytes).toBe(23n);
     expect((await counter())?.committedBytes).toBe(0n);
-    await removeOrganizationFileBytes("fixture/copy", db());
+    await removeOrganizationFileBytes(`${ids.orgA}/copy`, db());
     expect((await counter())?.reservedBytes).toBe(23n);
-    await releaseConfirmedAbsentReservation("fixture/copy");
+    await releaseConfirmedAbsentReservation(`${ids.orgA}/copy`);
   });
 
   test("missing capability leaves writes unbounded but recorded", async () => {
     const object = {
-      ...input("fixture/unbounded", 70),
+      ...input(`${ids.orgA}/unbounded`, 70),
       organizationId: ids.orgB,
     };
     const reserved = await reserveOrganizationFileBytes(object, db());
@@ -682,7 +688,7 @@ describe("organization file usage", () => {
         .set(state)
         .where(eq(usageEntitlements.id, entitlementId));
       const reserved = await reserveOrganizationFileBytes(
-        input(`fixture/non-consumable-${index}`, 30),
+        input(`${ids.orgA}/non-consumable-${index}`, 30),
         db(),
       );
       expect(Result.isError(reserved)).toBe(true);
@@ -702,7 +708,7 @@ describe("organization file usage", () => {
 
   test("capacity reduction permits no-growth overwrites and rejects new objects", async () => {
     const existing = await reserveOrganizationFileBytes(
-      input("fixture/over-cap", 17),
+      input(`${ids.orgA}/over-cap`, 17),
       db(),
     );
     expect(Result.isOk(existing)).toBe(true);
@@ -715,7 +721,7 @@ describe("organization file usage", () => {
       .where(eq(usageSeatAssignments.id, assignmentId));
     const replacement = await reserveOrganizationFileBytes(
       {
-        ...input("fixture/over-cap", 17),
+        ...input(`${ids.orgA}/over-cap`, 17),
         contentSha256Hex: "a".repeat(64),
       },
       db(),
@@ -727,7 +733,7 @@ describe("organization file usage", () => {
       ).toBe(true);
     }
     const blocked = await reserveOrganizationFileBytes(
-      input("fixture/after-reduction", 1),
+      input(`${ids.orgA}/after-reduction`, 1),
       db(),
     );
     expect(Result.isError(blocked)).toBe(true);
@@ -735,7 +741,7 @@ describe("organization file usage", () => {
       expect(blocked.error.reason).toBe("capacity_exceeded");
     }
     expect((await counter())?.committedBytes).toBe(17n);
-    await removeOrganizationFileBytes("fixture/over-cap", db());
+    await removeOrganizationFileBytes(`${ids.orgA}/over-cap`, db());
     await testDb.insert(usageSeatAssignments).values({
       id: assignmentId,
       organizationId: ids.orgA,
@@ -745,7 +751,7 @@ describe("organization file usage", () => {
 
   test("ledger commit failure leaves a recoverable write identity", async () => {
     const fake = startFakeS3();
-    const key = "fixture/commit-failure";
+    const key = `${ids.orgA}/commit-failure`;
     let transactionCount = 0;
     const backingDb = db();
     const failingTransaction: typeof backingDb.transaction = async (fn) => {
@@ -786,7 +792,7 @@ describe("organization file usage", () => {
 
   test("an obsolete write identity cannot settle a newer reservation", async () => {
     const original = await reserveOrganizationFileBytes(
-      input("fixture/identity", 5),
+      input(`${ids.orgA}/identity`, 5),
       db(),
     );
     expect(Result.isOk(original)).toBe(true);
@@ -795,7 +801,7 @@ describe("organization file usage", () => {
     }
     await releaseOrganizationFileBytes(original.value, db());
     const replacement = await reserveOrganizationFileBytes(
-      input("fixture/identity", 8),
+      input(`${ids.orgA}/identity`, 8),
       db(),
     );
     expect(Result.isOk(replacement)).toBe(true);
@@ -810,8 +816,8 @@ describe("organization file usage", () => {
 
   test("concurrent reservations cannot exceed the organization cap", async () => {
     const attempts = await Promise.all([
-      reserveOrganizationFileBytes(input("fixture/race-a", 17), db()),
-      reserveOrganizationFileBytes(input("fixture/race-b", 17), db()),
+      reserveOrganizationFileBytes(input(`${ids.orgA}/race-a`, 17), db()),
+      reserveOrganizationFileBytes(input(`${ids.orgA}/race-b`, 17), db()),
     ]);
     expect(attempts.filter(Result.isOk)).toHaveLength(1);
     const accepted = attempts.find(Result.isOk);
@@ -822,7 +828,7 @@ describe("organization file usage", () => {
   });
 
   test("replacing a fixed key reserves only growth and restores the old count on failure", async () => {
-    const object = input("fixture/overwrite", 13);
+    const object = input(`${ids.orgA}/overwrite`, 13);
     await reconcileOrganizationFileObject(object, db());
     const growing = await reserveOrganizationFileBytes(
       { ...object, sizeBytes: 19 },
@@ -851,11 +857,11 @@ describe("organization file usage", () => {
 
   test("batch deletion settles confirmed objects and retains failed objects", async () => {
     const fake = startFakeS3();
-    const confirmedKey = "fixture/batch-delete-confirmed";
-    const failedKey = "fixture/batch-delete-failed";
+    const confirmedKey = `${ids.orgA}/batch-delete-confirmed`;
+    const failedKey = `${ids.orgA}/batch-delete-failed`;
     const emptyKeys = Array.from(
       { length: 55 },
-      (_, index) => `fixture/batch-delete-empty-${index}`,
+      (_, index) => `${ids.orgA}/batch-delete-empty-${index}`,
     );
     try {
       for (const key of emptyKeys) {
@@ -905,18 +911,27 @@ describe("organization file usage", () => {
 
   test("batch capacity is atomic and competing batches cannot overbook", async () => {
     const overCap = await reserveOrganizationFilesBytes(
-      [input("fixture/batch-over-a", 17), input("fixture/batch-over-b", 17)],
+      [
+        input(`${ids.orgA}/batch-over-a`, 17),
+        input(`${ids.orgA}/batch-over-b`, 17),
+      ],
       db(),
     );
     expect(overCap).toMatchObject({ error: { reason: "capacity_exceeded" } });
     expect((await counter())?.reservedBytes).toBe(0n);
     const attempts = await Promise.all([
       reserveOrganizationFilesBytes(
-        [input("fixture/batch-race-a", 9), input("fixture/batch-race-b", 8)],
+        [
+          input(`${ids.orgA}/batch-race-a`, 9),
+          input(`${ids.orgA}/batch-race-b`, 8),
+        ],
         db(),
       ),
       reserveOrganizationFilesBytes(
-        [input("fixture/batch-race-c", 9), input("fixture/batch-race-d", 8)],
+        [
+          input(`${ids.orgA}/batch-race-c`, 9),
+          input(`${ids.orgA}/batch-race-d`, 8),
+        ],
         db(),
       ),
     ]);
@@ -937,7 +952,10 @@ describe("organization file usage", () => {
 
   test("batch settlement preserves replacements and stale identities cannot settle newer writes", async () => {
     const original = await reserveOrganizationFilesBytes(
-      [input("fixture/batch-settle-a", 7), input("fixture/batch-settle-b", 5)],
+      [
+        input(`${ids.orgA}/batch-settle-a`, 7),
+        input(`${ids.orgA}/batch-settle-b`, 5),
+      ],
       db(),
     );
     expect(Result.isOk(original)).toBe(true);
@@ -949,7 +967,10 @@ describe("organization file usage", () => {
     ).toBe(true);
     expect((await counter())?.committedBytes).toBe(12n);
     const replacements = await reserveOrganizationFilesBytes(
-      [input("fixture/batch-settle-a", 9), input("fixture/batch-settle-b", 3)],
+      [
+        input(`${ids.orgA}/batch-settle-a`, 9),
+        input(`${ids.orgA}/batch-settle-b`, 3),
+      ],
       db(),
     );
     expect(Result.isOk(replacements)).toBe(true);
@@ -961,7 +982,10 @@ describe("organization file usage", () => {
       await commitOrganizationFilesBytes(original.value, db()),
     ).toMatchObject({
       value: {
-        busyObjectKeys: ["fixture/batch-settle-a", "fixture/batch-settle-b"],
+        busyObjectKeys: [
+          `${ids.orgA}/batch-settle-a`,
+          `${ids.orgA}/batch-settle-b`,
+        ],
       },
     });
     expect(
@@ -973,7 +997,7 @@ describe("organization file usage", () => {
     ).toBe(true);
     expect((await counter())?.committedBytes).toBe(12n);
     expect((await counter())?.reservedBytes).toBe(0n);
-    const keys = ["fixture/batch-settle-a", "fixture/batch-settle-b"];
+    const keys = [`${ids.orgA}/batch-settle-a`, `${ids.orgA}/batch-settle-b`];
     expect(Result.isOk(await removeOrganizationFilesBytes(keys, db()))).toBe(
       true,
     );
@@ -987,12 +1011,12 @@ describe("organization file usage", () => {
     const written = await writeOrganizationFiles(
       [
         {
-          ...input("fixture/batch-success", 4),
+          ...input(`${ids.orgA}/batch-success`, 4),
           content: "success",
           write: async () => "stored",
         },
         {
-          ...input("fixture/batch-uncertain", 6),
+          ...input(`${ids.orgA}/batch-uncertain`, 6),
           content: "uncertain",
           write: async () => {
             throw new Error("provider timeout");
@@ -1012,12 +1036,12 @@ describe("organization file usage", () => {
     expect((await counter())?.committedBytes).toBe(4n);
     expect((await counter())?.reservedBytes).toBe(6n);
     await removeOrganizationFilesBytes(
-      ["fixture/batch-success", "fixture/batch-uncertain"],
+      [`${ids.orgA}/batch-success`, `${ids.orgA}/batch-uncertain`],
       db(),
     );
     expect((await counter())?.committedBytes).toBe(0n);
     expect((await counter())?.reservedBytes).toBe(6n);
-    await releaseConfirmedAbsentReservation("fixture/batch-uncertain");
+    await releaseConfirmedAbsentReservation(`${ids.orgA}/batch-uncertain`);
     expect((await counter())?.reservedBytes).toBe(0n);
   });
 
@@ -1027,9 +1051,9 @@ describe("organization file usage", () => {
     let earlierCommitted = 0n;
     const inputs = Array.from({ length: 260 }, (_, index) => ({
       organizationId: ids.orgB,
-      objectKey: `fixture/copy-round-${index}`,
+      objectKey: `${ids.orgA}/copy-round-${index}`,
       sizeBytes: 1,
-      source: `fixture/source-${index}`,
+      source: `${ids.orgA}/source-${index}`,
       copy: async () => {
         attempted.push(index);
         if (index === 150) {
@@ -1042,7 +1066,7 @@ describe("organization file usage", () => {
             ).at(0)?.committedBytes ?? 0n;
           return Result.err(new Error("uncertain copy timeout"));
         }
-        copiedKeys.push(`fixture/copy-round-${index}`);
+        copiedKeys.push(`${ids.orgA}/copy-round-${index}`);
         return Result.ok(index);
       },
     }));
@@ -1071,7 +1095,9 @@ describe("organization file usage", () => {
       await testDb
         .select()
         .from(organizationFileObjects)
-        .where(eq(organizationFileObjects.objectKey, "fixture/copy-round-150"))
+        .where(
+          eq(organizationFileObjects.objectKey, `${ids.orgA}/copy-round-150`),
+        )
     ).at(0);
     expect(pending?.writeId).toBeTruthy();
     await removeOrganizationFilesBytes(copiedKeys, db());
@@ -1283,7 +1309,10 @@ describe("organization file usage", () => {
 
   test("batch commits settle matching siblings when one reservation is reclaimed", async () => {
     const reserved = await reserveOrganizationFilesBytes(
-      [input("fixture/reclaimed-a", 7), input("fixture/reclaimed-b", 5)],
+      [
+        input(`${ids.orgA}/reclaimed-a`, 7),
+        input(`${ids.orgA}/reclaimed-b`, 5),
+      ],
       db(),
     );
     expect(Result.isOk(reserved)).toBe(true);
@@ -1294,19 +1323,19 @@ describe("organization file usage", () => {
     await testDb
       .update(organizationFileObjects)
       .set({ writeId: reclaimedId })
-      .where(eq(organizationFileObjects.objectKey, "fixture/reclaimed-a"));
+      .where(eq(organizationFileObjects.objectKey, `${ids.orgA}/reclaimed-a`));
     const committed = await commitOrganizationFilesBytes(reserved.value, db());
     expect(committed).toMatchObject({
-      value: { busyObjectKeys: ["fixture/reclaimed-a"] },
+      value: { busyObjectKeys: [`${ids.orgA}/reclaimed-a`] },
     });
     expect((await counter())?.committedBytes).toBe(5n);
     expect((await counter())?.reservedBytes).toBe(7n);
-    await removeOrganizationFileBytes("fixture/reclaimed-b", db());
+    await removeOrganizationFileBytes(`${ids.orgA}/reclaimed-b`, db());
     await releaseOrganizationFileBytes(
       {
         status: "reserved",
         organizationId: ids.orgA,
-        objectKey: "fixture/reclaimed-a",
+        objectKey: `${ids.orgA}/reclaimed-a`,
         writeId: reclaimedId,
       },
       db(),
@@ -1316,22 +1345,22 @@ describe("organization file usage", () => {
   test("batch reservation recovers confirmed stale writes and retries once", async () => {
     const fake = startFakeS3();
     const inputs = [
-      input("fixture/batch-recover-a", 4),
-      input("fixture/batch-recover-b", 5),
+      input(`${ids.orgA}/batch-recover-a`, 4),
+      input(`${ids.orgA}/batch-recover-b`, 5),
     ];
     try {
       const reserved = await reserveOrganizationFilesBytes(inputs, db());
       expect(Result.isOk(reserved)).toBe(true);
       fake.put(
         envBase.S3_BUCKET,
-        "fixture/batch-recover-a",
+        `${ids.orgA}/batch-recover-a`,
         "four",
         undefined,
         new Date(),
       );
       fake.put(
         envBase.S3_BUCKET,
-        "fixture/batch-recover-b",
+        `${ids.orgA}/batch-recover-b`,
         "fives",
         undefined,
         new Date(),
@@ -1482,7 +1511,7 @@ describe("organization file usage", () => {
 
   test("busy and cross-organization batch aborts retain typed errors without reserving siblings", async () => {
     const held = await reserveOrganizationFileBytes(
-      input("fixture/abort-held", 5),
+      input(`${ids.orgA}/abort-held`, 5),
       db(),
     );
     expect(Result.isOk(held)).toBe(true);
@@ -1490,7 +1519,7 @@ describe("organization file usage", () => {
       return;
     }
     const busy = await reserveOrganizationFilesBytes(
-      [input("fixture/abort-fresh", 3), input("fixture/abort-held", 5)],
+      [input(`${ids.orgA}/abort-fresh`, 3), input(`${ids.orgA}/abort-held`, 5)],
       db(),
     );
     expect(busy).toMatchObject({ error: { reason: "reservation_busy" } });
@@ -1498,10 +1527,10 @@ describe("organization file usage", () => {
     const sibling = await testDb
       .select()
       .from(organizationFileObjects)
-      .where(eq(organizationFileObjects.objectKey, "fixture/abort-fresh"));
+      .where(eq(organizationFileObjects.objectKey, `${ids.orgA}/abort-fresh`));
     expect(sibling).toHaveLength(0);
     const conflict = await reserveOrganizationFilesBytes(
-      [{ ...input("fixture/abort-held", 5), organizationId: ids.orgB }],
+      [{ ...input(`${ids.orgA}/abort-held`, 5), organizationId: ids.orgB }],
       db(),
     );
     expect(conflict).toMatchObject({ error: { reason: "key_conflict" } });
@@ -1518,7 +1547,7 @@ describe("organization file usage", () => {
       },
     };
     const reservation = await reserveOrganizationFileBytes(
-      input("fixture/off", 3),
+      input(`${ids.orgA}/off`, 3),
       asTestRaw<
         NonNullable<Parameters<typeof reserveOrganizationFileBytes>[1]>
       >(noDb),

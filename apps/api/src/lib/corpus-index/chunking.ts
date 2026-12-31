@@ -301,7 +301,7 @@ const isChunkableBlockType = (type: string): type is Block["type"] =>
 
 const chunkBlocks = (
   ast: DocumentAst,
-  projection = corpusBlockTextProjection,
+  projection?: (blocks: readonly Block[]) => (block: Block) => string,
 ): CorpusChunk[] => {
   const { primary, editions } = documentParts(ast);
   const chunks: CorpusChunk[] = [];
@@ -312,7 +312,7 @@ const chunkBlocks = (
   // Each edition starts a fresh passage and heading path. The size budget
   // and passage sequence still belong to the entire decision.
   for (const blocks of [primary, ...editions.map((part) => part.blocks)]) {
-    const textOf = projection(blocks);
+    const textOf = (projection ?? corpusBlockTextProjection)(blocks);
     const accumulator = createChunkAccumulator();
     const headings = createHeadingStack();
     for (const block of blocks) {
@@ -332,7 +332,8 @@ const chunkBlocks = (
       }
       accumulator.add({
         text,
-        boundaryChars: block.plainText.length,
+        boundaryChars:
+          projection === undefined ? block.plainText.length : text.length,
         anchorId: block.anchorId,
         headingPath: headings.path(),
         isHeading,
@@ -418,10 +419,10 @@ const assertChunkBlockLimit = (ast: DocumentAst | null): void => {
  * nothing would drop it out of filtered searches entirely while the indexer
  * still recorded it as indexed.
  */
-export const chunkDocument = ({
-  ast,
-  fallbackText,
-}: ChunkDocumentInput): CorpusChunk[] => {
+export const chunkDocument = (
+  { ast, fallbackText }: ChunkDocumentInput,
+  projection?: Parameters<typeof chunkBlocks>[1],
+): CorpusChunk[] => {
   assertChunkBlockLimit(ast);
   // A single non-conforming block condemns the whole AST rather than being
   // skipped: the canonical text is complete, so degrading to it keeps every
@@ -432,9 +433,12 @@ export const chunkDocument = ({
     documentParts(ast).editions.every(({ blocks }) =>
       blocks.every(isChunkableBlock),
     )
-      ? chunkBlocks(ast)
+      ? chunkBlocks(ast, projection)
       : [];
-  if (fromAst.length > 0) {
+  if (
+    fromAst.length > 0 &&
+    (projection === undefined || fromAst.some(({ text }) => text.length > 0))
+  ) {
     return fromAst;
   }
   // An AST that parsed but carries no readable block is as unusable as none

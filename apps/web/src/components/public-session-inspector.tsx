@@ -2,6 +2,7 @@ import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatMentionProviders } from "@/components/chat-mention-providers";
 import { DocxEditorHost } from "@/components/docx/docx-editor-host";
 import { InspectorPanel } from "@/components/inspector/inspector-panel";
+import "@/components/inspector/workspace-inspector-views";
 import { AIAvailabilityProvider } from "@/components/require-ai-key";
 
 /**

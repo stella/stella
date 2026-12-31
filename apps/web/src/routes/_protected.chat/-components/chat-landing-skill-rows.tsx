@@ -3,18 +3,16 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { StellaMark } from "@/components/stella-mark";
-import Tooltip from "@/components/tooltip";
-import { UserIdentityAvatar } from "@/components/user-avatar";
-import { getDisplayName } from "@/lib/get-display-name";
 import type {
   SuggestedSkill,
   SuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
-import { formatRelativeTime } from "@/lib/relative-time";
 import { LandingQueryFeedback } from "@/routes/_protected.chat/-components/landing-query-feedback";
+import { SkillAuthorAvatar } from "@/routes/_protected.chat/-components/skill-author";
+import { SkillPreviewCard } from "@/routes/_protected.chat/-components/skill-preview-card";
 
 type ChatLandingSkillRowsProps = {
   onSelect: (skill: SuggestedSkill) => void;
@@ -67,67 +65,34 @@ type SuggestedSkillRowProps = {
  * A suggested skill, signed on the right by its author: the member who last
  * edited it, or stella for a built-in or unedited bundled skill. An author
  * the data cannot name (a former member, a system write) shows nothing.
+ * Its card shows the full text, so the row opens no hint of its own.
  */
 const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
-  <Button
-    className="group/row group flex w-full"
-    onClick={onSelect}
-    variant="plain"
+  <SkillPreviewCard
+    description={skill.description}
+    icon={skill.icon}
+    lastChange={skill.lastChange}
+    name={skill.name}
+    usage={skill.usage}
   >
-    {/* The landing row's inset, gap and hover tint, so the row lines up and
-        lights like the matter and thread links beside it. */}
-    <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
-      <span className="min-w-0 flex-1">
-        <LandingItemText meta={skill.body} title={skill.name} />
-      </span>
-      <SkillAuthorAvatar author={skill.lastChange} />
-    </span>
-  </Button>
-);
-
-const AVATAR_TRIGGER_CLASS = "inline-flex shrink-0 rounded-full";
-
-const SkillAuthorAvatar = ({
-  author,
-}: {
-  author: SuggestedSkill["lastChange"];
-}) => {
-  const t = useTranslations();
-  switch (author.type) {
-    case "member": {
-      const name = getDisplayName(author.user.name) ?? t("common.unknownUser");
-      return (
-        <Tooltip
-          content={t("chat.landing.skillEditedBy", {
-            name,
-            time: formatRelativeTime(author.at),
-          })}
-          render={<span className={AVATAR_TRIGGER_CLASS} />}
-        >
-          <UserIdentityAvatar
-            className="size-6"
-            image={author.user.image}
-            name={name}
+    <Button
+      className="group/row group flex w-full"
+      onClick={onSelect}
+      variant="plain"
+    >
+      {/* The landing row's inset, gap and hover tint, so the row lines up and
+          lights like the matter and thread links beside it. */}
+      <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
+        <span className="min-w-0 flex-1">
+          <LandingItemText
+            hint={false}
+            icon={<SkillMark icon={skill.icon} size={16} />}
+            meta={skill.description}
+            title={skill.name}
           />
-        </Tooltip>
-      );
-    }
-    case "stella":
-      return (
-        <Tooltip
-          content={t("catalogue.firstParty")}
-          render={<span className={AVATAR_TRIGGER_CLASS} />}
-        >
-          <span className="bg-muted text-foreground flex size-6 items-center justify-center rounded-full">
-            <StellaMark className="size-3.5" />
-          </span>
-        </Tooltip>
-      );
-    case "unknown":
-      return null;
-    default: {
-      author satisfies never;
-      return panic(`Unhandled skill author: ${String(author)}`);
-    }
-  }
-};
+        </span>
+        <SkillAuthorAvatar author={skill.lastChange} />
+      </span>
+    </Button>
+  </SkillPreviewCard>
+);

@@ -64,7 +64,7 @@ export const filterPalette = (
         const score = scoreOf(item, folded, words);
         return score === null ? [] : [{ index, item, score }];
       })
-      .sort(
+      .toSorted(
         (left, right) => left.score - right.score || left.index - right.index,
       )
       .slice(0, limit)
@@ -72,9 +72,25 @@ export const filterPalette = (
   });
 };
 
-/** The row an arrow key moves to, wrapping at either end. */
+/** With no search the palette also has a resting position before row zero.
+ * No result is highlighted there, so Return has nothing to run. */
+export const initialPaletteIndex = (query: string) =>
+  query.trim() === "" ? -1 : 0;
+
+/** Arrows cycle through the rows and, only for an empty search, the resting position. */
 export const nextPaletteIndex = (
   index: number,
   direction: -1 | 1,
   count: number,
-): number => (count === 0 ? 0 : (index + direction + count) % count);
+  query: string,
+): number => {
+  if (count === 0) {
+    return initialPaletteIndex(query);
+  }
+  const first = initialPaletteIndex(query);
+  const next = index + direction;
+  if (next < first) {
+    return count - 1;
+  }
+  return next >= count ? first : next;
+};

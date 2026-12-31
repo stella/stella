@@ -57,6 +57,7 @@ export const polarityGeneration = ({
     admission: NO_ORGANIZATION_MODEL_DISPATCH,
     tenantWorkspaceIds: [],
     analytics: createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "public_corpus",
       feature: "case-law.polarity",
       modelTask: "classify",

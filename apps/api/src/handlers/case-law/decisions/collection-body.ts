@@ -14,7 +14,7 @@ import {
   readCzNsSbirkaPage,
 } from "@stll/case-law-parsers/cz-ns-sbirka";
 import type { CzNsSbirkaDocumentIdentity } from "@stll/case-law-parsers/cz-ns-sbirka";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawCollectionBodies, caseLawSources } from "@/api/db/schema";
@@ -367,7 +367,7 @@ export const readCollectionBody = async ({
       totalCount: selected.totalCount,
     });
     const { payload } = composed.value;
-    const documentAst = hasUsableAst(payload.ast) ? payload.ast : null;
+    const documentAst = hasReadableAst(payload.ast) ? payload.ast : null;
     const fulltext = payload.text?.trim()
       ? payload.text
       : (documentAst?.blocks.map(({ plainText }) => plainText).join("\n\n") ??

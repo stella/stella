@@ -19,6 +19,7 @@ import {
   buildAiFieldGenerator,
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { admitModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { decideTemplateConditions } from "@/api/lib/templates/template-decide-conditions";
@@ -26,6 +27,10 @@ import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { resolveDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
+import {
+  testModelAnalytics,
+  testUsageMetering,
+} from "@/api/tests/helpers/model-analytics";
 import {
   testModelAdmission,
   testOrganizationStateDb,
@@ -233,7 +238,12 @@ const userId = toSafeId<"user">("user_test");
 // the catalog, and no scripted run calls a skill tool.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
 const safeDb = (async () => Result.ok([])) as unknown as SafeDb;
-const skillContext = { organizationId, safeDb, userId };
+const skillContext = {
+  type: "member" as const,
+  organizationId,
+  safeDb,
+  userId,
+};
 
 const SKILL_REF_PROMPT =
   "Draft this clause [POA scope](#stella-skill-ref=poa-drafting).";
@@ -267,10 +277,12 @@ const outputCeilingAt = (index: number): number => {
 const buildTestAiFieldGenerator = (
   options: Omit<
     Parameters<typeof buildAiFieldGenerator>[0],
-    "admission" | "calls"
-  >,
+    "admission" | "calls" | "aiAnalytics"
+  > &
+    Partial<Pick<Parameters<typeof buildAiFieldGenerator>[0], "aiAnalytics">>,
 ) =>
   buildAiFieldGenerator({
+    aiAnalytics: testModelAnalytics(),
     admission: testModelAdmission(organizationId),
     calls: null,
     resolveTextModel,
@@ -279,10 +291,12 @@ const buildTestAiFieldGenerator = (
 const buildTestAiOccurrenceAdapter = (
   options: Omit<
     Parameters<typeof buildAiOccurrenceAdapter>[0],
-    "admission" | "calls"
-  >,
+    "admission" | "calls" | "aiAnalytics"
+  > &
+    Partial<Pick<Parameters<typeof buildAiFieldGenerator>[0], "aiAnalytics">>,
 ) =>
   buildAiOccurrenceAdapter({
+    aiAnalytics: testModelAnalytics(),
     admission: testModelAdmission(organizationId),
     calls: null,
     resolveTextModel,
@@ -302,6 +316,8 @@ describe("buildAiFieldGenerator admitted action", () => {
       signal: lease.signal,
       run: async (admission) =>
         await buildAiFieldGenerator({
+          skillContext: { type: "plain-text" },
+          aiAnalytics: testModelAnalytics(),
           calls: null,
           admission,
           resolveTextModel: async () => model,
@@ -374,12 +390,14 @@ describe("buildAiFieldGenerator failure telemetry", () => {
     try {
       const model = failingInBandModel();
       const generate = buildTestAiFieldGenerator({
+        skillContext: { type: "plain-text" },
         orgAIConfig,
         managedAIResidency: "eu" as const,
         organizationId,
         tenantWorkspaceIds: [],
         resolveTextModel: async () => model,
         aiAnalytics: createTanStackAIAnalyticsCallbacks({
+          usageMetering: "no_organization",
           dataClass: "customer",
           feature: "test.ai-field",
           modelTask: "short-text",
@@ -439,6 +457,63 @@ describe("buildAiFieldGenerator failure telemetry", () => {
 });
 
 describe("buildAiFieldGenerator skill-tool wiring", () => {
+  test("a session read fault fails only the linked field", async () => {
+    const generate = buildTestAiFieldGenerator({
+      orgAIConfig,
+      organizationId,
+      managedAIResidency: "eu",
+      tenantWorkspaceIds: [],
+      skillContext: {
+        ...skillContext,
+        type: "session",
+        reader: async () =>
+          Result.ok([
+            {
+              name: "poa-drafting",
+              read: async () =>
+                Result.err(new DatabaseError({ message: "Read unavailable" })),
+            },
+          ]),
+      },
+    });
+    expect(
+      await generate?.({
+        prompt: SKILL_REF_PROMPT,
+        fieldPath: "scope",
+        values: {},
+      }),
+    ).toMatchObject({ type: "failed", reason: "generation-failed" });
+    expect(capturedRequests).toEqual([]);
+    expect(
+      await generate?.({ prompt: PLAIN_PROMPT, fieldPath: "next", values: {} }),
+    ).toEqual({ type: "drafted", value: DRAFTED_VALUE });
+  });
+  test("only the template instruction selects linked skills, even when values contain links", async () => {
+    const asked: string[][] = [];
+    const generate = buildTestAiFieldGenerator({
+      orgAIConfig,
+      managedAIResidency: "eu",
+      organizationId,
+      tenantWorkspaceIds: [],
+      skillContext: {
+        ...skillContext,
+        type: "session",
+        reader: async (names) => {
+          asked.push([...names]);
+          return Result.ok([]);
+        },
+      },
+    });
+    const values = { party: "[Other](#stella-skill-ref=other-method)" };
+    for (const prompt of ["Draft this clause.", SKILL_REF_PROMPT]) {
+      await generate?.({ prompt, fieldPath: "scope", values });
+      expect(lastRequest().prompt).toContain("other-method");
+      expect(lastRequest().toolNames).toEqual([]);
+    }
+    expect(asked).toEqual([["poa-drafting"]]);
+    expect(lastRequest().prompt).toContain("not available here: poa-drafting");
+  });
+
   test("does not advertise skill tools for a ref to no available skill", async () => {
     const generate = buildTestAiFieldGenerator({
       orgAIConfig,
@@ -500,6 +575,7 @@ describe("buildAiFieldGenerator skill-tool wiring", () => {
 
   test("passes no tools without a skill context, even with a ref", async () => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -518,6 +594,7 @@ describe("buildAiFieldGenerator skill-tool wiring", () => {
 describe("buildAiFieldGenerator document-text injection", () => {
   test("injects a Document section when documentText is supplied", async () => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -537,6 +614,7 @@ describe("buildAiFieldGenerator document-text injection", () => {
 
   test("omits the Document section when no documentText is supplied", async () => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -549,6 +627,7 @@ describe("buildAiFieldGenerator document-text injection", () => {
 
   test("omits the Document section for blank documentText", async () => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -614,6 +693,7 @@ describe("buildAiFieldGenerator truncated output", () => {
     maxLength?: number,
   ) => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -687,6 +767,7 @@ describe("buildAiFieldGenerator truncated output", () => {
 describe("output budgets are sized from the work asked for", () => {
   test("a field's ceiling covers its declared maximum value length", async () => {
     const generate = buildTestAiFieldGenerator({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -718,6 +799,7 @@ describe("output budgets are sized from the work asked for", () => {
 
   test("an adaptation's ceiling scales with the number of occurrences", async () => {
     const adapt = buildTestAiOccurrenceAdapter({
+      skillContext: { type: "plain-text" },
       orgAIConfig,
       managedAIResidency: "eu" as const,
       organizationId,
@@ -799,8 +881,32 @@ describe("buildAiConditionDecider decision tier", () => {
     values: { principalName: "Acme s.r.o." },
   };
 
+  test("a session link without attached tools remains decidable by the decision model alone", async () => {
+    const decideCondition = buildAiConditionDecider({
+      skillContext: {
+        ...skillContext,
+        type: "session",
+        reader: async () => Result.ok([]),
+      },
+      aiAnalytics: testModelAnalytics(),
+      calls: null,
+      decisionModel: decisionModel(0.94),
+      orgAIConfig,
+      managedAIResidency: "eu",
+      organizationId,
+      admission: testModelAdmission(organizationId),
+      tenantWorkspaceIds: [],
+    });
+    expect(
+      await decideCondition?.({ ...input, prompt: SKILL_REF_PROMPT }),
+    ).toMatchObject({ decidedBy: "decision_model", value: true });
+    expect(capturedRequests).toEqual([]);
+  });
+
   test("a decided answer settles the condition without reaching the generative provider", async () => {
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: decisionModel(0.94),
       orgAIConfig,
@@ -821,6 +927,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("a no carries the probability of the no, not of the yes", async () => {
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: decisionModel(0.04),
       orgAIConfig,
@@ -918,6 +1026,7 @@ describe("buildAiConditionDecider decision tier", () => {
       },
     };
     const decideCondition = buildAiConditionDecider({
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: decisionModel(0.94, () => {
         primaryCalls += 1;
@@ -927,7 +1036,7 @@ describe("buildAiConditionDecider decision tier", () => {
       organizationId,
       admission: testModelAdmission(organizationId),
       resolveTextModel: async () => ({ ...model, adapter }),
-      skillContext: { organizationId, userId, safeDb: skillDb },
+      skillContext: { type: "member", organizationId, userId, safeDb: skillDb },
       tenantWorkspaceIds: [],
     });
     const decision = await decideCondition?.({
@@ -1038,6 +1147,7 @@ describe("buildAiConditionDecider decision tier", () => {
         },
       };
       const decided = await decideTemplateConditions({
+        usageMetering: testUsageMetering(),
         fields: [
           {
             path: "is_company",
@@ -1053,9 +1163,15 @@ describe("buildAiConditionDecider decision tier", () => {
                 primaryCalls += 1;
               }),
         orgAIConfig,
-        skillContext: { organizationId, userId, safeDb: skillDb },
+        skillContext: {
+          type: "member",
+          organizationId,
+          userId,
+          safeDb: skillDb,
+        },
         generation: {
           completion: "template.condition",
+          analytics: testModelAnalytics(),
           dataClass: "customer",
           userId,
           task: "classify",
@@ -1091,6 +1207,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("an answer under the floor hands the condition to the generative model", async () => {
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: decisionModel(0.55),
       orgAIConfig,
@@ -1110,6 +1228,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("with no decision model the generative model answers, as before", async () => {
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: null,
       orgAIConfig,
@@ -1128,6 +1248,8 @@ describe("buildAiConditionDecider decision tier", () => {
 
   test("generative failure remains a typed undecided condition", async () => {
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: null,
       orgAIConfig,
@@ -1155,6 +1277,8 @@ describe("buildAiConditionDecider decision tier", () => {
     const customerDecisionModel = resolveDecisionModel(null, "customer");
     expect(customerDecisionModel).toBeNull();
     const decideCondition = buildAiConditionDecider({
+      skillContext: { type: "plain-text" },
+      aiAnalytics: testModelAnalytics(),
       calls: null,
       decisionModel: customerDecisionModel,
       orgAIConfig: null,

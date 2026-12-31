@@ -12,7 +12,7 @@ import {
 } from "@stll/ui/brand-icons";
 import { BlocksIcon, ServerIcon, SparklesIcon, WindIcon } from "@stll/ui/icons";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 
 type IconProps = ComponentProps<"svg">;
 

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useLatestCallback } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -10,6 +11,7 @@ import {
   type OfficeViewerNavigationRequest,
   type OfficeViewerSpreadsheetSelection,
   type OfficeViewerStatus,
+  type SheetRows,
   SilurusOfficeFileViewer,
 } from "@/components/office/silurus-office-viewer";
 import { useTheme } from "@/components/theme-provider";
@@ -24,6 +26,7 @@ type OfficeDocumentCanvasProps = {
   onNavigationApplied?: (sequence: number) => void;
   onNavigationError?: (error: Error) => void;
   onError?: (error: Error) => void;
+  onSheetRows?: ((sheet: SheetRows | null) => void) | undefined;
   onSpreadsheetSelectionChange?: (
     selection: OfficeViewerSpreadsheetSelection | null,
   ) => void;
@@ -45,6 +48,7 @@ export const OfficeDocumentCanvas = ({
   onNavigationApplied,
   onNavigationError,
   onError,
+  onSheetRows,
   onSpreadsheetSelectionChange,
   onStatusChange,
   presentationPaddingBottomPx,
@@ -56,10 +60,10 @@ export const OfficeDocumentCanvas = ({
   const [status, setStatus] = useState<OfficeViewerStatus>({
     type: "loading",
   });
-  const reportStatus = (next: OfficeViewerStatus) => {
+  const reportStatus = useLatestCallback((next: OfficeViewerStatus) => {
     setStatus(next);
     onStatusChange?.(next);
-  };
+  });
 
   return (
     <div
@@ -81,6 +85,7 @@ export const OfficeDocumentCanvas = ({
         {...(onSpreadsheetSelectionChange === undefined
           ? {}
           : { onSpreadsheetSelectionChange })}
+        onSheetRows={onSheetRows}
         onStatusChange={reportStatus}
         {...(presentationPaddingBottomPx === undefined
           ? {}

@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -11,7 +11,7 @@ import requestFixture from "../fixtures/billing-draft-request.json";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
-const { BillingDraftConsent } =
+const { BillingDraftConsent, requestDraft } =
   await import("../src/activity/billing-draft-transport");
 const request =
   requestFixture.requests.at(0) ?? panic("Missing drafting request fixture");
@@ -40,7 +40,7 @@ test("the drafting invoke has exactly one consent-gated transport owner", () => 
 test("billing-draft.current-consent-gates-every-random-transport-action", async () => {
   await assertProperty(
     "billing-draft.current-consent-gates-every-random-transport-action",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.constantFrom(
           "grant",
@@ -226,7 +226,8 @@ test("billing-draft.current-consent-gates-every-random-transport-action", async 
             case "refine": {
               const count = invokes;
               const status = consent.getSnapshot();
-              const result = await consent.request(
+              const result = await requestDraft(
+                consent,
                 event === "steer" || event === "refine"
                   ? { ...request, steer: "Adjust" }
                   : request,

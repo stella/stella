@@ -195,6 +195,18 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         totalLabel: "DPH v domácí měně celkem",
       },
       {
+        country: "CZ",
+        language: "cs",
+        currency: "JPY",
+        homeCurrency: "CZK",
+        // The stored rate is per yen. Here 10,000 minor units are 10,000 yen.
+        rate: "0.13862",
+        source: "CNB",
+        rateLine: "1 JPY = 0,13862 CZK",
+        homeVatMinor: 138_620,
+        totalLabel: "DPH v domácí měně celkem",
+      },
+      {
         country: "SK",
         language: "sk",
         currency: "USD",
@@ -218,7 +230,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         totalLabel: "Łączny VAT w walucie krajowej",
       },
     ] as const)(
-      "prints home-currency VAT and the official rate for a $country seller",
+      "prints home-currency VAT and the official rate for a $country seller billing in $currency",
       async ({
         country,
         language,

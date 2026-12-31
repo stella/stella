@@ -17,12 +17,10 @@ import { Textarea } from "@stll/ui/textarea";
 import { registerActiveTurnStop } from "@/components/active-turn-stop";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
+import { chatComposerPrompt } from "@/components/chat-composer-prompt";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
-import {
-  dictationClock,
-  DictationLevel,
-  KeptDictationBar,
-} from "@/components/dictate-button";
+import { dictationClock, KeptDictationBar } from "@/components/dictate-button";
+import { DictationSignal } from "@/components/dictation-signal";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -232,6 +230,7 @@ export const ChatComposer = ({
         // The raw draft, not the trimmed message: blank lines are still lines
         // the text must not squeeze between the controls.
         empty={draft === ""}
+        inlineStatus={dictation.phase !== "idle"}
         leading={
           dictation.phase === "idle" ? (
             <ComposerAttachMenu
@@ -254,28 +253,20 @@ export const ChatComposer = ({
         text={
           dictation.phase === "idle" ? (
             <Textarea
-              accessibilityLabel={prompt}
               appearance="composer"
               {...field.inputProps}
-              placeholder={prompt}
+              {...chatComposerPrompt(Platform.OS, draft, prompt)}
               testID="chat-draft-input"
               value={draft}
             />
           ) : (
-            <View className="flex-row items-center gap-2">
-              <Text
-                accessibilityLiveRegion="polite"
-                className={
-                  dictation.noSignal ? "flex-1" : "text-muted-foreground flex-1"
-                }
-                variant={dictation.noSignal ? "error" : "body"}
-              >
-                {dictationLine}
-              </Text>
-              {dictation.phase === "recording" ? (
-                <DictationLevel level={dictation.level} />
-              ) : null}
-            </View>
+            <DictationSignal
+              level={
+                dictation.phase === "recording" ? dictation.level : undefined
+              }
+              status={dictationLine}
+              warning={dictation.noSignal}
+            />
           )
         }
         trailing={
@@ -362,10 +353,11 @@ const ReturnedDraft = ({
 };
 
 // The 36pt round controls: a plain button keeps a 2pt transparent border
-// around its content, so its box is 40pt to hold the circle, and 2pt of slop
-// on each side reaches the 44pt touch target. The frame centres them on the
+// around its content, so its box is 40pt to hold the circle; the negative
+// margin leaves the circle as far from the edge as the attach button, and 2pt
+// of slop on each side reaches the 44pt touch target. The frame centres them on the
 // text line.
-const ROUND_BOX = "size-10 shrink-0";
+const ROUND_BOX = "-m-0.5 size-10 shrink-0";
 const ROUND = "size-9 items-center justify-center rounded-full";
 const ROUND_SLOP = 2;
 
@@ -379,6 +371,8 @@ type RoundButtonProps = {
   readonly filled?: boolean;
   readonly Icon: LucideIcon;
   readonly iconSize?: number;
+  /** Paints the glyph's inside too, as a stop square is drawn. */
+  readonly solid?: boolean;
   readonly label: string;
   readonly hint?: string;
   readonly onPress: () => void;
@@ -418,6 +412,7 @@ const RoundButton = ({
   onPress,
   onLongPress,
   onPressOut,
+  solid = false,
 }: RoundButtonProps) => {
   const ui = useUiColors();
   let color: string = ui.mutedForeground;
@@ -440,7 +435,11 @@ const RoundButton = ({
       variant="plain"
     >
       <View className={`${ROUND} ${filled ? "bg-foreground" : "bg-secondary"}`}>
-        <Icon color={color} size={iconSize} />
+        <Icon
+          color={color}
+          size={iconSize}
+          {...(solid ? { fill: color } : {})}
+        />
       </View>
     </Button>
   );
@@ -511,6 +510,7 @@ function useNoticeText({
       failed: t("sendFailed"),
       "file-refused": t("sendFileRefused"),
       "file-not-anonymizable": t("sendFileNotAnonymizable"),
+      "earlier-file-not-anonymizable": t("sendEarlierFileNotAnonymizable"),
       "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
       "reply-too-long": t("replyKept.tooLong"),
       "reply-partial-not-taken": t("replyKept.partialNotTaken"),
@@ -684,7 +684,8 @@ const composerAction = ({
     return {
       enabled: canStop,
       Icon: SquareIcon,
-      iconSize: 16,
+      iconSize: 14,
+      solid: true,
       label: t("stop"),
       onPress: onStop,
     };

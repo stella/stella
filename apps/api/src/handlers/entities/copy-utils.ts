@@ -2,9 +2,11 @@ import { panic, Result, TaggedError } from "better-result";
 import { deepEquals } from "bun";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   cellMetadata,
   entities,
@@ -15,11 +17,20 @@ import {
 } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
+import {
+  carryRecoveryDrafts,
+  readRetainedRecoveryDrafts,
+  type RetainedRecoveryDraft,
+  sameRecoveryDrafts,
+} from "@/api/handlers/entities/recovery-drafts/transfer";
+import { refuseDroppedTaskLinks } from "@/api/handlers/entities/task-links-refusal";
+import { refuseUnsavedText } from "@/api/handlers/entities/unsaved-text-refusal";
 import { captureError } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockDocumentEditsNoWaitOnTx } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamps } from "@/api/lib/document-counter";
 import type { EntityStamp } from "@/api/lib/document-counter";
@@ -30,6 +41,7 @@ import {
   type ResolvedSiblingNames,
   resolveSiblingNameForInsert,
 } from "@/api/lib/entities/sibling-name-insert";
+import { readUnsavedText } from "@/api/lib/entities/unsaved-text";
 import {
   lockWorkspacesForEntityCap,
   lockWorkspacesForEntityTransfer,
@@ -65,9 +77,17 @@ import type {
   OrganizationFileUsageError,
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
+import {
+  type SavedFolioCollabRoom,
+  scheduleFolioCollabRoomFileCleanup,
+} from "@/api/lib/folio-collab-rooms";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import {
+  getPgErrorCode,
+  isPgConstraintError,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 import { copyObject, headObject } from "@/api/lib/s3-presign";
 import type {
   S3ObjectMissingError,
@@ -818,6 +838,16 @@ export type CopyEntitiesResult = {
   fileFields: CopiedFileField[];
 };
 
+/** What was stored beside the versions when the move read its source. */
+export type MovedSavedText = {
+  /** The shared edits whose text a version already holds. */
+  savedRooms: readonly SavedFolioCollabRoom[];
+  /** The drafts that travel with the document. */
+  recoveryDrafts: readonly RetainedRecoveryDraft[];
+  /** The copies of their files in the target matter. */
+  files: readonly FileMapping[];
+};
+
 type CopyEntitiesProps = {
   organizationId: SafeId<"organization">;
   tx: Transaction;
@@ -859,6 +889,8 @@ type CopyEntitiesProps = {
         type: "move";
         sourceWorkspaceId: SafeId<"workspace">;
         sourceSnapshot: EntitySnapshot[];
+        savedText: MovedSavedText;
+        confirmedTaskLinks: number | undefined;
       };
   fieldMapping:
     { type: "omit" } | { type: "single"; sourceFieldId: SafeId<"field"> };
@@ -1057,6 +1089,45 @@ const lockCopyWorkspaces = async ({
   await lockWorkspacesForEntityCap(tx, [targetWorkspaceId]);
 };
 
+/**
+ * A matter may have been archived since the request was let in. Read under the
+ * locks on both, and answered as the request would have been then.
+ */
+const validateMattersActive = async ({
+  tx,
+  transfer,
+  targetWorkspaceId,
+}: LockCopyWorkspacesOptions): Promise<Result<void, HandlerError>> => {
+  const written =
+    transfer.type === "move"
+      ? [transfer.sourceWorkspaceId, targetWorkspaceId]
+      : [targetWorkspaceId];
+  const matters = await tx
+    .select({ id: workspaces.id, status: workspaces.status })
+    .from(workspaces)
+    .where(inArray(workspaces.id, written))
+    .limit(written.length);
+  const closed = written.find(
+    (id) =>
+      !workspaceAcceptsWrites(
+        matters.find((matter) => matter.id === id)?.status,
+      ),
+  );
+  if (closed === undefined) {
+    return Result.ok();
+  }
+  return Result.err(
+    new HandlerError({
+      status: 404,
+      code: "not_found",
+      message:
+        closed === targetWorkspaceId
+          ? "Target workspace not found"
+          : "Matter not found.",
+    }),
+  );
+};
+
 const orderedSourceSnapshot = (snapshot: EntitySnapshot[]) =>
   snapshot
     .map(({ readOnly = false, versions, ...entity }) => ({
@@ -1091,15 +1162,20 @@ type ValidateMoveSourceOptions = {
   sourceEntityId: SafeId<"entity">;
   sourceWorkspaceId: SafeId<"workspace">;
   sourceSnapshot: EntitySnapshot[];
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  savedText: MovedSavedText;
+  confirmedTaskLinks: number | undefined;
 };
 
 export const validateMoveSourceReadLimits = async ({
   tx,
   sourceWorkspaceId,
   sourceSnapshot,
-}: Omit<ValidateMoveSourceOptions, "sourceEntityId">): Promise<
-  Result<void, HandlerError>
-> => {
+}: Pick<
+  ValidateMoveSourceOptions,
+  "tx" | "sourceWorkspaceId" | "sourceSnapshot"
+>): Promise<Result<void, HandlerError>> => {
   const sourceIds = sourceSnapshot.map(({ id }) => id);
   const overVersionLimit = await tx
     .select({ entityId: entityVersions.entityId })
@@ -1173,6 +1249,10 @@ const validateMoveSourceRows = async ({
   sourceEntityId,
   sourceWorkspaceId,
   sourceSnapshot,
+  organizationId,
+  userId,
+  savedText,
+  confirmedTaskLinks,
 }: ValidateMoveSourceOptions): Promise<Result<void, HandlerError>> => {
   const sourceIds = sourceSnapshot.map(({ id }) => id);
   const expectedVersionIds = new Set(
@@ -1232,6 +1312,24 @@ const validateMoveSourceRows = async ({
   if (Result.isError(removal)) {
     return removal;
   }
+  // The text saved in an edit goes with the source rows, so no edit may store
+  // more until they are gone.
+  const documents = {
+    tx,
+    workspaceId: sourceWorkspaceId,
+    entityIds: sourceIds,
+  };
+  await lockDocumentEditsNoWaitOnTx(documents);
+  const unsaved = await readUnsavedText({
+    ...documents,
+    organizationId,
+    userId,
+    savedRooms: savedText.savedRooms,
+  });
+  if (unsaved !== null) {
+    return Result.err(refuseUnsavedText(unsaved, sourceWorkspaceId));
+  }
+  const recoveryDrafts = await readRetainedRecoveryDrafts(documents);
   const limits = await validateMoveSourceReadLimits({
     tx,
     sourceWorkspaceId,
@@ -1272,6 +1370,7 @@ const validateMoveSourceRows = async ({
   }
   if (
     !membershipMatches ||
+    !sameRecoveryDrafts(savedText.recoveryDrafts, recoveryDrafts) ||
     movedVersions.length !== expectedVersionIds.size ||
     movedVersions.some(({ id }) => !expectedVersionIds.has(id)) ||
     movedFields.length !== expectedFieldIds.size ||
@@ -1287,7 +1386,12 @@ const validateMoveSourceRows = async ({
       }),
     );
   }
-  return Result.ok();
+  // A new link needs a key lock on both ends, which the source locks exclude.
+  const droppedLinks = await refuseDroppedTaskLinks({
+    ...documents,
+    confirmedTaskLinks,
+  });
+  return droppedLinks === null ? Result.ok() : Result.err(droppedLinks);
 };
 
 type ValidateCopyTargetOptions = {
@@ -1303,7 +1407,7 @@ type ValidateCopyTargetOptions = {
  * copy's parent must be a folder there. A same-workspace duplicate already
  * validated the parent via the source entity fetch.
  */
-const validateCopyTarget = async ({
+export const validateCopyTarget = async ({
   tx,
   copyCount,
   sourceWorkspaceId,
@@ -1851,12 +1955,25 @@ export const copyEntities = async ({
     targetWorkspaceId,
   });
 
+  const mattersActive = await validateMattersActive({
+    tx,
+    transfer,
+    targetWorkspaceId,
+  });
+  if (Result.isError(mattersActive)) {
+    return mattersActive;
+  }
+
   if (transfer.type === "move") {
     const sourceValidated = await validateMoveSource({
       tx,
       sourceEntityId,
       sourceWorkspaceId: transfer.sourceWorkspaceId,
       sourceSnapshot: transfer.sourceSnapshot,
+      organizationId,
+      userId,
+      savedText: transfer.savedText,
+      confirmedTaskLinks: transfer.confirmedTaskLinks,
     });
     if (Result.isError(sourceValidated)) {
       return sourceValidated;
@@ -1923,6 +2040,33 @@ export const copyEntities = async ({
     propertyIds,
     recordAuditEvent,
   });
+  if (transfer.type === "move") {
+    await carryRecoveryDrafts({
+      tx,
+      organizationId,
+      targetWorkspaceId,
+      recoveryDrafts: transfer.savedText.recoveryDrafts,
+      files: transfer.savedText.files,
+      entityIds: new Map(
+        plan.copiedEntities.map(({ sourceId, entityId }) => [
+          sourceId,
+          entityId,
+        ]),
+      ),
+      versionIds: new Map(
+        plan.versionTransfers.map(({ sourceVersionId, targetVersionId }) => [
+          sourceVersionId,
+          targetVersionId,
+        ]),
+      ),
+      propertyIds: propertyIds ?? new Map(),
+    });
+    await scheduleFolioCollabRoomFileCleanup(tx, {
+      organizationId,
+      workspaceId: transfer.sourceWorkspaceId,
+      entityIds: transfer.sourceSnapshot.map(({ id }) => id),
+    });
+  }
 
   // Written here, inside the copy transaction: the mark commits or rolls back
   // with the copies themselves, so a lost post-commit flush costs nothing.
@@ -1956,6 +2100,50 @@ export const copyEntities = async ({
     nativeExtractionRunIds,
     markedWorkspaceIds,
   });
+};
+
+const ENTITIES_PRIMARY_KEY_CONSTRAINT = "entities_pkey";
+
+type AnswerFailedCopyOptions<Replay, WriteError> = {
+  error: WriteError;
+  /** Looks up the caller's earlier copy; absent when they chose no target id. */
+  readReplay:
+    (() => Promise<Result<Replay | null | undefined, SafeDbError>>) | undefined;
+};
+
+/**
+ * What a copy that was not written answers. Another request may have made it
+ * under the chosen target id: then that copy is the answer. The id is called
+ * taken only once the lookup has shown that the item is not the caller's own.
+ */
+export const answerFailedCopy = async <Replay, WriteError>({
+  error,
+  readReplay,
+}: AnswerFailedCopyOptions<Replay, WriteError>): Promise<
+  Result<Replay, WriteError | HandlerError<409>>
+> => {
+  const replayed = await readReplay?.();
+  if (!replayed?.isOk()) {
+    return Result.err(error);
+  }
+  if (replayed.value !== null && replayed.value !== undefined) {
+    return Result.ok(replayed.value);
+  }
+  return Result.err(
+    isPgConstraintError(
+      error,
+      PG_ERROR.UNIQUE_VIOLATION,
+      ENTITIES_PRIMARY_KEY_CONSTRAINT,
+    )
+      ? new HandlerError({
+          status: 409,
+          code: "copy_target_id_in_use",
+          message: "targetEntityId is already in use.",
+          hint: "Send a new targetEntityId, or omit it.",
+          cause: error,
+        })
+      : error,
+  );
 };
 
 /**

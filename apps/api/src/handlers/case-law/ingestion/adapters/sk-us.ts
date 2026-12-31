@@ -1,3 +1,4 @@
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [sk-us] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
@@ -61,7 +62,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -109,6 +109,7 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import { parseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";

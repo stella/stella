@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -52,9 +52,39 @@ const passageText = fc
       text.trim().length > 0 && text.length <= CHAT_DOCUMENT_PASSAGE_MAX_CHARS,
   );
 
+describe("document-version source citation hrefs", () => {
+  test("chat source citation: document-version href round-trips its file type", async () => {
+    const token = fc
+      .array(
+        fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz0123456789.+-".split("")),
+        { minLength: 1, maxLength: 40 },
+      )
+      .map((characters) => characters.join(""));
+    await assertProperty(
+      "chat source citation: document-version href round-trips its file type",
+      fc.property(token, token, (type, subtype) => {
+        const target = {
+          ...identity,
+          type: "document-version" as const,
+          mimeType: `${type}/${subtype}`,
+        };
+        const href = toChatSourceCitationHref(target);
+        expect(parseCanonicalChatSourceCitationHref(href)).toEqual(target);
+        expect(href).not.toMatch(/[\s()]/u);
+        expect(
+          replaceCanonicalChatSourceCitationHrefs(
+            `See [the lease](${href}).`,
+            ({ type: kind }) => kind,
+          ),
+        ).toBe("See [the lease](document-version).");
+      }),
+    );
+  });
+});
+
 describe("pdf-passage source citation hrefs", () => {
-  test("chat source citation: pdf-passage href round-trips its quote", () => {
-    assertProperty(
+  test("chat source citation: pdf-passage href round-trips its quote", async () => {
+    await assertProperty(
       "chat source citation: pdf-passage href round-trips its quote",
       fc.property(passageText, (text) => {
         const target = { ...identity, type: "pdf-passage" as const, text };

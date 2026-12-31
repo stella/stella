@@ -91,10 +91,12 @@ describe("what a wait for an idle page fails with", () => {
       error: ranOut,
       explainBusy: async () => await Promise.resolve("Turn 7 is running"),
     });
-    expect(failure).toMatchObject({
-      message: `${ranOut.message}. Turn 7 is running`,
-      cause: ranOut,
-    });
+    expect(failure).toEqual(
+      expect.objectContaining({
+        message: `${ranOut.message}. Turn 7 is running`,
+        cause: ranOut,
+      }),
+    );
   });
 
   test("keeps the time-out when there is no reason or it cannot be read", async () => {

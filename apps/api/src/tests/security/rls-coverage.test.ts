@@ -265,9 +265,13 @@ const isInvoicePaymentRecordedInsertFence = (
 const AUTHOR_IS_CALLER =
   "author_id=selectcurrent_setting'app.user_id',trueascurrent_setting";
 
-/** Each comment table's exact rule that only the comment's author writes. */
-const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
+/** Each table's exact rule that only the author writes. */
+const AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
   ["comments", AUTHOR_IS_CALLER],
+  [
+    "unsaved_document_copies",
+    "created_by=selectcurrent_setting'app.user_id',trueascurrent_setting",
+  ],
   [
     "comment_mentions",
     `existsselect1fromcommentscwherec.id=comment_mentions.comment_idandc.${AUTHOR_IS_CALLER}`,
@@ -275,8 +279,8 @@ const COMMENT_AUTHOR_FENCES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** Author fences only narrow the matter policies, on every write command. */
-const isCommentAuthorFence = (policy: RestrictivePolicy): boolean => {
-  const fence = COMMENT_AUTHOR_FENCES.get(policy.table_name);
+const isAuthorFence = (policy: RestrictivePolicy): boolean => {
+  const fence = AUTHOR_FENCES.get(policy.table_name);
   if (fence === undefined) {
     return false;
   }
@@ -310,6 +314,22 @@ const isCommentAuthorFence = (policy: RestrictivePolicy): boolean => {
   }
 };
 
+// Match the complete PostgreSQL expression on reads and writes, including grouping.
+const skillMembership = (setting: string) =>
+  `( SELECT current_setting('app.${setting}'::text, true) AS current_setting)`;
+const skillOrg = skillMembership("organization_id");
+const privateSkillFence =
+  `((scope <> 'private'::text) OR (((organization_id)::text = ${skillOrg}) AND ` +
+  `(EXISTS ( SELECT 1 FROM member m WHERE ((m.organization_id = ${skillOrg}) AND ` +
+  `(m.user_id = ${skillMembership("user_id")}))))))`;
+
+const isPrivateSkillFence = (policy: RestrictivePolicy) =>
+  policy.table_name === "agent_skills" &&
+  policy.policy_name === "agent_skill_private_membership" &&
+  policy.command === "*" &&
+  policy.using_expr === policy.check_expr &&
+  policy.using_expr?.replaceAll(/\s+/gu, " ") === privateSkillFence;
+
 /** Other restrictive policies deny rows unless their canonical fence is exact. */
 const restrictivePolicyViolation = (
   policy: RestrictivePolicy,
@@ -319,7 +339,8 @@ const restrictivePolicyViolation = (
   if (
     isCompleteInvoiceFence(policy) ||
     isInvoicePaymentRecordedInsertFence(policy) ||
-    isCommentAuthorFence(policy)
+    isPrivateSkillFence(policy) ||
+    isAuthorFence(policy)
   ) {
     return undefined;
   }
@@ -416,6 +437,29 @@ describe("policy coverage", () => {
       { command: "*" },
       { command: "w" },
       { using_expr: policy.check_expr },
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...policy, ...mutation }),
+      ).toBeDefined();
+    }
+  });
+
+  test("private skill membership applies to both sides of every command", () => {
+    const policy = {
+      table_name: "agent_skills",
+      policy_name: "agent_skill_private_membership",
+      command: "*",
+      using_expr: privateSkillFence,
+      check_expr: privateSkillFence,
+    };
+    expect(restrictivePolicyViolation(policy)).toBeUndefined();
+    const changed = privateSkillFence.replace("m.user_id", "m.organization_id");
+    for (const mutation of [
+      { command: "r" },
+      { table_name: "comments" },
+      { using_expr: null },
+      { check_expr: null },
+      { using_expr: changed, check_expr: changed },
     ]) {
       expect(
         restrictivePolicyViolation({ ...policy, ...mutation }),
@@ -661,6 +705,8 @@ describe("policy coverage", () => {
     // Work list of deleted matters, written and read by the owner connection
     // only: no policy admits the request role, which holds no grant on it.
     "matter_deletion_remainders",
+    // The same for deleted accounts.
+    "account_deletion_remainders",
     "invitation", // auth table, no RLS
     "member", // auth table, no RLS
     // The anonymization catalog tables carry a nullable workspace_id
@@ -824,10 +870,10 @@ describe("policy coverage", () => {
     "owed_work",
     "template_deletion_cleanup_requests",
   ]);
-  // History tables whose writes belong to a privileged operation.
+  // Tables the application role can only read.
   const SELECT_ONLY = new Set([
+    "organization_tool_credentials",
     "agent_skill_revisions",
-    "agent_skill_grants",
     // The worker counts the calls; the settings only read the day.
     "agent_skill_law_call_days",
     "folio_collab_room_records",

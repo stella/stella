@@ -31,12 +31,13 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { SkillFileCardHeader } =
+const { SKILL_TITLE_SLOT, SkillFileCardHeader } =
   await import("@/routes/knowledge/-components/skill-page-shape");
 const { SkillLawSuggestions } = await import("./skill-law-suggestions");
 
 const SKILL = "00000000-0000-4000-8000-000000000204";
 const FILE_TITLE = "SKILL.md";
+const SKILL_TITLE = "Reviews a commercial lease";
 const { title } = messages.lawSuggestionsOnComputer;
 
 afterEach(() => {
@@ -83,7 +84,7 @@ const serve = ({ skill, ...options }: ServeOptions = {}) => {
 };
 
 /** One tab: its own query cache over the same server. */
-const openTab = () => {
+const openTab = (page: "file" | "overview" = "overview") => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -98,9 +99,15 @@ const openTab = () => {
               organizationId={MEMBER.activeOrganizationId}
               skillId={SKILL}
             />
-            <SkillFileCardHeader action={null}>
-              {FILE_TITLE}
-            </SkillFileCardHeader>
+            {page === "overview" ? (
+              <h1 data-slot={SKILL_TITLE_SLOT} tabIndex={-1}>
+                {SKILL_TITLE}
+              </h1>
+            ) : (
+              <SkillFileCardHeader action={null}>
+                {FILE_TITLE}
+              </SkillFileCardHeader>
+            )}
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -223,18 +230,22 @@ test("a wait whose time has passed is not shown", async () => {
   );
 });
 
-test.each([messages.common.turnOn, messages.common.notNow])(
-  "after %s the keyboard is on the title of the skill's file",
-  async (button) => {
+test.each([
+  { button: messages.common.turnOn, page: "overview", next: SKILL_TITLE },
+  { button: messages.common.notNow, page: "overview", next: SKILL_TITLE },
+  { button: messages.common.notNow, page: "file", next: FILE_TITLE },
+] as const)(
+  "after $button the keyboard is on the title of the $page",
+  async ({ button, next, page }) => {
     serve();
-    const tab = openTab();
+    const tab = openTab(page);
     const findButton = () => tab.getByRole("button", { name: button });
     await tab.findByText(title);
     findButton().focus();
 
     await pressWhenEnabled(findButton);
     await waitFor(() =>
-      expect(document.activeElement === tab.getByText(FILE_TITLE)).toBe(true),
+      expect(document.activeElement === tab.getByText(next)).toBe(true),
     );
   },
 );

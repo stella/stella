@@ -347,7 +347,9 @@ type CreateSkillPackageToolsProps = {
   memberRole: AuthorizedMemberRole;
   offer: SkillPackageToolOffer;
   /** Told of each save that wrote; a failure here never undoes the save. */
-  onSaved?: ((skillId: SafeId<"agentSkill">) => Promise<void>) | undefined;
+  onSaved?:
+    | ((skillId: SafeId<"agentSkill">, copyVersion: string) => Promise<void>)
+    | undefined;
   organizationId: SafeId<"organization">;
   /** Bound to approved mutations; absent offers only the check. */
   recordAuditEvent: AuditRecorder | undefined;
@@ -469,7 +471,7 @@ export const createSkillPackageTools = ({
               next: "A skill with this name exists already and nothing was written. To continue it, read it with load-skill, then call save_skill_package with this skillId and its copyVersion as expectedCopyVersion; for a separate skill, change the name in SKILL.md.",
             };
           case "saved":
-            await onSaved?.(outcome.skill.id);
+            await onSaved?.(outcome.skill.id, outcome.copyVersion);
             return saved({
               check: outcome.check,
               created: outcome.created,
@@ -518,7 +520,7 @@ export const createSkillPackageTools = ({
             ...outcome.created.map((path) => ({ path })),
           ];
         }
-        await onSaved?.(target.skillId);
+        await onSaved?.(target.skillId, outcome.copyVersion);
         return saved({ ...outcome, warnings });
       }
       default:

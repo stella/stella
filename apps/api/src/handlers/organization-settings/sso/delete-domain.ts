@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { deleteOrgSsoDomain } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import { mapSsoManagementError } from "./sso-error-map";
 import { ssoDomainParam } from "./sso-params";
@@ -22,36 +21,23 @@ const config = {
   params: paramsSchema,
   aggregateMutation: {
     type: "independent",
-    reason: "Single-row domain deletion scoped to active organization.",
+    reason:
+      "Serialized inside rootDb via withAggregateTransaction and withAggregateLock on organization.",
   },
 } satisfies HandlerConfig;
 
 const deleteOrganizationSsoDomainHandler = createSafeRootHandler(
   config,
-  async function* ({ session, params, safeDb, recordAuditEvent }) {
-    const deleted = await deleteOrgSsoDomain({
-      organizationId: session.activeOrganizationId,
-      domainId: params.domainId,
-    });
-    if (deleted.isErr()) {
-      return Result.err(mapSsoManagementError(deleted.error));
-    }
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: deleted.value.id,
-          metadata: {
-            setting: "sso_domain",
-            domain: deleted.value.domain,
-          },
-        });
-      }),
+  async function* ({ session, params, recordAuditEvent }) {
+    const deleted = yield* Result.await(
+      deleteOrgSsoDomain({
+        organizationId: session.activeOrganizationId,
+        domainId: params.domainId,
+        recordAuditEvent,
+      }).then((result) => Result.mapError(result, mapSsoManagementError)),
     );
 
-    return Result.ok({ deleted: true as const, id: deleted.value.id });
+    return Result.ok({ deleted: true as const, id: deleted.id });
   },
 );
 

@@ -30,6 +30,7 @@ import {
   isText,
   type ParentNode,
 } from "@stll/html/nodes";
+import { escapeMarks } from "@stll/html/stray-marks";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -54,7 +55,7 @@ import {
   type TextBudget,
   type TextUnit,
 } from "./outcome";
-import { escapeStrayMarks } from "./stray-marks";
+import { applyEdits, WalkRanges } from "./walk-ranges";
 
 export const COURTLISTENER_HTML_FORMATS = [
   "html_with_citations",
@@ -66,6 +67,14 @@ export const COURTLISTENER_HTML_FORMATS = [
 
 export type CourtListenerHtmlFormat =
   (typeof COURTLISTENER_HTML_FORMATS)[number];
+
+// Start at one root. Cheerio otherwise checks each child against all its
+// siblings for duplicate search roots. Its scoped walk includes the root.
+const descendants = (root: cheerio.Cheerio<ParentNode>, selector: string) =>
+  root
+    .find(`:scope ${selector}`)
+    .toArray()
+    .filter((node) => node !== root[0]);
 
 const nameOf = (element: Element): string =>
   (element.name.split(":").at(-1) ?? element.name).toLowerCase();
@@ -259,7 +268,11 @@ const isNote = (element: Element): boolean => {
 };
 
 /** Only reciprocal links with a printed mark are removable note furniture. */
-const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
+const prepareNotes = (
+  $: cheerio.CheerioAPI,
+  notes: readonly Element[],
+  ranges?: WalkRanges,
+) => {
   const labels = new WeakMap<Element, string>();
   const callouts = new Map<string, { label: string; returnIds: Set<string> }>();
   const insideNote = (element: Element): boolean => {
@@ -303,27 +316,30 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
     }
   });
   let removed = 0;
-  // Read before any note's backlinks, which may hold them, are removed.
-  const targetIds = new WeakMap<Element, readonly string[]>(
-    notes.map((note) => [note, noteTargetIds(note)]),
-  );
+  const targetIds = new WeakMap<Element, readonly string[]>();
+  const unique = new Map<string, boolean>();
   for (const note of notes) {
-    const ids = [
-      attribute(note, "id"),
-      ...$(note)
-        .find("sup[id]")
-        .toArray()
-        .map((element) => attribute(element, "id")),
-    ];
-    const callout = ids
-      .flatMap((id) => (id === undefined ? [] : [callouts.get(id)]))
-      .find((entry) => entry !== undefined);
+    const ids = noteTargetIds(note, callouts);
+    targetIds.set(note, ids);
+    for (const id of ids) {
+      unique.set(id, !unique.has(id));
+    }
+  }
+  for (const note of notes) {
+    const ids = targetIds.get(note) ?? [];
+    const sourceId = ids.find((id) => callouts.has(id)) ?? "";
+    const callout = callouts.get(sourceId);
     const label = attribute(note, "label") ?? callout?.label ?? "";
     labels.set(note, label);
-    if (callout === undefined) {
+    if (
+      callout === undefined ||
+      callout.label !== label ||
+      !ids.some((id) => unique.get(id) && callouts.get(id) === callout)
+    ) {
       continue;
     }
-    for (const anchor of $(note).find("a[href]").toArray()) {
+    const returns = new Set<Element>();
+    for (const anchor of descendants($(note), "a[href]")) {
       const href = anchor.attribs["href"] ?? "";
       const printed = courtListenerNodeText(anchor).trim();
       // The return-arrow glyph is navigation too, but still needs reciprocity.
@@ -334,8 +350,17 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
       ) {
         continue;
       }
+      ranges?.remove({ note, anchor, sourceId, label: printed });
       removed += printed.length;
-      $(anchor).remove();
+      returns.add(anchor);
+    }
+    for (const parent of new Set(Array.from(returns, (a) => a.parent))) {
+      if (parent) {
+        const kept = parent.children.filter(
+          (c) => !isTag(c) || !returns.has(c),
+        );
+        $(parent).html($(kept));
+      }
     }
   }
   return { labels, removed, targetIds };
@@ -345,17 +370,42 @@ const prepareNotes = ($: cheerio.CheerioAPI, notes: readonly Element[]) => {
  * The ids a call can link a note by: its own, or a raised mark's inside it.
  * A note nested inside it answers for its own ids.
  */
-const noteTargetIds = (note: Element): readonly string[] => {
-  const ids: string[] = [];
+const noteTargetIds = (
+  note: Element,
+  calls: ReadonlyMap<string, { label: string; returnIds: Set<string> }>,
+) => {
+  const own = attribute(note, "id");
+  const ids = own ? [own] : [];
+  let first = true;
+  const label =
+    attribute(note, "label") ?? (own ? calls.get(own)?.label : undefined);
   const visit = (element: Element) => {
-    const id = attribute(element, "id");
-    if (id !== undefined && (element === note || nameOf(element) === "sup")) {
-      ids.push(id);
-    }
     for (const child of element.children) {
-      if (isTag(child) && !isNote(child)) {
-        visit(child);
+      if (isText(child) && child.data.trim()) {
+        first = false;
       }
+      if (!isTag(child) || isNote(child)) {
+        continue;
+      }
+      const id = attribute(child, "id");
+      if (id && nameOf(child) === "sup") {
+        const call = calls.get(id);
+        const printed = courtListenerNodeText(child).trim();
+        const back = (a: Element) =>
+          nameOf(a) === "a" &&
+          call?.returnIds.has((attribute(a, "href") ?? "").slice(1)) &&
+          attribute(a, "href")?.startsWith("#");
+        if (
+          printed === call?.label &&
+          (!label || label === printed) &&
+          (first ||
+            (child.parent && isTag(child.parent) && back(child.parent)) ||
+            child.children.some((c) => isTag(c) && back(c)))
+        ) {
+          ids.push(id);
+        }
+      }
+      visit(child);
     }
   };
   visit(note);
@@ -525,7 +575,8 @@ const noteBoundaries = (
     case "html":
       return "layout";
     case "html_with_citations":
-      return root.find(
+      return descendants(
+        root,
         "div.courtcasedochead, div.courtcasedocbody, footnote_body",
       ).length > 0
         ? "markup"
@@ -539,10 +590,9 @@ const noteBoundaries = (
 
 /** Publisher links that name another document, not a place in this one. */
 const publisherLinks = ($: cheerio.CheerioAPI, root: ParentNode): number =>
-  $(root)
-    .find("a[href]")
-    .toArray()
-    .filter((element) => !element.attribs["href"]?.startsWith("#")).length;
+  descendants($(root), "a[href]").filter(
+    (element) => !element.attribs["href"]?.startsWith("#"),
+  ).length;
 
 // Tags and landmarks alone never justify losing visible text.
 export const PAGE_CHROME_SIGNATURES = {
@@ -587,19 +637,16 @@ const opinionContentRoots = (
   $: cheerio.CheerioAPI,
   body: ParentNode,
 ): readonly ParentNode[] => {
-  const explicitRoots = $(body)
-    .find("opinion, div.opinion, div.courtcasedocbody, main, article")
-    .toArray();
+  const explicitRoots = descendants(
+    $(body),
+    "opinion, div.opinion, div.courtcasedocbody, main, article",
+  );
   if (explicitRoots.length > 0) {
     return explicitRoots;
   }
-  const heading = $(body)
-    .find("h1")
-    .toArray()
-    .find(
-      (element) =>
-        $(element).closest("header, footer, aside, nav").length === 0,
-    );
+  const heading = descendants($(body), "h1").find(
+    (element) => $(element).closest("header, footer, aside, nav").length === 0,
+  );
   return [heading?.parent ?? body];
 };
 
@@ -610,11 +657,10 @@ const pageChrome = ($: cheerio.CheerioAPI, body: ParentNode): PageChrome => {
   const rootAncestors = new WeakSet(
     roots.flatMap((root) => $(root).parents().toArray()),
   );
-  const candidates = $(body)
-    .find(
-      'header, footer, aside, nav, [role="navigation"], [role="banner"], [role="contentinfo"]',
-    )
-    .toArray();
+  const candidates = descendants(
+    $(body),
+    'header, footer, aside, nav, [role="navigation"], [role="banner"], [role="contentinfo"]',
+  );
   const excluded: Element[] = [];
   const excludedSet = new WeakSet<Element>();
   for (const candidate of candidates) {
@@ -655,11 +701,10 @@ const WRAPPED_PAGE =
 const wrappedOpinion = ($: cheerio.CheerioAPI): string | null => {
   const outer = $("body");
   if (
-    outer.find("div > p.para0 > span.span0").length === 0 ||
-    outer
-      .find("*")
-      .toArray()
-      .some((element) => !["div", "p", "span", "a"].includes(nameOf(element)))
+    descendants(outer, "div > p.para0 > span.span0").length === 0 ||
+    descendants(outer, "*").some(
+      (element) => !["div", "p", "span", "a"].includes(nameOf(element)),
+    )
   ) {
     return null;
   }
@@ -690,33 +735,6 @@ const wrappedOpinion = ($: cheerio.CheerioAPI): string | null => {
     : opinion;
 };
 
-const decodeReporterSeparators = ($: cheerio.CheerioAPI, source: string) => {
-  if (!source.includes("&amp;AMP;") || $("p.case_cite").length === 0) {
-    return;
-  }
-  // Only the encoded conjunction between uppercase names in reporter prose.
-  // Do not decode quoted entities, examples, attributes or nested escapes.
-  for (const paragraph of $("p").toArray()) {
-    for (const child of paragraph.children) {
-      if (!isText(child) || !child.data.includes("&AMP;")) {
-        continue;
-      }
-      const location = child.sourceCodeLocation;
-      if (
-        location &&
-        source
-          .slice(location.startOffset, location.endOffset)
-          .includes("&amp;AMP;")
-      ) {
-        child.data = child.data.replace(
-          /(\b[A-Z]{2,}\.?\s+)&AMP;(?=\s+[A-Z]{2,}\b)/gu,
-          "$1&",
-        );
-      }
-    }
-  }
-};
-
 /**
  * HTML parsing does not recurse, so the tree is measured before any walk can
  * recurse through it.
@@ -733,6 +751,79 @@ const loadDocument = (budget: TextBudget, html: string) => {
     : (spendDomNodes(budget, rootOf(tree.$)) ?? tree);
 };
 
+// All repairs use source coordinates. Replacements never consume prose.
+const opinionMarkup = (published: string) => {
+  const edits: { start: number; end: number; value: string }[] = [];
+  const ambiguous = new Set<number>();
+  const escaped = escapeMarks(published, (at) => {
+    const before = published.slice(Math.max(0, at - 64), at);
+    const after = published.slice(at, at + 64);
+    if (
+      /^<[a-z]+\s*\/>/iu.test(after) ||
+      (/[■●•]$/u.test(before) && /^<[a-z]{3,}>/iu.test(after))
+    ) {
+      ambiguous.add(at);
+    }
+    edits.push({ start: at, end: at + 1, value: "&lt;" });
+    return undefined;
+  });
+  if (ambiguous.size || published.includes("&amp;AMP;")) {
+    return "ambiguous";
+  }
+  if (escaped.status === "unsettled") {
+    return null;
+  }
+  const pattern =
+    /(<p\b[^>]*>\s*)(<footnote_body\b[^>]*>\s*<sup\b[^>]*>\s*<a\b[^>]*>[^<]+<\/a>\s*<\/sup>)(?:\s*(<\/p>))?(?=\s*<(?:p|blockquote|div|pre|section|h[1-6]|address|ul|ol|dl|article|aside|footer|header|main|center|table)\b)/giu;
+  for (const m of published.matchAll(pattern)) {
+    const start = m.index + (m[1]?.length ?? 0);
+    edits.push({ start, end: start, value: "</p>" });
+    if (m[3]) {
+      const end = m.index + m[0].length;
+      edits.push({ start: end - 4, end, value: "" });
+    }
+  }
+  return applyEdits(published, edits);
+};
+const captureRanges = ({
+  budget,
+  wrapped,
+  published,
+  text,
+  shift,
+  excludedElements,
+}: {
+  budget: TextBudget;
+  wrapped: string | null;
+  published: string;
+  text: string;
+  shift: (i: number) => number;
+  excludedElements: readonly Element[];
+}) => {
+  if (!budget.recordRanges || wrapped !== null) {
+    return undefined;
+  }
+  const ranges = new WalkRanges(published, text, 0, shift);
+  for (const element of excludedElements) {
+    ranges.add(element, { kind: "chrome" });
+  }
+  return ranges;
+};
+const normalizeTags = (root: cheerio.Cheerio<ParentNode>) => {
+  // The citation conversion places this marked date block before the disposition.
+  for (const element of descendants(
+    root,
+    '.courtcasedochead .caseinfo > span[name="decisiondates"]',
+  )) {
+    element.name = "decisiondate";
+  }
+  for (const element of descendants(root, "emphasis[typestyle]")) {
+    const style = element.attribs["typestyle"];
+    if (style === "it" || style === "bf") {
+      element.name = style === "it" ? "em" : "strong";
+    }
+  }
+};
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -742,18 +833,21 @@ const parseHtml =
     if (published.trim() === "") {
       return { status: "unusable", reason: TEXT_CANDIDATE_UNUSABLE.BLANK };
     }
-    const escaped = escapeStrayMarks(published);
-    if (escaped.status === "unsettled") {
+    const markup = opinionMarkup(published);
+    if (markup === null || markup === "ambiguous") {
+      const stopSelection = markup === "ambiguous";
       return {
         status: "unusable",
         reason: TEXT_CANDIDATE_UNUSABLE.UNSETTLED_MARKUP,
+        stopSelection,
       };
     }
-    const text = escaped.markup;
+    const { text, shift } = markup;
     const outer = loadDocument(budget, text);
     if (outer.status === "over-limit") {
       return outer;
     }
+
     const wrapped =
       context === "opinion" && text.includes("Return to Decision List")
         ? wrappedOpinion(outer.$)
@@ -763,13 +857,6 @@ const parseHtml =
       return inner;
     }
     const { $ } = inner;
-    if (
-      wrapped === null &&
-      context === "opinion" &&
-      format === "html_with_citations"
-    ) {
-      decodeReporterSeparators($, text);
-    }
     const [pageBody] = $("body").toArray();
     if (pageBody === undefined || !hasChildren(pageBody)) {
       return {
@@ -792,33 +879,25 @@ const parseHtml =
     const excludedElements =
       chrome?.type === "classified" ? chrome.excluded : [];
     const excluded = new WeakSet(excludedElements);
-    // The citation conversion places this marked date block before the disposition.
-    $(body)
-      .find('.courtcasedochead .caseinfo > span[name="decisiondates"]')
-      .each((_, element) => {
-        element.name = "decisiondate";
-      });
-    $(body)
-      .find("emphasis[typestyle]")
-      .each((_, element) => {
-        const style = element.attribs["typestyle"];
-        if (style === "it" || style === "bf") {
-          element.name = style === "it" ? "em" : "strong";
-        }
-      });
-    const notes = $(body)
-      .find("*")
-      .toArray()
-      .filter(
-        (element) =>
-          isNote(element) &&
-          !$(element)
-            .parents()
-            .toArray()
-            .some((parent) => excluded.has(parent)),
-      );
+    normalizeTags($(body));
+    const notes = descendants($(body), "*").filter(
+      (element) =>
+        isNote(element) &&
+        !$(element)
+          .parents()
+          .toArray()
+          .some((parent) => excluded.has(parent)),
+    );
     const spanDefects = noteSpanDefects(wrapped ?? text, notes);
-    const preparedNotes = prepareNotes($, notes);
+    const ranges = captureRanges({
+      budget,
+      wrapped,
+      published,
+      text,
+      shift,
+      excludedElements,
+    });
+    const preparedNotes = prepareNotes($, notes, ranges);
     const baseVocabulary = vocabularyFor(preparedNotes, captionElements(body));
     const documentVocabulary =
       context === "headmatter"
@@ -838,6 +917,7 @@ const parseHtml =
     const links = publisherLinks($, body);
 
     const builder = createUnitBuilder({
+      ranges,
       rootOpinionPolicy: "single",
       prefix,
       bodyRole: (domType, position) =>
@@ -850,10 +930,9 @@ const parseHtml =
     });
     const implicitOpinion =
       context === "opinion" &&
-      !$(body)
-        .find("*")
-        .toArray()
-        .some((element) => vocabulary.opinion(element) !== null);
+      !descendants($(body), "*").some(
+        (element) => vocabulary.opinion(element) !== null,
+      );
     if (implicitOpinion) {
       builder.enterOpinion(null);
     }
@@ -890,6 +969,7 @@ const parseHtml =
     return {
       status: "parsed",
       text: {
+        ...(ranges ? { ranges } : {}),
         units,
         counts: {
           pageAnchors,
@@ -901,6 +981,7 @@ const parseHtml =
           noteCalls,
           noteSpanDefects: spanDefects,
         },
+        printed: source.printed,
         validationParagraphs: validationParagraphs(source.paragraphs),
       },
     };

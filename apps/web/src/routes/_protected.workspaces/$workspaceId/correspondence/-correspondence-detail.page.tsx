@@ -17,14 +17,13 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { ChevronDownIcon } from "@stll/ui/icons";
 
 import { PageBackBar } from "@/components/page-back";
-import { PageBackBarFace } from "@/components/page-back.pending";
+import { PageBackBarFace, PageBackIcon } from "@/components/page-back.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { AttachmentFilingNotice } from "@/features/correspondence/attachment-filing-notice";
-import { CorrespondenceAttachments } from "@/features/correspondence/correspondence-attachments";
 import { DATA_BOX_DIRECTION_LABEL_KEYS } from "@/features/correspondence/data-box-direction";
 import {
   DataBoxDates,
@@ -53,9 +52,9 @@ import {
 import { UploadedSource } from "@/routes/_protected.workspaces/$workspaceId/-components/uploaded-mail-source";
 import { useUpdateCorrespondence } from "@/routes/_protected.workspaces/$workspaceId/-mutations/correspondence";
 
+import { CorrespondenceCoverings } from "./-correspondence-coverings";
 import { sendingGap } from "./-correspondence-detail.logic";
 import {
-  CorrespondenceBody,
   CorrespondenceDetailActions,
   CorrespondenceDetailPending,
   CorrespondenceDetailShell,
@@ -65,6 +64,7 @@ import {
   HANDLING_BUTTON_VARIANT,
   handlingActionLabelKey,
 } from "./-correspondence-detail.pending";
+import { MessageAttachments, MessageBody } from "./-message-body";
 
 // Only a certified email record needs its envelope; its strings load with it.
 const CertifiedEmailEnvelope = lazy(async () => {
@@ -131,20 +131,16 @@ const Message = ({ message, workspaceId }: MessageProps) => {
         </Suspense>
       )}
       <MessageHead message={message} workspaceId={workspaceId} />
-      {record.channel !== "data_box" && <MessageBody record={record} />}
+      {record.channel !== "data_box" && (
+        <MessageBody place="page" record={record} />
+      )}
       <AttachmentFilingNotice
         expected={record.dataBox?.expectedAttachmentCount}
         linked={attachments.length}
       />
-      <CorrespondenceAttachments
-        files={attachments.map(
-          ({ entityId, filename, mediaType, byteSize }) => ({
-            entityId,
-            fileName: filename,
-            mediaType,
-            byteSize,
-          }),
-        )}
+      <MessageAttachments attachments={attachments} workspaceId={workspaceId} />
+      <CorrespondenceCoverings
+        coverings={record.coverings}
         workspaceId={workspaceId}
       />
     </CorrespondenceDetailShell>
@@ -182,6 +178,7 @@ const MessageActions = ({
               handlingState: record.handlingState === "new" ? "handled" : "new",
             })
           }
+          size="sm"
           variant={HANDLING_BUTTON_VARIANT[record.handlingState]}
         >
           {t(handlingActionLabelKey(record.handlingState))}
@@ -239,16 +236,9 @@ const MessageHead = ({ message, workspaceId }: MessageProps) => {
         </CorrespondenceFields>
       )}
       <Collapsible>
-        <CollapsibleTrigger
-          render={
-            <Button className="-ms-2.5 self-start" size="sm" variant="muted" />
-          }
-        >
+        <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
           {t("common.details")}
-          <ChevronDownIcon
-            aria-hidden
-            className="transition-transform in-data-panel-open:rotate-180"
-          />
+          <DisclosureChevron />
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-4 pt-2">
@@ -376,31 +366,6 @@ const MessageDetails = ({
   );
 };
 
-const MessageBody = ({ record }: { record: MessageRecord }) => {
-  const t = useTranslations();
-  return (
-    <CorrespondenceBody label={t("emailViewer.bodyTitle")}>
-      {record.bodyHtml === null ? (
-        <pre
-          className="text-foreground font-sans text-sm leading-6 wrap-break-word whitespace-pre-wrap"
-          dir="auto"
-        >
-          {record.bodyText}
-        </pre>
-      ) : (
-        <iframe
-          className="h-[28rem] w-full rounded-sm border"
-          referrerPolicy="no-referrer"
-          sandbox=""
-          // safe-html: sanitizeEmailBodyHtml in apps/api/src/lib/files/email-to-html.ts strips active content; the iframe sandbox omits script permission.
-          srcDoc={record.bodyHtml}
-          title={t("emailViewer.bodyTitle")}
-        />
-      )}
-    </CorrespondenceBody>
-  );
-};
-
 /** Who brought the message in, and what was checked on the way. */
 const MessageFiling = ({ message, workspaceId }: MessageProps) => {
   const t = useTranslations();
@@ -510,6 +475,18 @@ const CorrespondenceBar = ({
   useQueryViewError(viewIdView, "CorrespondenceBar:query");
   const viewId = viewIdView.type === "items" ? viewIdView.items : null;
   const label = t("correspondence.title");
+  if (titleRole === "label" && viewId !== null) {
+    return (
+      <Link
+        className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm"
+        params={{ workspaceId, viewId }}
+        to="/workspaces/$workspaceId/$viewId"
+      >
+        <PageBackIcon />
+        {t("correspondence.allMessages")}
+      </Link>
+    );
+  }
   if (viewId === null) {
     return (
       <>

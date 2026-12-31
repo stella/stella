@@ -795,6 +795,43 @@ describe("test subject reachability", () => {
     ]);
   });
 
+  test("only credits a stale-write test of the handler it is named after", async () => {
+    const { root } = fixture("");
+    const directory = "apps/api/src/tests/stale-writes";
+    const handlers = "apps/api/src/handlers/tasks";
+    mkdirSync(path.join(root, directory), { recursive: true });
+    mkdirSync(path.join(root, handlers), { recursive: true });
+    const registration = `
+      import { testRefusesStaleWrite } from "@/api/tests/helpers/stale-write-proof";
+      testRefusesStaleWrite(subject, "write", async verify => { await verify({}); }, "STELLA_RUN_POSTGRES_TESTS");
+    `;
+    const cases = {
+      update: registration,
+      replace: `mock.module("@/api/handlers/tasks/replace", () => ({}));\n${registration}`,
+      reorder: registration.replace("stale-write-proof", "double"),
+    };
+    const files = Object.entries(cases).map(([action, source]) => {
+      writeFileSync(
+        path.join(root, handlers, `${action}.ts`),
+        "export default { handler: async () => ({}) };",
+      );
+      const file = `${directory}/tasks.${action}.postgres.test.ts`;
+      writeFileSync(
+        path.join(root, file),
+        `import subject from "@/api/handlers/tasks/${action}";\n${source}`,
+      );
+      return file;
+    });
+    const findings = await analyzeTestSubjectReachability({
+      repoRoot: root,
+      files,
+    });
+    expect(findings.map(({ file }) => path.basename(file))).toEqual([
+      "tasks.reorder.postgres.test.ts",
+      "tasks.replace.postgres.test.ts",
+    ]);
+  });
+
   test("follows a subject passed through an awaited registered test harness", async () => {
     const input = fixture(
       "import { reduceWidgetState } from './widget';\nconst registerCases = async (options: { run: () => string }) => { await Promise.resolve(); test('case', options.run); };\nawait registerCases({ run: () => reduceWidgetState() });\n",

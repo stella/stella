@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   canonicalPercent,
+  parseBundesbankBaseRate,
   parseCnbRepoHistory,
   parseEcbSeriesCsv,
 } from "@/api/lib/reference-rates/parse";
@@ -12,6 +13,7 @@ import { planRateHistoryUpdate } from "@/api/lib/reference-rates/store";
 
 const cnb = REFERENCE_RATE_SERIES["cz-cnb-repo"];
 const ecb = REFERENCE_RATE_SERIES["ecb-mro"];
+const bundesbank = REFERENCE_RATE_SERIES["de-bundesbank-base"];
 
 describe("published rate histories", () => {
   test("the ČNB repo history reads every change with its decimal comma", async () => {
@@ -80,6 +82,53 @@ describe("published rate histories", () => {
         parseEcbSeriesCsv(ecbText.replace(/,4\.5\r?\n/u, ",450\n"), ecb),
       ),
     ).toBe(true);
+  });
+
+  test("the Bundesbank page reads every half-year, oldest first, with its sign", async () => {
+    const parsed = parseBundesbankBaseRate(
+      await readPublishedFixture("de-bundesbank-base"),
+      bundesbank,
+    );
+    const changes = Result.isOk(parsed) ? parsed.value : [];
+    expect(changes).toHaveLength(50);
+    expect(changes.at(0)).toEqual({
+      effectiveFrom: "2002-07-01",
+      ratePercent: "2.47",
+    });
+    expect(changes).toContainEqual({
+      effectiveFrom: "2013-01-01",
+      ratePercent: "-0.13",
+    });
+    expect(changes).toContainEqual({
+      effectiveFrom: "2022-07-01",
+      ratePercent: "-0.88",
+    });
+    expect(changes.at(-1)).toEqual({
+      effectiveFrom: "2027-01-01",
+      ratePercent: "2.02",
+    });
+  });
+
+  test("a Bundesbank page with a missing, odd or repeated half-year is refused", async () => {
+    const page = await readPublishedFixture("de-bundesbank-base");
+    const row = (date: string) =>
+      page.split("<tr>").find((part) => part.includes(date)) ?? "";
+    expect(row("01.07.2024")).not.toBe("");
+    const altered = [
+      page.replace(`<tr>${row("01.07.2024")}`, ""),
+      page.replace(row("01.07.2002"), ""),
+      page.replace("01.07.2024", "15.07.2024"),
+      page.replace("01.07.2024", "01.01.2024"),
+      page.replace("3,37", "siehe unten"),
+      page.replace("gültig ab", "Datum"),
+      page + page,
+    ];
+    for (const text of altered) {
+      expect(text).not.toBe(page);
+      expect(Result.isError(parseBundesbankBaseRate(text, bundesbank))).toBe(
+        true,
+      );
+    }
   });
 
   test("percentages read in one canonical spelling", () => {

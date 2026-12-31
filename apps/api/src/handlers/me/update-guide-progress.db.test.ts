@@ -113,6 +113,11 @@ describe("guide progress request schema", () => {
 
 describe("guide progress atomic patch", () => {
   test("initializes an empty map and returns the serialized result", async () => {
+    await testDb
+      .update(authUser)
+      .set({ guideProgress: null })
+      .where(eq(authUser.id, userId));
+
     const result = await updateProgress({
       tourId: "chat",
       status: "completed",
@@ -143,7 +148,7 @@ describe("guide progress atomic patch", () => {
   });
 
   test("updates only the authenticated user's row", async () => {
-    await updateProgress({ tourId: "workflows", status: "skipped" });
+    await updateProgress({ tourId: "documents", status: "skipped" });
 
     expect(JSON.parse((await readProgress(otherUserId)) ?? "null")).toEqual({
       chat: "completed",

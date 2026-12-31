@@ -10,9 +10,9 @@ import { ListGroupHeader, listPlace } from "@stll/ui/list";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
+import { NoTasks } from "@/components/no-tasks";
 import { RoleFailureNotice } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
@@ -76,11 +76,10 @@ export const LoadedTasks = ({
         title={t("loadFailed")}
       />
     ) : (
-      <EmptyCard
-        description={
-          mineOpen ? t("emptyDescription") : t("emptyFilteredDescription")
-        }
-        title={mineOpen ? t("emptyTitle") : t("emptyFilteredTitle")}
+      <NoTasks
+        hasMore={current.nextCursor !== null}
+        mineOpen={mineOpen}
+        query={query.trim()}
       />
     );
 

@@ -57,6 +57,8 @@ export const READER_TEMPLATE_KEYS = [
   "caseLaw.viewer.headnoteFromSource",
   "caseLaw.viewer.courtWordsPublished",
   "statutes.provisionEffectiveFrom",
+  "statutes.wordingStatedUntil",
+  "statutes.statedUntil",
   "statutes.provisionPartTextUnavailable",
   "statutes.textGap.page",
   "legalReader.annotations.openWithQuote",

@@ -10,6 +10,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { useElementSize } from "@stll/ui/effects-dom";
+import { formatFileSize } from "@stll/ui/file-size";
 import {
   CropIcon,
   HighlighterIcon,
@@ -164,6 +165,7 @@ const MarkupToolbar = ({
           return (
             <ToggleGroupItem
               aria-label={labels[value]}
+              size={value === "redact" ? "sm" : "icon-sm"}
               key={value}
               value={value}
             >
@@ -172,13 +174,7 @@ const MarkupToolbar = ({
                 className={cn("size-4", value === "redact" && "fill-current")}
               />
               {/* A filled square alone does not say what it does. */}
-              <span
-                className={
-                  value === "redact" ? undefined : "hidden @3xl:inline"
-                }
-              >
-                {labels[value]}
-              </span>
+              {value === "redact" ? labels[value] : null}
             </ToggleGroupItem>
           );
         })}
@@ -195,11 +191,7 @@ const MarkupToolbar = ({
             <span aria-hidden="true">·</span>
             <bdi>
               {t("imageSize", {
-                size: formatter.number(item.byteSize, {
-                  style: "unit",
-                  unit: "byte",
-                  unitDisplay: "short",
-                }),
+                size: formatFileSize(item.byteSize, formatter),
               })}
             </bdi>
           </>
@@ -463,11 +455,17 @@ export const ClipImageEditor = ({
         tool={tool}
       />
       <div className="bg-muted/60 ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
-        <div className="grid size-full place-items-center" ref={setStage}>
+        {/* Out of the flow, with one cell of its own size: whatever it holds
+            fits the space it has instead of running over the row below. */}
+        <div
+          className="absolute inset-4 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center"
+          ref={setStage}
+        >
           {frame === null ? (
             <ClipboardImagePreview
               alt={item.name ?? t("image")}
               id={item.id}
+              maxSize={item}
               showRetry
               surface="editor"
             />

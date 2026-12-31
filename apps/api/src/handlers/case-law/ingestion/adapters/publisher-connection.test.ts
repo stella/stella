@@ -7,7 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { withdrawExclusiveGateTestStore } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { fetchPublisher, fetchWithRetry } from "@stll/case-law-adapters/retry";
@@ -142,7 +142,7 @@ describe("an exclusive publisher's connection", () => {
   test("requests never overlap and start two seconds apart", async () => {
     await assertProperty(
       "requests never overlap and start two seconds apart",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: 15_000 }), {
           minLength: 2,
           maxLength: 6,
@@ -314,8 +314,11 @@ describe("an exclusive publisher's connection", () => {
       },
       world.dependencies,
     );
-    expect(await rejectionOf(slot())).toBeInstanceOf(Error);
-    expect(await rejectionOf(slot.tryReserve())).toBeInstanceOf(Error);
+    const refusal = {
+      message: "ris-bka admits requests only on its one connection",
+    };
+    expect(await rejectionOf(slot())).toMatchObject(refusal);
+    expect(await rejectionOf(slot.tryReserve())).toMatchObject(refusal);
   });
 
   test.each([RUNTIME_MODE.open, RUNTIME_MODE.strict])(
@@ -327,10 +330,11 @@ describe("an exclusive publisher's connection", () => {
       const withdrawn = withdrawExclusiveGateTestStore();
       const restore = setRuntimeModeForTesting({ mode });
       try {
+        const refusal = { _tag: "LimiterStoreUnavailableError" };
         expect(
           await rejectionOf(openPublisherConnection("ris-bka")),
-        ).toMatchObject({ _tag: "LimiterStoreUnavailableError" });
-        expect(await rejectionOf(read())).toBeInstanceOf(Error);
+        ).toMatchObject(refusal);
+        expect(await rejectionOf(read())).toMatchObject(refusal);
       } finally {
         restore();
         withdrawn.restore();
@@ -409,7 +413,11 @@ describe("an exclusive publisher's connection", () => {
         await rejectionOf(
           openPublisherConnection("ris-bka", undefined, faulty),
         ),
-      ).toBeInstanceOf(Error);
+      ).toMatchObject({
+        name: "LimiterStoreUnavailableError",
+        operation: "command",
+        cause: { message: "answer lost" },
+      });
       expect(warn).toHaveBeenCalledWith(
         "case_law.ingestion.publisher_connection_unreleased",
         expect.objectContaining({ gateId: "ris-bka" }),
@@ -592,9 +600,26 @@ describe("an exclusive publisher's connection", () => {
         }),
     );
     await withPublisherGateFixture(world.dependencies, async () => {
-      expect(await rejectionOf(read())).toBeInstanceOf(Error);
+      expect(await rejectionOf(read())).toMatchObject({
+        _tag: "PublisherTargetError",
+      });
     });
     expect(requested).toEqual([RIS_URL]);
+    await expectFree(world);
+  });
+
+  test("a short pause stops an exclusive connection until the stored deadline", async () => {
+    const world = createWorld(NIGHT);
+    const open = async () =>
+      await openPublisherConnection("ris-bka", undefined, world.dependencies);
+    const connection = await open();
+    await connection.pause(INTERVAL_MS);
+    await connection.release();
+    expect(await rejectionOf(open())).toMatchObject({
+      reason: "refusal-pause",
+      opensAtEpochMs: NIGHT + INTERVAL_MS,
+    });
+    await world.clock.advance(INTERVAL_MS);
     await expectFree(world);
   });
 

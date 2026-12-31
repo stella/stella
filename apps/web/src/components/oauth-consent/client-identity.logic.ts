@@ -1,15 +1,19 @@
 import { panic } from "better-result";
 
 import type { VerifiedOAuthClientBrand } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
+const STELLA_PUBLISHER = "stella";
+
 /** Product and publisher names are proper nouns: never translated. */
-const VERIFIED_CLIENT_IDENTITY = {
-  stella: { name: "stella", publisher: "stella" },
-  stella_cli: { name: "stella CLI", publisher: "stella" },
-  stella_ios: { name: "stella for iOS", publisher: "stella" },
-  stella_outlook: { name: "stella for Outlook", publisher: "stella" },
+export const VERIFIED_CLIENT_IDENTITY = {
+  stella: { name: "stella", publisher: STELLA_PUBLISHER },
+  stella_cli: { name: "stella CLI", publisher: STELLA_PUBLISHER },
+  stella_ios: { name: "stella for iOS", publisher: STELLA_PUBLISHER },
+  stella_outlook: { name: "stella for Outlook", publisher: STELLA_PUBLISHER },
   claude: { name: "Claude", publisher: "Anthropic" },
   claude_code: { name: "Claude Code", publisher: "Anthropic" },
   chatgpt: { name: "ChatGPT", publisher: "OpenAI" },
@@ -18,6 +22,10 @@ const VERIFIED_CLIENT_IDENTITY = {
   VerifiedOAuthClientBrand,
   { name: string; publisher: string }
 >;
+
+/** stella's own app: a person signs in to it, and connects nothing. */
+export const isStellaClient = (identity: ConsentClientIdentity): boolean =>
+  identity.type === "verified" && identity.publisher === STELLA_PUBLISHER;
 
 export type ConsentClientIdentity =
   | {
@@ -29,6 +37,12 @@ export type ConsentClientIdentity =
   | { type: "verified_unbranded"; name: string }
   | { type: "unverified"; name: string }
   | { type: "unknown"; name: string };
+
+/** A name the app gave itself: it cannot reorder the words around it. */
+const claimedName = (name: string | null, fallbackName: string) => {
+  const plain = name === null ? "" : stripDirectionalControls(name).trim();
+  return plain === "" ? fallbackName : isolatedText(plain);
+};
 
 /**
  * Who the consent screen says is asking. Only the server's verified brand
@@ -56,9 +70,15 @@ export const resolveConsentClientIdentity = (
       };
     }
     case "verified_unbranded":
-      return { type: "verified_unbranded", name: client.name ?? fallbackName };
+      return {
+        type: "verified_unbranded",
+        name: claimedName(client.name, fallbackName),
+      };
     case "unverified":
-      return { type: "unverified", name: client.name ?? fallbackName };
+      return {
+        type: "unverified",
+        name: claimedName(client.name, fallbackName),
+      };
     default:
       client satisfies never;
       return panic("Unhandled consent client presentation");

@@ -1,7 +1,7 @@
-//! Types dictated text into the focused app as keyboard events, so inserting
-//! it never touches the clipboard. Formatting arrives as the few keystrokes
-//! `dictation_format` plans; nothing else presses a key. `dictation_pacing`
-//! decides how fast: this module only posts its batches.
+//! Dictation and retype normally paste through `dictation_paste`, which
+//! restores the previous clipboard after a read. This module posts the
+//! Windows shortcut, formatting and continuation keys, and paced text for
+//! remote clients, unsupported shortcuts and unavailable snapshots.
 
 use crate::{
   dictation_format::{Key, Stroke},
@@ -156,13 +156,19 @@ fn type_units(units: &[u16]) -> Result<(), TypeTextFailed> {
 /// key and up after it, in one batch no other input can interleave with.
 #[cfg(target_os = "windows")]
 fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
-  use winsafe::{self as w, co};
+  use winsafe::co;
 
   let key = match key {
     Key::Return => co::VK::RETURN,
     Key::B => co::VK::CHAR_B,
     Key::Backspace => co::VK::BACK,
   };
+  send_input(&chord(key, command, shift))
+}
+
+#[cfg(target_os = "windows")]
+fn chord(key: winsafe::co::VK, command: bool, shift: bool) -> Vec<winsafe::HwKbMouse> {
+  use winsafe::{self as w, co};
   let modifiers = [(command, co::VK::CONTROL), (shift, co::VK::SHIFT)]
     .into_iter()
     .filter_map(|(held, modifier)| held.then_some(modifier))
@@ -170,15 +176,19 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
   let event = |key: co::VK, up: bool| {
     w::HwKbMouse::Kb(w::KEYBDINPUT {
       wVk: key,
-      dwFlags: if up {
+      dwFlags: (if up {
         co::KEYEVENTF::KEYUP
       } else {
         co::KEYEVENTF::default()
-      },
+      }) | (if key == co::VK::INSERT {
+        co::KEYEVENTF::EXTENDEDKEY
+      } else {
+        co::KEYEVENTF::default()
+      }),
       ..Default::default()
     })
   };
-  let events = modifiers
+  modifiers
     .iter()
     .map(|modifier| event(*modifier, false))
     .chain([event(key, false), event(key, true)])
@@ -188,8 +198,20 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
         .rev()
         .map(|modifier| event(*modifier, true)),
     )
-    .collect::<Vec<_>>();
-  send_input(&events)
+    .collect()
+}
+
+/// Only a zero count guarantees no paste key was posted. A partial batch
+/// may have reached key-down already, so wait for the clipboard read.
+#[cfg(target_os = "windows")]
+pub fn paste(shortcut: crate::dictation_paste::Shortcut) -> bool {
+  use crate::dictation_paste::Shortcut;
+  use winsafe::co::VK;
+  let events = match shortcut {
+    Shortcut::Standard => chord(VK::CHAR_V, true, false),
+    Shortcut::ShiftInsert => chord(VK::INSERT, false, true),
+  };
+  winsafe::SendInput(&events).is_ok_and(|sent| sent > 0)
 }
 
 #[cfg(target_os = "windows")]

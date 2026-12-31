@@ -11,13 +11,15 @@ import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
 type SortChipsFaceProps = {
   /** The view's sorts, in order; their names wait on the properties. */
   sorts: readonly { propertyId: string }[];
+  /** As in `SortChips`. */
+  addSort?: "button" | "elsewhere" | undefined;
 };
 
 /**
  * `SortChips` before the properties are read: one chip per sort, with bars
  * where the property's name and the direction go, then "add a sort".
  */
-export const SortChipsFace = ({ sorts }: SortChipsFaceProps) => (
+export const SortChipsFace = ({ sorts, addSort }: SortChipsFaceProps) => (
   <>
     {sorts.map((sort) => (
       <ViewToolbarChipFace endIcon={<XIcon />} key={sort.propertyId}>
@@ -27,8 +29,10 @@ export const SortChipsFace = ({ sorts }: SortChipsFaceProps) => (
         </span>
       </ViewToolbarChipFace>
     ))}
-    <ButtonFace size="icon-xs" variant="ghost">
-      <ArrowUpDownIcon />
-    </ButtonFace>
+    {addSort !== "elsewhere" && (
+      <ButtonFace size="icon-xs" variant="ghost">
+        <ArrowUpDownIcon />
+      </ButtonFace>
+    )}
   </>
 );

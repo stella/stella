@@ -8,8 +8,8 @@ import {
   type NotificationPreferenceUpdate,
 } from "@stll/api-contract/notification-preferences";
 import {
+  listedNotificationKinds,
   NOTIFICATION_KIND,
-  NOTIFICATION_KIND_ORDER,
   type NotificationKind,
 } from "@stll/api-contract/notifications";
 
@@ -37,7 +37,8 @@ export type NotificationPreferences = {
 // An older app meets a newer server: channels and kinds it does not know yet
 // are left out rather than failing the whole answer, since it could not
 // label them anyway. A newer app also meets an older self-hosted server, which
-// has no comment or chat-sharing kinds to answer with: those rows are left out.
+// has no comment, chat-sharing or Inbox kinds to answer with: those rows are
+// left out.
 // Every other kind must be there.
 const channelSetSchema = v.object({
   [NOTIFICATION_CHANNEL.IN_APP]: v.boolean(),
@@ -51,12 +52,15 @@ const kindEntries = {
   [NOTIFICATION_KIND.CHAT_COMMENT]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.CHAT_SHARED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.TASK_ASSIGNED]: channelSetSchema,
+  [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_ACCEPTED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_DECLINED]: v.optional(channelSetSchema),
+  [NOTIFICATION_KIND.REQUEST_REOPENED]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: channelSetSchema,
-  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: channelSetSchema,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channelSetSchema,
+  [NOTIFICATION_KIND.DRAFT_KEPT]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channelSetSchema,
 } as const satisfies Record<
   NotificationKind,
@@ -66,7 +70,8 @@ const kindEntries = {
 const matrixSchema = v.pipe(
   v.object(kindEntries),
   v.transform((matrix): readonly NotificationPreferenceRow[] =>
-    NOTIFICATION_KIND_ORDER.flatMap((kind) => {
+    // The phone has no Inbox.
+    listedNotificationKinds({ inbox: false }).flatMap((kind) => {
       const channels = matrix[kind];
       return channels === undefined ? [] : [{ kind, channels }];
     }),
@@ -141,7 +146,11 @@ export const notificationCell = (
 /** What the settings say below the switches. */
 export type NotificationNotice =
   /** The server refused the last change; its switch went back. */
-  | { readonly kind: "refused"; readonly error: ApiError }
+  | {
+      readonly kind: "refused";
+      readonly cell: NotificationCell;
+      readonly error: ApiError;
+    }
   /** Some switch is unconfirmed; reloading settles it. */
   | { readonly kind: "unconfirmed" };
 
@@ -209,10 +218,12 @@ const cellOf = (
   ).channels[channel];
 
 const noticesOf = (
-  refusal: ApiError | null,
+  refusal: { readonly error: ApiError; readonly cell: NotificationCell } | null,
   unconfirmed: ReadonlySet<NotificationCell>,
 ): readonly NotificationNotice[] => [
-  ...(refusal === null ? [] : [{ kind: "refused", error: refusal } as const]),
+  ...(refusal === null
+    ? []
+    : [{ kind: "refused", cell: refusal.cell, error: refusal.error } as const]),
   ...(unconfirmed.size === 0 ? [] : [{ kind: "unconfirmed" } as const]),
 ];
 
@@ -240,7 +251,11 @@ export const createNotificationPreferencesStore = ({
   const saving = new Set<NotificationCell>();
   const unconfirmed = new Set<NotificationCell>();
   /** The last refusal, and when it came, against `clock`. */
-  let refused: { readonly error: ApiError; readonly at: number } | null = null;
+  let refused: {
+    readonly cell: NotificationCell;
+    readonly error: ApiError;
+    readonly at: number;
+  } | null = null;
   /** When each switch last changed, against `clock`. */
   const changedAt = new Map<
     NotificationCell,
@@ -269,7 +284,7 @@ export const createNotificationPreferencesStore = ({
     pushDeviceRegistered,
     saving: new Set(saving),
     unconfirmed: new Set(unconfirmed),
-    notices: noticesOf(refused?.error ?? null, unconfirmed),
+    notices: noticesOf(refused, unconfirmed),
   });
 
   const read = async () => {
@@ -330,7 +345,7 @@ export const createNotificationPreferencesStore = ({
       unconfirmed.delete(cell);
     }
     if (outcome.refusal !== null) {
-      refused = { error: outcome.refusal, at };
+      refused = { cell, error: outcome.refusal, at };
     }
     if (view.status !== "ready") {
       return;

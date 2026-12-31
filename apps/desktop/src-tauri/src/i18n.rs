@@ -127,6 +127,14 @@ fn english_messages() -> &'static HashMap<String, String> {
   })
 }
 
+/// English labels for the local MCP process, which runs before UI startup.
+pub(crate) fn english_label(key: &'static str) -> &'static str {
+  english_messages()
+    .get(key)
+    .map(String::as_str)
+    .unwrap_or(key)
+}
+
 fn translations_for(
   locale: &'static str,
   source: &'static str,

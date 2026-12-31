@@ -19,7 +19,7 @@ import {
   readNotificationOverrides,
   writeNotificationOverrides,
 } from "@/api/lib/db/account-row";
-import { resolveNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
+import { answerNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -98,6 +98,7 @@ describe("notification preference updates", () => {
     ).toBe(true);
     for (const body of [
       { kind: "everything", channel: "email", enabled: false },
+      { kind: "flow_run_completed", channel: "email", enabled: false },
       { kind: "mention", channel: "fax", enabled: false },
       { kind: "mention", channel: "email", enabled: "no" },
       {
@@ -118,7 +119,7 @@ describe("notification preference updates", () => {
       channel: "email",
       enabled: true,
     });
-    const expected = resolveNotificationPreferences({
+    const expected = answerNotificationPreferences({
       announcement: { email: true },
     });
     expect(result).toEqual({ preferences: expected });
@@ -145,7 +146,7 @@ describe("notification preference updates", () => {
         enabled: false,
       }),
       update(userId, {
-        kind: "flow_run_completed",
+        kind: "report_export_succeeded",
         channel: "push",
         enabled: true,
       }),
@@ -153,7 +154,7 @@ describe("notification preference updates", () => {
     expect(await overridesOf(userId)).toEqual({
       mention: { push: false },
       task_assigned: { email: false },
-      flow_run_completed: { push: true },
+      report_export_succeeded: { push: true },
     });
   });
 

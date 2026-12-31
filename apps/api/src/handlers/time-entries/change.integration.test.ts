@@ -21,6 +21,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -267,6 +268,57 @@ const expectColleagueKept = async (
   });
   expect(await auditOf(id)).toEqual([]);
 };
+
+describe("adding a time entry", () => {
+  const work = {
+    dateWorked: "2026-06-14",
+    durationMinutes: 30,
+    narrative: "Called the client",
+    billable: false,
+  };
+  const add = async (
+    timezoneId: string,
+    workItemId?: ReturnType<typeof createSafeId<"entity">>,
+  ) => {
+    const { safeDb, workspaceId, actor, recordAuditEvent } = ownerContext();
+    return await Result.gen(() =>
+      createTimeEntryHandler({
+        safeDb,
+        workspaceId,
+        organizationId: ids.orgA,
+        ...actor,
+        recordAuditEvent,
+        body: { ...work, timezoneId, workItemId },
+      }),
+    );
+  };
+  const entriesAndEvents = async () => [
+    await db.$count(timeEntries, eq(timeEntries.workspaceId, ids.wsA1)),
+    await db.$count(auditLogs, eq(auditLogs.workspaceId, ids.wsA1)),
+  ];
+
+  test("a time zone that does not exist is refused, and nothing is stored", async () => {
+    setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
+    const before = await entriesAndEvents();
+
+    // Named before a work item that is not there either.
+    expect(
+      refusalOf(await add("Europe/Atlantis", createSafeId<"entity">())),
+    ).toMatchObject({
+      status: 400,
+      message: "Invalid timezone identifier",
+    });
+    expect(await entriesAndEvents()).toEqual(before);
+
+    // The same work in a real time zone is stored.
+    const { id } = (await add("Europe/Prague")).unwrap();
+    entryIds.push(id);
+    expect(await stored(id)).toMatchObject({
+      ...work,
+      timezoneId: "Europe/Prague",
+    });
+  });
+});
 
 describe("editing a time entry", () => {
   test("the columns below are all that an edit guards", () => {

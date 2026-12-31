@@ -1,9 +1,9 @@
-import { lazy, Suspense, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { CancelledError, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -19,9 +19,14 @@ import { cn } from "@stll/ui/utils";
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
-import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
+import { focusHeading } from "@/components/focus-heading";
+import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
+import {
+  RecoverableErrorStatus,
+  reloadAdvice,
+} from "@/components/recoverable-error-status";
 import {
   isNetworkError,
   recoverRouteError,
@@ -33,6 +38,7 @@ import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
+import { reloadDocument } from "@/lib/account/document-load";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -45,74 +51,102 @@ import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
 
-// Lazy so the form stack is fetched only when someone reports the error.
-const FeedbackDialog = lazy(async () => {
-  const module = await import("@/components/feedback-dialog");
-  return { default: module.FeedbackDialog };
-});
+const loadFeedback = async () => {
+  const { RouteFeedbackDialog } = await import("@/components/feedback-dialog");
+  return RouteFeedbackDialog;
+};
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
 };
 
-/** Max number of automatic recovery attempts before
- *  falling back to the manual "Try again" button.
- *  Module-scoped so the counter survives error boundary
- *  remounts (which re-create the component instance). */
-const AUTO_RETRY_LIMIT = 5;
-const AUTO_RETRY_DELAY_MS = 3000;
+/** How often a failure that may pass by itself is retried before the person is
+ *  left with "Try again". A cancelled read was dropped by a newer one, so the
+ *  next attempt usually finds the answer and need not wait for a connection. */
+const AUTO_RETRY = {
+  network: { limit: 5, delayMs: 3000 },
+  cancelled: { limit: 3, delayMs: 250 },
+} as const;
+
+type PassingFailure = keyof typeof AUTO_RETRY;
+
 /** A retried loader takes the error page away until it answers. A page that
  *  stays away this long has recovered, and its next failure starts over. */
 const RECOVERED_AFTER_MS = 30_000;
 const PENDING_ERROR_REFERENCE = "—";
-let networkRetryCount = 0;
+const NO_AUTO_RETRIES: Readonly<Record<PassingFailure, number>> = {
+  network: 0,
+  cancelled: 0,
+};
+/** Module-scoped so the counts survive error boundary remounts (which
+ *  re-create the component instance). */
+let autoRetryCounts = NO_AUTO_RETRIES;
 let recoveredTimer: ReturnType<typeof setTimeout> | undefined;
 
-type UseNetworkRetryOptions = {
-  networkError: boolean;
+type UseAutoRetryOptions = {
+  /** `undefined` for a failure that no retry clears. */
+  failure: PassingFailure | undefined;
+  /** Whether a retry, automatic or not, is running now. */
+  isRetrying: boolean;
   retry: () => void;
 };
 
-/** Drive the auto-retry lifecycle for transient network errors, and say
- *  whether every automatic retry is used up.
- *  - Resets the module-scoped counter when the error is cleared
+/** Drive the auto-retry lifecycle for failures that may pass by themselves,
+ *  and say whether every automatic retry has run without clearing the error.
+ *  - Resets the module-scoped counters when the error is cleared
  *    or the component stays unmounted (i.e. recovery succeeded).
- *  - Schedules a single delayed retry per render where the error
- *    is still network-shaped and the counter is below the limit.
- *  - Cleans up the pending timer on unmount or when the network
- *    flag flips, so a stale retry never fires after recovery.
- *  A retry is pending exactly while the error is network-shaped and the
- *  counter is below the limit, so that is read off the counter at render
- *  rather than kept as state the effect writes. */
-const useNetworkRetry = ({
-  networkError,
+ *  - Schedules one delayed retry whenever none is running, the error may
+ *    still pass and the counter is below its limit. A retry counts when it
+ *    runs, so scheduling it again spends nothing.
+ *  - Cleans up the pending timer on unmount or when the failure
+ *    changes, so a stale retry never fires after recovery. */
+const useAutoRetry = ({
+  failure,
+  isRetrying,
   retry,
-}: UseNetworkRetryOptions): boolean => {
+}: UseAutoRetryOptions): boolean => {
+  const runRetry = useLatestCallback(retry);
+
   useExternalSyncEffect(() => {
-    if (!networkError) {
-      networkRetryCount = 0;
+    if (failure === undefined) {
+      autoRetryCounts = NO_AUTO_RETRIES;
       return undefined;
     }
 
-    if (networkRetryCount >= AUTO_RETRY_LIMIT) {
+    const { delayMs, limit } = AUTO_RETRY[failure];
+    const count = autoRetryCounts[failure];
+    if (isRetrying || count >= limit) {
       return undefined;
     }
 
-    networkRetryCount += 1;
-    const timer = setTimeout(retry, AUTO_RETRY_DELAY_MS);
+    const timer = setTimeout(() => {
+      autoRetryCounts = { ...autoRetryCounts, [failure]: count + 1 };
+      runRetry();
+    }, delayMs);
     return () => clearTimeout(timer);
-  }, [networkError, retry]);
+  }, [failure, isRetrying, runRetry]);
 
   useMountEffect(() => {
     clearTimeout(recoveredTimer);
     return () => {
       recoveredTimer = setTimeout(() => {
-        networkRetryCount = 0;
+        autoRetryCounts = NO_AUTO_RETRIES;
       }, RECOVERED_AFTER_MS);
     };
   });
 
-  return networkError && networkRetryCount >= AUTO_RETRY_LIMIT;
+  return (
+    failure !== undefined &&
+    !isRetrying &&
+    autoRetryCounts[failure] >= AUTO_RETRY[failure].limit
+  );
+};
+
+const passingFailureOf = (error: unknown): PassingFailure | undefined => {
+  if (error instanceof CancelledError) {
+    return "cancelled";
+  }
+  return isNetworkError(error) ? "network" : undefined;
 };
 
 /**
@@ -127,6 +161,7 @@ export const DefaultErrorComponent = (props: DefaultErrorComponentProps) => (
 );
 
 const RouteFailure = (props: DefaultErrorComponentProps) => {
+  useDeclineInspectorPane();
   const { error, className } = props;
   if (BrowserFeatureUnsupportedError.is(error)) {
     return (
@@ -171,10 +206,11 @@ const RouteErrorDetails = ({
   });
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
-  const isCancelledError = error instanceof CancelledError;
+  // The error page stays, with its reference, while its own retry runs.
+  const [retriedFromErrorPage, setRetriedFromErrorPage] = useState(false);
   const showUnauthorizedError =
     isUnauthorizedError(error) || isMemberError(error);
-  const networkError = isNetworkError(error);
+  const failure = passingFailureOf(error);
 
   const retryErroredQueries = () => {
     startTransition(async () => {
@@ -201,23 +237,24 @@ const RouteErrorDetails = ({
       } else {
         reset();
       }
-      // Don't reset networkRetryCount here. If the error
+      // Don't reset autoRetryCounts here. If the error
       // persists, the error boundary re-catches and the
-      // counter keeps accumulating toward AUTO_RETRY_LIMIT.
-      // The counter resets when a non-network error occurs
+      // counter keeps accumulating toward its limit.
+      // The counter resets when another kind of error occurs
       // or when recovery succeeds (component unmounts).
     });
   };
 
-  const retriesExhausted = useNetworkRetry({
-    networkError,
+  const retriesExhausted = useAutoRetry({
+    failure,
+    isRetrying: isPending,
     retry: retryErroredQueries,
   });
 
   // Capture exhausted network failures. Unexpected errors are captured by
   // their recovery panel so the visible support reference can be attached.
   useExternalSyncEffect(() => {
-    if (showUnauthorizedError || isCancelledError || !networkError) {
+    if (showUnauthorizedError || failure !== "network") {
       return;
     }
 
@@ -233,8 +270,7 @@ const RouteErrorDetails = ({
     error,
     analytics,
     showUnauthorizedError,
-    networkError,
-    isCancelledError,
+    failure,
     retriesExhausted,
     routeTemplate,
   ]);
@@ -260,7 +296,26 @@ const RouteErrorDetails = ({
     return <UnauthorizedError />;
   }
 
-  if (networkError) {
+  if (failure === "cancelled" && !retriesExhausted && !retriedFromErrorPage) {
+    return (
+      <MessagePage
+        actions={
+          <Button
+            disabled={isPending}
+            disabledReason={t("common.retrying")}
+            onClick={retryErroredQueries}
+          >
+            {t("common.tryAgain")}
+          </Button>
+        }
+        className={className}
+        description={t("common.retrying")}
+        title={t("common.loading")}
+      />
+    );
+  }
+
+  if (failure === "network") {
     return (
       <MessagePage
         actions={
@@ -274,7 +329,7 @@ const RouteErrorDetails = ({
         }
         className={className}
         description={
-          retriesExhausted && !isPending
+          retriesExhausted
             ? t("common.reconnectFailed")
             : t("common.reconnecting")
         }
@@ -288,8 +343,80 @@ const RouteErrorDetails = ({
       className={className}
       error={error}
       isPending={isPending}
-      retry={retryErroredQueries}
+      retry={() => {
+        setRetriedFromErrorPage(true);
+        retryErroredQueries();
+      }}
     />
+  );
+};
+
+export const ReportProblem = ({
+  errorReference,
+  load = loadFeedback,
+}: {
+  errorReference: ErrorReference;
+  load?: typeof loadFeedback;
+}) => {
+  const analytics = useAnalytics();
+  const t = useTranslations();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [Dialog, setDialog] =
+    useState<Awaited<ReturnType<typeof loadFeedback>>>();
+  const [failures, setFailures] = useState(0);
+  const needsReload = failures >= 2;
+  const [opening, startOpening] = useTransition();
+  const recoveryLabel = needsReload ? t("common.reload") : t("common.retry");
+  const open = () =>
+    startOpening(async () => {
+      const loaded = await Result.tryPromise(load);
+      if (loaded.isErr()) {
+        setFailures(failures + 1);
+        analytics.captureError(loaded.error.cause, {
+          fingerprintKey: "route-error:feedback",
+          scope: {
+            type: "handler",
+            handlerId: "route-error.feedback",
+          },
+        });
+        return;
+      }
+      setDialog(() => loaded.value);
+      setFailures(0);
+      analytics.captureFeedbackDialogOpened({
+        source: "route_error",
+      });
+      setReportOpen(true);
+    });
+  return (
+    <>
+      {failures > 0 && (
+        <RecoverableErrorStatus
+          className="text-sm"
+          message={
+            needsReload
+              ? `${t("common.partLoadFailed")} ${reloadAdvice(t)}`
+              : t("common.partLoadFailed")
+          }
+          actions={null}
+        />
+      )}
+      <Button
+        loading={opening}
+        onClick={needsReload ? () => reloadDocument() : open}
+        size="sm"
+        variant="outline"
+      >
+        {failures ? recoveryLabel : t("routeError.reportProblem")}
+      </Button>
+      {Dialog && (
+        <Dialog
+          errorReference={errorReference}
+          onOpenChange={setReportOpen}
+          open={reportOpen}
+        />
+      )}
+    </>
   );
 };
 
@@ -300,17 +427,12 @@ type UnexpectedRouteErrorProps = {
   retry: () => void;
 };
 
-const focusHeading = (heading: HTMLHeadingElement | null) => {
-  heading?.focus();
-};
-
 const UnexpectedRouteError = ({
   className,
   error: routeError,
   isPending,
   retry,
 }: UnexpectedRouteErrorProps) => {
-  const analytics = useAnalytics();
   const routeErrorLifecycle = useRouteErrorLifecycle();
   const t = useTranslations();
   // Made once per mount on the client; held back until hydration ends, so
@@ -320,11 +442,7 @@ const UnexpectedRouteError = ({
   const errorReference: ErrorReference | null = hydrated
     ? clientErrorReference
     : null;
-  const [reportOpen, setReportOpen] = useState(false);
   const recoveryStarted = useRef(false);
-  // Mounted on first use so the form chunk is never fetched for an error
-  // nobody reports, then kept for the exit transition.
-  const [reportMounted, setReportMounted] = useState(false);
   const authStatus = useClientAuthStatus();
   const recovery = resolveRouteErrorRecovery(routeError);
   const support = resolveRouteErrorSupport({
@@ -377,76 +495,50 @@ const UnexpectedRouteError = ({
   };
 
   return (
-    <>
-      <MessagePage
-        actions={
-          <>
-            <Button
+    <MessagePage
+      actions={
+        <>
+          <Button
+            disabled={errorReference === null}
+            disabledReason={t("routeError.errorReferencePending")}
+            loading={isPending}
+            onClick={handleRecovery}
+          >
+            {t("common.tryAgain")}
+          </Button>
+          <Button render={<Link from="/" to="/workspaces" />} variant="ghost">
+            {t("routeError.backToMatters")}
+          </Button>
+        </>
+      }
+      className={className}
+      description={description}
+      details={
+        <>
+          <div className="flex flex-wrap items-center justify-center gap-x-2">
+            <span>{t("routeError.reference")}</span>
+            <bdi className="text-foreground font-mono">
+              {errorReference ?? PENDING_ERROR_REFERENCE}
+            </bdi>
+            <CopyControl
               disabled={errorReference === null}
-              disabledReason={t("routeError.errorReferencePending")}
-              loading={isPending}
-              onClick={handleRecovery}
-            >
-              {t("common.tryAgain")}
-            </Button>
-            <Button render={<Link from="/" to="/workspaces" />} variant="ghost">
-              {t("routeError.backToMatters")}
-            </Button>
-          </>
-        }
-        className={className}
-        description={description}
-        details={
-          <>
-            <div className="flex flex-wrap items-center justify-center gap-x-2">
-              <span>{t("routeError.reference")}</span>
-              <bdi className="text-foreground font-mono">
-                {errorReference ?? PENDING_ERROR_REFERENCE}
-              </bdi>
-              <CopyControl
-                disabled={errorReference === null}
-                iconOnly
-                label={t("routeError.copyReference")}
-                size="icon-sm"
-                text={errorReference ?? ""}
-                variant="ghost"
-              />
-            </div>
-            {support.type === "report" && errorReference !== null && (
-              <Button
-                onClick={() => {
-                  analytics.captureFeedbackDialogOpened({
-                    source: "route_error",
-                  });
-                  setReportOpen(true);
-                  setReportMounted(true);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {t("routeError.reportProblem")}
-              </Button>
-            )}
-          </>
-        }
-        headingId="route-error-title"
-        headingRef={focusHeading}
-        role="alert"
-        title={t("routeError.title")}
-      />
-      {reportMounted && errorReference !== null && (
-        <Suspense fallback={null}>
-          <FeedbackDialog
-            // `report` support is offered to signed-in members only.
-            channel={FEEDBACK_CHANNELS.account}
-            errorReference={errorReference}
-            onOpenChange={setReportOpen}
-            open={reportOpen}
-            source="route_error"
-          />
-        </Suspense>
-      )}
-    </>
+              iconOnly
+              label={t("routeError.copyReference")}
+              size="icon-sm"
+              text={errorReference ?? ""}
+              variant="ghost"
+            />
+          </div>
+          {support.type === "report" && errorReference !== null && (
+            <ReportProblem errorReference={errorReference} />
+          )}
+        </>
+      }
+      headingId="route-error-title"
+      headingRef={focusHeading}
+      role="alert"
+      title={t("routeError.title")}
+    />
   );
 };
 
@@ -522,6 +614,7 @@ export const PageNotFound = () => (
 
 const NotFoundMessage = () => {
   const t = useTranslations();
+  useDeclineInspectorPane();
 
   return (
     <MessagePage

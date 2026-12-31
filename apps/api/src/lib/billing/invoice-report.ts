@@ -5,9 +5,15 @@ import type {
   InvoiceReportGroup,
   InvoiceReportQuery,
 } from "@stll/api-contract/invoice-report";
+import {
+  invoiceOverpaymentTotals,
+  signedInvoicePayment,
+} from "@stll/invoicing/payment-amounts";
 import { sha256Hex } from "@stll/sha256/bun";
+import { stableStringify } from "@stll/stable-stringify";
 import { Temporal } from "@stll/time";
 
+import { INVOICE_PAYMENT_ORIGIN } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   loadInvoiceExport,
@@ -25,6 +31,58 @@ type ReportScope = {
   query: InvoiceReportQuery;
   organizationId: SafeId<"organization">;
   workspaceIds: readonly SafeId<"workspace">[];
+};
+
+type GroupExcesses = Map<
+  InvoiceReportGroup,
+  { currency: string; paidAmount: number; refundAmount: number }[]
+>;
+
+// The original already accounts for issued credits and recorded refunds.
+// The balance is current even when the cash moved in another month.
+const recordExcess = ({
+  group,
+  balance,
+  excessByGroup,
+}: {
+  group: InvoiceReportGroup;
+  balance: ReturnType<typeof invoicePaymentAmounts>;
+  excessByGroup: GroupExcesses;
+}) => {
+  if (balance.settlement.kind !== "overpaid") {
+    return 0;
+  }
+  let rows = excessByGroup.get(group);
+  if (!rows) {
+    rows = [];
+    excessByGroup.set(group, rows);
+  }
+  const { refundAmount } = balance.settlement;
+  rows.push({
+    currency: group.currency,
+    paidAmount: balance.paidAmount,
+    refundAmount,
+  });
+  return refundAmount;
+};
+
+const reconcileExcess = (excessByGroup: GroupExcesses) => {
+  for (const [group, rows] of excessByGroup) {
+    const totals = invoiceOverpaymentTotals(rows);
+    const total = totals?.at(0);
+    if (!total || total.currency !== group.currency || totals?.length !== 1) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "invoice_total_changed",
+          message: "The current excess payments could not be reconciled.",
+          hint: "Check the payments on the individual invoices.",
+        }),
+      );
+    }
+    group.currentExcess = total.amountCents;
+  }
+  return Result.ok(undefined);
 };
 
 // Both the preview and archive consume this projection. Cash moves on its own
@@ -52,6 +110,7 @@ export const loadInvoiceReport = async (
     );
   }
   const groups = new Map<string, InvoiceReportGroup>();
+  const excessByGroup: GroupExcesses = new Map();
   const documents = new Map<string, (typeof loaded.invoices)[number]>();
   for (const invoice of loaded.invoices) {
     const {
@@ -95,9 +154,11 @@ export const loadInvoiceReport = async (
         credits: 0,
         vat: 0,
         outstanding: 0,
+        currentExcess: 0,
         received: 0,
         refunded: 0,
         documents: [],
+        legacySettlements: [],
         payments: [],
         vatBreakdown: [],
       };
@@ -110,8 +171,19 @@ export const loadInvoiceReport = async (
       if (payment.voidedAt !== null || paidOn < first || paidOn > last) {
         continue;
       }
-      const amount =
-        documentType === "credit_note" ? 0 - payment.amount : payment.amount;
+      const amount = signedInvoicePayment(documentType, payment.amount);
+      // A paid marker closes the balance. Its stored day and placeholder
+      // method are not evidence of when or how money changed hands.
+      if (payment.origin === INVOICE_PAYMENT_ORIGIN.LEGACY) {
+        group.legacySettlements.push({
+          id: payment.id,
+          invoiceId: id,
+          number,
+          recordDate: paidOn,
+          amount,
+        });
+        continue;
+      }
       group.payments.push({
         id: payment.id,
         invoiceId: id,
@@ -145,6 +217,10 @@ export const loadInvoiceReport = async (
       documentType === "credit_note" || balance.settlement.kind !== "open"
         ? 0
         : balance.outstandingAmount;
+    const currentExcess =
+      documentType === "credit_note"
+        ? 0
+        : recordExcess({ group, balance, excessByGroup });
     group.documents.push({
       id,
       number,
@@ -154,6 +230,7 @@ export const loadInvoiceReport = async (
       gross,
       vat,
       outstanding,
+      currentExcess,
     });
     group.outstanding += outstanding;
     switch (documentType) {
@@ -184,10 +261,24 @@ export const loadInvoiceReport = async (
       bucket.vat += line.vatAmountMinor;
     }
   }
+  const reconciliation = reconcileExcess(excessByGroup);
+  if (reconciliation.isErr()) {
+    return Result.err(reconciliation.error);
+  }
   const summary = { month, basis, groups: [...groups.values()] };
+  // Only document sellers supply profile details to the archive. Key them by
+  // ID so the order of the profile query cannot invalidate a preview.
+  const documentSellerIds = new Set(
+    summary.groups
+      .filter((group) => group.documents.length > 0)
+      .map((group) => group.sellerId),
+  );
+  const sellers = Object.fromEntries(
+    [...loaded.sellers].filter(([id]) => documentSellerIds.has(id)),
+  );
   const report = {
     ...summary,
-    revision: sha256Hex(JSON.stringify(summary)),
+    revision: sha256Hex(stableStringify({ summary, sellers })),
   } satisfies InvoiceReport;
   return Result.ok({ report, loaded, documents });
 };

@@ -167,10 +167,16 @@ test("a phase record tells the wait for a slot apart from the work", () => {
       },
       queryCount: 0,
       totalMs: 900,
+      latencyBudgetMs: 300,
       ...(slotWaitMs === undefined ? {} : { slotWaitMs }),
     });
-  expect(record(600.7)).toMatchObject({ dispatch: 900, slotWait: 600 });
-  expect(record(0)).toMatchObject({ slotWait: 0 });
+  expect(record(600.7)).toMatchObject({
+    dispatch: 900,
+    slotWait: 600,
+    overBudget: false,
+  });
+  expect(record(0)).toMatchObject({ slotWait: 0, overBudget: true });
+  expect(record(599.9).overBudget).toBe(true);
   expect(record()).not.toHaveProperty("slotWait");
 });
 

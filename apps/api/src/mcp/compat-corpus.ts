@@ -15,7 +15,7 @@ import {
   SEARCH_PAGINATION_COMPLETE,
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import { placeGaps } from "@stll/legal-ast/text-gap";
 
 import {
@@ -802,7 +802,8 @@ export const readCompatDecision = async ({
     },
   } as const satisfies CompatCorpusRead;
   const decision = await read({
-    caseLawDb: caseLawPublicReadDb,
+    caseLawDb:
+      context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb,
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     citationsCursor: undefined,
     // An agent holding a token is a reader we can attribute, so its interest
@@ -935,7 +936,7 @@ export const readCompatStatute = async ({
     return unavailable;
   }
   const storedText = toPlainCorpusText({
-    blocks: hasUsableAst(document.documentAst)
+    blocks: hasReadableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
     fulltext: document.fulltext,
@@ -965,7 +966,7 @@ export const readCompatStatute = async ({
 
   const whole = placeGaps(
     answer.text,
-    hasUsableAst(document.documentAst) ? document.documentAst.blocks : [],
+    hasReadableAst(document.documentAst) ? document.documentAst.blocks : [],
   );
   return {
     type: "read",

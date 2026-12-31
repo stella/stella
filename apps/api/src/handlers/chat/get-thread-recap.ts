@@ -273,6 +273,7 @@ export const createGetThreadRecap = (
           async *handler({ modelAdmission }) {
             const outcome = yield* Result.await(
               generateThreadRecapText({
+                safeDb,
                 admission: modelAdmission,
                 completion,
                 messages: recapMessages,

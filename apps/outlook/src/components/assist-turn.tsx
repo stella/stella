@@ -20,19 +20,25 @@ import {
   UsersIcon,
 } from "@stll/ui/icons";
 import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { StatusMark } from "@stll/ui/status-mark";
 
 import { runReplyChecks } from "@/checks";
 import { PaneRow, RowMark } from "@/components/panel";
 import type { Translate } from "@/components/panel";
+import { StellaLink } from "@/components/stella-link";
 import { env } from "@/env";
-import type { AssistTurn } from "@/hooks/assist-turns.logic";
+import type { AssistTurn, AssistTurnState } from "@/hooks/assist-turns.logic";
 import type {
   MessageActionResult,
   RunOnMessage,
 } from "@/hooks/message-actions.logic";
 import type { AskEmailSource } from "@/lib/api-schemas";
-import { buildSavedEmailUrl } from "@/lib/saved-email-url";
+import {
+  buildChatUrl,
+  buildSavedEmailUrl,
+  buildSkillsUrl,
+} from "@/lib/saved-email-url";
 import { type DraftPlacement, placeDraft } from "@/outlook";
 import type { DraftCheck, MailSnapshot } from "@/types";
 
@@ -60,7 +66,7 @@ type TurnProps = {
   /** The latest thing asked, whose next step leads the pane. */
   isNewest: boolean;
   onPlacedChange: (isPlaced: boolean) => void;
-  onRetry: () => void;
+  onRetry: (() => void) | null;
   runOnMessage: RunOnMessage;
   snapshot: MailSnapshot;
   t: Translate;
@@ -70,17 +76,38 @@ type TurnProps = {
 /** One thing the assistant was asked, and what came back. */
 export const AssistTurnView = (props: TurnProps) => (
   <article
-    aria-label={props.turn.prompt}
+    aria-label={props.turn.prompt || props.turn.skill?.name}
     className="flex scroll-mt-14 flex-col gap-4"
   >
-    <p
-      className="bg-secondary ms-auto w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm wrap-anywhere whitespace-pre-line"
-      dir="auto"
+    <div
+      className="bg-secondary ms-auto flex w-fit max-w-[85%] flex-col gap-1 rounded-2xl px-4 py-2.5 text-sm"
       ref={showTurn}
     >
-      {props.turn.prompt}
-    </p>
+      {props.turn.skill === null ? null : (
+        <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
+          <SkillMark icon={props.turn.skill.icon} size={16} />
+          <bdi className="min-w-0 wrap-anywhere">{props.turn.skill.name}</bdi>
+        </p>
+      )}
+      {props.turn.prompt === "" ? null : (
+        <p className="wrap-anywhere whitespace-pre-line" dir="auto">
+          {props.turn.prompt}
+        </p>
+      )}
+    </div>
     <TurnBody {...props} />
+    {props.turn.kind === "draft" &&
+    props.turn.state.type === "ready" &&
+    props.turn.skill !== null ? (
+      <div className="self-start">
+        <StellaLink
+          variant="ghost"
+          href={buildChatUrl(env.webOrigin, props.turn.skill.chat)}
+        >
+          {props.t("continueInStella")}
+        </StellaLink>
+      </div>
+    ) : null}
   </article>
 );
 
@@ -100,19 +127,24 @@ const TurnBody = ({ onRetry, t, turn, ...rest }: TurnProps) => {
     );
   }
   if (state.type === "error") {
+    const message =
+      state.next === "retry" && !onRetry ? t("skillNotFound") : state.message;
     return (
       <List>
         <PaneRow
           action={
-            <Button onClick={onRetry} size="sm" variant="outline">
-              {t("tryAgain")}
-            </Button>
+            <FailureAction
+              skill={turn.skill}
+              next={state.next}
+              onRetry={onRetry}
+              t={t}
+            />
           }
           mark={<StatusMark status="failed" />}
-          note={state.message}
+          note={state.next === "chat" ? null : message}
           role="alert"
         >
-          {t("noAnswer")}
+          {state.next === "chat" ? state.message : t("noAnswer")}
         </PaneRow>
       </List>
     );
@@ -121,12 +153,45 @@ const TurnBody = ({ onRetry, t, turn, ...rest }: TurnProps) => {
     <DraftBody {...rest} draft={state.text} ranOn={state.ranOn} t={t} />
   ) : (
     <AnswerBody
+      skill={turn.skill}
       ranOn={state.ranOn}
       sources={state.sources}
       t={t}
       text={state.text}
     />
   );
+};
+
+const FailureAction = ({
+  skill,
+  next,
+  onRetry,
+  t,
+}: {
+  skill: AssistTurn["skill"];
+  next: Extract<AssistTurnState, { type: "error" }>["next"];
+  onRetry: (() => void) | null;
+  t: Translate;
+}) => {
+  switch (next) {
+    case "retry":
+      return onRetry === null ? null : (
+        <Button onClick={onRetry} size="sm" variant="outline">
+          {t("tryAgain")}
+        </Button>
+      );
+    case "chat":
+      return skill === null ? null : (
+        <StellaLink href={buildSkillsUrl(env.webOrigin)}>
+          {t("moreSkills")}
+        </StellaLink>
+      );
+    case "none":
+      return null;
+    default:
+      next satisfies never;
+      return panic("Unknown step after a failed answer");
+  }
 };
 
 /**
@@ -143,12 +208,14 @@ const RanOnLine = ({ ranOn, t }: { ranOn: AIRanOn; t: Translate }) =>
   ) : null;
 
 const AnswerBody = ({
+  skill,
   ranOn,
   sources,
   t,
   text,
 }: {
   ranOn: AIRanOn;
+  skill: AssistTurn["skill"];
   sources: AskEmailSource[];
   t: Translate;
   text: string;
@@ -199,15 +266,25 @@ const AnswerBody = ({
       </List>
     ) : null}
     <RanOnLine ranOn={ranOn} t={t} />
-    <CopyButton
-      className="-ms-1 self-start"
-      copiedLabel={t("copied")}
-      iconOnly
-      label={t("copy")}
-      onCopy={async () => await copyText(text)}
-      size="icon-xs"
-      variant="ghost"
-    />
+    <div className="text-muted-foreground flex flex-wrap items-center gap-1 [&_a]:px-1.5 [&_a]:text-xs [&_button]:px-1.5 [&_button]:text-xs">
+      <CopyButton
+        className="-ms-1 self-start"
+        copiedLabel={t("copied")}
+        iconOnly={!skill}
+        label={t("copy")}
+        onCopy={async () => await copyText(text)}
+        size={skill ? "sm" : "icon-xs"}
+        variant="ghost"
+      />
+      {skill ? (
+        <StellaLink
+          variant="ghost"
+          href={buildChatUrl(env.webOrigin, skill.chat)}
+        >
+          {t("continueInStella")}
+        </StellaLink>
+      ) : null}
+    </div>
   </div>
 );
 
@@ -420,6 +497,14 @@ const CheckRow = ({ check, t }: { check: DraftCheck; t: Translate }) => {
   }
 };
 
+/** The date with no line break between its day and its month: "8 January",
+ *  "January 8", "8th of January". */
+const withDayBesideMonth = (date: string): string =>
+  date.replace(
+    /(?<=\p{Nd}\S{0,4}(?:\s+(?:of|de))?)\s+(?=\p{L})|(?<=\p{L}\.?)\s+(?=\p{Nd}{1,2}(?!\p{Nd}))/gu,
+    "\u00a0",
+  );
+
 const DraftDates = ({ checks, t }: { checks: DraftCheck[]; t: Translate }) => {
   const check = checks.find(({ type }) => type === "dates");
   return check?.type === "dates" ? (
@@ -427,7 +512,7 @@ const DraftDates = ({ checks, t }: { checks: DraftCheck[]; t: Translate }) => {
       {t.rich("draftDates", {
         count: check.dates.length,
         dates: (chunks) => <bdi>{chunks}</bdi>,
-        list: check.dates.join(", "),
+        list: check.dates.map(withDayBesideMonth).join(", "),
       })}
     </span>
   ) : null;

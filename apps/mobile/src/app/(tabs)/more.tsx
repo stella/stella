@@ -2,12 +2,8 @@ import type { ComponentType } from "react";
 
 import { useRouter } from "expo-router";
 import type { Href } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { Platform, ScrollView, View } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { ScrollView, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import {
@@ -25,6 +21,7 @@ import { screenStyles } from "@/components/empty-state-screen";
 import { LIST_PADDING_TOP } from "@/components/screen-content";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useUnreadNotifications } from "@/components/unread-notifications";
+import { useBarInsets } from "@/components/use-bar-insets";
 import { useScan } from "@/components/use-scan";
 import { DictateIcon, KeyboardIcon } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
@@ -57,11 +54,7 @@ const MoreScreen = () => {
   const colors = useAppColors();
   const scan = useScan();
   const unread = useUnreadNotifications();
-  const barHeight = useHeaderHeight();
-  // The bar covers the page only where it is see-through.
-  const headerHeight = Platform.OS === "ios" ? barHeight : 0;
-  // Inside a tab the bottom inset includes the tab bar.
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, top } = useBarInsets();
 
   const groups: readonly (readonly MoreRow[])[] = [
     [
@@ -139,18 +132,17 @@ const MoreScreen = () => {
       <ScrollView
         alwaysBounceVertical={false}
         // The tab turns the system's automatic insets off (see the tab
-        // layout), so the list clears the translucent header and the tab bar
-        // itself. Left to the system, a list too short to scroll kept its
+        // layout), so the list clears the translucent bars itself. Left to the system, a list too short to scroll kept its
         // first offset and sat under the header.
         contentContainerStyle={[
           screenStyles.content,
           {
             paddingBottom: bottom + screenStyles.content.padding,
-            paddingTop: headerHeight + LIST_PADDING_TOP,
+            paddingTop: top + LIST_PADDING_TOP,
           },
         ]}
         contentInsetAdjustmentBehavior="never"
-        scrollIndicatorInsets={{ bottom, top: headerHeight }}
+        scrollIndicatorInsets={{ bottom, top }}
       >
         <AppUpdateBanner />
         {groups.map((rows) => (

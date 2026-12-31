@@ -3,6 +3,8 @@ import { TaggedError } from "better-result";
 export class OutlookAPIError extends TaggedError("OutlookAPIError")<{
   status: number;
   message: string;
+  /** The refusal's own code, for what the pane says in its language. */
+  code?: string;
   /** `none`: the server gave no reason, and `message` is for us alone. */
   explanation?: "none";
 }> {}

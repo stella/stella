@@ -6,7 +6,8 @@
 //! it ends; one system assertion is held while any hold lives and the
 //! member's settings allow it. Local runs hold one each while this app relays
 //! them (`desktop_runner`); a run's browser steps go through the harness
-//! holder within that run, so they are covered by it.
+//! holder within that run, so they are covered by it. A run that leaves
+//! background tasks takes a separate hold while the holder reports work.
 //!
 //! Only idle system sleep is held off: the display still sleeps. A closed
 //! Mac lid still sleeps the Mac, which no app can prevent without changing
@@ -176,7 +177,7 @@ impl KeepAwake {
   }
 
   #[cfg(test)]
-  fn holds(&self) -> usize {
+  pub(crate) fn holds(&self) -> usize {
     self.locked().holds
   }
 
@@ -258,7 +259,7 @@ impl Power for SystemPower {
 /// Unit tests elsewhere in the crate take holds (a test run's local runs do)
 /// without holding the machine they run on awake.
 #[cfg(test)]
-struct NoSystemInTests;
+pub(crate) struct NoSystemInTests;
 
 #[cfg(test)]
 impl Power for NoSystemInTests {

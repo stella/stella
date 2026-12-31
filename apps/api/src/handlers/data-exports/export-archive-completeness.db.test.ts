@@ -114,6 +114,7 @@ const FORMAT_SCOPE_EXCLUSION =
 const TABLE_CLASSIFICATIONS = {
   accountAuditLogs: FORMAT_SCOPE_EXCLUSION,
   accountDeletionEffectChunks: FORMAT_SCOPE_EXCLUSION,
+  accountDeletionRemainders: FORMAT_SCOPE_EXCLUSION,
   accountDeletionRequests: FORMAT_SCOPE_EXCLUSION,
   accountExports: FORMAT_SCOPE_EXCLUSION,
   actionCostCalls: FORMAT_SCOPE_EXCLUSION,
@@ -251,6 +252,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawStatuteCitationCounts: RESEARCH_CORPUS_EXCLUSION,
   caseLawStatuteCitationMemberships: RESEARCH_CORPUS_EXCLUSION,
   cellMetadata: FORMAT_SCOPE_EXCLUSION,
+  chatAgentPermissions: FORMAT_SCOPE_EXCLUSION,
   chatBrowserSiteGrants: FORMAT_SCOPE_EXCLUSION,
   chatBrowserSiteNotes: FORMAT_SCOPE_EXCLUSION,
   chatCommandReceipts: FORMAT_SCOPE_EXCLUSION,
@@ -261,6 +263,7 @@ const TABLE_CLASSIFICATIONS = {
   chatMessageRewrites: FORMAT_SCOPE_EXCLUSION,
   chatMessageSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatMessages: FORMAT_SCOPE_EXCLUSION,
+  chatPlaceholderOrigins: FORMAT_SCOPE_EXCLUSION,
   chatQueueHolds: FORMAT_SCOPE_EXCLUSION,
   chatQueuedMessages: FORMAT_SCOPE_EXCLUSION,
   chatRunLogEntries: FORMAT_SCOPE_EXCLUSION,
@@ -269,6 +272,7 @@ const TABLE_CLASSIFICATIONS = {
   chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
+  chatThreadPlaceholders: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,
@@ -276,6 +280,7 @@ const TABLE_CLASSIFICATIONS = {
   chatThreadShares: FORMAT_SCOPE_EXCLUSION,
   chatThreads: FORMAT_SCOPE_EXCLUSION,
   chatToolGrants: FORMAT_SCOPE_EXCLUSION,
+  chatWaitingCallInputs: FORMAT_SCOPE_EXCLUSION,
   chatTurns: FORMAT_SCOPE_EXCLUSION,
   clauseCategories: "included",
   clauseVariants: "included",
@@ -312,6 +317,7 @@ const TABLE_CLASSIFICATIONS = {
   correspondenceAllowedSenderMatters: FORMAT_SCOPE_EXCLUSION,
   correspondenceAllowedSenders: FORMAT_SCOPE_EXCLUSION,
   correspondenceAttachments: FORMAT_SCOPE_EXCLUSION,
+  correspondenceCoverings: FORMAT_SCOPE_EXCLUSION,
   correspondenceDropLogs: FORMAT_SCOPE_EXCLUSION,
   correspondenceFilers: FORMAT_SCOPE_EXCLUSION,
   correspondenceSources: FORMAT_SCOPE_EXCLUSION,
@@ -471,6 +477,8 @@ const TABLE_CLASSIFICATIONS = {
   organizationLetterheads: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
+  // Supplier keys never enter exports. Service choices follow organizationSettings.
+  organizationToolCredentials: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
   owedWork: FORMAT_SCOPE_EXCLUSION,
   pdfHiddenTextChecks: FORMAT_SCOPE_EXCLUSION,
@@ -553,6 +561,8 @@ const TABLE_CLASSIFICATIONS = {
   timeTimerConfirmations: FORMAT_SCOPE_EXCLUSION,
   timeTimers: FORMAT_SCOPE_EXCLUSION,
   timerActivityDevices: FORMAT_SCOPE_EXCLUSION,
+  unsavedDocumentCopies:
+    "Private recovery drafts are visible only to their author, outside the organization archive.",
   usageAllocations: FORMAT_SCOPE_EXCLUSION,
   usageEntitlements: FORMAT_SCOPE_EXCLUSION,
   usageEvents: FORMAT_SCOPE_EXCLUSION,
@@ -728,6 +738,7 @@ type ArchiveRows = {
 const readArchiveRows = async (
   zip: ZipArchive,
   part: PartManifest,
+  userId: DataExportCompletenessFixture["userId"],
 ): Promise<ArchiveRows> => {
   const organization = required(
     part.organizationRecords,
@@ -781,6 +792,21 @@ const readArchiveRows = async (
   const versions = documents.flatMap((document) => document.versions);
   const fileRefs = versions.flatMap((version) => version.files);
   const clauses = organizationRows.clauses;
+  const attributedClause = required(
+    clauses.find((row) => row["title"] === "Categorized clause"),
+    "clause with an attributed edit",
+  );
+  expect(attributedClause).toMatchObject({
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T10:00:00.000Z",
+  });
+  const history = nestedRows([attributedClause], "versions");
+  expect(history.find((row) => row["version"] === -1)).toMatchObject({
+    kind: "autosave",
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T09:00:00.000Z",
+    body: [{ text: "Earlier working text" }],
+  });
   const templates = organizationRows.templates;
   const taskAssignees = nestedRows(taskRows, "assignees");
   const matterContacts = matters.flatMap(
@@ -1338,7 +1364,7 @@ describe("database-backed export archive completeness", () => {
       firstPlannedPart.matterIds.toSorted(),
     );
     const [archiveRows, databaseRows] = await Promise.all([
-      readArchiveRows(zip, part),
+      readArchiveRows(zip, part, activeFixture.userId),
       readDatabaseRows(testDb, activeFixture),
     ]);
     assertArchiveCompleteness({

@@ -162,6 +162,21 @@ export const removeKeptRecording = (id: string, file: string): boolean =>
     catch: failure(`A recording of the dictation ${id} could not be removed`),
   }).isOk();
 
+/** Deletes whatever recordings a dictation has left, all but its description. Whether they are gone. */
+export const removeKeptRecordings = (id: string): boolean =>
+  Result.try({
+    try: () => {
+      for (const entry of folderOf(id).list()) {
+        if (entry.name !== DESCRIPTION && entry.name !== NEXT_DESCRIPTION) {
+          entry.delete();
+        }
+      }
+    },
+    catch: failure(
+      `The recordings of the dictation ${id} could not be removed`,
+    ),
+  }).isOk();
+
 /** Deletes a kept dictation, its recordings and text with it. Whether it is gone. */
 export const forgetKeptDictation = (id: string): boolean =>
   Result.try({

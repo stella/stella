@@ -16,7 +16,7 @@
     "startFree": "Commencer gratuitement"
   },
   "footer": {
-    "agent": "Agent IA",
+    "agent": "Conversation avec l’IA",
     "anonymization": "Anonymisation",
     "connect": "Nous rejoindre",
     "contact": "Nous contacter",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Développement actif",
     "selfHost": "Auto-hébergement",
-    "subtitle": "La plateforme juridique <gh>open source</gh> : dossiers, documents, revue et un agent IA qui répond en citant ses sources.",
+    "subtitle": "La plateforme juridique <gh>open source</gh> : dossiers, documents, revue et une IA qui répond en citant ses sources.",
     "title": "Mettez l’IA au service de chaque dossier."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Apportez le contexte à jour du dossier dans les outils que vous utilisez.",
     "title": "Quand l’espace de travail rencontre MCP.",
     "toolsBody": "Cherchez, lisez et remplissez des modèles via le registre qui alimente aussi la CLI stella.",
-    "toolsTitle": "Des outils pour les agents IA."
+    "toolsTitle": "Des outils pour les applications d’IA."
   },
   "meta": {
     "homeDescription": "Plateforme juridique open source pour avocats : dossiers, documents, analyse de contrats et recherche de jurisprudence. À héberger vous-même ou dans le cloud.",
@@ -89,16 +89,16 @@
     "product": "Produit",
     "products": {
       "agent": {
-        "blurb": "Dialoguez avec vos dossiers, vos documents, les registres et vos outils connectés au même endroit. L’agent IA agit avec validation et aperçu des sources, fonde ses réponses sur des citations et s’enrichit de compétences et de connecteurs externes.",
-        "discover": "Découvrir l’agent IA",
-        "eyebrow": "Agent IA",
-        "title": "Un agent IA qui travaille dans vos dossiers, vos fichiers et vos outils."
+        "blurb": "Dialoguez avec vos dossiers, vos documents, les registres et vos outils connectés au même endroit. L’IA agit avec validation et aperçu des sources, fonde ses réponses sur des citations et s’enrichit de compétences et de connecteurs externes.",
+        "discover": "Découvrir la conversation avec l’IA",
+        "eyebrow": "Conversation avec l’IA",
+        "title": "Une IA qui travaille dans vos dossiers, vos fichiers et vos outils."
       },
       "anonymization": {
-        "blurb": "Supprimez les noms, les organisations et les éléments identifiants avant qu’un document n’atteigne l’IA, directement depuis la conversation IA et la revue de documents, avec un résultat caviardé à vérifier avant d’aller plus loin.",
+        "blurb": "Remplace les noms, organisations et éléments identifiants qu’elle trouve. Vous vérifiez avant l’envoi.",
         "discover": "Découvrir l’anonymisation",
         "eyebrow": "Anonymisation",
-        "title": "Préparez vos documents pour l’IA sans exposer les éléments identifiants."
+        "title": "Remplacez les noms et autres données avant que l’IA ne les voie."
       },
       "cli-mcp": {
         "blurb": "Cherchez, lisez et travaillez avec stella depuis la ligne de commande ou depuis n’importe quel client compatible MCP. Les deux surfaces partagent le même registre de capacités, les mêmes permissions et les mêmes données d’espace de travail.",
@@ -113,7 +113,7 @@
         "title": "Modifiez des documents Word dans le navigateur, sans quitter le dossier."
       },
       "public-data": {
-        "blurb": "Jurisprudence et registres d’entreprises issus de sources publiques officielles, collectés par le Legal Atlas de stella en préservant leur structure. Lisez une décision, consultez une entreprise, suivez les citations et référencez tout cela depuis un dossier ou confiez-le à l’agent IA.",
+        "blurb": "Jurisprudence et registres d’entreprises issus de sources publiques officielles, collectés par le Legal Atlas de stella en préservant leur structure. Lisez une décision, consultez une entreprise, suivez les citations et référencez tout cela depuis un dossier ou confiez-le à l’IA.",
         "discover": "Découvrir les données publiques",
         "eyebrow": "Données publiques",
         "title": "Des données juridiques, prêtes pour votre travail."
@@ -161,7 +161,7 @@
           "title": "Travaille sur tous vos dossiers"
         },
         "1": {
-          "body": "Ajoutez des documents à la conversation et demandez à l’agent IA de les lire, de les comparer ou de les résumer.",
+          "body": "Ajoutez des documents à la conversation et demandez à l’IA de les lire, de les comparer ou de les résumer.",
           "title": "Lit vos fichiers"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Outils connectés"
         },
         "3": {
-          "body": "L’agent IA demande votre accord avant d’agir : vous gardez la main à chaque étape.",
-          "title": "Validation avant chaque action"
+          "body": "L’IA vous demande votre accord avant d’agir. Vous décidez de ce qu’elle peut faire sans vous le demander et pouvez changer d’avis à tout moment.",
+          "title": "Validation avant d’agir"
         },
         "4": {
-          "body": "Voyez ce que l’agent IA lit grâce à un aperçu de la source derrière chaque étape.",
+          "body": "Voyez ce que l’IA lit grâce à un aperçu de la source derrière chaque étape.",
           "title": "Aperçu des sources"
         },
         "5": {
@@ -182,15 +182,15 @@
         }
       },
       "cta": {
-        "heading": "Confiez un vrai dossier à l’agent IA."
+        "heading": "Essayez la conversation avec l’IA sur un vrai dossier."
       },
       "faqs": {
         "0": {
-          "answer": "Non. Il demande votre accord avant d’agir et affiche un aperçu de ce qu’il lit, pour que vous puissiez suivre et confirmer chaque étape.",
-          "question": "L’agent IA agit-il de lui-même ?"
+          "answer": "Non. Elle vous demande votre accord avant d’agir, sauf si vous avez déjà autorisé ce type d’action. Elle affiche un aperçu de la source de ce qu’elle lit.",
+          "question": "L’IA agit-elle de sa propre initiative ?"
         },
         "1": {
-          "answer": "Par des compétences (instructions et outils réutilisables) et par des connecteurs externes compatibles MCP. Les deux étendent la portée de l’agent IA sans modifier la conversation elle-même.",
+          "answer": "Par des compétences (instructions et outils réutilisables) et par des connecteurs externes compatibles MCP. Les deux étendent la portée de l’IA sans modifier la conversation elle-même.",
           "question": "Comment ajouter de nouvelles capacités ?"
         },
         "2": {
@@ -198,25 +198,25 @@
           "question": "D’où viennent ses réponses ?"
         }
       },
-      "metaDescription": "Dialoguez avec vos dossiers, documents et registres. L’agent IA agit avec validation, fonde ses réponses sur des citations et s’enrichit de compétences.",
-      "metaTitle": "Agent IA : assistant juridique pour vos dossiers | stella",
+      "metaDescription": "Dialoguez avec vos dossiers, documents et registres. L’IA agit avec validation, fonde ses réponses sur des citations et s’enrichit de compétences.",
+      "metaTitle": "Conversation avec l’IA pour vos dossiers | stella",
       "quickAnswer": {
-        "answer": "L’agent IA dialogue avec vos dossiers, vos fichiers, les registres d’entreprises et vos outils connectés. Il demande votre accord avant d’agir, affiche un aperçu de ce qu’il lit et fonde ses réponses sur des citations. Vous pouvez l’étendre avec des compétences réutilisables et des connecteurs externes compatibles MCP.",
-        "question": "Que sait faire l’agent IA ?"
+        "answer": "Dans la conversation, l’IA utilise vos dossiers, vos fichiers, les registres d’entreprises et vos outils connectés. Elle vous demande votre accord avant d’agir, sauf si vous avez déjà autorisé ce type d’action. Elle affiche un aperçu de la source de ce qu’elle lit et fonde ses réponses sur des citations. Vous pouvez l’étendre avec des compétences réutilisables et des connecteurs externes compatibles MCP.",
+        "question": "Que peut faire l’IA dans une conversation ?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Dialoguez avec les dossiers, les documents et les contacts en une conversation",
             "1": "Versez les données d’entreprises et de registres dans le même fil",
-            "2": "Confiez une revue tabulaire à l’agent IA pour la suite des questions"
+            "2": "Confiez une revue tabulaire à l’IA pour la suite des questions"
           },
           "heading": "Une seule question, pour tout le dossier"
         },
         "1": {
           "bullets": {
-            "0": "Chaque action attend votre validation avant de s’exécuter",
-            "1": "Un aperçu de la source montre ce que l’agent IA a lu à chaque étape",
+            "0": "Chaque action attend votre accord, sauf si vous l’avez autorisée à l’avance",
+            "1": "Un aperçu de la source montre ce que l’IA a lu à chaque étape",
             "2": "Les citations ouvrent le document source au passage exact"
           },
           "heading": "Vous gardez la main"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Des compétences réutilisables d’un dossier à l’autre : instructions et outils",
-            "1": "Les connecteurs externes sont compatibles MCP : l’agent IA accède à plus d’outils",
+            "1": "Les connecteurs externes sont compatibles MCP : l’IA accède à plus d’outils",
             "2": "Ajoutez des capacités sans changer le fonctionnement de la conversation"
           },
           "heading": "Étendez-le avec des compétences et des connecteurs"
@@ -248,24 +248,24 @@
       },
       "capabilities": {
         "0": {
-          "body": "Supprime les noms, les organisations et les éléments identifiants avant qu’un document n’atteigne une étape IA.",
-          "title": "Aucun élément identifiant ne passe"
+          "body": "Remplace les noms, organisations et éléments identifiants qu’elle trouve.",
+          "title": "Remplace les noms et autres données"
         },
         "1": {
           "body": "S’exécute directement dans la conversation IA et dans la revue de documents, pas dans un outil à part.",
           "title": "Fonctionne dans la conversation IA et la revue"
         },
         "2": {
-          "body": "Ajoutez les termes et les listes de noms propres à votre organisation pour que les noms qui comptent pour vous soient toujours détectés.",
+          "body": "Ajoutez les noms et les mots que stella doit toujours rechercher.",
           "title": "Vos propres termes"
         },
         "3": {
-          "body": "Affiche le document caviardé dans son contexte : vous confirmez ce qui sort du dossier.",
+          "body": "Vous pouvez relire le document anonymisé avant de l’envoyer. La précision n’est pas de 100 %.",
           "title": "Un résultat vérifiable"
         }
       },
       "cta": {
-        "heading": "Gardez les éléments identifiants hors de vos flux IA."
+        "heading": "D’abord l’anonymisation, ensuite l’IA."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "L’anonymisation est-elle déjà disponible ?"
         },
         "1": {
-          "answer": "À préparer vos documents pour les flux IA sans exposer de noms, d’organisations ni d’éléments identifiants, tout en gardant le résultat caviardé disponible pour vérification.",
+          "answer": "À préparer vos documents pour l’IA. Elle remplace les noms et autres données qu’elle trouve, et vous vérifiez le résultat avant l’envoi.",
           "question": "À quoi sert-elle ?"
         }
       },
-      "metaDescription": "Supprimez noms, organisations et éléments identifiants avant l’envoi à l’IA, depuis la conversation IA et la revue, avec un résultat caviardé vérifiable.",
+      "metaDescription": "Remplace les noms, organisations et éléments identifiants qu’elle trouve. Dans la conversation IA et la revue de documents. Vous vérifiez avant l’envoi.",
       "metaTitle": "Anonymisation de documents pour l’IA juridique | stella",
       "quickAnswer": {
-        "answer": "Elle supprime les noms, les organisations et les éléments identifiants avant que vos documents n’entrent dans un flux IA, et vous montre le résultat caviardé pour que vous confirmiez ce qui sort du dossier. Elle est intégrée directement à la conversation IA et à la revue de documents.",
+        "answer": "Avant que vos documents ne partent vers l’IA, stella remplace les noms, organisations et éléments identifiants qu’elle trouve et vous montre le résultat à vérifier. Tout se fait dans la conversation IA et la revue de documents.",
         "question": "Qu’est-ce que l’anonymisation dans stella ?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Noms, organisations et éléments identifiants restent hors des étapes IA",
+            "0": "Remplace les noms, organisations et éléments identifiants qu’elle trouve",
             "1": "Pensée pour les flux juridiques, pas pour un masquage générique",
             "2": "Laisse un document caviardé à vérifier avant l’étape suivante"
           },
@@ -335,7 +335,7 @@
           "title": "Les permissions de l’espace de travail s’appliquent"
         },
         "4": {
-          "body": "Les commandes renvoient du JSON lisible par machine pour les scripts et les agents IA, et une sortie lisible dans le terminal pour les humains.",
+          "body": "Les commandes renvoient du JSON lisible par machine pour les scripts et les applications d’IA, et une sortie lisible dans le terminal pour les humains.",
           "title": "Sortie structurée"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Cherchez, lisez et travaillez avec stella depuis la ligne de commande ou tout client compatible MCP. Mêmes capacités, mêmes permissions, mêmes données.",
       "metaTitle": "Serveur MCP et CLI pour votre plateforme juridique | stella",
       "quickAnswer": {
-        "answer": "Ce sont deux interfaces vers les mêmes capacités de stella. La CLI reprend le registre d’outils MCP sous forme de commandes, tandis que le serveur MCP permet aux agents IA et aux outils compatibles de travailler sur les dossiers, les documents, les modèles et les données juridiques publiques, sous les mêmes contrôles d’accès.",
+        "answer": "Ce sont deux interfaces vers les mêmes capacités de stella. La CLI reprend le registre d’outils MCP sous forme de commandes, tandis que le serveur MCP permet aux applications d’IA et aux outils compatibles de travailler sur les dossiers, les documents, les modèles et les données juridiques publiques, sous les mêmes contrôles d’accès.",
         "question": "Qu’est-ce que la CLI et le serveur MCP de stella ?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Exposez dossiers, documents, jurisprudence, modèles et autres outils approuvés",
             "1": "Gardez le catalogue de capacités et les commandes CLI générés depuis un seul registre",
-            "2": "Connectez des agents IA compatibles sans copier vos données juridiques ailleurs"
+            "2": "Connectez des applications d’IA compatibles sans copier vos données juridiques ailleurs"
           },
           "heading": "Les mêmes capacités via MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Ajoutez le serveur, puis connectez-vous :"
           }
         },
-        "heading": "Connecter un agent IA",
-        "intro": "Pointez n’importe quel client compatible MCP vers l’adresse ci-dessous, ou vers le chemin /mcp de votre propre serveur en auto-hébergement. La première connexion ouvre une authentification dans le navigateur, et l’agent IA ne détient que les permissions que vous approuvez.",
+        "heading": "Connecter une application d’IA",
+        "intro": "Pointez n’importe quel client compatible MCP vers l’adresse ci-dessous, ou vers le chemin /mcp de votre propre serveur en auto-hébergement. La première connexion ouvre une authentification dans le navigateur, et l’application d’IA ne détient que les permissions que vous approuvez.",
         "outro": "Tout client qui parle Streamable HTTP avec OAuth 2.1 se connecte de la même façon. Vous préférez le terminal ? Installez la CLI et connectez-vous :"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Puis-je ouvrir le même document dans Microsoft Word ?"
         },
         "5": {
-          "answer": "Oui. Le document fait partie de son dossier : l’agent IA peut le lire et proposer des modifications suivies dans le même document.",
+          "answer": "Oui. Le document fait partie de son dossier : l’IA peut le lire et proposer des modifications suivies dans le même document.",
           "question": "L’IA de stella peut-elle travailler sur le document que je modifie ?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Passez du document à son dossier sans envoyer de copies",
             "1": "Gardez les propriétés et les révisions avec le fichier",
             "2": "Ouvrez le même document via la passerelle bureau si besoin",
-            "3": "Servez-vous du document comme contexte pour l’agent IA"
+            "3": "Servez-vous du document comme contexte pour l’IA"
           },
           "heading": "Relié au reste du dossier"
         }
@@ -511,7 +511,7 @@
           "body": "Dialoguez avec vos dossiers, vos fichiers et vos sources, avec validation et citations."
         },
         "product:anonymization": {
-          "body": "Préparez les documents sensibles pour l’IA sans exposer les éléments identifiants."
+          "body": "Remplacez les noms et autres données de vos documents sensibles avant que l’IA ne les voie."
         },
         "product:tabular-review": {
           "body": "Transformez un ensemble de documents en tableau de revue rattaché au dossier."
@@ -539,7 +539,7 @@
           "title": "Par juridiction"
         },
         "5": {
-          "body": "Référencez n’importe quelle source depuis un dossier pour que les réponses de l’agent IA y restent traçables.",
+          "body": "Référencez n’importe quelle source depuis un dossier pour que les réponses de l’IA y restent traçables.",
           "title": "Une base solide pour l’IA"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Quelles juridictions et quels registres sont couverts ?"
         },
         "2": {
-          "answer": "Oui. Une donnée publique référencée depuis un dossier devient une source fondée : l’agent IA cite la décision ou l’enregistrement sous-jacent, et ses réponses restent traçables.",
+          "answer": "Oui. Une donnée publique référencée depuis un dossier devient une source fondée : l’IA cite la décision ou l’enregistrement sous-jacent, et ses réponses restent traçables.",
           "question": "L’IA peut-elle utiliser ces données ?"
         }
       },
       "metaDescription": "Jurisprudence et registres d’entreprises issus de sources publiques officielles. Lisez les décisions, suivez les citations et versez le tout au dossier.",
       "metaTitle": "Recherche de jurisprudence et registre du commerce | stella",
       "quickAnswer": {
-        "answer": "Deux types. La jurisprudence publique officielle, collectée en préservant sa structure, pour lire les décisions, y faire des recherches et suivre leurs citations. Et l’accès direct aux registres du commerce et des sociétés nationaux, pour verser des données d’entreprise officielles directement au dossier. Les deux sont des sources fondées que l’agent IA peut citer.",
+        "answer": "Deux types. La jurisprudence publique officielle, collectée en préservant sa structure, pour lire les décisions, y faire des recherches et suivre leurs citations. Et l’accès direct aux registres du commerce et des sociétés nationaux, pour verser des données d’entreprise officielles directement au dossier. Les deux sont des sources fondées que l’IA peut citer.",
         "question": "Quelles données publiques stella apporte-t-elle ?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Référencez une décision ou une fiche d’entreprise depuis un dossier",
-            "1": "L’agent IA cite la source d’origine, pas une paraphrase",
+            "1": "L’IA cite la source d’origine, pas une paraphrase",
             "2": "Cherchez à travers les sources, pas seulement dans l’une d’elles"
           },
-          "heading": "Une seule source fondée pour l’agent IA"
+          "heading": "Une seule source fondée pour l’IA"
         }
       }
     },
@@ -602,7 +602,7 @@
           "body": "Dialoguez avec vos dossiers, vos fichiers et vos sources connectées, avec validation et aperçu des sources."
         },
         "product:anonymization": {
-          "body": "Préparez les documents sensibles pour l’IA sans exposer les éléments identifiants."
+          "body": "Remplacez les noms et autres données de vos documents sensibles avant que l’IA ne les voie."
         },
         "product:public-data": {
           "body": "Jurisprudence officielle et registres d’entreprises, versés au dossier."
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Les revues sont rattachées à un dossier, près de ses fichiers et de ses conversations",
-            "1": "Confiez une revue à l’agent IA pour approfondir",
+            "1": "Confiez une revue à l’IA pour approfondir",
             "2": "Exportez le tableau ou continuez à l’affiner dans le dossier"
           },
           "heading": "Là où le travail se fait"
@@ -812,7 +812,7 @@
           "title": "Revue et recherche"
         },
         "3": {
-          "body": "Réunissez l’agent IA et la base de connaissances dans le même espace de travail que vos fichiers.",
+          "body": "Réunissez l’IA et la base de connaissances dans le même espace de travail que vos fichiers.",
           "title": "Conversation IA et base de connaissances"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "L’agent IA explore le dossier, lit le texte pertinent et répond avec des citations qui ouvrent la source au passage exact. Utilisez-le directement dans stella, ou reliez-le aux outils avec lesquels vous travaillez déjà.",
-    "agentEyebrow": "Agent IA",
+    "agentBody": "L’IA explore le dossier, lit le texte pertinent et répond avec des citations qui ouvrent la source au passage exact. Utilisez-la directement dans stella, ou reliez-la aux outils avec lesquels vous travaillez déjà.",
+    "agentEyebrow": "Conversation avec l’IA",
     "agentTitle": "Une question suffit. Chaque réponse cite sa source.",
     "bringEditorToFront": "Mettre l’éditeur stella au premier plan",
     "bringTerminalToFront": "Mettre le terminal stella au premier plan",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Décision de la Cour suprême tchèque 27 Cdo 59/2022 avec des paragraphes numérotés, une note de l’IA sur la question juridique, un passage surligné, un passage souligné, un commentaire d’avocat et un échange comprenant deux questions et des réponses avec citations.",
     "dataSupremeAlt": "Décision de la Cour suprême tchèque 27 Cdo 1525/2025 avec des paragraphes numérotés, une note de l’IA sur la question juridique, un passage surligné, un passage souligné, un commentaire d’avocat et un échange comprenant deux questions et des réponses avec citations.",
     "dataTitle": "Jurisprudence et registres à portée de main.",
-    "exploreAgent": "Découvrir l’agent IA",
+    "exploreAgent": "Explorer la conversation avec l’IA",
     "exploreAnonymization": "Découvrir l’anonymisation",
     "explorePublicData": "Découvrir les données publiques",
     "exploreTabularReview": "Découvrir la revue tabulaire",
     "exploreTemplates": "Découvrir les modèles",
     "exploreWorkspace": "Découvrir l’espace de travail",
     "eyebrow": "Un espace de travail connecté",
-    "intro": "Les pièces, la revue et les documents finalisés restent dans le dossier et se nourrissent les uns des autres. Travaillez sur le dossier avec l’agent IA et vérifiez chacune de ses étapes.",
+    "intro": "Les pièces, la revue et les documents finalisés restent dans le dossier et se nourrissent les uns des autres. Travaillez sur le dossier avec l’IA et vérifiez chacune de ses étapes.",
     "openEditor": "Ouvrir l’éditeur",
     "proofByokBody": "Utilisez vos propres clés de fournisseur pour les fonctions IA.",
     "proofByokTitle": "Apportez vos propres modèles",

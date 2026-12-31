@@ -1,25 +1,40 @@
-import { Result } from "better-result";
-import { expect, test } from "bun:test";
-import { getColumns, type SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { and, asc, eq } from "drizzle-orm";
 
 import {
   OUTBOUND_ACTION_REFUSAL_CODE,
+  OUTBOUND_ACTION_TTL_MS,
   OUTBOUND_FAILURE_OUTCOME_UNKNOWN,
 } from "@stll/api-contract/outbound-action";
 import type { OutboundEmailPreview } from "@stll/api-contract/outbound-action";
+import { dbClock } from "@stll/test-kit/db";
 
-import { outboundActions } from "@/api/db/schema";
+import type { SafeDb } from "@/api/db/safe-db-types";
+import { auditLogs, chatThreads, outboundActions } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import { createConfirmOutboundActionHandler } from "@/api/handlers/outbound-actions/confirm";
 import type { OutboundActionExecutor } from "@/api/handlers/outbound-actions/executors";
 import { outboundPreviewHash } from "@/api/handlers/outbound-actions/preview";
-import { toSafeId } from "@/api/lib/branded-types";
+import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const organizationId = toSafeId<"organization">("org_1");
-const actionId = "00000000-0000-4000-8000-0000000000a1";
+const ids = createTestIds();
+const chatThreadId = createSafeId<"chatThread">();
+const EARLIER = new Date("2026-11-02T08:30:00.000Z");
 
 const preview: OutboundEmailPreview = {
   kind: "email.send",
@@ -34,227 +49,236 @@ const preview: OutboundEmailPreview = {
 };
 const previewHash = outboundPreviewHash(preview);
 
-type StoredAction = {
-  kind: "email.send";
-  status: string;
-  // The database clock's verdict, as the handler selects it.
-  expired: boolean;
-  previewEncrypted: Buffer;
-  previewIv: Buffer;
-  previewHash: string;
+let database: TestDatabase;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+  await database.insert(chatThreads).values({
+    id: chatThreadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: "Draft agreement",
+  });
+}, 30_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+type PreparedOptions = {
+  /** An action that ended without being sent. */
+  ended?: "discarded" | "expired";
+  /** How long the action stays open, by the database clock. */
+  openForMs?: number;
+  storedPreview?: OutboundEmailPreview;
 };
 
-const storedAction = async (
-  overrides: Partial<StoredAction> = {},
-): Promise<StoredAction> => {
+/** An action waiting for its user's confirm, unless the options end it. */
+const prepared = async ({
+  ended,
+  openForMs = OUTBOUND_ACTION_TTL_MS,
+  storedPreview = preview,
+}: PreparedOptions = {}) => {
   const encrypted = await encryptContent(
-    organizationId,
-    JSON.stringify(preview),
+    ids.orgA,
+    JSON.stringify(storedPreview),
   );
-  return {
+  const actionId = createSafeId<"outboundAction">();
+  await database.insert(outboundActions).values({
+    id: actionId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    chatThreadId,
     kind: "email.send",
     status: "pending",
-    expired: false,
     previewEncrypted: encrypted.ciphertext,
     previewIv: encrypted.iv,
     previewHash,
-    ...overrides,
-  };
+    // The database clock judges expiry, so it is set from it.
+    expiresAt: dbClock.fromNow(openForMs),
+    ...(ended === undefined ? {} : { status: ended, completedAt: EARLIER }),
+  });
+  return actionId;
 };
 
-const setup = ({
-  action,
-  executor,
-  confirmHash = previewHash,
-  claimSucceeds = true,
-  settlementFails = false,
-}: {
-  action: StoredAction | undefined;
-  executor?: OutboundActionExecutor;
-  confirmHash?: string;
-  /** Whether the conditional `pending -> sending` update matches a row. */
-  claimSucceeds?: boolean;
-  settlementFails?: boolean;
-}) => {
-  const updates: unknown[] = [];
-  const audits: unknown[] = [];
-  const executed: unknown[] = [];
-  const statements: string[] = [];
-  const dialect = new PgDialect();
-  const chain = {
-    select: () => chain,
-    from: () => chain,
-    where: () => chain,
-    limit: async () => (action ? [action] : []),
-    execute: async (statement: SQL) => {
-      const query = dialect.sqlToQuery(statement);
-      if (query.sql.includes("FOR UPDATE")) {
-        return action ? [{ id: actionId }] : [];
-      }
-      const assignments = query.sql.split("SET").at(1)?.split("WHERE").at(0);
-      expect(assignments).toBeDefined();
-      const update = Object.fromEntries(
-        Object.entries(getColumns(outboundActions)).flatMap(([key, column]) => {
-          const parameter = assignments
-            ?.match(new RegExp(`"${column.name}" = \\$(\\d+)`, "u"))
-            ?.at(1);
-          return parameter === undefined
-            ? []
-            : [[key, query.params.at(Number(parameter) - 1)]];
-        }),
-      );
-      updates.push(update);
-      statements.push(
-        query.sql
-          .replace(/\$(\d+)/gu, (_, parameter: string) =>
-            JSON.stringify(query.params.at(Number(parameter) - 1)),
-          )
-          .replace(/\s+/gu, " ")
-          .trim(),
-      );
-      const isClaim = query.params.includes("pending");
-      return [{ count: isClaim && !claimSucceeds ? 0 : 1 }];
-    },
+type ActionId = Awaited<ReturnType<typeof prepared>>;
+
+/** What is kept of the action, and the steps its history names. */
+const stored = async (actionId: ActionId) => {
+  const row =
+    (
+      await database
+        .select({
+          status: outboundActions.status,
+          providerMessageId: outboundActions.providerMessageId,
+          failureCode: outboundActions.failureCode,
+        })
+        .from(outboundActions)
+        .where(eq(outboundActions.id, actionId))
+    ).at(0) ?? panic("The action is gone");
+  const history = await database
+    .select({ metadata: auditLogs.metadata })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.resourceId, actionId),
+        eq(auditLogs.action, AUDIT_ACTION.EXECUTE),
+      ),
+    )
+    .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id));
+  return {
+    ...row,
+    history: history.map(({ metadata }) => metadata?.["operation"]),
   };
-  const recordingExecutor: OutboundActionExecutor | undefined =
-    executor === undefined
-      ? undefined
-      : async (context) => {
-          executed.push(context.preview);
-          return await executor(context);
-        };
-  const handler = createConfirmOutboundActionHandler({
-    "email.send": recordingExecutor,
-  });
-  type Context = Parameters<typeof handler.handler>[0];
-  const context = asTestRaw<Context>({
-    params: { actionId },
-    body: { previewHash: confirmHash },
-    safeDb: async (operation: (tx: unknown) => unknown) => {
-      if (settlementFails && executed.length > 0) {
-        return Result.err(new TypeError("settlement unavailable"));
-      }
-      return Result.ok(await operation(chain));
-    },
-    session: { activeOrganizationId: organizationId },
-    user: { id: toSafeId<"user">("user_1") },
-    memberRole: sessionMemberRole("member"),
-    recordAuditEvent: async (_tx: unknown, value: unknown) => {
-      audits.push(value);
-    },
-    request: new Request(
-      `https://api.example.test/v1/outbound-actions/${actionId}/confirm`,
-      { method: "POST" },
-    ),
-    route: "/v1/outbound-actions/:actionId/confirm",
-  });
-  return { audits, context, executed, handler, statements, updates };
 };
 
 const sends: OutboundActionExecutor = async () =>
   Result.ok({ providerMessageId: "provider-message-1" });
+const declines: OutboundActionExecutor = async () =>
+  Result.err({ failureCode: "recipient_rejected" });
 
-test("a confirm of the exact preview sends it once with the stored content", async () => {
-  const fixture = setup({ action: await storedAction(), executor: sends });
-  expect(await fixture.handler.handler(fixture.context)).toEqual({
-    status: "sent",
-    providerMessageId: "provider-message-1",
-    failureCode: null,
+type ConfirmOptions = {
+  executor?: OutboundActionExecutor | undefined;
+  hash?: string;
+  /** The database is out of reach once the provider has answered. */
+  lostAfterSending?: boolean;
+};
+
+const confirm = async (
+  actionId: ActionId,
+  {
+    executor = sends,
+    hash = previewHash,
+    lostAfterSending = false,
+  }: ConfirmOptions = {},
+) => {
+  const executed: unknown[] = [];
+  const handler = createConfirmOutboundActionHandler({
+    "email.send": async (context) => {
+      executed.push(context.preview);
+      return await executor(context);
+    },
   });
-  expect(fixture.executed).toEqual([preview]);
-  expect(fixture.updates).toEqual([
-    expect.objectContaining({ status: "sending" }),
-    expect.objectContaining({
-      status: "sent",
-      providerMessageId: "provider-message-1",
-    }),
-  ]);
-  for (const statement of fixture.statements) {
-    expect(statement).toContain(`"outbound_actions"."id" = "${actionId}"`);
-    expect(statement).toContain(
-      `"outbound_actions"."organization_id" = "${organizationId}"`,
-    );
-    expect(statement).toContain('"outbound_actions"."user_id" = "user_1"');
-  }
-  const claim = fixture.statements.find((statement) =>
-    statement.includes('"outbound_actions"."status" IN ("pending")'),
+  const connected = asTestRaw<SafeDb>(
+    createSafeDb(database, [], ids.orgA, ids.userA1),
   );
-  expect(claim).toBeDefined();
-  expect(claim).toContain(
-    `"outbound_actions"."preview_hash" = "${previewHash}"`,
-  );
-  expect(claim).toContain(
-    '"outbound_actions"."expires_at" > clock_timestamp()',
-  );
-  expect(
-    fixture.statements.find((statement) =>
-      statement.includes('SET "status" = "sent"'),
-    ),
-  ).toContain('"outbound_actions"."status" IN ("sending")');
-  expect(fixture.audits).toEqual([
-    expect.objectContaining({
-      resourceType: "outbound_action",
-      metadata: expect.objectContaining({ operation: "confirm" }),
+  const safeDb: SafeDb = async (run, retry) =>
+    lostAfterSending && executed.length > 0
+      ? Result.err(new DatabaseError({ message: "Connection lost" }))
+      : await connected(run, retry);
+  const answer = await handler.handler(
+    createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+      scopedDb: NO_DB,
+      safeDb,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      params: { actionId },
+      body: { previewHash: hash },
+      audit: createAuditRecorder({
+        organizationId: ids.orgA,
+        workspaceId: null,
+        userId: ids.userA1,
+        request: new Request("https://example.test/confirm"),
+        server: null,
+      }),
     }),
-    expect.objectContaining({
-      metadata: expect.objectContaining({ operation: "sent" }),
-    }),
-  ]);
+  );
+  return { answer, executed };
+};
+
+/** The confirm is refused, sends nothing and leaves the action as it was. */
+const refused = async (
+  actionId: ActionId,
+  expected: object,
+  options?: ConfirmOptions,
+) => {
+  const before = await stored(actionId);
+  const { answer, executed } = await confirm(actionId, options);
+  expect(answer).toMatchObject(expected);
+  expect(executed).toEqual([]);
+  expect(await stored(actionId)).toEqual(before);
+};
+
+const NOT_CONFIRMABLE = {
+  code: 409,
+  response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
+};
+
+const SENT = {
+  status: "sent",
+  providerMessageId: "provider-message-1",
+  failureCode: null,
+} as const;
+const DECLINED = {
+  status: "failed",
+  providerMessageId: null,
+  failureCode: "recipient_rejected",
+} as const;
+
+test("a confirm of the exact preview sends it, and a second confirm does not", async () => {
+  const actionId = await prepared();
+  const { answer, executed } = await confirm(actionId);
+  expect(answer).toEqual(SENT);
+  expect(executed).toEqual([preview]);
+  expect(await stored(actionId)).toEqual({
+    ...SENT,
+    history: ["confirm", "sent"],
+  });
+  await refused(actionId, NOT_CONFIRMABLE);
 });
 
-test("a settlement failure preserves the provider outcome without sending again", async () => {
-  for (const executor of [
-    sends,
-    async () => Result.err({ failureCode: "recipient_rejected" }),
-  ]) {
-    const fixture = setup({
-      action: await storedAction(),
-      executor,
-      settlementFails: true,
-    });
-    const result = await fixture.handler.handler(fixture.context);
-    expect(result).toEqual(
-      executor === sends
-        ? {
-            status: "sent",
-            providerMessageId: "provider-message-1",
-            failureCode: null,
-          }
-        : {
-            status: "failed",
-            providerMessageId: null,
-            failureCode: "recipient_rejected",
-          },
-    );
-    expect(fixture.executed).toEqual([preview]);
-    expect(fixture.updates).toEqual([
-      expect.objectContaining({ status: "sending" }),
-    ]);
-  }
+test("a provider refusal is stored with its code and not sent again", async () => {
+  const actionId = await prepared();
+  const { answer } = await confirm(actionId, { executor: declines });
+  expect(answer).toEqual(DECLINED);
+  expect(await stored(actionId)).toEqual({
+    ...DECLINED,
+    history: ["confirm", "failed"],
+  });
+  await refused(actionId, NOT_CONFIRMABLE);
 });
 
-test("an interrupted provider call stays sending with an unknown outcome, never failed", async () => {
-  const fixture = setup({
-    action: await storedAction(),
+test("an interrupted provider call stays sending with an unknown outcome and is not sent again", async () => {
+  const actionId = await prepared();
+  const unknown = {
+    status: "sending",
+    providerMessageId: null,
+    failureCode: OUTBOUND_FAILURE_OUTCOME_UNKNOWN,
+  } as const;
+  const { answer, executed } = await confirm(actionId, {
     executor: async () => {
       throw new TypeError("connection reset after the request was sent");
     },
   });
-  expect(await fixture.handler.handler(fixture.context)).toEqual({
-    status: "sending",
-    providerMessageId: null,
-    failureCode: OUTBOUND_FAILURE_OUTCOME_UNKNOWN,
+  expect(answer).toEqual(unknown);
+  expect(executed).toEqual([preview]);
+  expect(await stored(actionId)).toEqual({
+    ...unknown,
+    history: ["confirm", "sending"],
   });
-  expect(fixture.executed).toEqual([preview]);
-  expect(fixture.updates).toEqual([
-    expect.objectContaining({ status: "sending" }),
-    expect.objectContaining({
+  await refused(actionId, NOT_CONFIRMABLE);
+});
+
+test("the provider's answer is reported even when it cannot be stored, and nothing is sent again", async () => {
+  for (const [executor, outcome] of [
+    [sends, SENT],
+    [declines, DECLINED],
+  ] as const) {
+    const actionId = await prepared();
+    const { answer, executed } = await confirm(actionId, {
+      executor,
+      lostAfterSending: true,
+    });
+    expect(answer).toEqual(outcome);
+    expect(executed).toEqual([preview]);
+    expect(await stored(actionId)).toMatchObject({
       status: "sending",
-      providerMessageId: null,
-      failureCode: OUTBOUND_FAILURE_OUTCOME_UNKNOWN,
-      completedAt: null,
-    }),
-  ]);
+      history: ["confirm"],
+    });
+    await refused(actionId, NOT_CONFIRMABLE);
+  }
 });
 
 test("approval of a different sender, audience, content or reply never dispatches the current draft", async () => {
@@ -271,122 +295,51 @@ test("approval of a different sender, audience, content or reply never dispatche
     ],
     inReplyTo: "<thread@example.test>",
   } satisfies Required<Omit<OutboundEmailPreview, "kind">>;
-  const action = await storedAction();
+  const actionId = await prepared();
   for (const [field, value] of Object.entries(reviewedFields)) {
-    const fixture = setup({
-      action,
-      executor: sends,
-      confirmHash: outboundPreviewHash({ ...preview, [field]: value }),
+    await refused(actionId, NOT_CONFIRMABLE, {
+      hash: outboundPreviewHash({ ...preview, [field]: value }),
     });
-    expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-      code: 409,
-      response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-    });
-    expect(fixture.executed).toEqual([]);
-    expect(fixture.updates).toEqual([]);
   }
 });
 
-test("an action that is not pending is never sent again", async () => {
-  for (const status of ["sending", "sent", "failed", "discarded", "expired"]) {
-    const fixture = setup({
-      action: await storedAction({ status }),
-      executor: sends,
-    });
-    expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-      code: 409,
-      response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-    });
-    expect(fixture.executed).toEqual([]);
+test("a discarded or expired action is not sent", async () => {
+  for (const options of [
+    { openForMs: 0 },
+    { ended: "discarded" },
+    { ended: "expired" },
+  ] satisfies PreparedOptions[]) {
+    await refused(await prepared(options), NOT_CONFIRMABLE);
   }
-});
-
-test("an expired preview is not sent", async () => {
-  const fixture = setup({
-    action: await storedAction({ expired: true }),
-    executor: sends,
-  });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 409,
-    response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-  });
-  expect(fixture.executed).toEqual([]);
-  expect(fixture.updates).toEqual([]);
-});
-
-test("an action that expires between the read and the claim is not sent", async () => {
-  // Unexpired when read; the claim's database-clock expiry check then matches
-  // no row.
-  const fixture = setup({
-    action: await storedAction(),
-    executor: sends,
-    claimSucceeds: false,
-  });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 409,
-    response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-  });
-  expect(fixture.executed).toEqual([]);
-});
-
-test("a confirm that loses the claim to a concurrent one sends nothing", async () => {
-  const fixture = setup({
-    action: await storedAction(),
-    executor: sends,
-    claimSucceeds: false,
-  });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 409,
-    response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-  });
-  expect(fixture.executed).toEqual([]);
-  expect(fixture.audits).toEqual([]);
 });
 
 test("a stored preview that no longer matches its hash is refused", async () => {
-  const tampered = await encryptContent(
-    organizationId,
-    JSON.stringify({ ...preview, to: [{ address: "attacker@example.test" }] }),
-  );
-  const fixture = setup({
-    action: await storedAction({
-      previewEncrypted: tampered.ciphertext,
-      previewIv: tampered.iv,
-    }),
-    executor: sends,
+  const actionId = await prepared({
+    storedPreview: { ...preview, to: [{ address: "someone@example.test" }] },
   });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 500,
-  });
-  expect(fixture.executed).toEqual([]);
+  await refused(actionId, { code: 500 });
 });
 
 test("a kind without a provider cannot be confirmed", async () => {
-  const fixture = setup({ action: await storedAction() });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
+  const actionId = await prepared();
+  const handler = createConfirmOutboundActionHandler({
+    "email.send": undefined,
+  });
+  expect(
+    await handler.handler(
+      createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+        scopedDb: NO_DB,
+        safeDb: createSafeDb(database, [], ids.orgA, ids.userA1),
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        params: { actionId },
+        body: { previewHash },
+        audit: async () => panic("A refused confirm recorded an event"),
+      }),
+    ),
+  ).toMatchObject({
     code: 409,
     response: { code: OUTBOUND_ACTION_REFUSAL_CODE.unavailable },
   });
-  expect(fixture.updates).toEqual([]);
-});
-
-test("a provider refusal settles the action as failed with its code", async () => {
-  const fixture = setup({
-    action: await storedAction(),
-    executor: async () => Result.err({ failureCode: "recipient_rejected" }),
-  });
-  expect(await fixture.handler.handler(fixture.context)).toEqual({
-    status: "failed",
-    providerMessageId: null,
-    failureCode: "recipient_rejected",
-  });
-});
-
-test("another user's or a missing action is not found", async () => {
-  const fixture = setup({ action: undefined, executor: sends });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 404,
-    response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notFound },
-  });
-  expect(fixture.executed).toEqual([]);
+  expect(await stored(actionId)).toMatchObject({ status: "pending" });
 });

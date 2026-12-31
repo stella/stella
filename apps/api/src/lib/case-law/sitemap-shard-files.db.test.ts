@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -424,7 +424,7 @@ test(
     let run = 0;
     await assertProperty(
       "a stored file answers exactly as the live read of the same shard state",
-      fc.asyncProperty(monthArbitrary, async ({ undated, documents, cuts }) => {
+      fc.property(monthArbitrary, async ({ undated, documents, cuts }) => {
         await resetFixture();
         run += 1;
         const year = undated ? "undated" : String(1900 + run);

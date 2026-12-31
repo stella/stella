@@ -1,9 +1,6 @@
 import { panic } from "better-result";
 
-import {
-  isEligibleLegislationExpression,
-  legislationWindowEnd,
-} from "@stll/api-contract/legislation-expression";
+import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import { versionCoversDate } from "@stll/api-contract/statute-version";
@@ -34,38 +31,50 @@ export const mergeHistory = (
   };
 };
 
-/** The end of a version's window in words, a day of it formatted by `date`. */
-export const windowEndLabel = (
-  version: ProvisionVersion,
+/** Both bounds of a version, with the publisher's stated limit where given. */
+export const windowLabel = (
+  { versionValidFrom, windowEnd }: ProvisionVersion,
   {
     date,
     t,
   }: {
     date: (value: string) => string;
-    t: (key: "timelineOpenEnd" | "timelineEndNotStated") => string;
+    t: (
+      key:
+        | "timelineOpenStart"
+        | "timelineOpenEnd"
+        | "timelineEndNotStated"
+        | "timelineStatedUntil"
+        | "timelineWordingStatedUntil",
+      values?: { date: string; from?: string },
+    ) => string;
   },
 ): string => {
-  const end = legislationWindowEnd(version);
-  switch (end.type) {
+  const from = versionValidFrom === null ? null : date(versionValidFrom);
+  const start = from ?? t("timelineOpenStart");
+  switch (windowEnd.type) {
     case "ended":
-      return date(end.on);
+      return `${start} – ${date(windowEnd.on)}`;
+    case "stated-until": {
+      const until = date(windowEnd.on);
+      return from === null
+        ? t("timelineStatedUntil", { date: until })
+        : t("timelineWordingStatedUntil", { from, date: until });
+    }
     case "open":
-      return t("timelineOpenEnd");
+      return `${start} – ${t("timelineOpenEnd")}`;
     case "not-stated":
-      return t("timelineEndNotStated");
+      return `${start} – ${t("timelineEndNotStated")}`;
     default:
-      return panic("Unknown window end", end satisfies never);
+      return panic("Unknown window end", windowEnd satisfies never);
   }
 };
 
-/**
- * Whether a version is in force today: its window covers the day, and its
- * status is one the window answers. A publisher statement (`unknown`,
- * `repealed`, `draft`) is never overridden by dates.
- */
+/** Publisher statements stand even when the displayed UTC day falls in the window. */
 export const isCurrentVersion = (version: ProvisionVersion, today: string) =>
   isLegislationWindowStatus(version.documentStatus) &&
-  versionCoversDate(version, today);
+  versionCoversDate(version, today) &&
+  (version.windowEnd.type !== "stated-until" || today < version.windowEnd.on);
 
 export const versionWording = (version: ProvisionVersion) => {
   switch (version.status) {
@@ -114,6 +123,7 @@ const drawnEnd = (
 ): string | number => {
   switch (end.type) {
     case "ended":
+    case "stated-until":
       return end.on;
     case "open":
       return edge;
@@ -131,7 +141,9 @@ const drawnEnd = (
  */
 export const timelineWindows = (items: ProvisionVersion[], today: string) => {
   const bounds = items
-    .flatMap((item) => [item.versionValidFrom, item.versionValidTo])
+    .flatMap(({ versionValidFrom, windowEnd }) =>
+      "on" in windowEnd ? [versionValidFrom, windowEnd.on] : [versionValidFrom],
+    )
     .filter((date) => date !== null)
     .map((date) => new Date(date).getTime());
   const now = new Date(today).getTime();
@@ -142,7 +154,7 @@ export const timelineWindows = (items: ProvisionVersion[], today: string) => {
     domain: [new Date(minimum - padding), new Date(maximum + padding)] as const,
     rows: items.map((item) => {
       const start = new Date(item.versionValidFrom ?? minimum - padding);
-      const end = legislationWindowEnd(item);
+      const end = item.windowEnd;
       return {
         id: item.documentId,
         current: isCurrentVersion(item, today),

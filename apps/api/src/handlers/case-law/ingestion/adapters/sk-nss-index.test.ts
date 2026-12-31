@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   decodeSourceRawEnvelope,
@@ -251,9 +251,9 @@ describe("court legal sentences", () => {
 
   test("the stored payload rebuilds the same record", () => {
     const sentences = buildSkNssSentences(skNssIndexEntry());
-    expect(
-      skNssSentencesImport.reparseStoredRaw(stored(sentences)),
-    ).toMatchObject({ type: "parsed", result: sentences });
+    expect(skNssSentencesImport.reparseStoredRaw(stored(sentences))).toEqual(
+      expect.objectContaining({ type: "parsed", result: sentences }),
+    );
   });
 });
 
@@ -296,8 +296,8 @@ const storedRowOf = (result: IngestionResult): unknown =>
   );
 
 describe("the publisher's row in the stored payload", () => {
-  test("sk-nss-sentences stored row rebuilds the first build", () => {
-    assertProperty(
+  test("sk-nss-sentences stored row rebuilds the first build", async () => {
+    await assertProperty(
       "sk-nss-sentences stored row rebuilds the first build",
       fc.property(statedRow, (entry) => {
         const built = buildSkNssSentences(entry);
@@ -316,7 +316,7 @@ describe("the publisher's row in the stored payload", () => {
     const pdf = skNssIndexPdf();
     await assertProperty(
       "sk-nss-index stored row rebuilds the first build",
-      fc.asyncProperty(statedRow, async (entry) => {
+      fc.property(statedRow, async (entry) => {
         const built = await builtSkNssIndexDecision(entry, pdf);
         const {
           hesla_pre_evidenciu: _keywords,

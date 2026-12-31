@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -118,10 +118,15 @@ describe.skipIf(!enabled)("stored total planning on PostgreSQL 18", () => {
         name: "Other planner source",
       })),
     ]);
+    await db.execute(sql`ANALYZE case_law_sources`);
+  });
+
+  beforeEach(async () => {
+    // The index-only scan adds 19,000 rows to the same temporary table.
+    await db.execute(sql`TRUNCATE pg_temp.case_law_decisions`);
     await db.execute(sql`INSERT INTO case_law_decisions (id, case_number, country, court, language, source_id)
       SELECT uuidv7(), id::text, 'CZE', 'Court', 'cs', CASE WHEN id <= 700 THEN ${first}::uuid ELSE ${second}::uuid END
       FROM generate_series(1, 1000) id`);
-    await db.execute(sql`ANALYZE case_law_sources`);
     await db.execute(sql`ANALYZE case_law_decisions`);
   });
 

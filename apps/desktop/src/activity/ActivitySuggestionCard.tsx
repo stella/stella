@@ -15,14 +15,10 @@ import type {
 import { HostAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
 import { CopyButton } from "@stll/ui/copy-button";
 import type { DayCalendarRange } from "@stll/ui/day-calendar.logic";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
@@ -92,6 +88,9 @@ export type StoredSuggestionEdit = {
   /** The minutes the member says were worked, `null` for what was
    * recorded. */
   workedMinutes: number | null;
+  /** What the member typed for them, so an unfinished text outlives the open
+   * row; `null` while nothing was typed. */
+  workedText: string | null;
   /** What a guided draft classified the entry as, for the chosen matter. */
   classification: DesktopTimeEntryClassification | null;
   /** What the last applied stella AI change replaced, for Undo. */
@@ -118,7 +117,7 @@ export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
 export type SuggestionEditChange = Partial<
   Pick<
     StoredSuggestionEdit,
-    "matter" | "narrative" | "classification" | "workedMinutes"
+    "matter" | "narrative" | "classification" | "workedMinutes" | "workedText"
   >
 > & { billable?: boolean };
 
@@ -298,6 +297,15 @@ const shouldHandleSuggestionShortcut = ({
   if (!inCard) {
     return false;
   }
+  // Hover opens a detail without moving focus out of the card.
+  if (
+    shortcut === "close" &&
+    cardElement?.querySelector(
+      ":is([data-slot=dotted-detail], [data-slot=ai-label])[data-popup-open]",
+    )
+  ) {
+    return false;
+  }
   // In text, ⌘/Ctrl+Backspace deletes words, never the suggestion.
   const editingText =
     target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
@@ -333,9 +341,10 @@ const CardWorkedMinutes = ({
       </span>
       <WorkedMinutesField
         disabled={disabled}
-        onChange={(workedMinutes) => onEdit({ workedMinutes })}
+        onChange={onEdit}
         recordedMinutes={suggestion.workedMinutes}
         workedMinutes={edit.workedMinutes}
+        workedText={edit.workedText}
       />
     </div>
   ) : null;
@@ -763,9 +772,7 @@ const SelectedRangeFields = ({
         </p>
       ) : (
         <p className="text-muted-foreground text-xs tabular-nums">
-          {durationMs < range.endMs - range.startMs
-            ? t("rangeDraftedLeftOut", { duration: durationLabel(durationMs) })
-            : durationLabel(durationMs)}
+          {durationLabel(durationMs)}
         </p>
       )}
     </div>
@@ -1132,7 +1139,7 @@ const DraftSendsList = ({
   const lines = DRAFT_SENDS_LINES.filter(([kind]) => sends[kind].length > 0);
   // A range with nothing recorded sends no names at all, and says so.
   const list = (
-    <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty">
+    <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty wrap-anywhere">
       {lines.length === 0 ? (
         <p>{t("aiDraftSendsNothingRecorded")}</p>
       ) : (
@@ -1154,15 +1161,17 @@ const DraftSendsList = ({
   return (
     <div data-activity-draft-sends="">
       {drafted ? (
-        <Collapsible className="flex flex-col gap-1">
-          <CollapsibleTrigger
-            className="self-start"
-            render={<Button size="inline" variant="link" />}
-          >
-            {t("aiDraftWhatIsSent")}
-          </CollapsibleTrigger>
-          <CollapsiblePanel>{list}</CollapsiblePanel>
-        </Collapsible>
+        <DottedDetail
+          structured
+          title={t("aiDraftWhatIsSent")}
+          detail={
+            <ScrollArea className="max-h-[min(16rem,calc(var(--available-height)-5rem))]">
+              {list}
+            </ScrollArea>
+          }
+        >
+          {t("aiDraftWhatIsSent")}
+        </DottedDetail>
       ) : (
         list
       )}
@@ -1537,30 +1546,36 @@ const EarlierEntries = ({
   if (entries.length === 0) {
     return null;
   }
+  const label = t("aiDraftEarlierEntries", { count: entries.length });
   return (
-    <Collapsible>
-      <CollapsibleTrigger
-        render={<Button className="self-start" size="xs" variant="ghost" />}
+    <div className="text-muted-foreground text-xs">
+      <DottedDetail
+        structured
+        title={label}
+        detail={
+          <ScrollArea className="max-h-[min(16rem,calc(var(--available-height)-5rem))]">
+            <ul className="flex list-disc flex-col gap-1.5 ps-4 text-xs">
+              {entries.map((entry) => (
+                <li key={entry.id}>
+                  <span className="text-muted-foreground tabular-nums">
+                    {format.dateTime(calendarDate(entry.dateWorked), {
+                      dateStyle: "medium",
+                    })}
+                    {" · "}
+                    {durationLabel(entry.durationMinutes * 60_000)}
+                  </span>
+                  <bdi className="mt-0.5 block text-pretty wrap-anywhere">
+                    {entry.narrative}
+                  </bdi>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
+        }
       >
-        {t("aiDraftEarlierEntries", { count: entries.length })}
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <ul className="flex flex-col gap-1.5 text-xs">
-          {entries.map((entry) => (
-            <li className="flex flex-col gap-0.5" key={entry.id}>
-              <span className="text-muted-foreground tabular-nums">
-                {format.dateTime(calendarDate(entry.dateWorked), {
-                  dateStyle: "medium",
-                })}
-                {" · "}
-                {durationLabel(entry.durationMinutes * 60_000)}
-              </span>
-              <bdi className="text-pretty">{entry.narrative}</bdi>
-            </li>
-          ))}
-        </ul>
-      </CollapsiblePanel>
-    </Collapsible>
+        {label}
+      </DottedDetail>
+    </div>
   );
 };
 

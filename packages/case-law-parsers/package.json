@@ -83,6 +83,7 @@
       "types": "./src/courtlistener/opinion-row.ts",
       "import": "./src/courtlistener/opinion-row.ts"
     },
+    "./courtlistener/opinion-row.fixtures": "./src/courtlistener/opinion-row.fixtures.ts",
     "./courtlistener/outcome": {
       "types": "./src/courtlistener/outcome.ts",
       "import": "./src/courtlistener/outcome.ts"

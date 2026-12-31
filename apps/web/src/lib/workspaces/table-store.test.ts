@@ -86,6 +86,8 @@ const {
 } = await import("@/lib/workspaces/table-store");
 const { usePortraitRevealStore } =
   await import("@/lib/workspaces/portrait-reveal-store");
+const { usePageNumbersStore } =
+  await import("@/lib/workspaces/page-numbers-store");
 
 const v1 = { workspaceId: "ws-1", viewId: "v1" };
 const v2 = { workspaceId: "ws-1", viewId: "v2" };
@@ -99,6 +101,7 @@ const findOf = ({ workspaceId, viewId }: typeof v1) =>
 beforeEach(() => {
   useTableStore.setState(EMPTY_TABLE_VIEW_RECORDS);
   usePortraitRevealStore.setState({ revealed: {} });
+  usePageNumbersStore.setState({ shown: {} });
   stored.clear();
 });
 
@@ -114,6 +117,51 @@ test("the persisted key is written at the current version", () => {
     },
     version: TABLE_STORE_VERSION,
   });
+});
+
+const storedPageNumbers = () =>
+  stored.get(userStorageKey("stella:page-numbers")) ?? null;
+
+test("page numbers are kept per view, apart from the column widths", () => {
+  const { setShown } = usePageNumbersStore.getState();
+  setShown(v1, true);
+  setShown(otherMatter, true);
+  setShown(v2, true);
+  setShown(v2, false);
+
+  expect(JSON.parse(storedPageNumbers() ?? "null")).toEqual({
+    state: { shown: { "ws-1": { v1: true }, "ws-2": { v1: true } } },
+    version: 1,
+  });
+  expect(stored.get(userStorageKey("stella:table")) ?? "").not.toContain(
+    "shown",
+  );
+});
+
+test("a view that is gone takes its page numbers with it", () => {
+  const { setShown } = usePageNumbersStore.getState();
+  setShown(v1, true);
+  setShown(v2, true);
+  setShown(otherMatter, true);
+
+  useTableStore.getState().reconcileViews("ws-1", ["v2"]);
+  expect(usePageNumbersStore.getState().shown).toEqual({
+    "ws-1": { v2: true },
+    "ws-2": { v1: true },
+  });
+  useTableStore.getState().dropMatter("ws-2");
+  expect(usePageNumbersStore.getState().shown).toEqual({
+    "ws-1": { v2: true },
+  });
+});
+
+test("a stored choice that cannot be read leaves page numbers off", async () => {
+  stored.set(
+    userStorageKey("stella:page-numbers"),
+    JSON.stringify({ state: { shown: { "ws-1": { v1: "yes" } } }, version: 1 }),
+  );
+  await usePageNumbersStore.persist.rehydrate();
+  expect(usePageNumbersStore.getState().shown).toEqual({});
 });
 
 test("runs from memory when the localStorage getter throws", () => {
@@ -320,6 +368,19 @@ describe("reconciling the store against a matter's views", () => {
 
     useTableStore.getState().dropMatter("ws-1");
     expect(usePortraitRevealStore.getState().revealed).toEqual({
+      "ws-2": { v1: true },
+    });
+  });
+
+  test("a phone goes back to the list for one view alone", () => {
+    const portrait = usePortraitRevealStore.getState();
+    portrait.reveal(v1);
+    portrait.reveal(v2);
+    portrait.reveal(otherMatter);
+
+    portrait.conceal(v1);
+    expect(usePortraitRevealStore.getState().revealed).toEqual({
+      "ws-1": { v2: true },
       "ws-2": { v1: true },
     });
   });

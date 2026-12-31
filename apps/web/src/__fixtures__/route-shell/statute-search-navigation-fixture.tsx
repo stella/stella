@@ -1,9 +1,9 @@
+import messages from "@/i18n/namespaces/en/core.json";
 import { expect, test } from "bun:test";
 import { panic, TaggedError } from "better-result";
 
 import type { api } from "@/lib/api";
 import type { PublicLawData } from "@/lib/public-law-api";
-import type { StatuteListItem } from "@/features/statutes/queries/statutes";
 import { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -36,7 +36,7 @@ const statute = {
   validity: "in-force",
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
-} satisfies StatuteListItem;
+} satisfies StatutesResponse["items"][number];
 
 const statutesResponse = {
   items: [statute],
@@ -47,6 +47,8 @@ const statutesResponse = {
 export const declareStatuteSearchNavigationCases = (
   fixture: FixtureRuntime,
 ) => {
+  const retryButton = () => button(messages.common.retry);
+
   test("a failed statute route retries its unchanged search", async () => {
     const { Route } = await import("@/routes/law/$country/statutes/index");
     const originalLoader = Route.options.loader;
@@ -84,12 +86,12 @@ export const declareStatuteSearchNavigationCases = (
             (match) => match.routeId === "/law/$country/statutes/",
           )?.status,
         ).toBe("error");
-        expect(button("Retry")).not.toBeNull();
+        expect(retryButton()).not.toBeNull();
       });
       const failedSearch = runtime.router.state.location.search;
       const failedLoaderCalls = loaderCalls;
       fails = false;
-      fixture.act(() => button("Retry")?.click());
+      fixture.act(() => retryButton()?.click());
       await fixture.waitFor(() => {
         expect(loaderCalls).toBeGreaterThan(failedLoaderCalls);
         expect(runtime.router.state.location.search).toEqual(failedSearch);
@@ -133,12 +135,12 @@ export const declareStatuteSearchNavigationCases = (
             (match) => match.routeId === "/law/cases/",
           )?.status,
         ).toBe("error");
-        expect(button("Retry")).not.toBeNull();
+        expect(retryButton()).not.toBeNull();
       });
       const failedSearch = runtime.router.state.location.search;
       const failedLoaderCalls = loaderCalls;
       fails = false;
-      fixture.act(() => button("Retry")?.click());
+      fixture.act(() => retryButton()?.click());
       await fixture.waitFor(() => {
         expect(loaderCalls).toBeGreaterThan(failedLoaderCalls);
         expect(runtime.router.state.location.search).toEqual(failedSearch);
@@ -156,12 +158,15 @@ export const declareStatuteSearchNavigationCases = (
 
   test("statute list keeps search and filters after a server failure, then retries successfully", async () => {
     let listReads = 0;
+    // A public page loads once more after it mounts, so the server fails until
+    // the person retries, not only for the first read.
+    let fails = true;
     fixture.state.audience = "anonymous";
     fixture.state.response = (request) => {
       const pathname = new URL(request.url).pathname;
       if (pathname === "/v1/law/statutes") {
         listReads += 1;
-        if (listReads === 1) {
+        if (fails) {
           return Response.json(
             { message: "Corpus unavailable" },
             { status: 503 },
@@ -182,17 +187,21 @@ export const declareStatuteSearchNavigationCases = (
           "Search is temporarily unavailable",
         );
         expect(button("Filters")).not.toBeNull();
-        expect(button("Retry")).not.toBeNull();
+        expect(retryButton()).not.toBeNull();
+        expect(runtime.router.state.isLoading).toBe(false);
+        expect(runtime.queryClient.isFetching()).toBe(0);
       });
+      const failedReads = listReads;
+      fails = false;
       fixture.act(() => {
-        button("Retry")?.click();
+        retryButton()?.click();
       });
       await fixture.waitFor(() => {
         expect(document.body.textContent).toContain("Fixture act");
         expect(searchInput()).not.toBeNull();
         expect(button("Filters")).not.toBeNull();
       });
-      expect(listReads).toBeGreaterThan(1);
+      expect(listReads).toBeGreaterThan(failedReads);
       expect(runtime.caughtErrors.length).toBeGreaterThan(0);
       expect(runtime.caughtErrors.every((error) => APIError.is(error) && error.status === 503)).toBe(true);
     } finally {
@@ -218,7 +227,7 @@ export const declareStatuteSearchNavigationCases = (
       await fixture.waitFor(() => {
         expect(document.querySelector('[role="alert"]')).not.toBeNull();
         expect(button("Filters")).not.toBeNull();
-        expect(button("Retry")).toBeNull();
+        expect(retryButton()).toBeNull();
       });
       expect(searchInput()).not.toBeNull();
       expect(runtime.caughtErrors.some((error) => APIError.is(error) && error.status === 400)).toBe(true);

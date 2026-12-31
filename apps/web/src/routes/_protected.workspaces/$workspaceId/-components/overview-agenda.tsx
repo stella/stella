@@ -6,19 +6,13 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
-import {
-  CheckCircle2Icon,
-  PlusIcon,
-  SquareCheckIcon,
-  WorkflowIcon,
-} from "@stll/ui/icons";
+import { CheckCircle2Icon, PlusIcon, SquareCheckIcon } from "@stll/ui/icons";
 import {
   ListEmpty,
   ListGroupCount,
   ListItem,
   ListItemActions,
   ListItemContent,
-  ListItemTitle,
 } from "@stll/ui/list";
 import {
   List,
@@ -27,7 +21,6 @@ import {
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
-  ListItemMedia,
 } from "@stll/ui/list-shell";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -49,8 +42,10 @@ import { detached } from "@/lib/detached";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
+import { OVERVIEW_AGENDA_LEAD_CLASS } from "@/routes/_protected.workspaces/$workspaceId/-components/overview-view.pending";
 
 type AgendaTask = {
+  updatedAt: string;
   assignedTo: string | null;
   assignedToDeletedAt: string | null;
   assignedToImage: string | null;
@@ -71,7 +66,6 @@ const toDateTimeEpoch = (value: string): number => {
 };
 
 type OverviewAgendaProps = {
-  runningWorkflowCount: number;
   tasks: readonly AgendaTask[];
   /** The matter's Tasks view; absent when the matter has none. */
   tasksViewId: string | undefined;
@@ -80,7 +74,6 @@ type OverviewAgendaProps = {
 };
 
 export const OverviewAgenda = ({
-  runningWorkflowCount,
   tasks,
   tasksViewId,
   totalCount,
@@ -168,27 +161,6 @@ export const OverviewAgenda = ({
             workspaceId={workspaceId}
           />
         ))}
-        {runningWorkflowCount > 0 && (
-          <ListItem
-            render={
-              <Link
-                params={{ workspaceId }}
-                to="/workspaces/$workspaceId/workflows"
-              />
-            }
-          >
-            <ListItemMedia>
-              <WorkflowIcon />
-            </ListItemMedia>
-            <ListItemContent>
-              <ListItemTitle>
-                {t("workspaces.overview.runningWorkflows", {
-                  count: runningWorkflowCount,
-                })}
-              </ListItemTitle>
-            </ListItemContent>
-          </ListItem>
-        )}
       </List>
     </EntityActions>
   );
@@ -226,12 +198,17 @@ const AgendaRow = ({
     detached(
       completing.run(
         async () =>
-          await changeStatus(task.entityId, TASK_STATUS.DONE, shownStatus),
+          await changeStatus(
+            task.entityId,
+            TASK_STATUS.DONE,
+            shownStatus,
+            task.updatedAt,
+          ),
       ),
       "overview-agenda.complete-task",
     );
   const isOverdue = task.dueDate !== null && isPast(task.dueDate);
-  const status = statusAction(task.entityId, shownStatus);
+  const status = statusAction(task.entityId, shownStatus, task.updatedAt);
   const due = task.dueDate !== null && (
     <span
       className={cn(
@@ -281,7 +258,9 @@ const AgendaRow = ({
         )}
         <ListItemContent>
           <div
-            className={cn("flex min-w-0 flex-col", isLead && "gap-1 py-2.5")}
+            className={cn(
+              isLead ? OVERVIEW_AGENDA_LEAD_CLASS : "flex min-w-0 flex-col",
+            )}
           >
             <Button
               className="static min-w-0 justify-start after:absolute after:inset-0"
@@ -290,7 +269,7 @@ const AgendaRow = ({
             >
               <TruncatedText
                 className={cn(
-                  "min-w-0 text-start",
+                  "min-w-0",
                   isLead
                     ? HEADING_VARIANT_CLASS_NAMES.title
                     : "text-sm font-medium",

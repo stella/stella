@@ -387,7 +387,7 @@ test("credential mutation failures return typed errors and release the store loc
     expect(failed.isErr()).toBe(true);
     if (failed.isErr()) {
       expect(failed.error._tag).toBe("TokenRefreshError");
-      expect(failed.error.cause).toMatchObject({ cause });
+      expect(failed.error.cause).toEqual(expect.objectContaining({ cause }));
     }
     const recovered = await updateCredentialFile(configDir, (file) => ({
       status: "updated",

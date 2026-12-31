@@ -43,7 +43,8 @@ import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphens } from "@stll/legal-ast/word-hyphens";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { withoutCaptions } from "./caption-paragraphs";
+import { captionPlan, withoutCaptions } from "./caption-paragraphs";
+import { columnEditions } from "./column-editions";
 import { createColumnWork } from "./column-work";
 import {
   composeFrontMatter,
@@ -55,15 +56,11 @@ import {
   unrecognizedOpinionType,
 } from "./opinion-class";
 import { otherColumnsOf, type OtherTextColumn } from "./other-columns";
-import {
-  COURTLISTENER_TEXT_LIMITS,
-  createTextBudget,
-  type TextBudget,
-  type TextCounts,
-  type TextUnit,
-} from "./outcome";
+import { createTextBudget, type TextCounts, type TextUnit } from "./outcome";
+import { readingRecord } from "./reading-record";
 import { chooseRenderings, type Rendering } from "./rendering-sets";
 import {
+  columnEditionId,
   type CourtListenerTextOpinion,
   type OpinionTextSelection,
   selectOpinionText,
@@ -98,15 +95,17 @@ type OpinionTextReport = {
   readonly duplicateCaptionParagraphs: number;
 };
 
-type HeldReason = Extract<
-  CourtListenerRejectionReason,
-  | "no-usable-text"
-  | "requires-assets"
-  | "over-limit"
-  | "unresolved-overlap"
-  | "unknown-role"
-  | "decoded-markup"
->;
+type HeldReason =
+  | "columns hold different decisions"
+  | Extract<
+      CourtListenerRejectionReason,
+      | "no-usable-text"
+      | "requires-assets"
+      | "over-limit"
+      | "unresolved-overlap"
+      | "unknown-role"
+      | "decoded-markup"
+    >;
 
 export type CourtListenerTextOutcome =
   | {
@@ -121,19 +120,7 @@ export type CourtListenerTextOutcome =
         summary: string;
       };
       readonly citationScopes: readonly CitationOpinionScope[];
-      readonly principal: {
-        readonly body: string;
-        /** Whitespace-collapsed principal length in Unicode code points. */
-        readonly length: number;
-        readonly bodyParagraphCount: number;
-        /** Supported full and short citations, excluding note and apparatus text. */
-        readonly inBodyCitationCount:
-          | { readonly status: "counted"; readonly count: number }
-          | {
-              readonly status: "unavailable";
-              readonly reason: "scan-work-limit";
-            };
-      };
+      readonly principal: ReturnType<typeof principalReport>;
       readonly opinions: readonly OpinionTextReport[];
     }
   | {
@@ -197,8 +184,9 @@ type ScopedRow = {
 const scopeRow = (
   { row, type }: CourtListenerTextOpinion,
   units: readonly TextUnit[],
+  scopeId = row.id,
 ): ScopedRow => {
-  const base = `cl-opinion:${row.id}`;
+  const base = `cl-opinion:${scopeId}`;
   const scopes: CitationOpinionScope[] = [];
   const principal: TextUnit[] = [];
   let proven = 0;
@@ -261,6 +249,31 @@ const scopeRow = (
   };
 };
 
+const unitReport = (units: readonly TextUnit[]) => {
+  const counts = new Map<string, number>();
+  let interrupted = false;
+  let resumedPrincipalRuns = 0;
+  for (const unit of units) {
+    const unknown = unrecognizedOpinionType(unit.domType);
+    if (unknown !== null) {
+      counts.set(unknown, (counts.get(unknown) ?? 0) + 1);
+    }
+    if (unit.position === "nested") {
+      interrupted = true;
+    } else if (
+      unit.kind === "opinion" &&
+      unit.position === "row" &&
+      interrupted
+    ) {
+      resumedPrincipalRuns++;
+      interrupted = false;
+    }
+  }
+  return {
+    unknownOpinionTypes: Object.fromEntries(counts),
+    resumedPrincipalRuns,
+  };
+};
 const report = (
   { row, type }: CourtListenerTextOpinion,
   selection: OpinionTextSelection,
@@ -288,56 +301,9 @@ const report = (
   coverage: scoped?.coverage ?? null,
   scopes: scoped?.scopes.length ?? 0,
   classConflicts: scoped?.classConflicts ?? 0,
-  unknownOpinionTypes: (() => {
-    const counts = new Map<string, number>();
-    if (selection.status === "parsed") {
-      for (const unit of selection.text.units) {
-        const unknown = unrecognizedOpinionType(unit.domType);
-        if (unknown !== null) {
-          counts.set(unknown, (counts.get(unknown) ?? 0) + 1);
-        }
-      }
-    }
-    return Object.fromEntries(counts);
-  })(),
-  resumedPrincipalRuns: (() => {
-    let interrupted = false;
-    let resumed = 0;
-    if (selection.status === "parsed") {
-      for (const unit of selection.text.units) {
-        if (unit.position === "nested") {
-          interrupted = true;
-        } else if (
-          unit.kind === "opinion" &&
-          unit.position === "row" &&
-          interrupted
-        ) {
-          resumed += 1;
-          interrupted = false;
-        }
-      }
-    }
-    return resumed;
-  })(),
+  ...unitReport(selection.status === "parsed" ? selection.text.units : []),
   duplicateCaptionParagraphs: details?.duplicateCaptionParagraphs ?? 0,
 });
-
-/** Why a cluster is held, the most fundamental reason first. */
-const heldReason = (
-  selections: readonly OpinionTextSelection[],
-): HeldReason | null => {
-  const statuses = new Set(selections.map(({ status }) => status));
-  if (statuses.has("over-limit")) {
-    return COURTLISTENER_REJECTION_REASON.OVER_LIMIT;
-  }
-  if (statuses.has("requires-assets")) {
-    return COURTLISTENER_REJECTION_REASON.REQUIRES_ASSETS;
-  }
-  if (statuses.has("no-usable-text")) {
-    return COURTLISTENER_REJECTION_REASON.NO_USABLE_TEXT;
-  }
-  return null;
-};
 
 const appendSections = (
   sections: DecisionSection[],
@@ -376,42 +342,48 @@ const appendSections = (
   }
 };
 
-const displayBudget = (rows: readonly { spent: TextBudget }[]) => {
-  const total = createTextBudget();
-  for (const { spent } of rows) {
-    total.blocks += spent.blocks;
-    total.domNodes += spent.domNodes;
-  }
-  return total;
+const scopeDefect = (
+  defect: string,
+  opinions: readonly OpinionTextReport[],
+) => ({ status: "scope-defect" as const, defect, opinions });
+const principalReport = (principal: TextUnit[]) => {
+  const bodyBlocks = principal
+    .flatMap((unit) => unit.blocks)
+    .filter(isPrincipalBody);
+  const body = bodyBlocks.map(({ plainText }) => plainText).join("\n");
+  const citationBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
+  const citationCount = Result.gen(function* () {
+    let count = 0;
+    for (const block of bodyBlocks) {
+      if (block.type !== "paragraph") {
+        continue;
+      }
+      const scanned = yield* scanRun(block.inlines, {
+        budget: citationBudget,
+        identityKey: ({ value }) => value,
+      });
+      for (const event of scanned.events) {
+        if (event.kind === "token" && event.token.kind !== "barrier") {
+          count += 1;
+        }
+      }
+    }
+    return Result.ok(count);
+  });
+  return {
+    body,
+    // Whitespace-collapsed length in Unicode code points.
+    length: Array.from(
+      normalizeUnicode(stripDangerousChars(normalizeWordHyphens(body)), "NFC")
+        .replace(/\s+/gu, " ")
+        .trim(),
+    ).length,
+    bodyParagraphCount: bodyBlocks.length,
+    inBodyCitationCount: Result.isError(citationCount)
+      ? ({ status: "unavailable", reason: "scan-work-limit" } as const)
+      : ({ status: "counted", count: citationCount.value } as const),
+  } as const;
 };
-
-type ParsedSelection = Extract<OpinionTextSelection, { status: "parsed" }>;
-
-type SelectedOpinion<Selection = OpinionTextSelection> = {
-  readonly opinion: CourtListenerTextOpinion;
-  readonly selection: Selection;
-  readonly spent: TextBudget;
-};
-
-/** Every opinion's selection, where each one is parsed. */
-const parsedOpinions = (
-  selected: readonly SelectedOpinion[],
-): SelectedOpinion<ParsedSelection>[] =>
-  selected.map(({ selection, ...opinion }) =>
-    selection.status === "parsed"
-      ? { ...opinion, selection }
-      : panic("Unparsed writing after selection"),
-  );
-
-const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
-  chooseRenderings(
-    selected.map(({ opinion: { row, type }, selection }) => ({
-      row,
-      type,
-      format: selection.format,
-    })),
-  );
-
 /**
  * Parses and composes a cluster's opinion rows. Pure: every candidate is a
  * string already in the rows.
@@ -419,17 +391,23 @@ const choicesFor = (selected: readonly SelectedOpinion<ParsedSelection>[]) =>
 export const composeCourtListenerText = (
   opinions: readonly CourtListenerTextOpinion[],
   frontMatter: CourtListenerFrontMatter = {},
+  onRecord?: (
+    record: Exclude<ReturnType<typeof readingRecord>, string>,
+  ) => void,
 ): CourtListenerTextOutcome => {
-  const chosen = opinions
-    .toSorted(compareOpinionOrder)
-    .map((opinion): SelectedOpinion => {
-      const spent = createTextBudget();
-      return {
-        opinion,
-        spent,
-        selection: selectOpinionText({ ...opinion, budget: spent }),
-      };
-    });
+  const budget = createTextBudget();
+  if (onRecord) {
+    budget.recordRanges = true;
+  }
+  let exhausted:
+    Extract<OpinionTextSelection, { status: "over-limit" }> | undefined;
+  const chosen = opinions.toSorted(compareOpinionOrder).map((opinion) => {
+    const selection = exhausted ?? selectOpinionText({ ...opinion, budget });
+    if (selection.status === "over-limit") {
+      exhausted = { ...selection, attempts: [] };
+    }
+    return { opinion, selection };
+  });
   const hold = (reason: HeldReason): CourtListenerTextOutcome => ({
     status: "held",
     reason,
@@ -437,19 +415,26 @@ export const composeCourtListenerText = (
       report(opinion, selection, null),
     ),
   });
-  const held = heldReason(chosen.map((x) => x.selection));
-  if (held !== null) {
-    return hold(held);
+  for (const reason of [
+    COURTLISTENER_REJECTION_REASON.OVER_LIMIT,
+    COURTLISTENER_REJECTION_REASON.REQUIRES_ASSETS,
+    COURTLISTENER_REJECTION_REASON.NO_USABLE_TEXT,
+  ]) {
+    if (chosen.some(({ selection }) => selection.status === reason)) {
+      return hold(reason);
+    }
   }
-  const selected = parsedOpinions(chosen);
-  const budget = displayBudget(selected);
-  if (
-    budget.blocks > COURTLISTENER_TEXT_LIMITS.BLOCKS ||
-    budget.domNodes > COURTLISTENER_TEXT_LIMITS.DOM_NODES
-  ) {
-    return hold("over-limit");
-  }
-  const choices = choicesFor(selected);
+  const selected = chosen.map(({ opinion, selection }) =>
+    selection.status === "parsed"
+      ? { opinion, selection }
+      : panic("Unparsed writing after selection"),
+  );
+  const choices = chooseRenderings(
+    selected.map(({ opinion, selection }) => ({
+      ...opinion,
+      format: selection.format,
+    })),
+  );
   const rendering = (id: string) =>
     choices.get(id) ?? panic("Missing source outcome");
   const shown = selected.filter(
@@ -457,38 +442,40 @@ export const composeCourtListenerText = (
   );
   const blocks: Block[] = [];
   const sections: DecisionSection[] = [];
+  const existing = shown.flatMap(({ selection }) =>
+    selection.text.units.flatMap((unit) => [...unit.blocks]),
+  );
   const front = composeFrontMatter({
     budget,
     source: frontMatter,
-    existing: shown.flatMap(({ selection }) =>
-      selection.text.units.flatMap((unit) => [...unit.blocks]),
-    ),
+    existing,
   });
   if (front.status === "held") {
     return hold(front.reason);
   }
+
   // Only headmatter equality removes a paragraph; repeated body language is
   // never deduplicated. Scope construction follows removal, so no stale IDs remain.
-  const captionText = new Set(
-    front.blocks
-      .filter((block) => block.id.startsWith("cl-headmatter-"))
-      .map((block) => block.plainText),
-  );
+  const plan = captionPlan(front.blocks, existing);
   const composed = [
     ...shown,
     ...selected.filter((x) => rendering(x.opinion.row.id).outcome !== "shown"),
   ].map(({ opinion, selection }) => {
     const choice = rendering(opinion.row.id);
     const captions =
-      choice.outcome === "other-edition" ? new Set<string>() : captionText;
+      choice.outcome === "other-edition" ? new Set<string>() : plan.captions;
     return {
       opinion,
       selection,
       choice,
       captions,
-      ...withoutCaptions(selection.text.units, captions),
+      ...withoutCaptions(selection.text.units, captions, plan.transfer),
     };
   });
+  const extra = columnEditions(composed, front.blocks, budget);
+  if (typeof extra === "string") {
+    return hold(extra);
+  }
   const otherColumns = otherColumnsOf({
     frontMatter: front.blocks,
     opinions: composed.map(({ captions, opinion, selection, units }) => ({
@@ -541,6 +528,14 @@ export const composeCourtListenerText = (
       }),
     );
   }
+  for (const { opinion, selection, units } of extra) {
+    const id = columnEditionId(opinion.row.id, selection.format);
+    furtherEditions.push({
+      sourceRowId: id,
+      blocks: units.flatMap((u) => u.blocks),
+    });
+    pushEach(citationScopes, scopeRow(opinion, units, id).scopes);
+  }
   const opinionsInOrder = selected.map(
     (x) => reports.get(x.opinion.row.id) ?? panic("Missing row report"),
   );
@@ -554,36 +549,21 @@ export const composeCourtListenerText = (
     citationScopes,
   );
   if (Result.isError(indexed)) {
-    return {
-      status: "scope-defect",
-      defect: indexed.error.defect,
-      opinions: opinionsInOrder,
-    };
+    return scopeDefect(indexed.error.defect, opinionsInOrder);
   }
 
-  const bodyBlocks = principal
-    .flatMap((unit) => unit.blocks)
-    .filter(isPrincipalBody);
-  const body = bodyBlocks.map(({ plainText }) => plainText).join("\n");
-  const citationBudget = { limit: US_CITATION_WORK_LIMIT, spent: 0 };
-  const citationCount = Result.gen(function* () {
-    let count = 0;
-    for (const block of bodyBlocks) {
-      if (block.type !== "paragraph") {
-        continue;
-      }
-      const scanned = yield* scanRun(block.inlines, {
-        budget: citationBudget,
-        identityKey: ({ value }) => value,
-      });
-      for (const event of scanned.events) {
-        if (event.kind === "token" && event.token.kind !== "barrier") {
-          count += 1;
-        }
-      }
+  if (onRecord) {
+    const result = readingRecord({
+      front: frontMatter,
+      header: front.blocks,
+      rows: [...composed, ...extra],
+      fields: front.recorded,
+    });
+    if (typeof result === "string") {
+      return scopeDefect(result, opinionsInOrder);
     }
-    return Result.ok(count);
-  });
+    onRecord(result);
+  }
   return {
     status: "parsed",
     ...document,
@@ -598,18 +578,7 @@ export const composeCourtListenerText = (
       ),
     ],
     citationScopes,
-    principal: {
-      body,
-      length: Array.from(
-        normalizeUnicode(stripDangerousChars(normalizeWordHyphens(body)), "NFC")
-          .replace(/\s+/gu, " ")
-          .trim(),
-      ).length,
-      bodyParagraphCount: bodyBlocks.length,
-      inBodyCitationCount: Result.isError(citationCount)
-        ? { status: "unavailable", reason: "scan-work-limit" }
-        : { status: "counted", count: citationCount.value },
-    },
+    principal: principalReport(principal),
     opinions: opinionsInOrder,
   };
 };

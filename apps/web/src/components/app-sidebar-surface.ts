@@ -38,20 +38,17 @@ const appSidebarFill = (surface: AppSidebarSurface): string => {
 };
 
 type AppSidebarSurfaceProps = {
-  className: string;
-  style: CSSProperties & { "--app-sidebar-fill": string };
+  style: CSSProperties & { "--soft-surface-fill": string };
+  surface: "soft";
 };
 
 /**
- * The props that paint a sidebar's surface: the translucent veil and
- * backdrop blur shared with the chat composer tray, over the surface's fill.
- * The opaque-leaning fallback keeps contrast where backdrop-filter is
- * unsupported. The only place that styles the sidebar's inner panel.
+ * The props that paint a sidebar's surface: Soft over the surface's fill,
+ * drawn by the shared sidebar on its own panel.
  */
 export const appSidebarSurfaceProps = (
   surface: AppSidebarSurface,
 ): AppSidebarSurfaceProps => ({
-  className:
-    "[&_[data-slot=sidebar-inner]]:bg-(--app-sidebar-fill)/80 [&_[data-slot=sidebar-inner]]:backdrop-blur-md supports-[backdrop-filter]:[&_[data-slot=sidebar-inner]]:bg-(--app-sidebar-fill)/60",
-  style: { "--app-sidebar-fill": appSidebarFill(surface) },
+  style: { "--soft-surface-fill": appSidebarFill(surface) },
+  surface: "soft",
 });

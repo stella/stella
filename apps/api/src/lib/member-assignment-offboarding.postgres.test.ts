@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
 import { DESKTOP_HANDOFF_MIN_SUPPORTED_PROTOCOL } from "@stll/api-contract/desktop-handoff";
 import { createTestClock } from "@stll/test-kit";
+import { DAY_IN_MS } from "@stll/time";
 
 import { invitation, member, organization, user } from "@/api/db/auth-schema";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
@@ -38,7 +39,11 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createScopedDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { updateContactHandler } from "@/api/handlers/contacts/update";
 import {
@@ -59,7 +64,6 @@ import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/file-key";
-import { executeFlowStep } from "@/api/lib/flows/flow-executor";
 import { completeRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -79,7 +83,6 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { withLostCommitEffects } from "@/api/tests/helpers/lost-commit-effects";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
-import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -1240,6 +1243,27 @@ if (!databaseUrl || !runPostgresTests) {
             checkpointFileId: createSafeId<"userFile">(),
           },
         ]);
+        // A draft whose document was deleted ten days before its author left.
+        const keptDraft = {
+          ...file,
+          id: createSafeId<"desktopEditSession">(),
+          entityId: null,
+          baseVersionId: null,
+          createdBy: leaver.userId,
+          sessionTokenHash: Bun.randomUUIDv7().replaceAll("-", "").repeat(2),
+          checkpointFileId: createSafeId<"userFile">(),
+          checkpointSizeBytes: 31,
+          checkpointSha256Hex: "6".repeat(64),
+          checkpointUpdatedAt: new Date(stateClock.now() - 10 * DAY_IN_MS),
+          status: "revoked" as const,
+          closeReason: "document_deleted" as const,
+          closedAt: new Date(stateClock.now() - 10 * DAY_IN_MS),
+        };
+        await db.insert(desktopEditSessions).values(keptDraft);
+        const [keptRow] = await db
+          .select()
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, keptDraft.id));
         await db.insert(desktopEditHandoffs).values({
           id: handoffId,
           workspaceId,
@@ -1423,7 +1447,14 @@ if (!databaseUrl || !runPostgresTests) {
               eq(desktopEditSessions.status, "revoked"),
             ),
           ),
-        ).toBe(sessionIds.length);
+        ).toBe(sessionIds.length + 1);
+        // Its period runs on from the day the document went.
+        expect(
+          await db
+            .select()
+            .from(desktopEditSessions)
+            .where(eq(desktopEditSessions.id, keptDraft.id)),
+        ).toEqual([keptRow ?? panic("The kept draft was stored")]);
         expect(
           await db.$count(
             desktopEditSessions,
@@ -1448,6 +1479,7 @@ if (!databaseUrl || !runPostgresTests) {
         const [revoked] = await db
           .select({
             status: desktopEditSessions.status,
+            closeReason: desktopEditSessions.closeReason,
             closedAt: desktopEditSessions.closedAt,
             checkpointFileId: desktopEditSessions.checkpointFileId,
             size: desktopEditSessions.checkpointSizeBytes,
@@ -1456,6 +1488,7 @@ if (!databaseUrl || !runPostgresTests) {
           .where(eq(desktopEditSessions.id, sessionId));
         expect(revoked).toMatchObject({
           status: "revoked",
+          closeReason: "access_removed",
           checkpointFileId,
           size: 47,
         });
@@ -1560,25 +1593,6 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             ),
           ]),
-        );
-        await executeFlowStep(
-          { runId, stepIndex: 1 },
-          new AbortController().signal,
-          {
-            admission: testModelAdmission(organizationId),
-            database: db,
-            makeScopedDb: ({
-              organizationId: scopedOrgId,
-              userId: scopedUserId,
-              workspaceIds: scopedWorkspaceIds,
-            }) =>
-              createScopedDb(
-                markRlsDatabase(db),
-                scopedWorkspaceIds,
-                scopedOrgId,
-                scopedUserId,
-              ),
-          },
         );
         expect(
           await db.$count(entities, eq(entities.workspaceId, workspaceId)),
@@ -1786,10 +1800,11 @@ if (!databaseUrl || !runPostgresTests) {
               trigger: { type: "system", source: "fixture" },
             },
           });
-          const safeDb = safeDbFromScoped(
-            async (fn) =>
-              await db.transaction(async (tx) => await fn(testTransaction(tx))),
-          );
+          const safeDb = createMembershipSafeDb(markRlsDatabase(db), {
+            organizationId,
+            serverValidatedWorkspaceIds: [workspaceId],
+            userId: remover,
+          });
           const remove = async () =>
             Result.gen(() =>
               removeWorkspaceMemberHandler({
@@ -1867,6 +1882,8 @@ if (!databaseUrl || !runPostgresTests) {
               hash: "2".repeat(64),
             },
           ]);
+          // Whoever ends the membership, the file of an edit it closes gets its
+          // removal date; an edit closed before is not this removal's.
           expect(
             await db
               .select({ objectKey: bufferObjectCleanupIntents.objectKey })
@@ -1875,8 +1892,9 @@ if (!databaseUrl || !runPostgresTests) {
                 eq(bufferObjectCleanupIntents.organizationId, organizationId),
               ),
           ).toEqual(
-            mode === "stable"
-              ? [
+            mode === "concurrent-close"
+              ? []
+              : [
                   {
                     objectKey: createFileKey({
                       fileId: checkpointFileId,
@@ -1885,8 +1903,7 @@ if (!databaseUrl || !runPostgresTests) {
                       organizationId,
                     }),
                   },
-                ]
-              : [],
+                ],
           );
           const expired = await db
             .select({ expiresAt: desktopEditHandoffs.expiresAt })

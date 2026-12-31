@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { parse } from "tldts";
 
 import { assertProperty } from "@stll/property-testing";
@@ -124,8 +124,8 @@ describe("chat link detection", () => {
     }
   });
 
-  test("root-relative and dot-relative destinations never become external origins", () => {
-    assertProperty(
+  test("root-relative and dot-relative destinations never become external origins", async () => {
+    await assertProperty(
       "root-relative and dot-relative destinations never become external origins",
       fc.property(
         fc.constantFrom("/", "//", "/./", "/../", ".", "..", "./", "../"),
@@ -140,8 +140,8 @@ describe("chat link detection", () => {
     );
   });
 
-  test("chat link spans preserve text and remain ordered, safe and stable", () => {
-    assertProperty(
+  test("chat link spans preserve text and remain ordered, safe and stable", async () => {
+    await assertProperty(
       "chat link spans preserve text and remain ordered, safe and stable",
       fc.property(
         fc.array(fc.oneof(fc.string(), domain), { maxLength: 30 }),
@@ -167,8 +167,8 @@ describe("chat link detection", () => {
     );
   });
 
-  test("chat links preserve Unicode prefix offsets and valid bare-domain destinations", () => {
-    assertProperty(
+  test("chat links preserve Unicode prefix offsets and valid bare-domain destinations", async () => {
+    await assertProperty(
       "chat links preserve Unicode prefix offsets and valid bare-domain destinations",
       fc.property(fc.string(), domain, (prefix, host) => {
         const input = `${prefix}\n${host}!`;
@@ -186,8 +186,8 @@ describe("chat link detection", () => {
     );
   });
 
-  test("chat links reject the ambiguous filename and numeric citation classes", () => {
-    assertProperty(
+  test("chat links reject the ambiguous filename and numeric citation classes", async () => {
+    await assertProperty(
       "chat links reject the ambiguous filename and numeric citation classes",
       fc.property(
         label,
@@ -203,8 +203,8 @@ describe("chat link detection", () => {
     );
   });
 
-  test("chat links never expose a truncated credential-bearing URL", () => {
-    assertProperty(
+  test("chat links never expose a truncated credential-bearing URL", async () => {
+    await assertProperty(
       "chat links never expose a truncated credential-bearing URL",
       fc.property(label, label, domain, (username, password, host) => {
         expect(

@@ -28,6 +28,7 @@ import type {
 } from "drizzle-orm/pg-core/query-builders/select.types";
 import * as v from "valibot";
 
+import { READER_ANNOTATION_MAX_SPANS } from "@stll/api-contract/legal-reader-annotations";
 import {
   WORKSPACE_STATUS,
   WORKSPACE_STATUSES,
@@ -36,6 +37,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
+import type { InvoiceDocumentType } from "@stll/invoicing";
 import { Temporal } from "@stll/time";
 
 import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
@@ -48,6 +50,7 @@ import {
   scimUser,
 } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -66,6 +69,7 @@ import type {
   legislationSources,
 } from "@/api/db/schema";
 import {
+  accountDeletionRemainders,
   agentSkillCitations as citations,
   agentSkillComments,
   agentSkillLawJobs,
@@ -83,15 +87,18 @@ import {
   chatRunLogs,
   chatSubagentRuns,
   chatThreads,
+  chatTurns,
   clauses,
   clauseVariants,
   contacts,
   correspondenceAllowedSenders,
   desktopEditSessions,
   documentReviewRuns,
+  documentTypes,
   docxSuggestions,
   entities,
   entityVersions,
+  entityViews,
   fields,
   fileChatThreads,
   folioCollabRooms,
@@ -102,10 +109,14 @@ import {
   legalListFactDetails,
   legalListItems,
   legalLists,
+  legalReaderAnnotations,
   legislationDocuments,
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  mcpUserConnections,
+  numberSeries,
+  numberSeriesCounters,
   organizationDataExports,
   organizationFileUsage,
   organizationSettings,
@@ -132,6 +143,8 @@ import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import {
   type AdvisoryLockLine,
+  callGivingWay,
+  type GiveWayOutcome,
   pollAdvisoryLockInLine,
 } from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
@@ -142,6 +155,7 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
   DOCUMENT_REVIEW_RUN_EXECUTOR,
@@ -155,10 +169,12 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
+  brandPersistedCaseLawSourceId,
   brandPersistedOrganizationId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateLockHolder } from "./aggregate-lock-definition";
@@ -233,13 +249,16 @@ const pairExpression = (key: AdvisoryPairKey, values: string[]) =>
   `${halfExpression(key[0], values)}, ${halfExpression(key[1], values)}`;
 
 /** pg_locks predicates naming one `(int, int)` key in this database. */
-const pairLockedBy = (alias: string, key: AdvisoryPairKey, values: string[]) =>
+const pairKeyIs = (alias: string, key: AdvisoryPairKey, values: string[]) =>
   `${alias}.locktype = 'advisory'
-            AND ${alias}.granted
             AND ${alias}.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
             AND ${alias}.classid = (${halfExpression(key[0], values)})::oid
             AND ${alias}.objid = (${halfExpression(key[1], values)})::oid
             AND ${alias}.objsubid = 2`;
+
+const pairLockedBy = (alias: string, key: AdvisoryPairKey, values: string[]) =>
+  `${pairKeyIs(alias, key, values)}
+            AND ${alias}.granted`;
 
 const grantedRow = async (
   session: AdvisoryLineSession,
@@ -849,6 +868,10 @@ type LockHistory = {
   matterKeys: Set<string | typeof QUERIED_MATTERS>;
   /** Chats whose row a statement of their own locked. */
   chatRows: Set<SafeId<"chatThread">>;
+  /** Organizations whose time policy a caller took, or found without a row. */
+  timePolicies: Set<SafeId<"organization">>;
+  /** Organizations in which a member's timers are locked. */
+  timerOwners: Set<SafeId<"organization">>;
   /** The role the level switched to; the parent's while it switched to none. */
   role: string | undefined;
   parent: LockHistory | undefined;
@@ -870,6 +893,8 @@ const lockHistory = (tx: object): LockHistory => {
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    timePolicies: new Set(),
+    timerOwners: new Set(),
     role: undefined,
     parent: undefined,
     children: new Set(),
@@ -1056,6 +1081,16 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
             : lock.mode,
         },
   );
+};
+
+/** The `chatThread` aggregate is the chat's row, whichever call locks it. */
+const retainAggregateChatRow = (
+  history: LockHistory,
+  options: RowLockOptions,
+): void => {
+  if (options.aggregate === "chatThread" && options.mode === "update") {
+    history.chatRows.add(options.id.id);
+  }
 };
 
 /**
@@ -1418,6 +1453,8 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     aliases: new Map(),
     matterKeys: new Set(),
     chatRows: new Set(),
+    timePolicies: new Set(),
+    timerOwners: new Set(),
     role: undefined,
     parent,
     children: new Set(),
@@ -1438,6 +1475,8 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           aliases: history.aliases,
           matterKeys: history.matterKeys,
           chatRows: history.chatRows,
+          timePolicies: history.timePolicies,
+          timerOwners: history.timerOwners,
           role: history.role,
         };
       } finally {
@@ -1458,6 +1497,12 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const threadId of committed.chatRows) {
       parent.chatRows.add(threadId);
+    }
+    for (const organizationId of committed.timePolicies) {
+      parent.timePolicies.add(organizationId);
+    }
+    for (const organizationId of committed.timerOwners) {
+      parent.timerOwners.add(organizationId);
     }
     if (committed.role !== undefined) {
       parent.role = committed.role;
@@ -2399,11 +2444,6 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         second: sql`hashtext(${options.id.userId})`,
         order: [options.aggregate, options.id.userId],
       };
-    case "automatedFlowRunCap":
-      return {
-        first: sql`${0x0f_10_cc_a9}::integer`,
-        ...hashedId(options),
-      };
     case "chatThreadSearchRebuild":
       return { first: sql`${CHAT_SEARCH_NS}::integer`, ...hashedId(options) };
     case "invoiceSendCapacity":
@@ -2556,6 +2596,67 @@ const firstSessionRow = (rows: unknown): unknown => {
  */
 const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
 
+/** What a holder of the stored-content egress fence may do beside its work. */
+export type ChatStoredContentEgressHold = {
+  /**
+   * Runs the provider call and stops it once a transaction, such as a member's
+   * removal or the thread's deletion, waits for the owner's fence or the
+   * thread's. Another egress is no reason to stop.
+   */
+  giveWay: <V>(
+    call: (stop: AbortSignal) => Promise<V>,
+  ) => Promise<GiveWayOutcome<V>>;
+};
+
+const waitingRow = v.object({ waiting: v.boolean() });
+
+type ChatEgressFenceKeys = {
+  ownerKey: string;
+  threadId: SafeId<"chatThread">;
+};
+
+/**
+ * Whether a transaction is queued in Postgres for the owner's fence or the
+ * thread's. Another egress can queue there too, but only from its place in
+ * that fence's line, whose key it holds.
+ */
+const chatEgressFenceWaitedFor = async (
+  session: AdvisoryLineSession,
+  { ownerKey, threadId }: ChatEgressFenceKeys,
+): Promise<boolean> => {
+  const values: string[] = [];
+  const waiters = [
+    {
+      key: ownerKey,
+      line: CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      lock: CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+    },
+    {
+      key: threadId,
+      line: CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      lock: CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+    },
+  ].map(
+    ({ key, line, lock }) => `
+         SELECT 1 FROM held w
+          WHERE ${pairKeyIs("w", [{ integer: lock }, { hashOf: key }], values)}
+            AND NOT w.granted
+            AND NOT EXISTS (
+              SELECT 1 FROM held l
+               WHERE ${pairLockedBy("l", [{ integer: line }, { hashOf: key }], values)}
+                 AND l.pid = w.pid)`,
+  );
+  const row = firstSessionRow(
+    await session.unsafe(
+      `WITH held AS MATERIALIZED (
+           SELECT * FROM pg_catalog.pg_locks)
+       SELECT EXISTS (${waiters.join(" UNION ALL ")}) AS waiting`,
+      values,
+    ),
+  );
+  return v.parse(waitingRow, row).waiting;
+};
+
 /**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
@@ -2576,6 +2677,10 @@ const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
  * and hold the key only for their transaction. While one of them holds it,
  * the first egress in line queues there too, briefly, so writes that overlap
  * without a gap cannot keep it out until its budget ends.
+ *
+ * A provider call can outlast what such a writer should wait, so `work` makes
+ * it through `giveWay`. The writer is already queued when the fence is let
+ * go, so Postgres hands it over, and this holder's next try comes after it.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
@@ -2605,7 +2710,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   sleep?: (ms: number) => Promise<void>;
   /** See `AdvisoryLockLinePollOptions.captureLineFailure`. */
   captureLineFailure: (error: unknown) => Promise<void>;
-  work: () => Promise<T>;
+  work: (hold: ChatStoredContentEgressHold) => Promise<T>;
 }): Promise<Result<T, AggregateLockBusy>> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
   // Once retired, the session holds no key, and nothing is unlocked on it.
@@ -2663,7 +2768,23 @@ export const withChatStoredContentEgressSessionLock = async <T>({
       return Result.err(thread.error);
     }
     threadAcquired = true;
-    return Result.ok(await work());
+    return Result.ok(
+      await work({
+        giveWay: async (call) =>
+          await callGivingWay({
+            isWaitedFor: async () =>
+              await chatEgressFenceWaitedFor(connection, {
+                ownerKey,
+                threadId,
+              }),
+            call,
+            pause: async (milliseconds, ended) => {
+              await sleepFor(milliseconds, { signal: ended });
+            },
+            captureQuestionFailure: captureLineFailure,
+          }),
+      }),
+    );
   } finally {
     if (threadAcquired && !session.retired) {
       const rows = await connection.unsafe(
@@ -2987,6 +3108,7 @@ const acquireAggregateLock = async (
           );
           if (rows.length > 0) {
             retainLock(childHistory, lock);
+            retainAggregateChatRow(childHistory, options);
           }
           completeAcquisition(childHistory);
           return rows.length === 0
@@ -3008,6 +3130,7 @@ const acquireAggregateLock = async (
   );
   if (rows.length > 0) {
     retainLock(history, lock);
+    retainAggregateChatRow(history, options);
   }
   completeAcquisition(history);
   return rows.length > 0 ? { status: "locked" } : { status: "missing" };
@@ -3756,39 +3879,6 @@ export async function withAggregateRowQuery<Row>(
   return await acquire(options.tx);
 }
 
-type AutomatedFlowRunCapLockOptions = {
-  definitionId: SafeId<"flowDefinition">;
-  /** The definition's organization. */
-  organizationId: SafeId<"organization">;
-  database: Pick<Transaction, "transaction">;
-};
-
-/**
- * Own the cap transaction so the decision and insert share its advisory fence.
- * The organization's row is held first, shared: a change of its sign-in
- * requirements holds it for no-key update, so a run's actor is decided in this
- * transaction against the requirement as committed, never one a concurrent
- * change is replacing.
- */
-export const withAutomatedFlowRunCapLock = async <T>(
-  { definitionId, organizationId, database }: AutomatedFlowRunCapLockOptions,
-  run: (tx: Transaction) => Promise<T>,
-): Promise<T> =>
-  await withAggregateTransaction(database, async (tx) => {
-    await withAggregateLock({
-      aggregate: "organization",
-      id: organizationId,
-      mode: "share",
-      tx,
-    });
-    await withAggregateLock({
-      aggregate: "automatedFlowRunCap",
-      id: definitionId,
-      tx,
-    });
-    return await run(tx);
-  });
-
 type DecisionCitationStatsLockOptions = {
   tx: ExecuteTransaction;
   decisionId: SafeId<"caseLawDecision">;
@@ -4011,6 +4101,31 @@ const decisionRowsByIdSql = (
     sql`, `,
   )})`;
 
+/** Alias triggers update decisions before projection reconciliation reads their sources. */
+export const lockCaseLawAliasSources = async (
+  tx: ExecuteTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  enterCaseLawCorpusLockStep(tx, { step: "sourceOwnership" }, "block");
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT source.id FROM case_law_sources source
+      WHERE source.id IN (
+        SELECT source_id FROM case_law_decisions
+        WHERE id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])
+      )
+      ORDER BY source.id FOR SHARE OF source
+    `),
+  );
+  recordCaseLawSourceLocks(
+    tx,
+    rows.map((row) =>
+      brandPersistedCaseLawSourceId(v.parse(lockedDecisionRowSchema, row).id),
+    ),
+    "share",
+  );
+};
+
 const DECISION_ROW_LOCK = {
   update: sql`ORDER BY id FOR UPDATE`,
   "no key update": sql`ORDER BY id FOR NO KEY UPDATE`,
@@ -4213,11 +4328,32 @@ const decisionsHeldWithNeighbours = new WeakMap<
   Set<SafeId<"caseLawDecision">>
 >();
 
+/** Match the search builder's parent upsert or delete before draining preview pages. */
+export const lockCaseLawSearchDocument = async (
+  tx: ExecuteTransaction,
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  await tx.execute(sql`
+    SELECT decision_id FROM case_law_search_documents
+    WHERE decision_id = ${decisionId} FOR UPDATE
+  `);
+};
+
 /** Whether `lockCaseLawDecisionRowsForRemoval` took this decision on `tx`. */
 export const holdsDecisionNeighbourRows = (
   tx: object,
   decisionId: SafeId<"caseLawDecision">,
 ): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
+
+/** Hold both row types stable from the catalog check through restore. */
+export const lockCaseLawOutgoingFormat = async (tx: ExecuteTransaction) => {
+  await tx.execute(
+    sql`LOCK TABLE case_law_citations, case_law_decision_reviews IN ACCESS SHARE MODE`,
+  );
+};
+
+export const caseLawPolarityRuleLock = () =>
+  sql`ORDER BY r.id FOR NO KEY UPDATE`;
 
 /**
  * Lock the citation a pass is about to label, then the polarity rule its label
@@ -4616,6 +4752,9 @@ export const lockCaseLawDecisionSnapshot = async ({
       citationKey: decisions.citationKey,
       country: decisions.country,
       court: decisions.court,
+      courtId: decisions.courtId,
+      storedCaseNumber: decisions.caseNumber,
+      ecli: decisions.ecli,
       docketFamilyKey: decisions.docketFamilyKey,
       language: decisions.language,
       decisionDate: decisions.decisionDate,
@@ -4788,6 +4927,21 @@ export const lockOrganizationRefusalAudit = async (
   },
 ): Promise<void> => {
   const identity = `organization-refusal-audit:${policy}:${organizationId}:${userId}:${surface}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
+/**
+ * One write at a time for a task or signal of the Inbox, whoever sends it.
+ * Take it before any row of the item: what a person did with it and when it
+ * was passed on to them then have an order.
+ */
+export const lockInboxItem = async (
+  tx: ExecuteTransaction,
+  itemId: SafeId<"entity"> | SafeId<"signal">,
+): Promise<void> => {
+  const identity = `inbox-item:${itemId}`;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
   );
@@ -5110,6 +5264,8 @@ export const lockInvoiceInStatus = async (
       buyerVatId: invoices.buyerVatId,
       flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
+      correctsInvoiceId: invoices.correctsInvoiceId,
+      paymentInstruction: invoices.paymentInstruction,
       finalizedAt: invoices.finalizedAt,
       currency: invoices.currency,
       language: invoices.language,
@@ -5124,6 +5280,7 @@ export const lockInvoiceInStatus = async (
       issuedSellerVatPayer: invoices.issuedSellerVatPayer,
       taxableSupplyDate: invoices.taxableSupplyDate,
       totalAmount: invoices.totalAmount,
+      updatedAt: invoices.updatedAt,
       vatExchangeRate: invoices.vatExchangeRate,
     })
     .from(invoices)
@@ -5243,6 +5400,43 @@ export const lockOriginalInvoice = async (
     )
     .limit(1)
     .for("update");
+
+type LockInvoiceCreditNotesOptions = {
+  originalInvoiceId: SafeId<"invoice">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks and returns every credit note of an original, in id order. Issuing or
+ * voiding a credit note locks the note and then its original, so a caller
+ * that needs both calls this before `lockOriginalInvoice`.
+ */
+export const lockInvoiceCreditNotes = async (
+  tx: Transaction,
+  { originalInvoiceId, workspaceId }: LockInvoiceCreditNotesOptions,
+) => {
+  const read = await readBounded(
+    {
+      limit: (cap) =>
+        tx
+          .select({ id: invoices.id, status: invoices.status })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.originalInvoiceId, originalInvoiceId),
+              invoiceInMatter(invoices, workspaceId),
+            ),
+          )
+          .orderBy(asc(invoices.id))
+          .limit(cap)
+          .for("update"),
+    },
+    LIMITS.invoicesPerWorkspace,
+  );
+  return read.type === "overflow"
+    ? panic("An invoice has more credit notes than a matter holds invoices")
+    : read.rows;
+};
 
 type LockDeductedAdvancesOptions = {
   advanceInvoiceIds: readonly SafeId<"invoice">[];
@@ -5598,6 +5792,31 @@ export const lockChatThreadForTurnOnTx = async ({
   return retainChatRow({ rows, threadId, tx });
 };
 
+/**
+ * Lock a turn that `executionId` still runs, for a write that goes with the
+ * turn's end: the turn cannot end before the transaction does. False once it
+ * ended or another execution runs it. A caller that also locks the thread
+ * locks it first.
+ */
+export const lockRunningChatTurnOnTx = async ({
+  executionId,
+  turnId,
+  tx,
+}: {
+  executionId: string;
+  turnId: SafeId<"chatTurn">;
+  tx: Transaction;
+}): Promise<boolean> => {
+  const running = await tx
+    .select({ id: chatTurns.id })
+    .from(chatTurns)
+    .where(
+      and(eq(chatTurns.id, turnId), eq(chatTurns.executionId, executionId)),
+    )
+    .for("update");
+  return running.length === 1;
+};
+
 type LockChatThreadsOptions = {
   threadIds: readonly SafeId<"chatThread">[];
   tx: Transaction;
@@ -5614,6 +5833,9 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   tx,
 }: LockChatThreadsOptions): Promise<void> => {
   const ids = [...new Set(threadIds)];
+  if (ids.length === 0) {
+    return;
+  }
   for (const threadId of ids) {
     assertChatRowBeforeMatterRows(tx, threadId);
   }
@@ -5628,6 +5850,51 @@ export const lockChatThreadsBeforeMatterOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+type LockDocumentEditsOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  entityIds: readonly SafeId<"entity">[];
+};
+
+/**
+ * Hold every edit of these documents as it is, so none stores more text until
+ * the transaction ends. The caller locks the documents first, which keeps new
+ * edits out. Rejects with lock-not-available when another transaction holds
+ * one: nothing here waits, so no order can close a cycle.
+ */
+export const lockDocumentEditsNoWaitOnTx = async ({
+  tx,
+  workspaceId,
+  entityIds,
+}: LockDocumentEditsOptions): Promise<void> => {
+  // SAFETY: both locks cover only the documents one transfer names, and an
+  // edit left out by a cap could still store text the transfer would drop.
+  await tx
+    .select({ id: desktopEditSessions.id })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        inArray(desktopEditSessions.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update", { noWait: true });
+  await tx
+    .select({ id: folioCollabRooms.id })
+    .from(folioCollabRooms)
+    .where(
+      and(
+        eq(folioCollabRooms.workspaceId, workspaceId),
+        inArray(folioCollabRooms.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(folioCollabRooms.id))
+    .for("update", { noWait: true });
 };
 
 type LockChatThreadsNoWaitOptions = {
@@ -5652,6 +5919,9 @@ export const lockChatThreadsNoWaitOnTx = async ({
     .from(chatThreads)
     .where(inArray(chatThreads.id, threadIds))
     .for("update", { noWait: true });
+  if (locked.length === 0) {
+    return;
+  }
   await tx
     .select({ id: chatSubagentRuns.id })
     .from(chatSubagentRuns)
@@ -5661,6 +5931,33 @@ export const lockChatThreadsNoWaitOnTx = async ({
   for (const { id } of locked) {
     chatRows.add(id);
   }
+};
+
+/**
+ * Lock those of the chats no other transaction holds, and answer with them.
+ * For a sweep: a chat in use is left for its next run, so the sweep neither
+ * waits nor fails.
+ */
+export const lockIdleChatThreadsOnTx = async ({
+  threadIds,
+  tx,
+}: LockChatThreadsOptions): Promise<SafeId<"chatThread">[]> => {
+  const ids = [...new Set(threadIds)];
+  for (const threadId of ids) {
+    assertChatRowBeforeMatterRows(tx, threadId);
+  }
+  const locked = await tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(inArray(chatThreads.id, ids))
+    .orderBy(asc(chatThreads.id))
+    .limit(ids.length)
+    .for("update", { skipLocked: true });
+  const { chatRows } = lockHistory(tx);
+  for (const { id } of locked) {
+    chatRows.add(id);
+  }
+  return locked.map(({ id }) => id);
 };
 
 /** Whether this transaction locked the row of each of the chats. */
@@ -5682,13 +5979,27 @@ export const holdsChatThreadRows = (
 };
 
 /**
- * Keep a chat while its search documents are written. A deletion holds the
- * chat's row before its cascade reaches those documents, and an edit that
- * removes messages holds it too, so a writer that starts here meets them at
- * the row and never at a document. `FOR KEY SHARE` lets a plain update of the
- * chat through. False when the chat is gone.
+ * For a step of a caller's transaction that reads what a hold keeps of the
+ * chat and then deletes: the caller holds the chat's row by then.
  */
-export const lockChatThreadForSearchOnTx = async ({
+export const requireChatThreadRow = (
+  tx: object,
+  threadId: SafeId<"chatThread">,
+): void => {
+  if (!holdsChatThreadRows(tx, [threadId])) {
+    panic("Lock the chat's row before reading what a hold keeps of it");
+  }
+};
+
+/**
+ * Keep a chat while something in it is written: its search documents, or a
+ * subagent run. A deletion holds the chat's row before it reads the legal
+ * holds and before its cascade, and an edit that removes messages holds it
+ * too, so a writer that starts here meets them at the row. `FOR KEY SHARE`
+ * lets a plain update of the chat through. False when the chat is gone, or
+ * the caller may no longer write it.
+ */
+export const lockChatThreadAgainstDeletionOnTx = async ({
   threadId,
   tx,
 }: {
@@ -5702,6 +6013,30 @@ export const lockChatThreadForSearchOnTx = async ({
     .where(eq(chatThreads.id, threadId))
     .for("key share");
   return rows.length === 1;
+};
+
+/**
+ * Hold those of the connections that still exist until the transaction ends,
+ * and answer with them. A removal that comes later waits, then takes what the
+ * transaction stored for its connection. One that came first is waited for,
+ * and its connection is not in the answer. Taken after a chat's row and its
+ * placeholders.
+ */
+export const holdMcpUserConnectionsOnTx = async ({
+  connectionIds,
+  tx,
+}: {
+  connectionIds: readonly SafeId<"mcpUserConnection">[];
+  tx: Pick<Transaction, "select">;
+}): Promise<SafeId<"mcpUserConnection">[]> => {
+  const held = await tx
+    .select({ id: mcpUserConnections.id })
+    .from(mcpUserConnections)
+    .where(inArray(mcpUserConnections.id, connectionIds))
+    .orderBy(asc(mcpUserConnections.id))
+    .limit(connectionIds.length)
+    .for("key share");
+  return held.map(({ id }) => id);
 };
 
 /** Lock the member within the caller's lifecycle or access-hold sequence. */
@@ -5791,7 +6126,9 @@ export const lockOrganizationSettingsWrites = async ({
 /**
  * Holds the seller profile an invoice is issued under until the issuing
  * transaction ends, so what the issue reads of it (its VAT-payer status among
- * it) cannot change before the issue commits.
+ * it) cannot change before the issue commits. Issues under one seller wait for
+ * each other: a number read as free after this lock stays free until then.
+ * Drafts that only refer to the seller do not wait.
  */
 export const lockSellerProfileForIssue = async ({
   tx,
@@ -5811,8 +6148,152 @@ export const lockSellerProfileForIssue = async ({
         eq(sellerProfiles.organizationId, organizationId),
       ),
     )
-    .for("share");
+    .for("no key update");
 };
+
+/**
+ * Held by whoever adds or renames a document type of the organization, so its
+ * names and their number stand until the transaction ends.
+ */
+export const lockOrganizationDocumentTypes = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
+  );
+};
+
+/** The columns of the matter a playbook run takes over, held for the run. */
+export const lockPlaybookColumns = async (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  {
+    workspaceId,
+    playbookId,
+    sourceIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    playbookId: SafeId<"playbookDefinition">;
+    sourceIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      playbookSourceId: properties.playbookSourceId,
+      tool: properties.tool,
+      content: properties.content,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        columnsOfPlaybook(playbookId, sourceIds),
+      ),
+    )
+    .for("update");
+
+/**
+ * Held by everyone who changes which series of a document type there are, and
+ * by whoever relies on which one is a seller's default. Taken before any row of
+ * these series.
+ */
+export const lockNumberSeriesSettings = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    documentType,
+  }: {
+    organizationId: SafeId<"organization">;
+    documentType: InvoiceDocumentType;
+  },
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${organizationId}:number-series:${documentType}`}, 0))`,
+  );
+};
+
+/**
+ * The series a deleted invoice's number goes back to, and the one that numbers
+ * the seller's next invoice. An issue takes one series after its invoice and
+ * seller; a deletion takes these after its invoice and the series settings, so
+ * no other holder of two series can wait for it.
+ */
+export const lockNumberSeriesForRelease = async (
+  tx: Transaction,
+  {
+    organizationId,
+    seriesIds,
+  }: {
+    organizationId: SafeId<"organization">;
+    seriesIds: readonly SafeId<"numberSeries">[];
+  },
+): Promise<void> => {
+  await tx
+    .select({ id: numberSeries.id })
+    .from(numberSeries)
+    .where(
+      and(
+        eq(numberSeries.organizationId, organizationId),
+        inArray(numberSeries.id, seriesIds),
+      ),
+    )
+    .orderBy(asc(numberSeries.id))
+    .limit(seriesIds.length)
+    .for("update");
+};
+
+/** The active series an issue takes its number from, one issue at a time. */
+export const lockNumberSeriesForIssue = async (
+  tx: Transaction,
+  seriesId: SafeId<"numberSeries">,
+) =>
+  (
+    await tx
+      .select({
+        id: numberSeries.id,
+        organizationId: numberSeries.organizationId,
+        documentType: numberSeries.documentType,
+        pattern: numberSeries.pattern,
+        padding: numberSeries.padding,
+        sellerProfileId: numberSeries.sellerProfileId,
+      })
+      .from(numberSeries)
+      .where(
+        and(
+          eq(numberSeries.id, seriesId),
+          isNull(numberSeries.archivedAt),
+          sql`${numberSeries.organizationId} = current_setting('app.organization_id', true)`,
+        ),
+      )
+      .for("update")
+  ).at(0);
+
+/**
+ * A series' counter for one period, held until the transaction ends. The lock
+ * on the series orders its issues; a server of an earlier release steps the
+ * counter back without that lock, so the counter's own row is held too.
+ * Undefined before the period's first number.
+ */
+export const lockNumberSeriesCounter = async (
+  tx: Transaction,
+  {
+    seriesId,
+    periodKey,
+  }: { seriesId: SafeId<"numberSeries">; periodKey: string },
+) =>
+  (
+    await tx
+      .select({ lastValue: numberSeriesCounters.lastValue })
+      .from(numberSeriesCounters)
+      .where(
+        and(
+          eq(numberSeriesCounters.seriesId, seriesId),
+          eq(numberSeriesCounters.periodKey, periodKey),
+        ),
+      )
+      .for("update")
+  ).at(0);
 
 /** Capture the audit preimage under the same lock as the variant edit. */
 export const lockClauseVariantForEdit = async ({
@@ -5834,6 +6315,7 @@ export const lockClauseVariantForEdit = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -5878,6 +6360,7 @@ export const lockClauseVariantsForMove = async ({
         id: clauseVariants.id,
         label: clauseVariants.label,
         body: clauseVariants.body,
+        updatedAt: clauseVariants.updatedAt,
         sortOrder: clauseVariants.sortOrder,
       })
       .from(clauseVariants)
@@ -7274,6 +7757,32 @@ export const readLockedLegalHolds = async ({
   mode: "share" | "update";
 }) => await tx.select().from(legalHolds).where(predicate).for(mode);
 
+/**
+ * One entry of the deleted accounts a hold kept content of, locked under its
+ * organization's hold fence; none when another run finished it.
+ */
+export const lockAccountDeletionRemainder = async ({
+  tx,
+  organizationId,
+  userId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}) =>
+  (
+    await tx
+      .select({ organizationId: accountDeletionRemainders.organizationId })
+      .from(accountDeletionRemainders)
+      .where(
+        and(
+          eq(accountDeletionRemainders.organizationId, organizationId),
+          eq(accountDeletionRemainders.userId, userId),
+        ),
+      )
+      .for("update")
+  ).at(0);
+
 const legalHoldOrganizationRowSchema = v.object({ id: v.string() });
 
 /** Account erasure locks every affected organization in one stable order. */
@@ -7363,7 +7872,7 @@ export const lockOrganizationRowWithLegalHoldFence = async ({
  * For a rewrite of a chat's history: share the organization's hold fence,
  * then lock the thread as `lockChatThreadForTurnOnTx` does, in one statement.
  * The row lock is the plan's last step, so the fence is always taken first.
- * Returns whether the caller can see the thread.
+ * Returns whether the organization has the thread and the caller can see it.
  */
 export const lockChatThreadWithLegalHoldFence = async ({
   tx,
@@ -7377,7 +7886,7 @@ export const lockChatThreadWithLegalHoldFence = async ({
   assertChatRowBeforeMatterRows(tx, threadId);
   const rows = executedRows(
     await tx.execute(
-      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} FOR UPDATE OF ${chatThreads}`,
+      sql`WITH fence AS MATERIALIZED (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(${organizationId}))) SELECT ${chatThreads.id} FROM ${chatThreads} CROSS JOIN fence WHERE ${chatThreads.id} = ${threadId} AND ${chatThreads.organizationId} = ${organizationId} FOR UPDATE OF ${chatThreads}`,
     ),
   );
   return retainChatRow({ rows, threadId, tx });
@@ -7409,19 +7918,219 @@ const timerOwnerKey = ({ organizationId, userId }: TimerOwner) =>
 const timerOwnerLock = (owner: TimerOwner) =>
   sql`pg_advisory_xact_lock(hashtext(${timerOwnerKey(owner)}))`;
 
-/** Serialize every change to a member's timers in one organization. */
-export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
-  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+const retainedInHistory = (
+  tx: object,
+  set: "timePolicies" | "timerOwners",
+  organizationId: SafeId<"organization">,
+): boolean => {
+  for (
+    let level = histories.get(tx);
+    level !== undefined;
+    level = level.parent
+  ) {
+    if (level[set].has(organizationId)) {
+      return true;
+    }
+  }
+  return false;
 };
 
-/** A departing member's timers, then the member: one statement, in that order. */
-export const lockDepartingTimerOwner = async (
+/**
+ * One order for recorded time: the organization's time policy, then a member's
+ * timers. Whoever records time waits for the timers with the policy held, so a
+ * transaction that needs both may not ask for the policy second.
+ */
+const assertTimePolicyBeforeTimers = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  if (
+    !retainedInHistory(tx, "timePolicies", organizationId) &&
+    retainedInHistory(tx, "timerOwners", organizationId)
+  ) {
+    panic("Take the organization's time policy before a member's timers");
+  }
+};
+
+/** For the owner of the policy lock: refuses the order, then records the policy. */
+export const orderTimePolicyBeforeTimers = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  assertTimePolicyBeforeTimers(tx, organizationId);
+  lockHistory(tx).timePolicies.add(organizationId);
+};
+
+type DepartingOrganizationsOptions = Required<WaitingOptions> & {
+  organizationIds: readonly SafeId<"organization">[];
+};
+
+/**
+ * The organizations a person departs from, before their hold fences, settings
+ * and everything after: the row every later insert for the organization needs.
+ * Work on a whole organization locks this row `FOR UPDATE` first, so the two
+ * meet here. A departure never takes it in a stronger mode later. An
+ * organization that is gone is "busy": the caller refuses, and the retry no
+ * longer finds it.
+ */
+export const lockDepartingOrganizations = async ({
+  organizationIds,
+  ...waiting
+}: DepartingOrganizationsOptions): Promise<"busy" | "locked"> => {
+  for (const organizationId of organizationIds.toSorted()) {
+    const wanted = rowLock(
+      { aggregate: "organization", id: organizationId },
+      "key share",
+    );
+    if (
+      allHeldLocks(lockHistory(waiting.tx)).some(
+        (held) => held.key === wanted.key && modeCovers(held.mode, wanted.mode),
+      )
+    ) {
+      continue;
+    }
+    // db-await-in-loop: one organization row each, in ascending order.
+    const lock = await withAggregateLock({
+      aggregate: "organization",
+      id: organizationId,
+      mode: "key share",
+      ...waiting,
+    });
+    if (lock.status !== "locked") {
+      return "busy";
+    }
+  }
+  return "locked";
+};
+
+/**
+ * `lockDepartingOrganizations` for a removal, which departs from one
+ * organization and waits for it: its row, then its shared hold fence, in one
+ * statement. The caller notes the fence (`shareDepartingOrganizationFence`).
+ */
+export const lockDepartingOrganizationWithHoldFence = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<"busy" | "locked"> => {
+  const history = lockHistory(tx);
+  assertAggregateLevelAvailable(history);
+  const lock = rowLock(
+    { aggregate: "organization", id: organizationId },
+    "key share",
+  );
+  assertLockOrder(history, lock, "block");
+  history.status = "acquiring";
+  const rows = executedRows(
+    await tx.execute(
+      sql`SELECT ordered.id FROM (SELECT ${organization.id} AS id FROM ${organization} WHERE ${organization.id} = ${organizationId} FOR KEY SHARE) ordered CROSS JOIN LATERAL (SELECT pg_advisory_xact_lock_shared(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(ordered.id))) fence`,
+    ),
+  );
+  if (rows.length > 0) {
+    retainLock(history, lock);
+  }
+  completeAcquisition(history);
+  return rows.length > 0 ? "locked" : "busy";
+};
+
+/**
+ * The memberships that make the account an owner, with their organizations.
+ * Only the memberships are locked: the deletion holds the organizations since
+ * `lockDepartingOrganizations`.
+ */
+export const lockOwnerMemberships = async (
   tx: Transaction,
+  userId: SafeId<"user">,
+) =>
+  await tx
+    .select({ orgId: member.organizationId, orgName: organization.name })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .where(and(eq(member.userId, userId), eq(member.role, "owner")))
+    .for("update", { of: member });
+
+/**
+ * The time policies a departure records timers under, held until it ends:
+ * every organization's row, then their settings, which a whole organization's
+ * deletion reaches last.
+ *
+ * An organization without a settings row has the defaults and nothing more to
+ * lock: a first row written meanwhile applies to the time recorded after this
+ * departure. No row is inserted here, as that would wait for another first one.
+ */
+export const lockDepartingTimePolicies = async ({
+  organizationIds,
+  ...waiting
+}: DepartingOrganizationsOptions): Promise<"busy" | "locked"> => {
+  const { tx } = waiting;
+  const wanted = organizationIds
+    .filter((id) => !retainedInHistory(tx, "timePolicies", id))
+    .toSorted();
+  for (const organizationId of wanted) {
+    assertTimePolicyBeforeTimers(tx, organizationId);
+  }
+  if (
+    (await lockDepartingOrganizations({
+      organizationIds: wanted,
+      ...waiting,
+    })) === "busy"
+  ) {
+    return "busy";
+  }
+  for (const organizationId of wanted) {
+    // db-await-in-loop: one settings row per organization, in ascending order.
+    const lock = await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      ...waiting,
+    });
+    if (lock.status === "busy") {
+      return "busy";
+    }
+    lockHistory(tx).timePolicies.add(organizationId);
+  }
+  return "locked";
+};
+
+const assertDepartingTimePolicy = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  if (!retainedInHistory(tx, "timePolicies", organizationId)) {
+    panic("A departure takes the time policy before the member's timers");
+  }
+};
+
+/** Members' timers in the organization are locked: its policy is too late now. */
+export const retainTimerOwners = (
+  tx: object,
+  organizationId: SafeId<"organization">,
+): void => {
+  lockHistory(tx).timerOwners.add(organizationId);
+};
+
+/** Serialize every change to a member's timers in one organization. */
+export const lockTimerOwner = async (
+  tx: ExecuteTransaction,
   owner: TimerOwner,
 ) => {
+  await tx.execute(sql`SELECT ${timerOwnerLock(owner)}`);
+  retainTimerOwners(tx, owner.organizationId);
+};
+
+/**
+ * A departing member's timers, then the member: one statement, in that order.
+ * The caller took the policy with `lockDepartingTimePolicies`.
+ */
+export const lockDepartingTimerOwner = async (
+  tx: ExecuteTransaction,
+  owner: TimerOwner,
+) => {
+  assertDepartingTimePolicy(tx, owner.organizationId);
   await tx.execute(
     sql`SELECT ${timerOwnerLock(owner)}, pg_advisory_xact_lock(hashtext(${owner.userId}))`,
   );
+  retainTimerOwners(tx, owner.organizationId);
 };
 
 /**
@@ -7435,6 +8144,9 @@ export const tryLockDepartingTimerOwner = async (
   if (organizationIds.length === 0) {
     return "locked";
   }
+  for (const organizationId of organizationIds) {
+    assertDepartingTimePolicy(tx, organizationId);
+  }
   const locks = [
     sql`pg_try_advisory_xact_lock(hashtext(${userId}))`,
     ...organizationIds
@@ -7446,6 +8158,9 @@ export const tryLockDepartingTimerOwner = async (
     .from(sql`(SELECT 1) AS timer_owner`);
   if (attempt?.locked !== true) {
     return "busy";
+  }
+  for (const organizationId of organizationIds) {
+    retainTimerOwners(tx, organizationId);
   }
   return "locked";
 };
@@ -7957,6 +8672,44 @@ export const lockWorkspaceView = async (
   return view;
 };
 
+/** Lock in stable ID order, including a sentinel past the creation cap. */
+export const lockEntityViewsForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: entityViews,
+    query: tx
+      .select({ id: entityViews.id, position: entityViews.position })
+      .from(entityViews)
+      .where(
+        and(
+          eq(entityViews.organizationId, organizationId),
+          eq(entityViews.userId, userId),
+        ),
+      )
+      .orderBy(entityViews.id)
+      .limit(limit),
+  });
+
+/** The immutable key also breaks ties in the document-type list. */
+export const lockDocumentTypesForReorder = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: documentTypes,
+    query: tx
+      .select({ id: documentTypes.id, position: documentTypes.sortOrder })
+      .from(documentTypes)
+      .where(eq(documentTypes.organizationId, organizationId))
+      .orderBy(documentTypes.key)
+      .limit(limit),
+  });
+
 /**
  * Locks every view in a workspace in ascending primary-key order and pins the
  * subsequent reorder update to the exact rows locked.
@@ -8268,6 +9021,17 @@ export const lockStyleSetForEdit = async (
 const SKILL_TEAM_CAP_LOCK_NAMESPACE = 0x53_4b_54_4d;
 const SKILL_USER_CAP_LOCK_NAMESPACE = 0x53_4b_55_53;
 
+type SkillOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+const personalSkillKey = ({ organizationId, userId }: SkillOwner) =>
+  sql`${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`})`;
+
+/** Membership creation must never queue behind an install or take the team lock. */
+export const tryLockPersonalSkillCapacity = (owner: SkillOwner) =>
+  sql<boolean>`pg_try_advisory_xact_lock(${personalSkillKey(owner)})`;
+
 // Take the organization lock before the personal lock. Private skills only
 // need the latter. Keep both keys stable across installations and authoring.
 export const lockSkillCapacity = async (
@@ -8288,7 +9052,7 @@ export const lockSkillCapacity = async (
     );
   }
   await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`}))`,
+    sql`SELECT pg_advisory_xact_lock(${personalSkillKey({ organizationId, userId })})`,
   );
 };
 
@@ -8344,6 +9108,8 @@ export const lockTemplateForMetadataEdit = async (
     query: tx
       .select({
         id: templates.id,
+        s3Key: templates.s3Key,
+        currentVersion: templates.currentVersion,
         fieldCount: templates.fieldCount,
         updatedAt: templates.updatedAt,
         name: templates.name,
@@ -8386,20 +9152,85 @@ export const lockMemberDesktopEditPage = async (
     LIMITS.memberRemovalCleanupBatchSize,
   );
 
+/**
+ * Hold every edit of these documents, before the documents themselves: saving
+ * an edit takes the same locks in this order. One begun in between is locked
+ * when it is ended.
+ */
+export const lockEditsBeforeDocuments = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    entityIds: readonly SafeId<"entity">[];
+  },
+): Promise<void> => {
+  if (entityIds.length === 0) {
+    return;
+  }
+  // SAFETY: covers only the documents one deletion names, and an edit left out
+  // by a cap would lose its text with the document.
+  await tx
+    .select({ id: desktopEditSessions.id })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        inArray(desktopEditSessions.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+};
+
+/** Hold the matter's open edits that an act is about to end. */
+export const lockOpenDesktopEdits = async (
+  tx: Transaction,
+  { workspaceId, where }: { workspaceId: SafeId<"workspace">; where: SQL },
+) =>
+  // SAFETY: only the open edits of the documents or the version one request
+  // names, and one left out by a cap would lose its text.
+  await tx
+    .select({
+      ...desktopEditClosureColumns(),
+      entityId: desktopEditSessions.entityId,
+      createdBy: desktopEditSessions.createdBy,
+      savedAt: desktopEditSessions.checkpointUpdatedAt,
+      hash: desktopEditSessions.checkpointSha256Hex,
+    })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        lifecycleIs(desktopEditSessions.status, "open"),
+        where,
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every open edit must end; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+
 /** Lock the oldest matching session before a handoff, reopen or publication. */
 export const lockDesktopEditSession = async (
   tx: Pick<Transaction, "select">,
   where: SQL | undefined,
 ) =>
-  (
-    await tx
-      .select()
-      .from(desktopEditSessions)
-      .where(where ?? panic("A desktop session lock must identify its target"))
-      .orderBy(desktopEditSessions.createdAt)
-      .limit(1)
-      .for("update")
-  ).at(0);
+  editOnDocument(
+    (
+      await tx
+        .select()
+        .from(desktopEditSessions)
+        .where(
+          where ?? panic("A desktop session lock must identify its target"),
+        )
+        .orderBy(desktopEditSessions.createdAt)
+        .limit(1)
+        .for("update")
+    ).at(0),
+  );
 
 /**
  * Hold a session open against its end while a row that points at it is
@@ -8445,14 +9276,27 @@ export const lockDocxSuggestions = async (
 export const lockRereadRunTx = async (
   tx: Pick<Transaction, "select">,
   runId: SafeId<"caseLawRereadRun">,
-) =>
-  (
+) => {
+  const [owner] = await tx
+    .select({ sourceId: caseLawRereadRuns.sourceId })
+    .from(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.id, runId));
+  if (!owner) {
+    return undefined;
+  }
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [owner.sourceId],
+    strength: "update",
+  });
+  return (
     await tx
       .select()
       .from(caseLawRereadRuns)
       .where(eq(caseLawRereadRuns.id, runId))
       .for("update")
   ).at(0);
+};
 
 /** Lock after the decision, in the same order as removal and withdrawal. */
 export const lockPendingReplacementTx = async (
@@ -8554,3 +9398,58 @@ export const lockExpiredRereadItemsForClearTx = async (
     )
     .limit(limit)
     .for("update", { skipLocked: true });
+
+/** A column definition is edited under the workspace lifecycle lock. */
+export const lockPropertyForUpdate = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+  propertyId: SafeId<"property">,
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      updatedAt: properties.updatedAt,
+      name: properties.name,
+      content: properties.content,
+      tool: properties.tool,
+      kinds: properties.kinds,
+      role: properties.role,
+      status: properties.status,
+      playbookSourceId: properties.playbookSourceId,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.id, propertyId),
+        eq(properties.workspaceId, workspaceId),
+      ),
+    )
+    .for("update");
+
+/** Any span can identify the mark. Lock the whole group in stable order. */
+export const lockAnnotationForUpdate = async (
+  tx: Transaction,
+  target: SQL | undefined,
+) => {
+  const result = await readBounded(
+    tx
+      .select({
+        id: legalReaderAnnotations.id,
+        updatedAt: legalReaderAnnotations.updatedAt,
+      })
+      .from(legalReaderAnnotations)
+      .where(target ?? panic("Annotation identity is required"))
+      .orderBy(legalReaderAnnotations.id)
+      .for("update"),
+    READER_ANNOTATION_MAX_SPANS,
+  );
+  if (result.type === "overflow") {
+    return panic("Annotation exceeds the maximum number of spans");
+  }
+  const ids = result.rows.map(({ id }) => id);
+  return {
+    rows: result.rows,
+    where: (narrow?: SQL) =>
+      and(inArray(legalReaderAnnotations.id, ids), narrow),
+  };
+};

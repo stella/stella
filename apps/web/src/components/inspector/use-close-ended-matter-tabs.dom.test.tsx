@@ -37,15 +37,20 @@ const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { inspectorScopeKey } =
+  await import("@/components/inspector/inspector-broadcast");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { useCloseEndedMatterTabs } =
   await import("@/components/inspector/use-close-ended-matter-tabs");
 
+const SCOPE = { organizationId: "organization", userId: "user" };
+
 afterEach(async () => {
   await act(async () => cleanup());
   useInspectorTabsStore.setState({
     activeId: null,
+    attachedScopeKey: null,
     reviveSuggestion: null,
     tabs: [],
   });
@@ -80,6 +85,9 @@ test.each([
   "the last closed document of $matter is offered again: $kept",
   async ({ workspaceId, kept }) => {
     closeDocumentOf(workspaceId);
+    useInspectorTabsStore.setState({
+      attachedScopeKey: inspectorScopeKey(SCOPE),
+    });
     const { reviveSuggestion, tabs } = useInspectorTabsStore.getState();
     expect(tabs).toEqual([]);
     expect(reviveSuggestion?.label).toBe("Contract.pdf");
@@ -89,10 +97,7 @@ test.each([
     });
     renderHook(
       () => {
-        useCloseEndedMatterTabs({
-          organizationId: "organization",
-          userId: "user",
-        });
+        useCloseEndedMatterTabs(SCOPE);
       },
       {
         wrapper: ({ children }: { children: ReactNode }) => (
@@ -111,3 +116,33 @@ test.each([
     client.clear();
   },
 );
+
+test("matters the member's other organization left open are not checked in this one", async () => {
+  closeDocumentOf(ENDED);
+  const other = { ...SCOPE, organizationId: "other-organization" };
+  useInspectorTabsStore.setState({
+    attachedScopeKey: inspectorScopeKey(other),
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  renderHook(() => useCloseEndedMatterTabs(SCOPE), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const offered = () => useInspectorTabsStore.getState().reviveSuggestion;
+
+  // This organization lists no such matter, so asking it would close the tab.
+  expect(client.isFetching()).toBe(0);
+  expect(offered()?.label).toBe("Contract.pdf");
+
+  // Attached, the same matter is checked.
+  act(() =>
+    useInspectorTabsStore.setState({
+      attachedScopeKey: inspectorScopeKey(SCOPE),
+    }),
+  );
+  await waitFor(() => expect(offered()).toBeNull());
+  client.clear();
+});

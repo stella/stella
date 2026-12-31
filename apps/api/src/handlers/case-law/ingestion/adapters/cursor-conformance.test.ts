@@ -36,6 +36,7 @@ import type { AdapterKey } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { ES_TC_BOE_ROBOTS } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -371,7 +372,15 @@ const ADAPTER_CONFORMANCE = {
     // The walk reads a day per request. Place the clock two days after
     // the first slice so it reaches the live frontier within the step cap.
     clockMs: Date.parse("1981-01-03T12:00:00Z"),
-    exhaustedSource: () => new Response(null, { status: 404 }),
+    exhaustedSource: ({ url }) =>
+      url.endsWith("/robots.txt")
+        ? new Response(ES_TC_BOE_ROBOTS, {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+            },
+          })
+        : new Response(null, { status: 404 }),
     maxSteadyStateCursors: 1,
     maxSteadyStatePositions: 0,
   },
@@ -404,7 +413,7 @@ const ADAPTER_CONFORMANCE = {
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
     disposition: "excluded",
     reason:
-      "The archive advances by complete paired annual ZIP members. An empty HTTP page is a broken archive, never a successful exhausted listing.",
+      "The archive advances by complete paired annual ZIP members; an empty HTTP page is a broken archive, not an exhausted listing. Covered in it-constitutional.test.ts by 'live Italian archives reject a shared missing tail and accept new years beyond the census' and 'walk rests at the end without refetching, stops on broken archives with cursor unmoved, and retries aborted pages cleanly'.",
   },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_COVERAGE,

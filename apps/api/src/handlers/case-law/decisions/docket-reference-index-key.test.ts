@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import {
@@ -10,8 +10,10 @@ import {
   docketReaderEntryArbitrary,
 } from "@stll/api-contract/decision-docket-identity.fixtures";
 import {
+  attachmentYearAlternative,
   decisionDocketFamilySpellings,
   decisionDocketTailSpellings,
+  docketFamilyKeysToRead,
 } from "@stll/api-contract/decision-docket-reference";
 import {
   type DecisionIdentifierIntent,
@@ -136,8 +138,8 @@ const usDocketSpellings = [
   { number: "C05-8426", key: "c05-8426", published: "No. C05-8426 (CON)" },
 ] as const;
 
-test("US docket locators read the stored key across labels, case and spacing", () => {
-  assertProperty(
+test("US docket locators read the stored key across labels, case and spacing", async () => {
+  await assertProperty(
     "US docket locators read the stored key across labels, case and spacing",
     fc.property(
       fc.constantFrom(...usDocketSpellings),
@@ -297,8 +299,8 @@ test("unscoped US range lookup adds its three keys alongside the existing key", 
 });
 
 describe("the docket a query reads is keyed as the stored docket", () => {
-  test("every reader spelling's family keys as the filed docket's citation key", () => {
-    assertProperty(
+  test("every reader spelling's family keys as the filed docket's citation key", async () => {
+    await assertProperty(
       "every reader spelling's family keys as the filed docket's citation key",
       fc.property(
         docketArbitrary.chain((docket) =>
@@ -315,11 +317,11 @@ describe("the docket a query reads is keyed as the stored docket", () => {
     );
   });
 
-  test("a member stored with a part numeral is read under its file's keys", () => {
+  test("a member stored with a part numeral is read under its file's keys", async () => {
     // A publisher's document with no key of its own keeps its tail on the
     // stored docket (`6 Tdo 1/2021- I.`); its key differs from the file's,
     // and the lookup reads it all the same.
-    assertProperty(
+    await assertProperty(
       "a member stored with a part numeral is read under its file's keys",
       fc.property(
         docketArbitrary,
@@ -340,11 +342,11 @@ describe("the docket a query reads is keyed as the stored docket", () => {
     );
   });
 
-  test("a member stored with its sheet is read under the key ingestion gave it", () => {
+  test("a member stored with its sheet is read under the key ingestion gave it", async () => {
     // However the stored docket spaces the dash, its key is whatever the
     // ingest key function makes of it; the lookup's spellings for the same
     // printed sheet are keyed by that same function.
-    assertProperty(
+    await assertProperty(
       "a member stored with its sheet is read under the key ingestion gave it",
       fc.property(
         docketArbitrary,
@@ -376,12 +378,12 @@ describe("the docket a query reads is keyed as the stored docket", () => {
   });
 });
 
-test("a reader entry's family keys as the filed docket, and its part as the stored sibling", () => {
+test("a reader entry's family keys as the filed docket, and its part as the stored sibling", async () => {
   // An entry with a part reads by the citation keys alone, never by the
   // case-file key, so its stored sibling is reached only when the family
   // keys exactly as the filed docket does.
   const part = DOCKET_IDENTITY_PART_NUMERAL;
-  assertProperty(
+  await assertProperty(
     "a reader entry's family keys as the filed docket, and its part as the stored sibling",
     fc.property(
       docketReaderEntryArbitrary,
@@ -531,4 +533,52 @@ test("an unscoped docket is also read under the spellings its own grammar names"
   // A locator no grammar read keeps the unscoped keys alone.
   const { docketJurisdiction: _, ...unread } = locator;
   expect(docketFamilyCitationKeys(unread)).not.toContain(keyOf("0 Ts 42/2003"));
+});
+
+test("attachment year alternatives reach the opposite stored key only for Czech docket years", async () => {
+  await assertProperty(
+    "attachment year alternatives reach the opposite stored key only for Czech docket years",
+    fc.property(
+      DECISION_DOCKET_IDENTITY_FIXTURES.CZE.generated.dockets,
+      docketReaderEntryArbitrary,
+      fc.integer({ min: 0, max: 99 }),
+      ({ filed: docket }, other, digits) => {
+        const yy = String(digits).padStart(2, "0");
+        const stem = docket.slice(0, docket.lastIndexOf("/") + 1);
+        const decisionDate = "2004-03-01";
+        const alternate = (caseNumber: string, jurisdiction: string) =>
+          attachmentYearAlternative({ caseNumber, jurisdiction, decisionDate });
+        const short = stem + yy;
+        // Filed by 2004: 00 to 04 are of this century, the rest of the last.
+        const [century, otherCentury] =
+          digits <= 4 ? ["20", "19"] : ["19", "20"];
+        const full = `${stem}${century}${yy}`;
+        for (const [incoming, stored] of [
+          [short, full],
+          [full, short],
+        ] as const) {
+          const key =
+            decisionDocketColumns({
+              caseNumber: stored,
+              country: "CZE",
+              caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            }).docketFamilyKey ?? panic("Missing stored docket key");
+          const spelling =
+            alternate(incoming, "CZE") ?? panic("Missing year alternative");
+          expect(
+            docketFamilyKeysToRead(spelling, "CZE", "same_case"),
+          ).toContain(key);
+          expect(
+            docketFamilyKeysToRead(incoming, "CZE", "same_case"),
+          ).not.toContain(key);
+        }
+        expect(alternate(`${stem}${otherCentury}${yy}`, "CZE")).toBeNull();
+        expect(alternate(`${full}/${yy}`, "CZE")).toBeNull();
+        if (other.jurisdiction !== "CZE") {
+          expect(alternate(other.entry, other.jurisdiction)).toBeNull();
+        }
+      },
+    ),
+    propertyConfig(),
+  );
 });

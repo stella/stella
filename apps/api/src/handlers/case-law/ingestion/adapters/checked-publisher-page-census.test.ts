@@ -3,11 +3,20 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
-import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
+import {
+  ADAPTER_PUBLISHER_GATES,
+  readPublisherCooldown,
+} from "@stll/case-law-adapters/publisher-policy";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { DETAIL_IDENTITY } from "@stll/case-law-ingestion-core/item-build-failure";
+import { isExclusivePublisherGate } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
+import { isRtf } from "@stll/case-law-parsers/rtf-reader";
 import { compareCodeUnit } from "@stll/collation";
+import { escapeRegExp } from "@stll/text-normalize";
 
 import {
   getAdapter,
@@ -20,25 +29,37 @@ import {
   CZ_NSS_FIRST_PAGE_ROWS,
   resetCzNssSessionForTests,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
+import { resetItalianArchiveForTests } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import {
   registerSharedPublisherGate,
   resetPublisherGateFixtures,
+  withPublisherGateFixture,
 } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  parseProvenance,
+  provenancePathOf,
+} from "@/api/tests/fixture-provenance";
+import {
   AT_FINDOK_MANIFEST,
-  type AT_RIS_SOURCES,
+  AT_RIS_SOURCES,
   atRisListingItem,
   brTjdftFixture,
+  brTstCrawlFixture,
+  CASE_LAW_CONFORMANCE_FIXTURES,
   czNsFixture,
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
+  czUsFixture,
+  ES_TC_BOE_ROBOTS,
   ES_TC_BOE_SUMMARY,
   EU_ECJ_BINDING,
   euEcjFixture,
   huBhgyFixture,
+  italianCrawlFixture,
+  PL_UOKIK_RULING_PDF,
   plKioFixture,
   plKisFixture,
   plNcourtFixture,
@@ -54,11 +75,18 @@ import {
   type CheckedPageFixture,
   isPublisherRefusalFault,
   type PageRequest,
+  pageRequestOf,
   PUBLISHER_PAGE_FAULTS,
   type PublisherPageFault,
   runCheckedPageFixture,
 } from "@/api/tests/helpers/checked-publisher-page-fixtures";
 import { CZ_ISIR_FIXTURE_CURSOR } from "@/api/tests/helpers/cz-isir-fixture";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import {
+  withTestFetch,
+  withTestFetchInterceptor,
+} from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import {
   inspectPublisherModule,
   isPublisherBodyReadChecked,
@@ -89,10 +117,15 @@ type Surface =
   | "manifestation"
   | "removal"
   | "reconciliation-continuation"
-  | "search-form"
-  | "search-submit"
   | "sitemap"
   | "print"
+  | "search-form"
+  | "search-submit"
+  | "count-search-form"
+  | "count-search-submit"
+  | "reconciliation-search-form"
+  | "reconciliation-search-submit"
+  | "abstract"
   | "session"
   | "stage-search";
 type PagePath = `${AdapterKey}/${Surface}`;
@@ -107,6 +140,11 @@ type ValidZero = {
 
 type PageCase = CheckedPageFixture & {
   path: PagePath;
+  listingCapture?: { path: string };
+  /** Override when the stand-in targets a different stage or needs a constructed listing. */
+  forbidden?: CheckedPageFixture;
+  /** Pair the enrolled document with its own listing when the recorded refusal capture differs. */
+  paired?: CheckedPageFixture;
   zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
@@ -189,9 +227,12 @@ const nssSearchRows = Array.from(
     `<tbody><tr><td>${index + 1}</td><td></td><td>10.06.2026</td><td>${index + 1} As 1/2026</td>
   <td>Nejvyšší správní soud</td><td>Rozsudek</td>
   <td><a href="/DokumentDetail/Index/${780_000 + index}">Detail</a></td></tr></tbody>`,
-).join("");
-const nssSearchPage = `<h6>Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS + 1}</h6>
-<table>${nssSearchRows}</table>
+);
+const nssSearchPage = (
+  rows: string[],
+  total: number,
+) => `<h6>Počet nalezených záznamů: ${total}</h6>
+<table>${rows.join("")}</table>
 <script>var currParams = '[{"Id":19}]'; var currViewId = '1';
 var currSort = ' order by zvhdt1.Hodnota DESC ';</script>`;
 const nssPrerequisite = (request: PageRequest): Response | undefined => {
@@ -199,7 +240,9 @@ const nssPrerequisite = (request: PageRequest): Response | undefined => {
     return publisherHtml(nssLanding);
   }
   if (nssSearch(request)) {
-    return publisherHtml(nssSearchPage);
+    return publisherHtml(
+      nssSearchPage(nssSearchRows, CZ_NSS_FIRST_PAGE_ROWS + 1),
+    );
   }
   return undefined;
 };
@@ -286,16 +329,21 @@ const nssContinuationZero = (accepted: object): ValidZero => ({
   ...zeroPage(() => publisherHtml(""), accepted),
   prerequisite: (request) =>
     nssSearch(request)
-      ? publisherHtml(
-          nssSearchPage.replace(
-            `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS + 1}`,
-            () => `Počet nalezených záznamů: ${CZ_NSS_FIRST_PAGE_ROWS}`,
-          ),
-        )
+      ? publisherHtml(nssSearchPage(nssSearchRows, CZ_NSS_FIRST_PAGE_ROWS))
       : nssPrerequisite(request),
 });
 
-const expectFormexOutcome = (value: unknown): void => {
+const isChallenge = (fault: PublisherPageFault) =>
+  fault === "challenge-body" || fault === "challenge-header";
+
+const expectFormexOutcome = (
+  value: unknown,
+  fault: PublisherPageFault,
+): void => {
+  if (isChallenge(fault)) {
+    expectPageFailure(value, fault);
+    return;
+  }
   expect(value).toMatchObject({
     observationDetail: "secondary-pending",
     sourceRaw: expect.stringContaining("formex:pending"),
@@ -407,7 +455,14 @@ const shardLocator = ({ method, url }: PageRequest) =>
     ? new Response(null, { status: 302, headers: { Location: url.href } })
     : undefined;
 
-const expectEuEcjBranchNoticeOutcome = (value: unknown) => {
+const expectEuEcjBranchNoticeOutcome = (
+  value: unknown,
+  fault: PublisherPageFault,
+) => {
+  if (isChallenge(fault)) {
+    expectPageFailure(value, fault);
+    return;
+  }
   expect(value).toMatchObject({
     observationDetail: "secondary-pending",
     sourceRaw: expect.stringContaining("notice:pending"),
@@ -415,7 +470,7 @@ const expectEuEcjBranchNoticeOutcome = (value: unknown) => {
   });
 };
 
-const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
+const checkedPages: readonly PageCase[] = [
   crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), zeroPage(dominoZero), "1"),
   crawl("cz-nss", nssSession, "no-zero", `${DAY}:0`),
   {
@@ -561,7 +616,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     run: plTkFixture().buildDecision,
     expectOutcome: (value, fault) => {
       expectPageFailure(value, fault);
-      if (isPublisherRefusalFault(fault)) {
+      if (fault === "retry-after-empty") {
         expect(value).toMatchObject({
           refusalScope: "document",
           stopKind: "publisher_refusal",
@@ -822,6 +877,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     endpoint(/\/judgement\/content\?/u),
     plNcourtFixture().buildDecision,
   ),
+  // The archive supplies both the listing and the documents. There is no separate document request.
   crawl(
     "it-constitutional",
     endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
@@ -860,27 +916,63 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   reconciliation("cz-ns-sbirka", endpoint(/\/year-collection\//u), "no-zero"),
   formexCase("xml", "application/xml"),
   formexCase("zip", "application/zip"),
-  crawl("es-tc-boe", boeSummary, zeroPage(noGazette)),
-  reconciliation("es-tc-boe", boeSummary, zeroPage(noGazette, emptyListing)),
+  {
+    ...crawl("es-tc-boe", boeSummary, zeroPage(noGazette)),
+    prerequisite: (request) =>
+      new URL(request.url).pathname === "/robots.txt"
+        ? new Response(ES_TC_BOE_ROBOTS, {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+            },
+          })
+        : undefined,
+  },
+  {
+    ...reconciliation(
+      "es-tc-boe",
+      boeSummary,
+      zeroPage(noGazette, emptyListing),
+    ),
+    prerequisite: (request) =>
+      new URL(request.url).pathname === "/robots.txt"
+        ? new Response(ES_TC_BOE_ROBOTS, {
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+            },
+          })
+        : undefined,
+  },
   crawl("coe-echr", hudocListing, zeroPage(hudocZero)),
   reconciliation("coe-echr", hudocListing, zeroPage(hudocZero, emptyListing)),
 ];
 
-const mayStoreListingOnly = (value: unknown): boolean => {
+function* decisionRows(value: unknown): Generator<Record<string, unknown>> {
   if (!isRecord(value)) {
-    return false;
+    return;
   }
-  return (
-    value["isListingOnly"] === true ||
-    mayStoreListingOnly(value["decision"]) ||
-    mayStoreListingOnly(value["listing"]) ||
-    ["decisions", "unreadItems"].some((key) => {
-      const entries = value[key];
-      return Array.isArray(entries) && entries.some(mayStoreListingOnly);
-    }) ||
-    mayStoreListingOnly(value["orderedDocumentHold"])
-  );
-};
+  yield value;
+  for (const key of [
+    "decision",
+    "listing",
+    "orderedDocumentHold",
+    "document",
+  ]) {
+    yield* decisionRows(value[key]);
+  }
+  for (const key of ["decisions", "unreadItems", "supplements"]) {
+    const entries = value[key];
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        yield* decisionRows(entry);
+      }
+    }
+  }
+}
+
+const mayStoreListingOnly = (value: unknown) =>
+  [...decisionRows(value)].some((row) => row["isListingOnly"] === true);
 
 const expectHeldDetailDeclaration = (key: AdapterKey, value: unknown): void => {
   if (mayStoreListingOnly(value)) {
@@ -895,16 +987,18 @@ const expectHeldDetailDeclaration = (key: AdapterKey, value: unknown): void => {
   }
 };
 
+const pageErrorOf = (value: unknown) =>
+  value instanceof AdapterFetchError &&
+  value.cause instanceof PublisherPageError
+    ? value.cause
+    : value;
+
 const expectPageFailure = (
   value: unknown,
   fault: PublisherPageFault,
   expectsJson = false,
 ): void => {
-  const error =
-    value instanceof AdapterFetchError &&
-    value.cause instanceof PublisherPageError
-      ? value.cause
-      : value;
+  const error = pageErrorOf(value);
   expect(error).toBeInstanceOf(PublisherPageError);
   const isInvalidJson = fault === "truncated-json" && expectsJson;
   if (isInvalidJson) {
@@ -914,6 +1008,9 @@ const expectPageFailure = (
       reason: "invalid-syntax",
     });
     return;
+  }
+  if (isChallenge(fault)) {
+    expect(error).toMatchObject({ refusalScope: "source" });
   }
   const refused = isPublisherRefusalFault(fault);
   expect(value).toMatchObject({
@@ -927,135 +1024,7 @@ const expectPageFailure = (
 const ADAPTER_SOURCE_ROOT =
   "apps/api/src/handlers/case-law/ingestion/adapters/";
 
-const sourceReader = (
-  file: string,
-  scope: string,
-  callee: string,
-  occurrences?: number,
-): SourceReader => ({ file: `${file}.ts`, scope, callee, count: occurrences });
-
-const apiReader = (
-  name: string,
-  scope: string,
-  callee: string,
-  occurrences?: number,
-) => sourceReader(`${ADAPTER_SOURCE_ROOT}${name}`, scope, callee, occurrences);
-
-type FullPageAllowance = {
-  path: PagePath;
-  reason: string;
-  readers: readonly SourceReader[];
-};
-
-const allowedRead = (
-  key: AdapterKey | readonly AdapterKey[],
-  reason: string,
-  readers: readonly SourceReader[],
-  ...surfaces: readonly Surface[]
-): FullPageAllowance[] =>
-  (typeof key === "string" ? [key] : key).flatMap((adapterKey) =>
-    surfaces.map((surface): FullPageAllowance => ({
-      path: `${adapterKey}/${surface}`,
-      reason,
-      readers,
-    })),
-  );
-
-/**
- * Scope exceptions are by entry point or reader, never whole adapters.
- * The listed readers still consume a live body or binary stream without the
- * shared page owner. Remove an entry when its fixture is enrolled above.
- */
-const UNCHECKED_PUBLISHER_PAGES = [
-  ...allowedRead(
-    "eu-ecj",
-    "Cellar manifestation challenge and absence paths await recorded answers for missing language versions",
-    [apiReader("eu-ecj", "readDocumentResponse", "readBodyText")],
-    "manifestation",
-  ),
-  ...allowedRead(
-    "cz-us",
-    "NALUS WebForms search",
-    [
-      apiReader("cz-us", "fetchSearchPage", "readNalusResponseText", 3),
-      apiReader(
-        "cz-us",
-        "czUsAdapter/getTotalCount",
-        "readNalusResponseText",
-        2,
-      ),
-      apiReader("cz-us", "readNalusResponseText", "readCappedBytes"),
-    ],
-    "crawl",
-    "reconciliation",
-    "count",
-    "search-form",
-    "search-submit",
-  ),
-] satisfies readonly FullPageAllowance[];
-
-// These modules have an unchecked route and an independent enrolled route.
-// A new owner call in any allowance module requires revisiting its allowances,
-// even if a former raw reader is retained or a count probe projects its error.
-const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
-  Record<string, readonly string[]>
-> = {
-  [`${ADAPTER_SOURCE_ROOT}cz-us.ts`]: [
-    "czUsAdapter/getTotalCount/checkTotalChallenge",
-  ],
-  [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
-    "euEcjAdapter/getTotalCount/total",
-    "fetchFormex/checked",
-    "fetchFormex/checked",
-    "fetchNotice/page",
-    "hasFormexArchiveDocument/checked",
-    "queryDecisions/checked",
-  ],
-};
 const repository = new URL("../../../../../../../", import.meta.url);
-
-test("every full allowance still has its audited unchecked reader", async () => {
-  const files = new Set(
-    UNCHECKED_PUBLISHER_PAGES.flatMap(({ readers }) =>
-      readers.map(({ file }) => file),
-    ),
-  );
-  const modules = new Map(
-    await Promise.all(
-      [...files].map(
-        async (file) =>
-          [
-            file,
-            inspectPublisherModule(
-              file,
-              await Bun.file(new URL(file, repository)).text(),
-            ),
-          ] as const,
-      ),
-    ),
-  );
-  const issues: string[] = [];
-  for (const [file, module] of modules) {
-    const expected = CHECKED_SCOPES_IN_ALLOWANCE_MODULES[file] ?? [];
-    if (JSON.stringify(module.ownerScopes) !== JSON.stringify(expected)) {
-      issues.push(
-        `${file}: enrolled owner calls changed (${module.ownerScopes.join(", ")})`,
-      );
-    }
-  }
-  for (const { path, readers } of UNCHECKED_PUBLISHER_PAGES) {
-    for (const reader of readers) {
-      const module =
-        modules.get(reader.file) ?? panic(`Missing ${reader.file}`);
-      if (!matchesSourceReader(module, reader)) {
-        issues.push(
-          `${path}: review allowance for ${reader.file} ${reader.scope} → ${reader.callee}`,
-        );
-      }
-    }
-  }
-  expect(issues).toEqual([]);
-});
 
 test("the allowance inspection detects replacing or adding a checked call", () => {
   const read = {
@@ -1083,10 +1052,9 @@ test("the allowance inspection detects replacing or adding a checked call", () =
   expect(beside.ownerScopes).toEqual(["count"]);
 });
 
-test("publisher body reads must reach the owner outside the declared allowance modules", async () => {
+test("publisher body reads must reach the shared owner", async () => {
   const issues: string[] = [];
   const cappedBodyCallers: string[] = [];
-  const allowanceHits = { nalus: 0, manifestation: 0 };
   for (const root of [ADAPTER_SOURCE_ROOT, "packages/case-law-adapters/src/"]) {
     const cwd = fileURLToPath(new URL(root, repository));
     for (const name of new Bun.Glob("**/*.ts").scanSync(cwd)) {
@@ -1115,18 +1083,6 @@ test("publisher body reads must reach the owner outside the declared allowance m
         }
       }
       for (const read of module.rawReads) {
-        if (file === `${ADAPTER_SOURCE_ROOT}cz-us.ts`) {
-          allowanceHits.nalus += 1;
-          continue;
-        }
-        if (
-          file === `${ADAPTER_SOURCE_ROOT}eu-ecj.ts` &&
-          read.functionScope === "readDocumentResponse" &&
-          read.callee === "readBodyText"
-        ) {
-          allowanceHits.manifestation += 1;
-          continue;
-        }
         if (!isPublisherBodyReadChecked(module, read)) {
           issues.push(`${file}: ${read.scope} → ${read.callee}`);
         }
@@ -1138,8 +1094,6 @@ test("publisher body reads must reach the owner outside the declared allowance m
     "packages/case-law-adapters/src/pl-ncourt.ts",
   ]);
   expect(issues.toSorted()).toEqual([]);
-  expect(allowanceHits.nalus).toBeGreaterThan(0);
-  expect(allowanceHits.manifestation).toBeGreaterThan(0);
 });
 
 test("Cellar part requests only originate in the fenced adapter", async () => {
@@ -1289,6 +1243,14 @@ test.each([
   expect(isPublisherBodyReadChecked(module, unsettled)).toBe(false);
 });
 
+type FullPageAllowance = {
+  path: PagePath;
+  reason: string;
+  readers: readonly SourceReader[];
+};
+
+const UNCHECKED_PUBLISHER_PAGES: readonly FullPageAllowance[] = [];
+
 type PartialPageAllowance = {
   path: PagePath;
   fault: PublisherPageFault;
@@ -1309,14 +1271,19 @@ test("registered listing entry points have a fixture or a declared unchecked rea
   const checked = CHECKED_PUBLISHER_PAGES.map(({ path }) => path);
   const unchecked = UNCHECKED_PUBLISHER_PAGES.map(({ path }) => path);
   expect(checked).toHaveLength(new Set(checked).size);
-  expect(unchecked).toEqual([
-    "eu-ecj/manifestation",
-    "cz-us/crawl",
-    "cz-us/reconciliation",
-    "cz-us/count",
-    "cz-us/search-form",
-    "cz-us/search-submit",
-  ]);
+  expect(unchecked).toEqual([]);
+  expect(checked).toEqual(
+    expect.arrayContaining([
+      "eu-ecj/manifestation",
+      "cz-us/session",
+      "cz-us/search-form",
+      "cz-us/search-submit",
+      "cz-us/count",
+      "cz-us/document",
+      "cz-us/detail",
+      "cz-us/abstract",
+    ]),
+  );
   expect(unchecked.filter((path) => checked.includes(path))).toEqual([]);
   expect(UNCHECKED_PAGE_FAULTS).toEqual([]);
   expect(
@@ -1369,6 +1336,7 @@ const originalSleep = Bun.sleep;
 const fixtureDay = Date.parse("2026-12-04T12:00:00.000Z");
 let fixtureTime = fixtureDay;
 beforeEach(() => {
+  resetItalianArchiveForTests();
   resetPublisherGateFixtures();
   resetCzNssSessionForTests();
   fixtureTime = fixtureDay;
@@ -1381,6 +1349,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  resetItalianArchiveForTests();
   Bun.sleep = originalSleep;
   setSystemTime();
 });
@@ -1424,8 +1393,62 @@ test("a heading on a sign-in form does not establish a collection entry", async 
   );
   expect(read.hits).toHaveLength(1);
   expect(read.unexpected).toEqual([]);
-  expectPageFailure(read.value, "challenge-body");
+  expect(read.value).toMatchObject({ stopKind: "publisher_refusal" });
+  const error = pageErrorOf(read.value);
+  expect(error).toBeInstanceOf(PublisherPageError);
+  expect(error).toMatchObject({
+    classification: "refusal",
+    reason: "interstitial",
+  });
 });
+
+const rejectedTitle =
+  "<html><head><TiTle>  Request\n REJECTED </TiTle></head></html>";
+
+test.each(["pl-uokik/crawl", "pl-uokik/detail"] as const)(
+  "%s holds reconciliation until the deadline",
+  async (path) => {
+    const walk =
+      CHECKED_PUBLISHER_PAGES.find((fixture) => fixture.path === path) ??
+      panic("Missing view fixture");
+    const listing = reconciliation("pl-uokik", uokikView, "no-zero", "2019");
+    const refused = await runCheckedPageFixture(
+      walk,
+      "challenge-body",
+      path === "pl-uokik/crawl"
+        ? () => publisherHtml(rejectedTitle)
+        : undefined,
+    );
+    expect(refused.hits).toHaveLength(1);
+    expectPageFailure(refused.value, "challenge-body");
+    const until = await readPublisherCooldown(
+      ADAPTER_PUBLISHER_GATES["pl-uokik"],
+    );
+    if (until === null) {
+      panic("Missing view hold");
+    }
+    fixtureTime = until - 1;
+    setSystemTime(fixtureTime);
+    const held = await runCheckedPageFixture(
+      listing,
+      "unavailable",
+      dominoZero,
+    );
+    expect(held.hits).toHaveLength(0);
+    expect(held.unexpected).toEqual([]);
+    expect(held.value).toMatchObject({ stopKind: "publisher_refusal" });
+    fixtureTime = until;
+    setSystemTime(fixtureTime);
+    const resumed = await runCheckedPageFixture(
+      listing,
+      "unavailable",
+      dominoZero,
+    );
+    expect(resumed.hits).toHaveLength(1);
+    expect(resumed.unexpected).toEqual([]);
+    expect(resumed.value).toMatchObject(emptyListing);
+  },
+);
 
 test("the registered decision XML reader stores its own refusal deadline", async () => {
   const fixture = CHECKED_PUBLISHER_PAGES.find(
@@ -1489,10 +1512,6 @@ const INVALID_JSON_PATHS = new Set<PagePath>([
   "pl-uokik/reconciliation",
 ]);
 
-const isirListingForHold = await Bun.file(
-  new URL("__fixtures__/cz-isir-feed-page.xml", import.meta.url),
-).text();
-
 // Whether a stand-in can derive a listing-only row, including a held row
 // that the ingestion canary can later release.
 const STAND_IN_LISTING_ONLY = {
@@ -1536,18 +1555,64 @@ const STAND_IN_LISTING_ONLY = {
   "uk-fcl": false,
 } as const satisfies Record<AdapterKey, boolean>;
 
-const recordedCensusHtml = async (path: string): Promise<string> => {
+const LISTING_ORIGIN = {
+  "at-asylgh": "recorded",
+  "at-bks": "recorded",
+  "at-bvwg": "recorded",
+  "at-courts": "recorded",
+  "at-findok": "constructed",
+  "at-lvwg": "recorded",
+  "at-ubas": "recorded",
+  "at-umse": "recorded",
+  "at-uvs": "recorded",
+  "at-verg": "recorded",
+  "at-vfgh": "recorded",
+  "at-vwgh": "recorded",
+  "br-tjdft": "recorded",
+  "br-tst": "recorded",
+  "coe-echr": "recorded",
+  "cz-isir": "constructed",
+  "cz-ns": "constructed",
+  "cz-ns-sbirka": "constructed",
+  "cz-nss": "constructed",
+  "cz-regional": "recorded",
+  "cz-uohs": "recorded",
+  "cz-us": "recorded",
+  "es-tc-boe": "constructed",
+  "eu-ecj": "recorded",
+  "hu-bhgy": "recorded",
+  "it-constitutional": "constructed",
+  "pl-courts": "recorded",
+  "pl-kio": "recorded",
+  "pl-kis": "recorded",
+  "pl-ncourt": "recorded",
+  "pl-nsa": "recorded",
+  "pl-sn": "recorded",
+  "pl-tk": "recorded",
+  "pl-uodo": "recorded",
+  "pl-uokik": "recorded",
+  "sk-courts": "recorded",
+  "sk-us": "recorded",
+  "uk-fcl": "constructed",
+} as const satisfies Record<AdapterKey, "recorded" | "constructed">;
+
+const censusText = async (path: string): Promise<string> => {
   const file = Bun.file(new URL(path, import.meta.url));
   return path.endsWith(".gz")
     ? new TextDecoder().decode(Bun.gunzipSync(await file.bytes()))
     : await file.text();
 };
 
-const recordedCensusRecord = async (
-  path: string,
-): Promise<Record<string, unknown>> => {
-  const record: unknown = JSON.parse(await recordedCensusHtml(path));
-  return isRecord(record) ? record : panic(`Expected an object in ${path}`);
+const listingCapture = async (path: string) => ({
+  path,
+  body: await censusText(path),
+});
+
+const recordedCensusRecord = async (path: string) => {
+  const record: unknown = JSON.parse(await censusText(path));
+  return isRecord(record)
+    ? { path, body: record }
+    : panic(`Expected an object in ${path}`);
 };
 
 const capturedRows = (record: unknown, key: string): readonly unknown[] => {
@@ -1563,7 +1628,7 @@ const [brListing, regionalListing, uohsListing, huListing, skPage] =
     recordedCensusRecord("__fixtures__/hu-bhgy-listing-2000-gazdasagi.json"),
     recordedCensusRecord("__fixtures__/sk-courts-page.json.gz"),
   ]);
-const skStored = capturedRows(skPage["page"], "decisions").at(0);
+const skStored = capturedRows(skPage.body["page"], "decisions").at(0);
 const skEnvelope: unknown =
   isRecord(skStored) && typeof skStored["sourceRaw"] === "string"
     ? JSON.parse(skStored["sourceRaw"])
@@ -1573,6 +1638,9 @@ const skListing =
     ? skEnvelope["listItem"]
     : panic("The Slovak court recording has no listing");
 const brSearch = endpoint(/\/api\/v1\/pesquisa$/u);
+// UUID searches read one decision on the same endpoint as the listing.
+const brDetail = (request: PageRequest) =>
+  brSearch(request) && request.body?.includes('"campo":"uuid"') === true;
 const regionalListingPath = endpoint(/\/api\/opendata\//u);
 const uohsExport = endpoint(/\/opendata\/rozhodnuti\.jsonld$/u);
 const huSearch = endpoint(/\/AnonimizaltHatarozat\/Search\?/u);
@@ -1582,10 +1650,10 @@ const [
   skUsListingBeforeDetail,
   nssDetailBeforeDocument,
 ] = await Promise.all([
-  recordedCensusHtml("__fixtures__/pl-kio-listing-2025-09-01-p1.html"),
-  recordedCensusHtml("__fixtures__/pl-tk-listing-merits-page-0.html.gz"),
-  recordedCensusHtml("__fixtures__/sk-us-listing.json.gz"),
-  recordedCensusHtml("__fixtures__/cz-nss-publisher-field-excerpt.html"),
+  listingCapture("__fixtures__/pl-kio-listing-2025-09-01-p1.html"),
+  listingCapture("__fixtures__/pl-tk-listing-merits-page-0.html.gz"),
+  listingCapture("__fixtures__/sk-us-listing.json.gz"),
+  censusText("__fixtures__/cz-nss-publisher-field-excerpt.html"),
 ]);
 
 const [
@@ -1597,13 +1665,13 @@ const [
   uokikCrawlBody,
   fclCrawlBody,
 ] = await Promise.all([
-  recordedCensusHtml("__fixtures__/pl-courts-dump-day.json.gz"),
-  recordedCensusHtml("__fixtures__/pl-kis-listing-01-ind-2008.json"),
-  recordedCensusHtml("__fixtures__/pl-sn-listing-2016-06-22.json"),
-  recordedCensusHtml("__fixtures__/pl-ncourt-listing-day.xml"),
-  recordedCensusHtml("__fixtures__/pl-uodo-listing-2023.json.gz"),
-  recordedCensusHtml("__fixtures__/pl-uokik-view-2011.json.gz"),
-  recordedCensusHtml("__fixtures__/uk-fcl.atom.xml"),
+  recordedCensusRecord("__fixtures__/pl-courts-dump-day.json.gz"),
+  listingCapture("__fixtures__/pl-kis-listing-01-ind-2008.json"),
+  listingCapture("__fixtures__/pl-sn-listing-2016-06-22.json"),
+  listingCapture("__fixtures__/pl-ncourt-listing-day.xml"),
+  listingCapture("__fixtures__/pl-uodo-listing-2023.json.gz"),
+  listingCapture("__fixtures__/pl-uokik-view-2011.json.gz"),
+  censusText("__fixtures__/uk-fcl.atom.xml"),
 ]);
 
 const oneJsonRow = (body: string, key: string) => {
@@ -1613,7 +1681,32 @@ const oneJsonRow = (body: string, key: string) => {
     : panic(`Expected a recorded ${key} envelope`);
 };
 
-const uodoRows: unknown = JSON.parse(uodoCrawlBody);
+const saosDocument = crawl(
+  "pl-courts",
+  endpoint(/\/api\/judgments\/\d+$/u),
+  "no-zero",
+);
+const saosRows = capturedRows(saosCrawlBody.body, "items");
+const saosDecision =
+  saosRows.find((row) => isRecord(row) && row["judgmentType"] === "DECISION") ??
+  panic("Expected a pl-courts decision in the dump");
+
+if (
+  !isRecord(saosDecision) ||
+  typeof saosDecision["textContent"] !== "string"
+) {
+  panic("Expected the SAOS decision to carry its document");
+}
+const saosText = saosDecision["textContent"];
+const saosListing = (row: Record<string, unknown>): CheckedPageFixture => ({
+  ...saosDocument,
+  prerequisite: (request) =>
+    saosDump(request)
+      ? Response.json({ ...saosCrawlBody.body, items: [row] })
+      : undefined,
+});
+
+const uodoRows: unknown = JSON.parse(uodoCrawlBody.body);
 const uodoDecision = Array.isArray(uodoRows)
   ? uodoRows.find(
       (row: unknown) =>
@@ -1624,13 +1717,13 @@ const uodoDecision = Array.isArray(uodoRows)
 if (uodoDecision === undefined) {
   panic("Expected the recorded privacy decision listing");
 }
-const snEnvelope: unknown = JSON.parse(snCrawlBody);
+const snEnvelope: unknown = JSON.parse(snCrawlBody.body);
 const snAnswer = capturedRows(snEnvelope, "data").at(0);
 const plNcourtEntry =
-  /<judgement>[\s\S]+?<\/judgement>/u.exec(ncourtCrawlBody)?.[0] ??
+  /<judgement>[\s\S]+?<\/judgement>/u.exec(ncourtCrawlBody.body)?.[0] ??
   panic("Expected a recorded common-court listing entry");
 const plUokikEntry =
-  capturedRows(JSON.parse(uokikCrawlBody), "viewentry").find(
+  capturedRows(JSON.parse(uokikCrawlBody.body), "viewentry").find(
     (row) =>
       isRecord(row) && row["@unid"] === "2520D55B0F17A317C1257EC6007B9773",
   ) ?? panic("Expected the recorded competition decision listing");
@@ -1638,7 +1731,9 @@ const plUokikEntry =
 const nalusCapture = await recordedCensusRecord(
   "__fixtures__/cz-us-page.json.gz",
 );
-const nalusDecision = capturedRows(nalusCapture["page"], "decisions").at(0);
+const nalusDecision = capturedRows(nalusCapture.body["page"], "decisions").at(
+  0,
+);
 const nalusRaw: unknown =
   isRecord(nalusDecision) && typeof nalusDecision["sourceRaw"] === "string"
     ? JSON.parse(nalusDecision["sourceRaw"])
@@ -1648,8 +1743,8 @@ const nalusListingRow =
     ? nalusRaw["listingHtml"]
     : panic("Expected the recorded NALUS listing row");
 const [nalusCard, nalusAbstract] = await Promise.all([
-  recordedCensusHtml("__fixtures__/cz-us-record-card.html.gz"),
-  recordedCensusHtml("__fixtures__/cz-us-abstract-i-us-549-2000.html.gz"),
+  censusText("__fixtures__/cz-us-record-card.html.gz"),
+  censusText("__fixtures__/cz-us-abstract-i-us-549-2000.html.gz"),
 ]);
 const nalusSearchForm = `<form><input id="__VIEWSTATE" value="view-state" />
   <input id="__VIEWSTATEGENERATOR" value="generator" />
@@ -1676,6 +1771,9 @@ const nalusPrerequisite = ({
       `<html><body>Výsledky 1 - 1 z celkem 1<table>${nalusListingRow}</table></body></html>`,
     );
   }
+  if (url.pathname === "/Search/GetText.aspx") {
+    return publisherHtml("<html><body><p>Rozsudek</p></body></html>");
+  }
   if (url.pathname === "/Search/ResultDetail.aspx") {
     return publisherHtml(nalusCard);
   }
@@ -1698,7 +1796,7 @@ const hudocRecordedPair = await recordedCensusRecord(
   "__fixtures__/coe-echr/pair.json",
 );
 const hudocEnglishRow =
-  capturedRows(hudocRecordedPair, "results").find(
+  capturedRows(hudocRecordedPair.body, "results").find(
     (row) =>
       isRecord(row) &&
       isRecord(row["columns"]) &&
@@ -1715,6 +1813,161 @@ const expectUnreadAtRisListings =
     });
   };
 
+const nalusForm = ({ url, method }: PageRequest) =>
+  url.pathname === "/Search/Search.aspx" && method === "GET";
+const nalusSubmit = ({ url, method }: PageRequest) =>
+  url.pathname === "/Search/Search.aspx" && method === "POST";
+const nalusResults = endpoint(/\/Search\/Results\.aspx/u);
+const nalusSearchFailure = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toBeInstanceOf(Error);
+    expect(value).toMatchObject({ message: expect.stringContaining("NALUS") });
+  }
+};
+const nalusCrawl = (
+  path: PagePath,
+  matches: CheckedPageFixture["matches"],
+  expectOutcome: NonNullable<PageCase["expectOutcome"]> = nalusSearchFailure,
+): PageCase => ({
+  ...crawl(
+    "cz-us",
+    matches,
+    "no-zero",
+    "search:historical:2026-06-10:1993:collect:0:0:-",
+  ),
+  path,
+  prerequisite: nalusPrerequisite,
+  expectOutcome,
+});
+
+const expectNalusSession = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toMatchObject({
+      sourceDocumentId: "nalus-record:900026",
+      fulltext: expect.stringContaining("Ústavní soud rozhodl"),
+    });
+  }
+};
+
+const nalusListingOnly = (value: unknown, fault: PublisherPageFault) => {
+  if (isPublisherRefusalFault(fault)) {
+    expectPageFailure(value, fault);
+  } else {
+    expect(value).toMatchObject({
+      decisions: [
+        { isListingOnly: true, sourceDocumentId: "nalus-record:56652" },
+      ],
+    });
+  }
+};
+const nalusDocument = nalusCrawl(
+  "cz-us/document",
+  endpoint(/\/Search\/GetText\.aspx/u),
+  nalusListingOnly,
+);
+
+const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
+  ...checkedPages,
+  {
+    path: "eu-ecj/manifestation",
+    zero: "no-zero",
+    matches: endpoint(/\/resource\/cellar\//u),
+    prerequisite: (request) =>
+      cellarSearch(request)
+        ? Response.json({ results: { bindings: [EU_ECJ_BINDING] } })
+        : undefined,
+    run: async () =>
+      await adapter("eu-ecj").reconciliation.buildDecision({
+        celex: EU_ECJ_BINDING.celex.value,
+        language: "EN",
+      }),
+    requests: (fault) => (isPublisherRefusalFault(fault) ? 1 : 4),
+    expectOutcome: (value, fault) => {
+      if (isPublisherRefusalFault(fault)) {
+        expectPageFailure(value, fault);
+      } else {
+        expect(value).toMatchObject({ type: "detail-unavailable" });
+      }
+    },
+  },
+  enrolledPage(
+    "cz-us/session",
+    nalusForm,
+    czUsFixture().buildDecision,
+    expectNalusSession,
+  ),
+  nalusDocument,
+  nalusCrawl(
+    "cz-us/detail",
+    endpoint(/\/Search\/ResultDetail\.aspx/u),
+    nalusListingOnly,
+  ),
+  nalusCrawl(
+    "cz-us/abstract",
+    endpoint(/\/Search\/GetAbstract\.aspx/u),
+    nalusListingOnly,
+  ),
+  nalusCrawl("cz-us/crawl", nalusResults),
+  nalusCrawl("cz-us/search-form", nalusForm),
+  nalusCrawl("cz-us/search-submit", nalusSubmit),
+  ...(
+    [
+      ["reconciliation", nalusResults],
+      ["reconciliation-search-form", nalusForm],
+      ["reconciliation-search-submit", nalusSubmit],
+    ] as const
+  ).map(([stage, matches]): PageCase => ({
+    ...reconciliation("cz-us", matches, "no-zero"),
+    expectOutcome: nalusSearchFailure,
+    path: `cz-us/${stage}`,
+    prerequisite: nalusPrerequisite,
+  })),
+  ...(
+    [
+      ["count", nalusResults],
+      ["count-search-form", nalusForm],
+      ["count-search-submit", nalusSubmit],
+    ] as const
+  ).map(([stage, matches]): PageCase => ({
+    ...count("cz-us", matches, "no-zero"),
+    path: `cz-us/${stage}`,
+    prerequisite: nalusPrerequisite,
+  })),
+];
+
+const cellarCapture = await listingCapture(
+  "../../../../scripts/eu-ecj-maintenance/__fixtures__/cellar-listing.json",
+);
+const isirListingForHold = await censusText(
+  "__fixtures__/cz-isir-feed-page.xml",
+);
+const hudocDocument = endpoint(/^\/app\/conversion\/docx\?/u);
+// None of the recorded sitemap's entries has a captured detail page.
+const sbirkaPath = "/sbirka/18598/";
+const sbirkaEntry = `<url><loc>https://sbirka.nsoud.cz${sbirkaPath}</loc><lastmod>2025-09-09T13:50:34+00:00</lastmod></url>`;
+
+const risCaptures = new Map(
+  await Promise.all(
+    APPROVED_RIS_KEYS.map(async (key) => {
+      const name = AT_RIS_SOURCES[key].application.toLowerCase();
+      const capture = await listingCapture(
+        `__fixtures__/at-ris-listing-${name}.json`,
+      );
+      return [key, capture] as const;
+    }),
+  ),
+);
+
+const cellarDocument = crawl(
+  "eu-ecj",
+  endpoint(/\/resource\/celex\//u),
+  "no-zero",
+  EU_ECJ_BINDING.date.value,
+);
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     ...crawl(
@@ -1724,17 +1977,39 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "2025-07-14",
     ),
     path: "es-tc-boe/document",
-    prerequisite: (request) =>
-      boeSummary(request) ? Response.json(ES_TC_BOE_SUMMARY) : undefined,
+    prerequisite: (request) => {
+      if (new URL(request.url).pathname === "/robots.txt") {
+        return new Response(ES_TC_BOE_ROBOTS, {
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Length": String(Buffer.byteLength(ES_TC_BOE_ROBOTS)),
+          },
+        });
+      }
+      return boeSummary(request) ? Response.json(ES_TC_BOE_SUMMARY) : undefined;
+    },
   },
   {
     path: "coe-echr/document",
     zero: "no-zero",
-    matches: endpoint(/^\/app\/conversion\/docx\?/u),
+    matches: hudocDocument,
     run: async () =>
       await adapter("coe-echr").reconciliation.buildDecision(hudocEnglishRow),
     expectOutcome: (value) =>
       expect(value).toMatchObject({ stopKind: "source_unreachable" }),
+    listingCapture: hudocRecordedPair,
+    forbidden: {
+      ...crawl(
+        "coe-echr",
+        hudocDocument,
+        "no-zero",
+        JSON.stringify({ date: "2018-04-05", language: "ENG", page: 0 }),
+      ),
+      prerequisite: (request) =>
+        hudocListing(request)
+          ? Response.json({ resultcount: 1, results: [hudocEnglishRow] })
+          : undefined,
+    },
   },
   {
     // TST supplies the record and document in one response. A stand-in
@@ -1745,15 +2020,19 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
     ),
     path: "br-tst/document",
+    listingCapture: { path: "__fixtures__/br-tst-acordao-2024.json" },
     expectOutcome: expectPageFailure,
   },
   {
-    ...crawl("pl-courts", endpoint(/\/api\/judgments\/\d+$/u), "no-zero"),
+    ...saosDocument,
+    listingCapture: saosCrawlBody,
     path: "pl-courts/document",
     prerequisite: (request) =>
       saosDump(request)
-        ? Response.json(oneJsonRow(saosCrawlBody, "items"))
+        ? Response.json({ ...saosCrawlBody.body, items: saosRows.slice(0, 1) })
         : undefined,
+    // The first dump item is a reasons supplement. Exercise a decision too.
+    forbidden: saosListing(saosDecision),
   },
   {
     ...crawl(
@@ -1762,17 +2041,19 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "sweep|999999|2008-03|0",
     ),
+    listingCapture: kisCrawlBody,
     path: "pl-kis/detail",
     prerequisite: (request) =>
       endpoint(/\/wyszukiwarka\/informacje\//u)(request)
         ? Response.json({
-            ...oneJsonRow(kisCrawlBody, "results"),
+            ...oneJsonRow(kisCrawlBody.body, "results"),
             totalHits: 1,
           })
         : undefined,
   },
   {
     ...crawl("pl-ncourt", endpoint(/\/judgement\/details\?/u), "no-zero"),
+    listingCapture: ncourtCrawlBody,
     path: "pl-ncourt/detail",
     prerequisite: (request) =>
       endpoint(/\/ncourt-api\/judgements\?/u)(request)
@@ -1782,13 +2063,16 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined,
   },
+  // The archive supplies both the listing and the documents. There is no separate document request.
   crawl(
     "it-constitutional",
     endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
     "no-zero",
   ),
   {
+    // The requested shard range contains the text and listing together.
     ...crawl("pl-nsa", shardRange, "no-zero"),
+    listingCapture: { path: "__fixtures__/pl-nsa-rows.parquet" },
     path: "pl-nsa/crawl",
     prerequisite: shardLocator,
   },
@@ -1799,6 +2083,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "2016-06:0",
     ),
+    listingCapture: snCrawlBody,
     path: "pl-sn/detail",
     prerequisite: (request) =>
       snSearch(request)
@@ -1815,6 +2100,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
   {
     ...crawl("pl-uodo", endpoint(/\/api\/documents\/events\//u), "no-zero"),
+    listingCapture: uodoCrawlBody,
     path: "pl-uodo/detail",
     prerequisite: (request) =>
       endpoint(/\/api\/documents\/search\/PublicDocument/u)(request)
@@ -1823,6 +2109,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
   {
     ...crawl("pl-uokik", endpoint(/\?OpenDocument&act=Decyzja$/u), "no-zero"),
+    listingCapture: uokikCrawlBody,
     path: "pl-uokik/detail",
     expectOutcome: expectPageFailure,
     prerequisite: (request) =>
@@ -1849,18 +2136,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
   },
 
   {
-    ...crawl(
-      "br-tjdft",
-      (request) =>
-        brSearch(request) && request.body?.includes('"campo":"uuid"') === true,
-      "no-zero",
-    ),
+    ...crawl("br-tjdft", brDetail, "no-zero"),
+    listingCapture: brListing,
     path: "br-tjdft/detail",
     prerequisite: (request) =>
-      brSearch(request)
+      brSearch(request) && !brDetail(request)
         ? Response.json({
             hits: { value: 1 },
-            registros: capturedRows(brListing, "registros").slice(0, 1),
+            registros: capturedRows(brListing.body, "registros").slice(0, 1),
           })
         : undefined,
   },
@@ -1871,12 +2154,13 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "2025-06-11:0",
     ),
+    listingCapture: regionalListing,
     path: "cz-regional/document",
     prerequisite: (request) =>
       regionalListingPath(request)
         ? Response.json({
-            ...regionalListing,
-            items: capturedRows(regionalListing, "items").slice(0, 1),
+            ...regionalListing.body,
+            items: capturedRows(regionalListing.body, "items").slice(0, 1),
             totalPages: 1,
           })
         : undefined,
@@ -1887,12 +2171,16 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       endpoint(/\/download\/sbirky_rozhodnuti\/dokumenty\//u),
       "no-zero",
     ),
+    listingCapture: uohsListing,
     path: "cz-uohs/document",
     prerequisite: (request) =>
       uohsExport(request)
         ? Response.json({
-            ...uohsListing,
-            rozhodnutí: capturedRows(uohsListing, "rozhodnutí").slice(0, 1),
+            ...uohsListing.body,
+            rozhodnutí: capturedRows(uohsListing.body, "rozhodnutí").slice(
+              0,
+              1,
+            ),
           })
         : undefined,
   },
@@ -1903,13 +2191,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       "tip|head|2020-09-29T14:37:32+02:00",
     ),
+    listingCapture: huListing,
     path: "hu-bhgy/document",
     prerequisite: (request) =>
       huSearch(request)
         ? Response.json({
-            ...huListing,
+            ...huListing.body,
             Count: 1,
-            List: capturedRows(huListing, "List").slice(0, 1),
+            List: capturedRows(huListing.body, "List").slice(0, 1),
           })
         : undefined,
   },
@@ -1920,6 +2209,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       "no-zero",
       `frontier:${DAY}:0`,
     ),
+    listingCapture: skPage,
     path: "sk-courts/detail",
     prerequisite: (request) => {
       if (skDay(request)) {
@@ -1956,6 +2246,18 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       `${DAY}:0`,
     ),
     path: "cz-nss/document",
+    forbidden: {
+      ...crawl(
+        "cz-nss",
+        endpoint(/\/DokumentOriginal\/Html\//u),
+        "no-zero",
+        `${DAY}:0`,
+      ),
+      prerequisite: (request) =>
+        nssSearch(request)
+          ? publisherHtml(nssSearchPage(nssSearchRows.slice(0, 1), 1))
+          : nssPrerequisite(request),
+    },
     prerequisite: (request) =>
       nssPrerequisite(request) ??
       (request.url.pathname.startsWith("/DokumentDetail/Index/")
@@ -1963,24 +2265,28 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
         : undefined),
   },
   {
-    ...crawl("pl-kio", kioDetail, "no-zero", "2025-09:0+0"),
+    // The second row is 30308, the decision served by the document fixture.
+    ...crawl("pl-kio", kioDetail, "no-zero", "2025-09:1+0"),
+    listingCapture: kioListingBeforeDetail,
     path: "pl-kio/detail",
     prerequisite: (request) =>
-      kioList(request) ? publisherHtml(kioListingBeforeDetail) : undefined,
+      kioList(request) ? publisherHtml(kioListingBeforeDetail.body) : undefined,
   },
   {
     ...crawl("pl-tk", endpoint(/\/ipo\/Sprawa\?/u), "no-zero", "merits:0,0,0"),
+    listingCapture: tkPrintBeforeCase,
     path: "pl-tk/case",
     prerequisite: (request) =>
       tkPrerequisite(request) ??
-      (tkListing(request) ? publisherHtml(tkPrintBeforeCase) : undefined),
+      (tkListing(request) ? publisherHtml(tkPrintBeforeCase.body) : undefined),
   },
   {
     ...crawl("sk-us", endpoint(/\/dms\/content$/u), "no-zero", "2022:0"),
+    listingCapture: skUsListingBeforeDetail,
     path: "sk-us/document",
     prerequisite: (request) => {
       if (dmsSearch(request)) {
-        return new Response(skUsListingBeforeDetail, {
+        return new Response(skUsListingBeforeDetail.body, {
           headers: { "content-type": "application/json" },
         });
       }
@@ -1990,13 +2296,30 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
     },
   },
   {
-    ...crawl(
-      "eu-ecj",
-      endpoint(/\/resource\/celex\//u),
-      "no-zero",
-      EU_ECJ_BINDING.date.value,
-    ),
+    ...cellarDocument,
+    paired: {
+      ...cellarDocument,
+      prerequisite: (request) =>
+        cellarSearch(request)
+          ? Response.json({ results: { bindings: [EU_ECJ_BINDING] } })
+          : undefined,
+    },
     path: "eu-ecj/branch-notice",
+    listingCapture: cellarCapture,
+    forbidden: {
+      ...crawl(
+        "eu-ecj",
+        endpoint(/\/resource\/(?:cellar|celex)\//u),
+        "no-zero",
+        "2024-01-18",
+      ),
+      prerequisite: (request) =>
+        cellarSearch(request)
+          ? new Response(cellarCapture.body, {
+              headers: { "content-type": "application/sparql-results+json" },
+            })
+          : undefined,
+    },
     prerequisite: (request) => {
       if (cellarSearch(request)) {
         return Response.json({ results: { bindings: [EU_ECJ_BINDING] } });
@@ -2032,12 +2355,14 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
       }),
   },
   ...APPROVED_RIS_KEYS.map((key): PageCase => {
+    const capture =
+      risCaptures.get(key) ?? panic(`Missing RIS listing for ${key}`);
+    const document = crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero");
     const first = atRisListingItem(key);
     const firstId = risFixtureId(first);
     const secondId = `${firstId.slice(0, -1)}1`;
-    return {
-      ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
-      path: `${key}/document`,
+    const paired = {
+      ...document,
       prerequisite: ({ url }) =>
         url.pathname === "/ris/api/v2.6/Judikatur"
           ? Response.json({
@@ -2056,30 +2381,49 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
               },
             })
           : undefined,
+    } satisfies CheckedPageFixture;
+    return {
+      ...paired,
+      paired,
+      path: `${key}/document`,
+      listingCapture: capture,
+      forbidden: {
+        ...document,
+        prerequisite: ({ url }) =>
+          url.pathname === "/ris/api/v2.6/Judikatur"
+            ? new Response(capture.body, {
+                headers: { "content-type": "application/json" },
+              })
+            : undefined,
+      },
       requests: () => 2,
       expectOutcome: expectUnreadAtRisListings(firstId, secondId),
     };
   }),
   {
-    ...crawl("cz-ns-sbirka", endpoint(/\/sbirka\/18598\/$/u), "no-zero"),
+    ...crawl(
+      "cz-ns-sbirka",
+      ({ url }) => url.pathname === sbirkaPath,
+      "no-zero",
+    ),
     path: "cz-ns-sbirka/document",
     prerequisite: (request) =>
       sbirkaPrerequisite(request) ??
       (sbirkaSitemap(request)
-        ? new Response(
-            `<urlset><url><loc>${request.url.origin}/sbirka/18598/</loc><lastmod>2026-06-10T00:00:00Z</lastmod></url></urlset>`,
-          )
+        ? new Response(`<urlset>${sbirkaEntry}</urlset>`)
         : undefined),
   },
   {
-    ...crawl(
-      "cz-us",
-      endpoint(/\/Search\/GetText\.aspx/u),
-      "no-zero",
-      "search:historical:2026-06-10:1993:collect:0:0:-",
-    ),
-    path: "cz-us/document",
-    prerequisite: nalusPrerequisite,
+    ...nalusDocument,
+    listingCapture: nalusCapture,
+    forbidden: {
+      ...nalusDocument,
+      // Only the search form and results establish the session and listing.
+      prerequisite: (request) =>
+        nalusForm(request) || nalusSubmit(request) || nalusResults(request)
+          ? nalusPrerequisite(request)
+          : undefined,
+    },
   },
   {
     ...crawl("at-findok", endpoint(/\.zip$/u), "no-zero"),
@@ -2108,7 +2452,512 @@ test("the listing-only census declares and drives every registered adapter", () 
   ).toHaveLength(listAdapters().length);
 });
 
+// Use the enrolled document transport with the census listing. The enrolled
+// builder's own decision cannot prove that the listing produced a decision.
+const documentTransport = async (key: AdapterKey) => {
+  if (key === "pl-kis") {
+    const detail = await censusText(
+      "__fixtures__/pl-kis-detail-01-ind-2008.json.gz",
+    );
+    return asFetchMock(
+      async () =>
+        new Response(detail, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+  }
+  // Every replay reads the file again, so the long decision gives way to a one-page ruling.
+  const { buildDecision } =
+    key === "pl-uokik"
+      ? plUokikFixture({ file: PL_UOKIK_RULING_PDF })
+      : CASE_LAW_CONFORMANCE_FIXTURES[key]();
+  let transport: typeof fetch | undefined;
+  await withTestFetch(
+    asFetchMock(async () => panic("Missing document mock")),
+    async () =>
+      await withTestFetchInterceptor(async (input, init, delegate) => {
+        transport = delegate;
+        return await delegate(input, init);
+      }, buildDecision),
+  );
+  const enrolled = transport ?? panic(`Missing document transport for ${key}`);
+  if (key === "cz-nss") {
+    // An absent rich original makes the portal's plain-text rendering the document.
+    return asFetchMock(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const { url } = pageRequestOf(input, init);
+        if (url.pathname.includes("/DokumentOriginal/Html/")) {
+          return new Response(null, { status: 404 });
+        }
+        if (url.pathname.includes("/DokumentOriginal/Text/")) {
+          return new Response(
+            Buffer.from(
+              "Rozsudek Nejvyššího správního soudu. ".repeat(5),
+              "utf16le",
+            ),
+          );
+        }
+        return await enrolled(input, init);
+      },
+    );
+  }
+  return enrolled;
+};
+
+const requestIdentity = ({ method, url, body }: PageRequest) => [
+  method,
+  url.href,
+  body,
+];
+
+async function* refusedDocuments(
+  key: AdapterKey,
+  fixture: CheckedPageFixture,
+  paired?: CheckedPageFixture,
+) {
+  const transport = await documentTransport(key);
+  const { requests, result } = await withTestFetch(transport, async () => {
+    if (paired) {
+      const matching = await checkIdentities(key, paired);
+      expect(documentsById(matching.result).size, key).toBeGreaterThan(0);
+      return await captureCrawl(fixture);
+    }
+    return await checkIdentities(key, fixture);
+  });
+  expect(result, key).toMatchObject({ decisions: expect.any(Array) });
+  expect(capturedRows(result, "decisions").length, key).toBeGreaterThan(0);
+  expect(requests.length, key).toBeGreaterThan(0);
+  const refused = new Set<number>();
+  for (const [position, request] of requests.entries()) {
+    resetPublisherGateFixtures();
+    resetCzNssSessionForTests();
+    const attempted: PageRequest[] = [];
+    const reads: boolean[] = [];
+    const value = await withTestFetch(
+      transport,
+      async () =>
+        await withTestFetchInterceptor(async (input, init, delegate) => {
+          const page = pageRequestOf(input, init);
+          const served = fixture.prerequisite?.(page);
+          if (served) {
+            return served;
+          }
+          attempted.push(page);
+          // Keep the successful prefix. Refuse retries and newly reached fallbacks too.
+          if (attempted.length > position) {
+            refused.add(position);
+            return new Response(null, { status: 403 });
+          }
+          const response = await delegate(input, init);
+          reads.push(response.ok);
+          return response;
+        }, fixture.run),
+    );
+    const message = `${key} / refusal ${position + 1} of ${requests.length} / ${request.url.pathname}`;
+    expect(
+      attempted.slice(0, position + 1).map(requestIdentity),
+      message,
+    ).toEqual(requests.slice(0, position + 1).map(requestIdentity));
+    yield {
+      value,
+      message,
+      successful: reads.some(Boolean) ? result : undefined,
+    };
+  }
+  expect(refused.size, `${key} / ${refused.size} refused positions`).toBe(
+    requests.length,
+  );
+}
+
+const documentsById = (successful: unknown) =>
+  new Map(
+    [...decisionRows(successful)].flatMap((row) => {
+      const id = row["sourceDocumentId"];
+      return typeof id === "string" && row["isListingOnly"] !== true
+        ? [[id, row] as const]
+        : [];
+    }),
+  );
+
+const untypedListings = (successful: unknown, changed: unknown) => {
+  const documents = documentsById(successful);
+  const retained = documentsById(changed);
+  const violations: string[] = [];
+  for (const row of decisionRows(changed)) {
+    const id = row["sourceDocumentId"];
+    if (
+      row["isListingOnly"] !== true ||
+      typeof id !== "string" ||
+      retained.has(id) ||
+      !documents.has(id)
+    ) {
+      continue;
+    }
+    const failure = row["identityFailure"];
+    if (
+      !isRecord(failure) ||
+      !Object.values(DETAIL_IDENTITY).some(
+        (reason) => failure["reason"] === reason,
+      )
+    ) {
+      violations.push(id);
+    }
+  }
+  return violations;
+};
+
+test("a metadata note alone cannot explain a document becoming a listing", () => {
+  const document = { sourceDocumentId: "one", fulltext: "Decision" };
+  const listing = {
+    sourceDocumentId: "one",
+    isListingOnly: true,
+    metadata: { unprovenIdentity: DETAIL_IDENTITY.MISMATCH },
+  };
+  expect(untypedListings(document, listing)).toEqual(["one"]);
+  expect(untypedListings(listing, listing)).toEqual([]);
+  expect(untypedListings(document, { decisions: [document, listing] })).toEqual(
+    [],
+  );
+});
+
+type IdentityFixture = Pick<CheckedPageFixture, "run" | "prerequisite">;
+type TextAnswer = {
+  position: number;
+  document: boolean;
+  text: string;
+  encoding: "utf16le" | "utf-8";
+};
+
+// A retry gets the same answer. Content negotiation and byte ranges can share a URL.
+const answerKey = (page: PageRequest) =>
+  JSON.stringify([
+    ...requestIdentity(page),
+    page.headers.get("accept"),
+    page.headers.get("range"),
+  ]);
+
+const captureCrawl = async (fixture: IdentityFixture) => {
+  resetPublisherGateFixtures();
+  resetCzNssSessionForTests();
+  const requests: PageRequest[] = [];
+  const answers = new Map<string, TextAnswer>();
+  let position = 0;
+  const result = await withTestFetchInterceptor(
+    async (input, init, delegate) => {
+      const page = pageRequestOf(input, init);
+      const served = fixture.prerequisite?.(page);
+      if (!served) {
+        requests.push(page);
+      }
+      const index = ++position;
+      const response = served ?? (await delegate(input, init));
+      const id = answerKey(page);
+      if (answers.has(id) || !response.ok || !response.body) {
+        return response;
+      }
+      const bytes = Buffer.from(await response.bytes());
+      // DOCX is a ZIP. Content types on the wire need not describe the payload.
+      const signature = bytes.toString("latin1", 0, 5);
+      if (
+        signature !== "%PDF-" &&
+        !signature.startsWith("PK\x03\x04") &&
+        !signature.startsWith("\x1f\x8b") &&
+        !signature.startsWith("PAR1") &&
+        !isRtf(bytes)
+      ) {
+        const encoding =
+          bytes[1] === 0 || (bytes[0] === 0xff && bytes[1] === 0xfe)
+            ? "utf16le"
+            : "utf-8";
+        answers.set(id, {
+          position: index,
+          document: !served,
+          text: bytes.toString(encoding),
+          encoding,
+        });
+      }
+      return new Response(bytes, response);
+    },
+    fixture.run,
+  );
+  return { requests, result, answers };
+};
+
+// Match printed, URL-encoded and compact forms without changing the separators on the wire.
+const identityPattern = (ids: ReadonlySet<string>) => {
+  const patterns = [...ids].flatMap((id) => {
+    const parts = id.split(/[\s/_.:-]+/u).map(escapeRegExp);
+    return [
+      parts.join(String.raw`(?:[\s/_.:+-]|%2[0FBE]|%3A|%5F|%2D)+`),
+      parts.join(""),
+    ];
+  });
+  return new RegExp(patterns.join("|"), "giu");
+};
+
+const otherIdentity = (id: string) =>
+  id.replace(/\d(?=\D*$)/u, (digit) => (digit === "8" ? "7" : "8"));
+
+test("identity substitution preserves the spelling of each docket", () => {
+  const pattern = identityPattern(new Set(["1 Ob 1/26a"]));
+  expect(
+    "1 Ob 1/26a 1_Ob_1_26a 1%20Ob%201%2F26a 1Ob126a".replace(
+      pattern,
+      otherIdentity,
+    ),
+  ).toBe("1 Ob 1/28a 1_Ob_1_28a 1%20Ob%201%2F28a 1Ob128a");
+});
+
+const changeIdentity = async (
+  key: AdapterKey,
+  fixture: IdentityFixture,
+  {
+    result,
+    answers,
+  }: Pick<Awaited<ReturnType<typeof captureCrawl>>, "result" | "answers">,
+) => {
+  const documents = documentsById(result);
+  if (!documents.size) {
+    return;
+  }
+  const identities = new Set<string>();
+  const sources = new Set<string>();
+  for (const [source, row] of documents) {
+    // A language suffix belongs to the stored expression, not the CELEX number.
+    sources.add(/^6\d{4}[A-Z]{2}\d{4}(?=:)/u.exec(source)?.at(0) ?? source);
+    for (const id of [row["caseNumber"], row["ecli"]]) {
+      if (typeof id === "string" && /\d/u.test(id)) {
+        identities.add(id);
+      }
+    }
+  }
+  const primary = identityPattern(identities);
+  const secondary = identityPattern(sources);
+  let changedDocument = false;
+  for (const [target, { position, document, text, encoding }] of answers) {
+    // Keep the listing key stable whenever a docket or ECLI is available.
+    const body = identities.size ? text.replace(primary, otherIdentity) : text;
+    const changed =
+      body === text ? text.replace(secondary, otherIdentity) : body;
+    if (changed === text) {
+      continue;
+    }
+    resetPublisherGateFixtures();
+    resetCzNssSessionForTests();
+    let reached: number | undefined;
+    let index = 0;
+    const value = await withTestFetchInterceptor(
+      async (input, init, delegate) => {
+        const page = pageRequestOf(input, init);
+        const current = ++index;
+        const response =
+          fixture.prerequisite?.(page) ?? (await delegate(input, init));
+        if (answerKey(page) !== target) {
+          return response;
+        }
+        reached ??= current;
+        return new Response(Buffer.from(changed, encoding), response);
+      },
+      fixture.run,
+    ).catch((error: unknown) => {
+      if (
+        error instanceof AdapterFetchError ||
+        error instanceof PublisherPageError
+      ) {
+        return error;
+      }
+      throw error;
+    });
+    const message = `${key} / identity answer ${position}`;
+    expect(reached, message).toBe(position);
+    expect(untypedListings(result, value), message).toEqual([]);
+    changedDocument ||= document;
+  }
+  if ([...answers.values()].some((answer) => answer.document)) {
+    expect(changedDocument, `${key} / no document identity changed`).toBe(true);
+  }
+};
+
+const checkIdentities = async (key: AdapterKey, fixture: IdentityFixture) => {
+  const good = await captureCrawl(fixture);
+  await changeIdentity(key, fixture, good);
+  return good;
+};
+
+const textFields = (row: Record<string, unknown>) => {
+  const ast = row["documentAst"];
+  return [
+    ["fulltext", row["fulltext"]],
+    ["sections", row["sections"]],
+    ["documentAst.blocks", isRecord(ast) ? ast["blocks"] : undefined],
+  ] as const;
+};
+
+const unmarkedText = (value: unknown, successful: unknown) => {
+  // A later refusal may preserve a document already read, but only its exact text for the same decision.
+  const documents = documentsById(successful);
+  const violations: string[] = [];
+  for (const row of decisionRows(value)) {
+    if (row["isListingOnly"] === true) {
+      continue;
+    }
+    const id = row["sourceDocumentId"];
+    const previous = typeof id === "string" ? documents.get(id) : undefined;
+    const document = previous && new Map(textFields(previous));
+    for (const [field, content] of textFields(row)) {
+      if (
+        (typeof content === "string" || Array.isArray(content)) &&
+        content.length > 0 &&
+        !Bun.deepEquals(content, document?.get(field))
+      ) {
+        violations.push(
+          `${String(row["sourceDocumentId"])} / ${field} without isListingOnly`,
+        );
+      }
+    }
+  }
+  return violations;
+};
+
+const expectMarkedText = (
+  value: unknown,
+  message: string,
+  successful?: unknown,
+) => {
+  if (value instanceof AdapterFetchError) {
+    return;
+  }
+  expect(value, message).toMatchObject({ decisions: expect.any(Array) });
+  if (isRecord(value) && Array.isArray(value["unreadItems"])) {
+    for (const item of value["unreadItems"]) {
+      expect(item, message).toMatchObject({ listing: { isListingOnly: true } });
+    }
+  }
+  expect(unmarkedText(value, successful), message).toEqual([]);
+};
+
+test("only previously read document content may survive an unmarked refusal", () => {
+  const document = { sourceDocumentId: "one", fulltext: "Decision" };
+  expect(unmarkedText(document, document)).toEqual([]);
+  expect(unmarkedText(document, undefined)).toHaveLength(1);
+  expect(
+    unmarkedText({ ...document, fulltext: "Listing" }, document),
+  ).toHaveLength(1);
+  expect(
+    unmarkedText({ ...document, sourceDocumentId: "two" }, document),
+  ).toHaveLength(1);
+});
+
+test("pl-courts / refused detail without textContent leaves no unmarked text", async () => {
+  const { textContent, ...withoutDocument } = saosDecision;
+  expect(textContent).toBeTruthy();
+  const fixture = saosListing(withoutDocument);
+  for await (const { value, message, successful } of refusedDocuments(
+    "pl-courts",
+    fixture,
+  )) {
+    expect(value).toMatchObject({
+      decisions: [{ sourceDocumentId: String(saosDecision["id"]) }],
+    });
+    expectMarkedText(value, message, successful);
+  }
+});
+
 for (const [key, fixtures] of standInCasesBySource) {
+  const manifest = ADAPTER_MANIFESTS[key];
+  const contract =
+    "documentSource" in manifest
+      ? {
+          listing: "listing supplies a decision",
+          "listing-with-detail":
+            "refused detail preserves the listing document from textContent",
+        }[manifest.documentSource]
+      : "refused document keeps listing text marked";
+  test(`${key} / ${contract}`, async () => {
+    expect(
+      fixtures.length,
+      `Missing listing fixture for ${key}`,
+    ).toBeGreaterThan(0);
+    for (const fixture of fixtures) {
+      if (LISTING_ORIGIN[key] === "recorded") {
+        const path =
+          fixture.listingCapture?.path ??
+          panic(`Missing recorded listing for ${key}`);
+        const sidecar = Bun.file(
+          new URL(provenancePathOf(path), import.meta.url),
+        );
+        expect(
+          await Bun.file(new URL(path, import.meta.url)).exists(),
+          path,
+        ).toBe(true);
+        expect(parseProvenance(await sidecar.text())?.capture, path).toBe(
+          "recorded",
+        );
+      }
+      if (
+        "documentSource" in manifest &&
+        manifest.documentSource === "listing"
+      ) {
+        const listing = {
+          "br-tst": brTstCrawlFixture,
+          "it-constitutional": italianCrawlFixture,
+          "pl-nsa": plNsaFixture,
+        }[manifest.key];
+        const { result } = await checkIdentities(key, {
+          run: listing().buildDecision,
+        });
+        expect(
+          isRecord(result) && result["sourceDocumentId"],
+          `${key} / 0 refused positions (document in listing)`,
+        ).toBeTruthy();
+        continue;
+      }
+      for await (const { value, message, successful } of refusedDocuments(
+        key,
+        fixture.forbidden ?? fixture,
+        fixture.paired,
+      )) {
+        if ("documentSource" in manifest) {
+          const expected = parsePlCommonCourtDecision(
+            {
+              content: saosText,
+              caseNumber: "II Ca 236/18",
+              court: "Sąd powszechny",
+              documentId: String(saosDecision["id"]),
+              ecli: undefined,
+              decisionDate: undefined,
+              decisionType: undefined,
+              sourceUrl: undefined,
+              documentUrl: undefined,
+              keywords: [],
+              statutes: [],
+              superscripts: true,
+            },
+            manifest.key,
+          );
+          expect(expected.fulltext.length).toBeGreaterThan(0);
+          const stored = capturedRows(value, "decisions").at(0);
+          expect(isRecord(stored) && stored["sections"]).toBeUndefined();
+          expect(value).toMatchObject({
+            decisions: [
+              {
+                sourceDocumentId: String(saosDecision["id"]),
+                fulltext: expected.fulltext,
+                documentAst: { blocks: expected.documentAst.blocks },
+              },
+            ],
+          });
+          expectMarkedText(value, message, {
+            ...expected,
+            sourceDocumentId: String(saosDecision["id"]),
+          });
+          continue;
+        }
+        expectMarkedText(value, message, successful);
+      }
+    }
+  });
+
   test(`${key} / listing-only stand-in contract`, async () => {
     expect(fixtures.length).toBeGreaterThan(0);
     const listingOnly: string[] = [];
@@ -2150,13 +2999,18 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
   }
   for (const fault of PUBLISHER_PAGE_FAULTS) {
     test(`${fixture.path} / ${fault}`, async () => {
-      const { value, hits, unexpected } = await runCheckedPageFixture(
-        fixture,
-        fault,
-      );
+      const { value, hits, unexpected, following } =
+        await runCheckedPageFixture(fixture, fault);
       expect(unexpected).toEqual([]);
       expect(hits).toHaveLength(fixture.requests?.(fault) ?? 1);
       expectHeldDetailDeclaration(registered.key, value);
+      const gate = ADAPTER_PUBLISHER_GATES[registered.key];
+      if (isChallenge(fault)) {
+        expect(following, fixture.path).toEqual([]);
+      }
+      if (isPublisherRefusalFault(fault) && !isExclusivePublisherGate(gate)) {
+        expect(await readPublisherCooldown(gate), fixture.path).not.toBeNull();
+      }
       if (fixture.expectOutcome !== undefined) {
         fixture.expectOutcome(value, fault);
       } else {
@@ -2209,5 +3063,83 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
     expect(held.unexpected).toEqual([]);
     expect(held.hits).toHaveLength(1);
     expect(held.value).toMatchObject(zero.refused);
+  });
+}
+
+const refusalCases = [...CHECKED_PUBLISHER_PAGES, ...listingOnlyCrawlFixtures];
+test("every registered adapter exercises listing and document refusals", () => {
+  const keys = listAdapters()
+    .map(({ key }) => key)
+    .toSorted();
+  for (const mode of ["crawl", "reconciliation"] as const) {
+    expect(
+      [
+        ...new Set(
+          refusalCases
+            .filter(({ path }) => path.endsWith(`/${mode}`))
+            .map(({ path }) => path.slice(0, path.indexOf("/"))),
+        ),
+      ].toSorted(compareCodeUnit),
+    ).toEqual(keys);
+  }
+  expect(
+    [...standInCasesBySource]
+      .filter(([, cases]) => cases.length > 0)
+      .map(([key]) => key)
+      .toSorted(),
+  ).toEqual(keys);
+  const checked = CHECKED_PUBLISHER_PAGES.map(({ path }) => path);
+  expect(new Set(checked).size).toBe(checked.length);
+});
+const runExclusiveFixture = async (run: () => Promise<void>) => {
+  fixtureTime = Date.parse("2026-01-01T11:00:00Z");
+  setSystemTime(fixtureTime);
+  const store = publisherGateRedisFixture(() => fixtureTime);
+  await withPublisherGateFixture(
+    {
+      redis: () => store.redis,
+      now: () => fixtureTime,
+      sleep: async (ms) => {
+        fixtureTime += ms;
+        setSystemTime(fixtureTime);
+      },
+    },
+    run,
+  );
+};
+for (const [index, fixture] of refusalCases.entries()) {
+  test(`title refusal ${index} ${fixture.path}`, async () => {
+    const key =
+      listAdapters().find((source) => fixture.path.startsWith(`${source.key}/`))
+        ?.key ?? panic("Unknown fixture");
+    const gate = ADAPTER_PUBLISHER_GATES[key];
+    const run = async () => {
+      const { hits, unexpected, following, value } =
+        await runCheckedPageFixture(fixture, "challenge-body", () =>
+          publisherHtml(
+            "<head><title>Request Rejected</title></head><body><p>Request Rejected</p></body>",
+          ),
+        );
+      expect(hits.length).toBe(1);
+      expect(unexpected.length).toBe(0);
+      expect(following.length).toBe(0);
+      expect(await readPublisherCooldown(gate)).not.toBeNull();
+      if (fixture.path.includes("/count")) {
+        expect(value).toMatchObject({
+          type: "probe-failed",
+          refusal: { stopKind: "publisher_refusal" },
+        });
+      } else {
+        // Only an error may cross the adapter boundary. Even a listing-only
+        // decision could replace the stored text during a refresh.
+        expect(value).toBeInstanceOf(AdapterFetchError);
+        expect(value).toMatchObject({ stopKind: "publisher_refusal" });
+      }
+    };
+    if (isExclusivePublisherGate(gate)) {
+      await runExclusiveFixture(run);
+    } else {
+      await run();
+    }
   });
 }

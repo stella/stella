@@ -13,13 +13,14 @@ import {
   StoredRawReadError,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { PARTIAL_OBSERVATION_KEY } from "@stll/case-law-ingestion-core/partial-observation";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import { refreshEcjStoredFormex } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -39,6 +40,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
+import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
 
 const expectFailure = async (run: () => Promise<unknown>, message: string) => {
   const failed = await Result.tryPromise({ try: run, catch: (cause) => cause });
@@ -161,6 +163,10 @@ if (!databaseUrl || !runPostgresTests) {
             court: "Court of Justice",
             language: "cs",
             caseNumber: `C-${index + 1}/20`,
+            metadata:
+              index === ids.length - 1
+                ? { [PARTIAL_OBSERVATION_KEY]: { isListingOnly: true } }
+                : {},
             sourceRawS3Key: `raw-${index}`,
             sourceRawContentType: "application/xml",
           })),
@@ -222,8 +228,8 @@ if (!databaseUrl || !runPostgresTests) {
                 }
               : outcome;
           },
-          writeDecision: async ({ input, observationOrder, refresh }) => {
-            expect(refresh).toBe("always");
+          writeDecision: async ({ input, observationOrder, fence }) => {
+            expect(input.sourceDocumentId).toBe(fence.sourceDocumentId);
             expect(observationOrder).toBeGreaterThan(0n);
             const identity = input.sourceDocumentId ?? "";
             await db
@@ -493,14 +499,44 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 
-  test("writes through the real ingestion pipeline with fake object storage", async () => {
+  test("a withdrawal during Formex refresh closes the selected observation", async () => {
     const s3 = startFakeS3();
     try {
       await withFixture(async (options) => {
         const results = await runEcjFormexRefresh({
           ...options,
           writeDecision: async (input) => {
-            const written = await processDecision(input);
+            await withdrawLinkedDecisions({
+              scopedDb: options.ingestionDb,
+              canonical: input.fence.decisionId,
+              members: [],
+            });
+            const result = await processRecoveredDecision(input);
+            const [after] = await options.ingestionDb((tx) =>
+              tx
+                .select({ text: caseLawDecisions.fulltext })
+                .from(caseLawDecisions)
+                .where(eq(caseLawDecisions.id, input.fence.decisionId)),
+            );
+            expect(after?.text).toBeNull();
+            return result;
+          },
+        });
+        expect(results.at(-1)?.outcome).toBe("write-rejected");
+      });
+    } finally {
+      s3.stop();
+    }
+  });
+
+  test("refreshes a listing-only id through the real ingestion pipeline with fake object storage", async () => {
+    const s3 = startFakeS3();
+    try {
+      await withFixture(async (options) => {
+        const results = await runEcjFormexRefresh({
+          ...options,
+          writeDecision: async (input) => {
+            const written = await processRecoveredDecision(input);
             expect(
               written.unwrap("The fixture pipeline write completes"),
             ).toMatchObject({ status: "complete", inserted: true });
@@ -512,7 +548,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(
           await runEcjFormexRefresh({
             ...options,
-            writeDecision: processDecision,
+            writeDecision: processRecoveredDecision,
           }),
         ).toEqual([]);
       });

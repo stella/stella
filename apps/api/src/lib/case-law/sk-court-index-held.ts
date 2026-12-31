@@ -1,10 +1,11 @@
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import type {
   SkCourtIndexEntry,
   SkCourtIndexHeldDecision,
@@ -42,7 +43,7 @@ const isHeld = () =>
   and(
     eq(caseLawDecisions.country, "SVK"),
     // A retired copy answers through its canonical decision.
-    isNull(caseLawDecisions.retiredAt),
+    loadableDecisionSql(),
   );
 
 const readPortalPage = async (

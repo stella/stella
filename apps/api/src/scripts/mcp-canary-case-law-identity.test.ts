@@ -187,6 +187,50 @@ describe("the case-law identity canary", () => {
     expect(outcome?.status).toBe("failed");
   });
 
+  test("an ECLI its publisher printed on several decisions passes with the decision among them", async () => {
+    const ecli = hits[SUPREME].ecli;
+    const shared = (decisionIds: readonly string[]) => ({
+      status: "ambiguous",
+      candidates: decisionIds.map((decisionId) => ({
+        decisionId,
+        identifier: ecli,
+      })),
+    });
+    const passing = await outcomeFor(
+      (identifier) =>
+        identifier.toUpperCase() === ecli.toUpperCase()
+          ? shared(["supreme", "sibling"])
+          : exact(identifier),
+      "CZE",
+    );
+    expect(passing?.status).toBe("passed");
+    const failing = await outcomeFor(
+      (identifier) =>
+        identifier.toUpperCase() === ecli.toUpperCase()
+          ? shared(["sibling", "other"])
+          : exact(identifier),
+      "CZE",
+    );
+    expect(failing?.status).toBe("failed");
+  });
+
+  test("an ECLI whose candidates bear other identifiers fails", async () => {
+    const outcome = await outcomeFor(
+      (identifier) =>
+        identifier === hits[SUPREME].ecli
+          ? {
+              status: "ambiguous",
+              candidates: [
+                { decisionId: "supreme", identifier: hits[SUPREME].ecli },
+                { decisionId: "sibling", identifier: "ECLI:CZ:NS:2023:1" },
+              ],
+            }
+          : exact(identifier),
+      "CZE",
+    );
+    expect(outcome?.status).toBe("failed");
+  });
+
   test("a court its facet names that yields no decision fails", async () => {
     const empty: CallCaseLawTool = async (name, args) =>
       name === "search_case_law" && args["court"] === SUPREME

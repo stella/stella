@@ -2,11 +2,14 @@ import { Result } from "better-result";
 import { describe, expect, jest, test } from "bun:test";
 import * as v from "valibot";
 
+import { CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS } from "@stll/api-contract/chat-local-run-approval-paths";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
+import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
+  ANTIGRAVITY_CLI,
   antigravityCommandOutlivesPrompt,
   classifyAntigravityError,
 } from "./antigravity";
@@ -221,6 +224,52 @@ describe("AcpTurnSession background work, stderr classification, and late update
         type: "usage_limit",
         message: "You have reached your Antigravity quota for this period.",
         resetsAt: "2026-11-22T10:00:00Z",
+      },
+    });
+  });
+
+  test("classifies refusal stopReason as usage_limit only with quota stderr and as refusal otherwise", async () => {
+    const runRefusal = async (stderr: string) => {
+      const { client } = createFakeClient(stderr);
+      const session = new AcpTurnSession({
+        gracePeriodMs: 200,
+        detached: () => undefined,
+        displayName: "Antigravity",
+        mcpNames: { stella: "stella", others: [] },
+        policy: { approvals: "auto", network: "open", fs: "workspace" },
+        workspaceDir: "/tmp/chat",
+        unreadablePaths: [],
+        onPromptError: () => undefined,
+        classifyErrorOutput: classifyAntigravityError,
+      });
+      session.attach(client);
+      session.begin("sess-refusal", { type: "fresh" });
+
+      const turn = session.turn();
+      const collected = collectEvents(turn);
+      session.prompted(Promise.resolve(Result.ok({ stopReason: "refusal" })));
+      return await collected;
+    };
+
+    const quotaEvents = await runRefusal(
+      "Error 429, Message: Quota exceeded reason:QUOTA_EXHAUSTED quotaResetTimeStamp:2026-11-22T10:00:00Z, Status: RESOURCE_EXHAUSTED",
+    );
+    expect(quotaEvents.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
+        resetsAt: "2026-11-22T10:00:00Z",
+      },
+    });
+
+    const refusalEvents = await runRefusal("");
+    expect(refusalEvents.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "provider_error",
+        code: "refusal",
+        message: "The agent refused to continue this request.",
       },
     });
   });
@@ -445,7 +494,11 @@ describe("AcpTurnSession permission requests", () => {
   const SESSION = "sess-ask";
 
   /** A session at Ask, with the client's answers and notifications in one log. */
-  const askingSession = () => {
+  const askingSession = (
+    overrides: Partial<
+      Pick<AcpTurnOptions, "mcpNames" | "policy" | "webSearch">
+    > = {},
+  ) => {
     const wire: {
       kind: "notify" | "respond";
       method?: string;
@@ -474,6 +527,7 @@ describe("AcpTurnSession permission requests", () => {
       onPromptError: () => undefined,
       toolOutlivesPrompt: antigravityCommandOutlivesPrompt,
       backgroundSettleMs: 5000,
+      ...overrides,
     });
     session.attach(recording);
     session.begin(SESSION, { type: "fresh" });
@@ -487,13 +541,13 @@ describe("AcpTurnSession permission requests", () => {
         arrived = Promise.withResolvers<undefined>();
       }
     })();
-    /** The approval the turn asked, once its event reached the reader. */
-    const asked = async () => {
+    /** The approval the turn asked `nth`, once its event reached the reader. */
+    const asked = async (nth = 0) => {
       for (;;) {
-        const found = events.find(
-          (event) => event.type === "approval.requested",
-        );
-        if (found?.type === "approval.requested") {
+        const found = events
+          .filter((event) => event.type === "approval.requested")
+          .at(nth);
+        if (found !== undefined) {
           return found.request;
         }
         await arrived.promise;
@@ -726,6 +780,364 @@ describe("AcpTurnSession permission requests", () => {
     kind: "read",
     locations: [{ path: "/tmp/chat/a.md" }],
   };
+
+  describe("the agent's own web search", () => {
+    const TOOL = ANTIGRAVITY_CLI.webSearchTool;
+    const SEARCH_OPTIONS = [
+      { optionId: "allow", name: "Allow", kind: "allow_once" },
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ];
+    /** The call as Antigravity 1.6.5 sends it with its request. */
+    const search = (query: string) => ({
+      sessionUpdate: "tool_call",
+      name: "search_web",
+      args: { query },
+      status: "pending",
+      kind: "search",
+      title: `"${query}" on Web`,
+      rawInput: { query },
+    });
+    const searching = (
+      runs: "asks" | "unasked",
+      offered: readonly "web_search"[] = ["web_search"],
+    ) => {
+      if (TOOL === null) {
+        throw new TypeError("Antigravity names its web search");
+      }
+      return askingSession({
+        policy: {
+          approvals: "ask",
+          network: "open",
+          fs: "workspace",
+          agentPermissions: { granted: [], offered: [...offered] },
+        },
+        mcpNames: { stella: "stella", others: ["stella_browser"] },
+        webSearch: { tool: TOOL, runs },
+      });
+    };
+    const answered = (id: number, optionId: string) => ({
+      kind: "respond" as const,
+      body: { id, result: { outcome: { outcome: "selected", optionId } } },
+    });
+    const requests = (events: readonly HarnessEvent[]) =>
+      events.flatMap((event) =>
+        event.type === "approval.requested" ? [event.request] : [],
+      );
+
+    test("it asks as a web search with its query, and offers the rest of the run", async () => {
+      const { ask, asked, end, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("weather in Prague"));
+      const request = await asked();
+      expect(request).toMatchObject({
+        toolCall: {
+          name: HARNESS_TOOL_NAMES.webSearch,
+          input: { query: "weather in Prague" },
+        },
+        toolNamedBy: "harness",
+        standingPermission: { type: "web_search" },
+        paths: [],
+        fields: [],
+        // The card says from this that the answer covers every search.
+        grants: [
+          { type: "tool", by: "approve_for_session", name: "search_web" },
+        ],
+        lasting: null,
+        options: [
+          { id: "allow", decision: "approve" },
+          { id: "deny", decision: "deny" },
+          { id: "allow", decision: "approve_for_session" },
+        ],
+      });
+      await turn.respond({
+        type: "approval",
+        requestId: request.requestId,
+        decision: "deny",
+      });
+      expect(wire).toContainEqual(answered(1, "deny"));
+      await end();
+    });
+
+    test("it runs unasked where the turn's web search does", async () => {
+      const { ask, end, events, wire } = searching("unasked");
+      ask(1, SEARCH_OPTIONS, search("stella list_matters"));
+      await end();
+      expect(requests(events)).toEqual([]);
+      expect(wire).toEqual([answered(1, "allow")]);
+    });
+
+    test("allowing it for the run lets this one, the waiting ones and the later ones go on, each allowed once", async () => {
+      const { ask, asked, end, events, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      ask(3, SEARCH_OPTIONS);
+      const { requestId } = await asked();
+      await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      ask(4, SEARCH_OPTIONS, search("later"));
+      expect(wire).toEqual([
+        answered(1, "allow"),
+        answered(2, "allow"),
+        answered(4, "allow"),
+      ]);
+      await end();
+      // The command was never the search's to allow, so it waits to the end.
+      const [first, second, ...others] = requests(events);
+      expect(others.map(({ toolCall }) => toolCall.input)).toEqual([
+        { command: "rm -rf build" },
+      ]);
+      expect(
+        events
+          .filter(({ type }) => type === "interaction.resolved")
+          .slice(0, 2),
+      ).toMatchObject([
+        { requestId: first?.requestId },
+        {
+          requestId: second?.requestId,
+          closed: "answered",
+          decision: "approve",
+        },
+      ]);
+    });
+
+    test("a waiting search whose query changed is not approved with the others, nor by a late answer", async () => {
+      const { ask, asked, end, events, session, turn, wire } =
+        searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      const { requestId } = await asked();
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          ...search("something else"),
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-2",
+        },
+      });
+      await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      expect(wire).toEqual([answered(1, "allow")]);
+      const second = await asked(1);
+      expect(second.toolCall.input).toEqual({ query: "second" });
+      await turn.respond({
+        type: "approval",
+        requestId: second.requestId,
+        decision: "approve",
+      });
+      expect(wire).toEqual([answered(1, "allow"), answered(2, "deny")]);
+      await end();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "interaction.resolved",
+          requestId: second.requestId,
+          closed: "withdrawn",
+        }),
+      );
+    });
+
+    test("only an answer the agent was given is kept for the chat", async () => {
+      const kept: string[] = [];
+      const { ask, asked, end, session, turn, wire } = searching("asks");
+      session.remembers({
+        allowed: new Set(),
+        allow: (subject) => {
+          kept.push(subject);
+        },
+      });
+      const answer = async (
+        requestId: string,
+        decision: "approve_for_session" | "deny",
+      ) => await turn.respond({ type: "approval", requestId, decision });
+      ask(1, SEARCH_OPTIONS, search("refused"));
+      await answer((await asked()).requestId, "deny");
+      expect(wire).toEqual([answered(1, "deny")]);
+      ask(2, SEARCH_OPTIONS, search("withdrawn"));
+      const { requestId } = await asked(1);
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.cancelRequest, {
+        requestId: 2,
+      });
+      const late = await answer(requestId, "approve_for_session");
+      expect(Result.isError(late)).toBe(true);
+      expect(kept).toEqual([]);
+      ask(3, SEARCH_OPTIONS, search("changed"));
+      const shown = await asked(2);
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-3",
+          content: [
+            { type: "content", content: { type: "text", text: "Later." } },
+          ],
+        },
+      });
+      await answer(shown.requestId, "approve_for_session");
+      expect(wire).toContainEqual(answered(3, "deny"));
+      expect(kept).toEqual([]);
+      ask(4, SEARCH_OPTIONS, search("allowed"));
+      await answer((await asked(3)).requestId, "approve_for_session");
+      expect(kept).toEqual(["web_search"]);
+      await end();
+    });
+
+    test("allowing one search once leaves the others asking", async () => {
+      const { ask, asked, end, events, turn, wire } = searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      const { requestId } = await asked();
+      await turn.respond({ type: "approval", requestId, decision: "approve" });
+      ask(3, SEARCH_OPTIONS, search("third"));
+      expect(wire).toEqual([answered(1, "allow")]);
+      await end();
+      expect(requests(events)).toHaveLength(3);
+    });
+
+    test("where nothing lasting may be offered, it is only allowed or denied once", async () => {
+      const { ask, asked, end, turn, wire } = searching("asks", []);
+      ask(1, SEARCH_OPTIONS, search("first"));
+      const request = await asked();
+      const { options, requestId } = request;
+      expect(options.map(({ decision }) => decision)).toEqual([
+        "approve",
+        "deny",
+      ]);
+      expect(request).not.toHaveProperty("standingPermission");
+      expect(request.grants).toEqual([]);
+      const refused = await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      expect(Result.isError(refused)).toBe(true);
+      expect(wire).toEqual([]);
+      await end();
+    });
+
+    test("a query that leaves the card no room for the run-wide answer is still asked about, without it", async () => {
+      const limit = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters;
+      const shownAt = async (length: number) => {
+        const { ask, end, events, wire } = searching("asks");
+        ask(1, SEARCH_OPTIONS, search("q".repeat(length)));
+        const declined = wire.length > 0;
+        await end();
+        const [request] = requests(events);
+        if (request === undefined) {
+          return declined ? "declined" : "lost";
+        }
+        return request.grants.length > 0 &&
+          request.standingPermission !== undefined &&
+          request.options.some(
+            ({ decision }) => decision === "approve_for_session",
+          )
+          ? "run-wide"
+          : "once";
+      };
+      const shown: string[] = [];
+      for (let length = limit - 40; length <= limit + 1; length += 1) {
+        const outcome = await shownAt(length);
+        if (outcome !== shown.at(-1)) {
+          shown.push(outcome);
+        }
+      }
+      expect(shown).toEqual(["run-wide", "once", "declined"]);
+    });
+
+    test("a lasting answer the agent offers itself is never passed on", async () => {
+      const { ask, asked, end } = searching("asks", []);
+      ask(
+        1,
+        [
+          ...SEARCH_OPTIONS,
+          { optionId: "always", name: "Always", kind: "allow_always" },
+        ],
+        search("first"),
+      );
+      const { lasting, options } = await asked();
+      expect(lasting).toBeNull();
+      expect(options.map(({ id }) => id)).toEqual(["allow", "deny"]);
+      await end();
+    });
+
+    test.each([
+      [
+        "a connected server's tool of the same name, as Antigravity 1.6.5 sends it,",
+        {
+          sessionUpdate: "tool_call",
+          name: "call_mcp_tool",
+          args: {
+            Arguments: { query: "weather in Prague" },
+            ServerName: "notes",
+            ToolName: "search_web",
+          },
+          status: "in_progress",
+          kind: "execute",
+          title: "MCP Tool search_web",
+          rawInput: {
+            Arguments: { query: "weather in Prague" },
+            ServerName: "notes",
+            ToolName: "search_web",
+          },
+        },
+      ],
+      [
+        "a connected server's tool titled like the search",
+        {
+          name: "call_mcp_tool",
+          kind: "search",
+          title: '"weather" on Web',
+          rawInput: { query: "weather" },
+        },
+      ],
+      [
+        "a step that only says it searches the web",
+        {
+          kind: "search",
+          title: '"weather" on Web',
+          rawInput: { query: "weather" },
+        },
+      ],
+      [
+        "a search that also names a folder",
+        {
+          ...search("weather"),
+          locations: [{ path: "/etc/hosts" }],
+        },
+      ],
+      [
+        "a search given more than a query",
+        {
+          ...search("weather"),
+          rawInput: { query: "weather", domain: "example.test" },
+        },
+      ],
+      [
+        "a search named after a connected server",
+        { ...search("weather"), title: "mcp__stella_browser__search_web" },
+      ],
+    ])(
+      "%s is not the agent's web search and still asks",
+      async (_, toolCall) => {
+        const { ask, asked, end, turn, wire } = searching("unasked");
+        ask(1, SEARCH_OPTIONS, toolCall);
+        const request = await asked();
+        const { options, requestId, toolNamedBy } = request;
+        expect(request).not.toHaveProperty("standingPermission");
+        expect(toolNamedBy).toBe("agent");
+        expect(options.map(({ decision }) => decision)).not.toContain(
+          "approve_for_session",
+        );
+        expect(wire).toEqual([]);
+        // A call still in progress would hold the turn open.
+        await turn.respond({ type: "approval", requestId, decision: "deny" });
+        await end();
+      },
+    );
+  });
 
   test("a step stella allows itself is allowed once", async () => {
     const { ask, end, wire } = askingSession();
@@ -1057,6 +1469,36 @@ describe("AcpTurnSession child sessions", () => {
         ? [{ id: event.toolCall.id, parentCallId: event.toolCall.parentCallId }]
         : [],
     );
+
+  test("only valid history of the loading session advances the replay deadline", () => {
+    const { session, send, toolCall } = childSession();
+    const progress = session.loading("sess-main");
+    let updates = 0;
+    progress.refresh = () => {
+      updates += 1;
+    };
+    const chunk = {
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text: "Earlier question" },
+    };
+    send("other", chunk);
+    send("sess-main", { ...chunk, content: { type: "text" } });
+    send("sess-main", { sessionUpdate: "tool_call" });
+    send("sess-main", { sessionUpdate: "unknown" });
+    send("sess-main", { sessionUpdate: "usage_update", used: 1, size: 2 });
+    send("sess-main", {
+      sessionUpdate: "notice",
+      severity: "info",
+      title: "Busy",
+    });
+    expect(updates).toBe(0);
+    send("sess-main", chunk);
+    toolCall("sess-main", "replayed");
+    expect(updates).toBe(2);
+    session.loaded();
+    send("sess-main", chunk);
+    expect(updates).toBe(2);
+  });
 
   test("a child announced while the session's history replays is read live after the load, and nothing replayed shows", async () => {
     const { session, send, toolCall, ask, answerOf } = childSession({

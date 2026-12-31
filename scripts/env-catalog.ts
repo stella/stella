@@ -187,6 +187,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "FEATURE_GENERATED_VIEWS",
   "FEATURE_INBOX_DOCUMENT_SCOUTS",
   "FEATURE_INVOICE_LINKS",
+  "FEATURE_INVOICE_PAYMENT_INSTRUCTIONS",
   "FEATURE_LEGAL_LISTS",
   "FEATURE_MANAGED_PROVIDER_CHECKS",
   "FEATURE_MATTER_DEADLINES",
@@ -257,6 +258,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "USAGE_ENFORCEMENT_ENABLED",
   "USE_MOCK_AI",
   "VISUAL_PREVIEW_FUNCTION_NAME",
+  "WEB_EXA_ENABLED",
 ]);
 
 const EXAMPLE_VALUES: Record<string, string> = {
@@ -582,6 +584,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable model-backed inbox producers that read processed documents and review runs.",
   FEATURE_INVOICE_LINKS:
     "Kill switch for sending and opening invoice links. Off by default, including local development; also requires the organization invoice-links invitation grant and time-billing access. History and revocation use normal invoice access.",
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS:
+    "Allow explicit payment instructions on new domestic invoices. Off by default in every mode. Enable only when all API tasks and rollback targets enforce confirmation at issue and preserve instructions on correction. Disable to pause new drafts without changing issued documents.",
   FEATURE_GOVERNED_WORKFLOW:
     "Enable governed work obligations and task workflow semantics.",
   FEATURE_LEGAL_LISTS:
@@ -759,7 +763,7 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   SECURITY_EMAIL_FROM:
     "Optional verified sender address on a dedicated security-mail subdomain for OTPs, new-device notices, and account security alerts. Falls back to TRANSACTIONAL_EMAIL_FROM.",
   TRANSACTIONAL_EMAIL_FROM:
-    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset).",
+    "Verified sender address used for transactional email (and security mail when SECURITY_EMAIL_FROM is unset). Holds one address, bare or as Name <address>; mail always shows the name stella.",
   TYPESAFE_API_KEY:
     "Instance decision model key (TypeSafe System One). An organization may set its own in AI settings; unset and without one, typed decisions fall back to the generative model.",
   TYPESAFE_MODEL:
@@ -1001,6 +1005,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   FEATURE_GENERATED_VIEWS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INBOX_DOCUMENT_SCOUTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_INVOICE_LINKS: ENV_CREDENTIAL_KIND.notCredential,
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_LEGAL_LISTS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MANAGED_PROVIDER_CHECKS: ENV_CREDENTIAL_KIND.notCredential,
   FEATURE_MATTER_DEADLINES: ENV_CREDENTIAL_KIND.notCredential,
@@ -1210,12 +1215,10 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_PUBLIC_KNOWLEDGE_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_PUBLIC_LAW_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_PUBLIC_TOOLS_INDEXING_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
-  VITE_WORKFLOWS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
+  WEB_EXA_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1309,7 +1312,7 @@ const sectionFor = (name: string) => {
     return "Email and feedback";
   }
   if (
-    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_WORKFLOWS|VITE_SEO)/u.test(
+    /^(FEATURE_|VITE_FEATURE|VITE_PUBLIC_LAW|VITE_PLAYBOOKS|VITE_SEO)/u.test(
       name,
     )
   ) {
@@ -1530,8 +1533,16 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
+  // Set only by our generators for a build they start: the folder that gets
+  // its files instead of the checkout.
+  // packages/scripts/src/generation-output.ts reads it.
+  "STELLA_GENERATION_OUTPUT",
   "STELLA_GENERATION_READS",
   "STELLA_MARKETING_CAPTURE",
+  // Operator-run migration service (apps/web/scripts/migrations/env.ts).
+  "STELLA_MIGRATION_CODE",
+  "STELLA_MIGRATION_ORIGIN",
+  "STELLA_MIGRATION_PORT",
   "STELLA_PGLITE_SNAPSHOT_CACHE_DIR",
   "STELLA_SEED_EMAIL_WORKSPACE_ID",
   "STELLA_SERVER_URL",
@@ -1575,8 +1586,6 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
   "PUBLIC_POSTHOG_HOST",
   "PUBLIC_POSTHOG_UI_HOST",
   "PUBLIC_POSTHOG_TOKEN",
-  "PUBLIC_TOOLS_ENABLED",
-  "PUBLIC_TOOLS_INDEXING_ENABLED",
   "SEO_INDEXABLE",
   "STELLA_API_CPUS",
   "STELLA_API_ENV_FILE",
@@ -1618,6 +1627,9 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 ]);
 
 export const TOOLING_ENV_KEYS = new Set([
+  // publisher-refusal-hold.postgres.test.ts names the source its fresh
+  // process crawls.
+  "CRAWL_TEST_SOURCE",
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
   // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
   // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the
@@ -1670,6 +1682,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_MCP_TOKEN",
   // The skill folder the fake harness CLIs' `reads_skill` scenario touches.
   "FAKE_SKILL_PATH",
+  // The settings the fake Codex reports in effect, in place of those asked.
+  "FAKE_CODEX_IN_EFFECT",
   // The pause between a paced fake Codex scenario's outputs.
   "FAKE_CODEX_PACE_MS",
   // The profile acknowledged by the fixture app server.
@@ -1772,6 +1786,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
+  // The failed queue entry trial: its mode, and the app token that removes.
+  "TRIAL_MODE",
+  "DEQUEUE_TOKEN",
   // The CLI contract guard compares the base and head generated capability
   // catalogs.
   "CLI_CONTRACT_BASE_CATALOG",
@@ -1835,6 +1852,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // The release resolve job exports the network retry helper's path, staged
   // from the workflow's own revision, for its git fetches.
   "NETWORK_RETRY_SCRIPT",
+  // Base delay between reads of an empty network recording listing.
+  "EMPTY_LISTING_DELAY_SECONDS",
   // The promote names the repository whose deployment names the deploy
   // contract check reads (scripts/check-deploy-env-contract.ts).
   "DEPLOY_ENV_CONTRACT_INFRA_REPOSITORY",
@@ -1898,6 +1917,10 @@ export const TOOLING_ENV_KEYS = new Set([
   "API_DEPLOYMENT_STABLE_PROBES",
   "API_DEPLOYMENT_URL",
   "API_SCOPE_UNKNOWN",
+  // ci-plan tells its API test planners whether the generated sources exist.
+  "RUNTIME_SOURCES_READY",
+  // Set on the API shards that leave the Tear models to another job.
+  "API_TEAR_MODELS",
   "API_TEST_ARTIFACT_DIR",
   "API_TEST_CHILD_TIMEOUT_MS",
   // Resolved weight identity changes the Turbo test cache key.
@@ -2049,6 +2072,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "ARMED",
   // ci-plan: the event's record that the pull request's head lives in a fork.
   "HEAD_REPO_FORK",
+  // ci-plan in a merge group: the entry ahead and the branch whose rules it reads.
+  "ENTRY_BASE_SHA",
+  "MERGE_GROUP_BASE_REF",
   "TESTED_TREE",
   "WORKFLOW_TREE",
   "PRODUCT_MEDIA_S3_BUCKET",
@@ -2080,6 +2106,13 @@ export const TOOLING_ENV_KEYS = new Set([
   "REHEARSAL_BASE_DATABASE_URL",
   "REHEARSAL_BASE_IMAGE_REPOSITORY",
   "REHEARSAL_BASE_REF",
+  // The migration rehearsal's base: named by hand while production cannot be
+  // asked, and what the choosing step hands to the confirming one.
+  "MIGRATION_REHEARSAL_BASE",
+  "REHEARSED_COMMIT",
+  "REHEARSED_REF",
+  "REHEARSED_SOURCE",
+  "RELEASE_CANDIDATE",
   "REHEARSAL_CI_TOOLING",
   "REHEARSAL_DECISIONS",
   "REHEARSAL_MIGRATE_BUDGET_SECONDS",
@@ -2182,6 +2215,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_CONVERTER_TESTS",
   "STELLA_RUN_CORPUS_ENGINE_TESTS",
   "STELLA_RUN_POSTGRES_TESTS",
+  // The interrupted reread a parent test hands its child process.
+  "REREAD_TEST_CASE",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
   // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
@@ -2217,6 +2252,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "TANSTACK_DRIFT_INSTALL_OUTCOME",
   "TEST_API_ERROR",
   "TEST_LATER",
+  // Set by Playwright in each worker process; the e2e sign-in lock names it.
+  "TEST_WORKER_INDEX",
   "CI_GENERATED_SOURCES_MANIFEST",
   // Check pool: the job context its step hands over and an optional
   // concurrency override; the pool strips the context before running checks.
@@ -2321,6 +2358,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   // Cargo's home; env-dependency-readers.ts reads cited crates from its registry.
   "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
+  "CARGO_CFG_TARGET_ENV",
   "CARGO_CFG_TARGET_OS",
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",

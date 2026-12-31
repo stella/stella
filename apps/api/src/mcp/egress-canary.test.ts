@@ -6,7 +6,11 @@ import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
-import { BILLING_STATUS, INVOICE_BILLING_PURPOSE } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  type clauseVersions,
+  INVOICE_BILLING_PURPOSE,
+} from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { ClauseParagraph, ClauseRun } from "@/api/lib/clauses/types";
@@ -31,6 +35,7 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -621,6 +626,7 @@ describe("MCP anonymization canary corpus", () => {
               charCount: textSeed.length,
               ciphertext: extracted.ciphertext,
               iv: extracted.iv,
+              ocrRunId: null,
               entityId: "00000000-0000-4000-8000-0000000e0001",
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               extractedAt: new Date("2026-01-02T00:00:00.000Z"),
@@ -852,7 +858,9 @@ describe("MCP anonymization canary corpus", () => {
         nextCursor: null,
         totalCount: 1,
       });
-      const context = buildContext();
+      const context = buildContext({
+        tx: { query: { extractedContent: { findMany: async () => [] } } },
+      });
 
       const response = await mcpToolHandler(
         STELLA_TOOL_SET,
@@ -914,6 +922,7 @@ describe("MCP anonymization canary corpus", () => {
                 ciphertext: extracted.ciphertext,
                 extractedAt: new Date("2026-01-02T00:00:00.000Z"),
                 iv: extracted.iv,
+                ocrRunId: null,
                 sourceEntityVersionId: "ver_current",
                 sourceFieldId: "field_current",
                 sourceFileId: "file_current",
@@ -1354,6 +1363,7 @@ describe("MCP anonymization canary corpus", () => {
             {
               createdAt: "2026-01-01T00:00:00.000000",
               id: "prop_1",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               content: { type: "text" },
               status: "active",
@@ -1448,6 +1458,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000b0001",
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               kind: "task",
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               name: nameSeed,
               status: "open",
               priority: "high",
@@ -1535,6 +1546,7 @@ describe("MCP anonymization canary corpus", () => {
               id: "00000000-0000-4000-8000-0000000d0001",
               name: nameSeed,
               fieldCount: 2,
+              updatedAt: new Date("2026-01-02T00:00:00.000Z"),
               tags: [],
               whenToUse: whenToUseSeed,
               whenNotToUse: whenNotToUseSeed,
@@ -1616,6 +1628,7 @@ describe("MCP anonymization canary corpus", () => {
                 id: "00000000-0000-4000-8000-0000000d0001",
                 name: nameSeed,
                 fieldCount: 1,
+                updatedAt: new Date("2026-01-02T00:00:00.000Z"),
                 tags: [],
                 whenToUse: null,
                 whenNotToUse: null,
@@ -1913,7 +1926,7 @@ describe("MCP anonymization canary corpus", () => {
               ...buyerSeeds,
               paidAt: null,
               createdAt: new Date("2026-01-01"),
-              updatedAt: new Date("2026-01-01"),
+              updatedAt: storedInvoiceVersion("2026-01-01"),
               payments: [],
               timeEntries: [
                 {
@@ -2289,12 +2302,19 @@ describe("MCP anonymization canary corpus", () => {
             }),
           },
           clauseVersions: {
-            findFirst: async () => ({
-              id: "00000000-0000-4000-8000-000000040001",
-              version: 1,
-              body: [wholeParagraph(seed)],
-              createdAt: new Date("2026-01-01"),
-            }),
+            findFirst: async () =>
+              ({
+                id: toSafeId<"clauseVersion">(
+                  "00000000-0000-4000-8000-000000040001",
+                ),
+                version: 1,
+                kind: null,
+                body: [wholeParagraph(seed)],
+                createdAt: new Date("2026-01-01"),
+              }) satisfies Pick<
+                typeof clauseVersions.$inferSelect,
+                "id" | "version" | "kind" | "body" | "createdAt"
+              >,
           },
         },
       };

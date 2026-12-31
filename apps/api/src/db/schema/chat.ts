@@ -55,6 +55,7 @@ import {
   chatQueueHoldPolicies,
   chatThreadCompactionPolicies,
   chatThreadNamePolicies,
+  chatThreadPlaceholderPolicies,
   chatThreadPolicies,
   chatThreadPreviewPassagePolicies,
   chatThreadSearchDocumentPolicies,
@@ -1478,6 +1479,7 @@ export const fileChatThreads = p.pgTable(
     p
       .uniqueIndex("file_chat_threads_chat_thread_id_uidx")
       .on(table.chatThreadId),
+    p.index("file_chat_threads_user_idx").on(table.userId),
     p
       .index("file_chat_threads_workspace_entity_field_idx")
       .on(table.workspaceId, table.entityId, table.fieldId),
@@ -1661,6 +1663,42 @@ export const chatThreadNames = p.pgTable(
       sql`(${table.kind} = '${sql.raw(CHAT_THREAD_NAME_KIND.refBinding)}') = (${table.target} IS NOT NULL)`,
     ),
     ...chatThreadNamePolicies(),
+  ],
+);
+
+/**
+ * The placeholders an anonymized thread has sent in place of values
+ * (`[PERSON_7]`: label and number). A placeholder names one value for as long
+ * as the thread lives, so rows are appended before the text that shows them
+ * leaves, and never change. Server only: no page, shared view, tool or export
+ * reads them.
+ */
+export const chatThreadPlaceholders = p.pgTable(
+  "chat_thread_placeholders",
+  {
+    threadId: safeUuid<"chatThread">("thread_id")
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: "cascade" }),
+    label: p.varchar({ length: 64 }).notNull(),
+    number: p.bigint({ mode: "number" }).notNull(),
+    /** The value the placeholder stands for, as it was first written. */
+    original: p.text().notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p.primaryKey({
+      columns: [table.threadId, table.label, table.number],
+      name: "chat_thread_placeholders_pkey",
+    }),
+    p.check(
+      "chat_thread_placeholders_label_check",
+      sql`${table.label} ~ '^[A-Z][A-Z0-9_]*$'`,
+    ),
+    p.check(
+      "chat_thread_placeholders_number_check",
+      sql`${table.number} BETWEEN 1 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`,
+    ),
+    ...chatThreadPlaceholderPolicies(),
   ],
 );
 

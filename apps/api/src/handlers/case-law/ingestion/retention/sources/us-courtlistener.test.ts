@@ -244,11 +244,15 @@ describe("CourtListener retention projection", () => {
     await expectRetained(mapped(record));
   });
 
-  test("a heading only another column prints is reported and recorded", async () => {
+  test("a heading only another column prints survives in its own edition", async () => {
     const record = recordedClusters().find(
       ({ cluster }) => cluster.id === HEADING_IN_ANOTHER_COLUMN,
     );
-    await expectOnlyColumnsNotShown(mapped(record), ["html"]);
+    const decision = mapped(record);
+    expect(decision.documentAst).toMatchObject({
+      furtherEditions: [{ sourceRowId: expect.stringMatching(/-html$/u) }],
+    });
+    await expectRetained(decision);
   });
 
   test.each(

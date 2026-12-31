@@ -6,7 +6,7 @@ import { toSafeId } from "@/lib/safe-id";
 import {
   getKanbanCardMetadataVisibility,
   getKanbanCardRenameInitialValue,
-} from "./kanban-card.logic";
+} from "../../../routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.logic";
 
 describe("kanban card metadata visibility", () => {
   test("preserves task metadata chips for non-task cards", () => {

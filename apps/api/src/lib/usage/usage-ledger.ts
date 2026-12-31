@@ -66,6 +66,10 @@ import {
 } from "@/api/lib/usage/organization-access";
 import { readOrganizationAccessSnapshot } from "@/api/lib/usage/organization-access-snapshot";
 import { allowsInstanceModels } from "@/api/lib/usage/organization-access-state";
+import {
+  type UsageModelCall,
+  usageModelCallColumns,
+} from "@/api/lib/usage/usage-model-call";
 
 /** A stored status this build does not know. */
 const UNRECOGNIZED_STATUS = "unrecognized" as const;
@@ -355,6 +359,8 @@ type RecordUsageEventInput = {
   actionType: UsageActionType;
   /** The task, or the admin-chosen role (`browse`), the model ran for. */
   modelTask: ModelTask | ModelOverrideGroup | "decision" | "transcription";
+  /** The model that served the call and the tokens it reported. */
+  modelCall: UsageModelCall;
   unitsConsumed: number;
   serviceTier: UsageServiceTier;
   isByok: boolean;
@@ -388,6 +394,7 @@ export const recordUsageEvent = async ({
   userId,
   actionType,
   modelTask,
+  modelCall,
   unitsConsumed,
   serviceTier,
   isByok,
@@ -430,6 +437,7 @@ export const recordUsageEvent = async ({
     periodEnd: periodResolved.end,
     actionType,
     modelRole: modelTask,
+    ...usageModelCallColumns(modelCall),
     unitsConsumed,
     serviceTier,
     isByok,

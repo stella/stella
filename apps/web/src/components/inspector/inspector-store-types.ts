@@ -10,6 +10,7 @@ import type { FileTab } from "@/components/inspector/file-tab";
 import type { StructuredCloneable } from "@/components/inspector/view-registry";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
+import type { AgendaOrigin } from "@/features/inbox/agenda-origin";
 import type { skillDetailOptions } from "@/lib/knowledge/queries";
 
 export type ExternalTabId = `external:${string}`;
@@ -55,11 +56,14 @@ export type TaskTab = {
   label: string;
   isNew: boolean;
   openedFrom?: "list" | "task";
+  /** Set while the task is open as an item of the Agenda. */
+  agenda?: AgendaOrigin | undefined;
   status?: TaskStatus | null;
   workspaceId: string;
 };
 
 export type ChatTab = {
+  ownerRouteId?: InspectorOwnerRouteId | undefined;
   type: "chat";
   id: ChatThreadId;
   label: string;
@@ -262,8 +266,9 @@ type InspectorCommandState = {
     sequence: number;
   } | null;
   pendingRenameTabId: string | null;
-  /** The chat tab whose composer takes the caret once it can: the person just
-   *  opened or selected that tab, and has not moved on since. */
+  /** The tab that takes the focus once it can, a chat in its composer and an
+   *  Agenda item in its pane: the person just opened or selected that tab, and
+   *  has not moved on since. */
   pendingComposerFocus: { tabId: string; sequence: number } | null;
   /** The comment an item opens at: its conversation scrolls to it, marks it
    *  and retires the request. */
@@ -437,6 +442,7 @@ type InspectorTabsActions = {
     label?: string;
     isNew?: boolean;
     openedFrom?: TaskTab["openedFrom"];
+    agenda?: AgendaOrigin | undefined;
   }) => void;
   openPendingTask: (args: { workspaceId: string; label?: string }) => string;
   openTabs: (args: OpenTabsArgs) => void;
@@ -472,6 +478,7 @@ type InspectorTabsActions = {
     replacement?: { skillId: string },
   ) => void;
   openChat: (args: {
+    ownerRouteId?: InspectorOwnerRouteId;
     id?: ChatThreadId;
     label?: string;
     workspaceId?: string | undefined;

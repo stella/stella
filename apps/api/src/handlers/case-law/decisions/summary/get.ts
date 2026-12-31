@@ -62,9 +62,10 @@ const DECISION_SUMMARY_COLUMNS = {
 type PublishedDecisionRow = typeof publishedCaseLawDecisions.$inferSelect;
 // The metadata expressions select only publisher headnote/keywords; neither
 // the rest of metadata nor document bodies belong in a hover-card read.
+// Retirement is derived from alias membership, outside the decision view.
 type SummaryDecisionSource = Omit<
   typeof DECISION_SUMMARY_COLUMNS,
-  "headnote" | "keywords"
+  "headnote" | "keywords" | "retired"
 > &
   Pick<PublishedDecisionRow, "metadata">;
 const UNSELECTED_SUMMARY_COLUMNS = [

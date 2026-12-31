@@ -4,7 +4,6 @@ import { DECISION_READER_APP } from "../manifest";
 import { appFailure, createAppRequestId } from "../shared/app-error";
 import type { AppFailure } from "../shared/app-error";
 import { createPresentationBridge } from "../shared/bridge";
-import type { ProvisionPreview } from "../shared/generated/contracts";
 import { readerToolFailure } from "./failures";
 import {
   appendReaderPage,
@@ -15,7 +14,11 @@ import {
   parseReaderPage,
   resolveReaderRange,
 } from "./model";
-import type { OpenDecision, ReaderPager } from "./model";
+import type {
+  OpenDecision,
+  ReaderPager,
+  ReaderProvisionPreview,
+} from "./model";
 
 type ReaderControllerSnapshot = {
   document: ReaderPager | null;
@@ -24,7 +27,7 @@ type ReaderControllerSnapshot = {
   previewFailure: AppFailure | null;
   documentRevision: number;
   previewStatus: "idle" | "loading" | "error";
-  preview: ProvisionPreview | null;
+  preview: ReaderProvisionPreview | null;
 };
 const createReaderSnapshot = (): ReaderControllerSnapshot => ({
   document: null,

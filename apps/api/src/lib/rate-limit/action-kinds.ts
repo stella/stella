@@ -66,9 +66,7 @@ export const ACTION_KINDS = {
   "chat.thread-recap": MODEL_ACTION,
   "chat.background": MODEL_BACKGROUND,
   "workflow.start": MODEL_ACTION,
-  "flow.start": MODEL_ACTION,
   "workflow.background": MODEL_BACKGROUND,
-  "flow.background": MODEL_BACKGROUND,
   "editor.autocomplete": MODEL_ACTION,
   "contacts.extract-power-of-attorney": MODEL_ACTION,
   "library.read-title-page": MODEL_ACTION,
@@ -166,7 +164,6 @@ type CountedBackgroundKind = Extract<
 export const ACTION_KIND_COUNTED_BY = {
   "chat.background": "chat.send",
   "workflow.background": "workflow.start",
-  "flow.background": "flow.start",
   "document-reviews.background": "document-reviews.start",
   "document-translation.background": "document-translation.start",
   "recording-transcription.background": "recording-transcription.start",
@@ -179,12 +176,10 @@ export const ACTION_KIND_COUNTED_BY = {
 
 export const QUEUED_ACTION_KIND = {
   extraction: "workflow.start",
-  flow: "flow.start",
 } as const satisfies Record<string, PeriodActionKind>;
 
 export const BACKGROUND_ACTION_KIND = {
   extraction: "workflow.background",
-  flow: "flow.background",
 } as const satisfies Record<
   keyof typeof QUEUED_ACTION_KIND,
   ConcurrencyOnlyActionKind

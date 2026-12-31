@@ -1325,11 +1325,13 @@ describe("tenant operations the store does not serve", () => {
       async () => await Promise.reject(refusal),
     );
     try {
-      expect(await rejectionOf(operations.read())).toMatchObject({
-        _tag: "S3ObjectRefusedError",
-        established: "refused",
-        cause: refusal,
-      });
+      expect(await rejectionOf(operations.read())).toEqual(
+        expect.objectContaining({
+          _tag: "S3ObjectRefusedError",
+          established: "refused",
+          cause: refusal,
+        }),
+      );
       expect(store.requests).toEqual([]);
     } finally {
       store.stop();

@@ -52,7 +52,7 @@ describe("queued action admission", () => {
 
         const operation = runBackgroundJob({
           organizationStateDb: testOrganizationStateDb,
-          actionKind: BACKGROUND_ACTION_KIND.flow,
+          actionKind: BACKGROUND_ACTION_KIND.extraction,
           organizationId,
           userId,
           job: {
@@ -153,7 +153,7 @@ describe("queued action admission", () => {
       });
     const operation = runBackgroundJob({
       organizationStateDb: testOrganizationStateDb,
-      actionKind: BACKGROUND_ACTION_KIND.flow,
+      actionKind: BACKGROUND_ACTION_KIND.extraction,
       organizationId,
       userId,
       job: {
@@ -191,7 +191,7 @@ describe("queued action admission", () => {
         periodIdentity,
       }) => {
         expect(execution).toBe("background-job");
-        expect(actionKind).toBe(BACKGROUND_ACTION_KIND.flow);
+        expect(actionKind).toBe(BACKGROUND_ACTION_KIND.extraction);
         expect(periodIdentity).toBeUndefined();
         return await Result.tryPromise({
           try: async () =>
@@ -204,7 +204,7 @@ describe("queued action admission", () => {
 
       const result = await runBackgroundJob({
         organizationStateDb: testOrganizationStateDb,
-        actionKind: BACKGROUND_ACTION_KIND.flow,
+        actionKind: BACKGROUND_ACTION_KIND.extraction,
         organizationId,
         userId,
         job: { moveToDelayed: async () => undefined },
@@ -269,7 +269,7 @@ describe("queued action admission", () => {
       await runQueuedKickoff({
         organizationId,
         userId,
-        actionKind: QUEUED_ACTION_KIND.flow,
+        actionKind: QUEUED_ACTION_KIND.extraction,
         logicalPhaseId: "manual-run:request-1",
         run: async () => "completed",
       }),
@@ -334,7 +334,7 @@ describe("queued action admission", () => {
       await runQueuedKickoff({
         organizationId,
         userId,
-        actionKind: QUEUED_ACTION_KIND.flow,
+        actionKind: QUEUED_ACTION_KIND.extraction,
         logicalPhaseId: "refused-run",
         periodReservation: "on-acceptance",
         admission,
@@ -369,7 +369,7 @@ describe("queued action admission", () => {
     const operation = runQueuedKickoff({
       organizationId,
       userId,
-      actionKind: QUEUED_ACTION_KIND.flow,
+      actionKind: QUEUED_ACTION_KIND.extraction,
       logicalPhaseId: "manual-run:request-2",
       admission,
       run: async () => {
@@ -426,7 +426,7 @@ describe("queued action admission", () => {
       });
     const owner = runBackgroundJob({
       organizationStateDb: testOrganizationStateDb,
-      actionKind: BACKGROUND_ACTION_KIND.flow,
+      actionKind: BACKGROUND_ACTION_KIND.extraction,
       organizationId,
       userId,
       admission,
@@ -442,7 +442,7 @@ describe("queued action admission", () => {
     const contender = async (index: number) =>
       await runBackgroundJob({
         organizationStateDb: testOrganizationStateDb,
-        actionKind: BACKGROUND_ACTION_KIND.flow,
+        actionKind: BACKGROUND_ACTION_KIND.extraction,
         organizationId,
         userId,
         admission,

@@ -3,7 +3,10 @@ import type { ComponentType, ReactNode } from "react";
 import { ButtonFace } from "@stll/ui/control-face";
 import { InputOTPGroup, InputOTPSlotFace } from "@stll/ui/input-otp-face";
 
-import { SignInHeading } from "@/components/auth/sign-in-panel-face.pending";
+import {
+  SignInChoices,
+  SignInHeading,
+} from "@/components/auth/sign-in-panel-face.pending";
 import { PendingText } from "@/components/pending-text";
 
 export const AuthCodeSlots = ({
@@ -30,8 +33,6 @@ export const CODE_STEP_LINE_ID = "code-step-line";
 type CodeStepLayoutProps = {
   /** Left out in a dialog, which has a title of its own. */
   title?: ReactNode;
-  /** 1 where the step is the whole page. */
-  level?: 1 | 2;
   /** Where the code comes from, or why it did not arrive. */
   line: ReactNode;
   /** The field and its main button. */
@@ -48,7 +49,6 @@ type CodeStepLayoutProps = {
  */
 export const CodeStepLayout = ({
   title,
-  level = 2,
   line,
   entry,
   choices,
@@ -60,16 +60,11 @@ export const CodeStepLayout = ({
         {line}
       </p>
     ) : (
-      <SignInHeading
-        level={level}
-        line={line}
-        lineId={CODE_STEP_LINE_ID}
-        title={title}
-      />
+      <SignInHeading line={line} lineId={CODE_STEP_LINE_ID} title={title} />
     )}
     <div className="mt-3 flex flex-col gap-3">{entry}</div>
-    <div className="-mx-3 mt-3 flex flex-wrap items-center justify-between">
-      {choices}
+    <div className="mt-3">
+      <SignInChoices>{choices}</SignInChoices>
     </div>
     {inbox !== undefined && inbox !== null && (
       <div className="-mx-2.5 mt-2 flex justify-start">{inbox}</div>

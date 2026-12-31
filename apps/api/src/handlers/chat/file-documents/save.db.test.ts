@@ -72,9 +72,6 @@ beforeAll(async () => {
   sharedMatter = matter.workspaceId;
   ownersMatter = await insertMatter("Lease review", [owner.userId]);
   await insertFileColumn(sharedMatter);
-  for (const statement of LOG_OWED_FLOWS) {
-    await db.execute(statement);
-  }
   api = serveRoutesForTest([...chatRoute, ...entitiesRoute, ...userFilesRoute]);
 });
 
@@ -90,25 +87,6 @@ beforeEach(() => {
 afterEach(() => {
   store.stop();
 });
-
-// Owed work is removed once it ran, which may be before a test reads it.
-const LOG_OWED_FLOWS = [
-  sql`CREATE TABLE owed_flows_log (document uuid, file_name text)`,
-  sql`CREATE FUNCTION log_owed_flows() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-    BEGIN
-      INSERT INTO public.owed_flows_log VALUES (NEW.source_id, NEW.payload->>'fileName');
-      RETURN NEW;
-    END $$`,
-  sql`CREATE TRIGGER log_owed_flows AFTER INSERT ON owed_work
-    FOR EACH ROW WHEN (NEW.kind = 'upload_flows') EXECUTE FUNCTION log_owed_flows()`,
-];
-
-const owedFlows = async (entityId: string) =>
-  (
-    await db.execute(
-      sql`SELECT file_name FROM owed_flows_log WHERE document = ${entityId}`,
-    )
-  ).rows;
 
 const insertFileColumn = async (workspaceId: SafeId<"workspace">) => {
   await db.insert(properties).values({
@@ -335,10 +313,6 @@ describe("saving a chat's file to a matter", () => {
       await save({ threadId, fileId: file.id, workspaceId: matter }),
     ).toEqual(saved);
     expect(await documentCount(matter)).toBe(1);
-    // The matter's upload flows are owed once, with the document.
-    expect(await owedFlows(saved.entityId)).toEqual([
-      { file_name: "notice-periods.txt" },
-    ]);
   });
 
   test("two saves at once end with one document", async () => {

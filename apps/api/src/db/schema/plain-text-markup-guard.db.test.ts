@@ -3,11 +3,12 @@ import type { TransactionSQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { Column } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { metadataUrlAddresses } from "@stll/case-law-ingestion-core/metadata-urls";
 import {
   containsTagLikeMarkup,
+  plainTextMarkupSql,
   TAG_LIKE_MARKUP_SOURCE,
 } from "@stll/case-law-ingestion-core/plain-text-markup";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -40,8 +41,20 @@ const MIGRATION = new URL(
 );
 const migration = await Bun.file(MIGRATION).text();
 // Install the last committed definition, as a deployment's migration history does.
+const migrations = readCommittedMigrations();
+const predicateMigration =
+  migrations.findLast(({ sql }) =>
+    /CREATE (?:OR REPLACE )?FUNCTION plain_text_has_markup\(/iu.test(sql),
+  )?.sql ?? panic("No committed plain text predicate");
+
+test("the latest plain text predicate is generated from the sanitizer", () => {
+  expect(
+    predicateMigration.trim().slice(predicateMigration.lastIndexOf("CREATE")),
+  ).toBe(plainTextMarkupSql());
+});
+
 const urlContractMigration =
-  readCommittedMigrations().findLast(({ sql }) =>
+  migrations.findLast(({ sql }) =>
     sql.includes("CREATE OR REPLACE FUNCTION plain_text_source_url_schema("),
   )?.sql ?? panic("No committed source URL contract migration");
 const tables = [
@@ -107,6 +120,9 @@ const guards = [
   };
 });
 
+const previousSource = String.raw`<!--|<!\[CDATA\[|<\?[A-Za-z]|</?[A-Za-z][A-Za-z0-9:-]*([ \t\n\f\r]([^<>"']|"[^"]*"|'[^']*')*)?/?>`;
+const previous = new RegExp(previousSource, "u");
+
 const BLOCK = [
   "https://example.test/?q=<p>",
   "<br/>",
@@ -119,13 +135,21 @@ const BLOCK = [
   "<?xml version='1.0'?>",
   "<BR/>",
   "</SPAN>",
-  "<custom-tag>",
+  "<o:p>",
+  "<Td NoWrAp hidden>",
   "<span\tclass=x>",
   "<span\nclass=x>",
   "<span\fclass=x>",
   "<span\rclass=x>",
 ];
 const ALLOW = [
+  // An unknown unqualified name can be a word in literal brackets.
+  "<custom-tag>",
+  "<<b>>",
+  "<<i diritti>>",
+  "<ſpan>",
+  "<Kbd>",
+  "<![cdata[x]]>",
   "a < b",
   "§ 5 < 3",
   "x<y",
@@ -222,6 +246,7 @@ const withFixture = async (fn: (client: TransactionSQL) => Promise<void>) => {
         await tx`SELECT relname, relfilenode FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r' ORDER BY relname`;
       await tx.unsafe(migration);
       await tx.unsafe(urlContractMigration);
+      await tx.unsafe(predicateMigration);
       const fileNodesAfter =
         await tx`SELECT relname, relfilenode FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r' ORDER BY relname`;
       expect(fileNodesAfter).toEqual(fileNodesBefore);
@@ -575,12 +600,21 @@ if (!runPostgresTests || !databaseUrl) {
         await withFixture(async (client) => {
           const assertParity = async (values: string[]) => {
             const rows = await client<
-              { value: string; guarded: boolean; contract: boolean }[]
-            >`SELECT value, plain_text_has_markup(value) AS guarded, value ~ ${TAG_LIKE_MARKUP_SOURCE} AS contract FROM jsonb_array_elements_text(${JSON.stringify(values)}::text::jsonb) AS input(value)`;
+              {
+                value: string;
+                guarded: boolean;
+                contract: boolean;
+                prior: boolean;
+              }[]
+            >`SELECT value, plain_text_has_markup(value) AS guarded, value COLLATE "C" ~ ${TAG_LIKE_MARKUP_SOURCE} AS contract, value ~ ${previousSource} AS prior FROM jsonb_array_elements_text(${JSON.stringify(values)}::text::jsonb) AS input(value)`;
             expect(rows).toHaveLength(values.length);
             for (const row of rows) {
               expect(row.guarded).toBe(containsTagLikeMarkup(row.value));
               expect(row.contract).toBe(row.guarded);
+              if (row.guarded) {
+                expect(row.prior).toBe(true);
+                expect(previous.test(row.value)).toBe(true);
+              }
             }
           };
           await assertParity([
@@ -601,10 +635,34 @@ if (!runPostgresTests || !databaseUrl) {
             "\u2003",
           );
           const text = fc.oneof(
+            fc.constantFrom(
+              ...BLOCK,
+              ...ALLOW,
+              "<!---->",
+              "<![CDATA[x]]>",
+              "<?Xml ?>",
+              "<SPAN CHECKED>",
+              "<sPaN ClAsS='x'>",
+              "<x-y:Z/>",
+              "<b hidden a=x>",
+              "<b a=x disabled>",
+              "<b data='a < b'>",
+              "<<b>testo</b>>",
+            ),
             fc.string().filter((value) => !value.includes("\0")),
             fc
               .tuple(
-                fc.constantFrom("<span", "</p", "<custom-tag"),
+                fc.constantFrom(
+                  "<span",
+                  "<SPAN",
+                  "<sPaN",
+                  "</p",
+                  "<custom-tag",
+                  "<o:p",
+                  "<a:b:c",
+                  "<ſpan",
+                  "<Kbd",
+                ),
                 whitespace,
                 fc.constantFrom("class=x>", "/>", ">"),
               )
@@ -638,7 +696,7 @@ if (!runPostgresTests || !databaseUrl) {
           );
           await assertProperty(
             "SQL predicate and sanitizer agree on generated text, HTML whitespace, and long legal text",
-            fc.asyncProperty(
+            fc.property(
               fc.array(text, { minLength: 1, maxLength: 40 }),
               assertParity,
             ),

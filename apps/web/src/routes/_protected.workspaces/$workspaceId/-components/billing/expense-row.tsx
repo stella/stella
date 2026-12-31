@@ -5,10 +5,8 @@ import { useTranslations } from "use-intl";
 
 import { BILLING_STATUS } from "@stll/api-contract";
 import type { ExpenseCategory, TimeEntryStatus } from "@stll/api-contract";
-import { BidiText } from "@stll/ui/bidi-text";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { PencilIcon, TrashIcon } from "@stll/ui/icons";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntryRow } from "@/components/billing/entry-row";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
@@ -107,12 +105,8 @@ export const ExpenseRow = ({
         details={details}
         figure={amount}
         frame="plain"
-        name={title}
-        title={
-          <TruncatedText lines={2} render={<BidiText as="p" />}>
-            {title}
-          </TruncatedText>
-        }
+        lines={2}
+        title={title}
       />
       <DestructiveConfirm
         cancelLabel={t("common.cancel")}

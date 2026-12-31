@@ -81,6 +81,7 @@ pub enum LocalMiss {
   NotOffered,
   /// The role of the account may not use AI, which stella AI refuses it too.
   NotPermitted,
+  ServerUpdate,
   /// Claude Code is not installed here, or not signed in.
   NotConnected,
   UsageLimit,
@@ -176,6 +177,7 @@ fn owner(gates: &FeatureGates) -> Result<String, LocalMiss> {
   let ai_use = gates.ai_use();
   let agents = gates.account_binding(DesktopFeature::LocalAgents);
   match (ai_use, dictation) {
+    (AiUse::ServerUpdate, _) => Err(LocalMiss::ServerUpdate),
     (AiUse::Withheld, _) => Err(LocalMiss::NotPermitted),
     // Equal bindings: no account change came between the three reads.
     (AiUse::Permitted, Some(binding)) if agents.as_ref() == Some(&binding) => {
@@ -267,14 +269,20 @@ impl Settings {
   }
 }
 
-fn chosen(app: &AppHandle, settings: &Settings) -> Result<Here, LocalSkip> {
-  let found = here(app);
+pub(crate) fn choose<T>(
+  settings: &Settings,
+  found: Result<T, LocalMiss>,
+) -> Result<T, LocalSkip> {
   asked(
     settings.place,
     settings.model_chosen,
     found.as_ref().err().copied(),
   )?;
   found.map_err(|reason| LocalSkip::Missed(Missed::cold(reason)))
+}
+
+fn chosen(app: &AppHandle, settings: &Settings) -> Result<Here, LocalSkip> {
+  choose(settings, here(app))
 }
 
 /// Has Claude Code warm for the end of this dictation into the app with
@@ -329,9 +337,13 @@ pub fn watch_wakes(app: &AppHandle) {
 /// the process.
 pub async fn clean_up(
   app: &AppHandle,
+  permission: crate::dictation_ai::Permission<'_>,
   request: serde_json::Value,
 ) -> Result<serde_json::Value, LocalSkip> {
   let Here { host, owner } = chosen(app, &dictation::local_cleanup_settings(app))?;
+  if !permission.allows(&owner) {
+    return Err(LocalSkip::Missed(Missed::cold(LocalMiss::NotOffered)));
+  }
   match host.clean_up_dictation(owner, DictatedJson(request)).await {
     Ok(DictationOutcome::Cleaned { segments }) => Ok(segments.0),
     Ok(DictationOutcome::Failed { reason, warm }) => Err(LocalSkip::Missed(Missed {
@@ -829,6 +841,7 @@ mod tests {
     let only = |feature| HashSet::from([feature]);
     for (enabled, ai_use, expected) in [
       (both(), AiUse::Permitted, Ok("a".to_owned())),
+      (both(), AiUse::ServerUpdate, Err(LocalMiss::ServerUpdate)),
       (both(), AiUse::Withheld, Err(LocalMiss::NotPermitted)),
       (both(), AiUse::Unknown, Err(LocalMiss::NotOffered)),
       (

@@ -9,6 +9,8 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
+import { openClaimCutoff } from "@stll/api-contract/legislation-expression";
+import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import { canonicalizePublicCountry } from "@stll/api-contract/public-country-capability";
 import { pushEach } from "@stll/collections";
 import {
@@ -20,6 +22,7 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
@@ -114,7 +117,6 @@ import {
   corpusIndexProjectionNamedCopyTrailsTwoChanges,
   corpusIndexProjectionRevisionCopyIsIntact,
   corpusIndexProjectionRevisionIsRestorable,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
@@ -379,6 +381,7 @@ export const LEGISLATION_PROJECTION_CANONICAL_COLUMNS = {
   contentHash: legislationDocuments.contentHash,
   title: legislationDocuments.title,
   status: legislationDocuments.status,
+  claimCutoff: legislationDocuments.claimCutoff,
   effectiveDate: legislationDocuments.effectiveDate,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
@@ -460,13 +463,24 @@ const legislationProjectionErasureGate = ({
 
 /** The legislation half of `caseLawProjectionRow`. */
 export const legislationProjectionRow = (
-  canonical: LegislationProjectionCanonicalInput,
+  canonical: LegislationProjectionCanonicalInput & {
+    claimCutoff: string | null;
+  },
 ) =>
   corpusProjectionRow<LegislationV2ProjectionInput>({
     family: "legislation",
     jurisdiction: canonical.jurisdiction,
     gate: () => legislationProjectionErasureGate(canonical),
-    input: () => legislationProjectionInputFromCanonical(canonical),
+    input: () =>
+      legislationProjectionInputFromCanonical({
+        ...canonical,
+        // A window status can become unknown without a new index write.
+        status:
+          openClaimCutoff(canonical) !== null &&
+          isLegislationWindowStatus(canonical.status)
+            ? "unknown"
+            : canonical.status,
+      }),
   });
 
 const lockCaseLawProjectionSource = async (

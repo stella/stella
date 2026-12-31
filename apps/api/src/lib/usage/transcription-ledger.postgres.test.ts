@@ -12,6 +12,7 @@ import {
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { transcriptionUsageUnits } from "@/api/lib/usage/unit-model";
 import { recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import { NO_TOKENS_REPORTED } from "@/api/lib/usage/usage-model-call";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 
@@ -64,6 +65,12 @@ if (!databaseUrl || !runPostgres) {
               userId,
               actionType: "transcription",
               modelTask: "transcription",
+              modelCall: {
+                provider: "openrouter",
+                requestedModelId: modelId,
+                answeredModelId: undefined,
+                tokens: NO_TOKENS_REPORTED,
+              },
               serviceTier: "standard",
               isByok: false,
               period,

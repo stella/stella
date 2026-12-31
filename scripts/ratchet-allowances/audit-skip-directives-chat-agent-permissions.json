@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Account deletion erases the member's agent permissions beside their tool grants; the account deletion request is the audit record for every table in that step."
+}

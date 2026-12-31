@@ -1,9 +1,29 @@
 import { panic } from "better-result";
 import { and, eq, gt, isNotNull, lt, or } from "drizzle-orm";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+
+type EditDocument = {
+  entityId: SafeId<"entity"> | null;
+  baseVersionId: SafeId<"entityVersion"> | null;
+};
+
+/**
+ * The edit with its document, or undefined for a draft that outlived it: only
+ * the recovery of drafts may treat such a one as an edit.
+ */
+export const editOnDocument = <TEdit extends EditDocument>(
+  edit: TEdit | undefined,
+) => {
+  if (!edit?.entityId || !edit.baseVersionId) {
+    return undefined;
+  }
+  const { entityId, baseVersionId } = edit;
+  return { ...edit, entityId, baseVersionId };
+};
 
 /** Only opted-in DOCX drafts survive expiry. A renewed session rotates its token. */
 export const recoverableDocxDraft = () =>
@@ -15,13 +35,13 @@ export const recoverableDocxDraft = () =>
 
 /** Active locks are open sessions whose liveness TTL has not lapsed. */
 export const liveDesktopEditSessionPredicates = (now: Date) => [
-  eq(desktopEditSessions.status, "open"),
+  lifecycleIs(desktopEditSessions.status, "open"),
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
   gt(desktopEditSessions.tokenExpiresAt, now),
 ];
 
 const expiredOpenDesktopEditSessionPredicates = (now: Date) => [
-  eq(desktopEditSessions.status, "open"),
+  lifecycleIs(desktopEditSessions.status, "open"),
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
   lt(desktopEditSessions.tokenExpiresAt, now),
 ];
@@ -32,7 +52,7 @@ const expiredOpenDesktopEditSessionPredicates = (now: Date) => [
  * it first. Whatever such a draft holds is not anyone else's to decide.
  */
 export const resumableEditSession = (now: Date) => [
-  eq(desktopEditSessions.status, "open"),
+  lifecycleIs(desktopEditSessions.status, "open"),
   or(allOf(liveDesktopEditSessionPredicates(now)), recoverableDocxDraft()),
 ];
 
@@ -59,6 +79,14 @@ const ownDesktopEditSessionTargetPredicates = ({
   eq(desktopEditSessions.entityId, entityId),
   eq(desktopEditSessions.propertyId, propertyId),
   eq(desktopEditSessions.workspaceId, workspaceId),
+];
+
+/** A person has at most one open session on a document, live or lapsed. */
+export const openOwnDesktopEditSessionTargetPredicates = (
+  target: OwnDesktopEditSessionTargetPredicateInput,
+) => [
+  ...ownDesktopEditSessionTargetPredicates(target),
+  lifecycleIs(desktopEditSessions.status, "open"),
 ];
 
 type TimedOwnDesktopEditSessionTargetPredicateInput =

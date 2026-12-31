@@ -67,7 +67,20 @@ testPostgresWriteWorkflow(
           ]);
         });
         const url = `https://example.test/v1/properties/${workspaceId}`;
-        const input = (dependsOn: typeof source, columnName = name) =>
+        const open = async () =>
+          await scopedDb(async (tx) => {
+            const row = await tx.query.properties.findFirst({
+              columns: { updatedAt: true },
+              where: { id: { eq: propertyId } },
+            });
+            return row?.updatedAt.toISOString() ?? panic("Missing column");
+          });
+        const opened = await open();
+        const input = (
+          dependsOn: typeof source,
+          columnName = name,
+          expectedUpdatedAt = opened,
+        ) =>
           createTestHandlerContext<Parameters<typeof update.handler>[0]>({
             ...context(
               new Request(`${url}/property/${propertyId}`, { method: "POST" }),
@@ -76,6 +89,7 @@ testPostgresWriteWorkflow(
             params: { workspaceId, propertyId },
             body: v.parse(update.config.body, {
               name: columnName,
+              expectedUpdatedAt,
               content,
               tool: { ...tool, prompt, dependencies: [dependency(dependsOn)] },
             }),
@@ -182,12 +196,22 @@ testPostgresWriteWorkflow(
             response: { message: "Circular dependency detected" },
           },
           retry: () => input(source),
-          replay: "same-success",
+          replay: {
+            code: 409,
+            response: {
+              code: "version_conflict",
+              message:
+                "Property changed while it was being edited; reload and try again",
+            },
+          },
           success: {},
           after,
         });
         const renamed = "Parties";
-        deepStrictEqual(await update.handler(input(source, renamed)), {});
+        deepStrictEqual(
+          await update.handler(input(source, renamed, await open())),
+          {},
+        );
         deepStrictEqual(await read(), {
           ...after,
           columns: pending(renamed),

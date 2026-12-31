@@ -16,7 +16,10 @@ import {
   localizeDefaultViewName,
   normalizeDefaultViewLayout,
 } from "@/api/lib/views";
-import { parseViewLayoutSafe } from "@/api/lib/views-schema";
+import {
+  parseViewLayoutSafe,
+  unknownFilterCount,
+} from "@/api/lib/views-schema";
 import { cleanStalePropertyIds } from "@/api/lib/views/utils";
 
 const config = {
@@ -57,7 +60,9 @@ const toViewResponse = (
     name: view.name,
   });
 
+  const count = unknownFilterCount(view.layout);
   return {
+    ...(count > 0 && { unknownFilterCount: count }),
     version: 1 as const,
     id: view.id,
     name: localizeDefaultViewName({
@@ -98,7 +103,7 @@ const readViews = createSafeHandler(
           .select()
           .from(workspaceViews)
           .where(eq(workspaceViews.workspaceId, workspaceId))
-          .orderBy(workspaceViews.position)
+          .orderBy(workspaceViews.position, workspaceViews.id)
           .limit(LIMITS.viewsCount);
         // Unavailable layouts retain only identity and do not need property cleanup.
         const loadedProperties = storedViews.some((view) =>

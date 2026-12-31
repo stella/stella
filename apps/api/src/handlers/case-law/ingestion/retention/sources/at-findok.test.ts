@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   FINDOK_ENVELOPE_FIELDS,
@@ -127,6 +127,7 @@ describe("Findok retention projection", () => {
           item: listedItem({
             ...MANIFEST_ITEM,
             stammNr: 152_649,
+            appdat: "10.09.2026",
             pathZip: "152/152649/152649.zip",
             pathPdf: "152/152649/152649.1.pdf",
             gz: "RV/2100968/2026",
@@ -236,10 +237,18 @@ const headerNames = [
 const segmentNames = Object.values(FINDOK_SEGMENT_FIELDS);
 
 const wrappedField = (name: string, depth: number) => {
-  const value =
-    name === "txt"
-      ? "&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;"
-      : name;
+  let value = name;
+  if (name === "txt") {
+    value = "&lt;body&gt;&lt;p&gt;Decision paragraph.&lt;/p&gt;&lt;/body&gt;";
+  } else if (name === "stammnr") {
+    value = String(MANIFEST_ITEM.stammNr);
+  } else if (name === "behoerde") {
+    value = MANIFEST_ITEM.behoerde;
+  } else if (name === "appdat") {
+    value = MANIFEST_ITEM.appdat;
+  } else if (name === "gz") {
+    value = MANIFEST_ITEM.gz;
+  }
   const open = `<${name}_sub>`.repeat(depth);
   const close = `</${name}_sub>`.repeat(depth);
   return `${open}<${name}>${value}</${name}>${close}`;
@@ -269,7 +278,7 @@ test(
     });
     await assertProperty(
       "Findok preserves every field through nested repetition wrappers",
-      fc.asyncProperty(fc.integer({ min: 0, max: 4 }), async (depth) => {
+      fc.property(fc.integer({ min: 0, max: 4 }), async (depth) => {
         const xml = xmlAt(depth);
         expect(listFindokDocumentFields(xml)).toMatchObject({
           type: "present",

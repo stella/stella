@@ -10,10 +10,19 @@ import { cn } from "@stll/ui/utils";
  */
 
 /** How wide the page's cards are, and the notices above them. */
-export const SKILL_EDITOR_WIDTH_CLASS = "max-w-4xl px-6";
+export const SKILL_EDITOR_WIDTH_CLASS = "max-w-2xl px-6";
 
 /** The page's cards, one under the other. */
 export const SKILL_EDITOR_COLUMN_CLASS = `${SKILL_EDITOR_WIDTH_CLASS} gap-5 py-5`;
+
+/** What the page says of the skill before its text. */
+export const SKILL_OVERVIEW_CLASS = `mx-auto flex w-full flex-col gap-8 pt-10 pb-5 ${SKILL_EDITOR_WIDTH_CLASS}`;
+
+/** The skill’s icon over what it does. */
+export const SKILL_OVERVIEW_TITLE_CLASS = "flex flex-col gap-4";
+
+/** Reserve the picker's height for readers and while loading. */
+export const SKILL_OVERVIEW_ICON_CLASS = "flex h-9 items-center sm:h-8";
 
 /** One card of the page. */
 export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
@@ -66,7 +75,10 @@ export const SkillInstructionsTitle = ({
   </>
 );
 
-/** Marks the name of the file in the card, the page's first title. */
+/** Marks what the skill does, the page's first title. */
+export const SKILL_TITLE_SLOT = "skill-title";
+
+/** Marks the name of the file in the card, the first title once one is open. */
 export const SKILL_FILE_TITLE_SLOT = "skill-file-title";
 
 type SkillFileCardHeaderProps = {

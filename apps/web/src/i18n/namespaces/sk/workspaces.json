@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Pred vytvorením adresy nastavte prichádzajúcu korešpondenciu.",
     "addressTitle": "E-mailová adresa spisu",
+    "allMessages": "Všetky správy",
     "attachmentCountMismatch": "Prílohy v pôvodnej správe: {expected, number}. Tu uložené: {linked, number}. Skontrolujte pôvodnú správu.",
     "authResults": {
       "fail": "Neúspešné",
@@ -49,18 +50,18 @@
       "reasons": {
         "attachmentRejected": "Príloha bola odmietnutá",
         "authenticationFailed": "Overenie doručenia zlyhalo",
+        "checkUnavailable": "Zatiaľ sa nepodarilo skontrolovať",
         "malformedMessage": "Správu sa nepodarilo prečítať",
         "messageTooLarge": "Správa je príliš veľká",
         "revokedAddress": "E-mailová adresa bola zrušená",
         "unauthorizedSender": "Odosielateľ nemá oprávnenie",
         "unknownRecipient": "Neznámy príjemca"
-      },
-      "title": "Odmietnuté doručenia"
+      }
     },
     "emptyDescription": "E-maily poslané do tohto spisu zostávajú tu aj s prílohami, takže ich nikto nemusí hľadať v schránke.",
     "filers": "Odosielatelia",
-    "forwardedBy": "Preposlal <address>{sender}</address>",
-    "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
+    "forwardedBy": "Preposlané od <address>{sender}</address>",
+    "forwardedByAuthenticated": "Preposlané od <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
     "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
@@ -78,10 +79,12 @@
     "rotateAddress": "Zmeniť adresu",
     "rotateConsequence": "Spis dostane novú adresu. E-maily odoslané na pôvodnú adresu sa už do spisu nedostanú. Túto akciu nie je možné vrátiť.",
     "rotateTitle": "Zmeniť adresu {address}?",
+    "senderNotVerified": "neoverené",
     "senderUnconfirmed": "Táto správa možno v skutočnosti nepochádza od <address>{sender}</address>.",
     "sentAt": "Odoslané dňa",
     "sentTo": "Komu: <name>{recipients}</name>",
     "sentToWithCopies": "Komu: <name>{recipients}</name>, kópia: <name>{copies}</name>",
+    "sentWithShown": "Zobrazuje sa {shown, number} z {total, number}",
     "sharedMailboxFiler": "Zdieľaná schránka {address}, schválil(a) {approver}",
     "states": {
       "handled": "Vybavené"
@@ -92,12 +95,19 @@
     "uploadedFile": "Nahraný súbor e-mailu"
   },
   "eInvoice": {
+    "adjustment": "Úprava",
+    "allowance": "Zľava",
+    "allowanceTotal": "Zľavy spolu",
+    "alreadyClaimedGross": "Už uplatnené vrátane DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Priložené súbory",
     "bankCode": "Kód banky",
     "batchPosition": "Doklad {position, number} z {count, number}",
     "bic": "Kód BIC",
+    "charge": "Príplatok",
+    "chargeTotal": "Príplatky spolu",
     "customer": "Odberateľ",
+    "documentAdjustments": "Úpravy za celý doklad",
     "documentTitleNumbered": "{documentType, select, invoice {Faktúra {number}} creditNote {Dobropis {number}} debitNote {Ťarchopis {number}} advance {Zálohová faktúra {number}} other {Doklad {number}}}",
     "documentTypes": {
       "advance": "Zálohová faktúra",
@@ -106,11 +116,13 @@
     },
     "exemptionReason": "Dôvod oslobodenia",
     "formatVersion": "{format}, verzia {version}",
+    "grossDifference": "Rozdiel vrátane DPH",
     "grossTotal": "Spolu s DPH",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Dátum vyhotovenia",
     "lineId": "Č.",
     "lineItems": "Položky",
+    "lineNetTotal": "Položky spolu bez DPH",
     "linesShown": "Zobrazuje sa {shown, number} z {count, plural, one {# položky} few {# položiek} many {# položky} other {# položiek}}",
     "netAmount": "Cena bez DPH",
     "netTotal": "Spolu bez DPH",
@@ -121,6 +133,8 @@
     "paymentDueDate": "Dátum splatnosti",
     "paymentMeansCode": "Kód spôsobu platby",
     "paymentReference": "Identifikácia platby",
+    "paymentTermDate": "Dátum splatnosti podľa platobných podmienok",
+    "precedingInvoice": "Predchádzajúca faktúra",
     "prepaidAmount": "Uhradené zálohou",
     "quantity": "Množstvo a jednotka",
     "quantityWithUnit": "{quantity} {unit}",
@@ -203,6 +217,8 @@
     "compareRedlineUnavailable": "Porovnanie bolo uložené, ale jeho súbor nebolo možné otvoriť. Obnovte históriu verzií a skúste to znova.",
     "compareRequestFailed": "Verzie sa nedali porovnávať.",
     "compareTo": "Porovnať s",
+    "compareUnresolvedBase": "{count, plural, one {# sledovanú zmenu v základnej verzii nebolo možné prijať ani odmietnuť a zostala v nej.} few {# sledované zmeny v základnej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} many {# sledovanej zmeny v základnej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} other {# sledovaných zmien v základnej verzii nebolo možné prijať ani odmietnuť a zostalo v nej.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# sledovanú zmenu v cieľovej verzii nebolo možné prijať ani odmietnuť a zostala v nej.} few {# sledované zmeny v cieľovej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} many {# sledovanej zmeny v cieľovej verzii nebolo možné prijať ani odmietnuť a zostali v nej.} other {# sledovaných zmien v cieľovej verzii nebolo možné prijať ani odmietnuť a zostalo v nej.}}",
     "compareUnsupported": "{count, plural, one {# časť nebola porovnaná} few {# časti neboli porovnané} other {# častí nebolo porovnaných} many {# časti nebolo porovnané}}",
     "compareUnsupportedDescription": "Tieto časti dokumentu neboli porovnávané:",
     "compareUnsupportedReasons": {
@@ -223,11 +239,18 @@
     "deleteVersion": "Odstrániť verziu",
     "descriptionPlaceholder": "Pridajte poznámku k tejto verzii…",
     "displayFailed": "Tento súbor sa nepodarilo zobraziť.",
+    "displayProtected": "Dokument je chránený heslom. Odstráňte heslo vo Worde a nahrajte súbor znova.",
+    "displayTextPartial": "stella dokázala prečítať len časť textu. Odpovede nemusia byť úplné.",
+    "displayTextPending": "Načítava sa text…",
+    "displayTooLarge": "Dokument je príliš veľký na zobrazenie.",
+    "displayUnavailable": "Dokument sa tu nedá zobraziť. Súbor zostal nezmenený.",
+    "displayWrongType": "Tento súbor nie je dokument programu Word (.docx).",
     "documentActions": "Akcie s dokumentom",
     "downloadRedline": "Stiahnuť redline",
     "dropToUploadVersion": "Pustite súbor pre nahranie ako novej verzie",
     "editLatestVersionDescription": "Táto verzia nie je aktuálna. Ak ju chcete upravovať v prehliadači, najprv z nej vytvorte najnovšiu verziu a potom ju odomknite pre úpravy.",
     "editLatestVersionTitle": "Pre úpravy je potrebná najnovšia verzia",
+    "fileUnchanged": "Súbor zostal nezmenený.",
     "generatingRedline": "Generuje sa porovnanie zmien…",
     "hideVersionList": "Skryť históriu verzií",
     "inspectMode": "Inšpekcia",
@@ -244,7 +267,11 @@
     "noLabel": "Bez označenia",
     "peopleInDocument": "{count, plural, one {V dokumente je # človek} few {V dokumente sú # ľudia} many {V dokumente je # človeka} other {V dokumente je # ľudí}}",
     "recoveryDraftExpiry": "Kópiu si môžete stiahnuť do {expiresAt}.",
+    "recoveryDraftKeptUntil": "K dispozícii do {keptUntil}",
+    "recoveryDraftSavedAt": "Uložené {savedAt}",
+    "recoveryDraftStartedFrom": "Vychádza z verzie {version, number}",
     "recoveryDrafts": "Uložené koncepty",
+    "recoveryDraftsEmpty": "V tomto spise pre vás nie sú žiadne uložené koncepty.",
     "recoveryDraftsFailed": "Uložené koncepty sa nepodarilo načítať.",
     "redlinePreview": "Sledované zmeny",
     "removeLabel": "Odstrániť označenie",
@@ -263,13 +290,11 @@
     "versionHistory": "História verzií",
     "viewVersionHistory": "Zobraziť detail a históriu",
     "viewing": "Zobrazuje sa",
+    "wordOpenFailed": "Tento dokument sa tu nepodarilo otvoriť.",
     "wordsAdded": "slov pridaných",
     "wordsRemoved": "slov odobratých"
   },
   "inbox": {
-    "ask": "Opýtať sa",
-    "askPrompt": "Povedz mi viac o tejto položke doručených a čo mám urobiť ďalej.\n\n{title}\n{summary}",
-    "assignTo": "Priradiť",
     "confidence": "Istota {percent}",
     "dismissReason": "Dôvod (nepovinné)",
     "evidence": {
@@ -280,7 +305,6 @@
       "dueAt": "Lehota",
       "findings": "Zistenia",
       "hearingType": "Druh pojednávania",
-      "noAttachments": "Bez príloh",
       "previous": "Pôvodne",
       "quote": "Citovaná pasáž",
       "title": "Podklady",
@@ -300,7 +324,29 @@
       "model": "AI",
       "source": "Externý zdroj"
     },
-    "proposalView": "Návrhy: {view}",
+    "personal": {
+      "answeredElsewhere": "Táto položka už na vás nečaká. Možno ju medzitým vybavil niekto iný.",
+      "asks": "Žiadosť od {name}",
+      "bringBack": "Vrátiť",
+      "empty": "Teraz od vás nič netreba.",
+      "finished": "Za posledných 30 dní sa nič nedokončilo.",
+      "later": "Neskôr",
+      "markSeen": "Označiť ako prečítané",
+      "needsYou": "Na vás",
+      "newHearing": "Nové oznámenie o pojednávaní",
+      "nextDays": "Nasledujúcich 7 dní",
+      "noDate": "Bez dátumu",
+      "optionalDate": "Termín (nepovinný)",
+      "passOn": "Odovzdať",
+      "passedBy": "Odovzdal vám {name}",
+      "taskChanged": "Od posledného zobrazenia sa úloha zmenila.",
+      "updateFailed": "Položku v doručenej pošte sa nepodarilo aktualizovať. Skúste to znova.",
+      "waiting": "Na nikoho ďalšieho sa nečaká.",
+      "withOthers": "U ostatných",
+      "yesterday": "Včera",
+      "yourDeadline": "Vaša lehota",
+      "yourTask": "Vaša úloha"
+    },
     "scout": {
       "documentDeadlines": "Lehoty z dokumentu",
       "documentReview": "Kontrola podľa playbooku",
@@ -314,9 +360,6 @@
       "notice": "Upozornenie",
       "warning": "Varovanie"
     },
-    "snooze": "Odložiť na neskôr",
-    "snoozeNextWeek": "Do budúceho týždňa",
-    "snoozeTomorrow": "Do zajtra",
     "snoozedUntil": "Odložené do {date}",
     "suggestion": {
       "assign": "Priradiť"
@@ -325,9 +368,7 @@
       "safe": "Bez rizika"
     },
     "view": {
-      "new": "Nové",
-      "resolved": "Vybavené",
-      "snoozed": "Odložené"
+      "new": "Nové"
     }
   },
   "lists": {
@@ -378,9 +419,9 @@
     "conflict": {
       "changed": "Súbor sa v SharePointe zmenil skôr, ako sa doň dostala verzia uložená tu. Táto verzia zostáva v histórii verzií.",
       "changedInSharepoint": "Tento súbor sa v SharePointe zmenil. Novšia verzia sa pridá po skončení úprav.",
-      "choose": "Vybrať",
       "compareDescription": "Uložiť porovnanie verzie zo SharePointu s verziou uloženou tu ako verziu na kontrolu. Aktuálna verzia sa nemení.",
       "compared": "Porovnanie bolo uložené ako verzia {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# sledovanú zmenu nebolo možné prijať ani odmietnuť a zostala v porovnaných verziách.} few {# sledované zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} many {# sledovanej zmeny nebolo možné prijať ani odmietnuť a zostali v porovnaných verziách.} other {# sledovaných zmien nebolo možné prijať ani odmietnuť a zostalo v porovnaných verziách.}}",
       "copyNotSaved": "Kópia nebola uložená do SharePointu",
       "dismiss": "Ponechať aktuálnu verziu",
       "dismissDescription": "Dokument zostane tak, ako je teraz. Vaša verzia zostáva v histórii verzií.",
@@ -570,7 +611,9 @@
     "hardDeadline": "Pevná lehota",
     "hardDeadlineOverdue": "Pevná lehota prekročená",
     "linkEntity": "Prepojiť položku",
+    "linkFailed": "Položku sa nepodarilo prepojiť",
     "linkedEntities": "Prepojené položky",
+    "links": "Odkazy",
     "markDone": "Označiť ako hotovú",
     "myTasksTitle": "Moje úlohy",
     "myWorkTitle": "Moja práca",
@@ -585,7 +628,6 @@
     "noTasksAssigned": "Nemáte priradené žiadne úlohy",
     "noWorkInQueue": "V tomto rade nie je žiadna práca",
     "notFound": "Úloha sa nenašla",
-    "openWorkflowRun": "Otvoriť spustenie pracovného postupu",
     "overdue": "Po termíne",
     "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
@@ -660,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Tento zdroj už bol overený.",
     "archivedReadOnly": "Tento spis je archivovaný a je iba na čítanie.",
+    "byClient": "Podľa klienta",
     "calculations": {
       "choose": "Vypočítať",
       "kinds": {
@@ -698,6 +741,7 @@
       "moveOption": "Presunúť (vymazať originál)",
       "moved": "Presunuté do spisu",
       "noOtherMatters": "Žiadne ďalšie spisy nie sú k dispozícii",
+      "notMovedCount": "{count, plural, one {# položka nebola presunutá} few {# položky neboli presunuté} many {# položky nebolo presunutých} other {# položiek nebolo presunutých}}",
       "operation": "Operácia",
       "rootFolder": "(Koreňový priečinok)",
       "sourceChanged": "Položka sa počas presunu zmenila. Skúste to znova.",
@@ -705,10 +749,22 @@
       "sourceInUse": "Položka sa práve používa. Dokončite spracovanie, úpravy, spoluprácu alebo podpisovanie a skúste to znova.",
       "sourceListItem": "Táto položka patrí do zoznamu, preto ju nemožno skopírovať ani presunúť. Vytvorte ju v zozname, kde ju potrebujete.",
       "sourceReferenced": "Táto položka je prepojená s časovými záznamami alebo výdavkami a nedá sa presunúť.",
+      "sourceUnavailable": "Túto položku teraz nemožno presunúť. Môžete ju namiesto toho skopírovať.",
+      "sourceUnsavedCopy": "Niektorý dokument tu má neuloženú kópiu. Skôr než sa bude dať položka presunúť, musí o kópii rozhodnúť jej autor.",
       "sourceVersionLimit": "Táto položka má príliš veľa verzií alebo hodnôt polí a nedá sa presunúť.",
       "targetFolder": "Cieľový priečinok (voliteľné)",
       "targetMatter": "Cieľový spis",
-      "title": "Kopírovať do spisu"
+      "taskLinksCount": "{count, plural, one {# prepojenie s úlohou} few {# prepojenia s úlohami} many {# prepojenia s úlohami} other {# prepojení s úlohami}}",
+      "taskLinksDescription": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa {count, plural, one {zruší # prepojenie} few {zrušia # prepojenia} many {zruší # prepojenia} other {zruší # prepojení}}.",
+      "taskLinksDescriptionSeveral": "Prepojenia s úlohami sa nedajú preniesť do iného spisu. Týmto presunom sa zrušia prepojenia s úlohami pri týchto položkách:",
+      "taskLinksNotConfirmed": "Presunom tejto položky sa {count, plural, one {zruší # prepojenie s úlohou} few {zrušia # prepojenia s úlohami} many {zruší # prepojenia s úlohami} other {zruší # prepojení s úlohami}}. Presuňte ju znova a potvrďte to.",
+      "taskLinksTitle": "Presunúť bez prepojení s úlohami?",
+      "title": "Kopírovať do spisu",
+      "unsavedColleagueDraft": "{editorName} má v dokumente \"{documentName}\" úpravy, ktoré nie sú uložené ako verzia. Požiadajte o ich uloženie alebo zahodenie a potom dokument presuňte znova.",
+      "unsavedOwnDesktopEdit": "Vaše úpravy dokumentu \"{documentName}\" z desktopovej aplikácie stella nie sú uložené ako verzia. Dokončite úpravy v aplikácii. Ak to nejde, nahrajte kópiu z počítača ako novú verziu a dokument presuňte neskôr.",
+      "unsavedOwnDraft": "V dokumente \"{documentName}\" máte úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, úpravy uložte alebo zahoďte a potom ho presuňte znova.",
+      "unsavedRecoveryDraft": "Dokument \"{documentName}\" má uložený koncept v stĺpci \"{columnName}\", ktorý v druhom spise chýba. Pridajte tam tento stĺpec na súbory a potom dokument presuňte znova.",
+      "unsavedSharedEdit": "V dokumente \"{documentName}\" sú spoločné úpravy, ktoré nie sú uložené ako verzia. Otvorte ho, uložte ich ako verziu a potom ho presuňte znova."
     },
     "create": {
       "matterName": "Názov spisu",
@@ -719,9 +775,23 @@
     "deleteFromMatter": "Vymazať zo spisu…",
     "deleteItem": "Vymazať položku",
     "deleteItems": "Vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}",
+    "deleteMatter": {
+      "changed": "Zoznam sa práve zmenil. Skontrolujte ho a potvrďte znova.",
+      "changedToNobody": "Medzitým sa to zmenilo. Potvrďte to znova.",
+      "checkFailed": "Nezverejnené zmeny sa nepodarilo skontrolovať.",
+      "checking": "Kontrolujú sa nezverejnené zmeny…",
+      "copyName": "Kopírovať názov",
+      "nextName": "{names}, {name}",
+      "own": "Odstránia sa aj vaše nezverejnené zmeny.",
+      "people": "Odstránia sa aj nezverejnené zmeny: {names}",
+      "peopleAndMore": "Odstránia sa aj nezverejnené zmeny: {names} <more>a {count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}</more>",
+      "title": "Odstrániť spis „{name}“?",
+      "typeName": "Na potvrdenie napíšte názov spisu",
+      "unnamed": "Odstránia sa aj nezverejnené zmeny: {count, plural, one {# ďalší človek} few {# ďalší ľudia} many {# ďalšieho človeka} other {# ďalších ľudí}}",
+      "yours": "vaše"
+    },
     "deleteUndoHint": "Kým sa zobrazuje oznámenie, môžete vymazanie vrátiť späť. Po zatvorení oznámenia je vymazanie trvalé.",
     "deleteWorkspace": "Vymazať spis",
-    "deleteWorkspaceConfirmDescription": "Naozaj chcete vymazať tento spis? Túto akciu nemožno vrátiť.",
     "deletedItem": "Odstránené: {name}",
     "deletingWorkspace": "Mazanie spisu",
     "documentNaming": {
@@ -754,10 +824,22 @@
       "description": "Všetko k jednému prípadu klienta na jednom mieste: dokumenty, lehoty, čas aj faktúry.",
       "title": "Vytvorte prvý spis"
     },
+    "endingText": {
+      "deleteAnyway": "Napriek tomu vymazať",
+      "documents": "{count, plural, one {Týka sa to # dokumentu.} few {Týka sa to # dokumentov.} many {Týka sa to # dokumentu.} other {Týka sa to # dokumentov.}}",
+      "failed": "Nepodarilo sa overiť, či tu sú nezverejnené zmeny.",
+      "kept": "Sú tu uložené nezverejnené zmeny ({count, plural, one {autor: {names}} few {autori: {names}} many {autori: {names}} other {autori: {names}}}). Ak budete pokračovať, {count, plural, one {autor si ich môže} few {autori si ich môžu} many {autori si ich môžu} other {autori si ich môžu}} ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "keptOwn": "Máte tu uložené nezverejnené zmeny. Ak budete pokračovať, môžete si ich ešte {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} stiahnuť v tomto spise v časti Uložené koncepty. Potom sa zmeny vymažú.",
+      "lost": "{count, plural, one {Neuložená kópia (autor: {names}) sa natrvalo vymaže. Nezachová sa.} few {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} many {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.} other {Neuložené kópie (autori: {names}) sa natrvalo vymažú. Nezachovajú sa.}}",
+      "lostOwn": "Vaša neuložená kópia sa natrvalo vymaže. Nezachová sa.",
+      "more": "{count, plural, one {# ďalší} few {# ďalší} many {# ďalšieho} other {# ďalších}}",
+      "nothingDeletedYet": "Zatiaľ sa nič nevymazalo.",
+      "unnamed": "{count, plural, one {niekto iný} few {# iní ľudia} many {# iného človeka} other {# iných ľudí}}"
+    },
     "entitiesCount": "{count, plural, one {# položka} few {# položky} other {# položiek} many {# položky}}",
     "fields": {
       "calculating": "Počíta sa…",
-      "errored": "Chyba",
+      "errored": "Nepodarilo sa odpovedať",
       "formatNotSupported": "Formát nie je podporovaný",
       "recordChoose": "{count, plural, one {Potvrďte # zhodu} few {Vyberte z # zhôd} many {Vyberte z # zhody} other {Vyberte z # zhôd}}",
       "recordCount": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}}",
@@ -779,6 +861,8 @@
         "title": "Odstrániť odkazy na vzory Wordu?",
         "unknownLocation": "Umiestnenie vzoru: adresa, ktorú stella nedokáže overiť"
       },
+      "changedElsewhere": "Niekto iný tento súbor medzitým zmenil. Váš text sa neuložil, ale zostal tu. Skôr než súbor zavriete alebo stránku znova načítate, skopírujte si ho.",
+      "changedMeanwhile": "Niekto iný tento súbor medzitým uložil. Váš text zostal zachovaný a je porovnaný s novou verziou. Ak ju chcete nahradiť, uložte ho znova.",
       "checkingFiles": "Kontrola súborov…",
       "desktopEdit": {
         "accountRequiredTitle": "Pripojte stella desktop k svojmu účtu",
@@ -817,7 +901,6 @@
         "signReason": "Podpis používa certifikát vo vašom počítači, preto prebieha v aplikácii stella desktop.",
         "update": "Aktualizovať stella desktop"
       },
-      "docxInspection": "Pred zdieľaním kópiu skontrolujte. Skryté formátovanie: {hidden}. Komentáre: {comments}. Polia metadát: {metadata}.",
       "docxInspectionUnavailable": "Kópiu sa nepodarilo preveriť. Pred zdieľaním ju skontrolujte.",
       "downloadAs": "Stiahnuť ako…",
       "downloadAsZip": "Stiahnuť .zip súbor",
@@ -837,8 +920,10 @@
       },
       "emptyFile": "Súbor je prázdny.",
       "fileTooLarge": "Súbor je väčší ako {limit, number} MB.",
+      "firstRow": "Prvý riadok",
       "includeReferenceNumber": "Pridať referenčné číslo",
       "itemLimitReached": "Tento spis dosiahol limit položiek.",
+      "lastRow": "Posledný riadok",
       "ocrAlreadyProcessed": "Rozpoznávanie textu už bolo dokončené",
       "ocrBatchHelp": "Dokumenty vo fronte sa spracujú v nasledujúcej dávke OCR.",
       "ocrQueueFailed": "Rozpoznávanie textu sa nepodarilo zaradiť do fronty",
@@ -911,7 +996,10 @@
       "removeMetadata": "Odstrániť metadáta dokumentu",
       "renamedToAvoidConflicts": "{count, plural, one {# súbor premenovaný kvôli konfliktu} few {# súbory premenované kvôli konfliktom} other {# súborov premenovaných kvôli konfliktom} many {# súboru premenované kvôli konfliktom}}",
       "retryFailed": "Opakovať {count, plural, one {# súbor} few {# súbory} other {# súborov} many {# súboru}}",
+      "rowDetails": "Detail riadka",
+      "rowNumber": "Riadok {number}",
       "scrubFailed": "Metadáta tohto súboru sa nepodarilo odstrániť, preto sa nič nestiahlo",
+      "sheet": "Hárok",
       "unscannedContent": {
         "encrypted": "Niektoré súbory vo vnútri sú chránené heslom, a preto neboli skontrolované na hrozby.",
         "unsupportedCompression": "Niektoré súbory vo vnútri sú komprimované vo formáte, ktorý stella nevie prečítať, a preto neboli skontrolované na hrozby."
@@ -944,7 +1032,36 @@
         "uploadAsNewDocumentHere": "Nahrať sem ako nový dokument"
       },
       "versionUploadFailed": "Nahratie verzie zlyhalo",
-      "versionUploaded": "Nová verzia nahraná"
+      "versionUploaded": "Nová verzia nahraná",
+      "wordDownload": {
+        "open": "Otvoriť vo Worde",
+        "places": {
+          "body": "hlavný text",
+          "comment": "komentár",
+          "endnote": "koncová poznámka",
+          "equation": "rovnica",
+          "footer": "päta",
+          "footnote": "poznámka pod čiarou",
+          "header": "hlavička",
+          "textBox": "textové pole"
+        },
+        "recipient": "Uvidí ich každý, komu súbor pošlete.",
+        "recipientHidden": "Uvidí ho každý, komu súbor pošlete.",
+        "title": {
+          "all": "V dokumente zostali zmeny, komentáre a skrytý text",
+          "changes": "V dokumente zostali sledované zmeny",
+          "changesComments": "V dokumente zostali zmeny a komentáre",
+          "changesHidden": "V dokumente zostali zmeny a skrytý text",
+          "comments": "V dokumente zostali komentáre",
+          "commentsHidden": "V dokumente zostali komentáre a skrytý text",
+          "hidden": "V dokumente zostal skrytý text"
+        },
+        "where": {
+          "changes": "Zmeny: {places}",
+          "comments": "Komentáre: {places}",
+          "hidden": "Skrytý text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Zbaliť všetky priečinky",
@@ -952,7 +1069,9 @@
       "fileCount": "{count, plural, one {# súbor} few {# súbory} other {# súborov} many {# súboru}}",
       "matchingFileCount": "{count, plural, one {# zodpovedajúci súbor} few {# zodpovedajúce súbory} other {# zodpovedajúcich súborov} many {# zodpovedajúceho súboru}}",
       "moveToRoot": "Presuňte sem pre presun do koreňovej úrovne",
-      "newSubfolder": "Nový podpriečinok"
+      "newSubfolder": "Nový podpriečinok",
+      "sharedColumns": "Zmeny uvidia všetci, ktorí používajú toto zobrazenie.",
+      "standardColumns": "Použiť štandardné stĺpce"
     },
     "filters": {
       "chips": {
@@ -1212,8 +1331,8 @@
         "provenance": {
           "connected": "Pomocou pripojeného prístupu",
           "connectedBy": "Pripojil {user}",
-          "delegated": "Delegované iným agentom",
-          "delegatedBy": "Delegované agentom pre používateľa {user}",
+          "delegated": "Spustila iná úloha AI",
+          "delegatedBy": "Spustila úloha AI pre používateľa {user}",
           "dispatched": "Zadal používateľ",
           "dispatchedBy": "Zadal {user}",
           "dispatchedInChatBy": "Zadal {user} v Chate",
@@ -1222,7 +1341,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivít} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzácia v chate",
           "mcp": "Pripojený nástroj"
         },
         "targetDeleted": "odstránené",
@@ -1264,13 +1382,14 @@
       "noRecentDocuments": "V poslednom čase sa nezmenil žiadny dokument",
       "noUpcomingTasks": "Žiadne nadchádzajúce úlohy",
       "recentActivity": "Nedávna aktivita",
-      "runningWorkflows": "{count, plural, one {# bežiaci pracovný postup} few {# bežiace pracovné postupy} many {# bežiaceho pracovného postupu} other {# bežiacich pracovných postupov}}",
       "timeAndTeam": "Čas a tím",
       "timeThisWeek": "Čas tento týždeň",
       "totalItems": "Položky",
       "totalThisWeek": "Celkom tento týždeň",
       "upcomingTasks": "Nadchádzajúca agenda"
     },
+    "partLoadNamed": "Nepodarilo sa načítať: {name}",
+    "partSearch": "Hľadanie",
     "parties": {
       "addParty": "Pridať stranu",
       "changeClient": "Zmeniť klienta",
@@ -1328,8 +1447,8 @@
           "unreadable": "Skrytý text v tomto súbore nemožno skontrolovať, pretože sa nepodarilo prečítať jeho obsah. Nahrajte súbor znova alebo si vyžiadajte inú kópiu."
         },
         "notYetChecked": "Kontrola skrytého textu ešte neprebehla.",
-        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
-        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. Programovací agent vo vašom počítači ho však číta.",
+        "onPage": "Strana {page} obsahuje text, ktorý nevidno. Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
+        "onPages": "{count, plural, one {# strana obsahuje text, ktorý nevidno.} few {# strany obsahujú text, ktorý nevidno.} many {# strany obsahuje text, ktorý nevidno.} other {# strán obsahuje text, ktorý nevidno.}} Aplikácia stella ho v odpovediach AI nepoužíva. AI vo vašom počítači ho však číta.",
         "reasons": {
           "clipped": "Orezaný okrajom rámika",
           "covered": "Prekrytý iným prvkom",
@@ -1454,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Automatické spustenie",
       "autoRunHint": "Automaticky rozpozná a spustí každý playbook zodpovedajúci typom dokumentov",
+      "autoRunNoMatch": "Dokumentom v tomto spise nezodpovedá žiadny playbook",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook sa nespustil} few {# playbooky sa nespustili} many {# playbooku sa nespustilo} other {# playbookov sa nespustilo}}",
       "autoRunStarted": "Spúšťa sa {count, plural, one {# playbook} few {# playbooky} other {# playbookov} many {# playbooku}}",
       "projection": "Zobraziť výsledky ako",
       "projectionColumns": "Stĺpce tabuľky",
@@ -1579,9 +1701,11 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
+      "pageNumbers": "Čísla strán",
       "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
       "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
+      "rowHeight": "Výška riadka",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"
     },
@@ -1619,6 +1743,7 @@
       "exportXlsx": "Exportovať XLSX",
       "filter": "Filtrovať",
       "filterByPlaceholder": "Filtrovať podľa…",
+      "filterLimit": "Limit filtrov v zobrazení: {limit, number}. Ak chcete pridať ďalší, jeden odstráňte.",
       "filtersWithCount": "{count, plural, one {# filter} few {# filtre} other {# filtrov} many {# filtra}}",
       "findAllColumns": "Všetky stĺpce",
       "findColumnMetadataNotSearchable": "Tento stĺpec radšej zoraďte, než v ňom hľadajte",
@@ -1643,7 +1768,6 @@
         "table": "Tabuľka",
         "timeline": "Časová os"
       },
-      "newView": "{layoutType, select, table {Nová {layout}} timeline {Nová {layout}} other {Nový {layout}}}",
       "noFilterResults": "Žiadne položky nezodpovedajú týmto filtrom",
       "noFilterResultsHint": "Po odstránení niektorých filtrov by sa zobrazili tu.",
       "noFindResultsHint": "Skúste kratší výraz alebo hľadajte vo viacerých stĺpcoch.",
@@ -1666,6 +1790,7 @@
           "exportAgain": "Exportujte ju zo spisu znova.",
           "failed": "Správu sa nepodarilo vytvoriť",
           "gone": "Táto správa už nie je k dispozícii",
+          "matterReport": "Správa k spisu",
           "preparing": "Pripravuje sa správa",
           "preparingDetail": "Stránku môžete opustiť. Správa sa vytvára na pozadí.",
           "title": "Export správy"
@@ -1700,7 +1825,12 @@
         "startDate": "Dátum začiatku",
         "week": "Týždeň"
       },
+      "unknownFilter": "Neznámy filter alebo skupina",
+      "unknownFilterDetail": "Neznáme filtre aj celé ich skupiny sa vynechajú. Odstránite ich všetky naraz.",
+      "unknownFilterNotApplied": "Vynechali sme jeden filter alebo celú skupinu.",
+      "unknownFiltersNotApplied": "Niektoré filtre alebo celé skupiny sa nepoužili.",
       "useTemplate": "Použiť predvoľbu…",
+      "view": "Zobrazenie",
       "viewSettings": "Nastavenia zobrazenia",
       "viewSettingsFiltersActive": "Nastavenia zobrazenia, filtre sú aktívne",
       "viewSettingsFiltersAndSortActive": "Nastavenia zobrazenia, filtre a zoradenie sú aktívne",

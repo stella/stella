@@ -8,7 +8,12 @@ import { stellaToast } from "@stll/ui/toast";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
@@ -21,8 +26,14 @@ import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskKeys } from "@/lib/workspaces/queries/tasks";
 import { runWorkspaceMutation } from "@/lib/workspaces/workspace-mutation";
 
+export const SUBTASK_OPERATION = "createSubtask";
+
 /** Create an untitled task and open it in the inspector for naming. */
-export const useCreateTask = () => {
+export const useCreateTask = (parent?: {
+  taskId: string;
+  key: readonly string[];
+}) => {
+  const parentId = parent?.taskId;
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const t = useTranslations();
@@ -35,41 +46,71 @@ export const useCreateTask = () => {
       replayRequest: IdempotentRequest,
     ) =>
       readQueryResult(
-        await runWorkspaceMutation({
-          client: queryClient,
-          request: async (mutationId) => {
-            const response = await api
-              .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
-              .put(
-                { name: "" },
-                {
-                  headers: {
-                    ...replayRequest.headers,
-                    [RESOURCE_MUTATION_ID_HEADER]: mutationId,
+        (
+          await runWorkspaceMutation({
+            client: queryClient,
+            request: async (mutationId) => {
+              const response = await api
+                .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
+                .put(
+                  {
+                    name: "",
+                    ...(parentId
+                      ? { parentId: toSafeId<"entity">(parentId) }
+                      : {}),
                   },
-                },
-              );
-            return unwrapApiResponse(response);
-          },
-          queryKeys: [],
-        }),
+                  {
+                    headers: {
+                      ...replayRequest.headers,
+                      [RESOURCE_MUTATION_ID_HEADER]: mutationId,
+                    },
+                  },
+                );
+              return unwrapApiResponse(response);
+            },
+            queryKeys: [],
+          })
+        ).mapError((error) =>
+          error.cause instanceof Error ? error.cause : error,
+        ),
       ),
   });
   return useIdempotentMutation({
+    ...(parent
+      ? { mutationKey: parent.key, idempotencyScope: SUBTASK_OPERATION }
+      : {}),
+    sharedSubmission: parent?.key,
+    retry: (attempt, error) =>
+      parent !== undefined && attempt === 0 && isUnconfirmedWriteError(error),
     mutationFn: async (workspaceId: string, replayRequest) =>
       await createTask({ workspaceId }, replayRequest),
-    onSuccess: (data, workspaceId) => {
+    onSuccess: async (data, workspaceId) => {
+      if (parentId) {
+        await queryClient.invalidateQueries({
+          queryKey: taskKeys.detail(workspaceId, parentId),
+        });
+      }
       stellaToast.add({
         title: t("success.taskCreated"),
         type: "success",
       });
-      useInspectorTabsStore.getState().openTask({
+      const tabs = useInspectorTabsStore.getState();
+      if (parentId && (tabs.activeId !== parentId || tabs.minimized)) {
+        return;
+      }
+      tabs.openTask({
         taskId: data.entityId,
         workspaceId,
         isNew: true,
       });
     },
-    onError: (error) => {
+    onError: async (error, workspaceId) => {
+      if (parentId && isUnconfirmedWriteError(error)) {
+        await queryClient.invalidateQueries(
+          { queryKey: taskKeys.detail(workspaceId, parentId) },
+          { cancelRefetch: false },
+        );
+      }
       analytics.captureError(error, {
         fingerprintKey: "useCreateTask:failure",
         scope: { type: "handler", handlerId: "useCreateTask:failure" },
@@ -109,6 +150,67 @@ export const invalidateTaskQueries = async ({
       queryKey: workspacesKeys.overview(workspaceId),
     }),
   ]);
+};
+
+export const useLinkTask = (workspaceId: string, taskId: string) => {
+  const queryClient = useQueryClient();
+  const analytics = useAnalytics();
+  const t = useTranslations();
+  const linkTask = resourceMutation({
+    mutation: "createTaskLink",
+    queryClient,
+    mutationFn: async (
+      { targetId }: { workspaceId: string; entityId: string; targetId: string },
+      replay: IdempotentRequest,
+    ) =>
+      await invokeCapability("tasks.entity-links.create", async (request) =>
+        unwrapApiResponse(
+          await api
+            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .links.post(
+              {
+                sourceEntityId: toSafeId<"entity">(taskId),
+                targetEntityId: toSafeId<"entity">(targetId),
+              },
+              {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              },
+            ),
+        ),
+      ),
+  });
+  return useIdempotentMutation({
+    mutationFn: async (targetId: string, request) =>
+      await linkTask({ workspaceId, entityId: taskId, targetId }, request),
+    onSuccess: async (_data, targetId) => {
+      await invalidateTaskQueries({
+        queryClient,
+        workspaceId,
+        taskIds: [taskId, targetId],
+      });
+    },
+    onError: async (error, targetId) => {
+      if (
+        APIError.is(error) &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        await invalidateTaskQueries({
+          queryClient,
+          workspaceId,
+          taskIds: [taskId, targetId],
+        });
+      }
+      analytics.captureError(error, {
+        fingerprintKey: "useLinkTask:failure",
+        scope: { type: "handler", handlerId: "useLinkTask:failure" },
+      });
+      notifyUserError(error, t("tasks.linkFailed"));
+    },
+  });
 };
 
 /** Assign one member to a task, in the role tasks.assignees.add defaults to. */

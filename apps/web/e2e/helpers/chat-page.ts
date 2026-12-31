@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { expect } from "./test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
@@ -11,7 +12,9 @@ export const ask = async (page: Page, question: string) => {
   await page
     .locator('[role="textbox"][contenteditable="true"]')
     .fill(question, ready);
-  await page.getByRole("button", { name: "Send message" }).click(ready);
+  await page
+    .getByRole("button", { name: messages.chat.sendPrompt })
+    .click(ready);
 };
 
 /** The path of the chat's own page, once its first message opened it. */
@@ -20,13 +23,13 @@ export const openedThread = async (page: Page) => {
   return new URL(page.url()).pathname;
 };
 
-/** Retry shows on the latest answer only, and only once it has finished. */
+/** Regenerate shows on the latest answer only, and only once it has finished. */
 export const retryOf = (page: Page, question: string) =>
   page
     .getByRole("log")
     .locator("[data-chat-turn-id]")
     .filter({ has: page.getByText(question, { exact: true }) })
-    .getByRole("button", { name: "Retry", exact: true });
+    .getByRole("button", { name: messages.common.regenerate, exact: true });
 
 /** A new chat with these questions answered, one after the other. */
 export const converse = async (page: Page, questions: readonly string[]) => {

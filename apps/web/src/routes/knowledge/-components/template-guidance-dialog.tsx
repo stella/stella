@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -31,7 +32,7 @@ type TemplateGuidanceDialogProps = {
   onOpenChange: (open: boolean) => void;
   template: Pick<
     KnowledgeTemplate,
-    "id" | "whenToUse" | "whenNotToUse" | "languages"
+    "id" | "whenToUse" | "whenNotToUse" | "languages" | "updatedAt"
   >;
 };
 
@@ -58,6 +59,7 @@ const TemplateGuidanceDialogBody = ({
 }: Omit<TemplateGuidanceDialogProps, "open">) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
+  const [version] = useState(() => ({ current: template.updatedAt }));
   // What the dialog opened with: a refresh meanwhile is not the person's edit.
   const [opened] = useState(() => ({
     whenToUse: template.whenToUse ?? "",
@@ -89,7 +91,8 @@ const TemplateGuidanceDialogBody = ({
     }
     setSaving(true);
     const saved = await Result.tryPromise(
-      async () => await updateTemplate({ templateId: template.id, patch }),
+      async () =>
+        await updateTemplate({ templateId: template.id, version, patch }),
     );
     setSaving(false);
 
@@ -159,18 +162,25 @@ const TemplateGuidanceDialogBody = ({
         </fieldset>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving}
-          disabledReason={t("common.saving")}
-          onClick={() => {
-            detached(handleSave(), "template-guidance-dialog.save");
-          }}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={saving}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                detached(handleSave(), "template-guidance-dialog.save");
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

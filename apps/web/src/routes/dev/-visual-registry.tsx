@@ -87,6 +87,20 @@ const visualLoaders = {
       return { default: HandoffConfirmationPlayground };
     },
   },
+  "invoice-instructions": {
+    load: async () => {
+      const { InvoiceInstructionsPlayground } =
+        await import("./-components/invoice-instructions-playground");
+      return { default: InvoiceInstructionsPlayground };
+    },
+  },
+  "invoice-xml-review": {
+    load: async () => {
+      const { InvoiceXmlReviewPlayground } =
+        await import("./-components/invoice-xml-review-playground");
+      return { default: InvoiceXmlReviewPlayground };
+    },
+  },
   "invoice-removal": {
     load: async () => {
       const { InvoiceRemovalPlayground } =
@@ -185,6 +199,13 @@ const visualLoaders = {
       return { default: DecisionButtonPlayground };
     },
   },
+  "entry-row": {
+    load: async () => {
+      const { EntryRowPlayground } =
+        await import("./-components/entry-row-playground");
+      return { default: EntryRowPlayground };
+    },
+  },
   "sortable-head": {
     load: async () => {
       const { SortableHeadPlayground } =
@@ -271,7 +292,24 @@ const visualLoaders = {
         ]);
       return {
         default: () => (
-          <ChatCitationsPlayground cassette={CHAT_ANSWER_FOOTER_CASSETTE} />
+          <ChatCitationsPlayground
+            cassette={CHAT_ANSWER_FOOTER_CASSETTE}
+            stickyUserMessages
+          />
+        ),
+      };
+    },
+  },
+  "chat-answered-version": {
+    load: async () => {
+      const [{ ChatCitationsPlayground }, { CHAT_ANSWERED_VERSION_CASSETTE }] =
+        await Promise.all([
+          import("./-components/chat-citations-playground"),
+          import("./-components/chat-answered-version-cassette"),
+        ]);
+      return {
+        default: () => (
+          <ChatCitationsPlayground cassette={CHAT_ANSWERED_VERSION_CASSETTE} />
         ),
       };
     },
@@ -378,6 +416,13 @@ const visualLoaders = {
       const { InspectorPhoneHeaderPlayground } =
         await import("./-components/inspector-phone-header-playground");
       return { default: InspectorPhoneHeaderPlayground };
+    },
+  },
+  "task-add-menu": {
+    load: async () => {
+      const { TaskAddMenuPlayground } =
+        await import("./-components/task-add-menu-playground");
+      return { default: TaskAddMenuPlayground };
     },
   },
   "playbook-editor": {

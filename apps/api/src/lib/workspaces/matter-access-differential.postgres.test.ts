@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
@@ -316,7 +316,7 @@ describe.skipIf(!runPostgresTests)(
     test("every app-side access helper agrees with the authorization view", async () => {
       await assertProperty(
         "every app-side access helper agrees with the authorization view",
-        fc.asyncProperty(worldArbitrary, async (world) => {
+        fc.property(worldArbitrary, async (world) => {
           await withWorld(world, async ({ db, seeded }) => {
             for (const [index, userId] of seeded.userIds.entries()) {
               const role = roleOf(world.roles[index] ?? panic("role"));

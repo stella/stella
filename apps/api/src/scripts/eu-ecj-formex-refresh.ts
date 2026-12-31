@@ -17,12 +17,13 @@ import {
   isValidCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   type CaseLawIngestionHandle,
   openCaseLawReadOnlySession,
@@ -79,6 +80,8 @@ const REPLAY_COLUMNS = {
   sourceUrl: caseLawDecisions.sourceUrl,
   documentUrl: caseLawDecisions.documentUrl,
   metadata: caseLawDecisions.metadata,
+  sourceHash: caseLawDecisions.sourceHash,
+  sourceHashVersion: caseLawDecisions.sourceHashVersion,
   sourceRaw: caseLawDecisions.sourceRaw,
   sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
   sourceRawContentType: caseLawDecisions.sourceRawContentType,
@@ -129,7 +132,7 @@ type RunEcjFormexRefreshOptions = {
   acquireBatch?: () => Promise<RefreshBatch | null>;
   readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
   refreshStoredFormex?: typeof refreshEcjStoredFormex;
-  writeDecision?: typeof processDecision;
+  writeDecision?: typeof processRecoveredDecision;
   leaseWaitMs?: number;
   now?: () => number;
   waitForLease?: (milliseconds: number) => Promise<void>;
@@ -385,6 +388,7 @@ type RefreshStoredRowOptions = {
     keyof typeof REPLAY_COLUMNS
   > & {
     updateToken: TimestampCasToken;
+    rowFingerprint: string;
   };
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
@@ -394,7 +398,7 @@ type RefreshStoredRowOptions = {
   readStoredRaw: AdmittedPayloadReaders["readStoredRawFromS3"] | undefined;
   publisherGate: RegisteredPublisherGate;
   refreshStoredFormex: typeof refreshEcjStoredFormex;
-  writeDecision: typeof processDecision;
+  writeDecision: typeof processRecoveredDecision;
   pending: RefreshIntent | null;
   persistIntent: (intent: RefreshIntent) => Promise<void>;
 };
@@ -590,7 +594,17 @@ const refreshStoredRow = async ({
     scopedDb: batch.ingestionDb,
     observedAt: new Date(),
     observationOrder,
-    refresh: DECISION_REFRESH.ALWAYS,
+    fence: {
+      scope: "formex",
+      decisionId: row.id,
+      sourceDocumentId:
+        row.sourceDocumentId ?? panic("resolved identity missing"),
+      sourceHash: row.sourceHash,
+      sourceHashVersion: row.sourceHashVersion,
+      sourceRawS3Key: row.sourceRawS3Key,
+      sourceObservationOrder: row.sourceObservationOrder,
+      rowFingerprint: row.rowFingerprint,
+    },
   });
   if (written.isErr()) {
     return { type: "terminal", outcome: "write-rejected", ...extra };
@@ -848,7 +862,7 @@ export const runEcjFormexRefresh = async ({
   readStoredRaw,
   publisherGate,
   refreshStoredFormex = refreshEcjStoredFormex,
-  writeDecision = processDecision,
+  writeDecision = processRecoveredDecision,
   leaseWaitMs = 15 * 60_000,
   now = () => performance.now(),
   waitForLease = async (milliseconds) => {
@@ -941,6 +955,7 @@ export const runEcjFormexRefresh = async ({
                 await tx
                   .select({
                     ...REPLAY_COLUMNS,
+                    rowFingerprint: decisionRecoveryRowFingerprint(),
                     updateToken: timestampCasToken(caseLawDecisions.updatedAt),
                   })
                   .from(caseLawDecisions)
@@ -953,6 +968,7 @@ export const runEcjFormexRefresh = async ({
                       ),
                       isNull(caseLawDecisions.redactedAt),
                       isNull(caseLawDecisions.textWithdrawnAt),
+                      loadableDecisionSql(),
                     ),
                   )
                   .limit(identities.length),

@@ -11,8 +11,8 @@ export {
 export {
   buildEpcQrPaymentPayload,
   type EpcQrPaymentResult,
-  isSepaIban,
 } from "./epc-qr-payment";
+export { invoiceTransferScheme, isSepaIban } from "./transfer-scheme";
 export { normalizeIban, parseIban } from "./iban";
 export { parseNip } from "./nip";
 export {
@@ -73,6 +73,7 @@ export {
   buildEso9Table,
   buildFlexibeeXml,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   buildIsdocFiles,
   buildKsefFa3Files,
@@ -81,6 +82,9 @@ export {
   buildPohodaXml,
   buildPeppolSkFiles,
   buildUblFiles,
+  invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
+  invoiceXmlExportConflicts,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,

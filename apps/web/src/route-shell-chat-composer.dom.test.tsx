@@ -4,7 +4,6 @@ import { expect, test } from "bun:test";
 import { declareRouteShellProviderFixture } from "@/__fixtures__/route-shell/route-shell-provider-fixture";
 
 const fixture = await declareRouteShellProviderFixture({
-  mode: "public-knowledge",
   suite: "chat-composer",
 });
 const { Route } = await import("@/routes/_protected.chat/index");
@@ -39,6 +38,9 @@ test("direct chat route mounts its editable composer through the actual member f
       expect(caughtErrors).toEqual([]);
       expect(fixture.unexpectedRequests).toEqual([]);
     });
+    expect(
+      fixture.requests.filter((path) => path === "/v1/dictation/models").length,
+    ).toBeLessThanOrEqual(1);
   } finally {
     await fixture.act(async () => {
       fixture.cleanup();

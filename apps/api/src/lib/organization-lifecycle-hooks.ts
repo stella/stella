@@ -59,8 +59,8 @@ export const createOrganizationLifecycleHooks = ({
   seedMemberDefaults,
 }: OrganizationLifecycleHooksOptions) => {
   // The plugin creates a membership through `createOrganization` (for the
-  // creator) and `addMember`, which fire afterAddMember, or through
-  // `acceptInvitation`, which fires afterAcceptInvitation.
+  // creator) and `addMember`, which fire afterAddMember. `admitMember` seeds
+  // everyone who joins an organization that exists, by invitation too.
   const seedNewMember = async ({
     member,
   }: {
@@ -74,7 +74,6 @@ export const createOrganizationLifecycleHooks = ({
 
   return {
     afterAddMember: seedNewMember,
-    afterAcceptInvitation: seedNewMember,
     afterCreateOrganization: async ({
       organization: org,
       user,

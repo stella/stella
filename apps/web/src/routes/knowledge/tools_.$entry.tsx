@@ -3,10 +3,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
-import {
-  isPublicKnowledgeCrawlAllowed,
-  isPublicKnowledgeEnabled,
-} from "@/lib/knowledge/public-knowledge-launch";
+import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { publicToolPath } from "@/lib/knowledge/public-tools-path";
 import { resolveToolEntry } from "@/lib/knowledge/tool-entry";
 import { pageTitleLiteral } from "@/lib/page-title";
@@ -16,6 +13,7 @@ import {
   createToolEntryJsonLd,
 } from "@/lib/public-tools-seo";
 import { routeSearchSchema } from "@/route-search-params";
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { routePresentation } from "@/routes/-route-presentation";
 import { ToolEntryPage } from "@/routes/knowledge/-public/tool-entry.page";
 import { ToolEntryPending } from "@/routes/knowledge/-public/tool-entry.pending";
@@ -35,6 +33,7 @@ const searchSchema = routeSearchSchema({
  */
 export const Route = createFileRoute("/knowledge/tools_/$entry")({
   staticData: {
+    appFrame: APP_FRAME_SCOPE.published,
     presentation: routePresentation(
       { type: "knowledge-detail", detail: "tool" },
       {
@@ -86,7 +85,6 @@ export const Route = createFileRoute("/knowledge/tools_/$entry")({
     const { entry } = loaderData;
     const path = publicToolPath(entry.slug);
     return createPublicToolsHead({
-      crawlAllowed: isPublicKnowledgeCrawlAllowed(),
       description: entry.description,
       jsonLd: createToolEntryJsonLd({
         author: entry.author,

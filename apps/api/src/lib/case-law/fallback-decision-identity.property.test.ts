@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   absentDecisionTextFields,
@@ -17,8 +17,13 @@ import {
   fallbackDecisionIdentity,
   fallbackDecisionIdentityKey,
   parseFallbackDecisionIdentityKey,
+  removalFingerprint,
 } from "@/api/lib/case-law/fallback-decision-identity";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
+import {
+  corpusContentHash,
+  EMPTY_CORPUS_CONTENT_HASHES,
+} from "@/api/lib/legal-search/corpus-content-hash";
 
 const text = fc
   .array(
@@ -30,8 +35,8 @@ const text = fc
   )
   .map((units) => String.fromCodePoint(...units));
 
-test("fallback decision keys round-trip arbitrary court docket and evidence strings", () => {
-  assertProperty(
+test("fallback decision keys round-trip arbitrary court docket and evidence strings", async () => {
+  await assertProperty(
     "fallback decision keys round-trip arbitrary court docket and evidence strings",
     fc.property(text, text, text, (court, caseNumber, ecli) => {
       const identity = {
@@ -51,8 +56,8 @@ test("fallback decision keys round-trip arbitrary court docket and evidence stri
   );
 });
 
-test("fallback decisions differing only in court or decision evidence never share a key", () => {
-  assertProperty(
+test("fallback decisions differing only in court or decision evidence never share a key", async () => {
+  await assertProperty(
     "fallback decisions differing only in court or decision evidence never share a key",
     fc.property(text, text, text, (court, suffix, caseNumber) => {
       const first = {
@@ -290,4 +295,58 @@ test("a listing matches its stored decision when one of its judges is no storabl
   expect(matchesStored([stored, judge("x".repeat(10_000))])).toBe(true);
   // A judge the stored row could name, and does not, still conflicts.
   expect(matchesStored([stored, judge("Ředina Ota")])).toBe(false);
+});
+
+test("fallback claims retain the stored crawl encoding for documents and metadata", () => {
+  const claims = ["Prvé uznesenie.", ""].map(
+    (fulltext) =>
+      decisionFallbackState({
+        storage: decisionStorageIdentity(publishedDecision(fulltext)).unwrap(),
+      }).columns.fallbackContentHash,
+  );
+  expect(claims).toEqual([
+    "36ac1e8072fb4d8a9b0ead133cfad9bbd8a0125cce4d89eb3bdbe113efc1da60",
+    "125668bd4ff7624b65e99e80b042f1ff298ab83559c10e10bd10fcb046eaf1e0",
+  ]);
+});
+
+test("legacy jsonb sections and empty corpus objects keep the corresponding crawl claim", () => {
+  const identity = {
+    caseNumber: "0Pu/1/2025",
+    language: "sk",
+    country: "SVK",
+    court: "Mestský súd Košice",
+    ecli: null,
+    sheetNumber: null,
+    decisionDate: "2025-04-18",
+    decisionType: "Uznesenie",
+    fallbackIdentityKey: null,
+    fallbackCohortKey: null,
+    fallbackPublicationHash: null,
+    fallbackContentHash: null,
+    fallbackDocumentHash: null,
+  };
+  const fulltext = "Prvé uznesenie.";
+  const sections = [
+    { text: fulltext, type: "header" as const, index: 0, title: null },
+  ];
+  const reconstructed = removalFingerprint({
+    ...identity,
+    fulltext,
+    sections,
+    contentHash: null,
+  });
+  expect(reconstructed.fallbackDocumentHash).not.toBe(
+    corpusContentHash({ text: fulltext, sections, ast: EMPTY_AST }),
+  );
+  expect(reconstructed.fallbackContentHash).toBe(
+    decisionFallbackState({
+      storage: decisionStorageIdentity(publishedDecision(fulltext)).unwrap(),
+    }).columns.fallbackContentHash,
+  );
+  for (const contentHash of EMPTY_CORPUS_CONTENT_HASHES) {
+    expect(
+      removalFingerprint({ ...identity, contentHash }).fallbackDocumentHash,
+    ).toBeNull();
+  }
 });

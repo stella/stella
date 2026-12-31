@@ -60,6 +60,7 @@ import {
   sweepComputerAwayThreadsOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import {
   readChatThreadPeopleOnTx,
   readChatThreadReadersOnTx,
@@ -101,6 +102,7 @@ import type {
   CreateServiceOAuthClientOptions,
 } from "@/api/lib/db/service-client-operator";
 import {
+  needsIndependentApproval,
   readSessionSsoAccess,
   ssoRefusesSessionInAny,
 } from "@/api/lib/db/sso-access";
@@ -150,6 +152,7 @@ import {
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
+import { readRunStanding } from "@/api/lib/desktop-runner/run-standing";
 import {
   createSecurityEmailLogStore,
   type RecordSecurityEmailDispatchOptions,
@@ -172,7 +175,10 @@ import {
 } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import type {
   authorizeSyntheticSession,
   readSyntheticSessionAuthority,
@@ -442,6 +448,28 @@ export const discardChatLimitResume = async (
  * (`endInFlightCoworkOnTx`), handed the thread and the person only.
  */
 export const endChatThreadCoworkAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
+
+/** A reader's own write in a chat whose row they may not lock themselves. */
+export const runReaderWriteOnLockedThread = async <T>(
+  options: Omit<
+    Parameters<typeof runReaderWriteOnLockedThreadOnTx<T>>[0],
+    "tx"
+  >,
+): Promise<T> =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await runReaderWriteOnLockedThreadOnTx({ ...options, tx }),
+  );
+
+/**
+ * Ends a blind test whose author can no longer open its skill: they no longer
+ * pass the test's row policy, and neither does the run that acts for them. The
+ * work is the caller's routine (`stopUnreachableBlindTest`), handed the one
+ * test it runs.
+ */
+export const endSkillBlindTestAsSystem = async <T>(
   run: (tx: Transaction) => Promise<T>,
 ) => await withAggregateTransaction(rootDb, run);
 
@@ -730,6 +758,7 @@ export const listOrgSsoProvidersForMember = async (
 ) => await listOrganizationSsoProvidersForMember(rootDb, params);
 
 type ReadOAuthGrantAdmissionOptions = {
+  accountGrant: boolean;
   clientId: string;
   organizationId: string;
   userId: string;
@@ -740,6 +769,7 @@ type ReadOAuthGrantAdmissionOptions = {
 
 /** Reads only control-plane attribution and revocation for one user grant. */
 export const readOAuthGrantAdmission = async ({
+  accountGrant,
   clientId,
   organizationId,
   userId,
@@ -751,6 +781,14 @@ export const readOAuthGrantAdmission = async ({
     await db
       .select({
         registrationId: agentRegistration.id,
+        reconnect: accountGrant
+          ? needsIndependentApproval({
+              clientId,
+              userId: brandPersistedUserId(userId),
+              organizationId,
+              source: { kind: "access", grantId },
+            })
+          : sql<boolean>`false`,
         revokedAt: oauthGrantRevocations.revokedAt,
       })
       .from(sql`(SELECT 1) AS oauth_session`)
@@ -776,6 +814,14 @@ export const readOAuthGrantAdmission = async ({
       )
       .limit(1)
   ).at(0);
+
+/** Where the run a token names stands, for the token's admission. */
+export const readAgentRunStanding = async ({
+  db = rootDb,
+  ...run
+}: Parameters<typeof readRunStanding>[1] & {
+  db?: Pick<RootDatabase, "select"> | undefined;
+}) => await readRunStanding(db, run);
 
 // Migrated databases use PostgreSQL's inline UNIQUE name; schema-sync databases
 // use Drizzle's name. Both also have the explicitly named unique index.
@@ -1191,12 +1237,9 @@ export const createOrganizationForAccount = async (
   });
 };
 
-export const provisionOrgSsoMemberByProviderRecord = async (params: {
-  ssoProviderRecordId: string;
-  userId: SafeId<"user">;
-  email: string;
-  name?: string | null;
-}) => await provisionSsoMemberByProviderRecord(rootDb, params);
+export const provisionOrgSsoMemberByProviderRecord = async (
+  params: Parameters<typeof provisionSsoMemberByProviderRecord>[1],
+) => await provisionSsoMemberByProviderRecord(rootDb, params);
 
 /**
  * Metadata-only security email dispatch log. Stored outside row security

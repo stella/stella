@@ -1,4 +1,31 @@
-import { publicCountriesFor } from "./public-country-capability";
+import {
+  PUBLIC_COUNTRIES,
+  publicCountriesFor,
+  type PublicCountry,
+} from "./public-country-capability";
+
+/** Publisher evidence is independent of public search admission. */
+const CLAIM_CUTOFF_ALLOWED = {
+  AUT: false,
+  BRA: false,
+  ESP: false,
+  COE: false,
+  CZE: false,
+  EU: false,
+  GBR: false,
+  HUN: false,
+  ITA: true,
+  POL: false,
+  SVK: false,
+  USA: false,
+} satisfies Record<PublicCountry, boolean>;
+
+export const CLAIM_CUTOFF_COUNTRIES = PUBLIC_COUNTRIES.filter(
+  (country) => CLAIM_CUTOFF_ALLOWED[country],
+);
+
+export const allowsClaimCutoff = (country: string) =>
+  CLAIM_CUTOFF_COUNTRIES.some((code) => code === country);
 
 /** Statute jurisdictions admitted to search, the API search surfaces and MCP. */
 export const PUBLIC_LEGISLATION_COUNTRIES = publicCountriesFor(

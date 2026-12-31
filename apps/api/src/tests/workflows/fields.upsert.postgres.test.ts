@@ -57,7 +57,9 @@ testPostgresWriteWorkflow(
           tool: { version: 1, type: "manual-input" },
           status: "fresh",
         });
+        const expectedFieldId = createSafeId<"field">();
         await db.insert(fields).values({
+          id: expectedFieldId,
           workspaceId,
           propertyId,
           entityVersionId,
@@ -80,7 +82,7 @@ testPostgresWriteWorkflow(
             workspaceId,
             params: { workspaceId },
             route: "/v1/fields/:workspaceId",
-            body: { entityId, propertyId, content },
+            body: { entityId, propertyId, content, expectedFieldId },
           });
         const add = (option: string) => ({
           version: 1 as const,

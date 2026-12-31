@@ -6,6 +6,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { parsePlainDate } from "@stll/time";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -20,8 +21,12 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { requestedSellerRefusal } from "@/api/lib/billing/credit-note-seller";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
-import type { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
+import type {
+  createInvoiceBodySchema,
+  instructedInvoiceBody,
+} from "@/api/lib/billing/invoice-create-contract";
 import {
   notCreditable,
   type tInvoiceDocumentType,
@@ -37,6 +42,12 @@ import {
   manualLineDraft,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
+import {
+  paymentInstructionPaused,
+  paymentInstructionRefusal,
+  paymentInstructionWritesEnabled,
+  supportsPaymentInstruction,
+} from "@/api/lib/billing/invoice-payment-instruction";
 import {
   draftVatDate,
   invoiceLineVat,
@@ -72,7 +83,10 @@ type CreateInvoiceResult = {
   entryCount: number;
   expenseCount: number;
 };
-type CreateInvoiceBody = v.InferOutput<typeof createInvoiceBodySchema>;
+type CreateInvoiceBody = v.InferOutput<typeof createInvoiceBodySchema> &
+  Partial<
+    Pick<v.InferOutput<typeof instructedInvoiceBody>, "paymentInstruction">
+  >;
 // The request with its optional lists resolved once, so no step re-defaults them.
 type CreateInvoiceInput = Omit<
   CreateInvoiceBody,
@@ -472,7 +486,7 @@ const applyEntryAdjustments = async (
           timeEntries.id,
           adjustments.map((entry) => entry.timeEntryId),
         ),
-        eq(timeEntries.status, BILLING_STATUS.APPROVED),
+        lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
         isNull(timeEntries.invoiceId),
       ),
     );
@@ -697,11 +711,49 @@ type CreateDraftInvoiceOptions = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   body: CreateInvoiceInput;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 type CreationMatterLocks =
   { type: "single_matter" } | AcquiredInvoiceMatterLocks;
+const requestedMethod = (body: CreateInvoiceInput) =>
+  body.paymentInstruction?.method ?? null;
+
+const instructionRefusal = ({
+  body,
+  documentType,
+  clientId,
+  prefill,
+}: {
+  body: CreateInvoiceInput;
+  documentType: InvoiceDocumentType;
+  clientId: CreateDraftInvoiceOptions["clientId"];
+  prefill: {
+    buyer: Pick<InvoiceBuyerSnapshot, "buyerCountry">;
+    seller: { id: SafeId<"sellerProfile">; country: string | null } | null;
+  } | null;
+}) => {
+  if (body.paymentInstruction === undefined) {
+    return null;
+  }
+  if (!paymentInstructionWritesEnabled()) {
+    return paymentInstructionPaused();
+  }
+  // The client-wide composer also uses this operation before widening scope.
+  if (
+    clientId !== undefined ||
+    documentType !== "invoice" ||
+    body.sellerProfileId === undefined ||
+    body.sellerProfileId !== prefill?.seller?.id ||
+    !supportsPaymentInstruction({
+      currency: body.currency,
+      buyerCountry: prefill.buyer.buyerCountry,
+      sellerCountry: prefill.seller.country,
+    })
+  ) {
+    return paymentInstructionRefusal();
+  }
+  return null;
+};
 type CheckCreationOptions = {
   organizationId: SafeId<"organization">;
   matterLocks: CreationMatterLocks;
@@ -907,7 +959,6 @@ type BillCreatedDraftOptions = {
   billing: DraftBilling;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
-  now: Date;
   recordAuditEvent: AuditRecorder;
 };
 /**
@@ -927,7 +978,6 @@ export const billCreatedDraft = async (
     billing,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -991,6 +1041,9 @@ export const billCreatedDraft = async (
             invoiceNumber: created.invoiceNumber,
             invoiceDate: body.invoiceDate,
             currency: body.currency,
+            ...(body.paymentInstruction
+              ? { paymentInstruction: body.paymentInstruction.method }
+              : {}),
             entryCount: linkedCount,
             expenseCount: attachedExpenses.length,
             status: INVOICE_STATUS.DRAFT,
@@ -1034,12 +1087,7 @@ export const billCreatedDraft = async (
       return Result.err(inserted.error);
     }
   }
-  const totals = await recalculateInvoiceTotals(
-    tx,
-    scope,
-    now,
-    recordAuditEvent,
-  );
+  const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
   if (totals.isErr()) {
     return Result.err(totals.error);
   }
@@ -1076,7 +1124,6 @@ export const createDraftInvoice = async (
     workspaceId,
     clientId,
     body,
-    now,
     recordAuditEvent,
   }: CreateDraftInvoiceOptions,
 ): Promise<Result<CreateInvoiceResult, HandlerError>> => {
@@ -1136,6 +1183,13 @@ export const createDraftInvoice = async (
     originalScope,
     creditLines,
   } = checked.value;
+  const otherSeller = requestedSellerRefusal(
+    originalScope,
+    body.sellerProfileId,
+  );
+  if (otherSeller !== null) {
+    return Result.err(otherSeller);
+  }
   const defaults = await resolveCreationDefaults(tx, {
     organizationId,
     workspaceId,
@@ -1147,6 +1201,10 @@ export const createDraftInvoice = async (
     return Result.err(defaults.error);
   }
   const { prefill, taxableSupplyDate, dueDate, language } = defaults.value;
+  const refused = instructionRefusal({ body, documentType, clientId, prefill });
+  if (refused !== null) {
+    return Result.err(refused);
+  }
   const billing: Result<DraftBilling, HandlerError> =
     prefill === null
       ? Result.ok({ type: "credit", groups: creditLines })
@@ -1184,6 +1242,7 @@ export const createDraftInvoice = async (
       dueDate,
       taxableSupplyDate,
       reference: body.reference ?? null,
+      paymentInstruction: requestedMethod(body),
       currency: body.currency,
       language,
       notes: body.notes ?? null,
@@ -1213,7 +1272,6 @@ export const createDraftInvoice = async (
     billing: billing.value,
     documentType,
     originalInvoiceId,
-    now,
     recordAuditEvent,
   });
 };

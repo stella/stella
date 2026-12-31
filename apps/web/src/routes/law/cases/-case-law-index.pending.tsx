@@ -59,8 +59,9 @@ export const CaseLawIndexLayout = ({
   toolbar: ReactNode;
 }) => (
   <div
+    data-law-list=""
     aria-busy={pending || undefined}
-    className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+    className="group/results flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4"
   >
     {/*
         The breadcrumb already names the screen, so the heading is for the
@@ -70,13 +71,11 @@ export const CaseLawIndexLayout = ({
     {search}
     {afterSearch}
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" ref={paneRef}>
-      {toolbar}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="bg-muted rounded-md border px-2 py-1 text-xs">
-          {scope}
-        </div>
+        <div className="text-sm font-medium">{scope}</div>
         {chips}
       </div>
+      {toolbar}
       {aboveResults}
       {results}
     </div>

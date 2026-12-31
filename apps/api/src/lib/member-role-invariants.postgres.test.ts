@@ -14,6 +14,7 @@ import { getAuth } from "@/api/lib/auth";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import {
   mapMembershipInvariantError,
@@ -160,6 +161,11 @@ const applyOperation = async ({
         .where(eq(member.id, memberId));
       return;
     case "remove": {
+      await lockDepartingTimePolicies({
+        tx,
+        organizationIds: [organizationId],
+        wait: "block",
+      });
       const offboarding = await closeRemovedMemberActiveTimer({
         tx,
         organizationId,

@@ -49,6 +49,7 @@ const PROMULGATED = {
   expressionKind: "promulgated",
   windowDisposition: "effective",
   windowDispositionBasis: null,
+  claimCutoff: null,
   versionValidFrom: "2015-01-01",
   versionValidTo: null,
 } as const;
@@ -88,7 +89,11 @@ describe("statute expression notice", () => {
   test.each(["2004-01-22", "2999-01-01"])(
     "a wording from %s that ended on no stated day never reads as running on",
     (versionValidFrom) => {
-      const missingEnd = { versionValidFrom, versionValidTo: null };
+      const missingEnd = {
+        versionValidFrom,
+        versionValidTo: null,
+        claimCutoff: null,
+      };
       const notice = renderNotice({
         version: {
           ...missingEnd,

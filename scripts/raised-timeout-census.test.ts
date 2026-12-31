@@ -18,6 +18,7 @@ import {
   discoverScriptTests,
   unlistedTests,
 } from "./run-unlisted-script-tests";
+import { HOSTED_SCAN_FACTOR } from "./script-test-timeout";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const TEST_CALLS = new Set([
@@ -194,12 +195,30 @@ type DeclaredTimeout = {
 };
 
 /** Module-level `const NAME = <number>` bindings, the usual named budgets. */
-const numericConstants = (program: Node): ReadonlyMap<string, number> => {
+const numericConstants = (
+  program: Node,
+  file: string,
+): ReadonlyMap<string, number> => {
   const constants = new Map<string, number>();
   if (program.type !== "Program") {
     return constants;
   }
   for (const statement of program.body) {
+    if (
+      statement.type === "ImportDeclaration" &&
+      path.resolve(path.dirname(file), statement.source.value) ===
+        path.resolve("scripts/script-test-timeout")
+    ) {
+      for (const binding of statement.specifiers) {
+        if (
+          binding.type === "ImportSpecifier" &&
+          binding.imported.type === "Identifier" &&
+          binding.imported.name === "HOSTED_SCAN_FACTOR"
+        ) {
+          constants.set(binding.local.name, HOSTED_SCAN_FACTOR);
+        }
+      }
+    }
     if (
       statement.type !== "VariableDeclaration" ||
       statement.kind !== "const"
@@ -218,9 +237,10 @@ const numericConstants = (program: Node): ReadonlyMap<string, number> => {
 
 const declaredTimeouts = (
   parsed: ReturnType<typeof parseSource>,
+  file: string,
 ): DeclaredTimeout[] => {
   const bindings = bunTestBindings(parsed.program);
-  const constants = numericConstants(parsed.program);
+  const constants = numericConstants(parsed.program, file);
   const timeoutOf = (node: Node | Argument | undefined): number | undefined => {
     if (node?.type === "Identifier") {
       return constants.get(node.name);
@@ -297,7 +317,7 @@ const raisedTimeoutViolations = (file: string, source: string): Violation[] => {
         ]
       : [],
   );
-  for (const { line, name, setter, value } of declaredTimeouts(parsed)) {
+  for (const { line, name, setter, value } of declaredTimeouts(parsed, file)) {
     if (!setter && (value === undefined || value === 0)) {
       violations.push({
         line,
@@ -359,7 +379,7 @@ const shadowedBudgetViolations = (
   source: string,
   budgetMs: number,
 ): Violation[] =>
-  declaredTimeouts(parseSource(file, source)).flatMap(
+  declaredTimeouts(parseSource(file, source), file).flatMap(
     ({ line, name, value }) => {
       if (value === undefined) {
         return [{ line, kind: `${name} timeout non-literal` }];
@@ -588,6 +608,22 @@ describe("budgeted suite detector", () => {
       { check: "chained", budgetMs: 400_000, file: "b.test.ts" },
       { check: "chained", budgetMs: 400_000, file: "c.test.tsx" },
     ]);
+  });
+
+  test("only the shared scan factor resolves and the runner budget still applies", () => {
+    const violations = (module: string, normal: number) =>
+      shadowedBudgetViolations(
+        "apps/api/scripts/example.test.ts",
+        `
+      import { test } from "bun:test";
+      import { HOSTED_SCAN_FACTOR } from "${module}";
+      test("scan", () => {}, ${normal} * HOSTED_SCAN_FACTOR);`,
+        12_000,
+      );
+    const shared = "../../../scripts/script-test-timeout";
+    expect(violations(shared, 2000)).toEqual([]);
+    expect(violations(shared, 1000)).toHaveLength(1);
+    expect(violations("./script-test-timeout", 2000)).toHaveLength(1);
   });
 
   test("reports a suite timeout below its check's budget", () => {

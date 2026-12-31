@@ -448,6 +448,7 @@ describe("outputFromSystemOneOutcomes", () => {
       questions,
     });
     const { decisions } = await decideMany({
+      usageMetering: "no_organization",
       dataClass: "customer",
       id: "workflow.table-batch",
       orgAIConfig: null,

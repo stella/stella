@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import type { FirstPageNumber } from "@stll/case-law-adapters/pagination";
@@ -17,6 +17,11 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import type { IngestionItem } from "@stll/case-law-ingestion-core/ingestion-types";
 import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  createDocumentReadSequence,
+  withPublisherReadRun,
+} from "@stll/case-law-ingestion-core/publisher-page";
+import { fetchPublisher } from "@stll/case-law-ingestion-core/publisher-retry";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 
@@ -26,10 +31,12 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import {
   mockFetchWithFixtures,
+  rejectionOf,
   saveFixture,
 } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testFetchState = createTestFetch();
 
@@ -68,6 +75,8 @@ const createTestPageFetcher = (opts?: {
   legacyPageSize?: number;
   firstPage?: FirstPageNumber;
   skipEven?: boolean;
+  readItem?: (item: TestItem) => Promise<IngestionItem | null>;
+  concurrency?: number;
 }) => {
   const pageSize = opts?.pageSize ?? 3;
 
@@ -89,7 +98,21 @@ const createTestPageFetcher = (opts?: {
       total: data.total,
     }),
 
+    itemConcurrency: opts?.concurrency,
     parseItem: async (raw) => {
+      if (opts?.readItem) {
+        return await opts.readItem(asTestRaw<TestItem>(raw));
+      }
+      if (opts?.concurrency) {
+        await fetchPublisher(
+          `https://example.com/detail/${asTestRaw<TestItem>(raw).id}`,
+          {
+            adapterKey: ADAPTER_KEYS.PL_COURTS,
+            fetchStage: "document",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          },
+        );
+      }
       const item = asTestRaw<TestItem>(raw);
       if (opts?.skipEven && item.id % 2 === 0) {
         return null;
@@ -722,6 +745,248 @@ describe("a page the origin never answered does not move the cursor", () => {
     expect(requestedPages).toEqual(Array.from({ length: 12 }, () => "10"));
   });
 
+  test("a third document can finish after two refusals but cannot send another request", async () => {
+    restore = () => testFetchState.restore();
+    const started = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<undefined>();
+    const requests: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const path = new URL(input instanceof Request ? input.url : input)
+          .pathname;
+        requests.push(path);
+        if (requests.length === 3) {
+          started.resolve(undefined);
+        }
+        await started.promise;
+        if (path === "/late") {
+          await finish.promise;
+          return new Response("judgment");
+        }
+        return new Response(null, { status: path === "/first" ? 403 : 451 });
+      }),
+    );
+    const adapterKey = ADAPTER_KEYS.PL_COURTS;
+    const read = createDocumentReadSequence(adapterKey);
+    const send = async (path: string) =>
+      await fetchPublisher(`https://example.com/${path}`, {
+        adapterKey,
+        fetchStage: "document",
+        refusalScope: "document",
+        timeoutMs: 5000,
+      });
+    let completed = false;
+    const late = read(async () => {
+      const response = await send("late");
+      completed = (await response.text()) === "judgment";
+      return await send("follow-up");
+    });
+    const results = await Promise.allSettled(
+      ["first", "second"].map(
+        async (path) => await read(async () => await send(path)),
+      ),
+    );
+    finish.resolve(undefined);
+    const error = await rejectionOf(late);
+    expect(
+      results.filter((result) => result.status === "rejected"),
+    ).toHaveLength(1);
+    expect(error).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    });
+    expect(completed).toBe(true);
+    expect(requests.toSorted()).toEqual(["/first", "/late", "/second"]);
+  });
+
+  test("only served judgments separate refused documents", async () => {
+    restore = () => testFetchState.restore();
+    await assertProperty(
+      "only served judgments separate refused documents",
+      fc.property(
+        fc.array(
+          fc.constantFrom(
+            "served",
+            "head",
+            "prefix",
+            "repeat",
+            "refused",
+            "part refused",
+            "broken",
+            "cached",
+          ),
+          { minLength: 3, maxLength: 12 },
+        ),
+        async (outcomes) => {
+          const items = outcomes.map((_, id) => ({ id }));
+          const address = (id: number) => (outcomes[id] === "repeat" ? 0 : id);
+          let last: number | undefined;
+          const expected = outcomes.some((value, id) => {
+            if (value === "refused" || value === "repeat") {
+              const previous = last;
+              last = address(id);
+              return previous !== undefined && previous !== last;
+            }
+            if (["served", "head", "prefix"].includes(value)) {
+              last = undefined;
+            }
+            return false;
+          });
+          for (const owned of [true, false]) {
+            let answer = new Response(makeFixture(items, items.length), {
+              headers: { "content-type": "application/json" },
+            });
+            testFetchState.set(asFetchMock(async () => answer));
+            const readItem = async (item: TestItem) => {
+              const outcome = outcomes[item.id];
+              if (outcome === "cached") {
+                return itemToDecision(item);
+              }
+              const part = outcome === "part refused";
+              if (part || outcome === "refused" || outcome === "repeat") {
+                answer = new Response(null, { status: 403 });
+              } else if (outcome === "broken") {
+                answer = new Response("unreadable", {
+                  status: owned ? 200 : 500,
+                });
+              } else {
+                answer = new Response(outcome === "head" ? null : "judgment");
+              }
+              const response = await fetchPublisher(
+                `https://example.com/detail/${address(item.id)}`,
+                {
+                  adapterKey: ADAPTER_KEYS.PL_COURTS,
+                  fetchStage: "document",
+                  method: outcome === "head" ? "HEAD" : "GET",
+                  refusalScope: part ? "part" : "document",
+                  refusalMode: "stop-rate-limit",
+                  timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+                },
+              );
+              if (outcome === "prefix") {
+                const reader = response.body?.getReader();
+                await reader?.read();
+                await reader?.cancel();
+                return itemToDecision(item);
+              }
+              return response.ok &&
+                (outcome === "head" || (await response.text()) === "judgment")
+                ? itemToDecision(item)
+                : null;
+            };
+            const fetchPage = createTestPageFetcher({
+              pageSize: items.length,
+              concurrency: 1,
+              readItem,
+            });
+            const result = await Result.tryPromise({
+              try: async () =>
+                await withPublisherReadRun(ADAPTER_KEYS.PL_COURTS, async () => {
+                  if (owned) {
+                    return await fetchPage(null, {});
+                  }
+                  for (const item of items) {
+                    await readItem(item);
+                  }
+                  return Result.ok(null);
+                }),
+              catch: (cause) => cause,
+            });
+            if (expected) {
+              expect(
+                result.isErr()
+                  ? result.error
+                  : result.value.isErr() && result.value.error,
+              ).toMatchObject({
+                stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+              });
+            } else {
+              expect(result.unwrap().isOk()).toBe(true);
+            }
+          }
+        },
+      ),
+      {
+        examples: [
+          [["refused", "head", "refused"]],
+          [["refused", "prefix", "refused"]],
+          [["refused", "repeat", "cached"]],
+          [["refused", "broken", "refused"]],
+          [["refused", "cached", "part refused", "refused"]],
+          [["refused", "served", "refused"]],
+        ],
+      },
+    );
+  });
+
+  test.each([
+    { concurrency: 1, status: 451 },
+    { concurrency: 3, status: 451 },
+    { concurrency: 1, status: 429 },
+  ])(
+    "a crawl stops queued documents on $status at concurrency $concurrency",
+    async ({ concurrency, status }) => {
+      let sent = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          sent++;
+          return sent === 1
+            ? new Response(
+                makeFixture(
+                  Array.from({ length: 9 }, (_, id) => ({ id })),
+                  9,
+                ),
+                { headers: { "content-type": "application/json" } },
+              )
+            : new Response(null, { status });
+        }),
+      );
+      const attempt = await Result.tryPromise({
+        try: async () =>
+          await withPublisherReadRun(
+            ADAPTER_KEYS.PL_COURTS,
+            async () =>
+              await createTestPageFetcher({ pageSize: 9, concurrency })(
+                null,
+                {},
+              ),
+          ),
+        catch: (cause) => cause,
+      });
+      const threshold = status === 429 ? 1 : 2;
+      expect(sent).toBeGreaterThanOrEqual(1 + threshold);
+      expect(sent).toBeLessThanOrEqual(1 + Math.max(threshold, concurrency));
+      expect(
+        attempt.isErr()
+          ? attempt.error
+          : attempt.value.isErr() && attempt.value.error,
+      ).toMatchObject({ stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL });
+    },
+  );
+  test.each([500, 503])(
+    "challenge on %i holds the cursor without retry",
+    async (status) => {
+      let sent = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          sent++;
+          return new Response(
+            status === 500
+              ? '<iframe src="/_Incapsula_Resource"></iframe>'
+              : null,
+            {
+              status,
+              headers: status === 503 ? { "cf-mitigated": "challenge" } : {},
+            },
+          );
+        }),
+      );
+      const result = await createTestPageFetcher()("offset:30", {});
+      expect(sent).toBe(1);
+      expect(result.isErr() && result.error.stopKind).toBe(
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      );
+    },
+  );
   test("a bad-gateway outage holds the cursor instead of consuming the collection", async () => {
     // The gateway got nothing from the origin, so this page's items are
     // unknown. Every page answers alike while it is down, so a skip that
@@ -920,8 +1185,8 @@ describe("an offset names the same items whatever the publisher numbers from", (
 });
 
 describe("offset cursor codec", () => {
-  test("INVARIANT: every encoded safe offset decodes exactly", () => {
-    assertProperty(
+  test("INVARIANT: every encoded safe offset decodes exactly", async () => {
+    await assertProperty(
       "INVARIANT: every encoded safe offset decodes exactly",
       fc.property(
         fc.maxSafeInteger().filter((offset) => offset >= 0),
@@ -939,8 +1204,8 @@ describe("offset cursor codec", () => {
     );
   });
 
-  test("INVARIANT: suffixing a canonical cursor with non-digits is rejected", () => {
-    assertProperty(
+  test("INVARIANT: suffixing a canonical cursor with non-digits is rejected", async () => {
+    await assertProperty(
       "INVARIANT: suffixing a canonical cursor with non-digits is rejected",
       fc.property(
         fc.maxSafeInteger().filter((offset) => offset >= 0),

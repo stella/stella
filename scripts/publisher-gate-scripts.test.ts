@@ -32,6 +32,8 @@ const UNREGISTERED_GATE_SCRIPTS = {
     "Takes the parser from the adapter and parses a synthetic document.",
   "apps/api/src/scripts/fold-pl-courts-reasons.ts":
     "Rewrites stored rows; its backfill is declared to send no publisher request.",
+  "apps/api/src/tests/fixtures/case-law-reread-interrupt.db.fixture.ts":
+    "Rereads one stored original its parent test hands over.",
 } as const satisfies Record<string, string>;
 
 /**
@@ -84,6 +86,8 @@ const UNPACED_GATE_TESTS = [
   "apps/api/src/handlers/case-law/decisions/dev-reparse.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.test.ts",
+  // Returns to its file's own gate after one test of the shared one.
+  "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
   "apps/api/src/tests/helpers/live-publisher-gate.test.ts",
   "packages/case-law-adapters/src/pl-tk-session.test.ts",
   "packages/case-law-adapters/src/publisher-page.property.test.ts",
@@ -92,6 +96,7 @@ const UNPACED_GATE_TESTS = [
 
 /** Everything outside a test file that can register a gate of its own. */
 const GATE_REGISTRARS = [
+  "apps/api/scripts/reread.ts",
   ...UNPACED_GATE_IMPORTERS,
   // The shared gate.
   PUBLISHER_GATE_INSTALLER,

@@ -106,7 +106,7 @@ const CHAT_PATH_BUDGETS = {
    *  the run's setup. Acceptance also reads the thread's context mode
    *  under the lock, so a plan made before a first share does not run, and
    *  the settings the send may change, so its audit names what it replaced. */
-  sendUntilStream: { measured: { statements: 66 } },
+  sendUntilStream: { measured: { statements: 64 } },
   /** The streamed answer: delivery-log appends batch deltas, so a delta
    *  costs a share of one append, and its SSE event a fixed frame. */
   streamedText: {
@@ -116,9 +116,10 @@ const CHAT_PATH_BUDGETS = {
       statementsPerAppend: 6,
     },
   },
-  /** The turn's settlement after its last append: the assistant message,
-   *  the turn row, the closed log. */
-  settleTurn: { measured: { statements: 11 } },
+  /** The turn's settlement after its last append: the thread's row, locked
+   *  before anything is stored under it, the assistant message, the turn
+   *  row, the closed log. */
+  settleTurn: { measured: { statements: 12 } },
   /** The rejoin probe of a running turn. */
   rejoinProbe: { measured: { bytes: 117, statements: 2 } },
   /** Joining a running turn from its start, up to its current tail. */

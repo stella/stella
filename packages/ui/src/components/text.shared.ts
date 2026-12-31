@@ -30,10 +30,10 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   headline: "text-lg",
   /** The one large line a screen opens with: the web heading's `title`. */
   title: "text-2xl tracking-tight",
-  /** A sign-in page's heading: the auth panel's light 2rem title. */
-  display: "text-[32px] leading-[37px] tracking-tight",
+  /** A sign-in page's heading: matches `Heading variant="display"` (`text-3xl`). */
+  display: "text-3xl leading-tight tracking-tight",
   /** A small bordered tag, as the beta is marked. */
-  badge: "text-[10px] text-muted-foreground",
+  badge: "text-[length:var(--text-3xs)] text-muted-foreground",
   /** An inline link in a caption, underlined as legal links are. */
   link: "text-sm text-muted-foreground underline",
 } as const;
@@ -43,6 +43,18 @@ export type TextVariant = keyof typeof TEXT_VARIANT_CLASS_NAMES;
 export type TextFace = {
   readonly weight: "light" | "regular" | "medium" | "semibold" | "bold";
 };
+
+/**
+ * The embedded DM Sans face, the web's typeface, for each weight, by the
+ * name the app registers it under (`SANS_FONTS` in apps/mobile/app.config.ts).
+ */
+export const SANS_FACES = {
+  light: "DMSans-Light",
+  regular: "DMSans-Regular",
+  medium: "DMSans-Medium",
+  semibold: "DMSans-SemiBold",
+  bold: "DMSans-Bold",
+} as const satisfies Record<TextFace["weight"], string>;
 
 const sans = (weight: TextFace["weight"]): TextFace => ({ weight });
 

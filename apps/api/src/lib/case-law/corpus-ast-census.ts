@@ -23,7 +23,7 @@ import {
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  decisionTextShownSql,
+  decisionTextReadableSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
@@ -206,12 +206,12 @@ const readSourceRawCensusRows = async ({
       .select({
         id: caseLawDecisions.id,
         sourceId: caseLawDecisions.sourceId,
-        shown: sql<boolean>`${decisionTextShownSql(caseLawDecisions)}`,
+        shown: sql<boolean>`${decisionTextReadableSql(caseLawDecisions)}`,
         contentType: caseLawDecisions.sourceRawContentType,
-        key: whileDecisionTextShownSql(
-          caseLawDecisions,
-          sql<string>`${caseLawDecisions.sourceRawS3Key}`,
-        ),
+        key: sql<
+          string | null
+        >`CASE WHEN ${decisionTextReadableSql(caseLawDecisions)}
+          THEN ${caseLawDecisions.sourceRawS3Key} END`,
         hasInlineRaw: sql<boolean>`${caseLawDecisions.sourceRaw} IS NOT NULL`,
       })
       .from(caseLawDecisions)
@@ -242,7 +242,7 @@ const readInlineCensusRaw = async (
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             eq(caseLawDecisions.id, id),
-            decisionTextShownSql(caseLawDecisions),
+            decisionTextReadableSql(caseLawDecisions),
             isNull(caseLawDecisions.sourceRawS3Key),
             eq(
               caseLawDecisions.sourceRawContentType,

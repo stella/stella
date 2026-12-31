@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { entityContextProjection } from "@/api/db/entity-feature-policies";
 import {
   expenses,
@@ -14,6 +16,57 @@ import {
   INVOICE_PAYMENT_COLUMNS,
   INVOICE_PAYMENT_ORDER,
 } from "@/api/lib/billing/invoice-payments";
+import type { SafeId } from "@/api/lib/branded-types";
+
+export const INVOICE_ORIGINAL_SCOPE = {
+  columns: { workspaceId: true, invoiceNumber: true },
+  with: { lines: { columns: { workspaceId: true } } },
+} as const;
+
+type InvoiceMatter = { workspaceId: SafeId<"workspace"> };
+type InvoiceMatterScope = {
+  workspaceId: SafeId<"workspace"> | null;
+  lines: readonly InvoiceMatter[];
+};
+type ExportMatterOptions = {
+  workspaceId: SafeId<"workspace"> | undefined;
+  invoices: readonly (InvoiceMatterScope & {
+    expenses: readonly InvoiceMatter[];
+    timeEntries: readonly { workspaceId: SafeId<"workspace"> | null }[];
+  })[];
+  originals: readonly InvoiceMatterScope[];
+};
+
+/** A credit can cover a subset of its original. Both documents still need every billed matter. */
+export const invoiceExportMatterIds = ({
+  workspaceId,
+  invoices: documents,
+  originals,
+}: ExportMatterOptions) => {
+  const matters = new Set<SafeId<"workspace">>();
+  if (workspaceId !== undefined) {
+    matters.add(workspaceId);
+  }
+  for (const invoice of [...documents, ...originals]) {
+    if (invoice.workspaceId !== null) {
+      matters.add(invoice.workspaceId);
+    }
+    for (const line of invoice.lines) {
+      matters.add(line.workspaceId);
+    }
+  }
+  for (const invoice of documents) {
+    for (const entry of invoice.timeEntries) {
+      matters.add(
+        entry.workspaceId ?? panic("Invoiced time entry has no matter"),
+      );
+    }
+    for (const expense of invoice.expenses) {
+      matters.add(expense.workspaceId);
+    }
+  }
+  return [...matters];
+};
 
 const timeEntryContext = entityContextProjection(timeEntries.workItemId);
 const expenseContext = entityContextProjection(expenses.matterId);
@@ -86,6 +139,12 @@ export const INVOICE_DETAIL_RELATIONS = {
   },
 } as const;
 
+/** Only reads that distinguish settlements from payment evidence need this. */
+export const PAYMENT_EVIDENCE_RELATION = {
+  ...INVOICE_DETAIL_RELATIONS.payments,
+  columns: { ...INVOICE_DETAIL_RELATIONS.payments.columns, origin: true },
+} as const;
+
 export const INVOICE_DOCUMENT_COLUMNS = {
   id: true,
   organizationId: true,
@@ -98,6 +157,7 @@ export const INVOICE_DOCUMENT_COLUMNS = {
   invoiceNumber: true,
   invoiceDate: true,
   dueDate: true,
+  paymentInstruction: true,
   taxableSupplyDate: true,
   currency: true,
   language: true,
@@ -134,6 +194,7 @@ export const INVOICE_DOCUMENT_PROJECTION = {
   invoiceNumber: invoices.invoiceNumber,
   invoiceDate: invoices.invoiceDate,
   dueDate: invoices.dueDate,
+  paymentInstruction: invoices.paymentInstruction,
   taxableSupplyDate: invoices.taxableSupplyDate,
   currency: invoices.currency,
   language: invoices.language,

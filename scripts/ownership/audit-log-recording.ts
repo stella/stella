@@ -30,6 +30,16 @@ export default {
         reason:
           "Records organization creation and evaluation grant account events in the insert transaction; the owner connection module imports it, so it stays environment-free.",
       },
+      {
+        path: "apps/api/src/lib/db/member-admission/admit-member.ts",
+        reason:
+          "Records a new member in the insert transaction; the owner connection module imports it, so it stays environment-free.",
+      },
+      {
+        path: "apps/api/src/lib/agent-skills/default-skills.ts",
+        reason:
+          "Records the starter skills in the transaction that admits their member; the admission imports it, so it stays environment-free.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

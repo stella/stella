@@ -2,6 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { DESKTOP_DICTATION_TRANSLATION_LANGUAGES } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
@@ -11,8 +15,10 @@ const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 const { emit } = await import("@tauri-apps/api/event");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { DictationSetting } = await import("../src/mainview/DictationSetting");
+const { DESKTOP_PLATFORM } =
+  await import("../src/shared/use-clipboard-shortcut");
 
-/** One macrotask, for the mocked IPC promises and React's scheduler. */
+/** Yield one turn for mocked IPC promises inside act(). */
 const nextMacrotask = async () =>
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
@@ -21,14 +27,13 @@ const nextMacrotask = async () =>
 // A native answer that lands after a test's last assertion still renders,
 // and React schedules its effects; both settle before the DOM goes away.
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const ENABLED_SNAPSHOT = {
@@ -48,6 +53,8 @@ const ENABLED_SNAPSHOT = {
   },
   shareWindowTitle: false,
   shareTextBeforeCursor: false,
+  barPlacement: "floating",
+  insertText: "paste",
   sounds: true,
   speakersOnly: true,
   textBeforeCursorAvailable: true,
@@ -62,6 +69,7 @@ const ENABLED_SNAPSHOT = {
   cleanupInstructions: null,
   cleanupModel: null,
   failure: null,
+  failureInputDevice: null,
   failureKeptInHistory: false,
   fixKeys: { code: "KeyT", modifiers: ["control", "alt", "shift"] },
   fixShortcut: true,
@@ -100,8 +108,8 @@ const renderSetting = async (
   snapshot: unknown,
   onCommand: (command: string, payload: unknown) => unknown = () => undefined,
 ) => {
-  mockIPC((command, payload) => {
-    const answered = onCommand(command, payload);
+  mockIPC(async (command, payload) => {
+    const answered = await onCommand(command, payload);
     // A test may answer the snapshot read itself, to change it between reads.
     if (command === "dictation_get_snapshot") {
       return answered ?? snapshot;
@@ -120,6 +128,24 @@ const renderSetting = async (
   await act(async () => {
     await Promise.resolve();
   });
+  return view;
+};
+
+const tabNames = {
+  cleanup: defaultMessages.dictation.groups.cleanup,
+  perApp: defaultMessages.dictation.perApp.group,
+  transcription: defaultMessages.dictation.groups.transcription,
+  words: defaultMessages.dictation.groups.wordsAndFixes,
+};
+
+const renderTab = async (
+  tab: keyof typeof tabNames,
+  ...args: Parameters<typeof renderSetting>
+) => {
+  const view = await renderSetting(...args);
+  fireEvent.click(
+    view.getByRole("tab", { name: (name) => name.startsWith(tabNames[tab]) }),
+  );
   return view;
 };
 
@@ -191,7 +217,10 @@ test("shows the page to an enrolled account, with the switch in its header", asy
 });
 
 test("the speech model's licence stays one press away", async () => {
-  const { getByRole, findByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, findByText } = await renderTab(
+    "transcription",
+    ENABLED_SNAPSHOT,
+  );
 
   const title = getByRole("button", {
     name: defaultMessages.dictation.speechModel,
@@ -207,7 +236,7 @@ test("the speech model's licence stays one press away", async () => {
 });
 
 test("offers the model download until it is installed", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     model: { status: "missing" },
   });
@@ -228,19 +257,70 @@ test("reports a failed dictation", async () => {
   );
 });
 
+test("Settings names the silent input and opens the microphone choice", async () => {
+  const commands: { command: string; payload: unknown }[] = [];
+  const view = await renderSetting(
+    {
+      ...ENABLED_SNAPSHOT,
+      failure: "microphoneSilent",
+      failureInputDevice: "Silent USB microphone",
+    },
+    (command, payload) => {
+      commands.push({ command, payload });
+      if (command === "dictation_notice_get_state") {
+        return {
+          fix: "chooseMicrophone",
+          inputDevice: "Silent USB microphone",
+          kind: "microphoneSilent",
+          missing: null,
+        };
+      }
+      return undefined;
+    },
+  );
+  expect(view.getByRole("status").textContent).toBe(
+    "No sound from Silent USB microphone.",
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Choose microphone…" }),
+  );
+  expect(view.queryByText("Listening to Silent USB microphone.")).toBeNull();
+  await waitFor(() => {
+    expect(
+      commands.filter(({ command }) => command.startsWith("dictation_notice")),
+    ).toEqual([
+      {
+        command: "dictation_notice_get_state",
+        payload: { kind: "microphoneSilent" },
+      },
+      {
+        command: "dictation_notice_respond",
+        payload: { action: "fix", kind: "microphoneSilent" },
+      },
+    ]);
+  });
+  expect(commands.map(({ command }) => command)).not.toContain(
+    "permissions_open_settings",
+  );
+});
+
 /** The switch's line says what cleanup learns about the app, everywhere. */
 const cleanupDescription = `${defaultMessages.dictation.cleanup.description} ${defaultMessages.dictation.cleanup.toldAppKind}`;
 /** Its line when no row below it says where the text goes. */
 const cleanupInCloudDescription = `${cleanupDescription} ${defaultMessages.dictation.cleanupPlace.cloudDescription}`;
 
 test("offers AI cleanup, on by default, with a truthful description", async () => {
-  const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, getByText } = await renderTab("cleanup", ENABLED_SNAPSHOT);
 
-  const toggle = getByRole("switch", {
+  const region = getByRole("region", { name: tabNames.cleanup });
+  const toggle = within(region).getByRole("switch", {
     name: defaultMessages.dictation.cleanup.title,
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   const description = getByText(cleanupInCloudDescription);
+  expect(
+    getByText(defaultMessages.dictation.cleanupPlace.nowInCloud).closest("li"),
+  ).toBe(toggle.closest("li"));
   expect(description.textContent).toContain("not the audio");
   expect(description.textContent).toContain(
     "through stella to your organization’s AI provider",
@@ -250,7 +330,7 @@ test("offers AI cleanup, on by default, with a truthful description", async () =
 });
 
 test("the transcription row says speech stays on this computer and leaves cleanup to its own row", async () => {
-  const { container } = await renderSetting(ENABLED_SNAPSHOT);
+  const { container } = await renderTab("transcription", ENABLED_SNAPSHOT);
 
   const description = container.querySelector(
     "#dictation-destination-description",
@@ -263,13 +343,14 @@ test("the transcription row says speech stays on this computer and leaves cleanu
   ).not.toContain("AI provider");
   // Where the text goes is said once, on the switch that sends it.
   expect(
-    container.querySelector("#dictation-cleanup-description")?.textContent,
+    container.querySelector("#dictation-cleanup-detail")?.textContent,
   ).toContain("through stella to your organization’s AI provider");
 });
 
 test("turning cleanup off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "cleanup",
     ENABLED_SNAPSHOT,
     (command, payload) => {
       if (command !== "dictation_set_cleanup") {
@@ -293,7 +374,8 @@ test("turning cleanup off asks the native side and shows its answer", async () =
 
 test("citations are written in citation form until the speaker turns it off, cleanup on or off", async () => {
   const calls: unknown[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command, payload) => {
       if (command !== "dictation_set_citation_form") {
@@ -322,13 +404,17 @@ test("citations are written in citation form until the speaker turns it off, cle
 
 test("the speaker picks a cleanup style, and its description follows", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_style") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...ENABLED_SNAPSHOT, cleanupStyle: "notes" };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_style") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...ENABLED_SNAPSHOT, cleanupStyle: "notes" };
+    },
+  );
   const { cleanupStyle } = defaultMessages.dictation;
   expect(
     view.container.querySelector("#dictation-cleanup-style-description")
@@ -358,13 +444,17 @@ test("the speaker picks a cleanup style, and its description follows", async () 
 
 test("the speaker picks a language to write in, and turns it off again", async () => {
   const asked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_translate_to") {
-      return undefined;
-    }
-    asked.push(payload);
-    return { ...ENABLED_SNAPSHOT, translateTo: "en" };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_translate_to") {
+        return undefined;
+      }
+      asked.push(payload);
+      return { ...ENABLED_SNAPSHOT, translateTo: "en" };
+    },
+  );
   const { translateTo } = defaultMessages.dictation;
 
   const listbox = await openSelect(view, translateTo.title);
@@ -393,7 +483,10 @@ test("the speaker picks a language to write in, and turns it off again", async (
 });
 
 test("the cleanup style and language are offered only while cleanup runs", async () => {
-  const view = await renderSetting({ ...ENABLED_SNAPSHOT, cleanup: false });
+  const view = await renderTab("cleanup", {
+    ...ENABLED_SNAPSHOT,
+    cleanup: false,
+  });
   const { cleanupStyle, translateTo } = defaultMessages.dictation;
 
   for (const name of [cleanupStyle.title, translateTo.title]) {
@@ -423,7 +516,7 @@ test("explains a dictation that focus moved away from", async () => {
   );
 });
 
-test.each(["focusUnconfirmed", "shortcutHeld"] as const)(
+test.each(["focusUnconfirmed", "shortcutHeld", "aiNotPermitted"] as const)(
   "explains a dictation that typed nothing because of %s",
   async (failure) => {
     const { getByRole } = await renderSetting({
@@ -478,7 +571,7 @@ test("says dictations are kept in clipboard history only while it keeps them", a
 });
 
 test("offers the context switches under cleanup, off by default, with what they send", async () => {
-  const { getByRole, getByText } = await renderSetting(ENABLED_SNAPSHOT);
+  const { getByRole, getByText } = await renderTab("cleanup", ENABLED_SNAPSHOT);
   const { windowTitle, textBeforeCursor } = defaultMessages.dictation.context;
 
   for (const title of [windowTitle.title, textBeforeCursor.title]) {
@@ -497,7 +590,8 @@ test("offers the context switches under cleanup, off by default, with what they 
 
 test("the context switches stay under cleanup, disabled while it is off", async () => {
   const commands: string[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command) => {
       commands.push(command);
@@ -529,7 +623,7 @@ test("the context switches stay under cleanup, disabled while it is off", async 
 });
 
 test("offers no text-before-cursor switch where this computer cannot read it", async () => {
-  const { queryByRole, getByRole } = await renderSetting({
+  const { queryByRole, getByRole } = await renderTab("cleanup", {
     ...ENABLED_SNAPSHOT,
     textBeforeCursorAvailable: false,
   });
@@ -550,7 +644,8 @@ test.each([
   "turning on %s asks the native side and shows its answer",
   async (command, copy, field) => {
     const calls: unknown[] = [];
-    const { getByRole } = await renderSetting(
+    const { getByRole } = await renderTab(
+      "cleanup",
       ENABLED_SNAPSHOT,
       (called, payload) => {
         if (called !== command) {
@@ -575,7 +670,8 @@ test.each([
 
 test("learning from edits starts off, says what it reads, and turns on through the native side", async () => {
   const calls: unknown[] = [];
-  const { getByRole, getByText } = await renderSetting(
+  const { getByRole, getByText } = await renderTab(
+    "words",
     ENABLED_SNAPSHOT,
     (called, payload) => {
       if (called !== "dictation_set_learn_from_edits") {
@@ -602,7 +698,8 @@ test("learning from edits starts off, says what it reads, and turns on through t
 
 test("learning from edits the organization turned off is shown off, disabled, with why", async () => {
   const commands: string[] = [];
-  const { getByRole, getByText } = await renderSetting(
+  const { getByRole, getByText } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, learnFromEdits: "turnedOffByOrganization" },
     (command) => {
       commands.push(command);
@@ -619,7 +716,7 @@ test("learning from edits the organization turned off is shown off, disabled, wi
 });
 
 test("learning from edits is not offered where this computer cannot read the field", async () => {
-  const { queryByRole } = await renderSetting({
+  const { queryByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     learnFromEdits: "unsupported",
   });
@@ -628,6 +725,72 @@ test("learning from edits is not offered where this computer cannot read the fie
       name: defaultMessages.dictation.learnFromEdits.title,
     }),
   ).toBeNull();
+});
+
+test("the dictation bar can move from floating to the status icon and back", async () => {
+  const calls: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_bar_placement") {
+      return undefined;
+    }
+    calls.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      barPlacement: calls.length === 1 ? "underIcon" : "floating",
+    };
+  });
+  const { barPlacement } = defaultMessages.dictation;
+  const trigger = view.getByRole("combobox", { name: barPlacement.title });
+  expect(trigger.textContent).toContain(barPlacement.floating);
+  const iconLabel =
+    DESKTOP_PLATFORM === "mac"
+      ? barPlacement.statusIconMac
+      : barPlacement.statusIconPc;
+  for (const name of [iconLabel, barPlacement.floating]) {
+    const listbox = await openSelect(view, barPlacement.title);
+    const option = within(listbox).getByRole("option", { name });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    await waitFor(() => {
+      expect(trigger.textContent).toContain(name);
+    });
+  }
+  expect(calls).toEqual([
+    { placement: "underIcon" },
+    { placement: "floating" },
+  ]);
+});
+
+test("dictation text insertion can switch from pasting to typing and back", async () => {
+  const calls: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_insert_text") {
+      return undefined;
+    }
+    calls.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      insertText: calls.length === 1 ? "type" : "paste",
+    };
+  });
+  const { insertText } = defaultMessages.dictation;
+  expect(view.getByText(insertText.description)).toBeTruthy();
+  const trigger = view.getByRole("combobox", { name: insertText.title });
+  expect(trigger.textContent).toContain(insertText.paste);
+  for (const name of [insertText.type, insertText.paste]) {
+    const listbox = await openSelect(view, insertText.title);
+    const option = within(listbox).getByRole("option", { name });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    await waitFor(() => {
+      expect(trigger.textContent).toContain(name);
+    });
+  }
+  expect(calls).toEqual([{ mode: "type" }, { mode: "paste" }]);
 });
 
 test("turning the sounds off asks the native side and shows its answer", async () => {
@@ -680,13 +843,22 @@ test("turning the retype shortcut off asks the native side and shows its answer"
   expect(calls).toEqual([{ enabled: false }]);
 });
 
-test("a retype shortcut another app holds says so", async () => {
-  const { findByText } = await renderSetting({
-    ...ENABLED_SNAPSHOT,
-    retypeShortcutTaken: true,
-  });
-  expect(await findByText(/^Another app is using /u)).toBeTruthy();
-});
+test.each(["retype", "fix"] as const)(
+  "a taken %s shortcut offers the menu instead of shortcut instructions",
+  async (kind) => {
+    const view = await renderSetting({
+      ...ENABLED_SNAPSHOT,
+      [`${kind}ShortcutTaken`]: true,
+    });
+    const name = defaultMessages.dictation[kind].title;
+    const warning = await view.findByText(/^Another app is using /u);
+    expect(warning.textContent).toContain("Dictate menu");
+    expect(
+      view.getByRole("switch", { name }).getAttribute("aria-describedby"),
+    ).toBe(warning.id);
+    expect(view.queryByRole("button", { name })).toBeNull();
+  },
+);
 
 test("turning the fix shortcut off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
@@ -713,6 +885,17 @@ test("turning the fix shortcut off asks the native side and shows its answer", a
   expect(calls).toEqual([{ enabled: false }]);
 });
 
+test("a pending fix explains the empty list beside the delete action", async () => {
+  const view = await renderTab("words", ENABLED_SNAPSHOT, (command) =>
+    command === "dictation_learned_get"
+      ? { fixes: [{ from: "zapis", seen: 1, status: "learning", to: "Zápis" }] }
+      : undefined,
+  );
+  const { learned } = defaultMessages.dictation;
+  expect(await view.findByText(learned.empty)).toBeTruthy();
+  expect(view.getByRole("button", { name: learned.delete })).toBeTruthy();
+});
+
 test("learned fixes that are on or off are listed with a switch, and all can be deleted", async () => {
   const learned = {
     fixes: [
@@ -722,7 +905,7 @@ test("learned fixes that are on or off are listed with a switch, and all can be 
   };
   const calls: [string, unknown][] = [];
   const { findByLabelText, findByRole, getByText, queryByLabelText } =
-    await renderSetting(ENABLED_SNAPSHOT, (called, payload) => {
+    await renderTab("words", ENABLED_SNAPSHOT, (called, payload) => {
       if (called === "dictation_learned_get") {
         return learned;
       }
@@ -796,6 +979,7 @@ test("the question to delete the learned fixes stays until its answer and never 
     </DesktopIntlProvider>,
   );
   const label = defaultMessages.dictation.learned.delete;
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   await view.findByLabelText("najem → Nájem");
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: label }));
@@ -826,6 +1010,7 @@ test("the question to delete the learned fixes stays until its answer and never 
   await act(async () => {
     await emit("dictation-learned-changed");
   });
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   await view.findByLabelText("najem → Nájem");
   expect(view.queryByRole("alertdialog") === null).toBe(true);
 });
@@ -855,6 +1040,7 @@ test("deleting the learned fixes comes after the switches pressed before it", as
       <DictationSetting />
     </DesktopIntlProvider>,
   );
+  fireEvent.click(await view.findByRole("tab", { name: tabNames.words }));
   const toggle = await view.findByLabelText("najem → Nájem");
   // The second press waits for the first one's answer.
   for (const pressed of [toggle, toggle]) {
@@ -881,6 +1067,40 @@ test("deleting the learned fixes comes after the switches pressed before it", as
   expect(sent).toEqual(["switch", "switch", "delete"]);
 });
 
+test.each([
+  ["a cloud override", false, "on", "notConnected", true],
+  [
+    "the general choice already uses cleanup",
+    true,
+    "on",
+    "notConnected",
+    false,
+  ],
+  ["no override", false, null, "notConnected", false],
+  ["cleanup explicitly off", false, "off", "notConnected", false],
+  ["Claude Code available", false, "on", null, false],
+  ["AI unavailable for this role", false, "on", "notPermitted", false],
+  ["server update needed", false, "on", "serverUpdate", false],
+] as const)(
+  "per-app cloud notice for %s",
+  async (_case, generalCleanup, override, cleanupComputerMiss, shown) => {
+    const view = await renderTab("perApp", {
+      ...ENABLED_SNAPSHOT,
+      cleanup: generalCleanup,
+      cleanupComputerMiss,
+      appSettings: ["code", "email"].map((kind) => ({
+        cleanup: override,
+        language: null,
+        target: { type: "kind", kind },
+      })),
+    });
+    const notices = view.queryAllByText(
+      defaultMessages.dictation.cleanupPlace.appCloud,
+    );
+    expect(notices.length).toBe(shown ? 1 : 0);
+  },
+);
+
 test("removing an app's own settings stores the rest", async () => {
   const calls: unknown[] = [];
   const code = {
@@ -893,7 +1113,8 @@ test("removing an app's own settings stores the rest", async () => {
     language: "cs",
     target: { identifier: "com.apple.mail", name: "Mail", type: "app" },
   };
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "perApp",
     { ...ENABLED_SNAPSHOT, appSettings: [code, mail] },
     (called, payload) => {
       if (called !== "dictation_set_app_settings") {
@@ -904,8 +1125,13 @@ test("removing an app's own settings stores the rest", async () => {
     },
   );
 
+  const region = getByRole("region", { name: tabNames.perApp });
+  within(region).getByRole("combobox", {
+    name: defaultMessages.dictation.perApp.title,
+    description: defaultMessages.dictation.perApp.description,
+  });
   fireEvent.click(
-    getByRole("button", {
+    within(region).getByRole("button", {
       name: `Remove ${defaultMessages.dictation.perApp.kinds.code}`,
     }),
   );
@@ -980,7 +1206,7 @@ test.each([
 ])(
   "the dictation language row shows only when it has an effect: %s",
   async (_case, overrides, shown) => {
-    const { container } = await renderSetting({
+    const { container } = await renderTab("transcription", {
       ...ENABLED_SNAPSHOT,
       ...overrides,
     });
@@ -990,7 +1216,7 @@ test.each([
 );
 
 test("automatic dictation language names the languages of this computer", async () => {
-  const { container } = await renderSetting(ENABLED_SNAPSHOT);
+  const { container } = await renderTab("transcription", ENABLED_SNAPSHOT);
 
   const input = container.querySelector<HTMLInputElement>(
     "#dictation-language",
@@ -999,7 +1225,7 @@ test("automatic dictation language names the languages of this computer", async 
 });
 
 test("a chosen dictation language is shown in its own name", async () => {
-  const { container } = await renderSetting({
+  const { container } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     language: { ...ENABLED_SNAPSHOT.language, choice: "sk" },
   });
@@ -1043,7 +1269,8 @@ const openSelect = async (
 };
 
 test("stella AI transcription names the region's model and says audio leaves the computer", async () => {
-  const { getByText, queryByRole } = await renderSetting(
+  const { getByText, queryByRole } = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1068,8 +1295,45 @@ test("stella AI transcription names the region's model and says audio leaves the
   expect(queryByRole("button", { name: /Download/u })).toBeNull();
 });
 
+test("restoring cloud access waits for a new model offer", async () => {
+  let available = true;
+  const snapshot = () => ({
+    ...ENABLED_SNAPSHOT,
+    cloudAccess: available ? "available" : "unavailable",
+    destination: available ? "cloud" : "local",
+  });
+  const pending = Promise.withResolvers<unknown>();
+  let first = true;
+  const view = await renderTab("transcription", snapshot(), async (command) => {
+    if (command === "dictation_get_snapshot") {
+      return snapshot();
+    }
+    if (command === "dictation_get_cloud_models") {
+      if (first) {
+        first = false;
+        return CLOUD_MODELS;
+      }
+      return await pending.promise;
+    }
+    return undefined;
+  });
+  const model = "Voxtral Mini Transcribe";
+  await view.findByText(model);
+  for (const grant of [false, true]) {
+    available = grant;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await nextMacrotask();
+    });
+    expect(view.queryByText(model)).toBeNull();
+  }
+  pending.resolve(CLOUD_MODELS);
+  await view.findByText(model);
+});
+
 test("a region without a transcription model says so", async () => {
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "available" },
     (command) =>
       command === "dictation_get_cloud_models"
@@ -1081,10 +1345,18 @@ test("a region without a transcription model says so", async () => {
       defaultMessages.dictation.destination.unavailableRegion,
     );
   });
+  const region = getByRole("region", { name: tabNames.transcription });
+  const group = within(region).getByRole("group", {
+    name: defaultMessages.dictation.destination.title,
+  });
+  const note = within(region).getByRole("note");
+  expect(note.id).toBeTruthy();
+  expect(group.getAttribute("aria-describedby")?.split(" ")).toContain(note.id);
 });
 
 test("this computer keeps the local description and the model download", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1115,13 +1387,17 @@ test("this computer keeps the local description and the model download", async (
   });
 
   expect(queryByRole("note")).toBeNull();
+  expect(destinations.getAttribute("aria-describedby")).toBe(
+    "dictation-destination-detail",
+  );
   expect(getByRole("button", { name: /Download/u })).toBeTruthy();
   expect(getByText(cleanupInCloudDescription)).toBeTruthy();
 });
 
 test("choosing stella AI asks the native side to transcribe there", async () => {
   const calls: unknown[] = [];
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1163,7 +1439,8 @@ test("choosing stella AI asks the native side to transcribe there", async () => 
 
 test("with stella AI turned off by the organization, the destination row says so", async () => {
   const commands: string[] = [];
-  const { getByText, queryByText } = await renderSetting(
+  const { getByText, queryByText } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "managed" },
     (command) => {
       commands.push(command);
@@ -1180,7 +1457,8 @@ test("with stella AI turned off by the organization, the destination row says so
 
 test("without the stella AI decision only this computer is named and no models are asked for", async () => {
   const commands: string[] = [];
-  const { getByText, queryByRole } = await renderSetting(
+  const { getByText, queryByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, model: { status: "missing" } },
     (command) => {
       commands.push(command);
@@ -1209,17 +1487,21 @@ test("a stored model no longer offered stays the choice until another is picked"
     cloudModel: "retired/transcribe",
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command, payload) => {
-    if (command === "dictation_get_cloud_models") {
-      return CLOUD_MODELS;
-    }
-    if (command === "dictation_set_cloud_model") {
-      stored.push(payload);
-      // The native side answers with the snapshot that now holds the pick.
-      return { ...snapshot, cloudModel: "mistralai/voxtral-mini-transcribe" };
-    }
-    return undefined;
-  });
+  const view = await renderTab(
+    "transcription",
+    snapshot,
+    (command, payload) => {
+      if (command === "dictation_get_cloud_models") {
+        return CLOUD_MODELS;
+      }
+      if (command === "dictation_set_cloud_model") {
+        stored.push(payload);
+        // The native side answers with the snapshot that now holds the pick.
+        return { ...snapshot, cloudModel: "mistralai/voxtral-mini-transcribe" };
+      }
+      return undefined;
+    },
+  );
   // Not shown as the default: the picker asks for a model and says why.
   await waitFor(() => {
     expect(
@@ -1264,20 +1546,24 @@ test("a stored model that cannot be read shows none chosen, never the default, u
     cloudModelUnreadable: true,
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command, payload) => {
-    if (command === "dictation_get_cloud_models") {
-      return CLOUD_MODELS;
-    }
-    if (command === "dictation_set_cloud_model") {
-      stored.push(payload);
-      return {
-        ...snapshot,
-        cloudModel: "mistralai/voxtral-mini-transcribe",
-        cloudModelUnreadable: false,
-      };
-    }
-    return undefined;
-  });
+  const view = await renderTab(
+    "transcription",
+    snapshot,
+    (command, payload) => {
+      if (command === "dictation_get_cloud_models") {
+        return CLOUD_MODELS;
+      }
+      if (command === "dictation_set_cloud_model") {
+        stored.push(payload);
+        return {
+          ...snapshot,
+          cloudModel: "mistralai/voxtral-mini-transcribe",
+          cloudModelUnreadable: false,
+        };
+      }
+      return undefined;
+    },
+  );
   // The region's default is offered but not shown as chosen.
   await waitFor(() => {
     expect(
@@ -1309,7 +1595,8 @@ test("a stored model that cannot be read shows none chosen, never the default, u
 });
 
 test("a model outside the organization's region is named with its provider and says so", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1342,7 +1629,13 @@ test("a model outside the organization's region is named with its provider and s
     "#dictation-cloud-model-description",
   );
   expect(tags?.textContent).toContain("Google");
-  expect(tags?.textContent).toContain(destination.outsideRegion);
+  const region = view.container.querySelector("#dictation-cloud-model-region");
+  expect(region?.textContent).toBe(destination.outsideRegion);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe("dictation-cloud-model-description dictation-cloud-model-region");
   expect(view.queryByRole("alert")).toBeNull();
 
   const models = await openSelect(view, destination.model);
@@ -1352,7 +1645,8 @@ test("a model outside the organization's region is named with its provider and s
 });
 
 test("a model whose provider keeps the audio is labeled and warned about when chosen", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1382,21 +1676,75 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
       view.getByRole("combobox", { name: destination.model }).textContent,
     ).toBe("Scribe v3");
   });
-  expect(
-    view.container.querySelector("#dictation-cloud-model-description")
-      ?.textContent,
-  ).toContain(destination.retainsData);
   const warning = view.getByRole("alert");
-  expect(warning.textContent).toContain(
-    destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+  const summary = destination.retentionSummary.replace(
+    "{provider}",
+    "ElevenLabs",
   );
-  expect(warning.textContent).toContain(
-    destination.retainsDataWarning.replace("{provider}", "ElevenLabs"),
+  expect(warning.textContent).toContain(summary);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe(warning.id);
+  fireEvent.click(within(warning).getByRole("button", { name: summary }));
+  expect(
+    await view.findByText(
+      destination.retainsDataWarning.replaceAll("{provider}", "ElevenLabs"),
+    ),
+  ).toBeTruthy();
+});
+
+test("a model outside the region whose provider keeps audio groups both notes below the select", async () => {
+  const view = await renderTab(
+    "transcription",
+    {
+      ...ENABLED_SNAPSHOT,
+      cloudAccess: "available",
+      cloudModel: "elevenlabs-direct/scribe-v3",
+      destination: "cloud",
+    },
+    (command) =>
+      command === "dictation_get_cloud_models"
+        ? {
+            ...CLOUD_MODELS,
+            models: [
+              ...CLOUD_MODELS.models,
+              {
+                displayName: "Scribe v3",
+                id: "elevenlabs-direct/scribe-v3",
+                outsideRegion: true,
+                provider: "ElevenLabs",
+                retainsData: true,
+              },
+            ],
+          }
+        : undefined,
   );
+  const { destination } = defaultMessages.dictation;
+  await waitFor(() => {
+    expect(
+      view.getByRole("combobox", { name: destination.model }).textContent,
+    ).toBe("Scribe v3");
+  });
+  expect(
+    view.container.querySelector("#dictation-cloud-model-description"),
+  ).toBeNull();
+  const region = view.container.querySelector("#dictation-cloud-model-region");
+  const warning = view.getByRole("alert");
+  expect(region?.textContent).toBe(destination.outsideRegion);
+  expect(region?.parentElement).toBe(warning.parentElement);
+  expect(region?.nextElementSibling).toBe(warning);
+  expect(
+    view
+      .getByRole("combobox", { name: destination.model })
+      .getAttribute("aria-describedby"),
+  ).toBe("dictation-cloud-model-region dictation-cloud-model-warning");
 });
 
 test("a model whose provider keeps the audio is never shown as the fallback", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "transcription",
     {
       ...ENABLED_SNAPSHOT,
       cloudAccess: "available",
@@ -1428,7 +1776,8 @@ test("a model whose provider keeps the audio is never shown as the fallback", as
 });
 
 test("a model in the region adds no note", async () => {
-  const { getByText, queryByRole, queryByText } = await renderSetting(
+  const { getByText, queryByRole, queryByText } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, cloudAccess: "available", destination: "cloud" },
     (command) =>
       command === "dictation_get_cloud_models" ? CLOUD_MODELS : undefined,
@@ -1447,7 +1796,8 @@ test("a model in the region adds no note", async () => {
 
 test("a downloaded speech model can be removed, also while stella AI transcribes", async () => {
   const commands: string[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "transcription",
     { ...ENABLED_SNAPSHOT, destination: "cloud" },
     (command) => {
       commands.push(command);
@@ -1480,7 +1830,7 @@ test("a downloaded speech model can be removed, also while stella AI transcribes
 });
 
 test("the model cannot be removed while a dictation runs", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     phase: "recording",
   });
@@ -1512,7 +1862,7 @@ test("the retention warning shows only while the chosen model keeps the audio", 
     cloudModel: "elevenlabs-direct/scribe-v3",
     destination: "cloud",
   };
-  const view = await renderSetting(snapshot, (command) => {
+  const view = await renderTab("transcription", snapshot, (command) => {
     if (command === "dictation_get_cloud_models") {
       return models;
     }
@@ -1524,10 +1874,15 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   const { destination } = defaultMessages.dictation;
   await waitFor(() => {
     expect(view.getByRole("alert").textContent).toContain(
-      destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+      destination.retentionSummary.replace("{provider}", "ElevenLabs"),
     );
   });
 
+  expect(view.queryByText(destination.cloudDescription)).toBeNull();
+  const tab = view.getByRole("tab", {
+    name: `${tabNames.transcription}, ${destination.retainsData}`,
+  });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
   const listbox = await openSelect(view, destination.model);
   const other = within(listbox).getByRole("option", {
     name: "Voxtral Mini Transcribe",
@@ -1538,7 +1893,11 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   });
 
   await waitFor(() => {
+    expect(
+      view.getByRole("tab", { name: tabNames.transcription }),
+    ).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByText(destination.cloudDescription)).toBeTruthy();
   });
 });
 
@@ -1626,7 +1985,7 @@ test("a key the system also acts on offers its Keyboard settings until that is c
       return undefined;
     },
   );
-  const note = defaultMessages.dictation.holdKey.systemRespondsMac.replace(
+  const note = defaultMessages.dictation.holdKey.keyboardAction.replace(
     "{shortcut}",
     "fn",
   );
@@ -1684,14 +2043,19 @@ test("hands-free is explained for the chosen key and can be turned off", async (
     return undefined;
   });
 
+  const detail = view.getByRole("button", {
+    name: defaultMessages.dictation.keyMode.title,
+  });
+  fireEvent.click(detail);
   expect(
-    view.getByText(
+    await view.findByText(
       defaultMessages.dictation.keyMode.descriptionSpace.replaceAll(
         "{shortcut}",
         "fn",
       ),
     ),
   ).toBeTruthy();
+  fireEvent.click(detail);
   const listbox = await openSelect(
     view,
     defaultMessages.dictation.keyMode.title,
@@ -1817,7 +2181,8 @@ const sentWords = (payload: unknown): SentWord[] =>
 
 test("custom words are added and removed through the native side, which answers with the stored list", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole } = await renderSetting(
+  const { findByRole, getByRole } = await renderTab(
+    "words",
     ENABLED_SNAPSHOT,
     (command, payload) => {
       if (command !== "dictation_set_custom_words") {
@@ -1827,7 +2192,11 @@ test("custom words are added and removed through the native side, which answers 
       return { ...ENABLED_SNAPSHOT, customWords: sentWords(payload) };
     },
   );
-  const input = getByRole("textbox", { name: customWords.input });
+  const region = getByRole("region", { name: customWords.group });
+  const input = within(region).getByRole("textbox", {
+    name: customWords.input,
+    description: customWords.description,
+  });
 
   fireEvent.change(input, { target: { value: "  custom terms list " } });
   await act(async () => {
@@ -1842,6 +2211,9 @@ test("custom words are added and removed through the native side, which answers 
   ]);
   expect(input instanceof HTMLInputElement && input.value).toBe("");
   expect(input.getAttribute("maxlength")).toBe("100");
+  expect(
+    region.querySelector("#dictation-custom-words-detail")?.textContent,
+  ).toContain("1 of 100");
 
   await act(async () => {
     fireEvent.click(remove);
@@ -1850,9 +2222,40 @@ test("custom words are added and removed through the native side, which answers 
   expect(calls.at(-1)).toEqual({ words: [] });
 });
 
+test("a delayed removal leaves focus in the editor the user moved to", async () => {
+  const saved = Promise.withResolvers<typeof ENABLED_SNAPSHOT>();
+  const view = await renderTab(
+    "words",
+    {
+      ...ENABLED_SNAPSHOT,
+      customWords: [
+        { word: "Alice", misheard: [] },
+        { word: "Bob", misheard: [] },
+      ],
+    },
+    async (command) =>
+      command === "dictation_set_custom_words"
+        ? await saved.promise
+        : undefined,
+  );
+  const remove = view.getByRole("button", {
+    name: customWords.remove.replace("{word}", "Alice"),
+  });
+  const input = view.getByRole("textbox", { name: customWords.input });
+  remove.focus();
+  fireEvent.click(remove);
+  input.focus();
+  await act(async () => {
+    saved.resolve(ENABLED_SNAPSHOT);
+    await nextMacrotask();
+  });
+  expect(document.activeElement).toBe(input);
+});
+
 test("a custom word already listed, whatever its case, is not sent again", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole } = await renderSetting(
+  const { findByRole, getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Libeňská", misheard: [] }] },
     (command, payload) => {
       if (command === "dictation_set_custom_words") {
@@ -1878,7 +2281,7 @@ test("a full list of custom words takes no more", async () => {
     word: `w${index}`,
     misheard: [],
   }));
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     customWords: full,
   });
@@ -1898,7 +2301,8 @@ const misheard = customWords.misheard;
 
 test("a custom word's misheard forms are added and removed in place, and one already listed is refused", async () => {
   const calls: unknown[] = [];
-  const { findByRole, getByRole, queryByRole } = await renderSetting(
+  const { findByRole, getByRole, queryByRole } = await renderTab(
+    "words",
     {
       ...ENABLED_SNAPSHOT,
       customWords: [
@@ -2000,7 +2404,8 @@ test("a custom word's misheard forms are added and removed in place, and one alr
 test("a second save of the custom words waits for the first to answer", async () => {
   const calls: unknown[] = [];
   const answers: ((value: unknown) => void)[] = [];
-  const { getByRole } = await renderSetting(
+  const { getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers only when the test says.
     (command, payload): unknown => {
@@ -2038,7 +2443,8 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
   const calls: unknown[] = [];
   const answers: ((value: unknown) => void)[] = [];
   const transfer = customWords.transfer;
-  const { findByText, getByRole } = await renderSetting(
+  const { findByText, getByRole } = await renderTab(
+    "words",
     { ...ENABLED_SNAPSHOT, customWords: [{ word: "Věřitel", misheard: [] }] },
     // A native side that answers a save only when the test says.
     (command, payload): unknown => {
@@ -2068,7 +2474,10 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
   fireEvent.change(field, { target: { value: "dvorschak" } });
 
   await act(async () => {
-    fireEvent.click(getByRole("button", { name: transfer.import }));
+    fireEvent.click(getByRole("button", { name: transfer.options }));
+  });
+  await act(async () => {
+    fireEvent.click(getByRole("menuitem", { name: transfer.import }));
     await new Promise<void>((resolve) => {
       setImmediate(resolve);
     });
@@ -2090,7 +2499,7 @@ test("an import waits for a pending custom words save, and a form typed meanwhil
 });
 
 test("a custom word with all its misheard forms takes no more", async () => {
-  const { getByRole } = await renderSetting({
+  const { getByRole } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     customWords: [
       { word: "Věřitel", misheard: ["a1", "b1", "c1", "d1", "e1"] },
@@ -2115,13 +2524,13 @@ test("a custom word with all its misheard forms takes no more", async () => {
 });
 
 test("custom words are offered with the speech model on this computer and cleanup off, which spell with them", async () => {
-  const { queryByText } = await renderSetting({
+  const { queryByText } = await renderTab("words", {
     ...ENABLED_SNAPSHOT,
     cleanup: false,
     destination: "local",
   });
 
-  expect(queryByText(customWords.title)).not.toBeNull();
+  expect(queryByText(customWords.group)).not.toBeNull();
 });
 
 const { cleanupInstructions, cleanupModel } = defaultMessages.dictation;
@@ -2149,16 +2558,20 @@ const asked = (payload: unknown, field: string): unknown =>
 
 test("the speaker's instructions are saved when the field is left, and cleared when emptied", async () => {
   const saved: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_instructions") {
-      return undefined;
-    }
-    saved.push(payload);
-    return {
-      ...ENABLED_SNAPSHOT,
-      cleanupInstructions: asked(payload, "instructions"),
-    };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_instructions") {
+        return undefined;
+      }
+      saved.push(payload);
+      return {
+        ...ENABLED_SNAPSHOT,
+        cleanupInstructions: asked(payload, "instructions"),
+      };
+    },
+  );
   const field = view.getByRole("textbox", { name: cleanupInstructions.title });
   // The limit is counted in code points, as the contract counts it, so no
   // UTF-16 cap sits on the field.
@@ -2199,7 +2612,7 @@ test("the speaker's instructions are saved when the field is left, and cleared w
 });
 
 test("the instructions limit counts characters as code points", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT, () => undefined);
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, () => undefined);
   const field = view.getByRole("textbox", { name: cleanupInstructions.title });
   const value = () => (field instanceof HTMLTextAreaElement ? field.value : "");
   // 999 letters and one emoji: 1,000 code points, 1,001 UTF-16 units.
@@ -2216,7 +2629,8 @@ test("the instructions limit counts characters as code points", async () => {
 test("an edit made while a save is on its way is kept when the save returns", async () => {
   let answer: ((snapshot: unknown) => void) | undefined;
   // Answers a held promise for the save and nothing for any other command.
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     ENABLED_SNAPSHOT,
     (command, payload): unknown => {
       if (command !== "dictation_set_cleanup_instructions") {
@@ -2248,8 +2662,113 @@ test("an edit made while a save is on its way is kept when the save returns", as
   expect(value()).toBe("Use British spelling. Keep fragments.");
 });
 
+test("a refused switch stays at its saved value and reports the failure", async () => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
+    if (command === "dictation_set_cleanup") {
+      throw new TypeError("Refused");
+    }
+    return undefined;
+  });
+  const toggle = view.getByRole("switch", {
+    name: defaultMessages.dictation.cleanup.title,
+  });
+  fireEvent.click(toggle);
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+test("restoring saved instructions clears the refusal across tabs", async () => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
+    if (command === "dictation_set_cleanup_instructions") {
+      throw new TypeError("Refused");
+    }
+    return undefined;
+  });
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  await view.findByRole("alert");
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.blur(field);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("turning off cleanup discards a late refusal with its draft", async () => {
+  const write = Promise.withResolvers<unknown>();
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_set_cleanup_instructions") {
+      return await write.promise;
+    }
+    return command === "dictation_set_cleanup"
+      ? { ...ENABLED_SNAPSHOT, cleanup: false }
+      : undefined;
+  });
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  fireEvent.click(
+    view.getByRole("switch", { name: defaultMessages.dictation.cleanup.title }),
+  );
+  await waitFor(() => expect(field.isConnected).toBe(false));
+  await act(async () => {
+    write.reject(new TypeError("Refused"));
+    await nextMacrotask();
+  });
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
+test("a refused save remains visible outside the editor until retry", async () => {
+  const saved = Promise.withResolvers<unknown>();
+  const writes: unknown[] = [];
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    async (command, payload) => {
+      if (command !== "dictation_set_cleanup_instructions") {
+        return undefined;
+      }
+      writes.push(payload);
+      return writes.length === 2
+        ? { ...ENABLED_SNAPSHOT, cleanupInstructions: "Keep fragments." }
+        : await saved.promise;
+    },
+  );
+  const field = view.getByRole("textbox", { name: cleanupInstructions.title });
+  fireEvent.change(field, { target: { value: "Keep fragments." } });
+  fireEvent.blur(field);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  saved.reject(new TypeError("Refused"));
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  expect(view.getByRole("alert").textContent).toBe(
+    cleanupInstructions.saveFailed,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  // The outgoing panel stays mounted through its exit transition.
+  expect((await view.findByRole("alert")).textContent).toBe(
+    defaultMessages.clipboardSettings.errorSave,
+  );
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  await act(async () => {
+    fireEvent.blur(field);
+    await nextMacrotask();
+  });
+  expect(writes).toEqual([
+    { instructions: "Keep fragments." },
+    { instructions: "Keep fragments." },
+  ]);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.words }));
+  expect(view.queryByRole("alert")).toBeNull();
+});
+
 test("instructions the native side refuses say so beside the field", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT, (command) => {
     if (command === "dictation_set_cleanup_instructions") {
       throw new TypeError(
         "cleanup instructions are longer than stella AI accepts",
@@ -2271,16 +2790,20 @@ test("instructions the native side refuses say so beside the field", async () =>
 
 test("the speaker picks a cleanup model from the organization's list, or automatic", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command === "dictation_get_cleanup_models") {
-      return CLEANUP_MODELS;
-    }
-    if (command !== "dictation_set_cleanup_model") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...ENABLED_SNAPSHOT, cleanupModel: asked(payload, "model") };
-  });
+  const view = await renderTab(
+    "cleanup",
+    ENABLED_SNAPSHOT,
+    (command, payload) => {
+      if (command === "dictation_get_cleanup_models") {
+        return CLEANUP_MODELS;
+      }
+      if (command !== "dictation_set_cleanup_model") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...ENABLED_SNAPSHOT, cleanupModel: asked(payload, "model") };
+    },
+  );
   await view.findByRole("combobox", { name: cleanupModel.title });
   expect(
     view.container.querySelector("#dictation-cleanup-model-description")
@@ -2329,7 +2852,8 @@ test("the speaker picks a cleanup model from the organization's list, or automat
 });
 
 test("a chosen model the organization no longer offers reads as automatic, and the page says so", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanupModel: "openai::gpt-5" },
     (command) =>
       command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
@@ -2345,7 +2869,8 @@ test("a chosen model the organization no longer offers reads as automatic, and t
 });
 
 test("a stored model stays visible, as replaced by automatic, when the organization offers none", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanupModel: "openai::gpt-5" },
     (command) =>
       command === "dictation_get_cleanup_models" ? { models: [] } : undefined,
@@ -2361,7 +2886,8 @@ test("a stored model stays visible, as replaced by automatic, when the organizat
 });
 
 test("instructions and the model are offered only while cleanup runs", async () => {
-  const view = await renderSetting(
+  const view = await renderTab(
+    "cleanup",
     { ...ENABLED_SNAPSHOT, cleanup: false },
     (command) =>
       command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
@@ -2378,20 +2904,23 @@ const { instructionPhrases, stopPhrases, voicePhrases } =
 
 test("hands-free offers stop phrases: the built-in ones until the speaker lists their own", async () => {
   const saved: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_stop_phrases") {
-      return undefined;
-    }
-    saved.push(payload);
-    return {
-      ...ENABLED_SNAPSHOT,
-      stopPhrases: {
-        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
-        mode: "own",
-        phrases: ["hotovo, odeslat"],
-      },
-    };
-  });
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      if (command !== "dictation_set_stop_phrases") {
+        return undefined;
+      }
+      saved.push(payload);
+      return {
+        ...ENABLED_SNAPSHOT,
+        stopPhrases: {
+          builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+          mode: "own",
+          phrases: ["hotovo, odeslat"],
+        },
+      };
+    },
+  );
   const field = view.getByRole("textbox", { name: stopPhrases.phrases });
   expect(field.getAttribute("placeholder")).toBe(
     "konec diktátu\nend dictation\nstop dictation",
@@ -2426,23 +2955,30 @@ test("hands-free offers stop phrases: the built-in ones until the speaker lists 
 
 test("stop phrases can be turned off, and a list the native side refuses is said so", async () => {
   const saved: unknown[] = [];
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_stop_phrases") {
-      return undefined;
-    }
-    saved.push(payload);
-    const choice = asked(payload, "choice");
-    if (typeof choice === "object" && choice !== null && "phrases" in choice) {
-      throw new TypeError("a phrase needs at least two words");
-    }
-    return {
-      ...ENABLED_SNAPSHOT,
-      stopPhrases: {
-        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
-        mode: "off",
-      },
-    };
-  });
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      if (command !== "dictation_set_stop_phrases") {
+        return undefined;
+      }
+      saved.push(payload);
+      const choice = asked(payload, "choice");
+      if (
+        typeof choice === "object" &&
+        choice !== null &&
+        "phrases" in choice
+      ) {
+        throw new TypeError("a phrase needs at least two words");
+      }
+      return {
+        ...ENABLED_SNAPSHOT,
+        stopPhrases: {
+          builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+          mode: "off",
+        },
+      };
+    },
+  );
   const field = view.getByRole("textbox", { name: stopPhrases.phrases });
   fireEvent.change(field, { target: { value: "hotovo" } });
   await act(async () => {
@@ -2536,7 +3072,7 @@ test("an edit made while stop phrases save stays in the field", async () => {
 test("instruction phrases are offered with cleanup off too, and saved on their own command", async () => {
   const saved: unknown[] = [];
   const snapshot = { ...ENABLED_SNAPSHOT, cleanup: false };
-  const view = await renderSetting(snapshot, (command, payload) => {
+  const view = await renderTab("cleanup", snapshot, (command, payload) => {
     if (command !== "dictation_set_instruction_phrases") {
       return undefined;
     }
@@ -2564,6 +3100,9 @@ test("instruction phrases are offered with cleanup off too, and saved on their o
       { choice: { mode: "own", phrases: ["uprav to takto"] } },
     ]);
   });
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
   // Each list has its own row: the stop phrases' field is untouched.
   const stop = view.getByRole("textbox", { name: stopPhrases.phrases });
   expect(stop instanceof HTMLTextAreaElement && stop.value).toBe("");
@@ -2571,7 +3110,7 @@ test("instruction phrases are offered with cleanup off too, and saved on their o
 
 test("Windows says where the speech model runs, and why on the processor after a crash", async () => {
   const messages = defaultMessages.dictation.speechBackend;
-  const crashed = await renderSetting({
+  const crashed = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "cpuAfterGpuCrash",
   });
@@ -2583,7 +3122,7 @@ test("Windows says where the speech model runs, and why on the processor after a
 
   // One failed start moves only this session, so the lockout line is not
   // shown for it.
-  const failedNow = await renderSetting({
+  const failedNow = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "cpuForThisSession",
   });
@@ -2593,7 +3132,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   expect(failedNow.queryByText(messages.cpuAfterGpuCrash)).toBeNull();
   failedNow.unmount();
 
-  const gpu = await renderSetting({
+  const gpu = await renderTab("transcription", {
     ...ENABLED_SNAPSHOT,
     speechBackend: "gpu",
   });
@@ -2603,7 +3142,7 @@ test("Windows says where the speech model runs, and why on the processor after a
   gpu.unmount();
 
   // A Mac has no choice to show.
-  const mac = await renderSetting(ENABLED_SNAPSHOT);
+  const mac = await renderTab("transcription", ENABLED_SNAPSHOT);
   await waitFor(() => {
     expect(mac.getByText(defaultMessages.dictation.speechModel)).toBeTruthy();
   });
@@ -2619,12 +3158,12 @@ const placeDescription = (view: { container: HTMLElement }) =>
   view.container.querySelector("#dictation-cleanup-place-description");
 
 test("where cleanup runs is not offered without local agents, unless this computer was chosen before", async () => {
-  const view = await renderSetting(ENABLED_SNAPSHOT);
+  const view = await renderTab("cleanup", ENABLED_SNAPSHOT);
   expect(view.queryByRole("combobox", { name: cleanupPlace.title })).toBeNull();
   expect(view.getByText(cleanupInCloudDescription)).toBeTruthy();
   cleanup();
 
-  const chosen = await renderSetting({
+  const chosen = await renderTab("cleanup", {
     ...ENABLED_SNAPSHOT,
     cleanupPlace: "computer",
   });
@@ -2632,17 +3171,40 @@ test("where cleanup runs is not offered without local agents, unless this comput
     chosen.getByRole("combobox", { name: cleanupPlace.title }),
   ).toBeTruthy();
   expect(chosen.getByRole("note").textContent).toBe(
-    `${cleanupPlace.nowInCloud} ${cleanupPlace.reason.notOffered}`,
+    cleanupPlace.reason.notOffered,
   );
+});
+
+test("an older server names the feature that needs an update", async () => {
+  const snapshot = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: "serverUpdate" };
+  const failed = await renderSetting({ ...snapshot, failure: "serverUpdate" });
+  expect(failed.getByRole("status").textContent).toBe(
+    defaultMessages.dictation.failure.serverUpdate,
+  );
+  cleanup();
+  for (const cleanupPlaceChoice of ["automatic", "cloud", "computer"]) {
+    const view = await renderTab("cleanup", {
+      ...snapshot,
+      cleanupPlace: cleanupPlaceChoice,
+    });
+    expect(view.getByText(cleanupPlace.reason.serverUpdate)).toBeTruthy();
+    expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
+    cleanup();
+  }
 });
 
 test("a role without AI is told that no cleanup runs, not that the cloud does it", async () => {
   const withheld = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: "notPermitted" };
-  const view = await renderSetting(withheld);
+  const view = await renderTab("cleanup", withheld);
+  expect(view.getByText(cleanupPlace.reason.notPermitted)).toBeTruthy();
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
   expect(view.queryByRole("combobox", { name: cleanupPlace.title })).toBeNull();
   cleanup();
 
-  const chosen = await renderSetting({ ...withheld, cleanupPlace: "computer" });
+  const chosen = await renderTab("cleanup", {
+    ...withheld,
+    cleanupPlace: "computer",
+  });
   expect(chosen.getByRole("note").textContent).toBe(
     cleanupPlace.reason.notPermitted,
   );
@@ -2650,13 +3212,18 @@ test("a role without AI is told that no cleanup runs, not that the cloud does it
 
 test("the speaker chooses where cleanup runs, and the line says where the text goes", async () => {
   const picked: unknown[] = [];
-  const view = await renderSetting(PLACED_SNAPSHOT, (command, payload) => {
-    if (command !== "dictation_set_cleanup_place") {
-      return undefined;
-    }
-    picked.push(payload);
-    return { ...PLACED_SNAPSHOT, cleanupPlace: asked(payload, "place") };
-  });
+  const view = await renderTab(
+    "cleanup",
+    PLACED_SNAPSHOT,
+    (command, payload) => {
+      if (command !== "dictation_set_cleanup_place") {
+        return undefined;
+      }
+      picked.push(payload);
+      return { ...PLACED_SNAPSHOT, cleanupPlace: asked(payload, "place") };
+    },
+  );
+  expect(view.getByText(cleanupPlace.claudeAndCloud)).toBeTruthy();
   // Automatic follows Claude Code here, so the text goes to its account.
   expect(placeDescription(view)?.textContent).toBe(
     cleanupPlace.computerDescription,
@@ -2669,7 +3236,9 @@ test("the speaker chooses where cleanup runs, and the line says where the text g
   expect(options).toHaveLength(3);
   expect(options[0]?.getAttribute("aria-selected")).toBe("true");
   expect(options[0]?.textContent).toContain(cleanupModel.automatic);
-  expect(options[1]?.textContent).toBe(cleanupPlace.computer);
+  expect(options[1]?.textContent).toBe(
+    defaultMessages.agentSubscriptions.claudeCode.title,
+  );
   expect(options[2]?.textContent).toBe(cleanupPlace.cloud);
   const cloud = within(listbox).getByRole("option", {
     name: cleanupPlace.cloud,
@@ -2692,11 +3261,99 @@ test.each([
   ["Claude Code is not connected", { cleanupComputerMiss: "notConnected" }],
   ["a cloud model is chosen", { cleanupModel: "anthropic::claude-sonnet-4-5" }],
 ])("automatic says the text goes to the cloud when %s", async (_case, over) => {
-  const view = await renderSetting({ ...PLACED_SNAPSHOT, ...over });
+  const view = await renderTab("cleanup", { ...PLACED_SNAPSHOT, ...over });
   expect(placeDescription(view)?.textContent).toBe(
     cleanupPlace.cloudDescription,
   );
   expect(view.queryByRole("note")).toBeNull();
+});
+
+test("only the chosen model explains a switch from Claude Code to the cloud", async () => {
+  const view = await renderTab(
+    "cleanup",
+    {
+      ...PLACED_SNAPSHOT,
+      cleanupModel: "anthropic::claude-sonnet-4-5",
+    },
+    (command) =>
+      command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
+  );
+  const picker = await view.findByRole("combobox", {
+    name: cleanupModel.title,
+  });
+  expect(view.getByText(cleanupPlace.modelCloud).closest("li")).toBe(
+    picker.closest("li"),
+  );
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
+  expect(view.queryByText(cleanupPlace.claudeAndCloud)).toBeNull();
+});
+
+test("re-enabling cleanup waits for the current model list before naming a model", async () => {
+  const snapshot = {
+    ...PLACED_SNAPSHOT,
+    cleanupModel: "anthropic::claude-sonnet-4-5",
+  };
+  const pending = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const view = await renderTab(
+    "cleanup",
+    snapshot,
+    async (command, payload) => {
+      if (command === "dictation_get_cleanup_models") {
+        reads += 1;
+        return reads === 1 ? CLEANUP_MODELS : pending.promise;
+      }
+      if (command === "dictation_set_cleanup") {
+        return { ...snapshot, cleanup: asked(payload, "enabled") };
+      }
+      return undefined;
+    },
+  );
+  await view.findByText(cleanupPlace.modelCloud);
+  const toggle = view.getByRole("switch", {
+    name: defaultMessages.dictation.cleanup.title,
+  });
+  for (const enabled of [false, true]) {
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe(String(enabled)),
+    );
+  }
+  expect(reads).toBe(2);
+  expect(view.queryByRole("combobox", { name: cleanupModel.title })).toBeNull();
+  expect(view.getByText(cleanupPlace.nowInCloud)).toBeTruthy();
+  await act(async () => {
+    pending.resolve({ models: [] });
+    await pending.promise;
+  });
+  await view.findByText(cleanupModel.withdrawn);
+  expect(view.queryByText(cleanupPlace.modelCloud)).toBeNull();
+});
+
+test("a withdrawn choice leaves the cloud notice on the location row", async () => {
+  const view = await renderTab(
+    "cleanup",
+    {
+      ...PLACED_SNAPSHOT,
+      cleanupModel: "openai::gpt-5",
+    },
+    (command) =>
+      command === "dictation_get_cleanup_models" ? CLEANUP_MODELS : undefined,
+  );
+  await view.findByText(cleanupModel.withdrawn);
+  expect(view.getByText(cleanupPlace.nowInCloud).closest("li")).toBe(
+    view.getByRole("combobox", { name: cleanupPlace.title }).closest("li"),
+  );
+  expect(view.queryByText(cleanupPlace.modelCloud)).toBeNull();
+});
+
+test("disabled cleanup has no transfer notice", async () => {
+  const view = await renderTab("cleanup", {
+    ...PLACED_SNAPSHOT,
+    cleanup: false,
+  });
+  expect(view.queryByText(cleanupPlace.claudeAndCloud)).toBeNull();
+  expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
 });
 
 test.each([
@@ -2708,7 +3365,7 @@ test.each([
 ] as const)(
   "with this computer chosen, a last cleanup in the cloud says why: %s",
   async (reason, when) => {
-    const view = await renderSetting({
+    const view = await renderTab("cleanup", {
       ...PLACED_SNAPSHOT,
       cleanupFallback: reason,
       cleanupPlace: "computer",
@@ -2724,21 +3381,1035 @@ test.each([
 );
 
 test("a reason that still stands is said before any cleanup ran, and one that is gone is not", async () => {
-  const standing = await renderSetting({
+  const standing = await renderTab("cleanup", {
     ...PLACED_SNAPSHOT,
     cleanupComputerMiss: "notConnected",
     cleanupFallback: "slower",
     cleanupPlace: "computer",
   });
+  expect(standing.getByText(cleanupPlace.nowInCloud)).toBeTruthy();
   expect(standing.getByRole("note").textContent).toBe(
-    `${cleanupPlace.nowInCloud} ${cleanupPlace.reason.notConnected}`,
+    cleanupPlace.reason.notConnected,
   );
   cleanup();
 
-  const connected = await renderSetting({
+  const connected = await renderTab("cleanup", {
     ...PLACED_SNAPSHOT,
     cleanupFallback: "notConnected",
     cleanupPlace: "computer",
   });
   expect(connected.queryByRole("note")).toBeNull();
 });
+
+test("a microphone link still lets the speaker leave Basics if device discovery fails", async () => {
+  mockIPC((command) => {
+    if (command === "dictation_get_snapshot") {
+      return ENABLED_SNAPSHOT;
+    }
+    if (command === "dictation_learned_get") {
+      return { fixes: [] };
+    }
+    return undefined;
+  });
+  let acknowledged = false;
+  const content = () => (
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting
+        focus={acknowledged ? null : "microphone"}
+        onFocusShown={() => {
+          acknowledged = true;
+        }}
+      />
+    </DesktopIntlProvider>
+  );
+  const view = render(content());
+  const tab = await view.findByRole("tab", { name: tabNames.cleanup });
+  fireEvent.click(tab);
+  view.rerender(content());
+  expect(tab.getAttribute("aria-selected")).toBe("true");
+});
+
+test("the microphone test asks the OS for missing access", async () => {
+  const started = Promise.withResolvers<string>();
+  const requests: unknown[] = [];
+  mockIPC(
+    (command, payload) => {
+      if (command === "dictation_get_snapshot") {
+        return ENABLED_SNAPSHOT;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB",
+          devices: [],
+        };
+      }
+      if (
+        command === "dictation_test_microphone_start" &&
+        payload &&
+        "testId" in payload &&
+        typeof payload["testId"] === "string"
+      ) {
+        started.resolve(payload["testId"]);
+      }
+      if (command === "permissions_request") {
+        requests.push(payload);
+      }
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const view = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationSetting />
+    </DesktopIntlProvider>,
+  );
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  const testId = await started.promise;
+  await act(async () => {
+    await emit("dictation-microphone-level", {
+      testId,
+      device: "USB",
+      finished: false,
+      levelDb: -90,
+      peakDb: -90,
+      status: "accessNeeded",
+    });
+  });
+  fireEvent.click(await view.findByRole("button", { name: mic.checkAccess }));
+  await waitFor(() => expect(requests).toEqual([{ permission: "microphone" }]));
+});
+
+test("a microphone test waits for the selected device across tabs", async () => {
+  const write = Promise.withResolvers<unknown>();
+  const devices = {
+    chosenMissing: null,
+    defaultName: "Built in",
+    devices: [{ id: "usb", name: "USB", bluetooth: false }],
+  };
+  let chosen: string | null = null;
+  const starts: unknown[] = [];
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    async (command, payload) => {
+      if (command === "dictation_get_microphones") {
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_set_microphone") {
+        return await write.promise;
+      }
+      if (command === "dictation_test_microphone_start") {
+        starts.push(payload);
+      }
+      return undefined;
+    },
+  );
+  const mic = defaultMessages.dictation.microphone;
+  const button = () => view.getByRole("button", { name: mic.test });
+  await view.findByRole("combobox", { name: mic.title });
+  const options = await openSelect(view, mic.title);
+  const usb = within(options).getByRole("option", { name: "USB" });
+  await act(async () => {
+    fireEvent.pointerDown(usb, { pointerType: "mouse" });
+    fireEvent.click(usb);
+  });
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  expect(button().getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    chosen = "usb";
+    write.resolve({ ...devices, chosen });
+    await nextMacrotask();
+  });
+  fireEvent.click(button());
+  await waitFor(() =>
+    expect(starts).toEqual([{ id: "usb", testId: expect.any(String) }]),
+  );
+});
+
+test("returning to Basics keeps the microphone if a refresh fails", async () => {
+  let reads = 0;
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+    if (command !== "dictation_get_microphones") {
+      return undefined;
+    }
+    reads += 1;
+    return reads === 1
+      ? { chosen: null, chosenMissing: null, defaultName: "USB", devices: [] }
+      : null;
+  });
+  const mic = { name: defaultMessages.dictation.microphone.test };
+  await view.findByRole("button", mic);
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  await waitFor(() => expect(reads).toBe(2));
+  expect(view.getByRole("button", mic)).toBeTruthy();
+});
+
+test("returning to Basics waits for the previous microphone test to stop", async () => {
+  const started = Promise.withResolvers<null>();
+  const calls: string[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_get_microphones") {
+      return {
+        chosen: null,
+        chosenMissing: null,
+        defaultName: "USB",
+        devices: [],
+      };
+    }
+    if (command === "dictation_test_microphone_start") {
+      calls.push("start");
+      return await started.promise;
+    }
+    if (command === "dictation_test_microphone_stop") {
+      calls.push("stop");
+      return null;
+    }
+    return undefined;
+  });
+  const start = async () =>
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: defaultMessages.dictation.microphone.test,
+      }),
+    );
+  await start();
+  await waitFor(() => expect(calls).toEqual(["start"]));
+  fireEvent.click(view.getByRole("tab", { name: tabNames.cleanup }));
+  fireEvent.click(
+    view.getByRole("tab", { name: defaultMessages.dictation.groups.basics }),
+  );
+  await start();
+  await act(nextMacrotask);
+  expect(calls).toEqual(["start"]);
+  started.resolve(null);
+  await waitFor(() => expect(calls).toEqual(["start", "stop", "start"]));
+});
+
+/**
+ * Controls when each microphone-test event subscription resolves, delivers
+ * events only to live listeners, and records every unlisten.
+ */
+const microphoneSubscriptionHarness = () => {
+  type Entry = {
+    event: string;
+    eventId: number;
+    handlerId: number;
+    ready: PromiseWithResolvers<number>;
+    live: boolean;
+  };
+  let nextEventId = 1;
+  const entries = new Map<string, Entry>();
+  const unlistened: { event: string; eventId: number }[] = [];
+
+  const dispatch = (event: string, payload: unknown) => {
+    const entry = entries.get(event);
+    if (!entry?.live) {
+      return;
+    }
+    const internals: unknown = Reflect.get(window, "__TAURI_INTERNALS__");
+    if (typeof internals !== "object" || internals === null) {
+      return;
+    }
+    const runCallback: unknown = Reflect.get(internals, "runCallback");
+    if (typeof runCallback === "function") {
+      Reflect.apply(runCallback, internals, [
+        entry.handlerId,
+        {
+          event,
+          id: entry.eventId,
+          payload,
+        },
+      ]);
+    }
+  };
+
+  const resolveSubscription = async (event: string) => {
+    const entry = entries.get(event);
+    if (!entry) {
+      throw new TypeError(`Expected subscription for ${event}`);
+    }
+    await act(async () => {
+      entry.live = true;
+      entry.ready.resolve(entry.eventId);
+      await nextMacrotask();
+    });
+    return entry.eventId;
+  };
+
+  const handleEventCommand = (command: string, payload: unknown): unknown => {
+    if (
+      command === "plugin:event|listen" &&
+      typeof payload === "object" &&
+      payload !== null
+    ) {
+      const event = Reflect.get(payload, "event");
+      const handlerId = Reflect.get(payload, "handler");
+      if (
+        (event === "dictation-microphone-level" ||
+          event === "dictation-microphone-test-ended") &&
+        typeof handlerId === "number"
+      ) {
+        const eventId = nextEventId;
+        nextEventId += 1;
+        const ready = Promise.withResolvers<number>();
+        entries.set(event, { event, eventId, handlerId, ready, live: false });
+        return ready.promise;
+      }
+    }
+    if (
+      command === "plugin:event|unlisten" &&
+      typeof payload === "object" &&
+      payload !== null
+    ) {
+      const event = Reflect.get(payload, "event");
+      const eventId = Reflect.get(payload, "eventId");
+      if (typeof event === "string" && typeof eventId === "number") {
+        const entry = entries.get(event);
+        if (entry?.eventId === eventId) {
+          entry.live = false;
+        }
+        unlistened.push({ event, eventId });
+      }
+      return null;
+    }
+    return undefined;
+  };
+
+  return {
+    dispatch,
+    entries,
+    handleEventCommand,
+    resolveSubscription,
+    unlistened,
+  };
+};
+
+test.each([
+  [
+    "level first",
+    "dictation-microphone-level",
+    "dictation-microphone-test-ended",
+  ],
+  [
+    "ended first",
+    "dictation-microphone-test-ended",
+    "dictation-microphone-level",
+  ],
+])(
+  "a microphone test waits for both listeners (%s) before an instant lid-closed failure",
+  async (_order, firstEvent, secondEvent) => {
+    const harness = microphoneSubscriptionHarness();
+    const starts: unknown[] = [];
+    const view = await renderSetting(
+      ENABLED_SNAPSHOT,
+      (command, payload): unknown => {
+        const eventResult = harness.handleEventCommand(command, payload);
+        if (eventResult !== undefined) {
+          return eventResult;
+        }
+        if (command === "dictation_get_microphones") {
+          return {
+            chosen: null,
+            chosenMissing: null,
+            defaultName: "Built-in Microphone",
+            devices: [
+              {
+                bluetooth: false,
+                id: "coreaudio:BuiltInMicrophoneDevice",
+                name: "Built-in Microphone",
+              },
+            ],
+          };
+        }
+        if (command === "dictation_test_microphone_start") {
+          starts.push(payload);
+          const testId =
+            typeof payload === "object" && payload !== null
+              ? Reflect.get(payload, "testId")
+              : undefined;
+          // Instant failure: both events arrive right as start lands.
+          harness.dispatch("dictation-microphone-level", {
+            testId,
+            device: null,
+            finished: true,
+            levelDb: -90,
+            peakDb: -90,
+            status: "lidClosed",
+          });
+          harness.dispatch("dictation-microphone-test-ended", testId);
+          return null;
+        }
+        return undefined;
+      },
+    );
+
+    const mic = defaultMessages.dictation.microphone;
+    fireEvent.click(await view.findByRole("button", { name: mic.test }));
+    await waitFor(() => {
+      expect(harness.entries.has(firstEvent)).toBe(true);
+      expect(harness.entries.has(secondEvent)).toBe(true);
+    });
+
+    await harness.resolveSubscription(firstEvent);
+    expect(starts).toEqual([]);
+
+    await harness.resolveSubscription(secondEvent);
+    await waitFor(() => expect(starts).toHaveLength(1));
+    await waitFor(() => {
+      expect(
+        view.getByText(defaultMessages.dictation.notice.lidClosedBody),
+      ).toBeTruthy();
+      expect(view.getByRole("button", { name: mic.test })).toBeTruthy();
+    });
+  },
+);
+
+test("a microphone test that ends without any reading says it stopped early, not no sound", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        const testId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        harness.dispatch("dictation-microphone-test-ended", testId);
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+
+  await waitFor(() => {
+    expect(view.getByText(mic.interrupted)).toBeTruthy();
+    expect(
+      view.queryByText("No sound from System default (USB Mic)."),
+    ).toBeNull();
+    expect(view.getByRole("button", { name: mic.test })).toBeTruthy();
+  });
+});
+
+test("a dictation starting during a microphone test says it stopped early, not no sound", async () => {
+  const harness = microphoneSubscriptionHarness();
+  let activeTestId: unknown;
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        activeTestId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+  await waitFor(() => expect(activeTestId).toEqual(expect.any(String)));
+
+  await act(async () => {
+    harness.dispatch("dictation-microphone-level", {
+      testId: activeTestId,
+      device: "USB Mic",
+      finished: false,
+      levelDb: -60,
+      peakDb: -58,
+      status: "listening",
+    });
+    harness.dispatch("dictation-microphone-test-ended", activeTestId);
+    await nextMacrotask();
+  });
+
+  expect(view.getByText(mic.interrupted)).toBeTruthy();
+  expect(view.queryByText(/No sound/u)).toBeNull();
+  expect(view.getByRole("button", { name: mic.test })).toBeTruthy();
+});
+
+test("a refused microphone test start says it stopped early, not no sound", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        throw new Error("a dictation is recording");
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+
+  await waitFor(() => {
+    expect(view.getByText(mic.interrupted)).toBeTruthy();
+    expect(view.queryByText(/No sound/u)).toBeNull();
+    expect(view.getByRole("button", { name: mic.test })).toBeTruthy();
+  });
+});
+
+test("one failing subscription stops the microphone test early and cleans up the other listener", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const testCalls: string[] = [];
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      if (
+        command === "plugin:event|listen" &&
+        typeof payload === "object" &&
+        payload !== null &&
+        Reflect.get(payload, "event") === "dictation-microphone-test-ended"
+      ) {
+        throw new TypeError("event listen failed");
+      }
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command.startsWith("dictation_test_microphone_")) {
+        testCalls.push(command);
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+  });
+  const levelId = await harness.resolveSubscription(
+    "dictation-microphone-level",
+  );
+
+  await waitFor(() => {
+    expect(view.getByText(mic.interrupted)).toBeTruthy();
+    expect(view.queryByText(/No sound/u)).toBeNull();
+    expect(harness.unlistened).toContainEqual({
+      event: "dictation-microphone-level",
+      eventId: levelId,
+    });
+  });
+  expect(testCalls).toEqual([]);
+});
+
+test("a late ended from the previous test does not stop a new microphone test", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const startedIds: unknown[] = [];
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        startedIds.push(
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined,
+        );
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  const startAndSubscribe = async () => {
+    fireEvent.click(await view.findByRole("button", { name: mic.test }));
+    await harness.resolveSubscription("dictation-microphone-level");
+    await harness.resolveSubscription("dictation-microphone-test-ended");
+  };
+
+  await startAndSubscribe();
+  await waitFor(() => expect(startedIds).toHaveLength(1));
+  fireEvent.click(view.getByRole("button", { name: mic.stopTest }));
+
+  await startAndSubscribe();
+  await waitFor(() => expect(startedIds).toHaveLength(2));
+
+  await act(async () => {
+    harness.dispatch("dictation-microphone-test-ended", startedIds[0]);
+    harness.dispatch("dictation-microphone-test-ended", undefined);
+    await nextMacrotask();
+  });
+
+  expect(view.getByRole("button", { name: mic.stopTest })).toBeTruthy();
+  expect(view.queryByText(mic.interrupted)).toBeNull();
+});
+
+test("a really silent microphone still says no sound", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        const testId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        harness.dispatch("dictation-microphone-level", {
+          testId,
+          device: "USB Mic",
+          finished: true,
+          levelDb: -90,
+          peakDb: -90,
+          status: "silent",
+        });
+        harness.dispatch("dictation-microphone-test-ended", testId);
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+
+  await waitFor(() => {
+    expect(view.getByText("No sound from USB Mic.")).toBeTruthy();
+    expect(view.queryByText(mic.interrupted)).toBeNull();
+  });
+});
+
+test("stopping a microphone test shows no sentence", async () => {
+  const harness = microphoneSubscriptionHarness();
+  let activeTestId: unknown;
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return {
+          chosen: null,
+          chosenMissing: null,
+          defaultName: "USB Mic",
+          devices: [],
+        };
+      }
+      if (command === "dictation_test_microphone_start") {
+        activeTestId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+  await waitFor(() => expect(activeTestId).toEqual(expect.any(String)));
+
+  await act(async () => {
+    harness.dispatch("dictation-microphone-level", {
+      testId: activeTestId,
+      device: "USB Mic",
+      finished: false,
+      levelDb: -60,
+      peakDb: -58,
+      status: "listening",
+    });
+    await nextMacrotask();
+  });
+
+  fireEvent.click(view.getByRole("button", { name: mic.stopTest }));
+  await act(async () => {
+    harness.dispatch("dictation-microphone-test-ended", activeTestId);
+    await nextMacrotask();
+  });
+
+  expect(view.getByRole("button", { name: mic.test })).toBeTruthy();
+  expect(view.queryByText(mic.interrupted)).toBeNull();
+  expect(view.queryByText(/No sound/u)).toBeNull();
+});
+
+const INPUT_FIX_CASES = [
+  {
+    button: () => defaultMessages.dictation.notice.chooseMicrophone,
+    failure: "lidClosed" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () =>
+      DESKTOP_PLATFORM === "mac"
+        ? defaultMessages.dictation.notice.openSettingsMac
+        : defaultMessages.dictation.notice.openSettingsPc,
+    failure: "microphone" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () => defaultMessages.dictation.notice.chooseMicrophone,
+    failure: "microphoneSilent" as const,
+    otherButton: () => /sound settings/iu,
+    otherDevice: "USB Mic",
+    otherFailure: "nothingHeard" as const,
+  },
+  {
+    button: () =>
+      DESKTOP_PLATFORM === "mac"
+        ? defaultMessages.dictation.notice.openSoundMac
+        : defaultMessages.dictation.notice.openSoundPc,
+    failure: "nothingHeard" as const,
+    otherButton: () => defaultMessages.dictation.notice.chooseMicrophone,
+    otherDevice: "Other Mic",
+    otherFailure: "lidClosed" as const,
+  },
+] as const;
+
+type InputFixKind = (typeof INPUT_FIX_CASES)[number]["failure"];
+
+const INPUT_FIX_BY_KIND = {
+  lidClosed: "chooseMicrophone",
+  microphone: "openSettings",
+  microphoneSilent: "chooseMicrophone",
+  nothingHeard: "openSound",
+} as const satisfies Record<InputFixKind, string>;
+
+const isInputFixKind = (value: unknown): value is InputFixKind =>
+  value === "lidClosed" ||
+  value === "microphone" ||
+  value === "microphoneSilent" ||
+  value === "nothingHeard";
+
+const requestedNoticeKind = (payload: unknown): InputFixKind | null => {
+  if (typeof payload !== "object" || payload === null || !("kind" in payload)) {
+    return null;
+  }
+  return isInputFixKind(payload.kind) ? payload.kind : null;
+};
+
+test.each(INPUT_FIX_CASES)(
+  "a repeated $failure failure after another notice within 30 s keeps its own button and action",
+  async ({ button, failure, otherButton, otherDevice, otherFailure }) => {
+    let currentFailure: InputFixKind = failure;
+    // Simulates the rate-limited notice panel: `lastNotice` updates to
+    // `otherFailure` and stays there when `failure` repeats within 30 s,
+    // while `dictation_notice_get_state` resolves the requested `kind`.
+    let lastNotice: {
+      inputDevice: string | null;
+      kind: InputFixKind;
+    } = {
+      inputDevice: null,
+      kind: failure,
+    };
+    const noticeReads: unknown[] = [];
+    const responds: unknown[] = [];
+    mockIPC(
+      (command, payload) => {
+        if (command === "dictation_get_snapshot") {
+          return { ...ENABLED_SNAPSHOT, failure: currentFailure };
+        }
+        if (command === "dictation_learned_get") {
+          return { fixes: [] };
+        }
+        if (command === "dictation_notice_get_state") {
+          noticeReads.push(payload);
+          const kind = requestedNoticeKind(payload) ?? lastNotice.kind;
+          return {
+            fix: INPUT_FIX_BY_KIND[kind],
+            inputDevice:
+              lastNotice.kind === kind ? lastNotice.inputDevice : null,
+            kind,
+            missing: null,
+          };
+        }
+        if (command === "dictation_notice_respond") {
+          responds.push(payload);
+          return null;
+        }
+        return undefined;
+      },
+      { shouldMockEvents: true },
+    );
+
+    const view = render(
+      <DesktopIntlProvider language="en" messages={defaultMessages}>
+        <DictationSetting />
+      </DesktopIntlProvider>,
+    );
+
+    await view.findByRole("button", { name: button() });
+
+    // 2. Another notice arrives and becomes the last notice shown.
+    currentFailure = otherFailure;
+    lastNotice = {
+      inputDevice: otherDevice,
+      kind: otherFailure,
+    };
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    await view.findByRole("button", { name: otherButton() });
+
+    // 3. The original failure repeats within 30 s: the notice panel still
+    //    holds `otherFailure`, yet the button under this failure line must
+    //    match `failure` and run its own action.
+    currentFailure = failure;
+    await act(async () => {
+      await emit("dictation-changed");
+    });
+    const fixButton = await view.findByRole("button", { name: button() });
+    expect(view.queryByRole("button", { name: otherButton() })).toBeNull();
+    expect(view.queryByText(new RegExp(otherDevice, "u"))).toBeNull();
+
+    fireEvent.click(fixButton);
+    await waitFor(() => {
+      expect(responds).toEqual([{ action: "fix", kind: failure }]);
+    });
+    expect(noticeReads.at(-1)).toEqual({ kind: failure });
+  },
+);
+
+test("choosing another microphone clears a failed test message from the previous one", async () => {
+  const harness = microphoneSubscriptionHarness();
+  const devices = {
+    chosenMissing: null,
+    defaultName: "Built-in Microphone",
+    devices: [
+      { id: "builtin", name: "Built-in Microphone", bluetooth: false },
+      { id: "usb", name: "USB", bluetooth: false },
+    ],
+  };
+  let chosen: string | null = "builtin";
+  const view = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (command, payload): unknown => {
+      const eventResult = harness.handleEventCommand(command, payload);
+      if (eventResult !== undefined) {
+        return eventResult;
+      }
+      if (command === "dictation_get_microphones") {
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_set_microphone") {
+        const nextId: unknown =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "id")
+            : null;
+        chosen = typeof nextId === "string" ? nextId : null;
+        return { ...devices, chosen };
+      }
+      if (command === "dictation_test_microphone_start") {
+        const testId =
+          typeof payload === "object" && payload !== null
+            ? Reflect.get(payload, "testId")
+            : undefined;
+        harness.dispatch("dictation-microphone-level", {
+          testId,
+          device: null,
+          finished: true,
+          levelDb: -90,
+          peakDb: -90,
+          status: "zeros",
+        });
+        harness.dispatch("dictation-microphone-test-ended", testId);
+        return null;
+      }
+      return undefined;
+    },
+  );
+
+  const mic = defaultMessages.dictation.microphone;
+  fireEvent.click(await view.findByRole("button", { name: mic.test }));
+  await waitFor(() => {
+    expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+    expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+  });
+  await harness.resolveSubscription("dictation-microphone-level");
+  await harness.resolveSubscription("dictation-microphone-test-ended");
+
+  await view.findByText("No sound from Built-in Microphone.");
+
+  const options = await openSelect(view, mic.title);
+  const usb = within(options).getByRole("option", { name: "USB" });
+  await act(async () => {
+    fireEvent.pointerDown(usb, { pointerType: "mouse" });
+    fireEvent.click(usb);
+  });
+
+  await waitFor(() => {
+    expect(view.queryByText(/No sound/u)).toBeNull();
+  });
+});
+
+test.each(["stop", "unmount"] as const)(
+  "a %s while subscribing starts no microphone test and leaves no listener",
+  async (action) => {
+    const harness = microphoneSubscriptionHarness();
+    const testCalls: string[] = [];
+    const view = await renderSetting(
+      ENABLED_SNAPSHOT,
+      (command, payload): unknown => {
+        const eventResult = harness.handleEventCommand(command, payload);
+        if (eventResult !== undefined) {
+          return eventResult;
+        }
+        if (command === "dictation_get_microphones") {
+          return {
+            chosen: null,
+            chosenMissing: null,
+            defaultName: "USB Mic",
+            devices: [],
+          };
+        }
+        if (command.startsWith("dictation_test_microphone_")) {
+          testCalls.push(command);
+          return null;
+        }
+        return undefined;
+      },
+    );
+
+    const mic = defaultMessages.dictation.microphone;
+    fireEvent.click(await view.findByRole("button", { name: mic.test }));
+    await waitFor(() => {
+      expect(harness.entries.has("dictation-microphone-level")).toBe(true);
+      expect(harness.entries.has("dictation-microphone-test-ended")).toBe(true);
+    });
+
+    const firstId = await harness.resolveSubscription(
+      "dictation-microphone-level",
+    );
+    expect(testCalls).toEqual([]);
+
+    if (action === "stop") {
+      fireEvent.click(view.getByRole("button", { name: mic.stopTest }));
+    } else {
+      view.unmount();
+    }
+    const secondId = await harness.resolveSubscription(
+      "dictation-microphone-test-ended",
+    );
+
+    await waitFor(() => {
+      expect(harness.unlistened).toContainEqual({
+        event: "dictation-microphone-level",
+        eventId: firstId,
+      });
+      expect(harness.unlistened).toContainEqual({
+        event: "dictation-microphone-test-ended",
+        eventId: secondId,
+      });
+    });
+    expect(testCalls).toEqual([]);
+  },
+);

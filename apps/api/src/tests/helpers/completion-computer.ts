@@ -217,6 +217,9 @@ export const serveCompletions = (
         .where(
           and(
             eq(desktopRunnerRuns.desktopId, binding.desktopId),
+            // Only a new assignment needs its payload. Completed answers
+            // accumulate throughout a batch on this computer.
+            eq(desktopRunnerRuns.state, "assigned"),
             eq(desktopRunnerCommands.kind, "run.start"),
           ),
         );

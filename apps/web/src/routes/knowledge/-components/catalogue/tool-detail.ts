@@ -36,6 +36,7 @@ export const getToolDetailPayload = (
     ...(activeSkill === undefined ? {} : { activeSkill }),
     iconHint: {
       icon: entry.icon,
+      skillIcon: entry.skillIcon,
       iconUrl: entry.iconUrl ?? null,
     },
   };

@@ -17,6 +17,5 @@ test("the law-host suite exercises the deepest app-frame declaration", () => {
 });
 
 await declareRouteShellProviderFixture({
-  mode: "public-knowledge",
   suite: "law-hosts",
 });

@@ -147,13 +147,6 @@ const SettingsScreen = () => {
           </View>
         ) : null}
 
-        {session !== null && state.status === "signed-in" ? (
-          <LawSuggestionsOnComputerSetting
-            key={`law-suggestions-${session.signInId}`}
-            store={lawSuggestionComputerFor(state.source)}
-          />
-        ) : null}
-
         {session === null ? null : (
           <DevicePrivacySetting
             key={`privacy-${session.signInId}`}
@@ -163,6 +156,13 @@ const SettingsScreen = () => {
 
         {Platform.OS === "ios" && TIMER_ACTIVITY_PUSH && session !== null ? (
           <TimerDetailsSetting key={session.signInId} session={session} />
+        ) : null}
+
+        {session !== null && state.status === "signed-in" ? (
+          <LawSuggestionsOnComputerSetting
+            key={`law-suggestions-${session.signInId}`}
+            store={lawSuggestionComputerFor(state.source)}
+          />
         ) : null}
 
         <View className="gap-2">
@@ -263,6 +263,9 @@ const AccountSheet = ({
 }) => {
   const t = useTranslations();
   const ui = useUiColors();
+  const openProfile = () => {
+    void WebBrowser.openBrowserAsync(accountPageUrl(session.issuer));
+  };
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
       <SheetPopup>
@@ -275,16 +278,19 @@ const AccountSheet = ({
             <Text variant="caption">{t("settings.server")}</Text>
             <Text selectable>{serverUrl}</Text>
           </View>
+          <Button
+            icon={<ExternalLinkIcon color={ui.foreground} size={16} />}
+            onPress={openProfile}
+            variant="outline"
+          >
+            {t("settings.manageProfile")}
+          </Button>
           <View className="gap-2">
             <Button
               icon={
                 <ExternalLinkIcon color={ui.destructiveForeground} size={16} />
               }
-              onPress={() => {
-                void WebBrowser.openBrowserAsync(
-                  accountPageUrl(session.issuer),
-                );
-              }}
+              onPress={openProfile}
               variant="destructive-outline"
             >
               {t("settings.deleteAccount")}
@@ -316,7 +322,12 @@ const DictationSheet = ({
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{t("settings.dictationTitle")}</SheetTitle>
-          <SheetClose>{t("signIn.done")}</SheetClose>
+          <SheetClose
+            variant="plain"
+            className="min-h-11 min-w-11 items-end justify-center"
+          >
+            {t("signIn.done")}
+          </SheetClose>
         </SheetHeader>
         <ScrollView
           alwaysBounceVertical={false}
@@ -349,18 +360,17 @@ const NotificationsSheet = ({
       <SheetPopup>
         <SheetHeader>
           <SheetTitle>{t("notifications.title")}</SheetTitle>
-          <SheetClose>{t("signIn.done")}</SheetClose>
+          <SheetClose
+            variant="plain"
+            className="min-h-11 min-w-11 items-end justify-center"
+          >
+            {t("signIn.done")}
+          </SheetClose>
         </SheetHeader>
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerStyle={{ paddingBottom: 24 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <NotificationPreferencesSetting
-            phonePush={getPhonePush()}
-            store={store}
-          />
-        </ScrollView>
+        <NotificationPreferencesSetting
+          phonePush={getPhonePush()}
+          store={store}
+        />
       </SheetPopup>
     </Sheet>
   );

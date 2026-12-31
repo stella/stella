@@ -12,6 +12,7 @@ import { ModelPdf } from "@/api/lib/files/visible-pdf";
 export const generateBBoxes = async ({
   abortSignal,
   deadlineMs,
+  usageMetering,
   admission,
   justificationId,
   organizationId,
@@ -42,6 +43,7 @@ export const generateBBoxes = async ({
     deadlineMs,
     justificationId,
     organizationId,
+    usageMetering,
     admission,
     orgAIConfig: orgAIConfig ?? null,
     managedAIResidency,

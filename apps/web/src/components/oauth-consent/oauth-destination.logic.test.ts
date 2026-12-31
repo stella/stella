@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { classifyOAuthDestination } from "@/components/oauth-consent/oauth-destination.logic";
+import {
+  classifyOAuthDestination,
+  oauthReturnAddresses,
+} from "@/components/oauth-consent/oauth-destination.logic";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
 const info = (redirectTargets: string[]): OAuthConsentInfo => ({
@@ -8,6 +11,24 @@ const info = (redirectTargets: string[]): OAuthConsentInfo => ({
   redirectTargets,
   clientIdHost: null,
   aiClientAccess: "allowed",
+  heldScopes: [],
+});
+
+describe("the address an app returns to", () => {
+  test.each([
+    ["myapp://callback/done", "myapp://callback"],
+    ["com.example.app:/done", "com.example.app:"],
+    ["https://app.example/callback", "app.example"],
+  ])("%s is named as %s, without the other registered ones", (uri, named) => {
+    const registered = info(["app.example", "myapp://callback"]);
+    expect(oauthReturnAddresses(registered, uri)).toEqual([named]);
+  });
+
+  test("the registered ones stand in when the request names none", () => {
+    expect(oauthReturnAddresses(info(["app.example"]), null)).toEqual([
+      "app.example",
+    ]);
+  });
 });
 
 describe("OAuth destination classification", () => {
@@ -19,6 +40,18 @@ describe("OAuth destination classification", () => {
     ).toBe("loopback");
     expect(
       classifyOAuthDestination(consentInfo, "https://app.example/callback"),
+    ).toBe("hosted");
+  });
+
+  test("a scheme of its own belongs to an installed app, and only alone", () => {
+    const hosted = info(["app.example"]);
+    for (const uri of ["myapp://callback/done", "com.example.app:/done"]) {
+      expect(classifyOAuthDestination(hosted, uri)).toBe("app");
+    }
+    const registered = info(["myapp://callback", "com.example.app:"]);
+    expect(classifyOAuthDestination(registered, null)).toBe("app");
+    expect(
+      classifyOAuthDestination(info(["myapp://callback", "app.example"]), null),
     ).toBe("hosted");
   });
 

@@ -99,6 +99,7 @@ import { emitCaseLawResearchCellsMetric } from "@/api/lib/observability/request-
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { getTanStackTextModelInfoForTask } from "@/api/lib/tanstack-ai-models";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import {
   decodeSystemOneAnswers,
   planSystemOneAnswers,
@@ -427,7 +428,7 @@ const answerDecision = async (
       safeDb,
       serviceTier: "standard",
       userId: input.userId,
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
     },
   } as const satisfies Parameters<typeof createTanStackAIAnalyticsCallbacks>[0];
 
@@ -471,7 +472,7 @@ const answerDecision = async (
       safeDb,
       serviceTier: "standard",
       userId: input.userId,
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
     },
   });
   const settled = tier.outcomes;

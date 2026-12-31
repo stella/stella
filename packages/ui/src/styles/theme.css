@@ -17,6 +17,11 @@
 @import "./inline-rename.css";
 @import "./collapsible.css";
 @import "./matter-tile.css";
+/* `soft-surface.css` imports `shadows.css`, so every shadow token loads once. */
+@import "./soft-surface.css";
+@import "./shadows-theme.css";
+@import "./text-scale-theme.css";
+@import "./motion-theme.css";
 @import "../components/animated-preview.css";
 @import "../components/brand-opening.css";
 @import "../components/rows/rows.css";
@@ -28,20 +33,6 @@
   --font-sans:
     "DM Sans", "Noto Sans Arabic", ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  /* Below Tailwind's `text-xs`: badges, counts, and captions. */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
-  /* A row's description: consequences about privacy, recording and
-     security read at 13px, not 12px (`@stll/ui/rows`). */
-  --text-desc: 0.8125rem;
-  --text-desc--line-height: 1.125rem;
-  /* Floating surfaces (cards, previews, docked bars) share one elevation. */
-  --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
-  --shadow-floating-ring:
-    0 0 0 1px rgb(0 0 0 / 0.02), 0 1px 2px rgb(0 0 0 / 0.03),
-    0 8px 20px rgb(0 0 0 / 0.05);
   /* A small tile that stands on the page by itself (OutcomeScreen): a hairline
      ring, a contact shadow and a soft drop, each light enough to read as
      one crisp edge; the dark scheme swaps in a faint top highlight. */
@@ -91,69 +82,6 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  /* Closed-form spring step responses sampled into linear():
-     spring moves (damping 0.75, ~2.8% overshoot); smooth enters (critical damping, no overshoot). */
-  --ease-spring: linear(
-    0,
-    0.053,
-    0.177,
-    0.33,
-    0.486,
-    0.627,
-    0.746,
-    0.84,
-    0.911,
-    0.961,
-    0.995,
-    1.014,
-    1.025,
-    1.028,
-    1.028,
-    1.024,
-    1.02,
-    1.016,
-    1.012,
-    1.008,
-    1.005,
-    1.003,
-    1.001,
-    1,
-    1
-  );
-  --ease-smooth: linear(
-    0,
-    0.059,
-    0.185,
-    0.328,
-    0.464,
-    0.583,
-    0.681,
-    0.759,
-    0.82,
-    0.867,
-    0.902,
-    0.929,
-    0.948,
-    0.963,
-    0.973,
-    0.981,
-    0.986,
-    0.99,
-    0.993,
-    0.995,
-    0.997,
-    0.998,
-    0.998,
-    0.999,
-    1
-  );
-  /* UI easing. Surfaces that enter or exit use ease-out: a strong curve that
-     responds at once and settles softly. Movement on screen uses ease-in-out.
-     Overriding Tailwind's own names keeps `ease-out`/`ease-in-out` and every
-     transition without an explicit curve on these values. Never `ease-in` for
-     UI (no-layout-motion-classes rejects it). */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --default-transition-timing-function: var(--ease-out);
   --animate-skeleton: skeleton 2s -1s infinite linear;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
@@ -233,7 +161,7 @@
   --animate-text-fade: text-fade 200ms ease-out both;
   /* SwapText: a live label rolls over, the old one lifting out as the new
      one rises in, softened by a slight blur. */
-  --animate-swap-in: swap-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-swap-in: swap-in 280ms var(--ease-out) both;
   --animate-swap-out: swap-out 200ms ease-in both;
   @keyframes swap-in {
     from {
@@ -345,6 +273,14 @@
 }
 
 :root {
+  /* The floating dictation surface stays dark over any destination app. */
+  --dictation-surface: #0c0c0e;
+  --dictation-text: #f2f2f3;
+  --dictation-finish: #ff6961;
+  --dictation-edge: #ffffff2e;
+  --dictation-shadow: #0007;
+  --dictation-menu-hover: #ffffff1a;
+
   /* Charts take the palette in its own order: neighbours stay apart for
      colour-blind readers, so a chart never picks a colour out of turn. */
   --chart-1: var(--sky-day-main);
@@ -950,8 +886,25 @@
    * content (the CSS form of dir="auto") so the value keeps its order.
    * Scoped to `.truncate` (single-value displays) to avoid touching
    * mixed-direction running text, which should use <bdi> instead. */
-  html[dir="rtl"] :where(.truncate) {
+  /* A bdi already isolates its value. With no strong character outside it,
+   * plaintext would align the whole title to the left in an RTL row. */
+  html[dir="rtl"] :where(.truncate:not(:has(> bdi:only-child))) {
     unicode-bidi: plaintext;
+  }
+  /* An isolated bdi leaves the clipping line without a direction, so a value
+   * that reads against the page would lose its start. Alone in the box, its
+   * text sets the line's direction; the box keeps its own direction for
+   * margins and padding, and the text the side its parent aligns to.
+   * TruncatedText marks the box: a bdi inside a sentence stays isolated. */
+  :where(.truncate[data-lone-value]:has(> bdi:only-child)) {
+    unicode-bidi: plaintext;
+    text-align: match-parent;
+    /* stylelint-disable-next-line declaration-property-value-no-unknown -- Chromium's only name for the value */
+    text-align: -webkit-match-parent;
+  }
+  :where(.truncate[data-lone-value] > bdi:only-child) {
+    unicode-bidi: normal;
+    direction: inherit;
   }
 
   /* The skeleton shimmer sweeps a fixed physical direction; mirror it

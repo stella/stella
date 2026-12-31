@@ -375,17 +375,12 @@ describe("buildTemplatePlan, parties headed by a number", () => {
     const { plan } = build(manifest, "keepSource", { profile: plain });
     const item = itemOf(plan, manifest, "Alfa s.r.o.");
     expect(item?.styleId).toBe(PROFILE.roles.party?.styleId);
-    // By a list level or as text: the number is not lost.
-    expect(
-      (item?.numbering ?? null) !== null || item?.labelAsText === true,
-    ).toBe(true);
-    // A number written as text hangs as a clause's does, so the party's
-    // name stands at one tab stop.
-    if (item?.labelAsText === true) {
-      const clause = PROFILE.roles.clause1?.numbering?.indent;
-      expect(item.indent?.left).toBe(clause?.left ?? undefined);
-      expect(item.indent?.hanging).toBe(clause?.hanging ?? undefined);
-    }
+    // The number comes from a list level, not from text.
+    expect(item?.numbering).toEqual({ numId: 18, ilvl: 5 });
+    expect(item?.labelAsText).toBeUndefined();
+    expect(plan.numberingPatches?.filter(({ ilvl }) => ilvl === 5)).toEqual([
+      { abstractNumId: 4, ilvl: 5, numFmt: "decimal", lvlText: "%6." },
+    ]);
   });
 });
 

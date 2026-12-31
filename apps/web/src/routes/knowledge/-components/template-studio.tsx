@@ -24,6 +24,7 @@ import { isClauseSlotName, isFieldPath } from "@stll/template-conditions";
 import { BracesIcon, RepeatIcon, SplitIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useDocxShapeSafety } from "@/components/docx/use-docx-shape-safety";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 
@@ -300,14 +301,20 @@ const openTemplateOf = (search: object) =>
 export const TemplateStudioPage = ({
   templateId,
   manifest,
+  updatedAt,
   ...surface
 }: TemplateStudioSurfaceProps & {
   templateId: string;
   manifest: unknown;
+  updatedAt: string;
 }) => {
   // Seeded once: editing the manifest in the tab must not start it over.
   const [studio] = useState(() =>
-    createTemplateStudio({ templateId, fields: parseFields(manifest) }),
+    createTemplateStudio({
+      templateId,
+      updatedAt,
+      fields: parseFields(manifest),
+    }),
   );
   return (
     <TemplateStudioContext value={studio}>
@@ -409,6 +416,7 @@ const TemplateStudioSurface = ({
   }, [patchUi, hasSelection]);
 
   const [docBuffer, setDocBuffer] = useState<ArrayBuffer | null>(null);
+  const shapesAllowed = useDocxShapeSafety(docBuffer);
   // The editor keeps the document it opened, so a saved one is not read back.
   const {
     data: loadedBuffer,
@@ -483,7 +491,7 @@ const TemplateStudioSurface = ({
   // read directives. Force the view once the document is loaded (the editor
   // mounts lazily, so poll the ref until it's available).
   useExternalSyncEffect(() => {
-    if (!docBuffer) {
+    if (!docBuffer || shapesAllowed !== true) {
       return undefined;
     }
     let raf = 0;
@@ -496,7 +504,7 @@ const TemplateStudioSurface = ({
     };
     ensure();
     return () => cancelAnimationFrame(raf);
-  }, [docBuffer]);
+  }, [docBuffer, shapesAllowed]);
 
   const setOutline = useTemplateStudioState((s) => s.setOutline);
 
@@ -1084,6 +1092,9 @@ const TemplateStudioSurface = ({
   const saveDocument = useSaveTemplateDocument(templateId);
 
   const handleSave = async (): Promise<boolean> => {
+    if (!shapesAllowed) {
+      return false;
+    }
     const editor = editorRef.current;
     if (!editor) {
       return false;
@@ -1129,7 +1140,7 @@ const TemplateStudioSurface = ({
       if (hasUnsavedEditorChanges(editor)) {
         studio.getState().markDirty();
       }
-      const bytes = await editor.save();
+      const bytes = await editor.save({ selective: false });
       if (!bytes) {
         notifyUserProblem("template-save", t("templates.saveFailed"));
         return false;
@@ -1140,7 +1151,12 @@ const TemplateStudioSurface = ({
       // rewritten with the session's configuration, so the server derives the
       // field list from the document it stores.
       const stored = await Result.tryPromise(
-        async () => await saveDocument({ file, slotRenames: pendingAtSave }),
+        async () =>
+          await saveDocument({
+            file,
+            version: studio.getState().version,
+            slotRenames: pendingAtSave,
+          }),
       );
       if (stored.isErr()) {
         notifyUserError(stored.error.cause, t("templates.saveFailed"), {
@@ -1746,8 +1762,22 @@ const TemplateStudioSurface = ({
       />
     );
   }
-  if (isLoading || !docBuffer) {
+  if (isLoading || !docBuffer || shapesAllowed === undefined) {
     return <TemplateDocumentPending />;
+  }
+
+  if (!shapesAllowed) {
+    return (
+      <Suspense fallback={<TemplateDocumentPending />}>
+        <DocxEditor
+          accessibleName={name}
+          documentBuffer={docBuffer}
+          mode="viewing"
+          readOnly
+          showToolbar={false}
+        />
+      </Suspense>
+    );
   }
 
   return (

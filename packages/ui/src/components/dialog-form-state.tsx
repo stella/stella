@@ -3,6 +3,7 @@
 import { createContext, useContext, useId } from "react";
 
 import { useLayoutSyncEffect } from "../effects/effects";
+import { DialogDraftContext } from "./dialog-draft-context";
 
 export type DialogFormSource = {
   dirty: boolean;
@@ -24,6 +25,11 @@ export const DialogFormState = ({
   submitting = false,
 }: DialogFormSource) => {
   const registry = useContext(DialogFormContext);
+  const hold = useContext(DialogDraftContext);
+  useLayoutSyncEffect(
+    () => (registry !== null && dirty ? hold?.() : undefined),
+    [dirty, hold, registry],
+  );
   const id = useId();
   useLayoutSyncEffect(() => {
     if (registry === null) {

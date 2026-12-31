@@ -16,6 +16,7 @@ import {
   matrixScenariosToCheck,
   verifyMatrixScenarios,
 } from "@stll/scripts/src/chat-matrix-scenarios";
+import { parseJunitTestCases } from "@stll/scripts/src/junit-test-cases";
 import {
   apiBatchFinish,
   apiBatchPeakLine,
@@ -30,11 +31,17 @@ import {
   planApiTestBatches,
   TEST_ROOTS,
 } from "./api-test-plan";
+import {
+  type BatchOutcome,
+  incompleteBatch,
+  takeBatchOutcomesPath,
+} from "./batch-outcomes";
 import { mergeJunitReports, takeReportPath } from "./junit-batch-report";
 import {
   BATCH_MEMORY,
   batchMemoryVerdict,
   maxRssBytesToMb,
+  soloPeakAnnotation,
 } from "./resource-usage";
 import {
   measuredTestRssTable,
@@ -118,10 +125,11 @@ if (shard !== null) {
     `API test shard ${shard.index}/${shard.count}: ${testPaths.length}/${allTestPaths.length} files`,
   );
 }
+const rssTable = measuredTestRssTable();
 // One annotation per run: the first shard speaks for all of them.
 if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
   const staleTable = staleTestRssTableAnnotation(
-    testRssTableMeasuredAt(measuredTestRssTable()),
+    testRssTableMeasuredAt(rssTable),
     new Date(),
   );
   if (staleTable !== undefined) {
@@ -164,8 +172,10 @@ if (strayTestPaths.length > 0) {
 
 // A positional pattern narrows each batch rather than joining it; see
 // scripts/test-path-filters.ts for why appending would defeat the batcher.
+const { outcomesPath, rest: reportedArguments } =
+  takeBatchOutcomesPath(forwardedArguments);
 const { reportPath: requestedReport, rest: runnerFlags } =
-  takeReportPath(forwardedArguments);
+  takeReportPath(reportedArguments);
 const { bunArguments, patterns } = partitionRunnerArguments(runnerFlags);
 const selectedTestPaths = selectTestPaths(testPaths, patterns);
 // Every batch runs its files in full, so its JUnit report shows whether each
@@ -362,6 +372,7 @@ const planBatches = ({
     .filter(({ testFiles }) => testFiles.length > 0);
 
 const composedBatches = await planApiTestBatches({
+  rssTable,
   executionMode: rssMode.mode,
   apiRoot,
   propertyOnly,
@@ -505,6 +516,10 @@ const memoryExitCode = ({ verdict, log }: MemoryExitCodeOptions): number => {
   }
 };
 
+const stoppedBatches = new Map<PlannedTestBatch, string>();
+/** What `incompleteBatch` says of each batch whose process ended. */
+const batchEnds = new Map<PlannedTestBatch, string | null>();
+
 type RunTestsOptions = {
   batch: PlannedTestBatch;
   log: BatchLog;
@@ -512,10 +527,11 @@ type RunTestsOptions = {
 };
 
 const runTests = async ({
-  batch: { isolate, label, maxPeakRssMb, testFiles },
+  batch,
   log,
   lane,
 }: RunTestsOptions): Promise<number> => {
+  const { isolate, label, maxPeakRssMb, testFiles } = batch;
   const executionMode = isolate ? "isolated" : "shared-process";
   log.out(
     `Running ${testFiles.length} ${executionMode} API test files (${label})`,
@@ -529,20 +545,26 @@ const runTests = async ({
   }
   pushEach(testArguments, bunArguments);
   const startedAt = performance.now();
-  const { exitCode, junitPath, usage, output } = await processSupervisor.run({
-    command: (reportPath) =>
-      buildApiTestCommand({
-        bunExecutable: process.execPath,
-        bunRuntimeArguments: ["--smol"],
-        junitPath: reportPath,
-        testArguments,
-        testFiles,
-      }),
-    cwd: apiRoot,
-    env: testProcessEnv,
-    identity: { kind: "batch", label, files: testFiles, lane },
-    mode: bufferBatchOutput ? "buffered" : "stream",
-  });
+  const { exitCode, junitPath, usage, output, timedOutBatch } =
+    await processSupervisor.run({
+      command: (reportPath) =>
+        buildApiTestCommand({
+          bunExecutable: process.execPath,
+          bunRuntimeArguments: ["--smol"],
+          junitPath: reportPath,
+          testArguments,
+          testFiles,
+        }),
+      cwd: apiRoot,
+      env: testProcessEnv,
+      identity: { kind: "batch", label, files: testFiles, lane },
+      mode: bufferBatchOutput ? "buffered" : "stream",
+    });
+  if (timedOutBatch === label) {
+    log.out(`API batch timeout: ${label}; files: ${testFiles.join(", ")}`);
+  } else if (timedOutBatch !== undefined) {
+    stoppedBatches.set(batch, timedOutBatch);
+  }
   if (bufferBatchOutput) {
     log.out(output);
   }
@@ -566,6 +588,11 @@ const runTests = async ({
         return 1;
       }
       measurements.push({ file, peakMb, exitCode });
+    } else {
+      const warning = soloPeakAnnotation(testFiles, peakMb, rssTable.files);
+      if (warning !== undefined) {
+        log.out(warning);
+      }
     }
     log.out(
       apiBatchPeakLine({
@@ -591,32 +618,48 @@ const runTests = async ({
       xml: readFileSync(junitPath, "utf-8"),
     });
   }
-  if (exitCode === 0 && junitPath !== undefined) {
-    const matrixFailure = verifyMatrixScenarios({
-      junitPath,
-      ranFiles: new Set(testFiles),
-      scenarios: matrixScenarios,
-    });
-    if (matrixFailure !== undefined) {
-      log.err(matrixFailure);
-      return 1;
-    }
+  const matrixFailure =
+    exitCode === 0 && junitPath !== undefined
+      ? verifyMatrixScenarios({
+          junitPath,
+          ranFiles: new Set(testFiles),
+          scenarios: matrixScenarios,
+        })
+      : undefined;
+  const memory =
+    usage === undefined
+      ? undefined
+      : batchMemoryVerdict({
+          label,
+          peakMb: maxRssBytesToMb(usage.maxRSS),
+          budgetMb: maxPeakRssMb,
+          testFiles,
+        });
+  if (outcomesPath !== undefined) {
+    batchEnds.set(
+      batch,
+      incompleteBatch({
+        exitCode,
+        hasFailedTest:
+          junitPath !== undefined &&
+          existsSync(junitPath) &&
+          parseJunitTestCases(readFileSync(junitPath, "utf-8")).some(
+            ({ failure }) => failure !== undefined,
+          ),
+        isOverMemory: memory?.type === BATCH_MEMORY.over,
+        failedCheck: matrixFailure,
+      }),
+    );
+  }
+  if (matrixFailure !== undefined) {
+    log.err(matrixFailure);
+    return 1;
   }
   if (exitCode !== 0) {
     // Only the verdict below may say that nothing but memory failed.
     return exitCode === OVER_MEMORY_EXIT_CODE ? 1 : exitCode;
   }
-  return usage === undefined
-    ? 0
-    : memoryExitCode({
-        verdict: batchMemoryVerdict({
-          label,
-          peakMb: maxRssBytesToMb(usage.maxRSS),
-          budgetMb: maxPeakRssMb,
-          testFiles,
-        }),
-        log,
-      });
+  return memory === undefined ? 0 : memoryExitCode({ verdict: memory, log });
 };
 
 /**
@@ -663,14 +706,15 @@ const outcomes = await runInLanes({
 });
 const runSeconds = ((performance.now() - runStartedAt) / 1000).toFixed(1);
 const failedOutcomes = outcomes.filter(
-  ({ exitCode }) => exitCode !== null && exitCode !== 0,
+  ({ batch, exitCode }) =>
+    exitCode !== null && exitCode !== 0 && !stoppedBatches.has(batch),
 );
 const unstartedCount = outcomes.filter(
   ({ exitCode }) => exitCode === null,
 ).length;
 print(
   `Ran ${outcomes.length - unstartedCount} of ${outcomes.length} API test ` +
-    `batches in ${runSeconds}s (${testLanes} lane${testLanes === 1 ? "" : "s"}); ${failedOutcomes.length} failed${unstartedCount > 0 ? `, ${unstartedCount} not started` : ""}`,
+    `batches in ${runSeconds}s (${testLanes} lane${testLanes === 1 ? "" : "s"}); ${failedOutcomes.length} failed${stoppedBatches.size > 0 ? `, ${stoppedBatches.size} stopped` : ""}${unstartedCount > 0 ? `, ${unstartedCount} not started` : ""}`,
 );
 // On stdout with the batch blocks, so it cannot overtake one that is still
 // queued for a slow reader.
@@ -684,6 +728,9 @@ if (failedOutcomes.length > 0) {
       ),
     ].join("\n"),
   );
+}
+for (const [batch, cause] of stoppedBatches) {
+  print(`${batch.label} stopped because ${cause} hit its limit`);
 }
 if (rssMode.mode === "measure-rss") {
   writeFileSync(
@@ -707,6 +754,22 @@ if (requestedReport !== undefined) {
   writeFileSync(
     path.resolve(apiRoot, requestedReport),
     mergeJunitReports(batchReports),
+  );
+}
+if (outcomesPath !== undefined) {
+  const batchOutcomes = outcomes.map(({ batch, exitCode }): BatchOutcome => {
+    const incomplete = batchEnds.get(batch);
+    return {
+      files: batch.testFiles,
+      incomplete:
+        incomplete === undefined
+          ? `no result (exit ${String(exitCode)})`
+          : incomplete,
+    };
+  });
+  writeFileSync(
+    path.resolve(apiRoot, outcomesPath),
+    JSON.stringify(batchOutcomes),
   );
 }
 processSupervisor.dispose();

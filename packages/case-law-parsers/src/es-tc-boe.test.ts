@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -23,7 +23,7 @@ const detail = (body: string) => `
   <div id="textoxslt">${body}</div>
   <div id="analisis"><ul><li>Fecha de publicación: 18/03/2024</li></ul></div>`;
 
-test("BOE retains every printed paragraph through the final separate opinion in source order", () => {
+test("BOE retains every printed paragraph through the final separate opinion in source order", async () => {
   const block = fc.record({
     tag: fc.constantFrom("p", "h5", "div", "blockquote", "pre"),
     padding: fc.constantFrom("   ", "\t", "\n  \n\n ", "\r\n \t\r\n"),
@@ -40,7 +40,7 @@ test("BOE retains every printed paragraph through the final separate opinion in 
       "🔎",
     ),
   });
-  assertProperty(
+  await assertProperty(
     "BOE retains every printed paragraph through the final separate opinion in source order",
     fc.property(fc.array(block, { minLength: 1, maxLength: 25 }), (blocks) => {
       const printed = blocks.map(
@@ -159,7 +159,7 @@ test("only explicit correction targets in the body establish direction", () => {
   expect(parsed?.text).toContain("Corrige la sentencia. Véase otra.");
 });
 
-test("body-only correction clauses direct identified decisions and retain bare references", () => {
+test("body-only correction clauses direct identified decisions and retain bare references", async () => {
   const targets = fc.uniqueArray(
     fc.record({
       id: fc.integer({ min: 1, max: 999 }).map((n) => `BOE-A-2024-${n}`),
@@ -175,7 +175,7 @@ test("body-only correction clauses direct identified decisions and retain bare r
     }),
     { minLength: 1, maxLength: 3, selector: ({ id }) => id },
   );
-  assertProperty(
+  await assertProperty(
     "body-only correction clauses direct identified decisions and retain bare references",
     fc.property(
       fc.constantFrom("Corrige", "Corrección de", "Corrección de errores de"),
@@ -381,7 +381,7 @@ test("a notice keeps law and bare BOE-A ids generic even beside confirmed target
   }
 });
 
-test("correction lists end before relative clauses even when another decision follows", () => {
+test("correction lists end before relative clauses even when another decision follows", async () => {
   const item = fc.record({
     caption: fc.constantFrom(
       "las Sentencias",
@@ -402,7 +402,7 @@ test("correction lists end before relative clauses even when another decision fo
     ref: fc.constantFrom("", "Ref. "),
     parentheses: fc.boolean(),
   });
-  assertProperty(
+  await assertProperty(
     "correction lists end before relative clauses even when another decision follows",
     fc.property(
       fc.constantFrom("de", "del", "en", "a", "al"),
@@ -982,7 +982,7 @@ test("initials alone cannot corroborate a printed name", () => {
   }
 });
 
-test("wrapped bylines retain every printed character and only corroborated names", () => {
+test("wrapped bylines retain every printed character and only corroborated names", async () => {
   const vote = fc.record({
     honorific: fc.constantFrom(
       "",
@@ -1016,7 +1016,7 @@ test("wrapped bylines retain every printed character and only corroborated names
     confirmed: fc.boolean(),
     style: fc.constantFrom("centro_cursiva", "otra centro_cursiva"),
   });
-  assertProperty(
+  await assertProperty(
     "wrapped bylines retain every printed character and only corroborated names",
     fc.property(
       vote,
@@ -1123,4 +1123,224 @@ test("a signature closes the vote before later notes, tables and opinions", () =
       expect(blocks.at(7)?.type).toBe("table");
     }
   }
+});
+
+test("BOE abbreviated STC, ATC, DTC and bare-number titles preserve type, docket and date", () => {
+  for (const { title, kind, docket, decisionDate } of [
+    {
+      title:
+        "Sala Segunda. STC 224/1999, de 13 de diciembre de 1999. Recurso de amparo 892/1995.",
+      kind: "sentencia",
+      docket: "224/1999",
+      decisionDate: "1999-12-13",
+    },
+    {
+      title:
+        "Pleno. ATC 22/2025, de 11 de febrero de 2025. Recurso de inconstitucionalidad 100-2025.",
+      kind: "auto",
+      docket: "22/2025",
+      decisionDate: "2025-02-11",
+    },
+    {
+      title:
+        "Pleno. DTC 1/2004, de 13 de diciembre de 2004. Requerimiento 6603-2004.",
+      kind: "declaración",
+      docket: "1/2004",
+      decisionDate: "2004-12-13",
+    },
+    {
+      title:
+        "Sala Segunda. Sentencia 205, de 11 de diciembre de 1989. Recurso de amparo 1.784/1988.",
+      kind: "sentencia",
+      docket: "205/1989",
+      decisionDate: "1989-12-11",
+    },
+    {
+      title:
+        "Sala Primera. Recurso de amparo número 786/1983 y 787/1983, acumulados. Sentencia número 127/1984, de 26 de diciembre.",
+      kind: "sentencia",
+      docket: "127/1984",
+      decisionDate: null,
+    },
+    {
+      title:
+        "Sala Primera. Sentencia número 127/1984, de 26 de diciembre. Contra Auto 45, de 3 de marzo de 1983, de la Audiencia Provincial.",
+      kind: "sentencia",
+      docket: "127/1984",
+      decisionDate: null,
+    },
+    {
+      title:
+        "Sala Segunda. Sentencia 205, de 11 de diciembre. Contra la Ley 7/1985, de 2 de abril de 1985.",
+      kind: "sentencia",
+      docket: null,
+      decisionDate: null,
+    },
+    {
+      title:
+        "Sala Segunda. Recurso de amparo 100/1988, de 3 de marzo de 1988. Sentencia 205, de 11 de diciembre de 1989.",
+      kind: "sentencia",
+      docket: "205/1989",
+      decisionDate: "1989-12-11",
+    },
+    {
+      title:
+        "Pleno. Conflicto resuelto por STC 31/2010, de 28 de junio de 2010. Auto 5/2012, de 17 de enero de 2012.",
+      kind: "auto",
+      docket: "5/2012",
+      decisionDate: "2012-01-17",
+    },
+    {
+      title:
+        "Sala Segunda. Recurso de amparo nº. 211/80. Sentencia de 16 de marzo de 1981.",
+      kind: "sentencia",
+      docket: "211/80",
+      decisionDate: "1981-03-16",
+    },
+    {
+      title:
+        "Pleno. Sentencia 205 y 206, de 11 de diciembre de 1989. Contra Auto número 45/1983, de 3 de marzo de 1983.",
+      kind: "sentencia",
+      docket: null,
+      decisionDate: "1989-12-11",
+    },
+    {
+      title:
+        "Sala Segunda. Sentencia 205, de 11 de diciembre. Recurso de amparo n.º 100/1988.",
+      kind: "sentencia",
+      docket: null,
+      decisionDate: null,
+    },
+    {
+      title:
+        "Sala Segunda. Sentencia 205 de 11 de diciembre. Recurso de amparo n.º 100/1988.",
+      kind: "sentencia",
+      docket: null,
+      decisionDate: null,
+    },
+    {
+      title: "Sala Segunda. Sentencia 205. Recurso de amparo n.º 100/1988.",
+      kind: "sentencia",
+      docket: null,
+      decisionDate: null,
+    },
+    {
+      title:
+        "Pleno. Corrección de errores de la Sentencia número 12/2020, de 2 de enero de 2020.",
+      kind: "corrección de errores",
+      docket: null,
+      decisionDate: null,
+    },
+  ] as const) {
+    const page = detail("<p>FALLO</p><p>Desestimar el recurso.</p>").replace(
+      "Pleno. Sentencia 77/2024, de 29 de febrero de 2024.",
+      () => title,
+    );
+    expect(parseEsTcBoeDetail(page)).toMatchObject({
+      kind,
+      docket,
+      decisionDate,
+    });
+    expect(readBoeListing({ id: "BOE-A-2024-7123", title })).toMatchObject({
+      kind,
+      docket,
+      decisionDate,
+    });
+  }
+});
+
+test("unknown or unreadable ruling number forms never borrow the appeal number, while unnumbered 1981 forms keep it", () => {
+  const rulingNames = [
+    ["Sentencia", "sentencia"],
+    ["Auto", "auto"],
+    ["Declaración", "declaración"],
+    ["STC", "sentencia"],
+    ["ATC", "auto"],
+    ["DTC", "declaración"],
+  ] as const;
+  const numberForms = [
+    "205",
+    "205/89",
+    "n.º 205",
+    "nº 205",
+    "núm. 205",
+    "num 205",
+    "No. 205",
+    "CCV",
+    "205 bis",
+    "205-1989",
+  ] as const;
+  const suffixes = [
+    { text: "", expectedDate: null },
+    { text: ", de 11 de diciembre", expectedDate: null },
+    { text: ", de 11 de diciembre de 1989", expectedDate: "1989-12-11" },
+  ] as const;
+  const appeal = "Recurso de amparo n.º 100/1988.";
+
+  for (const [name, expectedKind] of rulingNames) {
+    for (const form of numberForms) {
+      for (const { text, expectedDate } of suffixes) {
+        const clause = `${name} ${form}${text}.`;
+        for (const title of [
+          `Sala Segunda. ${clause} ${appeal}`,
+          `Sala Segunda. ${appeal} ${clause}`,
+        ]) {
+          const listing = readBoeListing({ id: "BOE-T-1989-9999", title });
+          expect(listing.kind).toBe(expectedKind);
+          expect(listing.decisionDate).toBe(expectedDate);
+          expect(listing.docket).not.toBe("100/1988");
+          expect(listing.docket === null || listing.docket === "205/1989").toBe(
+            true,
+          );
+        }
+      }
+    }
+  }
+
+  // Unnumbered 1981 form in both orders proves the ruling has no number and keeps the appeal number.
+  for (const title of [
+    "Sala Segunda. Recurso de amparo nº. 211/80. Sentencia de 16 de marzo de 1981.",
+    "Sala Segunda. Sentencia de 16 de marzo de 1981. Recurso de amparo nº. 211/80.",
+  ]) {
+    expect(readBoeListing({ id: "BOE-T-1981-8592", title })).toMatchObject({
+      kind: "sentencia",
+      docket: "211/80",
+      decisionDate: "1981-03-16",
+    });
+  }
+
+  // First own ruling name wins over a later ruling sentence; colon chamber headings
+  // and numbers printed after the date never borrow the appeal number.
+  expect(
+    readBoeListing({
+      id: "BOE-T-1989-9991",
+      title:
+        "Sala Segunda. Sentencia 205. Auto de 4 de enero de 1989. Recurso de amparo n.º 100/1988.",
+    }),
+  ).toMatchObject({
+    kind: "sentencia",
+    docket: null,
+    decisionDate: null,
+  });
+  expect(
+    readBoeListing({
+      id: "BOE-T-1989-9992",
+      title: "Sala Segunda: Sentencia 205. Recurso de amparo n.º 100/1988.",
+    }),
+  ).toMatchObject({
+    kind: "sentencia",
+    docket: null,
+    decisionDate: null,
+  });
+  const afterDate = readBoeListing({
+    id: "BOE-T-1989-9993",
+    title:
+      "Sala Segunda. Sentencia de 11 de diciembre de 1989, núm. 205/1989. Recurso de amparo n.º 100/1988.",
+  });
+  expect(afterDate.kind).toBe("sentencia");
+  expect(afterDate.decisionDate).toBe("1989-12-11");
+  expect(afterDate.docket).not.toBe("100/1988");
+  expect(afterDate.docket === null || afterDate.docket === "205/1989").toBe(
+    true,
+  );
 });

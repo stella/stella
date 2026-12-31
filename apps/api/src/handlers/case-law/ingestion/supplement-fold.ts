@@ -20,7 +20,7 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
 
 import type {
   SourceAdapter,
@@ -40,10 +40,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
-import {
-  decisionTextAvailabilitySelection,
-  decisionTextShownSql,
-} from "@/api/lib/case-law/decision-text-availability";
+import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadOwnerFromRow,
@@ -51,6 +48,8 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+
+import { replayRawAvailable } from "./replay-input";
 
 /** What folding one stored row came to. */
 export const SUPPLEMENT_FOLD_OUTCOME = {
@@ -207,8 +206,7 @@ const selectFoldPage = async ({
         and(
           eq(caseLawDecisions.sourceId, sourceId),
           inArray(caseLawDecisions.decisionType, [...decisionTypes]),
-          isNotNull(caseLawDecisions.sourceRawS3Key),
-          decisionTextShownSql(caseLawDecisions),
+          replayRawAvailable(),
           isNull(decisionAbsorptionSql(caseLawDecisions.metadata)),
           after === null ? undefined : gt(caseLawDecisions.id, after),
         ),

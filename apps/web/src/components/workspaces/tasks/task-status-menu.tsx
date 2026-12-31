@@ -43,9 +43,11 @@ export const useTaskStatusChange = (workspaceId: string) => {
     queryClient,
     mutationFn: async ({
       taskId,
+      expectedUpdatedAt,
       status,
     }: {
       taskId: string;
+      expectedUpdatedAt: string;
       status: TaskStatus;
       workspaceId: string;
       entityId: string;
@@ -54,7 +56,10 @@ export const useTaskStatusChange = (workspaceId: string) => {
         unwrapApiResponse(
           await api
             .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .patch({ taskId: toSafeId<"entity">(taskId), status }, request),
+            .patch(
+              { taskId: toSafeId<"entity">(taskId), status, expectedUpdatedAt },
+              request,
+            ),
         ),
       ),
   });
@@ -82,7 +87,12 @@ export const useTaskStatusChange = (workspaceId: string) => {
     },
   });
 
-  return async (taskId: string, status: TaskStatus, shown: TaskStatus) => {
+  return async (
+    taskId: string,
+    status: TaskStatus,
+    shown: TaskStatus,
+    expectedUpdatedAt: string,
+  ) => {
     const { queryKey } = taskDetailOptions({
       workspaceId,
       taskId,
@@ -96,6 +106,7 @@ export const useTaskStatusChange = (workspaceId: string) => {
       async () =>
         await mutation.mutateAsync({
           taskId,
+          expectedUpdatedAt,
           status,
           workspaceId,
           entityId: taskId,
@@ -110,6 +121,9 @@ export const useTaskStatusChange = (workspaceId: string) => {
           mutation.mutate({
             taskId,
             status: restored,
+            expectedUpdatedAt:
+              queryClient.getQueryData(queryKey)?.updatedAt ??
+              expectedUpdatedAt,
             workspaceId,
             entityId: taskId,
           }),
@@ -126,7 +140,11 @@ export const useTaskStatusChange = (workspaceId: string) => {
 export const useTaskStatusAction = (workspaceId: string) => {
   const t = useTranslations();
   const changeTaskStatus = useTaskStatusChange(workspaceId);
-  return (taskId: string, status: TaskStatus): EntityAction => {
+  return (
+    taskId: string,
+    status: TaskStatus,
+    expectedUpdatedAt: string,
+  ): EntityAction => {
     const CurrentIcon = STATUS_ICONS[status];
     return {
       icon: <CurrentIcon className={cn("size-4", STATUS_COLORS[status])} />,
@@ -140,7 +158,7 @@ export const useTaskStatusAction = (workspaceId: string) => {
           onClick: () => {
             if (option !== status) {
               detached(
-                changeTaskStatus(taskId, option, status),
+                changeTaskStatus(taskId, option, status, expectedUpdatedAt),
                 "task-status-menu.status",
               );
             }

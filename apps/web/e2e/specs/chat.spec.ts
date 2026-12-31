@@ -194,7 +194,9 @@ test(
   async ({ page }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const transcript = page.getByRole("log");
-    const finished = transcript.getByRole("button", { name: "Retry" });
+    const finished = transcript.getByRole("button", {
+      name: messages.common.regenerate,
+    });
     const send = page.getByRole("button", { name: "Send message" });
     const threadRoute = /\/chat\/[0-9a-f-]{36}$/u;
     await page.goto("/chat", { waitUntil: "commit" });
@@ -307,11 +309,13 @@ test("chat composer sends a message and renders the assistant reply", async ({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 
-  // "Retry" appears on the latest assistant message only once the
+  // "Regenerate" appears on the latest assistant message only once the
   // stream finished, so waiting for it pins the turn as complete before
   // the negative assertions below — otherwise an error chunk arriving
   // after partial text could slip past them.
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 
@@ -375,6 +379,19 @@ test("chat composer sends a message and renders the assistant reply", async ({
     hasText: messageText,
   });
   await expect(stickyHeader).toHaveCount(1);
+  await stickyHeader.evaluate((header) => {
+    const viewport = header.closest('[data-slot="scroll-area-viewport"]');
+    if (viewport) {
+      viewport.scrollTop = 0;
+    }
+  });
+  const expand = stickyHeader.getByRole("button", {
+    name: messages.common.showMore,
+  });
+  await expand.press("Enter");
+  await expect(
+    stickyHeader.getByRole("button", { name: messages.common.showLess }),
+  ).toHaveAttribute("aria-expanded", "true");
   const availableScroll = await stickyHeader.evaluate((header) => {
     const viewport = header.closest('[data-slot="scroll-area-viewport"]');
     if (!(viewport instanceof HTMLElement)) {
@@ -500,7 +517,9 @@ test("a client-executed draft tool pauses the turn, opens the draft, and resumes
   await expect(
     transcript.getByText("The draft is open in the panel"),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
-  await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible({
+  await expect(
+    transcript.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await expect(transcript.getByRole("button", { name: "Resend" })).toHaveCount(

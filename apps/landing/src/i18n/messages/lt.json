@@ -16,7 +16,7 @@
     "startFree": "Pradėkite nemokamai"
   },
   "footer": {
-    "agent": "DI agentas",
+    "agent": "Pokalbis su DI",
     "anonymization": "Anonimizavimas",
     "connect": "Kontaktai",
     "contact": "Susisiekite",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Aktyviai tobulinama",
     "selfHost": "Savame serveryje",
-    "subtitle": "<gh>Atvirojo kodo</gh> teisinė darbo sritis: bylos, dokumentai, peržiūra ir DI agentas, kuris atsako nurodydamas šaltinius.",
+    "subtitle": "<gh>Atvirojo kodo</gh> teisinė darbo sritis: bylos, dokumentai, peržiūra ir DI, kuris atsako nurodydamas šaltinius.",
     "title": "Pasitelkite DI kiekvienoje byloje."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Perkelkite naujausią bylos kontekstą į įrankius, su kuriais dirbate.",
     "title": "Darbo sritis dabar supranta MCP.",
     "toolsBody": "Ieškokite, skaitykite ir pildykite šablonus per tą patį registrą, iš kurio kuriama programos stella CLI.",
-    "toolsTitle": "Įrankiai DI agentams."
+    "toolsTitle": "Įrankiai DI programoms."
   },
   "meta": {
     "homeDescription": "Atvirojo kodo teisinė darbo sritis: dokumentai, bylos, peržiūra ir teisinė paieška. Diekite patys arba mūsų debesyje. DI pagal naudojimą, be pririšimo.",
@@ -89,16 +89,16 @@
     "product": "Produktas",
     "products": {
       "agent": {
-        "blurb": "Bendraukite su savo bylomis, dokumentais, registrais ir prijungtais įrankiais vienoje vietoje. DI agentas veikia tik gavęs patvirtinimą ir rodydamas šaltinių peržiūras, atsakymus grindžia citatomis, o praplėsti jį galima gebėjimais ir išorinėmis jungtimis.",
-        "discover": "Atraskite DI agentą",
-        "eyebrow": "DI agentas",
-        "title": "DI agentas, dirbantis su jūsų bylomis, failais ir įrankiais."
+        "blurb": "Bendraukite su savo bylomis, dokumentais, registrais ir prijungtais įrankiais vienoje vietoje. DI veikia tik gavęs patvirtinimą ir rodydamas šaltinių peržiūras, atsakymus grindžia citatomis, o praplėsti jį galima gebėjimais ir išorinėmis jungtimis.",
+        "discover": "Atraskite pokalbį su DI",
+        "eyebrow": "Pokalbis su DI",
+        "title": "DI, dirbantis su jūsų bylomis, failais ir įrankiais."
       },
       "anonymization": {
-        "blurb": "Pašalinkite vardus, organizacijas ir identifikuojančius duomenis, kol medžiaga dar nepasiekė DI, tiesiai iš pokalbio ir dokumentų peržiūros, o nuasmenintą rezultatą patikrinkite prieš tęsdami.",
+        "blurb": "Pakeičia rastus vardus, organizacijas ir identifikuojančius duomenis. Rezultatą galite patikrinti prieš siųsdami.",
         "discover": "Atraskite Anonimizavimą",
         "eyebrow": "Anonimizavimas",
-        "title": "Paruoškite medžiagą DI neatskleisdami identifikuojančių duomenų."
+        "title": "Pakeiskite vardus ir kitus duomenis, kol jų dar nemato DI."
       },
       "cli-mcp": {
         "blurb": "Ieškokite, skaitykite ir dirbkite su programa stella iš komandinės eilutės arba iš bet kurio su MCP suderinamo kliento. Abu paviršiai naudoja tą patį gebėjimų registrą, tas pačias teises ir tuos pačius darbo srities duomenis.",
@@ -113,7 +113,7 @@
         "title": "Redaguokite Word dokumentus naršyklėje neišeidami iš bylos."
       },
       "public-data": {
-        "blurb": "Teismų praktika ir įmonių registrai iš oficialių viešų šaltinių, kuriuos programos stella Legal Atlas surenka išsaugodamas jų struktūrą. Perskaitykite sprendimą, pasitikrinkite įmonę, sekite citatas ir remkitės bet kuriuo iš jų byloje arba perduokite juos DI agentui.",
+        "blurb": "Teismų praktika ir įmonių registrai iš oficialių viešų šaltinių, kuriuos programos stella Legal Atlas surenka išsaugodamas jų struktūrą. Perskaitykite sprendimą, pasitikrinkite įmonę, sekite citatas ir remkitės bet kuriuo iš jų byloje arba perduokite juos DI.",
         "discover": "Atraskite Viešuosius duomenis",
         "eyebrow": "Viešieji duomenys",
         "title": "Teisiniai duomenys, parengti Jūsų darbui."
@@ -161,7 +161,7 @@
           "title": "Dirba su visomis jūsų bylomis"
         },
         "1": {
-          "body": "Įtraukite dokumentus į pokalbį ir paprašykite DI agento juos perskaityti, palyginti ar apibendrinti.",
+          "body": "Įtraukite dokumentus į pokalbį ir paprašykite DI juos perskaityti, palyginti ar apibendrinti.",
           "title": "Skaito jūsų failus"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Prijungti įrankiai"
         },
         "3": {
-          "body": "DI agentas paklausia prieš veikdamas, todėl kiekvieną žingsnį valdote jūs.",
+          "body": "Prieš imdamasis veiksmų DI atsiklausia. Jūs sprendžiate, ką jis gali daryti neatsiklausęs, ir bet kada galite tai pakeisti.",
           "title": "Patvirtinimas prieš veiksmą"
         },
         "4": {
-          "body": "Matykite, ką DI agentas skaito: prie kiekvieno žingsnio rodoma šaltinio peržiūra.",
+          "body": "Matykite, ką DI skaito: prie kiekvieno žingsnio rodoma šaltinio peržiūra.",
           "title": "Šaltinių peržiūros"
         },
         "5": {
@@ -182,15 +182,15 @@
         }
       },
       "cta": {
-        "heading": "Patikėkite DI agentui tikrą bylą."
+        "heading": "Išbandykite pokalbį su DI dirbdami su tikra byla."
       },
       "faqs": {
         "0": {
-          "answer": "Ne. Prieš veikdamas jis paprašo patvirtinimo ir šaltinio peržiūroje parodo, ką skaito, todėl kiekvieną žingsnį galite sekti ir patvirtinti.",
-          "question": "Ar DI agentas veikia savarankiškai?"
+          "answer": "Ne. Prieš imdamasis veiksmų jis prašo patvirtinimo, nebent jau leidote tokio pobūdžio veiksmus. Jis rodo skaitomo šaltinio peržiūrą.",
+          "question": "Ar DI veikia savarankiškai?"
         },
         "1": {
-          "answer": "Per gebėjimus (pakartotinai naudojamus nurodymus ir įrankius) ir su MCP suderinamas išorines jungtis. Abu būdai praplečia tai, ką DI agentas pasiekia, nekeisdami paties pokalbio.",
+          "answer": "Per gebėjimus (pakartotinai naudojamus nurodymus ir įrankius) ir su MCP suderinamas išorines jungtis. Abu būdai praplečia tai, ką DI pasiekia, nekeisdami paties pokalbio.",
           "question": "Kaip pridėti naujų galimybių?"
         },
         "2": {
@@ -198,25 +198,25 @@
           "question": "Iš kur atsiranda jo atsakymai?"
         }
       },
-      "metaDescription": "Bendraukite su bylomis, dokumentais, registrais ir prijungtais įrankiais. DI agentas veikia gavęs patvirtinimą, atsako su citatomis ir plečiasi gebėjimais.",
-      "metaTitle": "DI agentas teisinėms byloms | stella",
+      "metaDescription": "Bendraukite su bylomis, dokumentais, registrais ir prijungtais įrankiais. DI veikia gavęs patvirtinimą, atsako su citatomis ir plečiasi gebėjimais.",
+      "metaTitle": "Pokalbis su DI teisinėms byloms | stella",
       "quickAnswer": {
-        "answer": "DI agentas bendrauja su jūsų bylomis, failais, įmonių registrais ir prijungtais įrankiais. Prieš veikdamas paprašo patvirtinimo, šaltinio peržiūroje parodo, ką skaito, ir atsakymus grindžia citatomis. Jį galite praplėsti pakartotinai naudojamais gebėjimais ir su MCP suderinamomis išorinėmis jungtimis.",
-        "question": "Ką gali DI agentas?"
+        "answer": "DI bendrauja su jūsų bylomis, failais, įmonių registrais ir prijungtais įrankiais. Prieš imdamasis veiksmų jis prašo patvirtinimo, nebent jau leidote tokio pobūdžio veiksmus. Jis rodo skaitomo šaltinio peržiūrą ir atsakymus grindžia citatomis. Jį galite praplėsti pakartotinai naudojamais gebėjimais ir su MCP suderinamomis išorinėmis jungtimis.",
+        "question": "Ką galima nuveikti pokalbyje su DI?"
       },
       "sections": {
         "0": {
           "bullets": {
             "0": "Kalbėkitės apie bylas, dokumentus ir kontaktus viename pokalbyje",
             "1": "Įtraukite įmonių ir registrų duomenis į tą pačią giją",
-            "2": "Perduokite lentelinę peržiūrą DI agentui tolesniems klausimams"
+            "2": "Perduokite lentelinę peržiūrą DI tolesniems klausimams"
           },
           "heading": "Vienas klausimas visai bylai"
         },
         "1": {
           "bullets": {
-            "0": "Kiekvienas veiksmas laukia jūsų patvirtinimo",
-            "1": "Šaltinio peržiūra parodo, ką DI agentas perskaitė kiekviename žingsnyje",
+            "0": "Kiekvienas veiksmas laukia jūsų patvirtinimo, nebent jį leidote iš anksto",
+            "1": "Šaltinio peržiūra parodo, ką DI perskaitė kiekviename žingsnyje",
             "2": "Citatos atveria šaltinio dokumentą tiksliai toje vietoje"
           },
           "heading": "Kontrolė lieka jums"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Gebėjimai yra nurodymai ir įrankiai, naudojami skirtingose bylose",
-            "1": "Išorinės jungtys suderinamos su MCP, todėl DI agentas pasiekia daugiau įrankių",
+            "1": "Išorinės jungtys suderinamos su MCP, todėl DI pasiekia daugiau įrankių",
             "2": "Pridėkite galimybių nekeisdami pokalbio veikimo"
           },
           "heading": "Praplėskite jį gebėjimais ir jungtimis"
@@ -248,24 +248,24 @@
       },
       "capabilities": {
         "0": {
-          "body": "Pašalina vardus, organizacijas ir identifikuojančius duomenis, kol medžiaga dar nepasiekė DI žingsnio.",
-          "title": "Identifikuojantys duomenys lieka nuošalyje"
+          "body": "Pakeičia rastus vardus, organizacijas ir identifikuojančius duomenis.",
+          "title": "Pakeičia vardus ir kitus duomenis"
         },
         "1": {
           "body": "Veikia tiesiai pokalbyje ir dokumentų peržiūroje, o ne atskirame įrankyje.",
           "title": "Veikia pokalbyje ir peržiūroje"
         },
         "2": {
-          "body": "Pridėkite savo organizacijos terminus ir vardų sąrašus, kad jums svarbūs vardai visada būtų aptikti.",
+          "body": "Pridėkite vardus ir žodžius, kurių stella turi visada ieškoti.",
           "title": "Su jūsų pačių terminais"
         },
         "3": {
-          "body": "Parodo nuasmenintą dokumentą kontekste, todėl patvirtinate, kas išeina iš bylos.",
+          "body": "Nuasmenintą dokumentą galite peržiūrėti prieš siųsdami. Tikslumas nėra šimtaprocentinis.",
           "title": "Rezultatas, kurį patikrinsite"
         }
       },
       "cta": {
-        "heading": "Neįleiskite identifikuojančių duomenų į DI darbo eigas."
+        "heading": "Pirma anonimizavimas, tada DI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Ar anonimizavimas jau veikia?"
         },
         "1": {
-          "answer": "Jis padeda paruošti medžiagą DI darbo eigoms neatskleidžiant vardų, organizacijų ar identifikuojančių duomenų; nuasmenintas rezultatas lieka peržiūrai.",
+          "answer": "Paruošti medžiagą DI. Jis pakeičia rastus vardus ir kitus duomenis, o rezultatą galite patikrinti prieš siųsdami.",
           "question": "Kam jis padeda?"
         }
       },
-      "metaDescription": "Pašalinkite vardus, organizacijas ir identifikuojančius duomenis, kol medžiaga nepasiekė DI, tiesiai iš pokalbio ir peržiūros; rezultatą patikrinsite.",
+      "metaDescription": "Pakeičia rastus vardus, organizacijas ir identifikuojančius duomenis. Tiesiai pokalbyje ir dokumentų peržiūroje. Rezultatą galite patikrinti prieš siųsdami.",
       "metaTitle": "Dokumentų anonimizavimas teisiniam DI | stella",
       "quickAnswer": {
-        "answer": "Jis pašalina vardus, organizacijas ir identifikuojančius duomenis, kol medžiaga dar nepateko į DI darbo eigą, ir parodo nuasmenintą rezultatą, kad patvirtintumėte, kas išeina iš bylos. Jis integruotas tiesiai į pokalbį ir dokumentų peržiūrą.",
+        "answer": "Prieš medžiagai patenkant į DI, stella pakeičia joje rastus vardus, organizacijas ir identifikuojančius duomenis ir parodo rezultatą, kad jį patikrintumėte. Tai veikia tiesiai pokalbyje ir dokumentų peržiūroje.",
         "question": "Kas yra anonimizavimas programoje stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Vardai, organizacijos ir identifikuojantys duomenys nepatenka į DI žingsnius",
+            "0": "Pakeičia rastus vardus, organizacijas ir identifikuojančius duomenis",
             "1": "Sukurta teisinėms DI darbo eigoms, o ne bendram dokumentų maskavimui",
             "2": "Prieš kitą žingsnį palieka nuasmenintą dokumentą peržiūrai"
           },
@@ -335,7 +335,7 @@
           "title": "Galioja darbo srities teisės"
         },
         "4": {
-          "body": "Komandos grąžina mašinai skaitomą JSON scenarijams ir DI agentams bei įskaitomą terminalo išvestį žmonėms.",
+          "body": "Komandos grąžina mašinai skaitomą JSON scenarijams ir DI programoms bei įskaitomą terminalo išvestį žmonėms.",
           "title": "Struktūruota išvestis"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Ieškokite, skaitykite ir dirbkite su programa stella iš komandinės eilutės ar su MCP suderinamo kliento. Abi sąsajos dalijasi gebėjimais ir teisėmis.",
       "metaTitle": "MCP serveris ir CLI teisinei darbo sričiai | stella",
       "quickAnswer": {
-        "answer": "Tai dvi sąsajos į tuos pačius programos stella gebėjimus. CLI atkartoja MCP įrankių registrą kaip komandas, o MCP serveris leidžia suderinamiems DI agentams ir įrankiams dirbti su bylomis, dokumentais, šablonais ir viešais teisiniais duomenimis, taikant tas pačias prieigos taisykles.",
+        "answer": "Tai dvi sąsajos į tuos pačius programos stella gebėjimus. CLI atkartoja MCP įrankių registrą kaip komandas, o MCP serveris leidžia suderinamoms DI programoms ir įrankiams dirbti su bylomis, dokumentais, šablonais ir viešais teisiniais duomenimis, taikant tas pačias prieigos taisykles.",
         "question": "Kas yra programos stella CLI ir MCP serveris?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Atverkite bylas, dokumentus, teismų praktiką, šablonus ir kitus patvirtintus įrankius",
             "1": "Gebėjimų katalogas ir CLI komandos generuojami iš vieno registro",
-            "2": "Prijunkite suderinamus DI agentus nekopijuodami teisinių duomenų į kitą darbo sritį"
+            "2": "Prijunkite suderinamas DI programas nekopijuodami teisinių duomenų į kitą darbo sritį"
           },
           "heading": "Tie patys gebėjimai per MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Pridėkite serverį ir prisijunkite:"
           }
         },
-        "heading": "Prijunkite DI agentą",
-        "intro": "Nukreipkite bet kurį su MCP suderinamą klientą į toliau nurodytą adresą arba, jei diegiate savame serveryje, į savo serverio /mcp kelią. Pirmasis prisijungimas atveria prisijungimą naršyklėje, o DI agentas gauna tik tuos leidimus, kuriuos patvirtinate.",
+        "heading": "Prijunkite DI programą",
+        "intro": "Nukreipkite bet kurį su MCP suderinamą klientą į toliau nurodytą adresą arba, jei diegiate savame serveryje, į savo serverio /mcp kelią. Pirmasis prisijungimas atveria prisijungimą naršyklėje, o DI programa gauna tik tuos leidimus, kuriuos patvirtinate.",
         "outro": "Taip pat prisijungia bet kuris klientas, palaikantis Streamable HTTP su OAuth 2.1. Mieliau dirbate terminale? Įdiekite CLI ir prisijunkite:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Ar galiu tą patį dokumentą atverti su Microsoft Word?"
         },
         "5": {
-          "answer": "Taip. Dokumentas yra bylos dalis, todėl DI agentas gali jį perskaityti ir pasiūlyti taisymus kaip sekamus keitimus tame pačiame dokumente.",
+          "answer": "Taip. Dokumentas yra bylos dalis, todėl DI gali jį perskaityti ir pasiūlyti taisymus kaip sekamus keitimus tame pačiame dokumente.",
           "question": "Ar programos stella DI gali dirbti su redaguojamu dokumentu?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Judėkite tarp dokumento ir jo bylos neįkeldami kopijų",
             "1": "Laikykite dokumento savybes ir versijas kartu su failu",
             "2": "Prireikus atverkite tą patį dokumentą per tiltą į kompiuterį",
-            "3": "Naudokite dokumentą kaip kontekstą DI agentui"
+            "3": "Naudokite dokumentą kaip kontekstą DI"
           },
           "heading": "Susieta su likusia bylos dalimi"
         }
@@ -511,7 +511,7 @@
           "body": "Bendraukite su bylomis, failais ir šaltiniais: su patvirtinimais ir citatomis."
         },
         "product:anonymization": {
-          "body": "Paruoškite jautrią medžiagą DI neatskleisdami identifikuojančių duomenų."
+          "body": "Pakeiskite vardus ir kitus duomenis jautrioje medžiagoje, kol jos dar nemato DI."
         },
         "product:tabular-review": {
           "body": "Paverskite dokumentų rinkinį peržiūros lentele tiesiai byloje."
@@ -539,7 +539,7 @@
           "title": "Pagal jurisdikciją"
         },
         "5": {
-          "body": "Remkitės bet kuriuo šaltiniu byloje, kad DI agento atsakymai liktų iki jo atsekami.",
+          "body": "Remkitės bet kuriuo šaltiniu byloje, kad DI atsakymai liktų iki jo atsekami.",
           "title": "Pagrindas DI atsakymams"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Kokios jurisdikcijos ir registrai apimami?"
         },
         "2": {
-          "answer": "Taip. Vieši duomenys, į kuriuos remiamasi byloje, tampa pagrįstu šaltiniu: DI agentas cituoja patį sprendimą ar įrašą, todėl jo atsakymai lieka atsekami.",
+          "answer": "Taip. Vieši duomenys, į kuriuos remiamasi byloje, tampa pagrįstu šaltiniu: DI cituoja patį sprendimą ar įrašą, todėl jo atsakymai lieka atsekami.",
           "question": "Ar DI gali naudoti šiuos duomenis?"
         }
       },
       "metaDescription": "Teismų praktika ir įmonių registrai iš oficialių viešų šaltinių. Skaitykite sprendimus, tikrinkite įmones, sekite citatas ir įtraukite juos į bylą.",
       "metaTitle": "Teismų praktika ir įmonių registrai | stella",
       "quickAnswer": {
-        "answer": "Dviejų rūšių. Oficiali vieša teismų praktika, surinkta išsaugant jos struktūrą, todėl galite skaityti sprendimus, jų ieškoti ir sekti citatas. Ir tiesioginė prieiga prie nacionalinių įmonių bei komercinių registrų, kad oficialius įmonių duomenis įtrauktumėte tiesiai į bylą. Abu yra pagrįsti šaltiniai, kuriuos DI agentas gali cituoti.",
+        "answer": "Dviejų rūšių. Oficiali vieša teismų praktika, surinkta išsaugant jos struktūrą, todėl galite skaityti sprendimus, jų ieškoti ir sekti citatas. Ir tiesioginė prieiga prie nacionalinių įmonių bei komercinių registrų, kad oficialius įmonių duomenis įtrauktumėte tiesiai į bylą. Abu yra pagrįsti šaltiniai, kuriuos DI gali cituoti.",
         "question": "Kokius viešus duomenis pateikia stella?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Remkitės sprendimu ar įmonės įrašu tiesiai byloje",
-            "1": "DI agentas cituoja patį šaltinį, o ne perpasakojimą",
+            "1": "DI cituoja patį šaltinį, o ne perpasakojimą",
             "2": "Ieškokite per visus šaltinius, o ne tik viename"
           },
-          "heading": "Vienas pagrįstas šaltinis DI agentui"
+          "heading": "Vienas pagrįstas šaltinis DI"
         }
       }
     },
@@ -602,7 +602,7 @@
           "body": "Bendraukite su bylomis, failais ir prijungtais šaltiniais: su patvirtinimais ir šaltinių peržiūromis."
         },
         "product:anonymization": {
-          "body": "Paruoškite jautrią medžiagą DI neatskleisdami identifikuojančių duomenų."
+          "body": "Pakeiskite vardus ir kitus duomenis jautrioje medžiagoje, kol jos dar nemato DI."
         },
         "product:public-data": {
           "body": "Oficiali teismų praktika ir įmonių registrai, įtraukiami tiesiai į bylą."
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Peržiūros lieka byloje, šalia jos failų ir pokalbių",
-            "1": "Perduokite peržiūrą DI agentui tolesniems klausimams",
+            "1": "Perduokite peržiūrą DI tolesniems klausimams",
             "2": "Eksportuokite lentelę arba toliau ją tikslinkite vietoje"
           },
           "heading": "Ten, kur vyksta darbas"
@@ -812,7 +812,7 @@
           "title": "Peržiūra ir paieška"
         },
         "3": {
-          "body": "Turėkite DI agentą ir žinių įrankius toje pačioje darbo srityje kaip ir failus.",
+          "body": "Turėkite DI ir žinių įrankius toje pačioje darbo srityje kaip ir failus.",
           "title": "Pokalbiai ir žinių įrankiai"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "DI agentas peržiūri bylą, perskaito aktualų tekstą ir atsako su citatomis, kurios atveria šaltinį tiksliai toje vietoje. Naudokite jį tiesiog programoje stella arba prijunkite prie įrankių, kuriais jau dirbate.",
-    "agentEyebrow": "DI agentas",
+    "agentBody": "DI peržiūri bylą, perskaito aktualų tekstą ir atsako su citatomis, kurios atveria šaltinį tiksliai toje vietoje. Naudokite jį tiesiog programoje stella arba prijunkite prie įrankių, kuriais jau dirbate.",
+    "agentEyebrow": "Pokalbis su DI",
     "agentTitle": "Užtenka paklausti. Kiekvienas atsakymas nurodo šaltinį.",
     "bringEditorToFront": "Perkelti programos stella redaktorių į priekinį planą",
     "bringTerminalToFront": "Perkelti programos stella terminalą į priekinį planą",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Čekijos Aukščiausiojo Teismo sprendimas 27 Cdo 59/2022 su numeruotomis pastraipomis, DI pastaba apie teisinį klausimą, viena paryškinta ir viena pabraukta ištrauka, teisininko komentaru ir pokalbiu su dviem klausimais bei atsakymais su nuorodomis į šaltinius.",
     "dataSupremeAlt": "Čekijos Aukščiausiojo Teismo sprendimas 27 Cdo 1525/2025 su numeruotomis pastraipomis, DI pastaba apie teisinį klausimą, viena paryškinta ir viena pabraukta ištrauka, teisininko komentaru ir pokalbiu su dviem klausimais bei atsakymais su nuorodomis į šaltinius.",
     "dataTitle": "Teismų praktika ir registrai po ranka.",
-    "exploreAgent": "Susipažinti su DI agentu",
+    "exploreAgent": "Susipažinkite su pokalbiu su DI",
     "exploreAnonymization": "Susipažinti su anonimizavimu",
     "explorePublicData": "Susipažinti su viešaisiais duomenimis",
     "exploreTabularReview": "Susipažinti su lenteline peržiūra",
     "exploreTemplates": "Susipažinti su šablonais",
     "exploreWorkspace": "Susipažinti su darbo sritimi",
     "eyebrow": "Susieta darbo sritis",
-    "intro": "Pirminė medžiaga, peržiūra ir galutiniai dokumentai lieka byloje ir remiasi vieni kitais. Prie bylos dirbkite kartu su DI agentu ir patikrinkite kiekvieną jo žingsnį.",
+    "intro": "Pirminė medžiaga, peržiūra ir galutiniai dokumentai lieka byloje ir remiasi vieni kitais. Prie bylos dirbkite kartu su DI ir patikrinkite kiekvieną jo žingsnį.",
     "openEditor": "Atverti redaktorių",
     "proofByokBody": "DI funkcijoms naudokite savo tiekėjų raktus.",
     "proofByokTitle": "Naudokite savo modelius",

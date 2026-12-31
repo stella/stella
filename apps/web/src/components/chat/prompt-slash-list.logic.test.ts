@@ -26,17 +26,18 @@ describe("prompt slash list ordering", () => {
       hasSentMessages: false,
       hasSentOrQueuedMessages: false,
     }).map((command) => ({ kind: "command", command }));
-    const privatePrompt = promptItem({
+    const privateSkill = skillItem({
       id: "private-draft",
       name: "Private draft",
       scope: "private",
+      command: "draft",
     });
 
     const groups = groupSlashItemsBySection([
       teamSkill,
       ...commandItems,
       builtInSkill,
-      privatePrompt,
+      privateSkill,
     ]);
 
     expect(groups.map((group) => group.section)).toEqual([
@@ -54,33 +55,24 @@ describe("prompt slash list ordering", () => {
   });
 });
 
-type PromptItemInput = {
-  id: string;
-  name: string;
-  scope: "private" | "team";
-};
-
-const promptItem = ({ id, name, scope }: PromptItemInput): SlashItem => ({
-  kind: "prompt",
-  prompt: {
-    body: `${name} body`,
-    command: name.toLowerCase().replaceAll(" ", "-"),
-    id,
-    name,
-    scope,
-  },
-});
-
 type SkillItemInput = {
   id: string;
   name: string;
   scope: SlashSkillScope;
+  command?: string;
 };
 
-const skillItem = ({ id, name, scope }: SkillItemInput): SlashItem => ({
+const skillItem = ({
+  id,
+  name,
+  scope,
+  command,
+}: SkillItemInput): SlashItem => ({
   kind: "skill",
   skill: {
+    command: command ?? null,
     description: `${name} description`,
+    icon: "cap",
     id,
     name,
     scope,
@@ -89,9 +81,6 @@ const skillItem = ({ id, name, scope }: SkillItemInput): SlashItem => ({
 });
 
 const getItemId = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.id;
-  }
   if (item.kind === "skill") {
     return item.skill.id;
   }

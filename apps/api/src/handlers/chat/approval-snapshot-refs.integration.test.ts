@@ -61,6 +61,7 @@ const UPDATE_INPUT = {
   matterRef: MATTER_REF,
   entityRef: "ent_1",
   propertyRef: "prop_1",
+  expectedFieldId: null,
   value: "Signed",
 };
 const ANSWER_TEXT = `Updating [the matter](${CHAT_WORKSPACE_REF_PREFIX}${MATTER_REF}).`;

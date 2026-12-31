@@ -21,6 +21,7 @@ import type {
 } from "@stll/api-contract/legal-reader-annotations";
 
 import { resourceIdSchema, uuidSchema } from "@/api/lib/custom-schema";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 // The public-law routes and tools address documents only; a claim's comment
 // goes through its matter's verification routes.
@@ -253,6 +254,25 @@ export const updateAnnotationBodySchema = v.union([
   v.object({
     change: v.literal("visibility"),
     visibility: annotationVisibilitySchema,
+  }),
+]);
+
+export const replaceAnnotationBodySchema = v.union([
+  v.object({
+    ...updateAnnotationBodySchema.options[0].entries,
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  }),
+  v.object({
+    ...updateAnnotationBodySchema.options[1].entries,
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  }),
+  v.object({
+    ...updateAnnotationBodySchema.options[2].entries,
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  }),
+  v.object({
+    ...updateAnnotationBodySchema.options[3].entries,
+    expectedUpdatedAt: expectedUpdatedAtSchema,
   }),
 ]);
 

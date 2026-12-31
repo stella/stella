@@ -14,6 +14,24 @@ if (($# == 0)); then
   exit 2
 fi
 case "$1" in
+  public-get)
+    # No arbitrary URL, flags, query or redirect. Only stable release metadata.
+    release_path='^repos/[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*/releases/tags/v[0-9]+[.][0-9]+[.][0-9]+$'
+    if (($# != 2)) || [[ ! "$2" =~ $release_path ]]; then
+      echo 'usage: gh-retry.sh public-get repos/OWNER/REPO/releases/tags/vMAJOR.MINOR.PATCH' >&2
+      exit 2
+    fi
+    ;;
+  resume-artifact)
+    # Completes FILE, the first part of a workflow artifact's archive, in
+    # place: each attempt asks only for the bytes that are missing. The caller
+    # bounds the transfer and checks the archive's digest.
+    archive_path='^repos/[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*/actions/artifacts/[0-9]+/zip$'
+    if (($# != 3)) || [[ ! "$2" =~ $archive_path || ! -f "$3" || -z "${GH_TOKEN:-}" ]]; then
+      echo 'usage: GH_TOKEN=... gh-retry.sh resume-artifact repos/OWNER/REPO/actions/artifacts/ID/zip FILE' >&2
+      exit 2
+    fi
+    ;;
   api | run | release) ;;
   *) exec gh "$@" ;;
 esac
@@ -143,6 +161,7 @@ for ((i = 1; i < ${#args[@]}; i += 1)); do
 done
 [[ -z "$explicit_method" ]] || method="$explicit_method"
 case "${args[0]}" in
+  public-get | resume-artifact) retryable=true ;;
   api)
     if [[ "$method" == GET || "$method" == HEAD ]]; then
       retryable=true
@@ -199,6 +218,9 @@ if [[ "${GH_RETRY_RELEASE_EXISTS:-}" == 1 && "${args[0]}" == release ]]; then
       budget=150
       ;;
   esac
+elif [[ "${args[0]}" == resume-artifact ]]; then
+  # A slow transfer may drop late; the caller's own deadline ends it sooner.
+  budget=600
 fi
 
 if [[ "$stdin_needed" == true ]]; then
@@ -252,10 +274,25 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
   # REST requests and recovery share a wall budget (60 seconds by default). High-level
   # first attempts keep their normal lifetime (watching/uploading artifacts).
   rm -f "$scratch/stop-watchdog"
-  GH_DEBUG=api gh "${args[@]}" <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
+  if [[ "${args[0]}" == public-get ]]; then
+    # -q must be first: never load credentials or extra flags from .curlrc.
+    curl -q --silent --proto '=https' --suppress-connect-headers --dump-header - \
+      --output "$scratch/output" "https://api.github.com/$endpoint" \
+      <"$scratch/input" >"$scratch/headers" 2>"$scratch/trace" &
+  elif [[ "${args[0]}" == resume-artifact ]]; then
+    # The API redirects each request to a new signed storage URL, which curl
+    # asks without the token. The URL stays in the private headers file.
+    printf 'Authorization: Bearer %s\n' "$GH_TOKEN" >"$scratch/authorization"
+    curl -q --silent --fail --location --proto '=https' --connect-timeout 10 \
+      --header "@$scratch/authorization" --continue-at - --dump-header "$scratch/headers" \
+      --output "${args[2]}" "https://api.github.com/$endpoint" \
+      <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
+  else
+    GH_DEBUG=api gh "${args[@]}" <"$scratch/input" >"$scratch/output" 2>"$scratch/trace" &
+  fi
   command_pid=$!
   watchdog=''
-  if ((attempt > 1)) || [[ "${args[0]}" == api ]]; then
+  if ((attempt > 1)) || [[ "${args[0]}" == api || "${args[0]}" == public-get ]]; then
     remaining=$((budget - SECONDS + started))
     ((remaining > 0)) || remaining=1
     (
@@ -283,6 +320,17 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
     echo "GitHub retry budget exhausted on attempt $attempt/$max_attempts" >&2
     report_status 0 -1
     exit 124
+  fi
+  if [[ "${args[0]}" == public-get ]] && ((status == 0)); then
+    # Only complete responses can establish a 404. Feed response headers
+    # through the same status and Retry-After handling as gh.
+    if ! awk '/^HTTP\// { code=$2 } END { exit (code+0 != 200) }' "$scratch/headers"; then
+      sed 's/^/< /' "$scratch/headers" >"$scratch/trace"
+      status=22
+    fi
+  fi
+  if [[ "${args[0]}" == resume-artifact ]] && ((status == 22)); then
+    sed 's/^/< /' "$scratch/headers" >"$scratch/trace"
   fi
   if ((status == 0)); then
     if [[ -n "$destination" ]]; then
@@ -401,6 +449,15 @@ for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
     else
       failure="HTTP $http (operation is not safe to retry)"
     fi
+  elif [[ "${args[0]}" == resume-artifact ]] && ((status == 33)); then
+    # The server ignored the range, so the archive starts again.
+    : >"${args[2]}"
+    failure="range not served"
+    transient=true
+  elif [[ "${args[0]}" == public-get || "${args[0]}" == resume-artifact ]] &&
+    [[ "$status" =~ ^(5|6|7|18|28|52|55|56)$ ]]; then
+    failure="transport error"
+    transient=true
   elif ((http == 0)) && [[ "$transport_retryable" == true ]] && awk '
     # Match Go transport errors logged by gh, not headers, payloads or decoder
     # failures mentioning EOF. Unknown non-HTTP failures stay single-shot.

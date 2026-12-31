@@ -548,10 +548,12 @@ if (!databaseUrl || !runPostgresTests) {
               .from(sanctionsContactMarks)
               .where(eq(sanctionsContactMarks.contactId, failedContactId))
           ).at(0) ?? panic("Failed tenant mark missing after audit rollback");
-        expect(unadvancedMark).toMatchObject({
-          attemptCount: 1,
-          nextAttemptAt: failedMark.nextAttemptAt,
-        });
+        expect(unadvancedMark).toEqual(
+          expect.objectContaining({
+            attemptCount: 1,
+            nextAttemptAt: failedMark.nextAttemptAt,
+          }),
+        );
         expect(
           await db
             .select()

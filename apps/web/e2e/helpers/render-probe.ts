@@ -26,7 +26,8 @@ const TIMEOUT_MS = 30_000;
 const READ_PROBE = { operation: "read" } satisfies BrowserProbeOperation;
 const RESET_PROBE = { operation: "reset" } satisfies BrowserProbeOperation;
 /** The scripts `scripts/render-probe-bundle.ts` builds for injection. */
-export type InjectedScript = "render-probe" | "storm-watch";
+export type InjectedScript =
+  "render-probe" | "storm-watch" | "storm-watch-frame-loop";
 const bundles = new Map<InjectedScript, Promise<string>>();
 
 type PageNetworkState = {

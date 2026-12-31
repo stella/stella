@@ -11,6 +11,8 @@ import type { WebRoutes } from "@/generated/api-routes.gen";
 import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
 import { sessionFetch } from "@/lib/account/session-fetch";
+import { noteSsrReadAnswer } from "@/lib/account/ssr-api-headers";
+import { isBackgroundRead } from "@/lib/ai-execution/background-read";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
 import {
@@ -44,8 +46,8 @@ export const createWebApiFetcher =
   async (
     url: Parameters<WebApiFetcherOwner>[0],
     { timeoutMs, signal, ...init }: Parameters<ApiClientFetcher>[1],
-  ) =>
-    await fetcher(url, {
+  ) => {
+    const response = await fetcher(url, {
       ...init,
       // On the server a read also ends with the request it serves.
       signal: readSignalFor(init.method, signal ?? undefined),
@@ -54,6 +56,9 @@ export const createWebApiFetcher =
         ms: timeoutMs ?? WEB_API_REQUEST_TIMEOUT_MS,
       },
     });
+    noteSsrReadAnswer(response);
+    return response;
+  };
 
 // Types the API owns and the browser reads by name, re-exported from the
 // lightweight type contract module.
@@ -126,6 +131,7 @@ export const webApiClientOptions = {
       // Only a refusal is announced here; the caller's own handler owns every
       // other failed response.
       notifyRefusal: (error) =>
+        !isBackgroundRead(scope) &&
         actionAdmissionOutcome(error) !== undefined &&
         notifyUserError(error, getCoreTranslator()("errors.actionFailed")),
       captureError: (error) => {

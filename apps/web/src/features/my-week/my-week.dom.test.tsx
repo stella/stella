@@ -17,6 +17,7 @@ import {
 } from "@/__fixtures__/disabled-control";
 import type { MyTimeEntry } from "@/features/my-week/my-week-day";
 import messages from "@/i18n/langs/en.json";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
 import type { MyTimeSuggestionRange as MySuggestionRange } from "@/lib/workspaces/queries/my-time-suggestions";
 
@@ -470,6 +471,45 @@ const serveWeek = ({
     return json({ id: current.id });
   };
 
+  const billingRead = (request: Request, path: string) => {
+    if (
+      request.method === "GET" &&
+      /^\/rates\/[^/]+\/suggestions$/u.test(path)
+    ) {
+      return Response.json({
+        items: [],
+      } satisfies WebApiRoutes["rates"][":workspaceId"]["suggestions"]["get"]["response"][200]);
+    }
+    if (
+      request.method === "GET" &&
+      path.startsWith("/rates/") &&
+      !path.endsWith("/resolve")
+    ) {
+      return Response.json({
+        items: path.endsWith("/entries")
+          ? []
+          : [{ id: "table-1", currency: "EUR", isDefault: true }],
+      });
+    }
+    if (path.includes("get-full-organization")) {
+      return Response.json({
+        members: [
+          {
+            userId: USER_ID,
+            user: { name: "Timekeeper", email: "timekeeper@example.test" },
+          },
+        ],
+      });
+    }
+    if (request.method === "GET" && /^\/rates\/[^/]+\/resolve$/u.test(path)) {
+      return json(
+        noRate
+          ? { hourlyRate: null, currency: null }
+          : { hourlyRate: 10_000, currency: "EUR" },
+      );
+    }
+    return null;
+  };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
@@ -486,12 +526,9 @@ const serveWeek = ({
         search: url.searchParams,
         body,
       });
-      if (request.method === "GET" && /^\/rates\/[^/]+\/resolve$/u.test(path)) {
-        return json(
-          noRate
-            ? { hourlyRate: null, currency: null }
-            : { hourlyRate: 10_000, currency: "EUR" },
-        );
+      const rateReply = billingRead(request, path);
+      if (rateReply) {
+        return rateReply;
       }
       const summary = /^\/time-entries\/([^/]+)\/summary$/u.exec(path);
       if (request.method === "GET" && summary) {
@@ -595,8 +632,11 @@ const serveWeek = ({
       ) {
         return writeResponse(submit(body));
       }
-      if (request.method === "GET" && path === "/time-entries/approval-queue") {
-        return json({ items: [], nextCursor: null, limit: 1, pendingCount });
+      if (
+        request.method === "GET" &&
+        path === "/time-entries/approval-queue/count"
+      ) {
+        return json({ pendingCount });
       }
       return new Response(JSON.stringify({ code: "not_found" }), {
         status: 404,
@@ -741,7 +781,7 @@ const submitCreateForm = (dialog: HTMLElement) => {
 
 const fillCreateEntry = async (dialog: HTMLElement) => {
   await act(async () => {
-    fireEvent.change(within(dialog).getByLabelText(messages.billing.minutes), {
+    fireEvent.change(within(dialog).getByLabelText(messages.billing.duration), {
       target: { value: "45" },
     });
     fireEvent.change(
@@ -971,10 +1011,10 @@ describe("my week", () => {
       );
     });
     expect(save().getAttribute("aria-disabled")).toBe("true");
-    for (const duration of ["0", "0.5", "0,5", "-1"]) {
+    for (const duration of ["0", "0.51", "soon", "-1"]) {
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           {
             target: { value: duration },
           },
@@ -986,7 +1026,7 @@ describe("my week", () => {
     }
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "15" },
         },
@@ -1278,7 +1318,7 @@ describe("my week", () => {
       if (saves) {
         const form = within(await screen.findByRole("dialog"));
         await act(async () => {
-          fireEvent.change(form.getByLabelText(messages.billing.minutes), {
+          fireEvent.change(form.getByLabelText(messages.billing.duration), {
             target: { value: "45" },
           });
         });
@@ -1300,6 +1340,61 @@ describe("my week", () => {
     }
   });
 
+  test("an unrecorded suggestion over a day needs a shorter duration before saving", async () => {
+    const calls = serveWeek({
+      entries: [],
+      suggestions: [
+        {
+          matter: SUPPLY_MATTER,
+          date: MONDAY,
+          items: [{ ...suggestion, durationMinutes: 1446 }],
+        },
+      ],
+    });
+    mount();
+    const edit = await findEnabledAction(
+      `${messages.common.edit}: ${THREAD_TITLE}`,
+    );
+    expect(
+      isDisabledControl(screen.getByRole("button", { name: acceptLabel })),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    const dialog = await screen.findByRole("dialog");
+    const form = within(dialog);
+    const duration = form.getByLabelText(messages.billing.duration);
+    expect(duration).toHaveProperty("value", "24:06");
+    expect(duration.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      form.getByRole("textbox", {
+        name: messages.billing.duration,
+        description: messages.billing.durationField.tooLong,
+      }) === duration,
+    ).toBe(true);
+    expect(
+      isDisabledControl(
+        form.getByRole("button", { name: messages.common.save }),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      submitCreateForm(dialog);
+    });
+    expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+    await act(async () => {
+      fireEvent.change(duration, { target: { value: "1:30" } });
+    });
+    const save = await findEnabledAction(messages.common.save);
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(calls.filter(({ method }) => method === "POST")).toMatchObject([
+        { body: { decision: { type: "accept", durationMinutes: 90 } } },
+      ]),
+    );
+  });
+
   test("editing a draft entry saves it in its matter and updates the totals", async () => {
     const calls = serveWeek({
       entries: [draftEntry({ narrativeLanguage: "cs" })],
@@ -1316,7 +1411,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -1356,7 +1451,7 @@ describe("my week", () => {
     });
     const minutes = () =>
       within(screen.getByRole("dialog")).getByLabelText(
-        messages.billing.minutes,
+        messages.billing.duration,
       );
     await screen.findByRole("dialog");
     await act(async () => {
@@ -1372,7 +1467,7 @@ describe("my week", () => {
     });
 
     expect(await screen.findByDisplayValue("Review lease annex")).toBeTruthy();
-    expect(minutes()).toHaveProperty("value", "45");
+    expect(minutes()).toHaveProperty("value", "0:45");
     expect(entries.at(0)?.durationMinutes).toBe(30);
 
     await act(async () => {
@@ -1415,7 +1510,7 @@ describe("my week", () => {
       const dialog = await screen.findByRole("dialog");
       await act(async () => {
         fireEvent.change(
-          within(dialog).getByLabelText(messages.billing.minutes),
+          within(dialog).getByLabelText(messages.billing.duration),
           { target: { value: "45" } },
         );
       });
@@ -1436,9 +1531,9 @@ describe("my week", () => {
       ).toBeTruthy();
       expect(
         within(screen.getByRole("dialog")).getByLabelText(
-          messages.billing.minutes,
+          messages.billing.duration,
         ),
-      ).toHaveProperty("value", "45");
+      ).toHaveProperty("value", "0:45");
       await act(async () => {
         submitCreateForm(screen.getByRole("dialog"));
       });
@@ -1464,7 +1559,7 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
@@ -1497,13 +1592,15 @@ describe("my week", () => {
     const dialog = await screen.findByRole("dialog");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         { target: { value: "45" } },
       );
     });
   };
   const typedMinutes = () =>
-    within(screen.getByRole("dialog")).getByLabelText(messages.billing.minutes);
+    within(screen.getByRole("dialog")).getByLabelText(
+      messages.billing.duration,
+    );
 
   test("a changed draft that cannot be read again is said, and never edited from what was loaded before", async () => {
     const toasts = spyOn(stellaToast, "add");
@@ -1582,7 +1679,7 @@ describe("my week", () => {
     expect(billableBox(dialog).getAttribute("aria-checked")).toBe("false");
     await act(async () => {
       fireEvent.change(
-        within(dialog).getByLabelText(messages.billing.minutes),
+        within(dialog).getByLabelText(messages.billing.duration),
         {
           target: { value: "45" },
         },
@@ -2244,32 +2341,35 @@ describe("missing effective rate", () => {
       noRate: true,
     });
     const dialog = await openCreate();
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await within(dialog).findByText(/The new one applies from/u, {
+      selector: "p",
+    });
     const save = () =>
       within(dialog).getByRole("button", {
         name: messages.common.save,
       });
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     await act(async () => {
-      submitCreateForm(dialog);
+      const form = within(dialog)
+        .getByRole("button", {
+          name: messages.billing.rates.saveRateAndLogTime,
+        })
+        .closest("form");
+      if (!form) {
+        throw new Error("Missing time form");
+      }
+      fireEvent.submit(form);
     });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(0);
     expect(
-      within(dialog)
-        .getByRole("link", { name: messages.billing.rates.addRate })
-        .getAttribute("href"),
-    ).toContain("rates=manage");
+      within(dialog).getByRole("button", {
+        name: messages.billing.rates.saveRateAndLogTime,
+      }),
+    ).toBeTruthy();
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2310,20 +2410,15 @@ describe("missing effective rate", () => {
         await refusal.promise;
       });
     }
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await within(dialog).findByText(/The new one applies from/u, {
+      selector: "p",
+    });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2339,9 +2434,10 @@ describe("missing effective rate", () => {
     });
   });
 
-  test("blocks a billable edit without an effective rate", async () => {
+  test("blocks switching an edit to billable without an effective rate", async () => {
+    const entries = [draftEntry({ billable: false })];
     const calls = serveWeek({
-      entries: [draftEntry()],
+      entries,
       suggestions: [],
       noRate: true,
     });
@@ -2353,24 +2449,22 @@ describe("missing effective rate", () => {
       fireEvent.click(edit);
     });
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.duration),
+        { target: { value: "45" } },
+      );
+      fireEvent.click(billableBox(dialog));
+    });
+    await within(dialog).findByText(/The new one applies from/u, {
+      selector: "p",
+    });
     expect(
-      within(dialog)
-        .getByRole("button", { name: messages.common.save })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(
@@ -2381,8 +2475,12 @@ describe("missing effective rate", () => {
       expect(
         calls.find(({ method }) => method === "PATCH")?.body,
       ).toMatchObject({
-        billable: false,
+        durationMinutes: 45,
       }),
     );
+    expect(
+      calls.find(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("billable");
+    expect(entries.at(0)?.billable).toBe(false);
   });
 });

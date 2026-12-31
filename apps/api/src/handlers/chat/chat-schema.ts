@@ -29,12 +29,14 @@ import {
   resourceRef,
   SKILL_STATES,
 } from "@stll/api-contract";
+import { CHAT_SEND_ANNOUNCED_FIELDS } from "@stll/api-contract/announced-request-fields";
 import {
   isBrowserResolvedChatToolCall,
   isChatPastedTextPart,
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import { isEndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import {
   askUserInputSchema,
   askUserOutputRefusal,
@@ -55,6 +57,7 @@ import {
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import {
   CHAT_RUN_MODE,
   CHAT_TURN_INTENT,
@@ -90,6 +93,7 @@ import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
 import { subagentChildTool } from "@/api/handlers/chat/tools/chat-subagents";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { CHAT_TOOL_SCOPE } from "@/api/handlers/chat/tools/tool-scope";
 import type {
   ChatMention,
@@ -122,6 +126,7 @@ import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
 import { isRecord } from "@/api/lib/type-guards";
 
 export {
@@ -300,8 +305,23 @@ const agUiResumeSchema = v.pipe(
   v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
 );
 
+/**
+ * What the writer holds of the chat it names. `stored` never stores a chat: one
+ * the writer cannot reach is refused as not found, whether it was deleted,
+ * never existed or is another's. `new` on a chat that is stored writes to that
+ * chat: another try of a first message whose answer was lost finds the chat
+ * its first try stored, and so does the first message of a second tab.
+ *
+ * Optional for phone apps, whose silence is read as `new`: an app leaves it out
+ * until it has read that this server takes it (`ANNOUNCED_REQUEST_FIELDS`).
+ */
+export const expectedThreadSchema = v.exactOptional(
+  v.picklist([CHAT_THREAD_EXPECTATION.new, CHAT_THREAD_EXPECTATION.stored]),
+);
+
 const sendMessageCommonProperties = {
   threadId: resourceIdSchema("chatThread"),
+  expectedThread: expectedThreadSchema,
   runId: agUiRunIdSchema,
   workspaceId: v.exactOptional(resourceIdSchema("workspace")),
   sendMode: v.union([
@@ -331,6 +351,16 @@ const sendMessageCommonProperties = {
       output: askUserOutputSchema,
       toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
     }),
+  ),
+  /**
+   * The calls the request allows whose window showed what was kept for them,
+   * by their id: each sends exactly that, and is not made without it.
+   */
+  shownCallInputs: v.exactOptional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
+      v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
+    ),
   ),
   turnIntent: v.exactOptional(
     v.union([
@@ -425,17 +455,20 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
 
 /**
  * A send as the member queues it: a new user message with everything the send
- * carries except its thread, its run (minted when it is sent) and the
- * history changes a queued message never makes (edit, regenerate, answering
- * a question again). `shownPlace` says where the member saw that it goes: once
- * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
- * for a chat that moved since, as a send is.
+ * carries except its thread (only a stored chat has a queue), its run (minted
+ * when it is sent), the calls it allows and the history changes a queued
+ * message never makes (edit, regenerate, answering a question again).
+ * `shownPlace` says where the member saw that it goes: once its turn comes it
+ * runs there (`queuedTurnRunTarget`), and is not refused for a chat that moved
+ * since, as a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
     "threadId",
+    "expectedThread",
     "runId",
     "answerAgain",
+    "shownCallInputs",
     "truncateAfterMessageId",
     "turnIntent",
   ]).entries,
@@ -453,6 +486,9 @@ export const sendMessageBodySchema = v.union([
 ]);
 
 export type ChatSendRequest = v.InferOutput<typeof sendMessageBodySchema>;
+
+// What the server announces to apps is what this schema takes.
+CHAT_SEND_ANNOUNCED_FIELDS satisfies readonly (keyof ChatSendRequest)[];
 
 /**
  * The stored user message a request edits, or null for any other request.
@@ -1284,7 +1320,7 @@ const awaitedInterruptsOf = ({
     }
     awaitedInterrupts.push({
       interaction: awaited,
-      interruptId: `client_tool_${call.id}`,
+      interruptId: clientToolInterruptId(call.id),
     });
   }
   return { awaitedInterrupts, harnessQuestions };
@@ -1505,10 +1541,46 @@ const awaitedCallsReachable = ({
     (nestedAwaited.length === 0 &&
       awaitedInteractions.every(({ type }) => type !== "harness-question")));
 
+/** The id the SDK gives the interrupt a client tool's call waits on. */
+const clientToolInterruptId = (callId: string): string =>
+  `client_tool_${callId}`;
+
 const approvalResumePayloadSchema = v.strictObject({ approved: v.boolean() });
 const clientToolErrorPayloadSchema = v.strictObject({
   error: v.pipe(v.string(), v.minLength(1)),
 });
+
+const approvalAnswerSchema = toTanStackToolSchema(approvalResumePayloadSchema);
+const clientToolErrorSchema = toTanStackToolSchema(
+  clientToolErrorPayloadSchema,
+);
+
+/**
+ * The schema the answer `item` brings is read by, or `undefined` when none
+ * is: a decision for an approval; for a client tool's call the reason it
+ * failed, or the output of `tools`' tool of that name.
+ */
+export const interruptAnswerSchemaOf = ({
+  calls,
+  item: { interruptId, payload },
+  outputSchemaOf,
+}: {
+  calls: readonly ChatToolCallPart[];
+  item: { interruptId: string; payload?: unknown };
+  outputSchemaOf: (toolName: string) => ToolSchemaInput | undefined;
+}): ToolSchemaInput | undefined => {
+  for (const call of calls) {
+    if ("approval" in call && call.approval.id === interruptId) {
+      return approvalAnswerSchema;
+    }
+    if (clientToolInterruptId(call.id) === interruptId) {
+      return v.is(clientToolErrorPayloadSchema, payload)
+        ? clientToolErrorSchema
+        : outputSchemaOf(call.name);
+    }
+  }
+  return undefined;
+};
 
 /**
  * The calls a suspended sub-agent awaits, each moved by its answer. The page
@@ -1577,7 +1649,7 @@ const nestedAnsweredCall = ({
         return "approval" in call ? call.approval.id : null;
       case "ask-user":
       case "client-tool":
-        return `client_tool_${call.id}`;
+        return clientToolInterruptId(call.id);
       // A harness question never sits inside a sub-agent run.
       case "harness-question":
         return null;
@@ -2512,7 +2584,11 @@ const validateErrorToolCallPart = ({
     ...(input.type === "present" ? { input: input.value } : {}),
     ...(output.type === "denied" ? { output: output.output } : {}),
     ...(output.type === "error" && output.error !== undefined
-      ? { output: { error: output.error } }
+      ? {
+          output: isEndedApprovedCallOutput(part.output)
+            ? part.output
+            : { error: output.error },
+        }
       : {}),
   };
   if (!isChatPart(candidate) || candidate.type !== "tool-call") {
@@ -2735,16 +2811,18 @@ const validateToolErrorResult = (
   // TanStack currently emits two error-result encodings that can both return
   // on an assistant continuation: client-executed failures carry `null`
   // content plus `error`, while server-executed failures carry the same error
-  // in both fields. Accept only those exact shapes so a persisted server error
-  // can round-trip without widening the boundary to arbitrary content.
+  // in both fields, an approved call that was not made with how it ended.
+  // Accept only those exact shapes so a persisted server error can round-trip
+  // without widening the boundary to arbitrary content.
   if (contentResult.value === null) {
     return Result.ok();
   }
   if (
     typeof contentResult.value === "object" &&
-    Object.keys(contentResult.value).length === 1 &&
     "error" in contentResult.value &&
-    contentResult.value.error === part.error
+    contentResult.value.error === part.error &&
+    (Object.keys(contentResult.value).length === 1 ||
+      isEndedApprovedCallOutput(contentResult.value))
   ) {
     return Result.ok();
   }

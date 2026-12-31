@@ -23,7 +23,7 @@ import {
   type QueryPerfMetrics,
   sumMetrics,
 } from "./measurement";
-import { discardedRows } from "./plan-analyzer";
+import { discardedRows, wholeTableReads } from "./plan-analyzer";
 import {
   type CapturedStatement,
   classifyMeasuredStatement,
@@ -167,6 +167,7 @@ export const measureScheduledTaskReplay = async ({
     indexSearches: number;
     discardedRows: number;
     writtenRows: number;
+    wholeTableReads: string[];
   }[] = [];
   await rollbackMeasurement({
     database: db,
@@ -187,6 +188,7 @@ export const measureScheduledTaskReplay = async ({
           metrics: metricsFromPlan(plan),
           indexSearches: indexSearchesOf(plan.Plan),
           discardedRows: discardedRows(plan.Plan),
+          wholeTableReads: wholeTableReads(plan.Plan),
         });
       }
     },
@@ -212,6 +214,9 @@ export const measureScheduledTaskReplay = async ({
       (total, { writtenRows }) => total + writtenRows,
       0,
     ),
+    wholeTableReads: [
+      ...new Set(measured.flatMap((statement) => statement.wholeTableReads)),
+    ].toSorted(),
     statements: statements.length,
   };
 };

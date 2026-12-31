@@ -1,3 +1,4 @@
+import { EventType } from "@tanstack/ai";
 import type {
   BilledUsage,
   CompletionTokensDetails,
@@ -14,6 +15,17 @@ type RunTerminalChunk = Extract<
   StreamChunk,
   { type: "RUN_ERROR" } | { type: "RUN_FINISHED" }
 >;
+
+/**
+ * The model a run's first or terminal event says answered. An adapter whose
+ * events carry the model it was asked for (Gemini) names the answering one in
+ * its metadata, which is all a start event names one in.
+ */
+export const answeredModelIdOf = (
+  chunk: RunTerminalChunk | Extract<StreamChunk, { type: "RUN_STARTED" }>,
+): string | undefined =>
+  tanstackMetadata(chunk)?.model ??
+  (chunk.type === EventType.RUN_STARTED ? undefined : chunk.model);
 
 const nonEmptyDetails = <T extends object>(details: T): T | undefined =>
   Object.keys(details).length === 0 ? undefined : details;

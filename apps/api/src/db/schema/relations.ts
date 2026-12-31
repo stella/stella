@@ -39,12 +39,17 @@ import {
   chatMessageSearchDocuments,
   chatThreadCompactions,
   chatThreadNames,
+  chatThreadPlaceholders,
   chatThreads,
   chatThreadSearchDocuments,
   chatTurns,
   fileChatThreads,
   templateChatThreads,
 } from "./chat";
+import {
+  chatPlaceholderOrigins,
+  chatWaitingCallInputs,
+} from "./chat-connector-calls";
 import { chatRunOnUserChoices } from "./chat-run-on";
 import { citationStyleUserChoices } from "./citation-styles";
 import {
@@ -140,6 +145,7 @@ import {
   templates,
   templateVersions,
 } from "./templates";
+import { unsavedDocumentCopies } from "./unsaved-document-copies";
 import { workObligationEvents, workObligations } from "./workflow";
 import {
   anonymizationAllowlistEntries,
@@ -149,6 +155,7 @@ import {
   documentReferenceCounters,
   matterCounters,
   organizationSettings,
+  organizationToolCredentials,
 } from "./workspace-admin";
 
 export const relations = defineRelations(
@@ -226,6 +233,7 @@ export const relations = defineRelations(
     documentCitations,
     documentProcessingRuns,
     organizationSettings,
+    organizationToolCredentials,
     businessRegistryCredentials,
     anonymizationAllowlistEntries,
     anonymizationBlacklistEntries,
@@ -261,6 +269,9 @@ export const relations = defineRelations(
     chatMessageSearchDocuments,
     chatThreadCompactions,
     chatThreadNames,
+    chatPlaceholderOrigins,
+    chatThreadPlaceholders,
+    chatWaitingCallInputs,
     chatThreadSearchDocuments,
     fileChatThreads,
     templateChatThreads,
@@ -269,6 +280,7 @@ export const relations = defineRelations(
     mcpOAuthClients,
     mcpUserConnections,
     mcpOAuthState,
+    unsavedDocumentCopies,
     userFiles,
     workspaceViews,
     workspaceViewTemplates,
@@ -727,6 +739,10 @@ export const relations = defineRelations(
         from: r.entities.id,
         to: r.folioCollabRooms.entityId,
       }),
+      unsavedDocumentCopies: r.many.unsavedDocumentCopies({
+        from: r.entities.id,
+        to: r.unsavedDocumentCopies.entityId,
+      }),
       currentVersion: r.one.entityVersions({
         from: r.entities.currentVersionId,
         to: r.entityVersions.id,
@@ -879,6 +895,20 @@ export const relations = defineRelations(
       }),
       createdByUser: r.one.user({
         from: r.desktopEditSessions.createdBy,
+        to: r.user.id,
+      }),
+    },
+    unsavedDocumentCopies: {
+      workspace: r.one.workspaces({
+        from: r.unsavedDocumentCopies.workspaceId,
+        to: r.workspaces.id,
+      }),
+      entity: r.one.entities({
+        from: r.unsavedDocumentCopies.entityId,
+        to: r.entities.id,
+      }),
+      createdByUser: r.one.user({
+        from: r.unsavedDocumentCopies.createdBy,
         to: r.user.id,
       }),
     },
@@ -1153,6 +1183,7 @@ export const relations = defineRelations(
     organizationSettings: {},
     chatRunOnUserChoices: {},
     citationStyleUserChoices: {},
+    organizationToolCredentials: {},
     businessRegistryCredentials: {},
     anonymizationAllowlistEntries: {},
     anonymizationBlacklistEntries: {},

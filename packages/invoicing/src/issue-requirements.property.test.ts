@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { InvoiceParticularCode } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
@@ -10,7 +10,10 @@ import { exportRecord } from "./exports/exports.fixtures";
 import { buildIsdocFiles } from "./exports/isdoc";
 import { buildKsefFa3Files } from "./exports/ksef-fa3";
 import { buildPeppolSkFiles } from "./exports/peppol-sk";
-import type { InvoiceExportRecord } from "./exports/record";
+import {
+  type InvoiceExportRecord,
+  invoiceXmlExportConflicts,
+} from "./exports/record";
 import { buildUblFiles } from "./exports/ubl";
 import {
   invoiceIssueBlockers,
@@ -183,8 +186,8 @@ const kindArbitrary = fc.record({
   documentType: fc.constantFrom(...DOCUMENT_TYPES),
 });
 
-test("removing any one required particular reports exactly that blocker", () => {
-  assertProperty(
+test("removing any one required particular reports exactly that blocker", async () => {
+  await assertProperty(
     "removing any one required particular reports exactly that blocker",
     fc.property(kindArbitrary, (kind) => {
       const document = completeDocument(kind);
@@ -326,9 +329,9 @@ const recordOf = (
 const issuable = (document: InvoiceIssueDocument) =>
   invoiceIssueBlockers(document).length === 0;
 
-test("a document the evaluator issues passes UBL and ISDOC", () => {
-  assertProperty(
-    "a document the evaluator issues passes UBL and ISDOC",
+test("issued documents pass ISDOC and need seller registration for UBL outside VAT", async () => {
+  await assertProperty(
+    "issued documents pass ISDOC and need seller registration for UBL outside VAT",
     fc.property(
       fc.constantFrom(...INVOICE_COUNTRIES).chain((country) =>
         variedDocument({
@@ -344,15 +347,29 @@ test("a document the evaluator issues passes UBL and ISDOC", () => {
           currency: "EUR",
           vatRateBps: 2100,
         });
-        expect(buildUblFiles([record]).isOk()).toBe(true);
         expect(buildIsdocFiles([record]).isOk()).toBe(true);
+        // BR-O-02 excludes VAT IDs. The single category drawn here then
+        // needs a separate seller identifier for BR-CO-26.
+        const needsRegistration =
+          record.seller.registrationNumber === undefined &&
+          document.lines.every(
+            ({ vatTreatment }) =>
+              vatTreatment === "not_vat_payer" ||
+              vatTreatment === "outside_scope",
+          );
+        expect(invoiceXmlExportConflicts("ubl", [record])).toEqual(
+          needsRegistration
+            ? [{ document: record, reason: "seller_registration" }]
+            : [],
+        );
+        expect(buildUblFiles([record]).isOk()).toBe(!needsRegistration);
       },
     ),
   );
 });
 
-test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
-  assertProperty(
+test("a Slovak VAT payer's document the evaluator issues passes Peppol", async () => {
+  await assertProperty(
     "a Slovak VAT payer's document the evaluator issues passes Peppol",
     fc.property(
       variedDocument({
@@ -382,8 +399,8 @@ test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
   );
 });
 
-test("a Polish document the evaluator issues passes KSeF FA(3)", () => {
-  assertProperty(
+test("a Polish document the evaluator issues passes KSeF FA(3)", async () => {
+  await assertProperty(
     "a Polish document the evaluator issues passes KSeF FA(3)",
     fc.property(
       variedDocument({

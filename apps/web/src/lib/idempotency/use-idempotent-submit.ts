@@ -9,6 +9,7 @@ import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   createSubmitState,
+  datedRequest,
   runDatedSubmit,
   runSubmit,
 } from "@/lib/idempotency/idempotent-submit.logic";
@@ -16,6 +17,7 @@ import type {
   DatedSend,
   DatedSubmitRunOptions,
   RepeatableSend,
+  SubmitDay,
   SubmitOptions,
   SubmitRunOptions,
   TakesRequest,
@@ -56,6 +58,11 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
   const state = submitState();
   const sentDays = useStore(state.sentDays);
   return {
+    /** Check whether the next attempt will reuse a request, without allocating a key. */
+    hasRequest: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
+      state
+        .intentOf(scopeOperation(operation))
+        ?.has(SubmissionFingerprint.ofFileFree<TBody>(body).value) ?? false,
     prepare: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
       state.prepare({
         fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
@@ -111,17 +118,21 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
         operation: scopeOperation(operation),
         send,
       }),
-    /**
-     * The day `runDated` keeps for this request while it is unconfirmed, or
-     * null when it would be sent with today. A form shows it as its date.
-     */
-    sentDay: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
-      sentDays.get(
-        state.undatedRequest({
-          fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
-          operation: scopeOperation(operation),
-        }),
-      )?.day ?? null,
+    /** Only an unconfirmed request with the same body and day is a retry. */
+    sentDay: <TBody>({
+      body,
+      operation,
+      day,
+    }: FileFreeSubmit<TBody> & { day: SubmitDay }) => {
+      const match = datedRequest({
+        state,
+        day,
+        sentDays,
+        fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
+        operation: scopeOperation(operation),
+      });
+      return match.unconfirmed ? match.sentDay : null;
+    },
     reset: state.reset,
   };
 };

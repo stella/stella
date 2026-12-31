@@ -14,6 +14,7 @@ import {
 import { Separator } from "@stll/ui/separator";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { PublicMemberPaneTrigger } from "@/components/public-member-pane-trigger";
 import { PublicWorkspaceShell } from "@/components/public-workspace-shell";
 import { SidebarTrigger, useSidebar } from "@/components/sidebar";
 import "@/features/case-law/case-decision-details-inspector-registration";
@@ -85,6 +86,7 @@ function PublicLawTopBar() {
       <TopBarCountry />
       <DecisionLanguageSelect />
       <ChromeHeaderActionsSlot />
+      <PublicMemberPaneTrigger />
     </header>
   );
 }

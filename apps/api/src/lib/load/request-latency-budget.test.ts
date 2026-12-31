@@ -132,11 +132,13 @@ describe("request budget expiry", () => {
       () => {
         const expiry = requestBudgetExpiry(ended, { clampedTimeout: true });
         expect(expiry).toBeInstanceOf(TimeoutError);
-        expect(expiry).toMatchObject({
-          label: "read_statute",
-          timeoutMs: 0, // timeout under test
-          cause: ended,
-        });
+        expect(expiry).toEqual(
+          expect.objectContaining({
+            label: "read_statute",
+            timeoutMs: 0, // timeout under test
+            cause: ended,
+          }),
+        );
         expect(readFailureBrand(expiry)).toEqual({
           reason: "timeout_budgeted",
           source: "instance",

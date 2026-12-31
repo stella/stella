@@ -82,7 +82,7 @@ export const rejectCourtListenerRecord = ({
 }: RejectCourtListenerRecordOptions): CourtListenerRecordRejectedError =>
   new CourtListenerRecordRejectedError({
     ...(cause === undefined ? {} : { cause }),
-    message: `CourtListener cluster ${clusterId ?? "(unidentified)"} rejected: ${reason}`,
+    message: `CourtListener cluster ${clusterId ?? "(unidentified)"} rejected: ${diagnostics[0]?.detail === "columns hold different decisions" ? diagnostics[0].detail : reason}`,
     reason,
     sourceRecordKey,
     clusterId,

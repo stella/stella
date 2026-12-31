@@ -3,11 +3,9 @@ import { describe, expect, it } from "bun:test";
 
 import { createStellaIsolateDriver } from "@/api/handlers/chat/tools/execute/sandbox/code-mode-driver";
 import type { SandboxLimits } from "@/api/handlers/chat/tools/execute/sandbox/limits";
-import {
-  type SandboxNameGuide,
-  whenSandboxAdmissionQueued,
-} from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
+import { whenSandboxAdmissionQueued } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
 import { registerSandboxTestHygiene } from "@/api/handlers/chat/tools/execute/sandbox/sandbox-test-hygiene";
+import type { SandboxNameGuide } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { buildScriptCallGuide } from "@/api/handlers/chat/tools/execute/script-call-guide";
 
 registerSandboxTestHygiene();

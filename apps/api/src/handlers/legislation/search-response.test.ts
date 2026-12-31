@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -50,6 +50,8 @@ const hitWithText = (text: string, headline: string) =>
     language: text,
     documentType: text,
     status: text,
+    claimCutoff: null,
+    windowDispositionBasis: null,
     effectiveDate: text,
     versionValidFrom: text,
     versionValidTo: text,
@@ -57,6 +59,17 @@ const hitWithText = (text: string, headline: string) =>
     headline,
     score: -Number.MAX_VALUE,
   }) as const;
+
+test("quoted statute titles stay literal in search and highlighted excerpts", () => {
+  const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";
+  const hit = projectLegislationSearchHit(
+    hitWithText(title, `<mark>${escapeSearchHtml(title)}</mark>`),
+  );
+  expect(hit.title).toBe(title);
+  expect(hit.headline).toBe(
+    "<mark>&lt;&lt;i diritti&gt;&gt; &lt;&lt;/script&gt;&gt; &lt;&lt;img src=x onerror=1&gt;&gt;</mark>",
+  );
+});
 
 const assertBalanced = (headline: string) => {
   let depth = 0;
@@ -68,8 +81,8 @@ const assertBalanced = (headline: string) => {
   expect(headline.replaceAll(/<\/?mark>/gu, "")).not.toContain("<");
 };
 
-test("search projection preserves whole escaped entities at the byte boundary", () => {
-  assertProperty(
+test("search projection preserves whole escaped entities at the byte boundary", async () => {
+  await assertProperty(
     "search projection preserves whole escaped entities at the byte boundary",
     fc.property(
       fc.array(fc.constantFrom("&", "<", ">", '"', "'"), {
@@ -112,8 +125,8 @@ test("search projection preserves whole escaped entities at the byte boundary", 
   );
 });
 
-test("search projection bounds Unicode text and balances highlight markup", () => {
-  assertProperty(
+test("search projection bounds Unicode text and balances highlight markup", async () => {
+  await assertProperty(
     "search projection bounds Unicode text and balances highlight markup",
     fc.property(
       unicode,
@@ -216,8 +229,13 @@ test("valid stored identifiers and URLs survive projection unchanged", () => {
     versionValidTo: null,
     sourceUrl: "😀".repeat(2048),
   };
+  const {
+    claimCutoff: _cutoff,
+    windowDispositionBasis: _basis,
+    ...recorded
+  } = hit;
   expect(projectLegislationSearchHit(hit, "2026-10-03")).toEqual({
-    ...hit,
+    ...recorded,
     wordingCheck: "dated_wording",
   });
   expect(

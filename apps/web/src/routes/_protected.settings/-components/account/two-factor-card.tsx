@@ -12,6 +12,7 @@ import { renderSVG } from "uqr";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -261,6 +262,7 @@ const downloadBackupCodes = (codes: readonly string[]) => {
   downloadFile(
     new Blob([codes.join("\n")], { type: "text/plain" }),
     BACKUP_CODES_FILE_NAME,
+    "non-word",
   );
 };
 
@@ -320,6 +322,7 @@ const EnableTwoFactorDialog = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const { email } = useAuthenticatedUser();
   const [step, setStep] = useState<EnableStep>("confirm");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -470,6 +473,14 @@ const EnableTwoFactorDialog = ({
         />
         <DialogHeader>
           <DialogTitle>{t("session.twoFactor.setUp")}</DialogTitle>
+          {step === "confirm" && canEmailConfirmationCode && (
+            <DialogDescription>
+              {t.rich("settings.account.twoFactor.enableOtpIntro", {
+                emailAddress: email,
+                email: (chunks) => <bdi className="break-all">{chunks}</bdi>,
+              })}
+            </DialogDescription>
+          )}
           {step === "code" && (
             <DialogDescription>
               {t("settings.account.twoFactor.enableOtpDescription")}
@@ -585,82 +596,107 @@ const EnableTwoFactorDialog = ({
           )}
         </div>
         <DialogFooter>
-          {step !== "codes" && (
-            <DialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </DialogClose>
-          )}
-          {step === "confirm" && (
-            <Button
-              disabled={
-                requiresPassword === undefined ||
-                canEmailConfirmationCode === undefined ||
-                (requiresPassword && password.length === 0)
+          {step === "codes" ? (
+            <DecisionBar
+              footer
+              main={
+                <Button
+                  onClick={() => handleOpenChange(false)}
+                  variant="default"
+                >
+                  {t("settings.account.twoFactor.backupCodesSavedConfirm")}
+                </Button>
               }
-              disabledReason={
-                requiresPassword === undefined ||
-                canEmailConfirmationCode === undefined
-                  ? t("common.loading")
-                  : t("common.enterPassword")
+            />
+          ) : (
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              loading={
-                sendEnableOtpMutation.isPending || enableMutation.isPending
+              main={
+                (step === "confirm" ? (
+                  <Button
+                    key="confirm"
+                    disabled={
+                      requiresPassword === undefined ||
+                      canEmailConfirmationCode === undefined ||
+                      (requiresPassword && password.length === 0)
+                    }
+                    disabledReason={
+                      requiresPassword === undefined ||
+                      canEmailConfirmationCode === undefined
+                        ? t("common.loading")
+                        : t("common.enterPassword")
+                    }
+                    loading={
+                      sendEnableOtpMutation.isPending ||
+                      enableMutation.isPending
+                    }
+                    onClick={() => {
+                      if (canEmailConfirmationCode) {
+                        sendEnableOtpMutation.mutate();
+                        return;
+                      }
+                      enableMutation.mutate({ code: "", password });
+                    }}
+                    variant="default"
+                  >
+                    {canEmailConfirmationCode
+                      ? t("settings.account.sendOtpCode")
+                      : t("settings.account.twoFactor.enable")}
+                  </Button>
+                ) : null) ??
+                (step === "code" ? (
+                  <Button
+                    key="code"
+                    disabled={
+                      code.length !== TOTP_LENGTH || enableMutation.isPending
+                    }
+                    disabledReason={
+                      enableMutation.isPending
+                        ? t("common.verifying")
+                        : t("common.enterVerificationCode")
+                    }
+                    loading={enableMutation.isPending}
+                    onClick={() => enableMutation.mutate({ code, password })}
+                    variant="default"
+                  >
+                    {t("common.verify")}
+                  </Button>
+                ) : null) ??
+                (step === "setup" ? (
+                  <Button
+                    key="setup"
+                    disabled={!qrSvg}
+                    disabledReason={t("common.loading")}
+                    onClick={() => setStep("verify")}
+                    variant="default"
+                  >
+                    {t("common.next")}
+                  </Button>
+                ) : null) ??
+                (step === "verify" ? (
+                  <Button
+                    key="verify"
+                    disabled={
+                      code.length !== TOTP_LENGTH || verifyMutation.isPending
+                    }
+                    disabledReason={
+                      verifyMutation.isPending
+                        ? t("common.verifying")
+                        : t("common.enterVerificationCode")
+                    }
+                    loading={verifyMutation.isPending}
+                    onClick={() => verifyMutation.mutate(code)}
+                  >
+                    {t("common.verify")}
+                  </Button>
+                ) : null)
               }
-              onClick={() => {
-                if (canEmailConfirmationCode) {
-                  sendEnableOtpMutation.mutate();
-                  return;
-                }
-                enableMutation.mutate({ code: "", password });
-              }}
-              variant="default"
-            >
-              {t("settings.account.twoFactor.enable")}
-            </Button>
-          )}
-          {step === "code" && (
-            <Button
-              disabled={code.length !== TOTP_LENGTH || enableMutation.isPending}
-              disabledReason={
-                enableMutation.isPending
-                  ? t("common.verifying")
-                  : t("common.enterVerificationCode")
-              }
-              loading={enableMutation.isPending}
-              onClick={() => enableMutation.mutate({ code, password })}
-              variant="default"
-            >
-              {t("common.verify")}
-            </Button>
-          )}
-          {step === "setup" && (
-            <Button
-              disabled={!qrSvg}
-              disabledReason={t("common.loading")}
-              onClick={() => setStep("verify")}
-              variant="default"
-            >
-              {t("common.next")}
-            </Button>
-          )}
-          {step === "verify" && (
-            <Button
-              disabled={code.length !== TOTP_LENGTH || verifyMutation.isPending}
-              disabledReason={
-                verifyMutation.isPending
-                  ? t("common.verifying")
-                  : t("common.enterVerificationCode")
-              }
-              loading={verifyMutation.isPending}
-              onClick={() => verifyMutation.mutate(code)}
-            >
-              {t("common.verify")}
-            </Button>
-          )}
-          {step === "codes" && (
-            <Button onClick={() => handleOpenChange(false)} variant="default">
-              {t("settings.account.twoFactor.backupCodesSavedConfirm")}
-            </Button>
+            />
           )}
         </DialogFooter>
       </DialogPopup>
@@ -838,44 +874,53 @@ const DisableTwoFactorDialog = ({
           </div>
         )}
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          {step === "confirm" && (
-            <Button
-              disabled={
-                requiresPassword === undefined ||
-                (requiresPassword && password.length === 0)
-              }
-              disabledReason={
-                requiresPassword === undefined
-                  ? t("common.loading")
-                  : t("common.enterPassword")
-              }
-              loading={sendDisableOtpMutation.isPending}
-              onClick={() => sendDisableOtpMutation.mutate()}
-              variant="destructive"
-            >
-              {t("settings.account.twoFactor.disable")}
-            </Button>
-          )}
-          {step === "code" && (
-            <Button
-              disabled={
-                code.length !== TOTP_LENGTH || disableMutation.isPending
-              }
-              disabledReason={
-                disableMutation.isPending
-                  ? t("common.verifying")
-                  : t("common.enterVerificationCode")
-              }
-              loading={disableMutation.isPending}
-              onClick={() => disableMutation.mutate({ code, password })}
-              variant="destructive"
-            >
-              {t("common.verify")}
-            </Button>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              (step === "confirm" ? (
+                <Button
+                  key="confirm"
+                  disabled={
+                    requiresPassword === undefined ||
+                    (requiresPassword && password.length === 0)
+                  }
+                  disabledReason={
+                    requiresPassword === undefined
+                      ? t("common.loading")
+                      : t("common.enterPassword")
+                  }
+                  loading={sendDisableOtpMutation.isPending}
+                  onClick={() => sendDisableOtpMutation.mutate()}
+                  variant="destructive"
+                >
+                  {t("settings.account.twoFactor.disable")}
+                </Button>
+              ) : null) ??
+              (step === "code" ? (
+                <Button
+                  key="code"
+                  disabled={
+                    code.length !== TOTP_LENGTH || disableMutation.isPending
+                  }
+                  disabledReason={
+                    disableMutation.isPending
+                      ? t("common.verifying")
+                      : t("common.enterVerificationCode")
+                  }
+                  loading={disableMutation.isPending}
+                  onClick={() => disableMutation.mutate({ code, password })}
+                  variant="destructive"
+                >
+                  {t("common.verify")}
+                </Button>
+              ) : null)
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -1069,50 +1114,65 @@ const RegenerateBackupCodesDialog = ({
         )}
         <DialogFooter>
           {step === "codes" ? (
-            <Button onClick={() => handleOpenChange(false)}>
-              {t("common.done")}
-            </Button>
+            <DecisionBar
+              footer
+              main={
+                <Button onClick={() => handleOpenChange(false)}>
+                  {t("common.done")}
+                </Button>
+              }
+            />
           ) : (
-            <>
-              <DialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </DialogClose>
-              {step === "confirm" && (
-                <Button
-                  disabled={
-                    requiresPassword === undefined ||
-                    (requiresPassword && password.length === 0)
-                  }
-                  disabledReason={
-                    requiresPassword === undefined
-                      ? t("common.loading")
-                      : t("common.enterPassword")
-                  }
-                  loading={sendOtpMutation.isPending}
-                  onClick={() => sendOtpMutation.mutate()}
-                  variant="destructive"
-                >
-                  {t("settings.account.twoFactor.regenerateBackupCodes")}
-                </Button>
-              )}
-              {step === "code" && (
-                <Button
-                  disabled={
-                    code.length !== TOTP_LENGTH || regenerateMutation.isPending
-                  }
-                  disabledReason={
-                    regenerateMutation.isPending
-                      ? t("common.verifying")
-                      : t("common.enterVerificationCode")
-                  }
-                  loading={regenerateMutation.isPending}
-                  onClick={() => regenerateMutation.mutate({ code, password })}
-                  variant="destructive"
-                >
-                  {t("common.verify")}
-                </Button>
-              )}
-            </>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                (step === "confirm" ? (
+                  <Button
+                    key="confirm"
+                    disabled={
+                      requiresPassword === undefined ||
+                      (requiresPassword && password.length === 0)
+                    }
+                    disabledReason={
+                      requiresPassword === undefined
+                        ? t("common.loading")
+                        : t("common.enterPassword")
+                    }
+                    loading={sendOtpMutation.isPending}
+                    onClick={() => sendOtpMutation.mutate()}
+                    variant="destructive"
+                  >
+                    {t("settings.account.twoFactor.regenerateBackupCodes")}
+                  </Button>
+                ) : null) ??
+                (step === "code" ? (
+                  <Button
+                    key="code"
+                    disabled={
+                      code.length !== TOTP_LENGTH ||
+                      regenerateMutation.isPending
+                    }
+                    disabledReason={
+                      regenerateMutation.isPending
+                        ? t("common.verifying")
+                        : t("common.enterVerificationCode")
+                    }
+                    loading={regenerateMutation.isPending}
+                    onClick={() =>
+                      regenerateMutation.mutate({ code, password })
+                    }
+                    variant="destructive"
+                  >
+                    {t("common.verify")}
+                  </Button>
+                ) : null)
+              }
+            />
           )}
         </DialogFooter>
       </DialogPopup>

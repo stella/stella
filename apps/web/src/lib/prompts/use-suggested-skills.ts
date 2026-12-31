@@ -1,22 +1,27 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { commandShortcutRowsFromSkillPages } from "@/components/chat-editor-slash-items";
-import type { SkillLastChange } from "@/components/chat-editor-slash-items";
+import type { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useSkillsPages } from "@/lib/knowledge/built-in-skills";
-import { suggestedSkillsFrom } from "@/lib/prompts/suggested-skills.logic";
-import { useChatUnavailableSkillIds } from "@/lib/prompts/use-chat-unavailable-skills";
+import type { ComposerSkillChatContext } from "@/lib/prompts/chat-skill-availability.logic";
+import {
+  suggestedSkillsFrom,
+  suggestionsForChat,
+} from "@/lib/prompts/suggested-skills.logic";
+import { useComposerSkillAvailabilityResult } from "@/lib/prompts/use-chat-unavailable-skills";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-import type { ChatPrompt } from "./types";
+import type { PromptSuggestion } from "./types";
 
 const MAX_SUGGESTIONS = 4;
 
-export type SuggestedSkill = ChatPrompt & { lastChange: SkillLastChange };
+export type SuggestedSkill = ReturnType<
+  typeof suggestedSkillsFromPages
+>[number];
 
 /**
  * Where the suggestions stand. `pending` is not "none": a surface shows
@@ -40,13 +45,8 @@ const NO_MEMBER_SUGGESTIONS: SuggestedSkills = {
   skills: [],
 };
 
-/**
- * Returns up to 4 of the most recently created skills with a slash
- * command set: the skills the chat surfaces suggest firing from the
- * composer. Deterministic order avoids the flicker that random
- * sampling causes across stale→fresh refetches.
- */
-export const useSuggestedSkills = (): SuggestedSkills => {
+/** Start the catalog read independently of the thread's availability. */
+export const useSuggestedSkillPages = () => {
   // Sourced from the auth context, not the /_protected route context:
   // this hook also renders inside the public law workspace, where no
   // /_protected match exists. Anonymous visitors (pre-signup AI
@@ -62,8 +62,6 @@ export const useSuggestedSkills = (): SuggestedSkills => {
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = skillPagesQuery;
   const skillPagesView = queryView(skillPagesQuery);
   useQueryViewError(skillPagesView, "useSuggestedSkills:query");
-  const skillPages =
-    skillPagesView.type === "items" ? skillPagesView.items : undefined;
   const canLoadSkillPages =
     skillPagesView.type === "items" &&
     skillPagesView.refetchError === undefined;
@@ -84,33 +82,47 @@ export const useSuggestedSkills = (): SuggestedSkills => {
     hasNextPage,
     isFetchingNextPage,
   ]);
-  const unavailableSkillIds = useChatUnavailableSkillIds(
+  return { activeOrganizationId, userId, hasNextPage, skillPagesView };
+};
+
+export const useSuggestedSkillsForChat = (
+  chat: ComposerSkillChatContext,
+  {
     activeOrganizationId,
     userId,
-  );
+    hasNextPage,
+    skillPagesView,
+  }: ReturnType<typeof useSuggestedSkillPages>,
+): SuggestedSkills => {
+  const { availability, pending: availabilityPending } =
+    useComposerSkillAvailabilityResult({
+      chat,
+      enabled: activeOrganizationId !== undefined && userId !== undefined,
+      organizationId: activeOrganizationId ?? "",
+      userId: userId ?? SIGNED_OUT_QUERY_OWNER,
+    });
   if (activeOrganizationId === undefined || userId === undefined) {
     return NO_MEMBER_SUGGESTIONS;
   }
-  const rows = commandShortcutRowsFromSkillPages(
-    skillPages?.pages,
-    unavailableSkillIds,
+  const rows = suggestionsForChat(
+    skillPagesView.type === "items" ? skillPagesView.items.pages : undefined,
+    availability,
   );
   return suggestedSkillsFrom({
+    availabilityPending,
     hasNextPage,
-    skills: rows.slice(0, MAX_SUGGESTIONS).map((row) => ({
-      id: row.id,
-      scope: row.scope,
-      name: row.name,
-      command: row.command,
-      body: row.prompt,
-      lastChange: row.lastChange,
-    })),
+    skills: rows.slice(0, MAX_SUGGESTIONS),
     view: skillPagesView,
   });
 };
 
+export const useSuggestedSkills = (chat: ComposerSkillChatContext) =>
+  useSuggestedSkillsForChat(chat, useSuggestedSkillPages());
+
 /** The suggestions to offer now: none until they have loaded. */
 export const offeredSuggestedSkills = (
   suggestions: SuggestedSkills,
-): readonly SuggestedSkill[] =>
-  suggestions.type === "loaded" ? suggestions.skills : [];
+): readonly PromptSuggestion[] =>
+  suggestions.type === "loaded"
+    ? suggestions.skills.map((skill) => ({ type: "skill", skill }))
+    : [];

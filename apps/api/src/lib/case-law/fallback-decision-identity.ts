@@ -9,7 +9,10 @@ import {
   DECISION_IDENTIFIER_TYPES,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
-import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import {
+  EMPTY_AST,
+  persistedDecisionSectionsSchema,
+} from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { listingCourtIdentity } from "@/api/lib/case-law/decision-court-identity";
@@ -20,7 +23,10 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import {
+  corpusContentHash,
+  EMPTY_CORPUS_CONTENT_HASHES,
+} from "@/api/lib/legal-search/corpus-content-hash";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   decisionIdentifiersFromPersistedMetadata,
@@ -277,7 +283,6 @@ type PublicationFieldsInput = {
   sourceUrl?: string | null | undefined;
   documentUrl?: string | null | undefined;
   metadata?: Record<string, unknown> | null | undefined;
-  hasStoredDocument?: boolean;
 };
 
 /** Availability describes the observation, not contradictory publication evidence. */
@@ -291,7 +296,7 @@ const OBSERVATION_METADATA_KEYS = new Set([
 
 const publicationEvidence = (result: PublicationFieldsInput) => ({
   ecli: fallbackEcliComparisonKey(result.ecli ?? "") || undefined,
-  sheetNumber: result.sheetNumber,
+  sheetNumber: result.sheetNumber ?? undefined,
 });
 
 /** A judge the stored row can name: a stored decision never states another. */
@@ -306,12 +311,12 @@ const publicationFields = (result: PublicationFieldsInput) => {
   ).metadata;
   const identifiers = decisionIdentifiersFromPersistedMetadata(metadata);
   return {
-    decisionDate: result.decisionDate,
-    decisionType: result.decisionType,
+    decisionDate: result.decisionDate ?? undefined,
+    decisionType: result.decisionType ?? undefined,
     evidence: publicationEvidence(result),
     judges: result.judges?.filter(isStorableJudge) ?? result.judges,
-    sourceUrl: result.sourceUrl,
-    documentUrl: result.documentUrl,
+    sourceUrl: result.sourceUrl ?? undefined,
+    documentUrl: result.documentUrl ?? undefined,
     identifiers: identifiers?.map((identifier) => ({
       type: identifier.type,
       value:
@@ -367,7 +372,7 @@ const sharedPublicationFieldsAgree = ({
 
 export const decisionPublicationCompatible = (
   storage: DecisionStorageIdentity,
-  stored: PublicationFieldsInput,
+  stored: PublicationFieldsInput & { hasStoredDocument?: boolean },
 ) =>
   (storage.type === "content" || storage.type === "strong") &&
   sharedPublicationFieldsAgree({
@@ -419,6 +424,49 @@ const scopedDocumentHash = ({
     identity,
     sha256Hex(JSON.stringify([evidence, publishedContentHash])),
   );
+
+type MetadataFingerprintInput = PublicationFieldsInput & {
+  textFields: unknown;
+};
+
+// Even a nonempty printed roster can have lost unmatched or ambiguous entries.
+// Only a saved crawl hash can attest to the whole metadata observation.
+const storedFingerprintFields = {
+  language: "exact",
+  caseNumber: "exact",
+  court: "exact",
+  courtId: "exact",
+  country: "exact",
+  identifiers: "uncertain",
+  decisionDate: "exact",
+  decisionType: "exact",
+  ecli: "exact",
+  sheetNumber: "exact",
+  sourceUrl: "exact",
+  documentUrl: "exact",
+  judges: "uncertain",
+  metadata: "uncertain",
+  textFields: "uncertain",
+} as const satisfies Record<
+  | keyof MetadataFingerprintInput
+  | keyof FallbackDecisionIdentityInput
+  | Exclude<keyof ReturnType<typeof publicationFields>, "evidence">
+  | keyof ReturnType<typeof publicationEvidence>,
+  "exact" | "uncertain"
+>;
+
+const metadataFingerprint = (
+  identity: Exclude<FallbackDecisionIdentity, { type: "unidentifiable" }>,
+  result: MetadataFingerprintInput,
+) => {
+  const fields = sortDeep({
+    publicationHash: scopedPublicationHash(identity, ""),
+    publicationFields: publicationFields(result),
+    metadata: result.metadata,
+    textFields: result.textFields,
+  });
+  return scopedPublicationHash(identity, sha256Hex(JSON.stringify(fields)));
+};
 
 export type DecisionStorageIdentity =
   | { type: "document"; sourceDocumentId: string }
@@ -504,19 +552,7 @@ export const decisionStorageIdentity = (
   // The nonunique scope stays stable as publication fields and document content arrive.
   const contentHash =
     documentState === "metadata-only"
-      ? scopedPublicationHash(
-          identity,
-          sha256Hex(
-            JSON.stringify(
-              sortDeep({
-                publicationHash,
-                publicationFields: publicationFields(result),
-                metadata: result.metadata,
-                textFields: result.textFields,
-              }),
-            ),
-          ),
-        )
+      ? metadataFingerprint(identity, result)
       : scopedDocumentHash({
           identity,
           evidence: publicationEvidence(result),
@@ -542,9 +578,16 @@ type StoredInlineDocument = {
 
 /** Reconstruct proof only from the stored payload, using the corpus canonicalization and hash owner. */
 const storedInlineDocumentProof = (stored: StoredInlineDocument) => {
+  // jsonb reorders object keys. Restore the section writer's order before hashing.
+  const sections = v.safeParse(
+    persistedDecisionSectionsSchema,
+    stored.sections ?? null,
+  );
   const payload = caseLawCanonicalPayload({
     fulltext: stored.fulltext ?? undefined,
-    sections: stored.sections ?? undefined,
+    sections: sections.success
+      ? (sections.output ?? undefined)
+      : (stored.sections ?? undefined),
     documentAst: stored.documentAst ?? EMPTY_AST,
   });
   // A stored structure the corpus reader rejects without text carries no
@@ -555,6 +598,58 @@ const storedInlineDocumentProof = (stored: StoredInlineDocument) => {
   return payloadCarriesDocument(payload.value)
     ? corpusContentHash(payload.value)
     : null;
+};
+
+/** Complete legacy claims while the original publication fields are still available. */
+export const removalFingerprint = (
+  row: FallbackDecisionIdentityInput &
+    PublicationFieldsInput &
+    Omit<StoredFallbackState, "hasStoredDocument">,
+) => {
+  const identity = fallbackDecisionIdentity(row);
+  if (identity.type === "unidentifiable") {
+    return {
+      type: "exact",
+      fallbackContentHash: row.fallbackContentHash,
+      fallbackDocumentHash: row.fallbackDocumentHash,
+      fallbackPublicationHash: row.fallbackPublicationHash,
+    } as const;
+  }
+  const document =
+    row.fallbackDocumentHash ??
+    (row.contentHash && !EMPTY_CORPUS_CONTENT_HASHES.includes(row.contentHash)
+      ? row.contentHash
+      : storedInlineDocumentProof(row));
+  const fallbackPublicationHash =
+    row.fallbackPublicationHash ?? scopedPublicationHash(identity, "");
+  if (row.fallbackContentHash !== null || identity.type === "decision") {
+    return {
+      type: "exact",
+      fallbackDocumentHash: document,
+      fallbackPublicationHash,
+      fallbackContentHash: row.fallbackContentHash,
+    } as const;
+  }
+  if (document === null) {
+    // A scope without a strong key, document or content claim records uncertainty.
+    return {
+      type: "uncertain",
+      fields: storedFingerprintFields,
+      fallbackPublicationHash,
+      fallbackDocumentHash: null,
+      fallbackContentHash: null,
+    } as const;
+  }
+  return {
+    type: "exact",
+    fallbackDocumentHash: document,
+    fallbackPublicationHash,
+    fallbackContentHash: scopedDocumentHash({
+      identity,
+      evidence: publicationEvidence(row),
+      publishedContentHash: document,
+    }),
+  } as const;
 };
 
 export const decisionStoredDocumentMatches = (
@@ -857,6 +952,8 @@ export const decisionStorageEnrichmentMatch = (
       : { ecli: ABSENT_FIELD, sheetNumber: ABSENT_FIELD }),
   };
   const scope = {
+    // Removed publication fields cannot establish a textless match.
+    redactedAt: ABSENT_FIELD,
     sourceDocumentId: ABSENT_FIELD,
     OR: [{ fallbackPublicationHash: storage.publicationHash }, legacy],
   };
@@ -901,13 +998,36 @@ export const decisionStorageEnrichmentMatch = (
     };
   }
   return {
-    ...scope,
-    AND: [
+    OR: [
       {
-        OR: [
-          { fallbackIdentityKey: ABSENT_FIELD },
-          { RAW: rowHoldsDocumentFor },
+        ...scope,
+        AND: [
+          {
+            OR: [
+              { fallbackIdentityKey: ABSENT_FIELD },
+              { RAW: rowHoldsDocumentFor },
+            ],
+          },
         ],
+      },
+      {
+        sourceDocumentId: ABSENT_FIELD,
+        redactedAt: { isNotNull: true as const },
+        ...(storage.identity.court.type === "unknown-court"
+          ? {}
+          : { ecli: ABSENT_FIELD, sheetNumber: ABSENT_FIELD }),
+        ...(storage.identity.evidence.decisionDate === null
+          ? {}
+          : {
+              OR: [
+                { decisionDate: ABSENT_FIELD },
+                { decisionDate: storage.identity.evidence.decisionDate },
+              ],
+            }),
+        fallbackPublicationHash: storage.publicationHash,
+        fallbackIdentityKey: ABSENT_FIELD,
+        fallbackDocumentHash: ABSENT_FIELD,
+        fallbackContentHash: ABSENT_FIELD,
       },
     ],
   };

@@ -18,7 +18,7 @@
  */
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { DECISION_UNDECIDED_REASONS } from "@stll/api-contract/ai-decision-provider";
@@ -324,6 +324,7 @@ const anonymizedBoundary = () =>
     organizationId,
     scopedDb: createScopedDbMock({}).scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 
@@ -337,6 +338,7 @@ const chatVerdict = async (
 }> => {
   const { rows, scopedDb } = recordingDb();
   const tools = createTemplateTools({
+    workspaceId: null,
     orgAIConfig: null,
     managedAIResidency: "eu",
     scopedDb,
@@ -454,7 +456,7 @@ describe("fill completion parity across surfaces", () => {
   test("every surface reports the owner's verdict", async () => {
     await assertProperty(
       "every surface reports the owner's verdict",
-      fc.asyncProperty(
+      fc.property(
         fillSources,
         unrestoredPaths,
         async (sources, unrestoredFields) => {

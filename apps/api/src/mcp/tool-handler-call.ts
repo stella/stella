@@ -7,9 +7,13 @@ import {
   actionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
 import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
-import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  getPublicReadStatementTimeoutMs,
+  runWithPublicReadScope,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import {
   remainingRequestBudgetMs,
+  runAfterSlotWait,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 import {
@@ -63,7 +67,12 @@ export const runToolHandlerCall = async <R>({
   failed,
 }: ToolHandlerCallOptions<R>): Promise<R> => {
   const statementBudgetMs = corpusStatementBudgetMs.get(toolName);
-  if (statementBudgetMs === undefined) {
+  // Only this function opens a public-read scope, so an open one means the
+  // call already holds its slot.
+  if (
+    statementBudgetMs === undefined ||
+    getPublicReadStatementTimeoutMs() !== undefined
+  ) {
     return await run();
   }
   const admitted = async (): Promise<R> => {
@@ -85,7 +94,7 @@ export const runToolHandlerCall = async <R>({
               async () =>
                 await runWithPublicReadScope(
                   { budgetMs: statementBudgetMs, signal: slotSignal },
-                  run,
+                  async () => await runAfterSlotWait(waitedMs, run),
                 ),
             ),
         ),

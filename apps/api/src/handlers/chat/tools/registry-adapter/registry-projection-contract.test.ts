@@ -108,6 +108,7 @@ import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
 import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -906,6 +907,7 @@ const CONTRACT_CORPUS = {
             upcomingAgenda: [
               {
                 entityId: toSafeId<"entity">(uid(43)),
+                updatedAt: "2026-01-01T00:00:00.000Z",
                 name: "File the response",
                 status: null,
                 dueDate: "2026-01-10",
@@ -1018,6 +1020,23 @@ const CONTRACT_CORPUS = {
           totalCount: 1,
         } satisfies SearchResult);
       },
+      tx: () => ({
+        query: {
+          extractedContent: {
+            findMany: async () => [
+              {
+                entityId: uid(11),
+                entity: { currentVersionId: uid(17) },
+                extractedAt: new Date("2026-01-01"),
+                sourceEntityVersionId: uid(17),
+                unreadPages: [2],
+                unreadPagesExtractedAt: new Date("2026-01-01"),
+                unreadPagesReaderVersion: 1,
+              },
+            ],
+          },
+        },
+      }),
       expectRefPaths: ["hits[].matterId", "hits[].documentId"],
     },
   ],
@@ -1036,6 +1055,11 @@ const CONTRACT_CORPUS = {
               kind: "document",
               name: "NDA draft",
               extractedContent: {
+                extractedAt: new Date("2026-01-02"),
+                ocrRunId: null,
+                unreadPages: null,
+                unreadPagesExtractedAt: null,
+                unreadPagesReaderVersion: null,
                 sourceEntityVersionId: uid(60),
                 sourceFieldId: uid(61),
                 sourceFileId: uid(63),
@@ -1304,6 +1328,7 @@ const CONTRACT_CORPUS = {
             findFirst: async () => ({
               charCount: 0,
               extractedAt: new Date("2026-01-01"),
+              ocrRunId: null,
               sourceEntityVersionId: uid(17),
               sourceFieldId: uid(61),
               sourceFileId: uid(63),
@@ -1346,6 +1371,14 @@ const CONTRACT_CORPUS = {
             }),
           },
           entityVersions: {
+            // Names the version that was read.
+            findMany: async () => [
+              {
+                id: uid(21),
+                versionNumber: 1,
+                entity: { currentVersionId: uid(24) },
+              },
+            ],
             findFirst: async () => ({
               id: uid(21),
               versionNumber: 1,
@@ -1392,6 +1425,7 @@ const CONTRACT_CORPUS = {
           [
             {
               createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
               id: uid(24),
               name: "Counterparty",
               content: { type: "text" },
@@ -1454,6 +1488,7 @@ const CONTRACT_CORPUS = {
               id: uid(26),
               workspaceId: WS,
               kind: "task",
+              updatedAt: new Date("2026-01-01"),
               name: "File the brief",
               status: "open",
               priority: "high",
@@ -1960,7 +1995,7 @@ const CONTRACT_CORPUS = {
                 buyerCountry: "CZ",
                 paidAt: null,
                 createdAt: new Date("2026-02-01"),
-                updatedAt: new Date("2026-02-01"),
+                updatedAt: storedInvoiceVersion("2026-02-01"),
                 payments: [
                   {
                     id: toSafeId<"invoicePayment">(uid(107)),
@@ -2767,6 +2802,7 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            claimCutoff: null,
             documentStatus: "current",
             expressionKind: "consolidation",
             windowDisposition: "effective",
@@ -2910,6 +2946,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],
@@ -2929,6 +2966,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],

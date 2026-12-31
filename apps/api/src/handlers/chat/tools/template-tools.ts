@@ -54,6 +54,7 @@ import {
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const LIST_TEMPLATES_TOOL_NAME = "list_templates" as const;
 const DESCRIBE_TEMPLATE_TOOL_NAME = "describe_template" as const;
@@ -113,10 +114,11 @@ type CreateTemplateToolsArgs = {
   /** The turn's admission; the nested AI-field steps are steps of the turn. */
   modelAdmission: ModelDispatchAdmission | undefined;
   scopedDb: ScopedDb;
-  /** Org-scoped DB used to meter the nested AI-field generation steps. */
+  /** Org-scoped DB for nested model usage and the caller's skill catalog. */
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   /** Acting user for the consumption ledger row. */
+  workspaceId: SafeId<"workspace"> | null;
   userId: SafeId<"user">;
   /**
    * Org AI config from the chat turn. Required (not optional): the fill tools
@@ -188,18 +190,18 @@ type TemplateAiAnalyticsArgs = {
   modelTier: ManagedModelTier;
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace"> | null;
   userId: SafeId<"user">;
   orgAIConfig: OrgAIConfig | null;
   feature: string;
 };
 
 // Meter a template tool's nested AI steps alongside the rest of the chat turn.
-// workspaceId is null: a chat-driven template action is org-scoped, not bound to
-// a matter.
 const buildTemplateAiAnalytics = ({
   modelTier,
   safeDb,
   organizationId,
+  workspaceId,
   userId,
   orgAIConfig,
   feature,
@@ -212,7 +214,7 @@ const buildTemplateAiAnalytics = ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature,
     modelTask: "short-text",
@@ -236,6 +238,7 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
     scopedDb,
     safeDb,
     organizationId,
+    workspaceId,
     userId,
     orgAIConfig,
     managedAIResidency,
@@ -249,8 +252,7 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
   // conditions, and a per-occurrence adapter for aiAdapt stubs. A failed or
   // unavailable model just leaves the field unfilled rather than erroring.
   // The fill service builds these only when the manifest declares an AI field.
-  // tenantWorkspaceIds is empty: a chat-driven template action is org-scoped,
-  // not bound to a matter (see buildTemplateAiAnalytics below).
+  // The template data is organization scoped even when a matter owns the turn.
   const aiCollaborators = (unrestoredFields: Set<string>) => {
     const admission = requireChatToolModelAdmission(modelAdmission);
     const shared = {
@@ -259,10 +261,17 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
       orgAIConfig: orgAIConfig ?? null,
       managedAIResidency,
       organizationId,
+      // The boundary prepares field inputs before generation. Later skill
+      // reads would send their bodies and resources outside that preparation.
+      skillContext:
+        thirdPartyBoundary.type === "raw"
+          ? { type: "member" as const, organizationId, safeDb, userId }
+          : { type: "plain-text" as const },
       aiAnalytics: buildTemplateAiAnalytics({
         modelTier: admission.modelTier,
         safeDb,
         organizationId,
+        workspaceId,
         userId,
         orgAIConfig,
         feature: "templates.fill",
@@ -443,6 +452,7 @@ type CreateTemplateAuthoringToolsArgs = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   /** Acting user for the metering ledger. */
+  workspaceId: SafeId<"workspace"> | null;
   userId: SafeId<"user">;
   /** Org AI config from the chat turn; see `createTemplateTools`. */
   orgAIConfig: OrgAIConfig | null;
@@ -499,6 +509,7 @@ export const createTemplateAuthoringTools = ({
   modelAdmission,
   safeDb,
   organizationId,
+  workspaceId,
   userId,
   orgAIConfig,
   managedAIResidency,
@@ -568,6 +579,7 @@ export const createTemplateAuthoringTools = ({
       modelTier: admission.modelTier,
       safeDb,
       organizationId,
+      workspaceId,
       userId,
       orgAIConfig,
       feature: "templates.suggest_fields",

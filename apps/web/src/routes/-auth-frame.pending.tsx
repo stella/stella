@@ -5,7 +5,7 @@ import { BRAND_CLAIM } from "@stll/brand/claim";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { useScreenHeight } from "@stll/ui/use-screen-height";
 
 import {
@@ -46,16 +46,20 @@ const ClaimText = () =>
  * `lg`, one column that scrolls, with the note after the page. There the line
  * puts a step in the optical middle of what the phone's keyboard leaves
  * (`--room`), so the keyboard covers neither the field nor its button.
+ * On desktop the consent step uses the available height to keep both
+ * answers together. A long request starts at the top and can still scroll.
  */
 export const AuthFrameShell = ({
   children,
   note,
   pickers,
-  wordmark: Wordmark = StellaWordmarkLatin,
+  notice,
+  wordmark: Wordmark = StellaWordmark,
 }: {
   children: ReactNode;
   note?: ReactNode;
   pickers?: ReactNode;
+  notice?: ReactNode;
   wordmark?: ComponentType<SVGProps<SVGSVGElement>>;
 }) => {
   const screenHeight = useScreenHeight();
@@ -73,23 +77,27 @@ export const AuthFrameShell = ({
           {pickers ?? <AuthPickersPending />}
         </div>
       </header>
-      <main
-        style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}
-        className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(0rem,calc(var(--room,100dvh)*0.45-15rem),12rem)] [--auth-message:max(0px,calc(45dvh-11.7rem-var(--auth-anchor)))] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16 lg:[--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)]"
-      >
+      {notice}
+      <main style={screenHeight > 0 ? roomStyle(screenHeight) : undefined}>
         <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
-          <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
+          <p
+            data-auth-headline=""
+            className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight"
+          >
             <ClaimText />
-          </h1>
+          </p>
           <p className="text-muted-foreground mt-5 max-w-md text-base">
             <PendingText barClassName="w-64" id="auth.subtitle" />
           </p>
         </div>
+        {/* Scrolls on its own only beside the tagline. Below `lg` the page
+            scrolls: a second scroller there takes the swipe, and the answers
+            stay out of reach under the browser's toolbar. */}
         <ScrollArea
           axis="vertical"
-          className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
+          className="lg:col-start-2 lg:row-span-2 lg:row-start-1 max-lg:[&>[data-slot=scroll-area-scrollbar]]:hidden max-lg:[&>[data-slot=scroll-area-viewport]]:overflow-visible!"
         >
-          <div className="flex w-full min-w-0 justify-center pt-(--auth-anchor) lg:min-h-full lg:items-start">
+          <div className="flex w-full min-w-0 justify-center pt-(--auth-step-anchor) lg:min-h-full lg:items-start">
             {children}
           </div>
         </ScrollArea>

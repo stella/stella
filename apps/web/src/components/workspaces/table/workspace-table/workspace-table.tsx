@@ -748,10 +748,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
               />
             )}
             {fillHeight && (
-              <TableEndFiller
-                addPropertyColumn={addPropertyColumn}
-                renderColumns={renderColumns}
-              />
+              <TableEndFiller addPropertyColumn={addPropertyColumn} />
             )}
             {rowHost.bottomRow}
           </div>

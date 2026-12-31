@@ -7,7 +7,6 @@ import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 import { PendingText, useRowsLabel } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
-import { AssistantSetupPending } from "@/routes/_protected.settings/-components/assistant-setup.pending";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
@@ -15,8 +14,10 @@ import { SettingsPagePending } from "@/routes/_protected.settings/-components/se
  * The connections page's one layout, drawn by both phases: the heading and
  * the search field, then the groups. The page fills the search slot with
  * the live field and the groups with the live lists; the pending phase with
- * the field's face, the assistant setup in its pending phase and each
- * group's real heading over placeholder rows, in the page's order.
+ * the field's face, each
+ * group's real heading over placeholder rows, in the page's order. How many
+ * apps are connected is not known yet, so what stands under them arrives with
+ * the page.
  */
 
 type ConnectionsPageShellProps = {
@@ -40,10 +41,6 @@ export const ConnectionsPageShell = ({
 
 const CONNECTION_GROUPS_PENDING = [
   {
-    title: "settings.connections.integrationsTitle",
-    description: "settings.connections.integrationsDescription",
-  },
-  {
     title: "settings.connections.connectedAppsTitle",
     description: "settings.connections.connectedAppsDescription",
   },
@@ -66,7 +63,6 @@ const ConnectionsPendingView = () => {
           </InputFace>
         }
       >
-        <AssistantSetupPending />
         {CONNECTION_GROUPS_PENDING.map(({ title, description }) => (
           <RowsSection
             key={title}
@@ -80,10 +76,6 @@ const ConnectionsPendingView = () => {
             />
           </RowsSection>
         ))}
-        <RowsSection title={label("settings.account.security.desktopApp")}>
-          <RowsSkeleton description={{ type: "skeleton" }} control="button" />
-          <RowsSkeleton title={label("common.download")} control="button" />
-        </RowsSection>
       </ConnectionsPageShell>
     </SettingsPagePending>
   );

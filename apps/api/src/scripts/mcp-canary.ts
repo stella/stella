@@ -2539,7 +2539,13 @@ const consentReviewOAuth = async (
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accept: true, oauth_query: signedQuery }),
+        body: JSON.stringify({
+          accept: true,
+          oauth_query: signedQuery,
+          // Named as the page names them: a silent answer grants an app
+          // stella has not verified neither changing nor using.
+          scope: context.scope,
+        }),
       },
     );
     if (!v.is(reviewRedirectSchema, consent)) {

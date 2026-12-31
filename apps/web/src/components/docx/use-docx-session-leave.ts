@@ -27,6 +27,10 @@ class DocumentCopyUnavailableError extends TaggedError(
 }> {}
 
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
+  copySource: {
+    buffer: ArrayBuffer | undefined;
+    shapesAllowed: boolean | undefined;
+  };
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "canEditCollaboratively"
@@ -54,7 +58,8 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     onClose,
     previewFile,
   } = options;
-  const { handleFinalize: finish } = useDocxSessionFinish(options);
+  const { handleFinalize: finish, leaveWithCopy } =
+    useDocxSessionFinish(options);
   const t = useTranslations();
   const download = useSingleFlight();
   const opening = useSingleFlight();
@@ -128,7 +133,14 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
 
   const saveCopy = async () => {
     const written = await Result.tryPromise({
-      try: async () => await writeDocumentCopy(editorRef.current),
+      try: async () =>
+        await writeDocumentCopy(editorRef.current, {
+          ...options.copySource,
+          changed:
+            hasUnsentText ||
+            options.editSession.isDirty ||
+            options.hasSessionChangesRef.current,
+        }),
       catch: (error) => error,
     });
     const saved = written.andThen((buffer) =>
@@ -143,6 +155,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
               downloadFile(
                 new Blob([buffer], { type: DOCX_MIME_TYPE }),
                 previewFile.fileName,
+                "recovery",
               ),
             catch: (error) => error,
           }),
@@ -154,18 +167,25 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     }
   };
 
+  const screenCopy = {
+    isDownloading: download.pending,
+    onDownload: async () => await download.run(saveCopy),
+  };
+
   return {
     /** Resolves true once the person may go. */
     handleFinalize,
     leaveQuestion: blocker,
+    leaveWithCopy,
+    /** The text on screen as a file, written without the server. */
+    screenCopy,
     keptDocument:
       kept === null
         ? null
         : {
+            ...screenCopy,
             reason: kept.reason,
-            isDownloading: download.pending,
             isOpening: opening.pending,
-            onDownload: async () => await download.run(saveCopy),
             onOpenCurrentVersion: async () => {
               // Whatever asked for the edit first may have stopped asking.
               requestCollaboration();

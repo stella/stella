@@ -193,6 +193,37 @@ const readGlyphGroups = <Group>(
   });
 };
 
+const MAX_MARK_PIXELS = 4_000_000;
+
+/**
+ * An empty separator page, unlike a scan, a stamp or letters drawn as shapes. A
+ * page that cannot be judged is not called empty.
+ */
+const isEmptyPage = (document: PdfDocument, index: number): boolean => {
+  const pageWidth = document.width(index);
+  const pageHeight = document.height(index);
+  const area = pageWidth * pageHeight;
+  // A picture of one plain color is still a picture.
+  using page = document.styledPage(index);
+  if (!(area > 0) || pictureShareOf(page, area) >= SCAN_SHARE) {
+    return false;
+  }
+  const scale = Math.min(1, Math.sqrt(MAX_MARK_PIXELS / area));
+  const { buffer, byteOffset, byteLength } = document.paint(
+    index,
+    Math.max(1, Math.round(pageWidth * scale)),
+    Math.max(1, Math.round(pageHeight * scale)),
+    true,
+  );
+  const pixels = new Uint32Array(
+    buffer,
+    byteOffset,
+    byteLength / Uint32Array.BYTES_PER_ELEMENT,
+  );
+  const paper = pixels.at(0);
+  return paper !== undefined && pixels.every((pixel) => pixel === paper);
+};
+
 // Keep initialization outside the parser result. Missing assets are worker
 // failures and must never be treated as a verdict on user bytes.
 const initialize = loadOnce(async () => {
@@ -246,6 +277,12 @@ export const openDarklineDocument = async (bytes: Uint8Array) => {
           Result.try({
             try: () => document.text(index).trim().length > 0,
             catch: pdfEngineFailure("read text"),
+          }),
+        /** Nothing is drawn on the page, so recognition would find nothing. */
+        isEmptyPage: (index: number) =>
+          Result.try({
+            try: () => isEmptyPage(document, index),
+            catch: pdfEngineFailure("look for marks on the page"),
           }),
         renderPage: ({
           index,

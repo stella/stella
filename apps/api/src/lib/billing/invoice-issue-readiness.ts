@@ -115,6 +115,7 @@ type ReadInvoiceIssueBlockersOptions = {
 type InvoiceIssueReading = {
   blockers: InvoiceIssueBlocker[];
   /** The seller profile's VAT-payer status; null when the invoice names no seller. */
+  sellerCountry: string | null;
   sellerVatPayer: boolean | null;
 };
 
@@ -122,8 +123,8 @@ type InvoiceIssueReading = {
  * Everything that stops a stored invoice from being issued, read for the
  * `@stll/invoicing` evaluator: its seller profile, the buyer it carries, its
  * lines' VAT treatments and the original a credit note corrects. The seller
- * profile is share-locked, so the VAT status returned with the blockers holds
- * until the issuing transaction commits.
+ * profile is locked, so the VAT status returned with the blockers holds until
+ * the issuing transaction commits.
  */
 export const readInvoiceIssueBlockers = async (
   tx: Transaction,
@@ -210,6 +211,7 @@ export const readInvoiceIssueBlockers = async (
   };
   return {
     blockers: invoiceIssueBlockers(document),
+    sellerCountry: seller?.country ?? null,
     sellerVatPayer: seller?.vatPayer ?? null,
   };
 };

@@ -45,9 +45,12 @@ testPostgresWriteWorkflow(
             params: { workspaceId, invoiceId: id, lineId: line.id },
             body: v.parse(updateLine.config.body, body),
           });
-        const readState = async () => ({
-          ...(await read()),
-          details: await scopedRead(
+        // The database sets the invoice's version, so it is counted: a change
+        // adds one, a refusal or a replay none.
+        const versions: number[] = [];
+        const readState = async () => {
+          const state = await read();
+          const rows = await scopedRead(
             async (tx) =>
               await tx
                 .select({
@@ -71,8 +74,18 @@ testPostgresWriteWorkflow(
                     eq(invoices.id, invoiceId),
                   ),
                 ),
-          ),
-        });
+          );
+          return {
+            ...state,
+            details: rows.map(({ invoiceUpdatedAt, ...row }) => {
+              const version = invoiceUpdatedAt.getTime();
+              if (!versions.includes(version)) {
+                versions.push(version);
+              }
+              return { ...row, invoiceChanges: versions.indexOf(version) };
+            }),
+          };
+        };
         const original = {
           description: "Review lease",
           quantity: "1.0000",
@@ -126,7 +139,7 @@ testPostgresWriteWorkflow(
                   recordedUnitPrice: null,
                   recordedNetAmount: null,
                   updatedAt: target.seededAt,
-                  invoiceUpdatedAt: target.seededAt,
+                  invoiceChanges: 0,
                 },
               ],
             },
@@ -167,7 +180,7 @@ testPostgresWriteWorkflow(
                   unitPrice: cents(10_000),
                   netAmount: cents(15_000),
                   updatedAt,
-                  invoiceUpdatedAt: updatedAt,
+                  invoiceChanges: 1,
                 },
               ],
               events: new Set([event, { ...event }]),
@@ -188,7 +201,7 @@ testPostgresWriteWorkflow(
                 ...recorded,
                 ...original,
                 updatedAt: resetAt,
-                invoiceUpdatedAt: resetAt,
+                invoiceChanges: 2,
               },
             ],
             events: new Set([event, { ...event }, { ...event }, { ...event }]),

@@ -30,6 +30,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const fileFieldId = toSafeId<"field">("field_file");
 const propertyId = toSafeId<"property">("property_extract");
@@ -72,6 +73,14 @@ const props = {
   batch: { id: "batch_0", inputs: [propertyId], properties: [aiProperty] },
   entityVersionId: toSafeId<"entityVersion">("entity_version_test"),
   organizationId: toSafeId<"organization">("org_test"),
+  usageMetering: {
+    actionType: "chat",
+    serviceTier: "standard",
+    organizationId: toSafeId<"organization">("org_test"),
+    userId: toSafeId<"user">("user_test"),
+    workspaceId: toSafeId<"workspace">("workspace_test"),
+    safeDb: createScopedDbMock({}).safeDb,
+  },
   admission: testModelAdmission(toSafeId<"organization">("org_test")),
   workspaceId: toSafeId<"workspace">("workspace_test"),
   scopedDb: scopedDbDouble(async () => {
@@ -127,6 +136,35 @@ describe("workflow batch input preparation", () => {
         .map(({ key }) => key),
     ).toEqual([inputObjectKey]);
   });
+});
+
+test("a cancelled batch stops while its files are prepared", async () => {
+  const fixture = pdfSource("original");
+  const store = startFakeS3();
+  try {
+    const pdf = new PdfFixture();
+    pdf.addPage();
+    store.put(envBase.S3_BUCKET, fixture.key, pdf.bytes(), PDF_MIME_TYPE);
+    let asked = 0;
+    const result = await generateBatch(
+      { ...props, abortSignal: AbortSignal.abort() },
+      {
+        ...dependencies,
+        generateWorkflowData: async () => {
+          asked += 1;
+          return await Promise.resolve(
+            Result.err(new WorkflowIntegrationError({ message: "asked" })),
+          );
+        },
+      },
+    );
+    expect(result.isErr() && result.error.message).toBe(
+      "Failed to prepare workflow input files",
+    );
+    expect(asked).toBe(0);
+  } finally {
+    store.stop();
+  }
 });
 
 describe("an answer the batch request never returned", () => {
@@ -203,6 +241,7 @@ test("a DOCX's blocks and paragraph hashes come from one reading of it", async (
       [resolved],
       props.organizationId,
       props.workspaceId,
+      props.abortSignal,
     );
     if (prepared?.kind !== "docx") {
       expect.unreachable("Expected a prepared DOCX");
@@ -256,6 +295,7 @@ describe.each(["original", "derived"] as const)(
           [fixture.resolved],
           props.organizationId,
           props.workspaceId,
+          props.abortSignal,
         );
         expect(prepared).toMatchObject({
           kind: "pdf",
@@ -309,6 +349,7 @@ describe.each(["original", "derived"] as const)(
             [fixture.resolved],
             props.organizationId,
             props.workspaceId,
+            props.abortSignal,
           ).catch((error: unknown) => error);
           expect(failure).toHaveProperty(
             "_tag",

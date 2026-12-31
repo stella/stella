@@ -59,6 +59,7 @@ import type { RequestBudget } from "@/api/lib/load/request-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 export type OpenMemberActionOptions = {
   /** The request's time, which the answer has the rest of. */
@@ -191,7 +192,7 @@ export const openMemberAction = async ({
         safeDb,
         serviceTier,
         userId,
-        workspaceId,
+        workspaceId: workspaceId ?? noMatter("unscoped_request"),
       },
       feature,
       modelTask: task,

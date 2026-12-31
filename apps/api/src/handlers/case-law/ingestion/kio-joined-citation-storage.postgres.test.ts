@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -53,7 +53,7 @@ if (!databaseUrl || !enabled) {
       });
       await assertProperty(
         "generated joined runs write every docket through the citation row projection",
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 12, max: 70 }),
           fc.integer({ min: 1000, max: 9000 }),
           fc.constantFrom(", ", ",\n"),

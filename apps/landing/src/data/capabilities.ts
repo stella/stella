@@ -34,7 +34,7 @@ export const controlCapabilities = [
   },
   {
     title: "Anonymize sensitive text",
-    body: "Prepare material for AI workflows without exposing names, organisations, or identifying details.",
+    body: "Replace names and other details before AI sees them.",
   },
   {
     title: "Use your AI provider key",

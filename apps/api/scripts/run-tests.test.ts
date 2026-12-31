@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import {
   waitForExternalState,
@@ -22,7 +23,9 @@ import {
 } from "@stll/scripts/src/test-batch-output-markers";
 
 import { encodePlanFileList } from "../../../scripts/plan-output-codec";
+import { batchOutcomesArgument, batchOutcomesSchema } from "./batch-outcomes";
 import { API_TEST_FILES_ENCODED_ENV } from "./test-file-shards";
+import { API_TEST_LANES_ENV } from "./test-lanes";
 import { API_TEST_PRELOADS } from "./test-preloads";
 
 const apiRoot = path.resolve(import.meta.dirname, "..");
@@ -57,11 +60,11 @@ const installRunner = (directory: string) => {
   writeFileSync(environment, "export {};\n");
 };
 
-const runnerEnvironment = (directory: string, testFile: string) => ({
+const runnerEnvironment = (directory: string, ...testFiles: string[]) => ({
   ...process.env,
   CI: "true",
   API_TEST_ARTIFACT_DIR: path.join(directory, "diagnostics"),
-  [API_TEST_FILES_ENCODED_ENV]: encodePlanFileList([testFile]),
+  [API_TEST_FILES_ENCODED_ENV]: encodePlanFileList(testFiles),
   API_TEST_SHARD: "",
   API_TEST_DURATIONS_FILE: "",
   API_TEST_DURATIONS_HASH: "",
@@ -239,3 +242,130 @@ export const batchMemoryVerdict = (options) => verdict({ ...options, budgetMb: 1
     }
   },
 );
+
+// A heavy file is a batch of its own, so both kinds of end meet in one run.
+const HEAVY_FILE = "// @modelcontextprotocol/client\n";
+const FAILED = `${HEAVY_FILE}import { test } from "bun:test"; test("fails", () => { throw new Error("no"); });\n`;
+
+test.each([
+  {
+    end: "its memory budget",
+    source: `${HEAVY_FILE}import { test } from "bun:test"; test("large", () => {});\n`,
+    incomplete: "over its memory budget",
+    exitCode: { failedFirst: 1, endedFirst: 1 },
+  },
+  {
+    end: "its own exit",
+    source: `${HEAVY_FILE}process.exit(3);\n`,
+    incomplete: "exit 3 without a failed test",
+    exitCode: { failedFirst: 1, endedFirst: 3 },
+  },
+])(
+  "the runner names a batch ended by $end beside one with a failed test, in either order",
+  async ({ source, incomplete, exitCode }) => {
+    for (const { failed, ended, status } of [
+      {
+        failed: "src/a.test.ts",
+        ended: "src/b.test.ts",
+        status: exitCode.failedFirst,
+      },
+      {
+        failed: "src/b.test.ts",
+        ended: "src/a.test.ts",
+        status: exitCode.endedFirst,
+      },
+    ]) {
+      const directory = mkdtempSync(path.join(tmpdir(), "api-runner-ends-"));
+      try {
+        installRunner(directory);
+        writeFileSync(path.join(directory, failed), FAILED);
+        writeFileSync(path.join(directory, ended), source);
+        const budgets = path.join(directory, "scripts/resource-usage.ts");
+        const real = JSON.stringify(
+          path.join(import.meta.dirname, "resource-usage.ts"),
+        );
+        rmSync(budgets);
+        writeFileSync(
+          budgets,
+          `import { batchMemoryVerdict as verdict } from ${real};
+export * from ${real};
+export const batchMemoryVerdict = (options) =>
+  verdict(options.testFiles.includes(${JSON.stringify(ended)}) ? { ...options, budgetMb: 1 } : options);
+`,
+        );
+        const outcomesPath = path.join(directory, "batches.json");
+        const runner = Bun.spawn(
+          [
+            process.execPath,
+            path.join(directory, "scripts/run-tests.ts"),
+            batchOutcomesArgument(outcomesPath),
+          ],
+          {
+            cwd: directory,
+            stdout: "ignore",
+            stderr: "ignore",
+            env: {
+              ...runnerEnvironment(directory, failed, ended),
+              [API_TEST_LANES_ENV]: "2",
+            },
+          },
+        );
+        expect(await runner.exited).toBe(status);
+        const outcomes = v.parse(
+          batchOutcomesSchema,
+          JSON.parse(readFileSync(outcomesPath, "utf-8")),
+        );
+        expect(outcomes).toHaveLength(2);
+        expect(outcomes).toContainEqual({ files: [failed], incomplete: null });
+        expect(outcomes).toContainEqual({
+          files: [ended],
+          incomplete: expect.stringContaining(incomplete),
+        });
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  },
+);
+
+test("only the batch that hit its limit is listed as failed", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "api-runner-stop-"));
+  try {
+    installRunner(directory);
+    const files = ["src/first.test.ts", "src/second.test.ts"];
+    for (const [index, file] of files.entries()) {
+      // One heavy and one regular batch can run side by side.
+      const prefix = index === 0 ? HEAVY_FILE : "";
+      writeFileSync(
+        path.join(directory, file),
+        `${prefix}setInterval(() => {}, 1000); await new Promise(() => {});`,
+      );
+    }
+    const runner = Bun.spawn([process.execPath, "scripts/run-tests.ts"], {
+      cwd: directory,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...runnerEnvironment(directory, ...files),
+        [API_TEST_LANES_ENV]: "2",
+        API_TEST_CHILD_TIMEOUT_MS: "500",
+      },
+    });
+    const [exit, stdout, stderr] = await Promise.all([
+      runner.exited,
+      new Response(runner.stdout).text(),
+      new Response(runner.stderr).text(),
+    ]);
+    expect(exit).toBe(124);
+    const cause = /batch ([\w-]+ batch \d+\/\d+) exceeded 500ms/u.exec(
+      stderr,
+    )?.[1];
+    expect(cause).toBeDefined();
+    expect(stdout).toContain("1 failed, 1 stopped");
+    expect(stdout).toContain(`API batch timeout: ${String(cause)}; files: `);
+    expect(stdout).toContain(`stopped because ${String(cause)} hit its limit`);
+    expect(stdout.match(/\(exit 124\)/gu)).toHaveLength(1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

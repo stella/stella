@@ -13,10 +13,19 @@ const format = createFormatter({ locale: "cs", timeZone: "UTC" });
 const OPEN_ENDED = "současnost";
 
 const NOT_STATED = "datum konce neuvedeno";
-const endLabels = { open: OPEN_ENDED, "not-stated": NOT_STATED };
+const endLabels = {
+  open: OPEN_ENDED,
+  "not-stated": NOT_STATED,
+  "stated-until": (date: string, from: string | null) =>
+    from === null ? `uvedeno do ${date}` : `od ${from}, uvedeno do ${date}`,
+};
 
 const endOn = (versionValidTo: string | null) =>
-  legislationWindowEnd({ versionValidTo, windowDispositionBasis: null });
+  legislationWindowEnd({
+    versionValidTo,
+    windowDispositionBasis: null,
+    claimCutoff: null,
+  });
 
 const range = (validFrom: string | null, validTo: string | null): string =>
   formatValidityRange({ format, endLabels, validFrom, end: endOn(validTo) });
@@ -70,6 +79,7 @@ describe("an end the source does not state", () => {
   const end = legislationWindowEnd({
     versionValidTo: null,
     windowDispositionBasis: "missing-end",
+    claimCutoff: null,
   });
 
   test("is named so in either form, and never reads as open", () => {
@@ -79,4 +89,17 @@ describe("an end the source does not state", () => {
       ).toBe(`${day("2004-01-22")} – ${NOT_STATED}`);
     }
   });
+});
+
+test("a stated limit is printed on the same day in both forms", () => {
+  const end = legislationWindowEnd({
+    versionValidTo: null,
+    claimCutoff: "2024-03-01",
+    windowDispositionBasis: null,
+  });
+  for (const render of [formatStatedWindow, formatValidityRange]) {
+    expect(render({ format, endLabels, validFrom: "2024-01-01", end })).toBe(
+      `od ${day("2024-01-01")}, uvedeno do ${day("2024-03-01")}`,
+    );
+  }
 });

@@ -44,6 +44,7 @@ test.beforeAll(() => {
       "--minify",
       "--external=@tanstack/react-start/server",
       "--external=@tanstack/react-start",
+      "--external=*.server",
       `--define=import.meta.env=${JSON.stringify({
         ...fixtureEnv,
         DEV: false,
@@ -69,7 +70,7 @@ test.beforeEach(async ({ page }) => {
       route,
       staticBody({
         contentType: "text/html",
-        body: '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/coverage-fixture.css"></head><body><script type="importmap">{"imports":{"@tanstack/react-start":"/start-boundary.js","@tanstack/react-start/server":"/server-boundary.js"}}</script><script type="module" src="/coverage-fixture.js"></script></body></html>',
+        body: '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/coverage-fixture.css"></head><body><script type="importmap">{"imports":{"@tanstack/react-start":"/start-boundary.js","@tanstack/react-start/server":"/server-boundary.js","@/":"/server-modules/"}}</script><script type="module" src="/coverage-fixture.js"></script></body></html>',
       }),
     ),
   );
@@ -82,6 +83,16 @@ test.beforeEach(async ({ page }) => {
       staticBody({
         contentType: "text/javascript",
         body: "export const getRequestHost = () => location.host; export const getRequest = () => { throw new Error('Server requests are unavailable in this fixture'); }; export const getRequestHeader = () => undefined; export const getCookie = () => undefined; export const setCookie = () => { throw new Error('Server cookie writes are unavailable in this fixture'); };",
+      }),
+    ),
+  );
+  // The app's own `*.server` modules stay out of a browser bundle too.
+  await page.route("**/server-modules/**", async (route) =>
+    respond(
+      route,
+      staticBody({
+        contentType: "text/javascript",
+        body: "const unavailable = () => { throw new Error('Server modules are unavailable in this fixture'); }; export { unavailable as getRequestI18nStore, unavailable as initializeRequestI18n, unavailable as noteSharedRenderAnswer, unavailable as pageReaderHeadersOf };",
       }),
     ),
   );
@@ -136,9 +147,15 @@ for (const { locale, label } of [
           right,
         }));
       });
-      expect(lines.length).toBeGreaterThan(
-        width === 390 && locale === "en" ? 1 : 0,
-      );
+      expect(lines.length).toBeGreaterThan(0);
+      if (width === 390) {
+        // The source spans both numeric columns. Short status labels fit on one line.
+        const row = await source.locator("..").boundingBox();
+        expect(row).not.toBeNull();
+        if (row !== null) {
+          expect(bounds.right - bounds.left).toBeCloseTo(row.width, 0);
+        }
+      }
       const dotBounds = await dot.boundingBox();
       expect(dotBounds).not.toBeNull();
       if (dotBounds !== null) {

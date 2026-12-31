@@ -15,6 +15,7 @@ import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -33,10 +34,10 @@ import { allCorrespondenceQueryRoot } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
+import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 import {
   AddDataBoxRow,
   OrganizationDataBoxesCardPending,
-  OrganizationDataBoxesSectionFrame,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 import { organizationDataBoxesOptions } from "@/routes/_protected.settings/organization/-queries/organization-data-boxes";
 
@@ -55,6 +56,8 @@ const dataBoxRecords = (view: DataBoxesView): CountryFeatureRecords => {
 /** The data boxes' section, for an organization that practises where they
  *  exist or already has one. It follows the saved countries. */
 export const OrganizationDataBoxesSection = () => {
+  const t = useTranslations();
+  const format = useFormatter();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const settingsView = queryView(
     useQuery(
@@ -78,9 +81,24 @@ export const OrganizationDataBoxesSection = () => {
     records: dataBoxRecords(view),
   });
   return offered ? (
-    <OrganizationDataBoxesSectionFrame>
-      <OrganizationDataBoxesCard view={view} />
-    </OrganizationDataBoxesSectionFrame>
+    <>
+      <SettingsFeedbackRow view={view} />
+      <SettingsFold
+        label={t("settings.organization.dataBoxes.title")}
+        status={
+          view.type === "items" && view.items.boxIds.length > 0
+            ? format.number(view.items.boxIds.length)
+            : undefined
+        }
+      >
+        <ul className="divide-y">
+          <OrganizationDataBoxesCard view={view} />
+        </ul>
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("settings.organization.dataBoxes.description")}
+        </p>
+      </SettingsFold>
+    </>
   ) : null;
 };
 
@@ -168,7 +186,7 @@ const OrganizationDataBoxesCard = ({ view }: { view: DataBoxesView }) => {
     return <OrganizationDataBoxesCardPending />;
   }
   if (view.type !== "items") {
-    return <SettingsFeedbackRow view={view} />;
+    return null;
   }
   const { boxIds } = view.items;
   const pending = add.isPending || remove.isPending;
@@ -184,7 +202,6 @@ const OrganizationDataBoxesCard = ({ view }: { view: DataBoxesView }) => {
 
   return (
     <>
-      <SettingsFeedbackRow view={view} />
       {boxIds.map((boxId) => (
         <SettingsRow
           key={boxId}

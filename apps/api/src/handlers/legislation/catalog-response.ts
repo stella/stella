@@ -6,12 +6,14 @@ import {
   wordingCheckSchema,
 } from "@stll/api-contract/legal-resolve";
 import {
+  claimFields,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
+  type LegislationInconsistentVersion,
 } from "@stll/api-contract/legislation-expression";
 import {
   LEGISLATION_DOCUMENT_STATUSES,
@@ -62,6 +64,7 @@ const shelfItemSchema = v.object({
 const listItemSchema = v.object({
   ...shelfItemSchema.entries,
   effectiveDate: nullableBoundedString(textBytes.effectiveDate),
+  claimCutoff: v.optional(boundedString(DATE_BYTES)),
   versionValidTo: nullableBoundedString(DATE_BYTES),
   sourceUrl: nullableBoundedString(textBytes.sourceUrl),
   documentUrl: nullableBoundedString(textBytes.sourceUrl),
@@ -110,6 +113,7 @@ const resolvedStatuteSchema = v.object({
   ...identityFields,
   status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: nullableBoundedString(DATE_BYTES),
+  claimCutoff: v.optional(boundedString(DATE_BYTES)),
   versionValidTo: nullableBoundedString(DATE_BYTES),
   expressionKind: v.picklist(LEGISLATION_EXPRESSION_KINDS),
   windowDisposition: v.picklist(LEGISLATION_WINDOW_DISPOSITIONS),
@@ -202,11 +206,15 @@ const projectStatuteShelfItem = <
   versionValidFrom: nullableText(item.versionValidFrom, DATE_BYTES),
 });
 
-export const projectStatuteListItem = (
-  item: v.InferOutput<typeof listItemSchema>,
-) => ({
+type Stored<T> = Omit<T, "claimCutoff"> & { claimCutoff: string | null };
+
+export const projectStatuteListItem = ({
+  claimCutoff,
+  ...item
+}: Stored<v.InferOutput<typeof listItemSchema>>) => ({
   ...projectStatuteShelfItem(item),
   effectiveDate: nullableText(item.effectiveDate, textBytes.effectiveDate),
+  ...claimFields({ claimCutoff, versionValidTo: item.versionValidTo }),
   versionValidTo: nullableText(item.versionValidTo, DATE_BYTES),
   sourceUrl: nullableText(item.sourceUrl, textBytes.sourceUrl),
   documentUrl: nullableText(item.documentUrl, textBytes.sourceUrl),
@@ -214,11 +222,13 @@ export const projectStatuteListItem = (
   lastAmendedOn: nullableText(item.lastAmendedOn, DATE_BYTES),
 });
 
-const projectResolvedStatute = (
-  item: v.InferOutput<typeof resolvedStatuteSchema>,
-) => ({
+const projectResolvedStatute = ({
+  claimCutoff,
+  ...item
+}: Stored<v.InferOutput<typeof resolvedStatuteSchema>>) => ({
   ...projectStatuteCatalogIdentity(item),
   versionValidFrom: nullableText(item.versionValidFrom, DATE_BYTES),
+  ...claimFields({ claimCutoff, versionValidTo: item.versionValidTo }),
   versionValidTo: nullableText(item.versionValidTo, DATE_BYTES),
 });
 
@@ -251,9 +261,14 @@ export const projectStatuteSitemapStatute = (
   lastmod: truncateTextBytes(item.lastmod, DATE_BYTES),
 });
 
-export const projectResolveStatutesResponse = (
-  response: v.InferOutput<typeof resolveStatutesSuccessResponseSchema>,
-) => ({
+export const projectResolveStatutesResponse = (response: {
+  items: (Omit<
+    v.InferOutput<typeof resolveStatutesSuccessResponseSchema>["items"][number],
+    "statute"
+  > & {
+    statute: Stored<v.InferOutput<typeof resolvedStatuteSchema>> | null;
+  })[];
+}) => ({
   items: response.items.map((item) => ({
     ...item,
     country: truncateTextBytes(item.country, COUNTRY_INPUT_MAX_CHARS * 4),
@@ -279,11 +294,10 @@ export const projectResolveStatutesResponse = (
   })),
 });
 
-export const projectInconsistentVersion = (
-  version: v.InferOutput<
-    typeof publisherWindowInconsistentResponseSchema
-  >["versions"][number],
-) => ({
+export const projectInconsistentVersion = ({
+  claimCutoff,
+  ...version
+}: LegislationInconsistentVersion) => ({
   ...version,
   id: truncateTextBytes(version.id, textBytes.documentId),
   language: truncateTextBytes(version.language, textBytes.language),
@@ -291,6 +305,7 @@ export const projectInconsistentVersion = (
     version.versionValidFrom,
     PUBLIC_ERROR_TEXT_BYTES.versionDate,
   ),
+  ...claimFields({ claimCutoff, versionValidTo: version.versionValidTo }),
   versionValidTo: nullableText(
     version.versionValidTo,
     PUBLIC_ERROR_TEXT_BYTES.versionDate,

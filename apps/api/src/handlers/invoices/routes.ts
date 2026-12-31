@@ -1,3 +1,4 @@
+import invoiceAiActivity from "@/api/handlers/invoices/ai-activity";
 import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create";
 import createInvoice from "@/api/handlers/invoices/create";
 import deleteInvoice from "@/api/handlers/invoices/delete";
@@ -9,6 +10,7 @@ import createInvoiceLine from "@/api/handlers/invoices/lines/create";
 import deleteInvoiceLine from "@/api/handlers/invoices/lines/delete";
 import updateInvoiceLine from "@/api/handlers/invoices/lines/update";
 import readInvoices from "@/api/handlers/invoices/list";
+import createInstructedInvoice from "@/api/handlers/invoices/payment-instructions/create";
 import recordInvoicePayment from "@/api/handlers/invoices/payments/create";
 import listInvoicePayments from "@/api/handlers/invoices/payments/list";
 import voidInvoicePayment from "@/api/handlers/invoices/payments/void";
@@ -25,6 +27,8 @@ import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 const gatedInvoicesRoute = routes(
   {
     "/": { GET: readInvoices, PUT: createInvoice },
+    "/payment-instructions": { PUT: createInstructedInvoice },
+    "/ai-activity": { POST: invoiceAiActivity },
     "/prefill": { GET: prefillInvoice },
     "/export": { POST: exportInvoices },
     "/:invoiceId": {

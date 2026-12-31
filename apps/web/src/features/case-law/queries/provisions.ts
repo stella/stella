@@ -12,6 +12,7 @@ import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { normalizeClaimCutoff } from "@/lib/statutes/statute-format";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const PROVISIONS_PAGE_SIZE = 50;
@@ -196,7 +197,12 @@ const fetchStatutesResolveChunk = async (
     { fetch: { signal } },
   );
 
-  return unwrapPublicLawResponse(response, "resolvePublicStatutes").items;
+  return unwrapPublicLawResponse(response, "resolvePublicStatutes").items.map(
+    ({ statute, ...item }) => ({
+      ...item,
+      statute: statute === null ? null : normalizeClaimCutoff(statute),
+    }),
+  );
 };
 
 export type ResolvedCitedWork = Awaited<

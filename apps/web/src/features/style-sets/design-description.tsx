@@ -58,6 +58,22 @@ export const DesignDescription = ({
   }
   const text =
     style && paper ? parts.join(" · ") : t("styleSets.compose.missing");
+  if (compact && style && paper) {
+    return (
+      <div className="text-muted-foreground text-xs wrap-anywhere">
+        <div>
+          {t.rich("styleSets.compose.styleLabel", {
+            name: style,
+            value: (name) => <bdi>{name}</bdi>,
+          })}
+        </div>
+        <div>
+          {t("common.letterhead.name")} · <bdi>{paper}</bdi>
+        </div>
+        {parts.length > 2 && <div>{parts.slice(2).join(" · ")}</div>}
+      </div>
+    );
+  }
   return (
     <p
       className={cn(

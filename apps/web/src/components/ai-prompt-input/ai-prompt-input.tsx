@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import type { AnyExtension } from "@tiptap/core";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
@@ -16,10 +17,9 @@ import { cn } from "@stll/ui/utils";
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import {
   buildChatSlashItems,
-  commandShortcutRowsFromSkillPages,
-  skillPagesForChips,
+  SKILL_CHIP_CATALOG,
+  skillPagesInCatalog,
 } from "@/components/chat-editor-slash-items";
-import type { SkillChipCatalog } from "@/components/chat-editor-slash-items";
 import { PastedText } from "@/components/chat-pasted-text-extension";
 import {
   createPromptSlashSuggestion,
@@ -38,8 +38,10 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useSkillsPages } from "@/lib/knowledge/built-in-skills";
-import { useChatUnavailableSkillIds } from "@/lib/prompts/use-chat-unavailable-skills";
+import { chatUnavailableSkillsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
 
 /**
  * How the controlled string `value` round-trips through the editor.
@@ -73,8 +75,6 @@ type AIPromptInputProps = {
   variant?: "filled" | "minimal" | undefined;
   /** Controls how `value` is read in and emitted out (default `html`). */
   valueFormat?: AIPromptValueFormat | undefined;
-  /** Which skills the `/` menu offers as chips. */
-  skillChips: SkillChipCatalog;
   placeholder?: string | undefined;
   /** The id of the label drawn beside the editor. */
   labelledBy?: string | undefined;
@@ -88,11 +88,14 @@ type AIPromptInputProps = {
   onSubmit?: (() => void) | undefined;
   aiEditAction?: AIPromptEditAction | undefined;
   className?: string | undefined;
-};
+} & (
+  | { skillChips: typeof SKILL_CHIP_CATALOG.caller; workspaceId?: never }
+  | { skillChips: typeof SKILL_CHIP_CATALOG.team; workspaceId: string }
+);
 
 /**
  * Shared "AI instruction" input: a TipTap editor wired with `/` slash
- * prompts + skills (via `PromptSlash` + `buildChatSlashItems`) and an
+ * skills (via `PromptSlash` + `buildChatSlashItems`) and an
  * optional `@` mention source. The value is a controlled string; skill
  * references serialize into it in the form `PromptSlash` already uses, so a
  * backend prompt consumer can later resolve them.
@@ -107,6 +110,7 @@ export const AIPromptInput = ({
   variant = "filled",
   valueFormat = "html",
   skillChips,
+  workspaceId,
   placeholder,
   labelledBy,
   mentionExtension,
@@ -133,16 +137,25 @@ export const AIPromptInput = ({
     isFetchingNextPage: isFetchingNextSkillPage,
     isFetchNextPageError: isNextSkillPageError,
   } = skillsQuery;
-  const unavailableSkillIds = useChatUnavailableSkillIds(
-    activeOrganizationId,
-    userId,
+  const catalogView = queryView(
+    useQuery(
+      chatUnavailableSkillsOptions(
+        activeOrganizationId,
+        userId,
+        skillChips === SKILL_CHIP_CATALOG.team
+          ? {
+              promptCatalog: skillChips,
+              workspaceId: toSafeId<"workspace">(workspaceId),
+            }
+          : { promptCatalog: skillChips },
+      ),
+    ),
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const slashShortcutRows = useMemo(
-    () =>
-      commandShortcutRowsFromSkillPages(skillPages?.pages, unavailableSkillIds),
-    [skillPages, unavailableSkillIds],
-  );
+  useQueryViewError(catalogView, "AIPromptInput:catalog");
+  const catalog =
+    catalogView.type === "items" && catalogView.refetchError === undefined
+      ? catalogView.items
+      : undefined;
   useExternalSyncEffect(() => {
     if (!hasNextSkillPage || isFetchingNextSkillPage || isNextSkillPageError) {
       return;
@@ -158,12 +171,15 @@ export const AIPromptInput = ({
   const slashItems = useMemo<SlashItem[]>(
     () =>
       buildChatSlashItems({
-        shortcuts: slashShortcutRows,
-        skillPages:
-          skillPages && skillPagesForChips(skillPages.pages, skillChips),
-        unavailableSkillIds,
+        skillPages: skillPagesInCatalog(
+          skillPages?.pages,
+          catalog && new Set(catalog.catalogIds),
+        ),
+        catalog: skillChips,
+        unavailableSkillIds:
+          catalog && new Set(catalog.unavailable.map((row) => row.skillId)),
       }),
-    [slashShortcutRows, skillChips, skillPages, unavailableSkillIds],
+    [skillChips, skillPages, catalog],
   );
   const getSlashItems = useLatestCallback(() => slashItems);
 

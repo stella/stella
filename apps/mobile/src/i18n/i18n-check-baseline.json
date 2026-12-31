@@ -62,11 +62,9 @@
     "matterInfo.retry",
     "matterInfo.saveFailed",
     "matterInfo.someone",
-    "matterInfo.typeName",
     "matterInfo.you",
     "matters.client",
     "matters.loadFailed",
-    "matters.name",
     "matters.retry",
     "matters.team",
     "matters.you",
@@ -131,9 +129,6 @@
       "fr",
       "it",
       "sk"
-    ],
-    "chat.threadTitle": [
-      "fr"
     ],
     "document.details": [
       "de"
@@ -258,7 +253,9 @@
       "fr"
     ],
     "search.type.chat": [
-      "de"
+      "de",
+      "es",
+      "pt-BR"
     ],
     "search.type.document": [
       "fr"

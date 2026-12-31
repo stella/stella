@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BodyLengthMismatchError,
@@ -129,6 +129,20 @@ describe("readPublisher", () => {
     expect(await readPublisher(URL_UNDER_TEST, init())).toEqual({
       type: "unavailable",
       cause: { kind: "no-content", status: 204 },
+    });
+  });
+
+  test("the prefix read uses the request's body deadline", async () => {
+    const stalled = new ReadableStream<Uint8Array>();
+    serve(() => new Response(stalled));
+    const outcome = await readPublisher(URL_UNDER_TEST, {
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      fetchStage: "document",
+      timeout: { type: "headers", ms: 10 },
+    });
+    expect(outcome).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown" },
     });
   });
 
@@ -449,7 +463,7 @@ describe("readPublisherBytes", () => {
 test("no publisher status other than 404 and 410 reads as an absence, and only 401, 403 and 451 as a refusal", async () => {
   await assertProperty(
     "no publisher status other than 404 and 410 reads as an absence, and only 401, 403 and 451 as a refusal",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(
         fc.integer({ min: 200, max: 599 }).filter((status) => status !== 429),
         fc.constantFrom(204, 401, 403, 404, 410, 451),

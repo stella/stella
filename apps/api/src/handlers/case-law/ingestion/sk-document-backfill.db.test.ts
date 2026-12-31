@@ -24,6 +24,7 @@ import { Temporal } from "@stll/time";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
@@ -68,6 +69,7 @@ import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
 
 registerSharedPublisherGate();
 
@@ -350,19 +352,19 @@ if (!databaseUrl || !runPostgresTests) {
         fulltext: null,
         documentUrl: "https://example.test/waiting.pdf",
       });
-      await insertDecision({
+      const parsed = await insertDecision({
         caseNumber: `done-${suffix}`,
         fulltext: "already parsed",
         documentUrl: "https://example.test/done.pdf",
       });
       // Marked unavailable by an earlier run: empty, not null.
-      await insertDecision({
+      const unavailable = await insertDecision({
         caseNumber: `unavailable-${suffix}`,
         fulltext: "",
         documentUrl: "https://example.test/gone.pdf",
       });
       // Nothing to fetch, so it can never leave the queue.
-      await insertDecision({
+      const noUrl = await insertDecision({
         caseNumber: `no-url-${suffix}`,
         fulltext: null,
         documentUrl: null,
@@ -371,12 +373,74 @@ if (!databaseUrl || !runPostgresTests) {
       const pending = await loadPendingDocuments({
         scopedDb,
         adapterKey: ADAPTER_KEYS.SK_COURTS,
-        limit: 100,
+        limit: QUEUE_READ_LIMIT,
       });
-      const ids = pending.map((row) => row.id);
+      const fixtures = [waiting, parsed, unavailable, noUrl];
+      expect(onlyThese(pending, fixtures)).toEqual([waiting]);
+    });
 
-      expect(ids).toContain(waiting);
-      expect(pending.filter((row) => created.includes(row.id))).toHaveLength(1);
+    test("withdrawal closes pending, claim and outstanding PDF stores on retired decisions", async () => {
+      const row = {
+        caseNumber: `withdraw-${suffix}`,
+        fulltext: null,
+        documentUrl: "https://example.test/withdraw.pdf",
+      };
+      const canonical = await insertDecision({ ...row, fulltext: "Rozsudok" });
+      const pending = await insertDecision(row);
+      const claimed = await insertDecision(row);
+      const decision = await claimFor(claimed);
+      const members = [pending, claimed];
+      const options = { scopedDb, sourceId, limit: QUEUE_READ_LIMIT };
+      const queue = async () =>
+        onlyThese(await loadRemainingDocuments(options), members);
+      expect(await queue()).toContain(pending);
+      await withdrawLinkedDecisions({ scopedDb, canonical, members });
+      const document = {
+        fulltext: "Rozsudok",
+        documentAst: parsedAst,
+        sections: [],
+      };
+      const stored = await storeBackfilledDocument({
+        decision,
+        scopedDb,
+        document,
+      });
+      const after = await queue();
+      const claim = await claimDocumentFetch(pending, scopedDb);
+      expect(stored.unwrap()).toBe("superseded");
+      expect(after).toEqual([]);
+      expect(claim.status).toBe("held");
+      const rowAfter = await db.query.caseLawDecisions.findFirst({
+        where: { id: { eq: claimed } },
+        columns: { fulltext: true, textWithdrawnAt: true },
+      });
+      expect(rowAfter).toEqual({
+        fulltext: null,
+        textWithdrawnAt: null,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ textWithdrawnAt: null })
+        .where(eq(caseLawDecisions.id, canonical));
+      await db
+        .delete(caseLawDecisionAliases)
+        .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonical));
+      expect(await queue()).toContain(pending);
+      const resumed = await claimFor(pending);
+      const filled = await storeBackfilledDocument({
+        decision: resumed,
+        scopedDb,
+        document,
+      });
+      expect(filled.unwrap()).toBe("stored");
+      const restored = await db.query.caseLawDecisions.findFirst({
+        where: { id: { eq: pending } },
+        columns: { fulltext: true, retiredAt: true },
+      });
+      expect(restored).toEqual({
+        fulltext: document.fulltext,
+        retiredAt: null,
+      });
     });
 
     test("a stored document leaves the queue with text, AST and sections", async () => {
@@ -1261,6 +1325,8 @@ if (!databaseUrl || !runPostgresTests) {
         ) => Promise<void>,
       ) => {
         let asked = 0;
+        const processDocument =
+          DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]();
         // What a turn stores is there for the next one.
         const { storage: rawStorage } = memorySkDocumentRawStorage();
         const { redis } = publisherGateRedisFixture(
@@ -1278,7 +1344,7 @@ if (!databaseUrl || !runPostgresTests) {
                 await withPublisherGateFixture(
                   { redis: () => redis, sleep: async () => undefined },
                   async () =>
-                    await DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]({
+                    await processDocument({
                       publisherGate: getPublisherRequestGate(),
                       rawStorage,
                       decisionId,
@@ -1299,8 +1365,7 @@ if (!databaseUrl || !runPostgresTests) {
         await insertDecision({
           caseNumber: `hold-${label}-${Bun.randomUUIDv7()}`,
           fulltext: null,
-          documentUrl:
-            "https://obcan.justice.sk/content/public/item/0b7e8a8e-2f55-4b5a-9d5e-2f3f6d1c0a11",
+          documentUrl: `https://obcan.justice.sk/content/public/item/${Bun.randomUUIDv7()}`,
           sourceId: source,
         });
 
@@ -1321,6 +1386,52 @@ if (!databaseUrl || !runPostgresTests) {
           .update(caseLawDecisions)
           .set({ documentFetchAttemptedAt: null })
           .where(eq(caseLawDecisions.id, id));
+
+      test("the drain holds after two refused documents across a stored judgment and an absence", async () => {
+        const source = await heldSource();
+        const first = await pendingIn(source, "first");
+        const goodText = "Súd návrh zamieta.";
+        const stored = await insertDecision({
+          sourceId: source,
+          caseNumber: "6 C 194/2025",
+          fulltext: goodText,
+          documentUrl:
+            "https://obcan.justice.sk/content/public/item/0b7e8a8e-2f55-4b5a-9d5e-2f3f6d1c0a11",
+        });
+        const missing = await pendingIn(source, "missing");
+        const second = await pendingIn(source, "second");
+        const next = await pendingIn(source, "next");
+        const statuses = [403, 404, 451];
+        await drainWith(
+          () => new Response(null, { status: statuses.shift() ?? 500 }),
+          async (drain, asked) => {
+            expect(outcomeOf(await drain(first)).status).toBe(
+              "publisher-refused",
+            );
+            expect(await storedHold(source)).toBeUndefined();
+            expect(outcomeOf(await drain(stored)).status).toBe("claimed");
+            expect(asked()).toBe(1);
+            expect(outcomeOf(await drain(missing)).status).toBe("unavailable");
+            expect(outcomeOf(await drain(second)).status).toBe(
+              "publisher-held",
+            );
+            const untilMs =
+              (await storedHold(source)) ?? panic("The refusal stored no hold");
+            expect(outcomeOf(await drain(next))).toEqual({
+              status: "publisher-held",
+              untilMs,
+            });
+            expect(asked()).toBe(3);
+            expect((await readFetchState(next))?.documentFetchAttempts).toBe(0);
+            expect(
+              await db.query.caseLawDecisions.findFirst({
+                where: { id: { eq: stored } },
+                columns: { fulltext: true },
+              }),
+            ).toEqual({ fulltext: goodText });
+          },
+        );
+      });
 
       test.each([401, 403, 451])(
         "an HTTP %d for one document parks it after two and never holds the source",
@@ -1363,6 +1474,11 @@ if (!databaseUrl || !runPostgresTests) {
 
       test.each([
         {
+          refusal: "a 429 without Retry-After",
+          answer: () => new Response(null, { status: 429 }),
+          holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        },
+        {
           refusal: "a 429 with Retry-After",
           answer: () =>
             new Response(null, {
@@ -1376,7 +1492,9 @@ if (!databaseUrl || !runPostgresTests) {
           answer: () =>
             new Response(
               '<html><script src="/_Incapsula_Resource"></script></html>',
-              { headers: { "Content-Type": "text/html" } },
+              {
+                headers: { "Content-Type": "text/html" },
+              },
             ),
           holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
         },

@@ -3,7 +3,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
+import {
+  CHAT_EDIT_APPLY_MODE,
+  CHAT_INPUT_REFUSAL_CODE,
+} from "@stll/api-contract";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import {
   CHAT_COMMAND_ERROR_CODE,
@@ -26,7 +29,10 @@ import {
   chatRunPlaceOf,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
+import {
+  CHAT_THREAD_EXPECTATION,
+  CHAT_THREAD_PLACEHOLDER_TITLE,
+} from "@stll/api-contract/chat-thread-state";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
@@ -41,6 +47,7 @@ import {
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -222,6 +229,7 @@ let nextPickedDesktop: PickedDesktop = {
   harness: CODEX_READY,
   linkedFolders: [],
   approvedFolderIds: [],
+  agentPermissionTypes: [],
 };
 const control = asTestRaw<DesktopRunnerControl>({
   pickDesktop: async ({
@@ -253,6 +261,7 @@ const sendDependencies = {
       close,
       connectors: [],
       source: externalMcpToolsModule.createStellaMcpToolSource({
+        accounts: new Map(),
         closeClients: close,
         sourceTools: {},
       }),
@@ -366,6 +375,7 @@ const firstSend = (
     attached = [],
     commandId,
     editApplyMode,
+    expectedThread,
     messageId,
     opened,
     pinned = [],
@@ -380,6 +390,8 @@ const firstSend = (
     commandId?: string;
     /** The edit mode the composer last used in stella's cloud. */
     editApplyMode?: ChatSendRequest["editApplyMode"];
+    /** What the client holds of the chat. */
+    expectedThread?: ChatSendRequest["expectedThread"];
     /** A retry resends its message under the first attempt's id. */
     messageId?: SafeId<"chatMessage">;
     /** The document open beside a chat of matter A1. */
@@ -404,6 +416,7 @@ const firstSend = (
     runId: runId ?? webChatRunId(),
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(editApplyMode === undefined ? {} : { editApplyMode }),
+    ...(expectedThread === undefined ? {} : { expectedThread }),
     ...(runMode === undefined ? {} : { runMode }),
     ...(shownPlace === undefined ? {} : { shownPlace }),
     sendMode: CHAT_SEND_MODE.rawOverride,
@@ -931,17 +944,15 @@ describe("a document open beside a chat bound for the member's computer", () => 
         fileName: "Signed lease.pdf",
         mimeType: PDF_MIME_TYPE,
       });
-      s3.put(
-        envBase.S3_BUCKET,
-        createFileKey({
-          fileId: scan.fileId,
-          mimeType: PDF_MIME_TYPE,
-          organizationId: ids.orgA,
-          workspaceId: ids.wsA1,
-        }),
-        "%PDF-1.7\n%%EOF",
-        PDF_MIME_TYPE,
-      );
+      const key = createFileKey({
+        fileId: scan.fileId,
+        mimeType: PDF_MIME_TYPE,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      });
+      // The message of a run on the computer never holds the PDF, so one that
+      // no message may hold does not stop the send.
+      s3.put(envBase.S3_BUCKET, key, "%PDF-1.7\n%%EOF", PDF_MIME_TYPE);
       const inline = "is attached directly as a PDF";
 
       const local = await sendWithOpen(scan, CODEX);
@@ -951,6 +962,15 @@ describe("a document open beside a chat bound for the member's computer", () => 
       ]);
       expect(JSON.stringify(local.call?.messages)).not.toContain(inline);
 
+      const refused = await sendWithOpen(scan, undefined);
+      expect(refused.result).toMatchObject({
+        code: 422,
+        response: { code: CHAT_INPUT_REFUSAL_CODE.pdfNotChecked },
+      });
+
+      const fixture = new PdfFixture();
+      fixture.addPage();
+      s3.put(envBase.S3_BUCKET, key, fixture.bytes(), PDF_MIME_TYPE);
       const cloud = await sendWithOpen(scan, undefined);
       expect(cloud.result).toBeInstanceOf(Response);
       expect(JSON.stringify(cloud.call?.messages)).toContain(inline);
@@ -1717,6 +1737,27 @@ describe("a direct send bound for an offline computer", () => {
         queued: true,
         item: { position: 2 },
       });
+    });
+  });
+
+  test("holds a send that says what the client holds of the chat, and queues it without that", async () => {
+    await withComputerOffline(async () => {
+      const threadId = newThreadId();
+      for (const expectedThread of [
+        CHAT_THREAD_EXPECTATION.new,
+        CHAT_THREAD_EXPECTATION.stored,
+      ]) {
+        const answer = await sendOverHttp(
+          firstSend(threadId, CODEX, { expectedThread }),
+        );
+        expect(answer.status).toBe(202);
+      }
+
+      const queued = await queuedIn(threadId);
+      expect(queued).toHaveLength(2);
+      for (const { request } of queued) {
+        expect(request).not.toHaveProperty("expectedThread");
+      }
     });
   });
 

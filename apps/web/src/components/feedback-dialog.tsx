@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/feedback";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -63,12 +64,14 @@ import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { FeedbackReportSource } from "@/lib/analytics/types";
 import { api, apiClient } from "@/lib/api";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
-
-const RATE_LIMITED_STATUS = 429;
 
 type FeedbackRequestBody = ReturnType<typeof buildFeedbackRequestBody>;
 
@@ -107,6 +110,8 @@ const submitFeedbackReport = async ({
 };
 
 type FeedbackDialogProps = {
+  finalFocus?: () => HTMLElement | null | false;
+  popupRef?: (node: HTMLDivElement | null) => void;
   channel: FeedbackChannel;
   /** Set when the dialog is opened from the route error screen; travels with
    *  the report so support can join it to the captured exception. */
@@ -127,12 +132,14 @@ type FeedbackDialogProps = {
 export const FeedbackDialog = ({
   channel,
   errorReference,
+  finalFocus,
+  popupRef,
   onOpenChange,
   open,
   source,
 }: FeedbackDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogPopup className="max-w-xl">
+    <DialogPopup className="max-w-xl" finalFocus={finalFocus} ref={popupRef}>
       <FeedbackReport
         channel={channel}
         errorReference={errorReference}
@@ -141,6 +148,19 @@ export const FeedbackDialog = ({
       />
     </DialogPopup>
   </Dialog>
+);
+
+// Only signed-in members can report an error from the route error page.
+export const RouteFeedbackDialog = (
+  props: Pick<FeedbackDialogProps, "open" | "onOpenChange"> & {
+    errorReference: ErrorReference;
+  },
+) => (
+  <FeedbackDialog
+    {...props}
+    channel={FEEDBACK_CHANNELS.account}
+    source="route_error"
+  />
 );
 
 type FeedbackReportProps = {
@@ -201,13 +221,14 @@ const FeedbackReport = ({
         fingerprintKey: "FeedbackReport:failure",
         scope: { type: "handler", handlerId: "FeedbackReport:failure" },
       });
-      const rateLimited =
-        APIError.is(error) && error.status === RATE_LIMITED_STATUS;
+      if (APIError.is(error) && error.status === HTTP_TOO_MANY_REQUESTS) {
+        // Says more than the general sentence of a refusal for its rate.
+        notifyUserProblem("expected", t("feedback.rateLimited"));
+        return;
+      }
       notifyUserError(
         error,
-        rateLimited
-          ? t("feedback.rateLimited")
-          : userErrorFromThrown(error, t("errors.actionFailed")),
+        userErrorFromThrown(error, t("errors.actionFailed")),
       );
     },
   });
@@ -386,20 +407,21 @@ const FeedbackReport = ({
             </p>
           </div>
         </DialogPanel>
-        <DialogFooter className="sm:justify-between">
-          <CommunityLinks />
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              className="w-full sm:w-auto"
-              loading={submit.isPending}
-              type="submit"
-            >
-              {t("feedback.send")}
-            </Button>
-          </div>
+        <DialogFooter>
+          <DecisionBar
+            footer
+            start={<CommunityLinks />}
+            others={[
+              <DialogClose key="cancel" render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>,
+            ]}
+            main={
+              <Button loading={submit.isPending} type="submit">
+                {t("feedback.send")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </BlockingFields>
     </Form>
@@ -452,11 +474,16 @@ const FeedbackReceipt = ({ onClose, response }: FeedbackReceiptProps) => {
           </p>
         )}
       </DialogPanel>
-      <DialogFooter className="sm:justify-between">
-        <CommunityLinks />
-        <Button onClick={onClose} variant="outline">
-          {t("common.close")}
-        </Button>
+      <DialogFooter>
+        <DecisionBar
+          footer
+          start={<CommunityLinks />}
+          main={
+            <Button onClick={onClose} variant="outline">
+              {t("common.close")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

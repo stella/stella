@@ -42,8 +42,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AnnotationAuthorScope } from "@/api/lib/legal-search/reader-annotations/target";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { DocumentMessages } from "@/api/lib/prompt-safety";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const READER_ANSWER_GENERATION_FAILURE = failureSink({
@@ -387,7 +389,10 @@ export const streamReaderAnswer = ({
                               paragraphId: prepared.anchor[0].paragraphId,
                               system: prompt.system,
                               messages: [
-                                { role: "user", content: prompt.context },
+                                {
+                                  role: "user",
+                                  content: prompt.context,
+                                },
                                 ...prepared.history
                                   .filter(({ status }) => status === "complete")
                                   .toSorted(
@@ -398,7 +403,7 @@ export const streamReaderAnswer = ({
                                     role,
                                     content,
                                   })),
-                              ],
+                              ] satisfies DocumentMessages,
                               modelId:
                                 usageLane.lane === "fallback"
                                   ? usageLane.forcedModelSelection
@@ -412,7 +417,7 @@ export const streamReaderAnswer = ({
                                 safeDb: scope.safeDb,
                                 serviceTier: "standard",
                                 userId: scope.userId,
-                                workspaceId: null,
+                                workspaceId: noMatter("public_corpus"),
                               },
                               onDelta: (delta) => {
                                 if (expired()) {

@@ -132,7 +132,7 @@ export const partMediaTypeOf = ({
   const claimed = essence(
     resolveUploadMime({
       declaredMime: essence(stated ?? "") || OPAQUE_EMBEDDED_MIME_TYPE,
-      fileName: fileName ?? "",
+      statedName: fileName ?? "",
     }),
   );
   if (TEXTUAL_MEDIA_TYPE.test(claimed)) {

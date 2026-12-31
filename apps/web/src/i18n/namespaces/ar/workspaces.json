@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "اضبط المراسلات الواردة قبل إنشاء عنوان.",
     "addressTitle": "عنوان البريد الإلكتروني للملف",
+    "allMessages": "كل الرسائل",
     "attachmentCountMismatch": "المرفقات في الرسالة الأصلية: {expected, number}. المرفقات المحفوظة هنا: {linked, number}. راجع الرسالة الأصلية.",
     "authResults": {
       "fail": "فاشل",
@@ -49,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "تم رفض المرفق",
         "authenticationFailed": "فشلت مصادقة التسليم",
+        "checkUnavailable": "تعذّر التحقق منها حتى الآن",
         "malformedMessage": "تعذّرت قراءة الرسالة",
         "messageTooLarge": "الرسالة كبيرة جدًا",
         "revokedAddress": "تم إلغاء عنوان البريد الإلكتروني",
         "unauthorizedSender": "المرسل غير مخوّل",
         "unknownRecipient": "مستلم غير معروف"
-      },
-      "title": "الرسائل المرفوضة"
+      }
     },
     "emptyDescription": "تُحفظ هنا الرسائل المرسلة إلى هذا الملف مع مرفقاتها، فلا يضطر أحد إلى البحث في صندوق بريد.",
     "filers": "مقدمو المراسلات",
@@ -78,10 +79,12 @@
     "rotateAddress": "تغيير العنوان",
     "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
     "rotateTitle": "تغيير العنوان {address}؟",
+    "senderNotVerified": "غير متحقق منه",
     "senderUnconfirmed": "قد لا تكون هذه الرسالة من <address>{sender}</address> فعلًا.",
     "sentAt": "أُرسل في",
     "sentTo": "إلى <name>{recipients}</name>",
     "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
+    "sentWithShown": "عرض {shown, number} من {total, number}",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
     "states": {
       "handled": "مُعالج"
@@ -92,12 +95,19 @@
     "uploadedFile": "ملف بريد إلكتروني مرفوع"
   },
   "eInvoice": {
+    "adjustment": "تعديل",
+    "allowance": "خصم",
+    "allowanceTotal": "إجمالي الخصومات",
+    "alreadyClaimedGross": "المبلغ المخصوم سابقًا شاملًا ضريبة القيمة المضافة",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "الملفات المرفقة",
     "bankCode": "رمز البنك",
     "batchPosition": "المستند {position, number} من {count, number}",
     "bic": "رمز BIC",
+    "charge": "رسم إضافي",
+    "chargeTotal": "إجمالي الرسوم الإضافية",
     "customer": "العميل",
+    "documentAdjustments": "تعديلات المستند",
     "documentTitleNumbered": "{documentType, select, invoice {فاتورة {number}} creditNote {إشعار دائن {number}} debitNote {إشعار مدين {number}} advance {فاتورة دفعة مقدمة {number}} other {مستند {number}}}",
     "documentTypes": {
       "advance": "فاتورة دفعة مقدمة",
@@ -106,11 +116,13 @@
     },
     "exemptionReason": "سبب الإعفاء",
     "formatVersion": "{format}، الإصدار {version}",
+    "grossDifference": "الفرق شاملًا ضريبة القيمة المضافة",
     "grossTotal": "الإجمالي شاملًا ضريبة القيمة المضافة",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "تاريخ الإصدار",
     "lineId": "الرقم",
     "lineItems": "البنود",
+    "lineNetTotal": "إجمالي البنود دون ضريبة القيمة المضافة",
     "linesShown": "عرض {shown, number} من {count, plural, zero {# بند} one {بند واحد} two {بندين} few {# بنود} many {# بندًا} other {# بند}}",
     "netAmount": "المبلغ الصافي",
     "netTotal": "الإجمالي غير شامل ضريبة القيمة المضافة",
@@ -121,6 +133,8 @@
     "paymentDueDate": "تاريخ استحقاق الدفع",
     "paymentMeansCode": "رمز وسيلة الدفع",
     "paymentReference": "مرجع الدفع",
+    "paymentTermDate": "تاريخ الاستحقاق وفق شروط الدفع",
+    "precedingInvoice": "الفاتورة السابقة",
     "prepaidAmount": "المدفوع مقدمًا",
     "quantity": "الكمية والوحدة",
     "quantityWithUnit": "{quantity} {unit}",
@@ -203,6 +217,8 @@
     "compareRedlineUnavailable": "تم حفظ المقارنة، لكن تعذر فتح الملف الخاص بها. قم بتحديث سجل الإصدار للمحاولة مرة أخرى.",
     "compareRequestFailed": "لا يمكن مقارنة الإصدارات.",
     "compareTo": "المقارنة بـ",
+    "compareUnresolvedBase": "{count, plural, zero {لم يبقَ أي تغيير متعقب في الإصدار الأساسي.} one {تعذّر قبول تغيير متعقب واحد في الإصدار الأساسي أو رفضه، وما زال موجودًا فيه.} two {تعذّر قبول تغييرين متعقبين في الإصدار الأساسي أو رفضهما، وما زالا موجودين فيه.} few {تعذّر قبول # تغييرات متعقبة في الإصدار الأساسي أو رفضها، وما زالت موجودة فيه.} many {تعذّر قبول # تغييرًا متعقبًا في الإصدار الأساسي أو رفضها، وما زالت موجودة فيه.} other {تعذّر قبول # تغيير متعقب في الإصدار الأساسي أو رفضها، وما زالت موجودة فيه.}}",
+    "compareUnresolvedTarget": "{count, plural, zero {لم يبقَ أي تغيير متعقب في الإصدار المستهدف.} one {تعذّر قبول تغيير متعقب واحد في الإصدار المستهدف أو رفضه، وما زال موجودًا فيه.} two {تعذّر قبول تغييرين متعقبين في الإصدار المستهدف أو رفضهما، وما زالا موجودين فيه.} few {تعذّر قبول # تغييرات متعقبة في الإصدار المستهدف أو رفضها، وما زالت موجودة فيه.} many {تعذّر قبول # تغييرًا متعقبًا في الإصدار المستهدف أو رفضها، وما زالت موجودة فيه.} other {تعذّر قبول # تغيير متعقب في الإصدار المستهدف أو رفضها، وما زالت موجودة فيه.}}",
     "compareUnsupported": "{count, plural, zero {لم تتم مقارنة أي جزء} one {جزء واحد لم تتم مقارنته} two {جزآن لم تتم مقارنتهما} few {# أجزاء لم تتم مقارنتها} many {# جزءًا لم تتم مقارنته} other {# جزء لم تتم مقارنته}}",
     "compareUnsupportedDescription": "لم تتم مقارنة أجزاء الوثيقة هذه:",
     "compareUnsupportedReasons": {
@@ -223,11 +239,18 @@
     "deleteVersion": "حذف الإصدار",
     "descriptionPlaceholder": "أضف ملاحظة حول هذا الإصدار…",
     "displayFailed": "تعذّر عرض هذا الملف.",
+    "displayProtected": "هذا المستند محمي بكلمة مرور. أزل كلمة المرور في Word ثم ارفع الملف من جديد.",
+    "displayTextPartial": "تمكّنت stella من قراءة جزء فقط من النص. قد تكون الإجابات غير مكتملة.",
+    "displayTextPending": "جارٍ قراءة النص…",
+    "displayTooLarge": "حجم المستند أكبر من أن يُعرض هنا.",
+    "displayUnavailable": "يتعذّر عرض هذا المستند هنا. لم يتغيّر الملف.",
+    "displayWrongType": "هذا الملف ليس مستند Word ‏(.docx).",
     "documentActions": "إجراءات المستند",
     "downloadRedline": "تنزيل نسخة التتبّع",
     "dropToUploadVersion": "أفلِت للرفع كإصدار جديد",
     "editLatestVersionDescription": "هذا ليس الإصدار الحالي. لتعديله في المتصفح، اجعله أولاً أحدث إصدار، ثم ألغِ قفله للتعديل.",
     "editLatestVersionTitle": "اجعل هذا أحدث إصدار لتتمكن من تعديله",
+    "fileUnchanged": "لم يتغيّر الملف.",
     "generatingRedline": "جارٍ إنشاء مقارنة نسخة التتبّع…",
     "hideVersionList": "إخفاء سجل الإصدارات",
     "inspectMode": "فحص",
@@ -244,7 +267,11 @@
     "noLabel": "بلا تسمية",
     "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",
     "recoveryDraftExpiry": "نزّل نسخة قبل {expiresAt}.",
+    "recoveryDraftKeptUntil": "متاحة حتى {keptUntil}",
+    "recoveryDraftSavedAt": "حُفظت في {savedAt}",
+    "recoveryDraftStartedFrom": "بدأت من الإصدار {version, number}",
     "recoveryDrafts": "المسودات المحفوظة",
+    "recoveryDraftsEmpty": "لا توجد مسودات محفوظة لك في هذا الملف القانوني.",
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
     "redlinePreview": "التغييرات المتعقَّبة",
     "removeLabel": "إزالة التسمية",
@@ -263,13 +290,11 @@
     "versionHistory": "سجل الإصدارات",
     "viewVersionHistory": "إظهار التفاصيل والسجل",
     "viewing": "قيد العرض",
+    "wordOpenFailed": "تعذّر فتح هذا المستند هنا.",
     "wordsAdded": "كلمات مُضافة",
     "wordsRemoved": "كلمات محذوفة"
   },
   "inbox": {
-    "ask": "اسأل عن هذا",
-    "askPrompt": "أخبرني المزيد عن هذا العنصر في صندوق الوارد وما الذي يجب أن أفعله بعد ذلك.\n\n{title}\n{summary}",
-    "assignTo": "إسناد إلى",
     "confidence": "ثقة {percent}",
     "dismissReason": "السبب (اختياري)",
     "evidence": {
@@ -280,7 +305,6 @@
       "dueAt": "الاستحقاق",
       "findings": "النتائج",
       "hearingType": "نوع الجلسة",
-      "noAttachments": "لا مرفقات",
       "previous": "سابقاً",
       "quote": "المقطع المقتبس",
       "title": "الأدلة",
@@ -300,7 +324,29 @@
       "model": "ذكاء اصطناعي",
       "source": "مصدر خارجي"
     },
-    "proposalView": "الاقتراحات: {view}",
+    "personal": {
+      "answeredElsewhere": "لم يعد هذا العنصر بانتظارك. ربما تعامل معه شخص آخر.",
+      "asks": "طلب من {name}",
+      "bringBack": "إعادة",
+      "empty": "لا شيء يتطلب انتباهك الآن.",
+      "finished": "لم يُنجز شيء خلال آخر 30 يومًا.",
+      "later": "لاحقًا",
+      "markSeen": "وضع علامة تمت المشاهدة",
+      "needsYou": "بانتظارك",
+      "newHearing": "إشعار جديد بجلسة",
+      "nextDays": "الأيام السبعة المقبلة",
+      "noDate": "بلا تاريخ",
+      "optionalDate": "تاريخ الاستحقاق (اختياري)",
+      "passOn": "إحالة",
+      "passedBy": "أحاله إليك {name}",
+      "taskChanged": "تغيّرت المهمة منذ أن عرضتها.",
+      "updateFailed": "تعذر تحديث العنصر في الوارد. حاول مرة أخرى.",
+      "waiting": "لا شيء بانتظار الآخرين.",
+      "withOthers": "لدى الآخرين",
+      "yesterday": "أمس",
+      "yourDeadline": "موعدك النهائي",
+      "yourTask": "مهمتك"
+    },
     "scout": {
       "documentDeadlines": "مواعيد من المستند",
       "documentReview": "مراجعة وفق الدليل",
@@ -314,9 +360,6 @@
       "notice": "تنبيه",
       "warning": "تحذير"
     },
-    "snooze": "تأجيل",
-    "snoozeNextWeek": "حتى الأسبوع القادم",
-    "snoozeTomorrow": "حتى الغد",
     "snoozedUntil": "مؤجل حتى {date}",
     "suggestion": {
       "assign": "إسناد"
@@ -325,9 +368,7 @@
       "safe": "آمن"
     },
     "view": {
-      "new": "جديدة",
-      "resolved": "محلولة",
-      "snoozed": "مؤجلة"
+      "new": "جديدة"
     }
   },
   "lists": {
@@ -378,9 +419,9 @@
     "conflict": {
       "changed": "تغيّر الملف في SharePoint قبل أن يصل إليه إصدار محفوظ هنا. يبقى ذلك الإصدار في سجل الإصدارات.",
       "changedInSharepoint": "تغيّر هذا الملف في SharePoint. سيُضاف الإصدار الأحدث عند انتهاء التحرير.",
-      "choose": "اختر",
       "compareDescription": "احفظ مقارنة بين إصدار SharePoint والإصدار المحفوظ هنا كإصدار للمراجعة. لا يتغيّر الإصدار الحالي.",
       "compared": "حُفظت المقارنة كالإصدار {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, zero {لم يبقَ أي تغيير متعقب في الإصدارات التي قورنت.} one {تعذّر قبول تغيير متعقب واحد أو رفضه، وما زال موجودًا في الإصدارات التي قورنت.} two {تعذّر قبول تغييرين متعقبين أو رفضهما، وما زالا موجودين في الإصدارات التي قورنت.} few {تعذّر قبول # تغييرات متعقبة أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.} many {تعذّر قبول # تغييرًا متعقبًا أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.} other {تعذّر قبول # تغيير متعقب أو رفضها، وما زالت موجودة في الإصدارات التي قورنت.}}",
       "copyNotSaved": "لم تُحفظ النسخة في SharePoint",
       "dismiss": "الإبقاء على الإصدار الحالي",
       "dismissDescription": "يبقى المستند كما هو الآن. ويبقى إصدارك في سجل الإصدارات.",
@@ -570,7 +611,9 @@
     "hardDeadline": "الموعد النهائي الملزم",
     "hardDeadlineOverdue": "تجاوز الموعد النهائي الملزم",
     "linkEntity": "ربط عنصر",
+    "linkFailed": "تعذر ربط العنصر",
     "linkedEntities": "العناصر المرتبطة",
+    "links": "الروابط",
     "markDone": "وضع علامة مكتمل",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
@@ -585,7 +628,6 @@
     "noTasksAssigned": "لا توجد مهام مُكلَّفة إليك",
     "noWorkInQueue": "لا يوجد عمل في هذه القائمة",
     "notFound": "لم يُعثر على المهمة",
-    "openWorkflowRun": "فتح تشغيل سير العمل",
     "overdue": "متأخرة",
     "overdueDueDate": "<status>فات الموعد</status> · {date}",
     "owner": "يتولى المهمة",
@@ -660,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "تم التحقق من هذا المصدر بالفعل.",
     "archivedReadOnly": "هذا الملف مؤرشف ومتاح للقراءة فقط.",
+    "byClient": "حسب العميل",
     "calculations": {
       "choose": "حساب",
       "kinds": {
@@ -698,6 +741,7 @@
       "moveOption": "نقل (حذف الأصل)",
       "moved": "تم النقل إلى الملف القانوني",
       "noOtherMatters": "لا توجد ملفات قانونية أخرى متاحة",
+      "notMovedCount": "{count, plural, zero {لم يبقَ أي عنصر دون نقل} one {لم يُنقل عنصر واحد} two {لم يُنقل عنصران} few {لم تُنقل # عناصر} many {لم يُنقل # عنصرًا} other {لم يُنقل # عنصر}}",
       "operation": "العملية",
       "rootFolder": "(المجلد الجذر)",
       "sourceChanged": "تغيّر العنصر أثناء نقله. حاول مرة أخرى.",
@@ -705,10 +749,22 @@
       "sourceInUse": "العنصر قيد الاستخدام حاليًا. أكمل المعالجة أو التحرير أو التعاون أو التوقيع، ثم حاول مرة أخرى.",
       "sourceListItem": "ينتمي هذا العنصر إلى قائمة ولا يمكن نسخه أو نقله. أنشئه في القائمة التي تحتاج إليه فيها.",
       "sourceReferenced": "هذا العنصر مرتبط بسجلات الوقت أو المصروفات ولا يمكن نقله.",
+      "sourceUnavailable": "لا يمكن نقل هذا العنصر الآن. يمكنك نسخه بدلًا من ذلك.",
+      "sourceUnsavedCopy": "يوجد هنا مستند له نسخة غير محفوظة. يجب أن يقرر كاتبها بشأنها قبل نقل هذا العنصر.",
       "sourceVersionLimit": "يحتوي هذا العنصر على إصدارات أو قيم حقول كثيرة جدًا ولا يمكن نقله.",
       "targetFolder": "المجلد الهدف (اختياري)",
       "targetMatter": "الملف القانوني الهدف",
-      "title": "نسخ إلى ملف قانوني"
+      "taskLinksCount": "{count, plural, zero {لا روابط بمهام} one {رابط واحد بمهمة} two {رابطان بمهام} few {# روابط بمهام} many {# رابطًا بمهام} other {# رابط بمهام}}",
+      "taskLinksDescription": "لا يمكن نقل الروابط بالمهام إلى ملف قانوني آخر. {count, plural, zero {لن يزيل هذا النقل أي رابط بمهمة} one {سيزيل هذا النقل رابطًا واحدًا بمهمة} two {سيزيل هذا النقل رابطين بمهام} few {سيزيل هذا النقل # روابط بمهام} many {سيزيل هذا النقل # رابطًا بمهام} other {سيزيل هذا النقل # رابط بمهام}}.",
+      "taskLinksDescriptionSeveral": "لا يمكن نقل الروابط بالمهام إلى ملف قانوني آخر. سيزيل هذا النقل الروابط بالمهام من هذه العناصر:",
+      "taskLinksNotConfirmed": "{count, plural, zero {لن يزيل نقل هذا العنصر أي رابط بمهمة} one {سيزيل نقل هذا العنصر رابطًا واحدًا بمهمة} two {سيزيل نقل هذا العنصر رابطين بمهام} few {سيزيل نقل هذا العنصر # روابط بمهام} many {سيزيل نقل هذا العنصر # رابطًا بمهام} other {سيزيل نقل هذا العنصر # رابط بمهام}}. انقله مرة أخرى وأكِّد ذلك.",
+      "taskLinksTitle": "هل تريد النقل دون الروابط بالمهام؟",
+      "title": "نسخ إلى ملف قانوني",
+      "unsavedColleagueDraft": "لدى {editorName} تعديلات في «{documentName}» غير محفوظة كإصدار. اطلب حفظها أو تجاهلها، ثم انقل المستند مرة أخرى.",
+      "unsavedOwnDesktopEdit": "تعديلاتك في «{documentName}» من تطبيق stella لسطح المكتب غير محفوظة كإصدار. أكمل التعديل في التطبيق. إذا تعذّر ذلك، فارفع النسخة الموجودة على حاسوبك كإصدار جديد وانقل المستند لاحقًا.",
+      "unsavedOwnDraft": "لديك تعديلات في «{documentName}» غير محفوظة كإصدار. افتح المستند واحفظها أو تجاهلها، ثم انقله مرة أخرى.",
+      "unsavedRecoveryDraft": "يحتفظ «{documentName}» بمسودة محفوظة في العمود «{columnName}» غير الموجود في الملف القانوني الآخر. أضف عمود الملفات هذا هناك، ثم انقل المستند مرة أخرى.",
+      "unsavedSharedEdit": "يحتوي «{documentName}» على تعديلات مشتركة غير محفوظة كإصدار. افتح المستند واحفظها كإصدار، ثم انقله مرة أخرى."
     },
     "create": {
       "matterName": "اسم الملف القانوني",
@@ -719,9 +775,23 @@
     "deleteFromMatter": "حذف من الملف القانوني…",
     "deleteItem": "حذف العنصر",
     "deleteItems": "حذف {count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
+    "deleteMatter": {
+      "changed": "تغيرت القائمة للتو. راجعها ثم أكّد الحذف مرة أخرى.",
+      "changedToNobody": "حدث تغيير للتو. أكّد مرة أخرى.",
+      "checkFailed": "تعذر التحقق من وجود تغييرات غير منشورة.",
+      "checking": "جارٍ التحقق من وجود تغييرات غير منشورة…",
+      "copyName": "نسخ الاسم",
+      "nextName": "{names}، {name}",
+      "own": "ستُحذف أيضًا تغييراتك غير المنشورة.",
+      "people": "ستُحذف أيضًا التغييرات غير المنشورة: {names}",
+      "peopleAndMore": "ستُحذف أيضًا التغييرات غير المنشورة: {names} <more>{count, plural, zero {ولا أحد غيرهم} one {وشخص آخر} two {وشخصان آخران} few {و# أشخاص آخرين} many {و# شخصًا آخر} other {و# شخص آخر}}</more>",
+      "title": "هل تريد حذف الملف القانوني «{name}»؟",
+      "typeName": "اكتب اسم الملف القانوني للتأكيد",
+      "unnamed": "{count, plural, zero {لا توجد تغييرات غير منشورة لأشخاص آخرين.} one {ستُحذف أيضًا تغييرات غير منشورة لشخص آخر.} two {ستُحذف أيضًا تغييرات غير منشورة لشخصين آخرين.} few {ستُحذف أيضًا تغييرات غير منشورة لعدد # أشخاص آخرين.} many {ستُحذف أيضًا تغييرات غير منشورة لعدد # شخصًا آخر.} other {ستُحذف أيضًا تغييرات غير منشورة لعدد # شخص آخر.}}",
+      "yours": "تغييراتك"
+    },
     "deleteUndoHint": "يمكنك التراجع عن الحذف ما دام الإشعار ظاهرًا. عند إغلاقه يصبح الحذف نهائيًا.",
     "deleteWorkspace": "حذف الملف القانوني",
-    "deleteWorkspaceConfirmDescription": "هل أنت متأكد من رغبتك في حذف هذا الملف القانوني؟ لا يمكن التراجع عن هذا الإجراء.",
     "deletedItem": "تم الحذف: {name}",
     "deletingWorkspace": "جارٍ حذف الملف القانوني",
     "documentNaming": {
@@ -754,10 +824,22 @@
       "description": "كل ما يخص قضية العميل في مكان واحد: المستندات والمواعيد النهائية والوقت والفواتير.",
       "title": "أنشئ أول ملف قانوني لك"
     },
+    "endingText": {
+      "deleteAnyway": "حذف على أي حال",
+      "documents": "{count, plural, zero {لا يشمل ذلك أي مستند.} one {يشمل ذلك مستندًا واحدًا.} two {يشمل ذلك مستندين.} few {يشمل ذلك # مستندات.} many {يشمل ذلك # مستندًا.} other {يشمل ذلك # مستند.}}",
+      "failed": "تعذر التحقق من وجود تغييرات غير منشورة.",
+      "kept": "توجد هنا تغييرات محفوظة غير منشورة ({names}). إذا تابعت، {count, plural, zero {يمكن لأصحابها} one {يمكن لصاحبها} two {يمكن لصاحبيها} few {يمكن لأصحابها} many {يمكن لأصحابها} other {يمكن لأصحابها}} تنزيلها من «المسودات المحفوظة» في هذا الملف القانوني لمدة {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}. بعد ذلك تُحذف التغييرات.",
+      "keptOwn": "تغييراتك غير المنشورة محفوظة هنا. إذا تابعت، يمكنك تنزيلها من «المسودات المحفوظة» في هذا الملف القانوني لمدة {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}. بعد ذلك تُحذف التغييرات.",
+      "lost": "{count, plural, zero {ستُحذف نهائيًا نسخ غير محفوظة ({names}). لن يُحتفظ بها.} one {ستُحذف نهائيًا نسخة غير محفوظة ({names}). لن يُحتفظ بها.} two {ستُحذف نهائيًا نسخ غير محفوظة ({names}). لن يُحتفظ بها.} few {ستُحذف نهائيًا نسخ غير محفوظة ({names}). لن يُحتفظ بها.} many {ستُحذف نهائيًا نسخ غير محفوظة ({names}). لن يُحتفظ بها.} other {ستُحذف نهائيًا نسخ غير محفوظة ({names}). لن يُحتفظ بها.}}",
+      "lostOwn": "ستُحذف نسختك غير المحفوظة نهائيًا. لن يُحتفظ بها.",
+      "more": "{count, plural, zero {لا أحد غيرهم} one {شخص آخر} two {شخصان آخران} few {# أشخاص آخرين} many {# شخصًا آخر} other {# شخص آخر}}",
+      "nothingDeletedYet": "لم يُحذف شيء بعد.",
+      "unnamed": "{count, plural, zero {لا أحد} one {شخص آخر} two {شخصان آخران} few {# أشخاص آخرين} many {# شخصًا آخر} other {# شخص آخر}}"
+    },
     "entitiesCount": "{count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}",
     "fields": {
       "calculating": "جارٍ الحساب…",
-      "errored": "حدث خطأ",
+      "errored": "تعذّرت الإجابة",
       "formatNotSupported": "التنسيق غير مدعوم",
       "recordChoose": "{count, plural, zero {لا توجد تطابقات} one {أكّد التطابق} two {اختر من تطابقَين} few {اختر من # تطابقات} many {اختر من # تطابقًا} other {اختر من # تطابق}}",
       "recordCount": "{count, plural, zero {لا توجد سجلات} one {سجل واحد} two {سجلان} few {# سجلات} many {# سجلًا} other {# سجل}}",
@@ -779,6 +861,8 @@
         "title": "هل تريد إزالة روابط قوالب Word؟",
         "unknownLocation": "موقع القالب: عنوان لا تستطيع stella التحقق منه"
       },
+      "changedElsewhere": "غيّر شخص آخر هذا الملف أثناء تحريرك له. لم يُحفظ نصك لكنه لا يزال هنا. انسخه قبل الإغلاق أو إعادة التحميل.",
+      "changedMeanwhile": "حفظ شخص آخر هذا الملف أثناء تحريرك له. تم الاحتفاظ بنصك وهو معروض مقارنةً بالإصدار الجديد. احفظ مرة أخرى لاستبداله.",
       "checkingFiles": "جارٍ فحص الملفات…",
       "desktopEdit": {
         "accountRequiredTitle": "اربط stella desktop بحسابك",
@@ -817,7 +901,6 @@
         "signReason": "يستخدم التوقيع الشهادة الموجودة على حاسوبك، لذا يتم داخل stella desktop.",
         "update": "تحديث stella desktop"
       },
-      "docxInspection": "راجع هذه النسخة قبل مشاركتها. التنسيقات المخفية: {hidden}. التعليقات: {comments}. حقول البيانات الوصفية: {metadata}.",
       "docxInspectionUnavailable": "تعذّر فحص هذه النسخة. راجعها قبل مشاركتها.",
       "downloadAs": "تنزيل بصيغة…",
       "downloadAsZip": "تنزيل بصيغة ZIP",
@@ -837,8 +920,10 @@
       },
       "emptyFile": "الملف فارغ.",
       "fileTooLarge": "الملف أكبر من {limit, number} ميغابايت.",
+      "firstRow": "الصف الأول",
       "includeReferenceNumber": "تضمين الرقم المرجعي",
       "itemLimitReached": "بلغ هذا الملف القانوني حد العناصر.",
+      "lastRow": "الصف الأخير",
       "ocrAlreadyProcessed": "اكتمل التعرّف على النص بالفعل",
       "ocrBatchHelp": "تُعالَج المستندات في قائمة الانتظار ضمن دفعة OCR التالية.",
       "ocrQueueFailed": "تعذّرت جدولة التعرّف على النص",
@@ -911,7 +996,10 @@
       "removeMetadata": "إزالة البيانات الوصفية للمستند",
       "renamedToAvoidConflicts": "{count, plural, zero {لم تتم إعادة تسمية أي ملف لتجنب التعارضات} one {تمت إعادة تسمية ملف واحد لتجنب التعارضات} two {تمت إعادة تسمية ملفين لتجنب التعارضات} few {تمت إعادة تسمية # ملفات لتجنب التعارضات} many {تمت إعادة تسمية # ملفًا لتجنب التعارضات} other {تمت إعادة تسمية # ملف لتجنب التعارضات}}",
       "retryFailed": "إعادة محاولة {count, plural, zero {لا ملفات} one {ملف واحد} two {ملفين} few {# ملفات} many {# ملفًا} other {# ملف}}",
+      "rowDetails": "تفاصيل الصف",
+      "rowNumber": "الصف {number}",
       "scrubFailed": "تعذّرت إزالة البيانات الوصفية لهذا الملف، لذا لم يتم تنزيل أي شيء",
+      "sheet": "الورقة",
       "unscannedContent": {
         "encrypted": "بعض الملفات الموجودة بداخله محمية بكلمة مرور، لذا لم يتم فحصها بحثًا عن تهديدات.",
         "unsupportedCompression": "بعض الملفات الموجودة بداخله مضغوطة بتنسيق لا تستطيع stella قراءته، لذا لم يتم فحصها بحثًا عن تهديدات."
@@ -944,7 +1032,36 @@
         "uploadAsNewDocumentHere": "رفعه هنا كمستند جديد"
       },
       "versionUploadFailed": "فشل رفع الإصدار",
-      "versionUploaded": "تم رفع إصدار جديد"
+      "versionUploaded": "تم رفع إصدار جديد",
+      "wordDownload": {
+        "open": "فتح في Word",
+        "places": {
+          "body": "متن المستند",
+          "comment": "تعليق",
+          "endnote": "حاشية ختامية",
+          "equation": "معادلة",
+          "footer": "تذييل الصفحة",
+          "footnote": "حاشية سفلية",
+          "header": "رأس الصفحة",
+          "textBox": "مربع نص"
+        },
+        "recipient": "سيراها كل من ترسل إليه الملف.",
+        "recipientHidden": "سيراه كل من ترسل إليه الملف.",
+        "title": {
+          "all": "لا يزال المستند يحتوي على تغييرات وتعليقات ونص مخفي",
+          "changes": "لا يزال المستند يحتوي على تغييرات متعقبة",
+          "changesComments": "لا يزال المستند يحتوي على تغييرات وتعليقات",
+          "changesHidden": "لا يزال المستند يحتوي على تغييرات ونص مخفي",
+          "comments": "لا يزال المستند يحتوي على تعليقات",
+          "commentsHidden": "لا يزال المستند يحتوي على تعليقات ونص مخفي",
+          "hidden": "لا يزال المستند يحتوي على نص مخفي"
+        },
+        "where": {
+          "changes": "التغييرات: {places}",
+          "comments": "التعليقات: {places}",
+          "hidden": "النص المخفي: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "طي جميع المجلدات",
@@ -952,7 +1069,9 @@
       "fileCount": "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}",
       "matchingFileCount": "{count, plural, zero {لا ملفات مطابقة} one {ملف واحد مطابق} two {ملفان مطابقان} few {# ملفات مطابقة} many {# ملفًا مطابقًا} other {# ملف مطابق}}",
       "moveToRoot": "أفلِت هنا للنقل إلى المستوى الجذر",
-      "newSubfolder": "مجلد فرعي جديد"
+      "newSubfolder": "مجلد فرعي جديد",
+      "sharedColumns": "يرى كل من يستخدم طريقة العرض هذه التغييرات.",
+      "standardColumns": "استخدام الأعمدة القياسية"
     },
     "filters": {
       "chips": {
@@ -1212,8 +1331,8 @@
         "provenance": {
           "connected": "باستخدام وصول متصل",
           "connectedBy": "تم الاتصال بواسطة {user}",
-          "delegated": "فُوّض من وكيل آخر",
-          "delegatedBy": "فُوّض من وكيل لصالح {user}",
+          "delegated": "بدأتها مهمة أخرى للذكاء الاصطناعي",
+          "delegatedBy": "بدأتها مهمة للذكاء الاصطناعي لصالح {user}",
           "dispatched": "طلبه مستخدم",
           "dispatchedBy": "طلبه {user}",
           "dispatchedInChatBy": "طلبه {user} في الدردشة",
@@ -1222,7 +1341,6 @@
         },
         "runCount": "{count, plural, zero {لا أنشطة} one {نشاط واحد} two {نشاطان} few {# أنشطة} many {# نشاطًا} other {# نشاط}}",
         "sources": {
-          "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
         "targetDeleted": "محذوف",
@@ -1264,13 +1382,14 @@
       "noRecentDocuments": "لم يتغير أي مستند مؤخرًا",
       "noUpcomingTasks": "لا توجد مهام قادمة",
       "recentActivity": "النشاط الأخير",
-      "runningWorkflows": "{count, plural, zero {لا مسارات عمل جارية} one {مسار عمل واحد جارٍ} two {مسارا عمل جاريان} few {# مسارات عمل جارية} many {# مسار عمل جاريًا} other {# مسار عمل جارٍ}}",
       "timeAndTeam": "الوقت والفريق",
       "timeThisWeek": "الوقت هذا الأسبوع",
       "totalItems": "العناصر",
       "totalThisWeek": "الإجمالي هذا الأسبوع",
       "upcomingTasks": "جدول الأعمال القادم"
     },
+    "partLoadNamed": "تعذّر تحميل: {name}",
+    "partSearch": "البحث",
     "parties": {
       "addParty": "إضافة طرف",
       "changeClient": "تغيير العميل",
@@ -1328,8 +1447,8 @@
           "unreadable": "تعذّر فحص هذا الملف بحثًا عن نص مخفي لأنه تعذّرت قراءة محتواه. ارفع الملف مرة أخرى أو اطلب نسخة أخرى."
         },
         "notYetChecked": "لم يُفحص الملف بعد بحثًا عن نص مخفي.",
-        "onPage": "تحتوي الصفحة {page} على نص لا يمكنك رؤيته. لا يستخدمه stella في إجابات الذكاء الاصطناعي. أما وكيل البرمجة على حاسوبك فيقرؤه.",
-        "onPages": "{count, plural, zero {لا تحتوي أي صفحة على نص لا يمكنك رؤيته.} one {تحتوي صفحة واحدة على نص لا يمكنك رؤيته.} two {تحتوي صفحتان على نص لا يمكنك رؤيته.} few {تحتوي # صفحات على نص لا يمكنك رؤيته.} many {تحتوي # صفحة على نص لا يمكنك رؤيته.} other {تحتوي # صفحة على نص لا يمكنك رؤيته.}} لا يستخدمه stella في إجابات الذكاء الاصطناعي. أما وكيل البرمجة على حاسوبك فيقرؤه.",
+        "onPage": "تحتوي الصفحة {page} على نص لا يمكنك رؤيته. لا يستخدمه stella في إجابات الذكاء الاصطناعي. أما الذكاء الاصطناعي على حاسوبك فيقرؤه.",
+        "onPages": "{count, plural, zero {لا تحتوي أي صفحة على نص لا يمكنك رؤيته.} one {تحتوي صفحة واحدة على نص لا يمكنك رؤيته.} two {تحتوي صفحتان على نص لا يمكنك رؤيته.} few {تحتوي # صفحات على نص لا يمكنك رؤيته.} many {تحتوي # صفحة على نص لا يمكنك رؤيته.} other {تحتوي # صفحة على نص لا يمكنك رؤيته.}} لا يستخدمه stella في إجابات الذكاء الاصطناعي. أما الذكاء الاصطناعي على حاسوبك فيقرؤه.",
         "reasons": {
           "clipped": "مقصوص عند حافة إطار",
           "covered": "يغطيه عنصر آخر",
@@ -1454,6 +1573,9 @@
     "playbooks": {
       "autoRun": "تشغيل تلقائي",
       "autoRunHint": "يكتشف ويشغّل تلقائيًا كل دليل مراجعة يطابق أنواع المستندات",
+      "autoRunNoMatch": "لا يطابق أي دليل مراجعة المستندات في هذا الملف القانوني",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, zero {تعذّر تشغيل # دليل مراجعة} one {تعذّر تشغيل دليل مراجعة واحد} two {تعذّر تشغيل دليلي مراجعة} few {تعذّر تشغيل # أدلة مراجعة} many {تعذّر تشغيل # دليل مراجعة} other {تعذّر تشغيل # دليل مراجعة}}",
       "autoRunStarted": "جارٍ تشغيل {count, plural, zero {لا أدلة مراجعة} one {دليل مراجعة واحد} two {دليلا مراجعة} few {# أدلة مراجعة} many {# دليل مراجعة} other {# دليل مراجعة}}",
       "projection": "عرض النتائج على شكل",
       "projectionColumns": "أعمدة الجدول",
@@ -1579,9 +1701,11 @@
         "locked": "مقفلة",
         "unlock": "إلغاء قفل الخلية"
       },
+      "pageNumbers": "أرقام الصفحات",
       "portraitDescription": "أدر جهازك أفقيًا لعرض الجدول كاملًا، أو اعرضه هنا على أي حال.",
       "portraitReveal": "اعرض على أي حال",
       "portraitTitle": "أدر الجهاز إلى الوضع الأفقي",
+      "rowHeight": "ارتفاع الصف",
       "tightContent": "مضغوط",
       "wrapContent": "التفاف المحتوى"
     },
@@ -1619,6 +1743,7 @@
       "exportXlsx": "تصدير XLSX",
       "filter": "تصفية",
       "filterByPlaceholder": "التصفية حسب…",
+      "filterLimit": "الحد الأقصى لعدد عوامل التصفية في العرض: {limit, number}. أزل واحدًا لإضافة آخر.",
       "filtersWithCount": "{count, plural, zero {لا عوامل تصفية} one {عامل تصفية واحد} two {عاملا تصفية} few {# عوامل تصفية} many {# عامل تصفية} other {# عامل تصفية}}",
       "findAllColumns": "كل الأعمدة",
       "findColumnMetadataNotSearchable": "رتّب هذا العمود بدل البحث فيه",
@@ -1643,7 +1768,6 @@
         "table": "جدول",
         "timeline": "خط زمني"
       },
-      "newView": "{layoutType, select, overview {{layout} جديدة} filesystem {{layout} جديدة} other {{layout} جديد}}",
       "noFilterResults": "لا توجد عناصر تطابق عوامل التصفية هذه",
       "noFilterResultsHint": "ستظهر هنا إذا أزلت بعض عوامل التصفية.",
       "noFindResultsHint": "جرّب عبارة أقصر أو ابحث في أعمدة أكثر.",
@@ -1666,6 +1790,7 @@
           "exportAgain": "صدّره مرة أخرى من الملف القانوني.",
           "failed": "تعذّر إنشاء التقرير",
           "gone": "لم يعد هذا التقرير متاحًا",
+          "matterReport": "تقرير الملف القانوني",
           "preparing": "جارٍ إعداد تقريرك",
           "preparingDetail": "يمكنك مغادرة هذه الصفحة. يُنشأ التقرير في الخلفية.",
           "title": "تصدير التقرير إلى ملف"
@@ -1700,7 +1825,12 @@
         "startDate": "تاريخ البدء",
         "week": "الأسبوع"
       },
+      "unknownFilter": "عامل تصفية أو مجموعة غير معروفة",
+      "unknownFilterDetail": "يتم تخطي عوامل التصفية غير المعروفة ومجموعاتها بالكامل. تؤدي الإزالة إلى حذفها جميعًا.",
+      "unknownFilterNotApplied": "لم يُطبَّق عامل تصفية واحد أو مجموعة بأكملها.",
+      "unknownFiltersNotApplied": "لم تُطبَّق بعض عوامل التصفية أو مجموعات بأكملها.",
       "useTemplate": "استخدام الإعداد المسبق…",
+      "view": "العرض",
       "viewSettings": "إعدادات العرض",
       "viewSettingsFiltersActive": "إعدادات العرض، عوامل التصفية نشطة",
       "viewSettingsFiltersAndSortActive": "إعدادات العرض، عوامل التصفية والفرز نشطة",

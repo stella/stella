@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -14,9 +13,10 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { ListEmpty, ListItem } from "@stll/ui/list";
+import { ListItem } from "@stll/ui/list";
 import {
   Select,
   SelectItem,
@@ -30,21 +30,24 @@ import {
   canKeepSavedKey,
   createProviderCredentialDraft,
   getAvailableProviderKeys,
-  getNextAvailableProvider,
   hasProviderCredentialChanges,
-  isProviderValue,
   isStoredProviderDraft,
   needsKeyRetyped,
-  ORGANIZATION_PROVIDER_KEYS,
   withSavedKey,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
-  ProviderValue,
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
+import { keyRefusalId } from "@/components/ai-provider-refusal.logic";
+import type { ProviderRefusal } from "@/components/ai-provider-refusal.logic";
+import {
+  isProviderValue,
+  ORGANIZATION_PROVIDER_KEYS,
+} from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -60,6 +63,11 @@ import {
   AIProviderRowsFrame,
   ProviderKeyNeedPending,
 } from "./ai-provider-rows.pending";
+import {
+  ProviderChoices,
+  ProviderMark,
+  ProviderSource,
+} from "./ai-provider-source";
 
 export const AIProviderRows = ({
   children,
@@ -70,64 +78,39 @@ export const AIProviderRows = ({
   onChange,
   onRemove,
   storedProviders = EMPTY_PROVIDERS,
-  setupErrorCode,
+  formId,
+  refusals = NO_REFUSALS,
 }: AIProviderRowsProps) => {
-  const t = useTranslations("organization.aiConfig");
-  const common = useTranslations("common");
-  const keyNeedLine = () => {
-    switch (keyNeed) {
-      case "reading":
-        return <ProviderKeyNeedPending />;
-      case "unknown":
-        return undefined;
-      case "builtIn":
-      case "keyRequired":
-      case "ownKeys":
-        return t(`keyNeed.${keyNeed}`);
-      default:
-        keyNeed satisfies never;
-        return panic("Unhandled provider key need");
-    }
-  };
-  const nextProvider = getNextAvailableProvider({
-    offered: ORGANIZATION_PROVIDER_KEYS,
-    providers,
-  });
+  const focusProvider = useRef<ProviderValue | null>(null);
   return (
     <AIProviderRowsFrame
-      description={keyNeedLine()}
-      addAction={
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={disabled || nextProvider === null}
-          disabledReason={disabled ? common("saving") : t("allProvidersAdded")}
-          onClick={() => {
-            if (nextProvider) {
-              onChange([
-                ...providers,
-                createProviderCredentialDraft(nextProvider),
-              ]);
-            }
-          }}
-        >
-          <PlusIcon />
-          {t("addProvider")}
-        </Button>
+      description={
+        keyNeed === "reading" ? <ProviderKeyNeedPending /> : undefined
       }
     >
-      {providers.length === 0 && <ListEmpty>{t("noProviders")}</ListEmpty>}
+      <ProviderSource need={keyNeed} empty={providers.length === 0} />
       {providers.map((draft) => (
         <AIProviderRow
           key={draft.provider}
           draft={draft}
+          keyFieldRef={(input) => {
+            if (input && focusProvider.current === draft.provider) {
+              focusProvider.current = null;
+              input.focus();
+            }
+          }}
           disabled={disabled}
           modes={
             roleSelections === null
               ? null
               : providerModes(roleSelections, draft.provider)
           }
-          setupErrorCode={setupErrorCode}
+          refusal={refusals.find(({ provider }) => provider === draft.provider)}
+          refusalId={keyRefusalId({
+            formId,
+            provider: draft.provider,
+            refusals,
+          })}
           removalImpact={
             // Counted among the rows left, so one removed before the save no
             // longer hides that the next is the last.
@@ -168,12 +151,26 @@ export const AIProviderRows = ({
           onRemove={onRemove}
         />
       ))}
+      <ProviderChoices
+        need={keyNeed}
+        empty={providers.length === 0}
+        disabled={disabled}
+        available={getAvailableProviderKeys({
+          offered: ORGANIZATION_PROVIDER_KEYS,
+          providers,
+        })}
+        onChoose={(provider) => {
+          focusProvider.current = provider;
+          onChange([...providers, createProviderCredentialDraft(provider)]);
+        }}
+      />
       {children}
     </AIProviderRowsFrame>
   );
 };
 
 const EMPTY_PROVIDERS = [] as const;
+const NO_REFUSALS = [] as const;
 
 /** The row back on its saved key, with its other unsaved edits kept. The
  *  workspace is entered with the key only, so it goes back too. */
@@ -228,32 +225,40 @@ type AIProviderRowsProps = {
   keyNeed: ProviderKeyNeed;
   /** The effective model per mode; null while that cannot be told. */
   roleSelections: RoleModelSelections | null;
-  setupErrorCode?: string | undefined;
+  /** The providers that turned the last save down. */
+  refusals?: readonly ProviderRefusal[] | undefined;
+  /** The form that shows the refusals under `providerRefusalId`. */
+  formId: string;
   onChange: (providers: ProviderCredentialDraft[]) => void;
   onRemove: (provider: ProviderCredentialDraft) => void;
 };
 
 type AIProviderRowProps = {
+  keyFieldRef: (input: HTMLInputElement | null) => void;
   draft: ProviderCredentialDraft;
   removalImpact: "provider" | "configuration";
   dirty: boolean;
   disabled: boolean;
   modes: readonly RoleValue[] | null;
   options: ProviderValue[];
-  setupErrorCode?: string | undefined;
+  refusal: ProviderRefusal | undefined;
+  /** The element that says why the provider turned the key down, if it did. */
+  refusalId: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   onCancelReplace: () => void;
   onRemove: AIProviderRowsProps["onRemove"];
 };
 
 function AIProviderRow({
+  keyFieldRef,
   draft,
   removalImpact,
   dirty,
   disabled,
   modes,
   options,
-  setupErrorCode,
+  refusal,
+  refusalId,
   onChange,
   onCancelReplace,
   onRemove,
@@ -270,7 +275,8 @@ function AIProviderRow({
     workspaceDraft !== null &&
     (draft.apiKey.startsWith("sk-ant-usr-") ||
       workspaceDraft.anthropicWorkspaceId !== undefined ||
-      providerSetupGuidance(setupErrorCode)?.field === "anthropicWorkspaceId");
+      providerSetupGuidance(refusal?.code ?? undefined)?.field ===
+        "anthropicWorkspaceId");
   const remove = () => {
     setRemovalState("idle");
     onRemove(draft);
@@ -278,6 +284,7 @@ function AIProviderRow({
   return (
     <ListItem className="flex-col items-stretch">
       <div className={AI_PROVIDER_ROW_LINE_CLASS}>
+        <ProviderMark provider={draft.provider} />
         {editable ? (
           <>
             <Select
@@ -302,7 +309,9 @@ function AIProviderRow({
             </Select>
             <div className="min-w-36 flex-1">
               <SecretInput
-                aria-invalid={needsKeyRetyped(draft)}
+                ref={keyFieldRef}
+                aria-describedby={refusalId}
+                aria-invalid={refusalId !== undefined || needsKeyRetyped(draft)}
                 aria-label={t("apiKey")}
                 autoComplete="off"
                 disabled={disabled}
@@ -441,17 +450,24 @@ function AIProviderRow({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {common("cancel")}
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              disabled={disabled}
-              disabledReason={common("saving")}
-              onClick={remove}
-            >
-              {t("removeProvider")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {common("cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  variant="destructive"
+                  disabled={disabled}
+                  disabledReason={common("saving")}
+                  onClick={remove}
+                >
+                  {t("removeProvider")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

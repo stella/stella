@@ -55,6 +55,7 @@ const DECISION = {
 
 type Wording = Pick<
   PublicStatute,
+  | "claimCutoff"
   | "expressionKind"
   | "status"
   | "versionValidFrom"
@@ -63,6 +64,7 @@ type Wording = Pick<
 >;
 
 const CONSOLIDATION = {
+  claimCutoff: null,
   expressionKind: "consolidation",
   status: "historical",
   versionValidFrom: "2015-01-01",
@@ -306,3 +308,21 @@ test("a decision's version keeps its attribution and status beside the notice", 
     await act(async () => cleanup());
   }
 });
+
+test.each(["2026-05-31", "2026-06-01", "2026-06-02"])(
+  "the inspector qualifies today's status for a wording stated until %s",
+  async (claimCutoff) => {
+    const column = await renderProvision(
+      { ...CONSOLIDATION, claimCutoff, status: "current" },
+      DECISION,
+    );
+    const label =
+      claimCutoff <= "2026-06-01"
+        ? en.statutes.status.unknown
+        : en.statutes.status.current;
+    expect(column.textContent).toContain(label);
+    expect(
+      within(document.body).getByRole("img", { name: label }),
+    ).toBeDefined();
+  },
+);

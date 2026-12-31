@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import { decisionFieldUpdate } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
@@ -18,7 +20,6 @@ import {
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
-  caseLawDecisionIdentifiers,
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -31,13 +32,14 @@ import {
 import { publisherDetailsMatch } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
-import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
+import { sweepLostRawWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   reconcileStableProjection,
   recordParsedGenerationTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { replacedDecisionState } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
@@ -67,12 +69,10 @@ import type { CountedInputsWrite } from "@/api/lib/case-law/decision-resolution-
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
-import {
-  lockCaseLawDecisionRowsForRemoval,
-  lockCaseLawDecisionSnapshot,
-} from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -84,56 +84,6 @@ import {
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { sortDeep } from "@/api/lib/sort-deep";
-
-type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
-
-/** Decision state locked immediately before this transaction overwrites it. */
-const replacedDecisionState = async (
-  tx: CitationGraphTransaction<Transaction>,
-  id: SafeId<"caseLawDecision">,
-): Promise<{
-  citationKey: string | null;
-  country: string;
-  court: string;
-  docketFamilyKey: string | null;
-  language: string;
-  decisionDate: string | null;
-  holdsDocument: boolean;
-  metadata: Record<string, unknown> | null;
-  textWithdrawnAt: Date | null;
-  textS3Key: string | null;
-  normalizedS3Key: string | null;
-  astS3Key: string | null;
-  identifiers: {
-    type: IdentifierType;
-    normalizedValue: string;
-    value: string;
-    declaredAt: Date | null;
-    independentClaims: DecisionIdentifierClaim[];
-  }[];
-} | null> => {
-  const rows = await lockCaseLawDecisionSnapshot({
-    tx,
-    decisions: caseLawDecisions,
-    decisionId: id,
-    holdsDocument: rowHoldsDocumentFor(caseLawDecisions),
-  });
-  const row = rows.at(0);
-  if (!row) {
-    return null;
-  }
-  const identifiers = await tx
-    .select({
-      type: caseLawDecisionIdentifiers.type,
-      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-      value: caseLawDecisionIdentifiers.value,
-      declaredAt: caseLawDecisionIdentifiers.declaredAt,
-      independentClaims: caseLawDecisionIdentifiers.independentClaims,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(eq(caseLawDecisionIdentifiers.decisionId, id));
-  return { ...row, identifiers };
-};
 
 /**
  * Lock the row with its neighbours before a refresh that may change what the
@@ -407,6 +357,10 @@ export const lostRowWriteStatus = async (
       ecli: true,
       metadata: true,
       sheetNumber: true,
+      decisionDate: true,
+      decisionType: true,
+      sourceUrl: true,
+      documentUrl: true,
       redactedAt: true,
       sourceId: true,
       sourceHash: true,
@@ -417,7 +371,10 @@ export const lostRowWriteStatus = async (
       sharedTextRuleEpoch: true,
       parserVersion: true,
     },
-    extras: { hasStoredDocument: rowHoldsDocumentFor },
+    extras: {
+      hasStoredDocument: rowHoldsDocumentFor,
+      loadable: loadableDecisionSql,
+    },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
     // The update's source predicate turned it away: neither this
@@ -426,15 +383,25 @@ export const lostRowWriteStatus = async (
     return DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER;
   }
   if (winner?.redactedAt) {
-    await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
+  if (winner?.loadable === false && inputProvenance.type === "observation") {
+    // As for an absorbed identity, only the canonical document's own
+    // listing can refresh it. The retired mirror has no work to resume.
+    await sweepLostRawWriteTx(tx, { rawWrites, id, sourceId });
+    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
+  }
+  const publisherRefresh =
+    inputProvenance.type === "observation" ||
+    (inputProvenance.type === "recovery" &&
+      inputProvenance.fence.scope === "formex");
   const winnerEpoch =
     winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
   if (winner !== undefined && observationStillOwns(winner, observationOrder)) {
     if (
       winnerEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       publisherInputChanged(write, winner)
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
@@ -453,7 +420,7 @@ export const lostRowWriteStatus = async (
       winner.parserVersion > fenced;
     if (
       observedByOlderParser &&
-      inputProvenance.type === "observation" &&
+      publisherRefresh &&
       (publisherInputChanged(write, winner) ||
         winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
     ) {
@@ -630,28 +597,29 @@ export const describeDecisionRow = ({
   // The file key is derived, never stated: filling it on a row keyed before
   // it existed is not a change to what the decision says.
   const { docketFamilyKey, ...statedDocketColumns } = docketColumns;
-  const columns = preservesExistingDetail
-    ? {}
-    : {
-        ...statedDocketColumns,
-        sourceDocumentId: persistedSourceDocumentId,
-        ...decisionFallbackState({
-          storage: storageIdentity,
-          previous: existing,
-          persistedSourceDocumentId,
-        }).columns,
-        ecli: result.ecli,
-        court: result.court,
-        courtId: result.courtId ?? null,
-        country: result.country,
-        language: result.language,
-        sheetNumber: result.sheetNumber,
-        languageGroupKey,
-        decisionDate: persistedDecisionDate,
-        decisionType: result.decisionType,
-        sourceUrl: result.sourceUrl,
-        documentUrl: result.documentUrl,
-      };
+  const statedColumns = () => ({
+    ...statedDocketColumns,
+    sourceDocumentId: persistedSourceDocumentId,
+    ...decisionFallbackState({
+      storage: storageIdentity,
+      previous: existing,
+      persistedSourceDocumentId,
+    }).columns,
+    ecli: decisionFieldUpdate(result, "ecli"),
+    court: result.court,
+    courtId: result.courtId ?? null,
+    country: result.country,
+    language: result.language,
+    sheetNumber: decisionFieldUpdate(result, "sheetNumber"),
+    languageGroupKey,
+    decisionDate: persistedDecisionDate,
+    decisionType: decisionFieldUpdate(result, "decisionType"),
+    sourceUrl: decisionFieldUpdate(result, "sourceUrl"),
+    documentUrl: decisionFieldUpdate(result, "documentUrl"),
+  });
+  // Keep the keys in the inferred update even when the detail is protected.
+  const columns: Partial<ReturnType<typeof statedColumns>> =
+    preservesExistingDetail ? {} : statedColumns();
   // Which parser read the observation: provenance, not what the decision
   // says. Replay's input proof, not its comparison, answers for it. A
   // result that states no version leaves the row's in place.
@@ -702,6 +670,32 @@ export const describeDecisionRow = ({
   };
 };
 
+const retainsGraph = ({ inputProvenance }: DecisionRowWrite) =>
+  inputProvenance.type === "stored" && !!inputProvenance.replacement;
+
+/** A checked reread owns neither graph keys nor publisher locations. */
+const rereadColumns = <T extends PgUpdateSetSource<typeof caseLawDecisions>>({
+  sourceUrl: _sourceUrl,
+  documentUrl: _documentUrl,
+  citationKey: _citationKey,
+  languageGroupKey: _languageGroupKey,
+  ...columns
+}: T) => columns;
+
+const pendingMirrorFence = (
+  pendingMirrorPayload: DecisionWritePlan["pendingMirrorPayload"],
+) =>
+  pendingMirrorPayload === null
+    ? undefined
+    : and(
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
+        ),
+        sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
+        sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
+      );
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -751,7 +745,12 @@ export const describeRowUpdateTx = async (
     scopeState,
     writtenMetadata: metadataWrite,
   } = describeDecisionRow({ write, existing, replacedState });
-  const describedColumns = { ...statedColumns, ...provenance };
+  const { citationExtractionVersion: _version, ...parser } = provenance;
+  const reread = retainsGraph(write);
+  const describedColumns = {
+    ...statedColumns,
+    ...(reread ? parser : provenance),
+  };
   const writtenPayload = payloadNeedsGuard ? {} : payloadColumns;
   const contentChanged = sql`(
     ${identifiersRewritten(write.plan, replacedState)}::boolean
@@ -786,8 +785,12 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
   )`;
   const set = {
-    ...describedColumns,
-    ...(preservesExistingDetail ? {} : { docketFamilyKey }),
+    ...(reread
+      ? rereadColumns(describedColumns)
+      : {
+          ...describedColumns,
+          ...(preservesExistingDetail ? {} : { docketFamilyKey }),
+        }),
     ...(metadataWrite === undefined ? {} : { metadata: metadataWrite }),
     ...(preservesExistingDetail
       ? {}
@@ -822,9 +825,13 @@ export const describeRowUpdateTx = async (
       preservesExistingDetail || s3UploadFailed
         ? existing.sourceHashVersion
         : write.sourceFingerprintVersion,
-    sourceObservedAt: observedAt,
+    ...(reread
+      ? {}
+      : {
+          sourceObservedAt: observedAt,
+          sourceObservationHash: result.rawHash,
+        }),
     sourceObservationOrder: observationOrder,
-    sourceObservationHash: result.rawHash,
     // A new observation of the same decision is not a modification:
     // the row moves in the recent-activity reads and the search
     // refresh only when what it says changed.
@@ -853,8 +860,12 @@ export const describeRowUpdateTx = async (
     write.inputProvenance.type === "recovery"
       ? and(
           eq(caseLawDecisions.id, write.inputProvenance.fence.decisionId),
-          write.inputProvenance.fence.quarantineCaseNumber === undefined
+          write.inputProvenance.fence.scope !== "formex" &&
+            write.inputProvenance.fence.quarantineCaseNumber === undefined
             ? publishedCaseLawDecisionFor(caseLawDecisions)
+            : undefined,
+          write.inputProvenance.fence.quarantineCaseNumber === undefined
+            ? undefined
             : and(
                 eq(
                   caseLawDecisions.caseNumber,
@@ -878,6 +889,7 @@ export const describeRowUpdateTx = async (
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
     isNull(caseLawDecisions.redactedAt),
+    loadableDecisionSql(),
     withdrawalGuard(write.inputProvenance, withdrawalEnd),
     corpusPlan.type === "preserve-stored"
       ? eq(
@@ -891,16 +903,7 @@ export const describeRowUpdateTx = async (
       storedPayloadUnchanged,
       withdrawalEnd,
     }),
-    pendingMirrorPayload === null
-      ? undefined
-      : and(
-          eq(
-            caseLawDecisions.corpusMirrorStatus,
-            CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
-          ),
-          sql`${caseLawDecisions.sourceObservationOrder} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationOrder}`,
-          sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
-        ),
+    pendingMirrorFence(pendingMirrorPayload),
   );
 
   return {
@@ -1014,12 +1017,14 @@ export const finishRefreshedRowTx = async ({
     shape: { incomingCarriesDocument },
     plan: { citations },
   } = write;
-  await writeDecisionReviews(tx, {
-    decisionId: existing.id,
-    country: write.result.country,
-    previousIdentity: replacedState,
-    reviews: write.plan.reviews,
-  });
+  if (!retainsGraph(write)) {
+    await writeDecisionReviews(tx, {
+      decisionId: existing.id,
+      country: write.result.country,
+      previousIdentity: replacedState,
+      reviews: write.plan.reviews,
+    });
+  }
 
   // Citations are read out of the document, so a refresh that
   // carries no document has nothing to say about them either.
@@ -1048,12 +1053,14 @@ export const finishRefreshedRowTx = async ({
     });
   }
 
-  await rewriteStoredDecisionCitationsTx(tx, {
-    decisionId: existing.id,
-    citations,
-    observedAt,
-  });
-
+  // A checked re-read retains the reviewed graph attached to the same decision.
+  if (!retainsGraph(write)) {
+    await rewriteStoredDecisionCitationsTx(tx, {
+      decisionId: existing.id,
+      citations,
+      observedAt,
+    });
+  }
   await runDecisionWriteExtension(tx, existing.id, {
     payload: {
       ...write.plan.corpusPayload,

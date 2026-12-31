@@ -37,6 +37,11 @@ import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
+import {
+  documentJson,
+  type DocumentPrompt,
+  documentPrompt,
+} from "@/api/lib/prompt-safety";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 
@@ -252,7 +257,7 @@ const organizeSuggestionsHandler = async function* ({
       reads: { workspaceIds: [workspaceId], permissions: config.permissions },
       cacheScopeKey: `${organizationId}:${workspaceId}:organize`,
       system: ORGANIZE_SYSTEM_PROMPT,
-      prompt: JSON.stringify({
+      prompt: documentPrompt`${documentJson({
         locale: locale || null,
         userInstructions: userInstructions || null,
         suggestMatter: body.suggestMatter === true,
@@ -267,7 +272,7 @@ const organizeSuggestionsHandler = async function* ({
           originalName: context.originalName,
           summary: context.summary,
         })),
-      }),
+      })}` satisfies DocumentPrompt,
       outputSchema: suggestionsAIOutputSchema,
       // 200 base + 200 per file (≈30-40 tokens per JSON suggestion plus
       // wrapping). Capped at 24 000 so a 100-file batch (~20 200) has

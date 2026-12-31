@@ -25,12 +25,6 @@ import {
   getEntityName,
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
-import {
-  inspectorTabForEntity,
-  useInspectorFlash,
-} from "@/components/workspaces/hooks/use-inspector-flash";
-import { RowActions } from "@/components/workspaces/row-actions";
-import type { VirtualAnchor } from "@/components/workspaces/row-actions";
 import { getOcrSource } from "@/components/workspaces/row-actions.logic";
 import type { TableRowRenderInput } from "@/components/workspaces/table/row-host";
 import {
@@ -67,7 +61,16 @@ import type { PropertyId } from "@/lib/types";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
 import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
-import { ReviewableTableCell } from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
+import {
+  inspectorTabForEntity,
+  useInspectorFlash,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-inspector-flash";
+import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
+import type { VirtualAnchor } from "@/routes/_protected.workspaces/$workspaceId/-components/row-actions";
+import {
+  ReviewableTableCell,
+  TableCellOpen,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/table/table-cell-engagement";
 import { VersionOrNewFileDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/version-or-new-file-dialog";
 import { useVersionOrNewFileDrop } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-version-or-new-file-drop";
 
@@ -657,11 +660,24 @@ const DataRowCells = ({
           isSelectCell && "min-w-12 shrink-0",
           isPinnedBoundaryColumn(cell.column) && "border-e-0",
           cell.column.columnDef.meta?.muted && "text-muted-foreground",
+          (contentMode === "fit-content" || isExpandedCell) &&
+            "[&_[data-file-name]]:block [&_[data-file-name]>*]:inline",
+          // An open cell gives its whole width to the editor; the page stands
+          // in the margin below, beside the cell's own buttons.
+          isExpandedCell &&
+            "[&_[data-cited-page]]:start-auto [&_[data-cited-page]]:end-16 [&_[data-cited-page]]:top-auto [&_[data-cited-page]]:bottom-2",
+          // Wrapped text keeps the whole width of its cell; the page it was read
+          // from stands in the margin below, so no row grows for it.
+          contentMode === "fit-content" &&
+            !isExpandedCell &&
+            "[&_[data-cited-page]]:absolute [&_[data-cited-page]]:start-auto [&_[data-cited-page]]:end-2 [&_[data-cited-page]]:top-auto [&_[data-cited-page]]:bottom-0",
           contentMode === "fit-content" &&
             "whitespace-normal! [&_.line-clamp-2]:line-clamp-none [&_.truncate]:min-w-0 [&_.truncate]:overflow-visible [&_.truncate]:wrap-break-word [&_.truncate]:whitespace-normal",
           hasExpandedCell &&
             !isExpandedCell &&
-            !isSelectCell &&
+            // A pinned cell covers the columns scrolled beneath it, so it can
+            // never turn see-through.
+            cell.column.getIsPinned() === false &&
             "opacity-90 transition-opacity duration-150",
           isExpandedCell &&
             "z-30 overflow-visible! whitespace-normal! [&_.line-clamp-2]:line-clamp-none [&_.truncate]:min-w-0 [&_.truncate]:overflow-visible [&_.truncate]:wrap-break-word [&_.truncate]:whitespace-normal",
@@ -746,7 +762,7 @@ const getEntityCellContentClasses = (
     case "expanded":
       return {
         frame:
-          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-0 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
+          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-40 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
         items: "flex min-w-0 flex-1 items-start gap-1.5",
       };
     default:
@@ -773,7 +789,7 @@ const EntityCellContent = ({
     <span className={classes.frame}>
       {layout === "wrap" && <FirstLineStrut firstLine={FIRST_LINE} />}
       <span className={classes.items}>
-        {children}
+        <TableCellOpen value={layout === "expanded"}>{children}</TableCellOpen>
         {actions}
       </span>
     </span>

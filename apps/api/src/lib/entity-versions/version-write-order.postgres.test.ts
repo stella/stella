@@ -220,6 +220,7 @@ describe.skipIf(!runPostgresTests)("version writes and the projection", () => {
             const projection = persistNativeExtractionProjection(
               {
                 charCount: 23,
+                unreadPages: null,
                 ...(await encryptContent(
                   organizationId,
                   "Rent is due every month",

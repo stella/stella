@@ -12,6 +12,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { statedUntilSchema } from "@stll/api-contract/provision-wording-on-day";
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 import type { TextGapKind } from "@stll/legal-ast/inline";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
@@ -43,6 +44,7 @@ export const legalAnswerBasisProjection = v.strictObject({
  * however its dates read.
  */
 export const statuteExpressionLabel = {
+  windowEnd: v.optional(statedUntilSchema),
   expressionKind: v.picklist(LEGISLATION_EXPRESSION_KINDS),
   windowDisposition: v.picklist(LEGISLATION_WINDOW_DISPOSITIONS),
   windowDispositionBasis: v.nullable(

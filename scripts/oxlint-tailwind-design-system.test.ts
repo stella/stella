@@ -16,8 +16,11 @@ import path from "node:path";
 import {
   cacheArtifactPaths,
   writeDeclarationAnswers,
+  writeDesignSystemSnapshot,
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
+
+import { repoRelativePath } from "@stll/portable-path";
 
 import { nestedScope } from "../lint/scopes.ts";
 import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
@@ -310,6 +313,83 @@ const lintFixture = async ({
   }
 };
 
+// timeout: Two file lints can compile their own design systems concurrently.
+test("positional file lints agree with the full cache on valid and duplicate classes", async () => {
+  // The scripts locate the repository by module path. Give them a private root
+  // so concurrent directory lints cannot discover the deliberately invalid file.
+  const root = await mkdtemp(path.join(tmpdir(), "lint-files-"));
+  const empty = path.join(root, "empty");
+  try {
+    await mkdir(empty);
+    const src = path.join(root, "apps/playground/src");
+    await mkdir(src, { recursive: true });
+    for (const file of [
+      "scripts/lint.ts",
+      "scripts/lint-command.ts",
+      "scripts/generate-tailwind-classes.ts",
+      "lint/scopes.ts",
+      "lint/tailwind/oxlint.config.ts",
+    ]) {
+      await cp(path.join(repositoryRoot, file), path.join(root, file));
+    }
+    for (const entry of ["node_modules", "packages", "oxlint.config.ts"]) {
+      await symlink(path.join(repositoryRoot, entry), path.join(root, entry));
+    }
+    const css = path.join(src, "styles.css");
+    const complete = path.join(root, "complete");
+    await mkdir(complete);
+    await writeFile(css, '@import "tailwindcss";\n');
+    await writeDesignSystemSnapshot(css, complete);
+    await writeDeclarationAnswers(css, ["flex"], complete);
+    const lint = async (input: string, cache: string) => {
+      const child = Bun.spawn(
+        [
+          "bun",
+          "scripts/lint.ts",
+          "--config=tailwind",
+          "--format=json",
+          repoRelativePath(root, input),
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: cache },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(stdout, stderr).not.toBe("");
+      return { ...v.parse(report, JSON.parse(stdout)), exitCode };
+    };
+    const good = path.join(src, "good.tsx");
+    const bad = path.join(src, "bad.tsx");
+    await writeFile(
+      good,
+      'export const Good = () => <div className="flex" />;\n',
+    );
+    await writeFile(
+      bad,
+      'export const Bad = () => <div className="flex flex" />;\n',
+    );
+    const full = await Promise.all([lint(good, complete), lint(bad, complete)]);
+    expect(full[0]).toEqual({ diagnostics: [], exitCode: 0 });
+    expect(full[1].exitCode).toBe(1);
+    expect(full[1].diagnostics.map((d) => d.code)).toEqual([
+      "tailwindcss(no-duplicate-classes)",
+    ]);
+    expect(await Promise.all([lint(good, empty), lint(bad, empty)])).toEqual(
+      full,
+    );
+    expect(await readdir(empty)).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("read-only lint uses the complete generated cache for all Tailwind rules", async () => {
   const result = await lintFixture({
     cache: generatedCache,
@@ -513,23 +593,33 @@ test("the cache write keeps unused answers and drops obsolete snapshots", () => 
   });
 });
 
+const cacheArtifacts = async (directory: string) =>
+  (await readdir(directory))
+    .filter((name) => TAILWIND_CLASS_CACHE.file.test(name))
+    .toSorted();
+
+const webSnapshot = path.basename(
+  cacheArtifactPaths(path.join(repositoryRoot, "apps/web/src/styles/app.css"))
+    .json,
+);
+
+const expectCompleteCache = async (cache: string, expected: string[]) => {
+  expect(await cacheArtifacts(cache)).toEqual(expected);
+  for (const name of expected) {
+    JSON.parse(await readFile(path.join(cache, name), "utf-8"));
+  }
+};
+
 // timeout: cold Tailwind compilation may take longer than Bun's default.
 test("regeneration never exposes a missing or partial snapshot", async () => {
   const fixture = await mkdtemp(path.join(tmpdir(), "tailwind-publish-"));
   const cache = path.join(fixture, "cache");
   await cp(generatedCache, cache, { recursive: true });
-  const snapshots = (await readdir(cache)).filter((name) =>
-    name.endsWith(".json"),
-  );
-  const snapshot = snapshots.at(0);
-  if (snapshot === undefined) {
-    throw new TypeError("Generated Tailwind cache has no snapshots");
-  }
-  const changedSnapshot = path.join(cache, snapshot);
-  await writeFile(
-    changedSnapshot,
-    `${await readFile(changedSnapshot, "utf-8")}\n`,
-  );
+  const snapshots = await cacheArtifacts(generatedCache);
+  expect(snapshots).toContain(webSnapshot);
+  const changedSnapshot = path.join(cache, webSnapshot);
+  const original = await readFile(changedSnapshot, "utf-8");
+  await writeFile(changedSnapshot, `${original}\n`);
   // Not an artifact, so publishing leaves it alone. It survives only if the
   // directory does: a replaced or recreated cache directory loses it.
   const directoryMarker = path.join(cache, "directory-marker");
@@ -544,15 +634,19 @@ test("regeneration never exposes a missing or partial snapshot", async () => {
     return "read" as const;
   };
   while (true) {
+    const reading = readSnapshots();
     const result = await Promise.race([
       writer.then(() => "done" as const),
-      readSnapshots(),
+      reading,
     ]);
     if (result === "done") {
+      await reading;
       break;
     }
   }
   await writer;
+  await expectCompleteCache(cache, snapshots);
+  expect(await readFile(changedSnapshot, "utf-8")).toBe(original);
   expect(await readFile(directoryMarker, "utf-8")).toBe("kept");
   expect(reads).toBeGreaterThan(0);
   await rm(fixture, { recursive: true, force: true });
@@ -564,6 +658,9 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
   const fixture = await mkdtemp(path.join(tmpdir(), "tailwind-publish-"));
   const cache = path.join(fixture, "cache");
   await cp(generatedCache, cache, { recursive: true });
+  const expected = await cacheArtifacts(generatedCache);
+  // Require publication even when the copied cache was already current.
+  await unlink(path.join(cache, webSnapshot));
   const lock = `${cache}.lock`;
   const buildsBefore = new Set(
     await Array.fromAsync(
@@ -595,6 +692,7 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
   try {
     // real-time: the lock must remain exclusive while another writer owns it.
     await Bun.sleep(2 * 1000);
+    expect(builds.size).toBe(0);
     expect(
       await Array.fromAsync(
         new Bun.Glob(".tailwind-cache-build-*").scan({
@@ -612,11 +710,7 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
   // The second writer asked before the first took the lock, so the first
   // writer's cache already reflects its sources: one compilation serves both.
   expect(builds.size).toBe(1);
-  for (const name of await readdir(cache)) {
-    if (name.endsWith(".json")) {
-      JSON.parse(await readFile(path.join(cache, name), "utf-8"));
-    }
-  }
+  await expectCompleteCache(cache, expected);
   await rm(fixture, { recursive: true, force: true });
 }, 120_000);
 

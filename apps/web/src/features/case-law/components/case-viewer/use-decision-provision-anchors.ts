@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import {
   DECISION_DATE_VERSION_BASIS,
@@ -370,6 +371,7 @@ export const useDecisionProvisionAnchors = ({
       spanStart: row.spanStart,
       spanEnd: row.spanEnd,
       target: {
+        windowEnd: legislationWindowEnd(document),
         document: {
           country: document.country,
           eli: document.eli,
@@ -439,6 +441,7 @@ export const useDecisionProvisionAnchors = ({
       sentenceText: reference.sentenceText,
       spanStart: reference.spanStart,
       target: {
+        windowEnd: legislationWindowEnd(document),
         document: {
           country: document.country,
           eli: document.eli,

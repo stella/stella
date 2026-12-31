@@ -11,9 +11,9 @@ import { SetupHeading } from "@stll/ui/setup-frame";
 import { usesComputer } from "../mainview/DictationCleanupPlace";
 import {
   ChosenModelNote,
+  ChosenModelNotes,
   CloudModelSelect,
   needsDisclosure,
-  RetentionWarning,
   shownCloudModel,
   unavailableMessage,
 } from "../mainview/DictationDestination";
@@ -150,13 +150,20 @@ const MicrophoneScreen = ({
         ) : null}
         {failure === null ? null : (
           <p className="text-destructive-foreground text-sm" role="status">
-            {dictationT(dictationFailureText(failure))}
+            {dictationT(dictationFailureText(failure), {
+              device:
+                snapshot.failureInputDevice ??
+                dictationT("microphone.systemDefault"),
+            })}
           </p>
         )}
-        {failure === "microphone" || failure === "nothingHeard" ? (
+        {failure === "microphone" ||
+        failure === "microphoneSilent" ||
+        failure === "nothingHeard" ||
+        failure === "lidClosed" ? (
           // The same action the notice that reported it offers; keyed by
           // the failure, so a new one reads its action afresh.
-          <DictationInputFix key={failure} />
+          <DictationInputFix failure={failure} key={failure} />
         ) : null}
       </ScreenContent>
     </>
@@ -196,7 +203,7 @@ const MicrophoneRow = ({
               {outcome === "hearing" ? message : null}
             </div>
           )}
-          {outcome === "noSound" ? message : null}
+          {outcome !== null && outcome !== "hearing" ? message : null}
         </PermissionRowFrame>
       )}
       telemetryWindow={DESKTOP_TELEMETRY_WINDOWS.onboarding}
@@ -273,15 +280,18 @@ const CloudChoice = ({
   const destinationT = useTranslations("dictation.destination");
   const chosen = destination === "cloud";
   const locked = snapshot.cloudAccess === "managed";
+  const model =
+    cloud.offered === null
+      ? null
+      : shownCloudModel(
+          cloud.offered,
+          snapshot.cloudModel,
+          snapshot.cloudModelUnreadable,
+        );
   const details = () => {
     if (!chosen || cloud.offered === null) {
       return undefined;
     }
-    const model = shownCloudModel(
-      cloud.offered,
-      snapshot.cloudModel,
-      snapshot.cloudModelUnreadable,
-    );
     if (model !== null && !needsDisclosure(model)) {
       return undefined;
     }
@@ -299,9 +309,12 @@ const CloudChoice = ({
     if (locked) {
       return onboardingT("setByOrganization");
     }
-    return cloud.reason === null
-      ? t("cloudBody")
-      : destinationT(unavailableMessage(cloud.reason));
+    if (cloud.reason !== null) {
+      return destinationT(unavailableMessage(cloud.reason));
+    }
+    return model === null || model.retainsData
+      ? destinationT("audioLeaves")
+      : t("cloudBody");
   };
   return (
     <ChoiceCard
@@ -337,6 +350,19 @@ const CloudModel = ({
 }: CloudModelProps) => {
   const destinationT = useTranslations("dictation.destination");
   const labelId = useId();
+  const noteId = useId();
+  const regionId = useId();
+  const warningId = useId();
+  const hasNote =
+    chosen !== null
+      ? !chosen.retainsData && Boolean(chosen.provider)
+      : storedModel !== null;
+  const outsideRegion = chosen?.outsideRegion === true;
+  const retains = chosen?.retainsData === true;
+  const describedBy =
+    [hasNote && noteId, outsideRegion && regionId, retains && warningId]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -344,10 +370,15 @@ const CloudModel = ({
           <p className="text-sm font-medium" id={labelId}>
             {destinationT("model")}
           </p>
-          <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
+          {hasNote ? (
+            <div id={noteId}>
+              <ChosenModelNote chosen={chosen} cloudModel={storedModel} />
+            </div>
+          ) : null}
         </div>
         <CloudModelSelect
           chosen={chosen}
+          {...(describedBy === undefined ? {} : { describedBy })}
           cloudModel={storedModel}
           labelledBy={labelId}
           models={models}
@@ -356,9 +387,11 @@ const CloudModel = ({
           }}
         />
       </div>
-      {chosen?.retainsData === true ? (
-        <RetentionWarning provider={chosen.provider ?? chosen.displayName} />
-      ) : null}
+      <ChosenModelNotes
+        chosen={chosen}
+        regionId={regionId}
+        warningId={warningId}
+      />
     </div>
   );
 };

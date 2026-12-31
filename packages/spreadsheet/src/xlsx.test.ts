@@ -1,7 +1,7 @@
 import { materializeXlsxWorkbook } from "@silurus/ooxml/node";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as SSF from "ssf";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -50,6 +50,8 @@ const read = async (table: SpreadsheetTable, options?: WriteOptions) => {
           shown:
             value.type === "number" ? SSF.format(format, value.number) : null,
           bold: fonts[xf.fontId]?.bold,
+          underline: fonts[xf.fontId]?.underline,
+          color: fonts[xf.fontId]?.color ?? null,
           fill: fills[xf.fillId]?.fgColor ?? null,
           formula,
         };
@@ -195,6 +197,24 @@ describe("a workbook read back by another parser", () => {
     expect(rows.at(1)?.at(0)?.fill).toBeNull();
   });
 
+  test("styles linked cells as links, except in the totals row", async () => {
+    const link: SpreadsheetCell = {
+      type: "text",
+      text: "Lease.docx",
+      hyperlink: "https://app.example.test/d",
+    };
+    const { rows } = await read({
+      columns: [{ header: "File" }, { header: "Note" }],
+      rows: [[link, text("plain")]],
+      totals: [link, text("")],
+    });
+
+    expect(rows.at(1)?.at(0)).toMatchObject({ underline: true, bold: false });
+    expect(rows.at(1)?.at(0)?.color?.toUpperCase()).toContain("1D4ED8");
+    expect(rows.at(1)?.at(1)).toMatchObject({ underline: false, bold: false });
+    expect(rows.at(2)?.at(0)).toMatchObject({ underline: false, bold: true });
+  });
+
   test(
     "any text comes back as the same text and never as a formula",
     async () => {
@@ -206,7 +226,7 @@ describe("a workbook read back by another parser", () => {
       );
       await assertProperty(
         "any text comes back as the same text and never as a formula",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.tuple(cellText, cellText), {
             minLength: 1,
             maxLength: 10,
@@ -346,7 +366,7 @@ describe("what one worksheet cannot hold", () => {
   test("a name made from any text is one the writer takes", async () => {
     await assertProperty(
       "a name made from any text is one the writer takes",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc.string({ unit: "binary", maxLength: 60 }),
           fc.string({

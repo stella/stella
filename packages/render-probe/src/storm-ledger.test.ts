@@ -20,6 +20,34 @@ const loopAtFrameRate = (
 };
 
 describe("the unstimulated budget", () => {
+  test("the full bucket pays for 120 commits and earns five more per second", () => {
+    const ledger = createStormLedger();
+    ledger.onStimulus(0, "input");
+    // The first commit spends one token immediately. At 10 Hz the next
+    // 238 consume the remaining 119, net of the five tokens earned per second.
+    for (let frame = 0; frame < 239; frame += 1) {
+      ledger.onCommit(frame * 100, frame);
+    }
+    expect(ledger.headroom()).toBe(0);
+    expect(ledger.report().violations).toEqual([]);
+    expect(ledger.onCommit(23_900, 239)).toEqual([
+      {
+        kind: "unstimulated",
+        at: 23_900,
+        commitsSinceStimulus: 240,
+        msSinceStimulus: 23_900,
+        lastStimulus: "input",
+      },
+    ]);
+  });
+
+  test("a loop at the default refill rate can keep running without a violation", () => {
+    const ledger = createStormLedger();
+    loopAtFrameRate(ledger, 60, 5);
+    expect(ledger.report().commits).toBe(300);
+    expect(ledger.report().violations).toEqual([]);
+  });
+
   test("a loop with no outside cause drains it at sixty commits a second", () => {
     const ledger = createStormLedger(LIMITS);
     loopAtFrameRate(ledger, 1);

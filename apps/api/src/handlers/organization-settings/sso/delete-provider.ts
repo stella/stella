@@ -4,7 +4,6 @@ import * as v from "valibot";
 import { deleteOrgSsoProvider } from "@/api/db/root";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
 import { mapSsoManagementError } from "./sso-error-map";
 import { ssoProviderParam } from "./sso-params";
@@ -29,30 +28,16 @@ const config = {
 
 const deleteOrganizationSsoProviderHandler = createSafeRootHandler(
   config,
-  async function* ({ session, params, safeDb, recordAuditEvent }) {
-    const deleted = await deleteOrgSsoProvider({
-      organizationId: session.activeOrganizationId,
-      providerId: params.providerId,
-    });
-    if (deleted.isErr()) {
-      return Result.err(mapSsoManagementError(deleted.error));
-    }
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-          resourceId: deleted.value.id,
-          metadata: {
-            setting: "sso_provider",
-            providerId: deleted.value.providerId,
-          },
-        });
-      }),
+  async function* ({ session, params, recordAuditEvent }) {
+    const deleted = yield* Result.await(
+      deleteOrgSsoProvider({
+        organizationId: session.activeOrganizationId,
+        providerId: params.providerId,
+        recordAuditEvent,
+      }).then((result) => Result.mapError(result, mapSsoManagementError)),
     );
 
-    return Result.ok({ deleted: true as const, id: deleted.value.id });
+    return Result.ok({ deleted: true as const, id: deleted.id });
   },
 );
 

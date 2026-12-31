@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_FILE_INPUT_ACCEPT } from "@stll/api-contract/chat-file-types";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -15,6 +16,7 @@ import {
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { MessageSquareIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
@@ -25,6 +27,7 @@ import {
 import { useOpenChatInInspector } from "@/components/chat/use-request-chat-about";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
   setThreadActiveSkill,
@@ -40,13 +43,12 @@ import { PlaybooksPageView } from "@/features/knowledge/views/playbooks/playbook
 import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PlaybookListItem } from "@/lib/knowledge/playbook-types";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
@@ -63,17 +65,22 @@ type PlaybookListProps = {
 
 const CheckContractButton = ({ onCheck }: { onCheck: () => void }) => {
   const t = useTranslations();
+  const phone = useIsMobile();
+  const label = t("knowledge.playbooks.checkContract");
   return (
     <CapabilityAction action={{ capability: "chat" }} surface="control">
       {(capabilityProps) => (
         <Button
+          aria-label={phone ? label : undefined}
           onClick={onCheck}
-          size="xs"
+          size={phone ? "icon-sm" : "xs"}
+          title={phone ? label : undefined}
           type="button"
           variant="outline"
           {...capabilityProps}
         >
-          {t("knowledge.playbooks.checkContract")}
+          {/* A phone's row has room for the name and a small button. */}
+          {phone ? <MessageSquareIcon /> : label}
         </Button>
       )}
     </CapabilityAction>
@@ -118,7 +125,7 @@ export const PlaybookList = ({
   // Nothing is created here: the chat's first save creates the playbook.
   // The chat resolves the skill's title when it renders.
   const buildWithAi = () => {
-    const threadId = createChatThreadId();
+    const threadId = startChatThread();
     setThreadActiveSkill(
       { scope: "global", threadId },
       { skillName: PLAYBOOK_BUILDER_SKILL_NAME },
@@ -228,20 +235,27 @@ export const PlaybookList = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            onClick={() => {
-              const starter = intendedStarter;
-              onStarterIntentSettled?.();
-              if (starter !== undefined) {
-                startFrom(starter.starterId);
-              }
-            }}
-          >
-            {t("common.confirm")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                onClick={() => {
+                  const starter = intendedStarter;
+                  onStarterIntentSettled?.();
+                  if (starter !== undefined) {
+                    startFrom(starter.starterId);
+                  }
+                }}
+              >
+                {t("common.confirm")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

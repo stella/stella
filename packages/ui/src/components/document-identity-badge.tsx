@@ -86,7 +86,7 @@ function documentIdentityMark(
               abbreviation.length > 4 &&
                 (size === "prose"
                   ? "px-[0.25em] text-[0.65em] tracking-normal"
-                  : "px-0.5 text-[9px] leading-[inherit] tracking-normal"),
+                  : "text-3xs px-0.5 leading-[inherit] tracking-normal"),
             )}
           />
         </span>
@@ -119,8 +119,7 @@ function referenceLabelMark(
   return (
     <span
       className={cn(
-        "@container/document-identity inline-flex max-w-full shrink-0 items-center justify-center font-mono font-semibold tabular-nums",
-        labels.short.length > 7 ? "text-[9px]" : "text-[10px]",
+        "@container/document-identity inline-flex max-w-full shrink-0 items-center justify-center font-mono text-[length:var(--text-3xs)] font-semibold tabular-nums",
       )}
       style={{ width: `${labels.long.length + 0.25}ch` }}
       aria-label={labels.long}

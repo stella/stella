@@ -74,6 +74,9 @@ await runScriptWithErrorOutput(async () => {
         ),
     );
     const reversed = outcomes.filter(({ type }) => type === "reversed").length;
+    const refusedWithdrawn = outcomes.filter(
+      ({ type }) => type === "refused_withdrawn",
+    ).length;
     const refusedErased = outcomes.filter(
       ({ type }) => type === "refused_erased",
     ).length;
@@ -81,6 +84,7 @@ await runScriptWithErrorOutput(async () => {
       ({ type }) => type === "refused_unrestorable",
     ).length;
     console.info(`reversed=${String(reversed)}`);
+    console.info(`refused_withdrawn=${String(refusedWithdrawn)}`);
     console.info(`refused_erased=${String(refusedErased)}`);
     console.info(`refused_unrestorable=${String(refusedUnrestorable)}`);
     return;

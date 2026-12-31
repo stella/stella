@@ -16,7 +16,10 @@ import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { getTimePolicyViolation, lockTimePolicy } from "@/api/lib/billing-time";
 import type { TimePolicy } from "@/api/lib/billing-time";
 import { recordBillingCapCrossingsForMatters } from "@/api/lib/billing/arrangements";
-import { canApproveAssignedTimeEntry } from "@/api/lib/billing/time-entry-authorization";
+import {
+  canApproveAssignedTimeEntry,
+  namedApproverDecides,
+} from "@/api/lib/billing/time-entry-authorization";
 import {
   guardRunningTimeEntries,
   timeEntryIsRunning,
@@ -51,7 +54,11 @@ const approvalEntryProjection = {
 type ApprovalEntry = Pick<
   typeof timeEntries.$inferSelect,
   keyof typeof approvalEntryProjection
-> & { running: boolean };
+> & {
+  running: boolean;
+  /** Whether the entry's own approver may still decide it. */
+  approverDecides: boolean;
+};
 
 /**
  * The review lifecycle every status change of a time entry follows; this
@@ -178,6 +185,7 @@ const reviewRefusal = (
       memberRole,
       currentUserId,
       approverUserId: entry.approverUserId,
+      approverDecides: entry.approverDecides,
     })
   ) {
     return "not_approver";
@@ -279,7 +287,29 @@ const lockReviewedEntries = async (
     .orderBy(asc(timeEntries.id))
     .limit(uniqueIds.length)
     .for("update", { of: timeEntries });
-  return new Map(rows.map((row) => [row.id, row]));
+  // A statement of its own, after the lock: it sees access that ended while
+  // the lock was awaited, and the locked entries keep their approver.
+  const decided = await tx
+    .select({ id: timeEntries.id })
+    .from(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.organizationId, organizationId),
+        inArray(timeEntries.id, [...uniqueIds]),
+        namedApproverDecides({
+          organizationId,
+          approvers: { type: "selected", ids: uniqueIds },
+        }),
+      ),
+    )
+    .limit(uniqueIds.length);
+  const decidedIds = new Set(decided.map(({ id }) => id));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { ...row, approverDecides: decidedIds.has(row.id) },
+    ]),
+  );
 };
 
 /** What the reviewer read of an entry before deciding on it. */

@@ -1,11 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isPanic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+import type { InvitationRefusalCode } from "./-invitation-view.logic";
 
 GlobalRegistrator.register({
   url: "https://app.example.test/auth/accept-invitation/invitation-1",
@@ -57,11 +58,7 @@ const answerInvitationWith = (status: number, body: unknown) => {
   );
 };
 
-const renderRefusal = async (
-  code:
-    | "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"
-    | "YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION",
-) => {
+const renderRefusal = async (code: InvitationRefusalCode) => {
   const root = createRootRoute();
   const invitation = createRoute({
     getParentRoute: () => root,
@@ -91,6 +88,7 @@ const renderRefusal = async (
 };
 
 test.each([
+  ["organization_sign_in_required"],
   ["YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION"],
   ["EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"],
 ] as const)("a 403 %s is a refusal, not a missing page", async (code) => {
@@ -100,6 +98,23 @@ test.each([
     type: "refused",
     code,
   });
+});
+
+test("a company sign-in leaves the invitation open and returns to it in another tab", async () => {
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    await renderRefusal("organization_sign_in_required");
+    fireEvent.click(
+      await screen.findByText(messages.auth.sso.signInAnotherWay),
+    );
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      `/auth?reauth=1&redirectTo=${encodeURIComponent("/auth/accept-invitation/invitation-1")}`,
+      "_blank",
+    ]);
+    expect(screen.queryByText(messages.common.signOut)).toBeNull();
+  } finally {
+    open.mockRestore();
+  }
 });
 
 test("an invitation that does not exist stays not found", async () => {
@@ -134,6 +149,24 @@ const pendingInvitation = (role: string) => ({
   organizationName: "Harbour Legal",
   organizationSlug: "harbour-legal",
   inviterEmail: "inviter@example.test",
+});
+
+/** What accepting answers: the invitation as used, and the membership. */
+const acceptedInvitation = ({
+  invited,
+  kept,
+}: {
+  invited: string;
+  kept: string;
+}) => ({
+  invitation: { ...pendingInvitation(invited), status: "accepted" },
+  member: {
+    id: "member-1",
+    organizationId: "organization-1",
+    userId: "user-2",
+    role: kept,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
 });
 
 test("a pending invitation for a known role is shown", async () => {
@@ -240,7 +273,10 @@ test.each([
         if (pathname.endsWith("/organization/accept-invitation")) {
           accepted = true;
           return await Promise.resolve(
-            json(200, { invitation: pendingInvitation("member") }),
+            json(
+              200,
+              acceptedInvitation({ invited: "member", kept: "member" }),
+            ),
           );
         }
         if (pathname.endsWith("/organization/list")) {
@@ -316,6 +352,107 @@ test.each([
   },
 );
 
+test.each([
+  {
+    invited: "admin",
+    kept: "member",
+    reason:
+      "Your role in Harbour Legal stays the same. An administrator can change it to admin.",
+  },
+  {
+    invited: "owner",
+    kept: "admin",
+    reason:
+      "Your role in Harbour Legal stays the same. An owner can change it to owner.",
+  },
+  { invited: "intern", kept: "member", reason: null },
+] as const)(
+  "a member with the role $kept who accepts an invitation as $invited learns what happens to their role",
+  async ({ invited, kept, reason }) => {
+    const { InvitationPage } = await import("./-accept-invitation.page");
+    const calls: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input.toString(),
+        );
+        calls.push(pathname);
+        if (pathname.endsWith("/organization/get-invitation")) {
+          return await Promise.resolve(
+            Response.json(pendingInvitation(invited)),
+          );
+        }
+        if (pathname.endsWith("/organization/accept-invitation")) {
+          return await Promise.resolve(
+            Response.json(acceptedInvitation({ invited, kept })),
+          );
+        }
+        return await Promise.resolve(Response.json(null));
+      },
+      { preconnect: () => undefined },
+    );
+    const root = createRootRoute();
+    const invitation = createRoute({
+      getParentRoute: () => root,
+      path: "/auth/accept-invitation/$invitationId",
+      beforeLoad: () => ({ signedInEmail: "person@example.test" }),
+      loader: async ({ params }) => ({
+        ...(await loadInvitationView(params.invitationId)),
+        isFirstOrganization: false,
+      }),
+      component: InvitationPage,
+    });
+    const workspaces = createRoute({
+      getParentRoute: () => root,
+      path: "/workspaces",
+    });
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ["/auth/accept-invitation/invitation-1"],
+      }),
+      routeTree: root.addChildren([invitation, workspaces]),
+    });
+    await router.load();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <RouterProvider router={router} />
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByText(messages.auth.invitation.join));
+
+    if (reason !== null) {
+      await screen.findByText(reason);
+      expect(router.state.location.pathname).toBe(
+        "/auth/accept-invitation/invitation-1",
+      );
+      expect(screen.queryByText(messages.common.decline)).toBeNull();
+      const goToMatters = screen
+        .getByText(messages.navigation.goToMatters)
+        .closest("button");
+      if (goToMatters === null) {
+        throw new Error("The notice offers no way on");
+      }
+      await waitFor(() => {
+        expect(goToMatters.getAttribute("aria-busy")).not.toBe("true");
+      });
+      fireEvent.click(goToMatters);
+    }
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/workspaces");
+      expect(router.state.status).toBe("idle");
+    });
+    expect(
+      calls.filter((path) => path.endsWith("/organization/accept-invitation")),
+    ).toHaveLength(1);
+  },
+);
+
 test("retrying after organization activation fails skips re-accepting and hides Decline", async () => {
   const { InvitationPage } = await import("./-accept-invitation.page");
   const calls: string[] = [];
@@ -338,7 +475,7 @@ test("retrying after organization activation fails skips re-accepting and hides 
       if (pathname.endsWith("/organization/accept-invitation")) {
         acceptCalls += 1;
         return await Promise.resolve(
-          json(200, { invitation: { id: "invitation-1" } }),
+          json(200, acceptedInvitation({ invited: "member", kept: "member" })),
         );
       }
       if (pathname.endsWith("/organization/set-active")) {

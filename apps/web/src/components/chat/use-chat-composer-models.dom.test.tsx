@@ -25,10 +25,16 @@ const previousFetch = globalThis.fetch;
 
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, queryOptions, useQuery } =
-  await import("@tanstack/react-query");
+const {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  queryOptions,
+  useQuery,
+} = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { startChatThread } = await import("@/features/chat/chat-started-here");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { chatThreadOptions, fileChatThreadOptions, localRunnersOptions } =
@@ -357,6 +363,34 @@ test("a send after a lost write shows the place the server holds, and goes there
 
   readsAs(Promise.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX }));
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toBeNull();
+  await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
+});
+
+test("a send right after the connection is back does not go where the lost write left the composer", async () => {
+  const server = serve();
+  const { queryKey, result } = await renderReadyComposer();
+  act(() => {
+    result.current.models.selectModel({
+      model: CLOUD_MODEL,
+      reasoningEffort: null,
+    });
+  });
+  const lost = result.current.awaitRunTarget(canRunAnywhere);
+  onlineManager.setOnline(false);
+  try {
+    await server.loseNext();
+    expect(await lost).toBeNull();
+  } finally {
+    onlineManager.setOnline(true);
+  }
+
+  // The answer comes only once the send asked for it.
+  const stored = Promise.withResolvers<StoredChoice>();
+  storedReads.set(queryKey[2], stored.promise);
+  const next = result.current.awaitRunTarget(canRunAnywhere);
+  stored.resolve({ ...AUTO_ON_STELLA, runTarget: CODEX });
+  expect(await next).toBeNull();
   await waitFor(() => expect(result.current.runTarget).toEqual(CODEX));
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
 });
@@ -1341,10 +1375,7 @@ test("a file's chat reopened after a reload shows the computer and sends there",
 
 /** Opens a chat the document has none of yet, as the member comes to it. */
 const newFileChats = {
-  "New thread": async () =>
-    await Promise.resolve(
-      toChatThreadId("018f0000-0000-7000-8000-0000000000f2"),
-    ),
+  "New thread": async () => await Promise.resolve(startChatThread()),
   "the document reopened after its draft was read again": async (
     queryClient: InstanceType<typeof QueryClient>,
   ) => {
@@ -1390,7 +1421,12 @@ test.each([
     });
     expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
     expect(patches).toEqual([
-      { model: null, reasoningEffort: null, runTarget: CODEX },
+      {
+        expectedThread: "new",
+        model: null,
+        reasoningEffort: null,
+        runTarget: CODEX,
+      },
     ]);
   },
 );

@@ -23,6 +23,8 @@ const hit = {
   language: "cs",
   documentType: "zákon",
   status: "current",
+  claimCutoff: null,
+  windowDispositionBasis: null,
   effectiveDate: null,
   versionValidFrom: "2024-01-01",
   versionValidTo: null,

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { CompilerInputStamp } from "./compiler-input-stamp";
 import {
+  assertWebApiInputBoundary,
   uncoveredCompilerInputs,
   webApiDependencyOutputs,
 } from "./web-api-turbo-inputs";
@@ -91,4 +92,32 @@ test("an exclusion with a wildcard inside the pattern makes its files uncovered"
       [],
     ),
   ).toEqual(["packages/money/dist/index.d.ts"]);
+});
+
+test("web API types keep ingestion code outside the compiler inputs", () => {
+  const root = "/repo";
+  const registry =
+    "/repo/apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry.ts";
+  const parser =
+    "/repo/apps/api/node_modules/@stll/case-law-parsers/src/courtlistener/blocks.ts";
+  const allowed = stamp(["/repo/apps/api/src/lib/scheduler/due-slot.ts"]);
+  assertWebApiInputBoundary(
+    { ...allowed, installed: { [parser]: null } },
+    root,
+  );
+  expect(() => assertWebApiInputBoundary(stamp([registry]), root)).toThrow(
+    "adapter-registry.ts",
+  );
+  expect(() =>
+    assertWebApiInputBoundary(
+      { ...allowed, installed: { [parser]: "42:1" } },
+      root,
+    ),
+  ).toThrow("courtlistener/blocks.ts");
+  expect(() =>
+    assertWebApiInputBoundary(
+      { ...allowed, realpaths: { "/repo/link.ts": parser } },
+      root,
+    ),
+  ).toThrow("courtlistener/blocks.ts");
 });

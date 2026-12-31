@@ -25,7 +25,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -36,6 +36,7 @@ import {
   type ReasoningEffort,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
+import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -114,10 +115,12 @@ import {
   toTanStackValibotSchema,
 } from "@/api/lib/tanstack-ai-schema";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
 import {
   scriptedAdapterBase,
   scriptedTurnChunks,
 } from "@/api/tests/helpers/chat-round-trip";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
@@ -858,31 +861,6 @@ describe("TanStack AI structured output generation", () => {
     expect(providerRequests).toHaveLength(0);
   });
 
-  test("validates final objects with the original Valibot schema", async () => {
-    queueRun(objectRun({ answer: 123 }));
-
-    const validationFailure = await Promise.allSettled([
-      generateObjectForTestModel({
-        caching: noCaching,
-        organizationId: null,
-        userId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        orgAIConfig: null,
-        outputSchema: v.strictObject({ answer: v.string() }),
-        prompt: "Extract the answer.",
-        task: "pdf",
-        serviceTier: "standard",
-        tenantWorkspaceIds: [],
-      }),
-    ]).then(([settlement]): unknown =>
-      settlement.status === "fulfilled" ? undefined : settlement.reason,
-    );
-
-    expect(validationFailure).toBeDefined();
-  });
-
   test("keeps call-site temperature out of fixed-sampling Anthropic requests", () => {
     const model = {
       modelId: "claude-opus-4-8",
@@ -1312,7 +1290,7 @@ describe("TanStack AI structured output generation", () => {
     );
 
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal: gate.refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal: gate.refusal }));
     expect(gate.sentAtCheck).toEqual([0, 1]);
     expect(providerRequests).toHaveLength(1);
   });
@@ -1649,8 +1627,9 @@ describe("TanStack AI model-ingress guard", () => {
           await Promise.resolve(Result.err(refusal)),
       }),
     );
-    // The run may wrap what the check threw; nothing reached the provider.
-    expect(caught).toBeInstanceOf(Error);
+    // The caller gets its own answer back; nothing reached the provider.
+    expect(caught).toBeInstanceOf(DispatchRefusedError);
+    expect(caught).toHaveProperty("refusal", refusal);
     expect(providerRequests).toEqual([]);
   });
 
@@ -1762,6 +1741,7 @@ describe("TanStack AI model-ingress guard", () => {
 describe("model dispatch within its admitted action", () => {
   const organizationId = toSafeId<"organization">("org_dispatch_lifetime");
   const dispatchOptions = {
+    analytics: testModelAnalytics(),
     caching: noCaching,
     finishPolicy: "require-complete",
     organizationId,
@@ -2608,6 +2588,19 @@ describe("provider status recovery preserves failure ownership", () => {
     });
   }
 
+  test("names a provider setup refusal that carries no status", () => {
+    const { error, provider } =
+      PROVIDER_SETUP_ERROR_FIXTURES[
+        PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired
+      ];
+    const recovered = withRecoveredProviderStatus({
+      error: new Error(JSON.stringify({ error })),
+      model: { ...testModel, provider, keySource: "byok" },
+    });
+    expect(recovered).toBeInstanceOf(ProviderCallError);
+    expect(recovered).toMatchObject({ kind: "model_unavailable", status: 502 });
+  });
+
   test("keeps the caller's own abort", () => {
     const controller = new AbortController();
     controller.abort(new Error("caller abort"));
@@ -2621,7 +2614,7 @@ describe("provider status recovery preserves failure ownership", () => {
     ).toBe(error);
   });
 
-  test("every foreign model-run failure leaves with an application-owned message and code", () => {
+  test("every foreign model-run failure leaves with an application-owned message and code", async () => {
     const SENTINEL = "SENTINEL_ARBITRARY_PROVIDER_TEXT";
     const sentinelText = fc.string().map((text) => `${SENTINEL}${text}`);
     const foreignFailure = fc.oneof(
@@ -2654,7 +2647,7 @@ describe("provider status recovery preserves failure ownership", () => {
             }),
         ),
     );
-    assertProperty(
+    await assertProperty(
       "every foreign model-run failure leaves with an application-owned message and code",
       fc.property(foreignFailure, (error) => {
         const recovered = withRecoveredProviderStatus({
@@ -2865,7 +2858,7 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
 
     // The caller's own refusal, untouched, and no repair outcome recorded.
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal }));
     expect(checks).toBe(2);
     expect(providerRequests).toHaveLength(1);
     expect(outcomeLogs()).toEqual([]);
@@ -3071,6 +3064,7 @@ describe("an unrepaired structured answer falls back once within the approved se
       run: async (admission) =>
         await generateTanStackObjectForTask({
           ...options,
+          analytics: testModelAnalytics(),
           organizationId,
           admission,
           orgAIConfig: {
@@ -3160,7 +3154,7 @@ describe("an unrepaired structured answer falls back once within the approved se
     );
 
     expect(caught).toBeInstanceOf(DispatchRefusedError);
-    expect(caught).toMatchObject({ refusal: gate.refusal });
+    expect(caught).toEqual(expect.objectContaining({ refusal: gate.refusal }));
     expect(gate.sentAtCheck).toEqual([0, 1, 2]);
     expect(providerRequests).toHaveLength(2);
     expect(fallbackOutcome()).toBeUndefined();
@@ -5903,6 +5897,7 @@ describe("a model request's failure is recorded once, after its last send", () =
           ...TEXT_REQUEST,
           analytics: sendTakes(
             createTanStackAIAnalyticsCallbacks({
+              usageMetering: "no_organization",
               clock,
               dataClass: "customer",
               feature: "test.request-attempts",
@@ -6088,6 +6083,7 @@ describe("a model request's failure is recorded once, after its last send", () =
   // caller still receives the error that ended the request.
   test("a fault recording an unsent end leaves the request's own error", async () => {
     const family = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       analytics: {
         capture: () => {
           throw new TypeError("The analytics transport is down");

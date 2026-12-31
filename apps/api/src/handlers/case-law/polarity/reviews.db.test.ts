@@ -332,14 +332,15 @@ const readRule = async (ruleId: SafeId<"caseLawPolarityRule">) => {
   return rule;
 };
 
-const readReviews = async () =>
+const readReviews = async (id: SafeId<"caseLawDecision">) =>
   await db
     .select({
       citingDecisionId: caseLawCitationReviews.citingDecisionId,
       polarity: caseLawCitationReviews.polarity,
       updatedAt: caseLawCitationReviews.updatedAt,
     })
-    .from(caseLawCitationReviews);
+    .from(caseLawCitationReviews)
+    .where(eq(caseLawCitationReviews.citingDecisionId, id));
 
 beforeAll(async () => {
   resultsDir = await mkdtemp(path.join(tmpdir(), "reviewed-labels-"));
@@ -389,8 +390,6 @@ const applyLabels = async (input: readonly unknown[]) => {
   return applied.value;
 };
 
-// Before the labels suite: its last test retires a shipped rule for the rest
-// of the file, and this one needs that rule to label the fixture citation.
 describe("independent doctrinal reviews", () => {
   const reviewedDecisions: SafeId<"caseLawDecision">[] = [];
   // The labels suite reads every stored review and rechecks every rule-read
@@ -528,6 +527,72 @@ describe("independent doctrinal reviews", () => {
       ]);
     },
   );
+
+  test("a refused quote preserves human labels on the same decision and its neighbour", async () => {
+    const ingestOne = async (n: number) =>
+      await ingestRuleLabelled({
+        caseNumber: `30 Cdo ${n}/2026`,
+        cited: `sp. zn. 29 Cdo ${n}/2015`,
+        rawHash: `admission-${n}`,
+      });
+    const first = await ingestOne(9511);
+    const second = await ingestOne(9512);
+    reviewedDecisions.push(first.citingDecisionId, second.citingDecisionId);
+    await client.exec(`
+      CREATE FUNCTION pg_temp.refuse_review() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'Review unavailable' USING ERRCODE = 'CL001'; END $$;
+      CREATE TRIGGER refuse_review AFTER INSERT ON case_law_citation_doctrine_reviews
+        FOR EACH ROW WHEN (NEW.evidence_quote IS NOT NULL)
+        EXECUTE FUNCTION pg_temp.refuse_review();
+    `);
+    try {
+      const result = (
+        await applyReviewedCitationLabels({
+          transact: reviewedTransact,
+          resultsPath: resultsPath(),
+          domain: DOCTRINE_LABEL_DOMAIN,
+          input: [
+            labelFor(first, POLARITY.POSITIVE),
+            {
+              kind: "doctrine",
+              citationId: first.id,
+              doctrinalTreatment: "distinguishes",
+              evidenceQuote: "odchyluje",
+              passage: departureFrom("sp. zn. 29 Cdo 9511/2015"),
+              reviewRef: "doctrine-departure",
+              origin: CITATION_REVIEW_ORIGIN.HUMAN_REVIEW,
+            },
+            labelFor(second, POLARITY.POSITIVE),
+          ],
+        })
+      ).unwrap();
+      expect(result.rows.map((row) => row.outcome)).toEqual([
+        "applied",
+        "stale",
+        "applied",
+      ]);
+      for (const row of [first, second]) {
+        expect(await readReviews(row.citingDecisionId)).toMatchObject([
+          { polarity: POLARITY.POSITIVE },
+        ]);
+      }
+      expect(
+        await db
+          .select()
+          .from(caseLawCitationDoctrineReviews)
+          .where(
+            eq(
+              caseLawCitationDoctrineReviews.citingDecisionId,
+              first.citingDecisionId,
+            ),
+          ),
+      ).toHaveLength(0);
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_review ON case_law_citation_doctrine_reviews",
+      );
+    }
+  });
 
   test("both axes commit, replay and survive refresh independently", async () => {
     const cited = "sp. zn. 29 Cdo 9821/2015";
@@ -907,7 +972,7 @@ describe("reviewed citation labels", () => {
       rows: [{ ...ids, index: 0, outcome: REVIEWED_LABEL_OUTCOME.APPLIED }],
       summary: { ...EMPTY_SUMMARY, applied: 1, citationRows: 1 },
     });
-    expect(await readReviews()).toEqual([]);
+    expect(await readReviews(labelled.citingDecisionId)).toEqual([]);
     expect(await readCitation(cited)).toEqual(labelled);
 
     const applied = await applyLabels(entries);
@@ -917,7 +982,7 @@ describe("reviewed citation labels", () => {
       polarity: POLARITY.POSITIVE,
       polarityRuleId: null,
     });
-    const stored = await readReviews();
+    const stored = await readReviews(labelled.citingDecisionId);
     expect(stored).toHaveLength(1);
 
     const reapplied = await applyLabels(entries);
@@ -927,7 +992,7 @@ describe("reviewed citation labels", () => {
       summary: { ...EMPTY_SUMMARY, unchanged: 1 },
       relabelled: 0,
     });
-    expect(await readReviews()).toEqual(stored);
+    expect(await readReviews(labelled.citingDecisionId)).toEqual(stored);
 
     const ruleId = labelled.polarityRuleId;
     if (ruleId === null) {
@@ -1742,7 +1807,7 @@ describe("reviewed citation labels", () => {
       cited,
       rawHash: "results-unwritable",
     });
-    const reviewsBefore = await readReviews();
+    const reviewsBefore = await readReviews(labelled.citingDecisionId);
     const applied = await applyReviewedCitationLabels({
       transact: reviewedTransact,
       input: [labelFor(labelled, POLARITY.POSITIVE)],
@@ -1752,14 +1817,13 @@ describe("reviewed citation labels", () => {
       throw new TypeError("a run whose results cannot be written must fail");
     }
     expect(applied.error.code).toBe(REVIEWED_LABEL_APPLY_FAILURE.NOT_APPLIED);
-    expect(await readReviews()).toEqual(reviewsBefore);
+    expect(await readReviews(labelled.citingDecisionId)).toEqual(reviewsBefore);
     expect(await readCitation(cited)).toEqual(labelled);
     expect(
       (await readdir(resultsDir)).filter((name) => name.endsWith(".tmp")),
     ).toEqual([]);
   });
 
-  // Last: it retires a shipped rule for the rest of the file.
   test("instants within one microsecond tie in one file and across runs alike", async () => {
     const labelled = await ingestRuleLabelled({
       caseNumber: "30 Cdo 1017/2026",

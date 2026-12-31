@@ -211,7 +211,7 @@ describe("auto-run playbooks handler", () => {
       playbooksRun: 1,
       runPropertyCount: 1,
       documentRunCount: 1,
-      refusals: [],
+      refusals: [{ ...limit, playbookId, playbookName: "Limited" }],
     });
     expect(openPlaybookRunMock).toHaveBeenCalledTimes(2);
     expect(startWorkflowMock.mock.calls.at(0)?.[0]).toMatchObject({
@@ -219,18 +219,21 @@ describe("auto-run playbooks handler", () => {
     });
   });
 
-  test("all-limited batches remain skipped without policy refusals", async () => {
-    openPlaybookRunMock.mockResolvedValue({
+  test("a batch stopped by the limit alone says so and starts nothing", async () => {
+    const limit = {
       ok: false,
       status: 400,
       code: PLAYBOOK_RUN_FAILURE_CODE.PROPERTIES_LIMIT,
       message: "Properties limit reached",
-    } as const satisfies OpenPlaybookRunResult);
+    } as const satisfies OpenPlaybookRunResult;
+    openPlaybookRunMock.mockResolvedValue(limit);
     expect(await runAutoRun()).toEqual({
       playbooksRun: 0,
       runPropertyCount: 0,
       documentRunCount: 0,
-      refusals: [],
+      refusals: [
+        { ...limit, playbookId, playbookName: "Vendor agreement review" },
+      ],
     });
     expect(startWorkflowMock).not.toHaveBeenCalled();
   });

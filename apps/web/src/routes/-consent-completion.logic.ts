@@ -16,6 +16,10 @@ type ConsentAllowOptions<TSession, TError> = {
   clientInfoFailed: boolean;
   /** The organization does not let this member connect the app. */
   aiClientRefused: boolean;
+  /** The page names the organization the app will work in. */
+  organizationKnown: boolean;
+  /** Every permission that reaches something in stella is switched off. */
+  nothingOn: boolean;
   session: QueryView<TSession, TError>;
 };
 
@@ -24,16 +28,25 @@ type ConsentAllowOptions<TSession, TError> = {
  * completion carries the organization the page shows. Allow waits for a
  * current session read so both name the same organization.
  */
-export const isConsentAllowDisabled = <TSession, TError>({
+export const consentAllowBlocked = <TSession, TError>({
   clientInfoLoaded,
   clientInfoFailed,
   aiClientRefused,
+  nothingOn,
+  organizationKnown,
   session,
-}: ConsentAllowOptions<TSession, TError>): boolean =>
-  clientInfoFailed ||
-  !clientInfoLoaded ||
-  aiClientRefused ||
-  queryViewError(session) !== undefined;
+}: ConsentAllowOptions<TSession, TError>): "details" | "nothing_on" | null => {
+  if (
+    clientInfoFailed ||
+    !clientInfoLoaded ||
+    aiClientRefused ||
+    !organizationKnown ||
+    queryViewError(session) !== undefined
+  ) {
+    return "details";
+  }
+  return nothingOn ? "nothing_on" : null;
+};
 
 type ConsentCompletionOptions = {
   accept: boolean;

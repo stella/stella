@@ -13,7 +13,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
@@ -36,13 +36,20 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { deferPublisherGate } from "@stll/case-law-ingestion-core/publisher-policy";
 import {
   PUBLISHER_REFUSAL_UNTIL,
+  PUBLISHER_REFUSED_ITEM,
   storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
-import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import {
+  getPublisherRequestGate,
+  registerPublisherRequestGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { fetchPublisher } from "@stll/case-law-ingestion-core/publisher-retry";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
@@ -99,6 +106,7 @@ import {
   countParkedItem,
   expireReconciliationContinuations,
   MAX_SLICE_INGEST_BUDGET,
+  readerRevisionOf,
   RECONCILIATION_INGEST_BUDGET_MS,
   runReconciliationWorkUnit,
   textlessHeldRecheckSelection,
@@ -147,6 +155,7 @@ import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceedin
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import * as reconciliationStore from "@/api/lib/legal-search/reconciliation-store";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   REMOVALS_ENABLED_CONFIG,
   WITHHELD_DESCRIPTOR,
@@ -162,6 +171,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import { reconcilePublisherRemovals } from "./removal-reconciliation";
 
@@ -253,7 +263,10 @@ const builds: unknown[] = [];
 // whether they pass.
 let logs: RecordingLogger;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The expiry sweep works across every source, oldest walk first, so a walk
+  // left by another test would take this test's sweep.
+  await db.delete(caseLawReconciliationWalks).where(sql`true`);
   logs = installRecordingLogger();
   listed.length = 0;
   builds.length = 0;
@@ -1168,7 +1181,7 @@ test.each([-1, 1])(
       },
     };
     const until = new Date(NOW.getTime() + 15 * MINUTE_IN_MS);
-    expect(await rejectionOf(runAt(NOW))).toBeInstanceOf(Error);
+    expect(await rejectionOf(runAt(NOW))).toBe(refusal);
     const [source] = await db
       .select({ config: caseLawSources.config })
       .from(caseLawSources)
@@ -1799,16 +1812,17 @@ test("a failed recovery restamps the slice and the same checkpoint cannot retry 
   await seedWholeSourceFailure(sourceId);
   const before = await checkedAtBySlice(sourceId, ["all"]);
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+  const failure = new Error("listing failed again");
   const failingWalk: SourceReconciliation = {
     ...recoveryReconciliation,
     listSlicePage: async (options) => {
       listed.push(options);
-      return await Promise.reject(new Error("listing failed again"));
+      return await Promise.reject(failure);
     },
   };
   expect(
     await rejectionOf(runUnitWith({ sourceId, reconciliation: failingWalk })),
-  ).toBeInstanceOf(Error);
+  ).toBe(failure);
   const after = await checkedAtBySlice(sourceId, ["all"]);
   expect(after.get("all")?.getTime()).toBeGreaterThan(
     before.get("all")?.getTime() ?? 0,
@@ -4189,7 +4203,7 @@ test.each(
     });
     const outcome = await runUnit(
       sourceId,
-      key === ADAPTER_KEYS.COE_ECHR
+      reconciliation.storedListingRevisionKey !== undefined
         ? {
             ...reconciliation,
             listSlicePage: async () => ({
@@ -4308,14 +4322,13 @@ test("a real publisher session refusal never retires a listed document after rep
       }
       passedOverBy.clear();
       retry += 1;
-      // The document's first refusal holds the source and parks it on its
-      // retry schedule; a refusal of it again fails it alone.
-      expect(heldUntil === undefined).toBe(retry > 1);
+      // Every 429 holds the source, even on a retry of the same identity.
+      expect(heldUntil).toBeDefined();
       expect(outcome).toMatchObject({
         type: "worked",
         summary: {
           unit: "parked-retries",
-          failed: heldUntil === undefined ? 1 : 0,
+          failed: 0,
           parked: 1,
           terminal: 0,
         },
@@ -4330,8 +4343,7 @@ test("a real publisher session refusal never retires a listed document after rep
       expect(row).toMatchObject({
         status: RECONCILIATION_ITEM_STATUS.PARKED,
         attempts: 5 + retry,
-        lastError:
-          heldUntil === undefined ? "AdapterFetchError" : "publisher-refusal",
+        lastError: "publisher-refusal",
       });
       const next =
         row?.nextAttemptAt ??
@@ -5225,6 +5237,38 @@ const hudocReviewWalk = (
       }),
   };
 };
+
+test("a withdrawn row whose stored listing revision changed is asked for again", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const changed = hudocListing("001-181901");
+  const same = hudocListing("001-181902");
+  const reconciliation = hudocReviewWalk([changed, same]);
+  const revisionKey =
+    reconciliation.storedListingRevisionKey ?? panic("A revision key");
+  for (const [payload, revision] of [
+    [changed, { docname: "AN EARLIER TITLE" }],
+    [same, reconciliation.revisionOf(same)],
+  ] as const) {
+    // db-await-in-loop: two fixture rows
+    await seedDecision({
+      sourceId,
+      caseNumber: payload.columns.itemid,
+      sourceDocumentId: payload.columns.itemid,
+      isListingOnly: false,
+      stated: { [revisionKey]: revision },
+    });
+  }
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: NOW })
+    .where(eq(caseLawDecisions.sourceId, sourceId));
+
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", keyable: 2, heldBefore: 1, scheduled: 1 },
+  });
+});
 
 test.each(["fails", "changes"])(
   "parked HUDOC items back off across retry batches when their slice verification %s",
@@ -6444,7 +6488,7 @@ test(
   async () => {
     await assertProperty(
       "a listed identity is held or accounted for before the source goes idle",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
           {
@@ -7044,7 +7088,9 @@ test("a turn cut short between two ledger writes leaves no date unrecorded below
         FOR EACH ROW WHEN (NEW.slice = '${day(-TIP_WINDOW_DAYS)}')
         EXECUTE FUNCTION refuse_owed_slice()`),
     );
-    expect(await rejectionOf(run())).toBeInstanceOf(Error);
+    expect(await rejectionOf(run())).toMatchObject({
+      cause: { message: "refused" },
+    });
   } finally {
     await db.execute(sql.raw("DROP FUNCTION refuse_owed_slice CASCADE"));
   }
@@ -7583,7 +7629,7 @@ test(
   async () => {
     await assertProperty(
       "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 40 }),
         fc.integer({ min: 1, max: 3 }),
         fc.integer({ min: 1, max: 12 }),
@@ -9212,7 +9258,7 @@ test(
     };
     await assertProperty(
       "over two workers' random hold, lapse, resume, sweep and restart sequences no walk outlives its maximum age, none expires while held, and no expired walk resumes",
-      fc.asyncProperty(holdSequence, async (steps) => {
+      fc.property(holdSequence, async (steps) => {
         const sourceId = await seedSource();
         await settleAllButNewestTip(sourceId);
         // Sixty rows, ten a turn: a walk spans several turns, so a resume
@@ -10003,9 +10049,23 @@ test("verification can paginate without losing the single-page owed order", asyn
 test(
   "publisher holds silence every request and leave reachable listed items within a bounded drain",
   async () => {
+    const adapterKey = ADAPTER_KEYS.PL_SN;
+    const served = async (fetchStage: "document" | "listing") => {
+      testFetchState.set(asFetchMock(async () => Response.json({})));
+      try {
+        const response = await fetchPublisher("https://sn.pl/fixture", {
+          adapterKey,
+          fetchStage,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+        });
+        await response.json();
+      } finally {
+        testFetchState.restore();
+      }
+    };
     await assertProperty(
       "publisher holds silence every request and leave reachable listed items within a bounded drain",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
             minLength: 1,
@@ -10022,7 +10082,7 @@ test(
           // about the tips, the parked retry and the holds between them.
           await settleHistory(sourceId, day(-slices.length));
           const refusal = await publisherSourceRefusalError({
-            adapterKey: ADAPTER_KEYS.COE_ECHR,
+            adapterKey,
             message: "Publisher declined the request",
           });
           const revised = hold > 60_000;
@@ -10034,7 +10094,7 @@ test(
             });
           }
           let at = NOW;
-          let until = 0;
+          let until: number | undefined;
           let requests = 0;
           const attempted = new Set<string>();
           const items = slices.flatMap((states, i) =>
@@ -10047,7 +10107,7 @@ test(
             ),
           );
           const request = () => {
-            expect(at.getTime()).toBeGreaterThanOrEqual(until);
+            expect(at.getTime()).toBeGreaterThanOrEqual(until ?? 0);
             requests += 1;
           };
           const attemptedThisTurn = new Set<string>();
@@ -10063,6 +10123,8 @@ test(
                 until = at.getTime() + hold;
                 throw refusal;
               }
+              await served("listing");
+              until = undefined;
               return {
                 totalPages: 1,
                 items: items
@@ -10086,29 +10148,39 @@ test(
                 throw refusal;
               }
               if (item.state === "slow") {
+                // PGlite dates the hold at refusal, even mid-turn.
                 at = new Date(at.getTime() + 5000);
+                setSystemTime(at);
               }
-              return item.state === "missing"
-                ? { type: "detail-unavailable" }
-                : {
-                    type: "built",
-                    decision: plainDecision(item.id, { revision: item.id }),
-                  };
+              if (item.state === "missing") {
+                return { type: "detail-unavailable" };
+              }
+              await served("document");
+              until = undefined;
+              return {
+                type: "built",
+                decision: plainDecision(item.id, { revision: item.id }),
+              };
             },
           };
           let sliceRetries: SliceRetrySchedule = new Map();
-          const run = async () =>
+          const run = async (sliceIngestBudget = budget) =>
             await atSystemTime(
               at,
               async () =>
                 await runUnitWith({
+                  adapterKey,
                   sourceId,
                   reconciliation,
                   sliceRetries,
                   now: () => at,
-                  sliceIngestBudget: budget,
+                  sliceIngestBudget,
                 }),
             );
+          expect(await rejectionOf(run(0))).toMatchObject({
+            message: expect.stringContaining("slice ingest budget"),
+          });
+          expect(requests).toBe(0);
           // The model behind the bound. Candidates take turns by last attempt,
           // so between two due-retry turns every other candidate takes at
           // most one: each tip (listed again once per hold window when the
@@ -10235,7 +10307,7 @@ test(
                 sourceId,
                 reason: "parked-retries",
                 slice: OWED_SLICE,
-                readerRevision: "owed:engine-fixture",
+                readerRevision: readerRevisionOf(adapterKey),
                 observedAt: at,
                 expiresAt: addUtcDays(at, 1),
                 phase: "listing",
@@ -10253,7 +10325,13 @@ test(
                   : { slice: day(0) },
               });
             }
-            if (until > at.getTime()) {
+            // db-await-in-loop: check both refusal and clearance on the persisted source
+            const [source] = await db
+              .select({ config: caseLawSources.config })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId));
+            expect(storedPublisherRefusalDeadline(source?.config)).toBe(until);
+            if (until !== undefined && until > at.getTime()) {
               const before = requests;
               at = new Date(until - 1);
               // db-await-in-loop: exercise the durable hold on a separate lease
@@ -10290,7 +10368,11 @@ test(
               .toSorted(),
           );
           for (const { id, state } of items) {
-            if (state === "always" || state === "missing") {
+            if (state !== "always" && state !== "missing") {
+              expect(parked.map(({ key }) => key)).not.toContain(
+                `document:${id}`,
+              );
+            } else {
               expect(parked).toContainEqual({
                 key: `document:${id}`,
                 status: RECONCILIATION_ITEM_STATUS.PARKED,
@@ -10419,8 +10501,8 @@ test("a publisher declining both details and listings stays held after every ref
     const requests = builds.length + listed.length;
     // db-await-in-loop: each refusal must fence the following lease
     const result = await run().catch((error: unknown) => error);
-    if (outcome === refusal) {
-      expect(result).toBe(refusal);
+    if (outcome instanceof AdapterFetchError) {
+      expect(result).toBe(outcome);
     } else {
       expect(result).toMatchObject(outcome);
     }
@@ -10720,7 +10802,7 @@ test(
   async () => {
     await assertProperty(
       "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         // Listed items per day, from the oldest tip upward: days past the
         // clock enter the window as it moves.
@@ -11440,4 +11522,533 @@ test(
     );
   },
   propertyTestTimeout(120_000),
+);
+
+test.each(["slice", "parked-retries", "staged slice"])(
+  "a preflight hold leaves the %s ledger idle",
+  async (unit) => {
+    const sourceId = await seedSource();
+    const payload = hudocListing("001-181900");
+    if (unit === "parked-retries") {
+      await seedFreshTip(sourceId);
+      await settleHistory(sourceId);
+      await seedItem(sourceId, `document:${payload.columns.itemid}`, {
+        status: RECONCILIATION_ITEM_STATUS.PARKED,
+        attempts: 1,
+        nextAttemptAt: NOW,
+        payload,
+      });
+    } else {
+      await settleAllButNewestTip(sourceId);
+    }
+    if (unit === "staged slice") {
+      const governor = busyAfter(Number.POSITIVE_INFINITY, () => NOW.getTime());
+      expect(
+        await runUnitAt(NOW, {
+          sourceId,
+          adapterKey: ADAPTER_KEYS.PL_UOKIK,
+          reconciliation: {
+            ...stubReconciliation,
+            listSlicePage: wideListing(day(0), 30, 3),
+          },
+          owedBatchLimits: { rows: 10, bytes: 1024 },
+          admitOwedBatch: yieldSecondBatch(governor.admitOwedBatch),
+        }),
+      ).toMatchObject({ type: "yielded" });
+      expect(await activeWalk(sourceId)).toBeDefined();
+    }
+    await seedDecision({
+      sourceId,
+      caseNumber: "2019/1",
+      sourceDocumentId: payload.columns.itemid,
+      fulltext: "The court grants the application.",
+      isListingOnly: false,
+    });
+    const ledger = async () => ({
+      text: await db
+        .select({ fulltext: caseLawDecisions.fulltext })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId)),
+      attempts: await db
+        .select({ attempts: caseLawSources.reconciliationAttempts })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId)),
+      slices: await db
+        .select()
+        .from(caseLawCoverageSlices)
+        .where(eq(caseLawCoverageSlices.sourceId, sourceId))
+        .orderBy(caseLawCoverageSlices.slice),
+      items: await itemStates(sourceId),
+      walk: await activeWalk(sourceId),
+    });
+    const before = await ledger();
+    const sliceRetries = new Map<string, number>();
+    const until = NOW.getTime() + MINUTE_IN_MS * 15;
+    const listSlicePage = mock(stubReconciliation.listSlicePage);
+    registerSharedPublisherGate();
+    try {
+      await atSystemTime(NOW, async () => {
+        expect(
+          await deferPublisherGate("uokik-gov-pl", until - NOW.getTime()),
+        ).toBe(until);
+        expect(
+          await runUnitWith({
+            adapterKey: ADAPTER_KEYS.PL_UOKIK,
+            sourceId,
+            sliceRetries,
+            reconciliation: { ...hudocReviewWalk([payload]), listSlicePage },
+          }),
+        ).toEqual({ type: "idle" });
+      });
+    } finally {
+      registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
+    }
+    expect(listSlicePage).toHaveBeenCalledTimes(0);
+    expect(sliceRetries.size).toBe(0);
+    expect(await ledger()).toEqual(before);
+    const [source] = await db
+      .select({ config: caseLawSources.config })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    expect(storedPublisherRefusalDeadline(source?.config)).toBe(until);
+  },
+);
+
+test.each(
+  ["parked-retries", "textless-detail-rechecks"].flatMap((unit) =>
+    [403, 429, 451].flatMap((status) =>
+      (status === 429 ? [true] : [true, false])
+        .map((repeated) => ({ unit, status, repeated, gap: "none" }))
+        .concat(
+          status === 403
+            ? [
+                "stored",
+                "timeout",
+                "body-timeout",
+                "late-timeout",
+                "empty",
+                "server",
+              ].map((gap) => ({
+                unit,
+                status,
+                repeated: true,
+                gap,
+              }))
+            : [],
+        ),
+    ),
+  ),
+)(
+  "consecutive document refusals %o",
+  async ({ unit, status, repeated, gap }) => {
+    // Even if the fourth document was refused in an earlier unit, a new pair holds the source.
+    const sourceId = await seedSource({
+      [PUBLISHER_REFUSED_ITEM]: "document:1004",
+    });
+    await seedFreshTip(sourceId);
+    await settleHistory(sourceId);
+    const ids = ["1001", "1002", "1003", "1004", "1005"];
+    if (unit === "parked-retries") {
+      for (const [index, id] of ids.entries()) {
+        // db-await-in-loop: seed the due queue in document order
+        await seedItem(sourceId, `document:${id}`, {
+          status: RECONCILIATION_ITEM_STATUS.PARKED,
+          attempts: 1,
+          nextAttemptAt: new Date(NOW.getTime() - ids.length + index),
+          payload: id,
+        });
+      }
+    } else {
+      await db.insert(caseLawDecisions).values(
+        ids.map((id) => ({
+          id: createSafeId<"caseLawDecision">(),
+          sourceId,
+          caseNumber: `T-${id}`,
+          sourceDocumentId: id,
+          court: FIXTURE_COURT,
+          country: "CZE",
+          language: FIXTURE_LANGUAGE,
+          metadata: { ...storedMetadata(true), documentAbsence: "unread" },
+          sourceRaw: id,
+          updatedAt: addUtcDays(NOW, -8),
+        })),
+      );
+    }
+    const adapterKey = ADAPTER_KEYS.PL_SN;
+    const responses =
+      gap === "none"
+        ? [status, 200, status, repeated ? status : 200, 200]
+        : [status, ...(gap === "stored" ? [] : [500]), 451, 200, 200];
+    let buildAttempts = 0;
+    const afterServed = status === 429 ? 1 : ids.length - Number(repeated);
+    const afterGap = gap === "stored" ? 2 : 3;
+    const expectedRequests = gap === "none" ? afterServed : afterGap;
+    const request = mock(async () => {
+      const current = responses.shift();
+      if (current === 200) {
+        return new Response("Soud rozhodl takto: žaloba se zamítá.");
+      }
+      if (current === 500 && gap === "empty") {
+        return new Response("");
+      }
+      if (
+        current === 500 &&
+        (gap === "body-timeout" || gap === "late-timeout")
+      ) {
+        let first = true;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (first && gap === "late-timeout") {
+                first = false;
+                controller.enqueue(new TextEncoder().encode("Soud rozhodl"));
+                return;
+              }
+              controller.error(new DOMException("Timed out", "TimeoutError"));
+            },
+          }),
+        );
+      }
+      if (current === 500 && gap === "timeout") {
+        return await Promise.reject(
+          new DOMException("Timed out", "TimeoutError"),
+        );
+      }
+      return new Response(null, {
+        status: current ?? panic("Unexpected document read"),
+      });
+    });
+    const build = async (id: unknown): Promise<ReconciliationBuildOutcome> => {
+      if (typeof id !== "string") {
+        panic("Expected the seeded document id");
+      }
+      buildAttempts++;
+      if (buildAttempts === 2 && gap === "stored") {
+        return { type: "unkeyable" } as const;
+      }
+      const response = await fetchPublisher(`https://sn.pl/document/${id}`, {
+        adapterKey,
+        fetchStage: "document",
+        refusalMode: "stop-rate-limit",
+        ...(gap === "none"
+          ? { retryPolicy: "publisher-backoff" as const }
+          : {}),
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      });
+      const text = await response.text();
+      if (!response.ok || !text) {
+        return { type: "detail-unavailable" };
+      }
+      return {
+        type: "built",
+        decision: plainTextIngestionResult({
+          ...plainDecision(id),
+          caseNumber: `T-${id}`,
+          sourceRaw: id,
+          fulltext: text,
+        }),
+      };
+    };
+    const reconciliation: SourceReconciliation = {
+      ...stubReconciliation,
+      buildDecision: build,
+      textlessHeldRecheck: {
+        metadataKey: "documentAbsence",
+        values: ["unread"],
+        minimumAgeDays: 7,
+        perWorkUnitLimit: ids.length,
+        buildDecisionFromStored: async ({ sourceDocumentId }) =>
+          await build(sourceDocumentId),
+      },
+    };
+    const fake = startFakeS3();
+    testFetchState.set(asFetchMock(request));
+    try {
+      const run = async () =>
+        await runUnitAt(NOW, { adapterKey, sourceId, reconciliation });
+      expect(await run()).toMatchObject({
+        type: "worked",
+        summary: { unit },
+      });
+      expect(request).toHaveBeenCalledTimes(expectedRequests);
+      const [source] = await db
+        .select({ config: caseLawSources.config })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId));
+      if (unit === "textless-detail-rechecks") {
+        const rows = await db
+          .select({
+            at: caseLawDecisions.textlessDetailRecheckedAt,
+            raw: caseLawDecisions.sourceRaw,
+            key: caseLawDecisions.sourceRawS3Key,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId));
+        expect(
+          new Set(
+            rows.map(({ raw, key }) => {
+              if (raw !== null) {
+                return raw;
+              }
+              const stored = [...fake.objects].find(
+                ([path]) => key !== null && path.endsWith(`/${key}`),
+              )?.[1];
+              return typeof stored === "string"
+                ? stored
+                : new TextDecoder().decode(stored?.bytes);
+            }),
+          ),
+        ).toEqual(new Set(ids));
+        expect(rows.filter((row) => row.at === null)).toHaveLength(
+          gap === "none" ? ids.length - afterServed : 2,
+        );
+      }
+      if (!repeated) {
+        expect(storedPublisherRefusalDeadline(source?.config)).toBeUndefined();
+        return;
+      }
+      expect(
+        storedPublisherRefusalDeadline(source?.config) ?? 0,
+      ).toBeGreaterThan(NOW.getTime());
+      expect(await run()).toEqual({ type: "idle" });
+      expect(request).toHaveBeenCalledTimes(expectedRequests);
+    } finally {
+      testFetchState.restore();
+      fake.stop();
+    }
+  },
+);
+
+test("a built decision clears the expired stored hold even when assembled locally", async () => {
+  const until = NOW.getTime() - 1;
+  const sourceId = await seedSource({ [PUBLISHER_REFUSAL_UNTIL]: until });
+  await seedFreshTip(sourceId);
+  await settleHistory(sourceId);
+  await seedItem(sourceId, "document:1001", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(until),
+    payload: "1001",
+  });
+  const result = await runUnitAt(NOW, {
+    sourceId,
+    adapterKey: ADAPTER_KEYS.PL_SN,
+    reconciliation: {
+      ...stubReconciliation,
+      buildDecision: async () => ({
+        type: "built",
+        decision: plainDecision("1001"),
+      }),
+    },
+  });
+  expect(result).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", written: 1 },
+  });
+  const [stored] = await db
+    .select({ config: caseLawSources.config })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  expect(storedPublisherRefusalDeadline(stored?.config)).toBeUndefined();
+});
+
+test("reconciliation passes two refused neighbours after the hold", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const adapterKey = ADAPTER_KEYS.PL_SN;
+  const sent: string[] = [];
+  let serving = false;
+  const fake = startFakeS3();
+  testFetchState.set(
+    asFetchMock(async (input: string | URL | Request) => {
+      const id = new URL(
+        input instanceof Request ? input.url : input,
+      ).pathname.slice(1);
+      sent.push(id);
+      return new Response("Decision", {
+        status: !serving && ["60002", "60003"].includes(id) ? 403 : 200,
+      });
+    }),
+  );
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 10, 1),
+    buildDecision: async (id) => {
+      if (typeof id !== "string") {
+        panic("expected id");
+      }
+      const response = await fetchPublisher(`https://sn.pl/${id}`, {
+        adapterKey,
+        fetchStage: "document",
+        refusalMode: "stop-rate-limit",
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      });
+      if (!response.ok) {
+        return { type: "detail-unavailable" };
+      }
+      return {
+        type: "built",
+        decision: plainTextIngestionResult({
+          ...plainDecision(id),
+          caseNumber: `T-${id}`,
+          sourceRaw: id,
+          fulltext: await response.text(),
+        }),
+      };
+    },
+  };
+  try {
+    let at = NOW;
+    const history = [];
+    for (let turn = 0; turn < 3; turn++) {
+      // db-await-in-loop: each turn starts after the preceding hold
+      const result = await runUnitAt(at, {
+        sourceId,
+        adapterKey,
+        reconciliation,
+      });
+      const [source] = await db
+        .select({ config: caseLawSources.config })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, sourceId));
+      const until = storedPublisherRefusalDeadline(source?.config);
+      const states = await itemStates(sourceId);
+      history.push({
+        sent: sent.splice(0),
+        minutes: until ? (until - at.getTime()) / 60_000 : 0,
+        states: states.map((row) => row.status),
+        result,
+      });
+      if (turn > 0 && !until) {
+        break;
+      }
+      if (until) {
+        at = new Date(until + 1);
+      }
+    }
+    expect(history).toMatchObject([
+      { sent: [], minutes: 0, result: { summary: { scheduled: 10 } } },
+      {
+        sent: ["60000", "60001", "60002", "60003"],
+        minutes: 15,
+        result: { summary: { written: 2, parked: 2, deferred: 6 } },
+      },
+      {
+        sent: ["60004", "60005", "60006", "60007", "60008", "60009"],
+        minutes: 0,
+        result: { summary: { written: 6 } },
+        states: ["parked", "parked"],
+      },
+    ]);
+    const parked = await itemStates(sourceId);
+    expect(parked.map((row) => row.lastError)).toEqual([
+      "publisher-refusal",
+      "publisher-refusal",
+    ]);
+    const due = Math.max(
+      ...parked.map(
+        (row) => row.nextAttemptAt?.getTime() ?? panic("missing retry"),
+      ),
+    );
+    expect(due).toBeGreaterThan(at.getTime());
+    serving = true;
+    await runUnitAt(new Date(due), { sourceId, adapterKey, reconciliation });
+    expect(sent.toSorted()).toEqual(["60002", "60003"]);
+    expect(await itemStates(sourceId)).toEqual([]);
+    const decisions = await db
+      .select({ id: caseLawDecisions.sourceDocumentId })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+    expect(
+      decisions.map((row) => row.id ?? panic("missing document id")).toSorted(),
+    ).toEqual(
+      Array.from({ length: 10 }, (_, i) => String(WIDE_LISTING_BASE + i)),
+    );
+  } finally {
+    testFetchState.restore();
+    fake.stop();
+  }
+});
+test.each([
+  { status: 401, result: "pending", reason: "part-unavailable" },
+  { status: 403, result: "throw", reason: "publisher-refusal" },
+  { status: 451, result: "listing", reason: "publisher-refusal" },
+  { status: 404, result: "throw", reason: "AdapterFetchError" },
+  { status: 410, result: "listing", reason: "listing-revision-not-applied" },
+])(
+  "park reason after HTTP $status and $result",
+  async ({ status, result, reason }) => {
+    const sourceId = await seedSource();
+    await settleAllButNewestTip(sourceId);
+    const adapterKey = ADAPTER_KEYS.PL_SN;
+    const id = String(WIDE_LISTING_BASE);
+    if (result === "listing") {
+      await seedDecision({
+        sourceId,
+        caseNumber: id,
+        isListingOnly: false,
+        sourceDocumentId: id,
+        fulltext: "Held ruling",
+        stated: { revision: "prior" },
+      });
+    }
+    testFetchState.set(asFetchMock(async () => new Response(null, { status })));
+    const fake = startFakeS3();
+    try {
+      const run = async () =>
+        await runUnitAt(NOW, {
+          sourceId,
+          adapterKey,
+          reconciliation: {
+            ...stubReconciliation,
+            storedListingRevisionKey: "revision",
+            listSlicePage: wideListing(day(0), 1, 1),
+            buildDecision: async () => {
+              await fetchPublisher(`https://sn.pl/${id}`, {
+                adapterKey,
+                fetchStage: "document",
+                refusalMode: "stop-rate-limit",
+                timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+              });
+              const failure = new AdapterFetchError({
+                adapterKey,
+                cursor: null,
+                message: "Ruling unavailable",
+                httpStatus: status,
+              });
+              if (result === "throw") {
+                throw failure;
+              }
+              if (result === "pending") {
+                return {
+                  type: "detail-unavailable",
+                  pendingPart: {
+                    part: "notice",
+                    countsAttempt: true,
+                    failure,
+                    outcome: {
+                      type: "unavailable",
+                      scope: "part",
+                      cause: { kind: "status", status },
+                      consecutiveCycles: 1,
+                    },
+                  },
+                };
+              }
+              return {
+                type: "built",
+                decision: { ...plainDecision(id), isListingOnly: true },
+              };
+            },
+          },
+        });
+      await run();
+      await run();
+      expect((await itemStates(sourceId)).map((row) => row.lastError)).toEqual([
+        reason,
+      ]);
+    } finally {
+      fake.stop();
+    }
+  },
 );

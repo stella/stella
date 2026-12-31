@@ -31,8 +31,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/folio-collab/snapshot-store.ts",
+    type: "revision",
+    fields: ["expectedGeneration", "expectedSnapshotRevision"],
   },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

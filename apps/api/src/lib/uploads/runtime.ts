@@ -56,7 +56,7 @@ export const uploadTimeline = (issuedAt: Date): UploadTimeline => {
   };
 };
 
-type TmpUploadKeyProps = {
+export type TmpUploadKeyProps = {
   organizationId: SafeId<"organization">;
   uploadId: SafeId<"pendingUpload">;
   workspaceId: SafeId<"workspace">;

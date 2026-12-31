@@ -64,9 +64,16 @@ const verifyUnsubscribeCaller = (
 const UNSUBSCRIBE_SCOPES = ["kind", "all"] as const;
 type UnsubscribeScope = (typeof UNSUBSCRIBE_SCOPES)[number];
 
-/** What the page shows: which emails are off now, or that the link expired. */
+/**
+ * What the page shows: which emails are off now, or that the link expired.
+ * The kind is null for a retired one, which has no name to show.
+ */
 type UnsubscribeOutcome =
-  | { status: "unsubscribed"; kind: NotificationKind; scope: UnsubscribeScope }
+  | {
+      status: "unsubscribed";
+      kind: NotificationKind | null;
+      scope: UnsubscribeScope;
+    }
   | { status: "expired" };
 
 /** Changes one person's notification preferences; null when no account. */
@@ -119,16 +126,25 @@ export const createUnsubscribeFromEmail = ({
       if (caller.status === "expired") {
         return Result.ok<UnsubscribeOutcome>({ status: "expired" });
       }
+      const { kind, userId } = caller;
       const scope = body?.scope ?? "kind";
+      if (kind === null && scope === "kind") {
+        // No email of a retired kind is sent, so there is nothing to turn off.
+        return Result.ok<UnsubscribeOutcome>({
+          status: "unsubscribed",
+          kind,
+          scope,
+        });
+      }
       yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await changeOverrides(caller.userId, (current) =>
-              scope === "all"
+            await changeOverrides(userId, (current) =>
+              kind === null || scope === "all"
                 ? withEveryEmailOff(current)
                 : withNotificationChannel(
                     current,
-                    caller.kind,
+                    kind,
                     NOTIFICATION_CHANNEL.EMAIL,
                     false,
                   ),
@@ -147,7 +163,7 @@ export const createUnsubscribeFromEmail = ({
       );
       return Result.ok<UnsubscribeOutcome>({
         status: "unsubscribed",
-        kind: caller.kind,
+        kind,
         scope,
       });
     },

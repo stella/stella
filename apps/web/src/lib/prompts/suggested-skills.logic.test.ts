@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { suggestedSkillsFrom } from "./suggested-skills.logic";
+import {
+  suggestedSkillsFrom,
+  suggestionsForChat,
+} from "./suggested-skills.logic";
 import type { SuggestedSkill } from "./use-suggested-skills";
 
 const retry = async () => await Promise.reject(new Error("not called"));
@@ -11,13 +14,22 @@ const skill = {
   scope: "team",
   name: "Review the lease",
   command: "review-lease",
-  body: "Check the break clause.",
+  slug: "lease-review",
+  icon: "cap",
+  usage: {
+    uses: 0,
+    people: 0,
+    weekly: Array.from({ length: 13 }, () => 0),
+    allTime: { uses: 0, lastUsedAt: null },
+  },
+  description: "Check the break clause.",
   lastChange: { type: "unknown" },
 } satisfies SuggestedSkill;
 
 test("skills still being read are pending, not none", () => {
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: false,
       skills: [],
       view: { type: "pending" },
@@ -25,13 +37,34 @@ test("skills still being read are pending, not none", () => {
   ).toEqual({ type: "pending" });
 });
 
+test("the last page waits for skill availability before settling empty", () => {
+  const page = { hasNextPage: false, skills: [], view: loadedPage };
+  expect(suggestedSkillsFrom({ ...page, availabilityPending: true })).toEqual({
+    type: "pending",
+  });
+  expect(suggestedSkillsFrom({ ...page, availabilityPending: false })).toEqual({
+    type: "loaded",
+    feedback: loadedPage,
+    skills: [],
+  });
+});
+
 test("a page with nothing to offer stays pending while another page can", () => {
   expect(
-    suggestedSkillsFrom({ hasNextPage: true, skills: [], view: loadedPage })
-      .type,
+    suggestedSkillsFrom({
+      availabilityPending: false,
+      hasNextPage: true,
+      skills: [],
+      view: loadedPage,
+    }).type,
   ).toBe("pending");
   expect(
-    suggestedSkillsFrom({ hasNextPage: false, skills: [], view: loadedPage }),
+    suggestedSkillsFrom({
+      availabilityPending: false,
+      hasNextPage: false,
+      skills: [],
+      view: loadedPage,
+    }),
   ).toEqual({ type: "loaded", feedback: loadedPage, skills: [] });
 });
 
@@ -42,6 +75,7 @@ test("a failed page read settles the suggestions with its error", () => {
   } as const;
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: true,
       skills: [],
       view: failedNextPage,
@@ -53,16 +87,43 @@ test("a failed page read settles the suggestions with its error", () => {
     retry,
   } as const;
   expect(
-    suggestedSkillsFrom({ hasNextPage: false, skills: [], view: failedRead }),
+    suggestedSkillsFrom({
+      availabilityPending: true,
+      hasNextPage: false,
+      skills: [],
+      view: failedRead,
+    }),
   ).toEqual({ type: "error", feedback: failedRead });
 });
 
 test("found suggestions show even while later pages load", () => {
   expect(
     suggestedSkillsFrom({
+      availabilityPending: false,
       hasNextPage: true,
       skills: [skill],
       view: loadedPage,
     }),
   ).toEqual({ type: "loaded", feedback: loadedPage, skills: [skill] });
+});
+
+test("suggestions skip hidden, blocked and out-of-scope skills", () => {
+  const installed = ["blocked", "hidden", "outside", "ready"].map((id) => ({
+    ...skill,
+    id,
+    slug: id,
+    enabled: true,
+    origin: "authored" as const,
+    updatedBy: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  }));
+  expect(suggestionsForChat([{ installed }], undefined)).toEqual([]);
+  expect(
+    suggestionsForChat([{ installed }], {
+      hidden: new Set(["hidden"]),
+      blockedHere: new Map([["blocked", []]]),
+      catalogIds: new Set(["blocked", "hidden", "ready"]),
+    }).map((row) => row.id),
+  ).toEqual(["ready"]);
 });

@@ -174,20 +174,22 @@ describe("chat execution admission owns settlement independently of transport re
         expect(Result.isError(acquired)).toBe(true);
         if (Result.isError(acquired)) {
           const refusal = ACTION_ADMISSION_REFUSALS[error.code];
-          expect(acquired.error).toMatchObject({
-            status: refusal.status,
-            code: error.code,
-            message: refusal.message,
-            retryable: refusal.retryable,
-            contactUrl:
-              reason === "period_exhausted" ||
-              reason === "daily_exhausted" ||
-              reason === "not_enabled" ||
-              reason === "not_on_plan"
-                ? contactUrl
-                : undefined,
-            cause: error,
-          });
+          expect(acquired.error).toEqual(
+            expect.objectContaining({
+              status: refusal.status,
+              code: error.code,
+              message: refusal.message,
+              retryable: refusal.retryable,
+              contactUrl:
+                reason === "period_exhausted" ||
+                reason === "daily_exhausted" ||
+                reason === "not_enabled" ||
+                reason === "not_on_plan"
+                  ? contactUrl
+                  : undefined,
+              cause: error,
+            }),
+          );
         }
       }
     }

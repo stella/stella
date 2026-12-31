@@ -259,6 +259,10 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "A member sees where a chat's files were saved on every deployment that serves chat",
   ],
   [
+    "/v1/chat/agent-permissions",
+    "What a member lets the agents on their computers do without asking is listed, added and removed on every deployment that serves chat; it takes effect only in a run on a paired computer",
+  ],
+  [
     "/v1/chat/browser-site-grants",
     "A member's standing website approvals for chat's browser actions are listed, added and removed on every deployment that serves chat; the browser tool itself needs the member's paired extension",
   ],

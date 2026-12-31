@@ -101,9 +101,11 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -200,6 +202,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/legal-atlas/src/*",
     "packages/locales/src/*",
     "packages/money/src/cents.ts",
+    "packages/money/src/display.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
     "packages/money/src/minor-unit-amount.ts",
@@ -403,7 +406,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/*",
     "apps/api/src/lib/files/pdf-signing/session-predicates.ts",
     "apps/api/src/lib/files/pdf-signing/timestamp-authority-urls.ts",
-    "apps/api/src/lib/flows/*",
+    "apps/api/src/lib/flows/flow-types.ts",
     "apps/api/src/lib/hosted-usage-provider/replay-audit.ts",
     "apps/api/src/lib/legal-search/*",
     "apps/api/src/lib/library/last-editor.ts",
@@ -565,6 +568,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/api-contract/src/api-date.ts",
     "packages/api-contract/src/desktop-handoff.ts",
     "packages/api-contract/src/destination-port.ts",
+    "packages/api-contract/src/edge-headers.ts",
     "packages/api-contract/src/notifications.ts",
     "packages/api-contract/src/outlook-client.ts",
     "packages/api-contract/src/public-site.ts",
@@ -581,6 +585,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/sha256/src/bun.ts",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
   ],
   "failure-tags": ["scripts/generated-artifacts.ts"],
@@ -594,6 +599,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "mcp-app-contracts": [
     "scripts/mcp-app-build-inputs.ts",
+    "packages/scripts/src/generation-output.ts",
     "packages/scripts/src/generation-reads.ts",
     "packages/scripts/src/input-hash-memo.ts",
     "apps/api/package.json",
@@ -649,6 +655,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/text-normalize/src/*",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
     "apps/api/src/lib/case-law/doctrine.ts",
     "packages/legal-morphology/src/dictionary.ts",
@@ -724,6 +731,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/api-contract/src/api-date.ts",
     "packages/api-contract/src/desktop-handoff.ts",
     "packages/api-contract/src/destination-port.ts",
+    "packages/api-contract/src/edge-headers.ts",
     "packages/api-contract/src/notifications.ts",
     "packages/api-contract/src/outlook-client.ts",
     "packages/api-contract/src/public-site.ts",
@@ -741,6 +749,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/sha256/src/bun.ts",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
   ],
   "skill-manifests": [
@@ -757,9 +766,11 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-source-hash.ts",
   ],
   "status-tables": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -856,6 +867,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/legal-atlas/src/*",
     "packages/locales/src/*",
     "packages/money/src/cents.ts",
+    "packages/money/src/display.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
     "packages/money/src/minor-unit-amount.ts",
@@ -894,9 +906,11 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/oxlint-presets/*",
   ],
   "transition-triggers": [
+    "packages/ui/src/skill-icon.ts",
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -1004,6 +1018,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/legal-atlas/src/*",
     "packages/locales/src/*",
     "packages/money/src/cents.ts",
+    "packages/money/src/display.ts",
     "packages/money/src/format.ts",
     "packages/money/src/index.ts",
     "packages/money/src/minor-unit-amount.ts",
@@ -1584,6 +1599,9 @@ const GENERATOR_DECLARATIONS = [
       "scripts/api-test-impact.ts",
       // The import graph's module loads these with it.
       "scripts/api-test-shard-plan.ts",
+      "scripts/derived-output-changes.ts",
+      "scripts/generated-files.ts",
+      "scripts/mcp-app-build-inputs.ts",
       "scripts/plan-output-codec.ts",
       "scripts/offline-check-startup.ts",
       "scripts/valkey-acl-manifest.ts",
@@ -1614,6 +1632,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ui/src/styles/theme.css",
+      "packages/ui/src/styles/text-scale-theme.css",
       // The sign-in sky's phases, which the generator reads the tints for.
       "packages/ui/src/lib/auth-sky.logic.ts",
       "scripts/generate-mobile-ui-theme.ts",
@@ -1712,6 +1731,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/ui/src/icons.ts",
       "packages/ui/src/lib/utils.ts",
       "packages/ui/src/styles/theme.css",
+      "packages/ui/src/styles/text-scale-theme.css",
       // The tab icon the loopback pages inline.
       "apps/web/public/favicon.svg",
       // The lucide, React and Tailwind versions the lockfile pins.
@@ -2062,6 +2082,7 @@ const GENERATOR_DECLARATIONS = [
         "scripts/generated-files.ts",
         "scripts/api-test-impact.ts",
         "scripts/api-test-shard-plan.ts",
+        "scripts/derived-output-changes.ts",
         "scripts/plan-output-codec.ts",
         "apps/api/src/tests/helpers/*.ts",
         "apps/api/src/tests/module-mock-batching.ts",
@@ -3313,7 +3334,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "nearby-countries",
     outputKind: "committed",
-    outputs: ["apps/web/src/i18n/generated/nearby-countries.ts"],
+    outputs: [
+      "apps/web/src/i18n/generated/nearby-countries.ts",
+      "apps/api/src/lib/primary-zones.gen.json",
+    ],
     // The map and the CLDR tables come from the packages the lockfile pins.
     inputs: ["package.json", "scripts/generate-nearby-countries.ts"],
     checkInputs: [

@@ -51,10 +51,15 @@
     "aiUseOriginal": "Usar el original",
     "allActivity": "Toda la actividad",
     "appNameOnlyApps": "Aplicaciones que registran solo el nombre",
+    "batchCheck": "Consultar los partes de horas",
+    "batchClosed": "No se pudieron comprobar estas entradas.",
     "batchCreated": "{count, plural, one {# borrador creado} other {# borradores creados}}",
+    "batchDismiss": "Quitar de esta lista",
+    "batchDismissDetails": "Los detalles se quitarán de este equipo. No se borrará nada en los partes de horas.",
     "batchFailed": "No se pudieron crear los borradores. Inténtelo de nuevo.",
     "batchMissingRate": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
     "batchMissingRateAskAdministrator": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
+    "batchUnconfirmed": "Estos registros de tiempo aún no se han confirmado.",
     "billingDraftsForgetPreference": "Olvidar la preferencia",
     "billingDraftsGranted": "Redacta las descripciones de tus registros de tiempo.",
     "billingDraftsManaged": "Tu organización ha desactivado los borradores de stella IA en este ordenador.",
@@ -143,7 +148,7 @@
     "deletionOnly": "La actividad guardada no se puede abrir porque la clave que la desbloquea ya no está en este ordenador. Puede borrar la actividad guardada y los borradores sin terminar para empezar de nuevo.",
     "detailsManaged": "Tu organización ha desactivado los títulos de ventanas y los documentos en este ordenador. Los nombres de las aplicaciones se siguen registrando.",
     "detailsUnavailable": "Los detalles no están disponibles en este dispositivo. Los nombres de las aplicaciones se siguen registrando.",
-    "detectCalls": "Registrar llamadas",
+    "detectCalls": "Medir el tiempo en llamadas",
     "detectCallsDescription": "El tiempo en que una aplicación de llamadas compatible o un navegador usa tu micrófono cuenta como llamada. Nunca se graba audio.",
     "disclosure": {
       "aiDraftInputs": {
@@ -159,26 +164,29 @@
         "titles": "los títulos de ventana y nombres de documentos registrados"
       },
       "aiDraftProvider": "al proveedor de IA que usa tu despacho, o al de stella IA",
-      "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día cuando quieras.",
+      "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día.",
       "never": {
         "audio": "Sonido del micrófono",
-        "keystrokes": "Pulsaciones de teclas o texto escrito",
-        "screen": "Capturas o contenido de la pantalla",
+        "keystrokes": "Pulsaciones de teclas",
+        "screen": "Contenido de la pantalla",
         "webAddresses": "Direcciones web completas"
       },
       "neverTitle": "Nunca se registra",
       "recorded": {
-        "activeTime": "Solo el tiempo activo; la inactividad queda fuera",
-        "app": "Qué aplicación está en primer plano, cada pocos segundos",
-        "browserTitles": "Títulos de pestañas y dominios, solo en los navegadores que permitas",
-        "calls": "Tiempo en llamadas, salvo que lo desactives",
-        "detailsMac": "Títulos de ventanas y la ruta completa de cada documento abierto, carpetas incluidas, solo si los eliges",
-        "detailsPc": "Títulos de ventanas, solo si los eliges"
+        "activeTime": "Tiempo activo, no inactivo",
+        "app": "La app en primer plano",
+        "browserTitles": "Títulos de pestañas y dominios en navegadores permitidos",
+        "calls": "Tiempo en llamadas, salvo si se desactiva",
+        "detailsMac": "Títulos de ventanas y rutas de documentos, si lo eliges",
+        "detailsPc": "Títulos de ventanas, si lo eliges"
       },
       "recordedTitle": "Qué se registra",
       "sent": {
-        "aiDrafts": "Borradores de stella IA que pidas, una vez permitidos. Para cada uno, stella IA usa: {inputs}. Todo va {provider} solo para redactar el borrador; stella no guarda el borrador ni lo que se envió para él.",
-        "timeEntries": "Registros de tiempo que crees: asunto, fecha, duración, descripción (que puede nombrar ventanas y documentos), si es facturable y los códigos de facturación que tenga"
+        "aiDrafts": "Borradores de IA que pidas",
+        "aiDraftsDetail": "Una vez permitidos, cada borrador envía: {inputs}. Todo va {provider} solo para redactar el borrador; stella no guarda el borrador ni lo que se envió para él.",
+        "aiDraftsTitle": "Borradores de IA",
+        "timeEntries": "Registros de tiempo que crees",
+        "timeEntriesDetail": "Asunto, fecha, duración, descripción (que puede nombrar ventanas y documentos), si es facturable y los códigos de facturación que tenga."
       },
       "sentTitle": "Qué sale de este ordenador",
       "storedMac": "Cifrado en este Mac, solo para su cuenta",
@@ -187,6 +195,16 @@
     "draftMarkerFailed": "Los borradores se crearon, pero este ordenador no pudo guardar constancia de ello. Vuelva a intentarlo para terminar; ningún borrador se crea dos veces.",
     "draftedEntry": "Borrador creado",
     "draftedRange": "{range} · en borrador",
+    "durationField": {
+      "hint": "Por ejemplo, 1:30, 1,5 o 90 min",
+      "hours": "Horas",
+      "minutes": "Minutos",
+      "notWhole": "No equivale a minutos enteros.",
+      "pick": "Elegir horas y minutos",
+      "tooLong": "Una entrada puede tener como máximo 24 horas.",
+      "unclear": "Escriba una duración como 1:30, 1,5 o 90 min.",
+      "zero": "Introduzca una duración mayor que cero."
+    },
     "durationHoursMinutes": "{hours} h {minutes} min",
     "durationMinutes": "{minutes} min",
     "durationUnderMinute": "Menos de 1 min",
@@ -207,7 +225,7 @@
     "entryTimeRecorded": "registrado: {worked}, a facturar: {billed}",
     "entryTimeSelected": "seleccionado: {worked}, a facturar: {billed}",
     "entryTimeSet": "trabajado: {worked}, a facturar: {billed}",
-    "entryWorked": "Minutos trabajados",
+    "entryWorked": "Tiempo trabajado",
     "errorCopy": "No se pudo copiar el resumen. Inténtelo de nuevo.",
     "errorMatterSearch": "No se pudieron cargar los asuntos. Pruebe otra búsqueda.",
     "errorRead": "No se pudo cargar la actividad. Cierre esta ventana y vuelva a abrirla.",
@@ -294,7 +312,6 @@
     "pendingRetry": "Reintentar la creación de borradores",
     "previousDay": "Día anterior",
     "rangeBreakdown": "Dónde se registró este tiempo",
-    "rangeDraftedLeftOut": "{duration}, sin contar el tiempo ya en borrador",
     "rangeEmpty": "No se registró nada en este intervalo.",
     "rangeEndBeforeStart": "Elija una hora de fin posterior al inicio.",
     "rangeMostlyUnmatched": "La mayor parte de este intervalo no pertenece a ningún asunto, por eso no hay ninguno preseleccionado.",
@@ -429,6 +446,7 @@
     "writeDescription": "Introduzca una descripción para este registro."
   },
   "agentSubscriptions": {
+    "actions": "Acciones de {name}",
     "antigravity": {
       "checkAgain": "Comprobar de nuevo",
       "checkFailed": "No se pudo comprobar el inicio de sesión. Vuelve a comprobarlo en un momento.",
@@ -464,6 +482,10 @@
     },
     "continueAs": "Continuar como {email}",
     "enterCallbackAddress": "Pegue la dirección completa de la pestaña del navegador donde inició sesión.",
+    "expiredNotice": {
+      "body": "stella podrá volver a usarlo cuando inicies sesión.",
+      "title": "Vuelve a iniciar sesión en {tool}"
+    },
     "failure": {
       "browserUnavailable": "No se pudo abrir el navegador. Inténtalo de nuevo.",
       "callbackUnavailable": "No se pudo preparar el inicio de sesión en este ordenador. Inténtalo de nuevo.",
@@ -482,6 +504,7 @@
     "finishingSignIn": "Finalizando el inicio de sesión…",
     "install": {
       "activeStays": "Se sigue usando la versión {version}.",
+      "cancel": "Cancelar instalación",
       "downloading": "Descargando {name} {version}: {percent} %",
       "failure": {
         "download": "No se pudo descargar {name}. Comprueba tu conexión a internet e inténtalo de nuevo.",
@@ -495,8 +518,7 @@
       "verifying": "Comprobando {name} {version}"
     },
     "manageUsage": "Gestionar uso",
-    "needsReconnect": "Tu conexión con ChatGPT ha caducado. Vuelve a iniciar sesión para seguir usando tu plan.",
-    "notSignedIn": "Sin sesión iniciada",
+    "needsReconnect": "Sesión caducada. Vuelve a iniciar sesión.",
     "notice": {
       "actionFailed": "No ha funcionado. Inténtalo de nuevo.",
       "pasteRejected": "Esta dirección no corresponde al inicio de sesión actual. Copia la dirección completa de la pestaña del navegador que se abrió.",
@@ -504,20 +526,19 @@
     },
     "pasteDescription": "Si el navegador muestra una página de error después de iniciar sesión, copia su dirección y pégala aquí.",
     "pasteSubmit": "Terminar inicio de sesión",
-    "sectionDescription": "Usa tus propios planes de IA para los agentes locales de stella. El uso se descuenta de cada plan, aparte de tu suscripción a stella.",
+    "sectionDescription": "Conecta tus suscripciones actuales. El uso cuenta para esas suscripciones, no para la de stella.",
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "signedIn": "Sesión iniciada",
-    "signedInAs": "Sesión iniciada como {email}",
     "signingIn": "Termina de iniciar sesión en tu navegador.",
     "title": "Suscripciones de IA",
     "useDifferentAccount": "Usar otra cuenta"
   },
   "agentsEnding": {
-    "ending": "Deteniendo los agentes en este ordenador…",
+    "ending": "Deteniendo las tareas de IA en este ordenador…",
     "notEndedBody": "stella no ha podido detenerlo y sigue intentándolo. Para detenerlo ahora, reinicia el ordenador.",
-    "severalStillWorking": "Hay agentes que siguen trabajando en este ordenador.",
-    "stillWorking": "Un agente sigue trabajando en este ordenador.",
+    "severalStillWorking": "Aún hay tareas de IA en curso en este ordenador.",
+    "stillWorking": "Aún hay una tarea de IA en curso en este ordenador.",
     "stopAllAndQuit": "Detenerlos y salir",
     "stopAndQuit": "Detenerlo y salir"
   },
@@ -541,6 +562,7 @@
     "copySelection": "Copiar",
     "create": "Crear",
     "createGroup": "Grupo nuevo",
+    "createGroupAction": "Crear grupo",
     "creatingGroup": "Creando el grupo…",
     "deleteGroup": "Eliminar grupo",
     "deleteGroupConfirmation": "¿Qué debe ocurrir con los clips del grupo «{groupName}»?",
@@ -573,6 +595,8 @@
     "groupEmpty": "Este grupo está vacío",
     "groupLimitReached": "Puede crear hasta {max} grupos.",
     "groupName": "Nombre del grupo",
+    "groupNameTaken": "Ya existe un grupo con este nombre.",
+    "groupNameTooLong": "Usa como máximo {limit, number} caracteres.",
     "groups": "Grupos",
     "image": "Imagen",
     "imageCleanupPending": "No se pudieron eliminar algunos datos de imágenes borradas. La limpieza se reintentará automáticamente.",
@@ -593,7 +617,6 @@
     "keepEditing": "Seguir editando",
     "keyboardNavigate": "← → navegar",
     "link": "Enlace",
-    "loadingAutostart": "Comprobando si el portapapeles se inicia al iniciar sesión…",
     "loadingClips": "Cargando los clips…",
     "local": "Local",
     "longClip": "{size}: se pega completo; sale del historial como máximo un día después de su última copia, salvo que tenga nombre o grupo, o se haya conservado de un grupo eliminado",
@@ -612,6 +635,7 @@
     "moveGroupEarlier": "Mover a la izquierda",
     "moveGroupLater": "Mover a la derecha",
     "moveToGroup": "Mover al grupo",
+    "newGroupName": "Nombre del nuevo grupo",
     "newGroupOption": "Grupo nuevo…",
     "noGroup": "Sin grupo",
     "noGroupMatches": "No hay coincidencias en este grupo",
@@ -643,7 +667,6 @@
     },
     "plainText": "Texto sin formato",
     "plainTextPreview": "Vista previa sin formato",
-    "registryActiveTradeLicences": "Licencias de actividad vigentes",
     "registryAddCompanyFormat": "Añadir una plantilla de datos de empresa",
     "registryAddRegistryFormat": "Añadir una plantilla de resultado del registro",
     "registryClearDefaultFormat": "Borrar mi formato predeterminado",
@@ -667,7 +690,6 @@
     "registryFormatting": "Dando formato al resultado del registro…",
     "registryIdentifierSearchHint": "Introduce {identifiers}.",
     "registryLoading": "Cargando las conexiones con los registros…",
-    "registryNoActiveTradeLicences": "ARES no recoge ninguna licencia de actividad vigente.",
     "registryPreview": "Vista previa del registro mercantil",
     "registryPreviewAddress": "Domicilio registrado",
     "registryPreviewCompact": "Compacto",
@@ -683,8 +705,6 @@
     "registrySearchPlaceholder": "Nombre de la empresa o número de registro",
     "registrySearching": "Buscando…",
     "registrySelect": "Seleccionar registro",
-    "registryTradeLicence": "Licencia de actividad",
-    "registryTradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente.",
     "registryUnavailable": "No hay registros habilitados para las jurisdicciones donde ejerces.",
     "registryUseAsDefaultFormat": "Usar siempre este formato",
     "removeSourceAppExclusion": "Volver a guardar nuevos recortes de <bdi>{source}</bdi>",
@@ -696,7 +716,6 @@
     "retryImagePreview": "Volver a cargar la vista previa",
     "save": "Guardar",
     "saveAsNewClip": "Guardar como recorte nuevo",
-    "savingAutostart": "Guardando la preferencia de inicio al iniciar sesión…",
     "savingChanges": "Guardando los cambios…",
     "search": "Buscar en el historial del portapapeles",
     "searchOptionExactPhrase": "Frase exacta",
@@ -707,7 +726,7 @@
     "searchOptionsReset": "Restablecer opciones de búsqueda",
     "searchPlaceholder": "Buscar en el historial del portapapeles",
     "selectionCount": "{count, plural, one {# clip seleccionado} other {# clips seleccionados}}",
-    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Los que tienen nombre, están en un grupo o se conservaron de un grupo eliminado permanecen. Esta acción no se puede deshacer.",
+    "shorterRetentionConfirmation": "Los elementos anteriores al nuevo periodo se eliminan ahora. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo. Esta acción no se puede deshacer.",
     "showInRecordings": "Mostrar en grabaciones",
     "strikethrough": "Tachado",
     "timeline": "Cronología del portapapeles",
@@ -718,15 +737,13 @@
     "unsavedTitle": "¿Descartar los cambios?",
     "welcomeCaptureDescription": "El texto y las imágenes que copies en cualquier aplicación aparecerán aquí automáticamente.",
     "welcomeCaptureDescriptionTextOnly": "El texto que copies en cualquier aplicación aparecerá aquí automáticamente.",
-    "welcomeCaptureTitle": "Copia como siempre.",
-    "welcomeDescription": "stella mantiene a mano el contenido copiado sin interrumpir tu trabajo.",
+    "welcomeExample": "Ejemplo",
     "welcomeHelp": "Cómo funciona el portapapeles",
-    "welcomeLocalDescription": "El historial del portapapeles permanece en este ordenador.",
-    "welcomeLocalTitle": "Guardado en este dispositivo.",
-    "welcomeShortcutDescription": "Pulsa {shortcut} para consultar el historial y elegir un recorte.",
-    "welcomeShortcutTitle": "Ábrelo desde cualquier lugar.",
+    "welcomeHistory": "Historial del portapapeles",
+    "welcomePaused": "Atajo en pausa",
     "welcomeStart": "Empezar a copiar",
-    "welcomeTitle": "Conoce tu portapapeles"
+    "welcomeTitle": "Todo lo que copias, a un atajo de distancia",
+    "welcomeUnavailable": "Atajo no disponible"
   },
   "clipboardSettings": {
     "capture": "Guardar recortes nuevos",
@@ -735,13 +752,15 @@
     "excludedDescription": "No se guarda nada de lo que copias en estas aplicaciones.",
     "excludedEmpty": "Para excluir una aplicación, haz clic derecho en uno de sus recortes en el portapapeles y elige dejar de guardar sus recortes nuevos.",
     "groupActions": "Acciones de {groupName}",
+    "groupPosition": "{name}, {position} de {count}",
     "groupsDescription": "Arrastra un grupo para cambiar su posición en el portapapeles.",
     "groupsEmpty": "Crea un grupo y luego arrastra recortes a él en el portapapeles.",
     "history": "Historial",
     "moveGroupDown": "Mover abajo",
     "moveGroupUp": "Mover arriba",
     "recordingsDescription": "Permite que las capturas de pantalla, las grabaciones y la pantalla compartida muestren el portapapeles.",
-    "retentionDescription": "Los recortes más antiguos se eliminan. Los recortes de un grupo se conservan."
+    "reorderGroup": "Reordenar {name}",
+    "retentionDescription": "Los recortes más antiguos se eliminan. Se conservan los recortes que nombres, añadas a un grupo o guardes al eliminar un grupo."
   },
   "dialog": {
     "accountEmail": "Cuenta",
@@ -847,9 +866,10 @@
     "selfHostSubtitle": "Permitir que este sitio de stella abra documentos en stella desktop.",
     "selfHostTitle": "¿Conectar esta stella autoalojada?",
     "selfHostWindowTitle": "Conectar stella autoalojada",
-    "switchConfirm": "Desconectar y conectar",
-    "switchSubtitle": "stella desktop está conectado a {currentEmail}. ¿Desconectar esa cuenta y conectar {email} en su lugar?",
-    "switchTitle": "¿Cambiar a otra cuenta?",
+    "switchConfirm": "Cambiar",
+    "switchPrivacy": "Las <detail>transcripciones</detail> de <owner>{account}</owner> siguen siendo privadas.",
+    "switchRetention": "Se guardan en este equipo durante {days} días desde su creación. Solo se pueden abrir con esta cuenta.",
+    "switchTitle": "¿Cambiar de cuenta?",
     "switchWindowTitle": "Cambiar de cuenta",
     "takeoverFile": "Archivo de Office",
     "takeoverRequester": "Alguien",
@@ -862,11 +882,18 @@
     "webOrigin": "Sitio web"
   },
   "dictation": {
+    "barPlacement": {
+      "floating": "Flotante",
+      "statusIconMac": "Bajo el icono de la barra de menús",
+      "statusIconPc": "Junto al icono de la barra de tareas",
+      "title": "Barra de dictado"
+    },
     "citations": {
       "description": "Las citas dictadas se escriben como en los textos legales: «artículo seis apartado dos letra a» pasa a ser «artículo 6.2.a)».",
       "title": "Dar formato a las citas legales"
     },
     "cleanup": {
+      "appType": "Se comparte el tipo de aplicación, nunca su nombre.",
       "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "descriptionCloud": "stella IA también corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "title": "Corregir con IA",
@@ -887,12 +914,14 @@
       "withdrawn": "El modelo que elegiste ya no está disponible, así que la corrección usa Automático."
     },
     "cleanupPlace": {
+      "appCloud": "La corrección envía el texto a la nube.",
+      "claudeAndCloud": "El texto va a Claude Code y a veces a la nube.",
       "cloud": "Nube",
       "cloudDescription": "El texto, no el audio, se envía a través de stella al proveedor de IA de tu organización, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo; stella no lo guarda.",
-      "computer": "Tu ordenador",
-      "computerDescription": "El texto, no el audio, va a tu propia cuenta de Claude a través de Claude Code en este ordenador, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo. Si Claude Code no se puede usar o tarda demasiado, lo mismo se envía a través de stella al proveedor de IA de tu organización; stella no lo guarda.",
+      "computerDescription": "Claude Code usa tu cuenta de Claude. Si no responde en 1,5 segundos o da un error, stella también envía el texto al proveedor de IA de tu organización. Ambos servicios pueden recibirlo. Se envía el texto sin el audio, con tus palabras personalizadas, tus instrucciones y el contexto que compartas abajo. stella no lo guarda.",
       "lastInCloud": "La última corrección se hizo en la nube.",
-      "nowInCloud": "Por ahora, la corrección se hace en la nube.",
+      "modelCloud": "Con este modelo, el texto se envía a la nube.",
+      "nowInCloud": "El texto se envía a la nube.",
       "reason": {
         "answerRefused": "No se pudo usar la respuesta de Claude Code.",
         "failed": "Claude Code no respondió.",
@@ -900,6 +929,7 @@
         "notOffered": "Claude Code no está disponible para tu cuenta.",
         "notPermitted": "Tu rol en la organización no incluye la IA, por lo que los dictados se escriben tal como se reconocen.",
         "notReady": "Claude Code no estuvo listo a tiempo.",
+        "serverUpdate": "Para usar la corrección, tu despacho debe actualizar su servidor de stella. Hasta entonces, los dictados se escriben tal como se reconocen.",
         "slower": "La nube respondió antes.",
         "usageLimit": "Tu plan de Claude ha alcanzado su límite de uso."
       },
@@ -927,17 +957,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Hasta {limit, number} caracteres del documento en el que estás, para que el dictado encaje con lo que escribes.",
+        "summary": "Hasta {limit, number} caracteres.",
         "title": "Compartir el texto antes del cursor"
       },
       "windowTitle": {
         "description": "Ayuda a distinguir un contrato de una nota interna. Los títulos de ventana pueden contener nombres de clientes o asuntos.",
+        "summary": "El título puede incluir nombres de clientes o asuntos.",
         "title": "Compartir el título de la ventana"
       }
     },
     "customWords": {
       "add": "Añadir",
       "count": "{count, number} de {limit, number}",
-      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Se guardan en este ordenador para esta cuenta y solo se envían con su dictado, a la transcripción con stella IA y a la corrección con IA. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
+      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Las palabras se guardan en este ordenador para esta cuenta. En dictados y grabaciones, stella las envía a los modelos de transcripción de stella IA que admiten listas de palabras y, si usas la corrección con IA, también a ese servicio. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
       "duplicate": "Esta palabra ya está en la lista.",
       "failed": "No se ha podido guardar la lista. Inténtelo de nuevo.",
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
@@ -953,6 +985,7 @@
         "title": "Transcripciones erróneas de {word}"
       },
       "remove": "Quitar {word}",
+      "summary": "La IA puede recibirlas con dictados y grabaciones.",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
         "added": "Palabras nuevas: {count, number}",
@@ -970,6 +1003,7 @@
         "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
+        "options": "Opciones de palabras",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",
         "removed": "Salen de la lista: {count, number}",
         "repeated": "Repetidas en el archivo: {count, number}",
@@ -982,9 +1016,8 @@
         "unwritable": "No se pudo guardar la lista en ese archivo. Elige otra ubicación e inténtalo de nuevo."
       }
     },
-    "description": "Mantén pulsado {shortcut} y habla. El texto aparece en la aplicación que estás usando. La voz se transcribe en este ordenador y no se guarda.",
-    "descriptionCloud": "Mantenga pulsado {shortcut} y hable. El texto aparece en la aplicación que está usando. stella IA transcribe la voz y stella no la guarda.",
     "destination": {
+      "audioLeaves": "El audio sale de este ordenador.",
       "chooseModel": "Elige un modelo",
       "cloud": "stella IA",
       "cloudDescription": "El audio sale de este ordenador: se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo seleccionado para transcribirlo. stella no lo guarda.",
@@ -996,7 +1029,8 @@
       "outsideRegion": "Fuera de tu región",
       "retainsData": "Conserva tu audio",
       "retainsDataTitle": "{provider} conserva lo que dictas",
-      "retainsDataWarning": "Este modelo funciona con una cuenta sin retención cero de datos. {provider} guarda el audio y la transcripción de todo lo que dictas según sus propias condiciones, fuera del control de stella. No dictes con él información confidencial ni datos de clientes.",
+      "retainsDataWarning": "Este modelo funciona con una cuenta sin retención cero de datos. {provider} guarda el audio y la transcripción de todo lo que dictas según sus propias condiciones, fuera del control de stella. Revisa las condiciones de servicio de {provider}.",
+      "retentionSummary": "{provider} guarda audio. Revisa sus condiciones de servicio.",
       "title": "Transcribir con",
       "unavailable": "La transcripción con stella IA no está disponible en este momento. Inténtalo más tarde.",
       "unavailableProvider": "El proveedor de IA de su organización no ofrece transcripción.",
@@ -1008,14 +1042,17 @@
     "downloading": "Descargando el modelo de voz: {percent} %",
     "failure": {
       "accessibility": "Permite el acceso a Accesibilidad para que stella pueda escribir en otras aplicaciones.",
+      "aiNotPermitted": "Tu rol no permite dictar en la nube.",
       "cloudTranscription": "stella IA no pudo transcribir este dictado y el modelo de voz no está en este ordenador. Vuelve a intentarlo o, en «Transcribir con», elige «Este ordenador» y descarga el modelo.",
       "focusChanged": "Cambió a otra aplicación antes de que el texto estuviera listo, así que no se escribió nada. Inténtelo de nuevo.",
       "focusUnconfirmed": "stella no pudo confirmar qué aplicación tiene el foco, así que no se escribió nada. Inténtalo de nuevo.",
+      "lidClosed": "El micrófono integrado no capta nada mientras la tapa está cerrada. Elige otro micrófono.",
       "microphoneMac": "stella no oye tu micrófono. Comprueba el acceso al micrófono en Ajustes del Sistema.",
       "microphonePc": "stella no oye tu micrófono. Comprueba el acceso al micrófono en la Configuración de Windows.",
       "modelMissing": "Descarga primero el modelo de voz.",
       "nothingHeard": "stella no oyó ninguna voz. Comprueba el dispositivo de entrada en los ajustes de Sonido.",
       "passwordField": "Hay un campo de contraseña seleccionado, así que el dictado no se guardó ni se escribió.",
+      "serverUpdate": "Para dictar en la nube, hay que actualizar el servidor de stella de tu despacho.",
       "shortcutHeld": "Suelta las teclas del atajo para escribir. No se escribió nada; inténtalo de nuevo.",
       "transcription": "La transcripción ha fallado. Inténtalo de nuevo."
     },
@@ -1045,19 +1082,29 @@
       "writtenAs": "Se escribe"
     },
     "groups": {
+      "basics": "Ajustes básicos",
       "cleanup": "Corrección",
       "shortcut": "Atajo",
       "thisComputer": "En este ordenador",
-      "transcription": "Transcripción"
+      "transcription": "Transcripción",
+      "wordsAndFixes": "Palabras y correcciones"
     },
     "holdKey": {
       "description": "Los demás atajos que usan esta tecla siguen funcionando.",
+      "keyboardAction": "En los ajustes de Teclado, elige «No hacer nada» para {shortcut}.",
       "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} derecha",
       "systemRespondsMac": "macOS también usa {shortcut}, por ejemplo para los emojis. Elija «No hacer nada» en los ajustes de Teclado.",
       "title": "Tecla para mantener",
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
+    },
+    "holdToSpeak": "Mantén pulsado <key>{shortcut}</key> y habla.",
+    "insertText": {
+      "description": "El contenido anterior del portapapeles vuelve tras pegar.",
+      "paste": "Pegarlo",
+      "title": "Insertar texto",
+      "type": "Escribirlo"
     },
     "instructionPhrases": {
       "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
@@ -1084,6 +1131,7 @@
     "learnFromEdits": {
       "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
       "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "summary": "Vuelve a leer el campo hasta {seconds, number} segundos después de dictar.",
       "title": "Aprender de tus cambios"
     },
     "learned": {
@@ -1104,6 +1152,7 @@
       "checkAccess": "Comprobar el acceso al micrófono",
       "hearing": "Te oímos.",
       "hint": "Los auriculares Bluetooth tardan un momento en cambiar a su micrófono y graban con menos calidad. El micrófono integrado suele oírse mejor.",
+      "interrupted": "La prueba se detuvo antes de tiempo. Inténtalo de nuevo.",
       "level": "Nivel de entrada",
       "noSound": "No llega sonido de {device}.",
       "notConnected": "{name} (no conectado)",
@@ -1124,10 +1173,14 @@
       "checkBodyPc": "Comprueba el acceso al micrófono en la Configuración de Windows y vuelve a intentarlo.",
       "chooseMicrophone": "Elegir micrófono…",
       "chooseModel": "Elegir modelo…",
+      "cloudPartialBody": "stella IA no respondió. Se insertó lo que ya había transcrito.",
+      "cloudPartialTitle": "Falta el final de su dictado",
       "dismiss": "Cerrar",
       "inputDevice": "Entrada: {device}",
       "instructionBody": "El texto se escribió sin ella: la corrección con IA estaba desactivada, no estaba disponible o no la aceptó.",
       "instructionTitle": "Su instrucción hablada no se aplicó",
+      "lidClosedBody": "El micrófono integrado no capta nada mientras la tapa está cerrada. Elige otro micrófono.",
+      "lidClosedTitle": "La tapa está cerrada",
       "limitBody": "Se transcribió todo lo que dijo hasta entonces. Empiece un dictado nuevo para continuar.",
       "limitTitle": "El dictado alcanzó la duración máxima",
       "missingBody": "El dictado usa {device} en su lugar.",
@@ -1140,6 +1193,10 @@
       "openSettingsPc": "Abrir Configuración",
       "openSoundMac": "Abrir ajustes de Sonido",
       "openSoundPc": "Abrir configuración de sonido",
+      "pasteReplacedBody": "El contenido del portapapeles cambió al pegar. Comprueba qué se ha pegado antes de volver a dictar.",
+      "pasteTitle": "Revisa el texto dictado",
+      "pasteUnreadBody": "El texto está en el portapapeles. Si no ha aparecido, pulsa {shortcut} para pegarlo.",
+      "silentBody": "Elige otro micrófono y vuelve a intentarlo.",
       "title": "stella no oye tu micrófono"
     },
     "perApp": {
@@ -1174,11 +1231,21 @@
     "preview": {
       "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
       "cleaningUpHint": "Pulse Esc para escribir el texto tal como se ha reconocido.",
+      "discard": "Descartar",
+      "discardAgain": "Pulse de nuevo para descartar",
+      "finish": "Finalizar el dictado",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
+      "listFailed": "No se pudieron cargar los micrófonos",
       "listening": "Escuchando…",
       "locked": "Escuchando con manos libres…",
-      "lockedHint": "Pulse {key} para terminar o Esc para cancelar."
+      "lockedHint": "Terminar: {key} · Cancelar: Esc",
+      "noSound": "No llega sonido de <device></device>",
+      "pause": "Pausar el dictado",
+      "paused": "Dictado en pausa",
+      "resume": "Reanudar el dictado",
+      "switchFailed": "No se pudo cambiar · <device></device>",
+      "tapHint": "Pulse {key} dos veces para dictar con manos libres"
     },
     "removeFailed": "No se pudo eliminar el modelo de voz. Inténtalo de nuevo.",
     "removeModel": "Eliminar",
@@ -1210,6 +1277,7 @@
     "transcribeRecording": {
       "description": "Convierte en texto una nota de voz o una reunión de hasta 4 horas.",
       "failed": "No se pudo abrir la ventana. Inténtalo de nuevo.",
+      "limit": "Hasta cuatro horas.",
       "open": "Abrir",
       "title": "Transcribir una grabación"
     },
@@ -1238,21 +1306,21 @@
     }
   },
   "keepAwake": {
-    "description": "Mientras un agente trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil puede entrar en reposo de todos modos al cerrar la tapa.",
-    "enabled": "Mantener este ordenador activo mientras trabajan los agentes",
+    "description": "Mientras la IA trabaja en este ordenador, no entra en reposo por inactividad, así que las tareas largas siguen en marcha. La pantalla puede seguir apagándose. Un portátil puede entrar en reposo de todos modos al cerrar la tapa.",
+    "enabled": "Mantener este ordenador activo mientras trabaja la IA",
     "errorSave": "No se ha podido guardar este ajuste. Inténtelo de nuevo.",
     "onBattery": "También con batería",
-    "onBatteryDescription": "Si está desactivado, el ordenador entra en reposo como siempre cuando funciona con batería, aunque un agente esté trabajando.",
+    "onBatteryDescription": "Si está desactivado, el ordenador entra en reposo como siempre cuando funciona con batería, aunque la IA esté trabajando.",
     "title": "Mantener activo"
   },
   "localLinkedFolders": {
     "add": "Vincular carpeta",
-    "description": "Carpetas de este ordenador en las que puede trabajar el agente de un chat. El chat solo ve el nombre de la carpeta; su ruta se queda en este ordenador.",
+    "description": "Carpetas de este ordenador en las que puede trabajar la IA de un chat. El chat solo ve el nombre de la carpeta; su ruta se queda en este ordenador.",
     "notice": {
       "action_failed": "No ha funcionado. Inténtelo de nuevo.",
       "network_folder": "Esta carpeta está en una unidad de red. Vincule una carpeta del disco de este ordenador.",
       "not_a_folder": "Elija una carpeta.",
-      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que el agente no puede trabajar en ella.",
+      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que la IA no puede trabajar en ella.",
       "too_many": "Este ordenador ya tiene todas las carpetas vinculadas que puede guardar. Desvincule una primero.",
       "unreadable": "No se ha podido leer esta carpeta. Comprueba que todavía existe y que puedes abrirla."
     },
@@ -1261,7 +1329,7 @@
     "state": {
       "moved": "Esta carpeta se ha movido, renombrado o eliminado. Desvincúlela y vuelva a vincularla.",
       "offline": "La unidad en la que está esta carpeta no está conectada.",
-      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que el agente no puede trabajar en ella.",
+      "protected": "Esta carpeta contiene datos propios de stella o una carpeta de habilidades, así que la IA no puede trabajar en ella.",
       "unreadable": "No se ha podido leer esta carpeta. Comprueba que todavía existe y que puedes abrirla."
     },
     "title": "Carpetas vinculadas"
@@ -1270,7 +1338,7 @@
     "activityDescription": "Las aplicaciones que conectes pueden leer los días registrados, los títulos de ventana y los asuntos. Los títulos pueden nombrar clientes.",
     "activityTitle": "Compartir cronología de Actividad",
     "configCopied": "Configuración copiada",
-    "configDescription": "Añade esto en Claude Desktop, Claude Code, Codex o Cursor para que pueda leer los datos que compartas aquí.",
+    "configDescription": "Añade esto en Claude Desktop, Claude Code o Codex para que pueda leer los datos que compartas aquí.",
     "configTitle": "Configuración de la aplicación",
     "copyConfig": "Copiar configuración",
     "description": "Permite que las aplicaciones de IA que configures en este ordenador lean los datos que actives aquí. Lo que lean puede enviarse a su proveedor de IA.",
@@ -1326,24 +1394,30 @@
     "checkpointDelayedTitle": "Cambios aún sin sincronizar",
     "diagnosticsCopiedBody": "Péguelo en su solicitud de soporte cuando sea necesario.",
     "diagnosticsCopiedTitle": "Diagnósticos copiados",
-    "editsSetAsideBody": "Se apartaron las ediciones sin guardar. Vuelve a conectar la misma cuenta para abrir la carpeta de recuperación en Configuración.",
+    "documentRemovedTitle": "El documento se movió o ya no está disponible",
+    "earlierEditsKeptBody": "{fileName}: es posible que siga abierta una copia anterior con ediciones sin guardar. Cuando la cierres, la encontrarás en Configuración › Ediciones apartadas y podrás subirla a stella como una nueva versión.",
+    "earlierEditsKeptTitle": "Se conservan las ediciones anteriores",
+    "editingEndedTitle": "La edición en stella ha terminado",
+    "editsSetAsideBody": "Las ediciones sin guardar se conservan en este equipo, en Configuración › Ediciones apartadas, para la cuenta con la que las hiciste. Si el documento sigue en stella, abre allí la carpeta y sube la copia como una nueva versión.",
     "editsSetAsideTitle": "Ediciones apartadas",
     "finalizeDelayedPreserved": "Tu copia en este ordenador se conserva y stella volverá a intentarlo",
     "finalizeDelayedResumed": "stella volverá a intentarlo en breve",
     "finalizeDelayedTitle": "Versión final aún sin guardar",
     "openedBody": "{fileName} está listo para editar. {subtitle}",
+    "openedNewerVersion": "Tus ediciones guardadas parten de la versión {baseVersion}; la versión actual es la {currentVersion}",
     "openedRecovered": "Último borrador recuperado",
     "openedResumed": "Edición reanudada en este dispositivo",
     "openedSaveNormally": "Guarde normalmente",
     "openedTitle": "Abierto en stella desktop",
+    "permissionRevokedTitle": "Ya no puedes editar este documento",
     "proxyBlockedBody": "Para algunas conexiones, la configuración de proxy del sistema solo indica proxies que stella no puede usar. Añade allí un proxy HTTP, HTTPS o SOCKS o permite una conexión directa, o consulta a tu administrador de TI.",
     "proxyBlockedTitle": "Tu configuración de proxy bloquea stella",
     "recoveryResetBody": "stella desktop no pudo leer sus datos de recuperación y los restableció. Si estaba editando un documento, vuelva a abrirlo desde stella.",
     "recoveryResetTitle": "Los datos de recuperación fueron restablecidos",
     "revisionCreatedBody": "{fileName} guardado como versión {versionNumber}. Edición de escritorio finalizada",
     "revisionCreatedTitle": "Nueva versión guardada",
-    "sessionClosedSaved": "{fileName}: se conserva una copia en Copias de trabajo temporales",
-    "sessionClosedUnsaved": "{fileName}: tiene ediciones locales sin guardar. Encuentre su copia en Copias de trabajo temporales.",
+    "sessionClosedSaved": "{fileName}: se conserva una copia en este equipo, en Configuración › Ediciones apartadas.",
+    "sessionClosedUnsaved": "{fileName}: tus ediciones sin guardar están en Configuración › Ediciones apartadas. Abre allí la carpeta y sube la copia a stella como una nueva versión.",
     "takenOverBody": "{fileName}: vuelva a abrir desde stella aquí para recuperar la edición",
     "takenOverLocalError": "La edición de escritorio se movió a otro dispositivo. Esta copia local se mantiene preservada.",
     "takenOverTitle": "Edición movida a otro dispositivo"
@@ -1484,9 +1558,13 @@
     "tryAgain": "Reintentar",
     "tryBody": "Copie un texto y pulse {shortcut}. Ahí está también lo que copió antes, listo para pegar.",
     "tryChange": "Cambiar atajo",
+    "tryClipSelected": "Recorte {index} de {total} seleccionado: {clip}",
     "tryExtraModifier": "Eso es {pressed}. Use {shortcut}.",
     "tryKeepGoing": "Siga…",
     "tryMissingModifiers": "Mantenga pulsado {modifiers} primero y luego pulse {key}.",
+    "tryPasted": "Pegado en el documento. Pulsa Continuar cuando quieras o vuelve a probar el atajo.",
+    "tryPickClip": "Elige con ← → y pulsa Enter.",
+    "trySampleClipboard": "Portapapeles de prueba",
     "tryTitle": "Todo lo que copió, a mano",
     "tryUnfocused": "Haga clic aquí primero. stella desktop solo ve las teclas mientras esta ventana está delante.",
     "tryWaiting": "Esperando el atajo",
@@ -1521,6 +1599,7 @@
     "email": "Correo electrónico",
     "errorCopyDiagnostics": "No se pudieron copiar los diagnósticos. Inténtalo de nuevo.",
     "errorDisconnectAccount": "No se pudo desconectar su cuenta. Compruebe su conexión a internet e inténtelo de nuevo.",
+    "errorDisconnectSpace": "No hay suficiente espacio en este equipo para terminar. Libera espacio y vuelve a intentarlo.",
     "errorEmailSupport": "No se pudo abrir su aplicación de correo. Compruebe que este ordenador tenga una aplicación de correo predeterminada e inténtelo de nuevo.",
     "errorOpenStellaWeb": "No se pudo abrir stella web. Compruebe que este ordenador tenga un navegador predeterminado e inténtelo de nuevo.",
     "errorPermissions": "No se pudo leer ni cambiar este permiso. Cámbielo en los ajustes del sistema.",
@@ -1555,7 +1634,7 @@
     "pages": {
       "about": "Acerca de",
       "activity": "Actividad",
-      "agents": "IA y agentes",
+      "agents": "IA",
       "clipboard": "Portapapeles",
       "dictation": "Dictado",
       "general": "General",
@@ -1580,7 +1659,7 @@
     "reconnectHostDescription": "Hay que renovar la conexión con {host}. Vuelve a aprobar este equipo en el navegador.",
     "reconnectNeeded": "Hay que volver a conectar",
     "reconnectToStella": "Volver a conectar con stella web",
-    "recoveryBody": "Las ediciones sin guardar se conservan aquí para tu cuenta. Abre la carpeta para recuperarlas.",
+    "recoveryBody": "Las ediciones sin guardar se conservan aquí para tu cuenta. Abre la carpeta y sube a stella la copia que necesites como una nueva versión del documento.",
     "recoveryError": "No se pudo abrir la carpeta de recuperación. Inténtalo de nuevo.",
     "recoveryFilePending": "Pendiente de apartar",
     "recoveryOpenFolder": "Abrir carpeta de recuperación",
@@ -1606,7 +1685,7 @@
     "updates": {
       "available": "La versión {version} está disponible.",
       "checkFailed": "La búsqueda de actualizaciones no funcionó. Compruebe su conexión a internet e inténtelo de nuevo.",
-      "deferredAgents": "La versión {version} se instalará cuando ningún agente esté trabajando en este ordenador.",
+      "deferredAgents": "La versión {version} se instalará cuando la IA deje de trabajar en este ordenador.",
       "deferredEdits": "La versión {version} se instalará cuando cierre los documentos abiertos para editar.",
       "downloadProgress": "{percent} % descargado",
       "downloading": "Descargando la versión {version}. stella desktop se reiniciará cuando esté instalada.",
@@ -1714,12 +1793,13 @@
       "cloud": "stella IA",
       "cloudDescription": "El audio se envía a stella y al proveedor del modelo elegido en la configuración de Dictado para transcribirlo. stella no lo guarda.",
       "cloudDescriptionModel": "El audio se envía a stella y al proveedor de {model} para transcribirlo. stella no lo guarda.",
+      "cloudDescriptionProvider": "Con la IA de stella, stella envía el audio a un servicio de transcripción que usa {model} de {provider}. stella no guarda el audio.",
       "loadingModel": "Comprobando el modelo de transcripción de stella IA…",
       "localDescription": "La grabación se queda en este ordenador.",
       "localMissing": "Descarga el modelo de voz en Configuración, en Dictado, para transcribir en este ordenador.",
       "localMissingCloud": "Descarga el modelo de voz en Configuración, en Dictado, o transcribe con stella IA.",
       "modelFailed": "No se pudo leer el modelo de stella IA, así que stella IA no puede transcribir ahora. Inténtelo de nuevo o transcriba en este ordenador.",
-      "retainsData": "Ten en cuenta las condiciones de tratamiento de {provider}.",
+      "retainsData": "{provider} guarda la grabación y la transcripción según sus propias condiciones, fuera del control de stella. Revisa las condiciones de servicio de {provider}.",
       "thisComputer": "Este ordenador",
       "title": "Transcribir con",
       "useLocal": "Elija este equipo para transcribir la grabación."
@@ -1738,6 +1818,7 @@
       "cloud": "stella IA no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora; inténtalo más tarde.",
       "load": "No se pudo cargar esta ventana. Inténtelo de nuevo.",
       "modelMissing": "El modelo de voz no está en este ordenador. Descárgalo en Configuración, en Dictado.",
+      "recording": "No se pudo transcribir la grabación. Guárdala antes de cerrar esta ventana.",
       "start": "No se pudo iniciar la transcripción. Inténtalo de nuevo.",
       "thisComputer": "El modelo de voz de este ordenador no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora.",
       "tooLong": "La grabación dura más de 4 horas. Se conserva el texto obtenido hasta ahora.",
@@ -1758,7 +1839,6 @@
       "gone": "Esta transcripción ya no se conserva. Copia el texto para no perder tus cambios.",
       "goneDescription": "Esta transcripción ya no se conserva en este equipo, así que tus últimos cambios no se pueden guardar. Copia primero el texto o descarta los cambios y continúa.",
       "keepFailed": "No se pudieron guardar sus cambios en este ordenador.",
-      "keepOpen": "Dejar abierta",
       "loadFailed": "No se pudieron cargar las transcripciones.",
       "new": "Nueva transcripción",
       "notCleaned": "Esta transcripción no se depuró.",
@@ -1830,8 +1910,13 @@
       "matter": "asunto {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "No se encontró voz en esta grabación.",
+      "recordingDelete": "¿Eliminar esta grabación?",
+      "recordingSaveFailed": "No se pudo guardar la grabación. Inténtalo de nuevo.",
+      "recordingSaved": "Grabación guardada.",
+      "recordingUnsaved": "No la has guardado.",
       "saveAs": "Guardar como",
       "saveFailed": "No se pudo copiar ni guardar la transcripción. Inténtalo de nuevo.",
+      "saveRecording": "Guardar grabación",
       "saveRecordingToMatter": "Guardar grabación y texto en el asunto",
       "saveToMatter": "Guardar el texto en el asunto",
       "saveToMatterFailed": "No se pudo guardar la transcripción en el asunto. Inténtalo de nuevo.",

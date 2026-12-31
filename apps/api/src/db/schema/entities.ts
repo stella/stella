@@ -558,10 +558,23 @@ export const DESKTOP_EDIT_SESSION_STATUSES = [
   "open",
   "finalized",
   "cancelled",
-  // Only an involuntary membership removal can leave a recoverable closed draft.
+  // Ended by somebody else; what it had saved is kept for recovery for a while.
   "revoked",
   "expired",
 ] as const;
+
+/** Why an edit was `revoked`. Null for one ended before this was recorded. */
+export const DESKTOP_EDIT_CLOSE_REASONS = [
+  "access_removed",
+  "version_withdrawn",
+  "document_deleted",
+] as const;
+export type DesktopEditCloseReason =
+  (typeof DESKTOP_EDIT_CLOSE_REASONS)[number];
+
+const DESKTOP_EDIT_CLOSE_REASON_SQL_VALUES = sql.raw(
+  DESKTOP_EDIT_CLOSE_REASONS.map((reason) => `'${reason}'`).join(", "),
+);
 
 const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
   DESKTOP_EDIT_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
@@ -600,11 +613,14 @@ export const desktopEditSessions = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** The edited document. Null once a kept draft has outlived it. */
+    entityId: safeUuid<"entity">("entity_id"),
     propertyId: safeUuid<"property">("property_id").notNull(),
-    baseVersionId: safeUuid<"entityVersion">("base_version_id")
-      .notNull()
-      .references(() => entityVersions.id, { onDelete: "cascade" }),
+    /** The version the edit began on. Null together with the document. */
+    baseVersionId: safeUuid<"entityVersion">("base_version_id").references(
+      () => entityVersions.id,
+      { onDelete: "cascade" },
+    ),
     finalizedVersionId: safeUuid<"entityVersion">(
       "finalized_version_id",
     ).references(() => entityVersions.id, { onDelete: "set null" }),
@@ -616,6 +632,7 @@ export const desktopEditSessions = p.pgTable(
       .text("status", { enum: DESKTOP_EDIT_SESSION_STATUSES })
       .notNull()
       .default("open"),
+    closeReason: p.text("close_reason", { enum: DESKTOP_EDIT_CLOSE_REASONS }),
     fileType: p.text("file_type", { enum: DESKTOP_EDIT_FILE_TYPES }).notNull(),
     fileName: p.varchar("file_name", { length: 256 }).notNull(),
     checkpointFileId: safeUuid<"userFile">("checkpoint_file_id").notNull(),
@@ -625,6 +642,12 @@ export const desktopEditSessions = p.pgTable(
       string[] | null
     >(),
     checkpointUpdatedAt: timestamptz("checkpoint_updated_at"),
+    /**
+     * Until when a link given out for the file in `checkpointFileId` is good.
+     * Null while none was given out for it, as after each save, which stores a
+     * new file.
+     */
+    checkpointLinkExpiresAt: timestamptz("checkpoint_link_expires_at"),
     /** People named in comments of this draft, told once a version holds them. */
     commentMentionIntents: jsonb("comment_mention_intents").$type<
       CommentMentionIntent[]
@@ -665,6 +688,8 @@ export const desktopEditSessions = p.pgTable(
       .uniqueIndex("desktop_edit_sessions_open_uidx")
       .on(table.createdBy, table.entityId, table.propertyId)
       .where(sql`${table.status} = 'open'`),
+    // Closed sessions stay too, and an account's end reads them all.
+    p.index("desktop_edit_sessions_created_by_idx").on(table.createdBy),
     // Selects the oldest live session per entity for table/window reads.
     p
       .index("desktop_edit_sessions_live_entity_created_id_idx")
@@ -684,6 +709,15 @@ export const desktopEditSessions = p.pgTable(
     p.check(
       "desktop_edit_sessions_file_type_check",
       sql`${table.fileType} in (${DESKTOP_EDIT_FILE_TYPE_SQL_VALUES})`,
+    ),
+    p.check(
+      "desktop_edit_sessions_close_reason_check",
+      sql`${table.closeReason} IS NULL OR (${table.status} = 'revoked' AND ${table.closeReason} in (${DESKTOP_EDIT_CLOSE_REASON_SQL_VALUES}))`,
+    ),
+    // Only a kept draft may be without its document, and then without both.
+    p.check(
+      "desktop_edit_sessions_document_check",
+      sql`(${table.entityId} IS NOT NULL AND ${table.baseVersionId} IS NOT NULL) OR (${table.entityId} IS NULL AND ${table.baseVersionId} IS NULL AND ${table.status} = 'revoked')`,
     ),
     p
       .foreignKey({
@@ -769,6 +803,7 @@ export const desktopEditHandoffs = p.pgTable(
     p
       .index("desktop_edit_handoffs_workspace_created_by_idx")
       .on(table.workspaceId, table.createdBy),
+    p.index("desktop_edit_handoffs_created_by_idx").on(table.createdBy),
     p.uniqueIndex("desktop_edit_handoffs_token_hash_uidx").on(table.tokenHash),
     p
       .foreignKey({
@@ -891,6 +926,10 @@ export const folioCollabRooms = p.pgTable(
     p
       .uniqueIndex("folio_collab_rooms_target_uidx")
       .on(table.workspaceId, table.entityId, table.propertyId),
+    p
+      .index("folio_collab_rooms_seed_claimed_by_idx")
+      .on(table.seedClaimedBy)
+      .where(sql`${table.seedClaimedBy} IS NOT NULL`),
     p
       .uniqueIndex("folio_collab_rooms_id_workspace_uidx")
       .on(table.id, table.workspaceId),
@@ -1318,6 +1357,9 @@ export type PendingUploadPurposeData =
     }
   | {
       type: "entity_version";
+      expectedPropertyId?: SafeId<"property"> | undefined;
+      /** Captured at presign. A reservation from before version pinning must be restarted. */
+      expectedCurrentVersionId?: SafeId<"entityVersion">;
       entityId: SafeId<"entity">;
       /**
        * Final object id reserved by trusted server-side writers. Persisting it
@@ -1407,6 +1449,7 @@ export const pendingUploads = p.pgTable(
     p
       .index("pending_uploads_org_created_idx")
       .on(table.organizationId, table.createdAt),
+    p.index("pending_uploads_user_idx").on(table.userId),
     p
       .index("pending_uploads_buffer_intent_recovery_idx")
       .on(table.claimedAt, table.id)
@@ -1436,6 +1479,12 @@ export const pendingUploads = p.pgTable(
 export const BUFFER_OBJECT_CLEANUP_INTENT_STATUS = {
   ORPHANED: "orphaned",
   RECOVERING: "recovering",
+  /**
+   * The automatic save of an open edit that a newer save replaced. Like
+   * `orphaned`, except that a legal hold does not keep its object
+   * (`retainedObjects`), so nothing else may be recorded as one.
+   */
+  REPLACED_DRAFT: "replaced_draft",
   WRITING: "writing",
 } as const;
 
@@ -1480,6 +1529,7 @@ export const bufferObjectCleanupIntents = p.pgTable(
         enum: [
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING,
+          BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT,
           BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING,
         ],
       })
@@ -1604,7 +1654,7 @@ export const bufferObjectCleanupIntents = p.pgTable(
       ),
       p.check(
         "buffer_object_cleanup_status_check",
-        sql`${table.status} IN (${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING})`,
+        sql`${table.status} IN (${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT}, ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING})`,
       ),
       // Lifecycle deletion may transfer the intent through its scoped
       // transaction. The original scoped writer may remove it only after its

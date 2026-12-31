@@ -5,19 +5,18 @@ import { entityViews } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockEntityViewsForReorder } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { checkOrder } from "@/api/lib/write-contract/order";
 
 import { entityViewReorderBody, viewOwner } from "./shared";
 
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/entity-views/reorder.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedOrder"] },
   description:
     "Reorder every personal cross-matter view. Supply each of the user's view IDs exactly once.",
   permissions: { view: ["update"] },
@@ -33,7 +32,7 @@ const config = {
 export default createSafeRootHandler(
   config,
   async function* ({
-    body: { viewIds },
+    body: { viewIds, expectedOrder },
     safeDb,
     session,
     user,
@@ -53,17 +52,23 @@ export default createSafeRootHandler(
           organizationId: session.activeOrganizationId,
           userId: user.id,
         });
-        const existing = await tx
-          .select({ id: entityViews.id, position: entityViews.position })
-          .from(entityViews)
-          .where(where)
-          .limit(LIMITS.viewsCount);
-        const ids = new Set(existing.map((row) => row.id));
+        const locked = await lockEntityViewsForReorder(
+          tx,
+          session.activeOrganizationId,
+          user.id,
+          LIMITS.viewsCount + 1,
+        );
+        const existing = locked.rows;
+        const ids = new Set(locked.ids);
         if (
           existing.length !== viewIds.length ||
           viewIds.some((id) => !ids.has(id))
         ) {
           return false;
+        }
+        const conflict = checkOrder(existing, expectedOrder);
+        if (conflict) {
+          return conflict;
         }
         await tx
           .update(entityViews)
@@ -77,7 +82,7 @@ export default createSafeRootHandler(
             }),
             updatedAt: new Date(),
           })
-          .where(where);
+          .where(locked.where(where));
         await recordAuditEvent(
           tx,
           existing.flatMap((row) => {
@@ -98,6 +103,9 @@ export default createSafeRootHandler(
         return true;
       }),
     );
+    if (changed instanceof HandlerError) {
+      return Result.err(changed);
+    }
     if (!changed) {
       return Result.err(
         new HandlerError({

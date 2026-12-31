@@ -1,16 +1,32 @@
+import {
+  runWithEndpointContext,
+  runWithRequestState,
+} from "@better-auth/core/context";
+import type { BetterAuthOptions } from "better-auth";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { account, session, user } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
 import { createAuth } from "@/api/lib/auth";
+import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
+import {
+  rememberProviderProof,
+  withProvenAddress,
+} from "@/api/lib/auth/address-proof";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { sessionScope } from "@/api/lib/auth/session-scope";
+import { sessionScopeColumns } from "@/api/lib/db/sso-access";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
+import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
@@ -251,13 +267,14 @@ const readAccount = async (email: string) => {
     .from(account)
     .where(eq(account.userId, found.id));
   const sessions = await db
-    .select({ token: session.token })
+    .select({ token: session.token, ...sessionScopeColumns })
     .from(session)
     .where(eq(session.userId, found.id));
   return {
     emailVerified: found.emailVerified,
     providers: providers.map(({ providerId }) => providerId).toSorted(),
     accountIds: providers.map(({ accountId }) => accountId),
+    scopes: sessions.map(sessionScope),
     sessionTokens: sessions.map(({ token }) => token),
   };
 };
@@ -299,6 +316,22 @@ describe("address confirmation by email code", () => {
       expect(after?.sessionTokens).not.toContain(before?.sessionTokens.at(0));
     },
   );
+
+  test("a code starts an account with a session, and a later code adds another", async () => {
+    const auth = configure();
+    const email = newEmail();
+    await signInWithCode(auth, email);
+    const first = await readAccount(email);
+    expect(first?.emailVerified).toBe(true);
+    expect(first?.sessionTokens).toHaveLength(1);
+
+    await signInWithCode(auth, email);
+    const second = await readAccount(email);
+    expect(second?.sessionTokens).toHaveLength(2);
+    expect(second?.sessionTokens).toEqual(
+      expect.arrayContaining(first?.sessionTokens ?? []),
+    );
+  });
 
   test("outside self-hosted passwords, only the sign-in code confirms an address", async () => {
     const hosted = configure(false);
@@ -454,6 +487,84 @@ describe("Microsoft sign-in without a confirmed address", () => {
   });
 });
 
+describe("a proof and the address the account has when it is written", () => {
+  const PROOFS = ["email", "provider"] as const;
+  const WRITES = ["on its own", "in a transaction"] as const;
+
+  const confirm = async ({
+    proof,
+    proven,
+    userId,
+    write,
+  }: {
+    proof: (typeof PROOFS)[number];
+    proven: string;
+    userId: string;
+    write: (typeof WRITES)[number];
+  }) => {
+    const adapter = drizzleAdapter(
+      await initAgentAuthTestDb(),
+      AUTH_DATABASE_ADAPTER_OPTIONS,
+    );
+    const options: BetterAuthOptions = {
+      baseURL: origin,
+      secret: "address-proof-test-secret-of-32-characters",
+      database: (settings) => withProvenAddress(adapter(settings)),
+    };
+    const context = await betterAuth(options).$context;
+    const confirmation = {
+      model: "user",
+      where: [{ field: "id", value: userId }],
+      update: { emailVerified: true },
+    };
+    return await runWithRequestState(new WeakMap(), async () => {
+      if (proof === "provider") {
+        await rememberProviderProof({
+          email: normalizeEmail(proven),
+          providerId: "google",
+        });
+      }
+      return await runWithEndpointContext(
+        { context, body: proof === "email" ? { email: proven } : {} },
+        async () =>
+          write === "on its own"
+            ? await context.adapter.update(confirmation)
+            : await context.adapter.transaction(
+                async (joined) => await joined.update(confirmation),
+              ),
+      );
+    });
+  };
+
+  test.each(
+    PROOFS.flatMap((proof) => WRITES.map((write) => ({ proof, write }))),
+  )(
+    "a proof by $proof, written $write, confirms only its own address",
+    async ({ proof, write }) => {
+      const db = await initAgentAuthTestDb();
+      const userId = Bun.randomUUIDv7();
+      // Stored in capitals: an address matches however it is cased.
+      const email = newEmail().toUpperCase();
+      await db.insert(user).values({ id: userId, name: "Proof", email });
+      const stored = async () =>
+        await db
+          .select({ email: user.email, emailVerified: user.emailVerified })
+          .from(user)
+          .where(eq(user.id, userId));
+
+      expect(
+        await rejectionOf(
+          confirm({ proof, proven: newEmail(), userId, write }),
+        ),
+      ).toMatchObject({ body: { code: "INVALID_OTP" } });
+      expect(await stored()).toEqual([{ email, emailVerified: false }]);
+
+      await confirm({ proof, proven: email.toLowerCase(), userId, write });
+      expect(await stored()).toEqual([{ email, emailVerified: true }]);
+    },
+  );
+});
+
 describe("sign-ins that confirm the address", () => {
   test("a verified Microsoft identity starts an account", async () => {
     const auth = configure();
@@ -467,6 +578,7 @@ describe("sign-ins that confirm the address", () => {
     expect(result.sessionStarted).toBe(true);
     expect(await readAccount(email)).toMatchObject({
       emailVerified: true,
+      scopes: [{ kind: "independent" }],
       providers: ["microsoft"],
     });
   });
@@ -479,6 +591,7 @@ describe("sign-ins that confirm the address", () => {
     expect(result.sessionStarted).toBe(true);
     expect(await readAccount(email)).toMatchObject({
       emailVerified: true,
+      scopes: [{ kind: "independent" }],
       providers: ["google"],
     });
   });

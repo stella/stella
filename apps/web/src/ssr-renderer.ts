@@ -11,6 +11,10 @@ import {
 import { Result } from "better-result";
 import { isbot } from "isbot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+
+import { loadFailedPageViews } from "@/ssr-failed-page-views";
+
 type SsrRenderOptions = {
   request: Request;
   rendererSignal: AbortSignal;
@@ -18,6 +22,8 @@ type SsrRenderOptions = {
   responseHeaders: Headers;
   children: ReactNode;
   reportError: (error: unknown) => void;
+  /** Starts the timer for a failed page's loading views. */
+  scheduleTimeout?: ScheduleTimeout | undefined;
 };
 
 export const renderSsrResponse = async ({
@@ -27,9 +33,14 @@ export const renderSsrResponse = async ({
   responseHeaders,
   children,
   reportError,
+  scheduleTimeout,
 }: SsrRenderOptions) => {
   const result = await Result.tryPromise({
     try: async () => {
+      const views = await loadFailedPageViews(router, { scheduleTimeout });
+      if (views.isErr()) {
+        reportError(views.error);
+      }
       request.signal.throwIfAborted();
       const stream = await renderToReadableStream(children, {
         signal: rendererSignal,

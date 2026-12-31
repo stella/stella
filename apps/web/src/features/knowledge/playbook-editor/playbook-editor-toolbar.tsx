@@ -11,14 +11,8 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  ArrowLeftIcon,
-  HistoryIcon,
-  ShieldCheckIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-} from "@stll/ui/icons";
-import { cn } from "@stll/ui/utils";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { HistoryIcon, Trash2Icon, TriangleAlertIcon } from "@stll/ui/icons";
 
 import Tooltip from "@/components/tooltip";
 import type { PaneSaveStatus } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
@@ -62,7 +56,7 @@ const PlaybookStatusBadge = ({
   }
 
   return (
-    <span className="bg-muted text-muted-foreground text-3xs inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-medium">
+    <span className="text-muted-foreground">
       {t("knowledge.playbooks.approval.statusDraft")}
     </span>
   );
@@ -136,10 +130,8 @@ type ToolbarSave =
   | ({ type: "autosave" } & PaneSaveStatusProps);
 
 type PlaybookEditorToolbarProps = {
-  /** Null in the pane, whose tab header closes it. */
-  onBack: (() => void) | null;
-  className?: string | undefined;
-  backTourAttributes: TourAttributes;
+  title: React.ReactNode;
+  details: React.ReactNode;
   isEdit: boolean;
   isDirty: boolean;
   status: PlaybookApprovalStatus;
@@ -159,9 +151,8 @@ type PlaybookEditorToolbarProps = {
 };
 
 export const PlaybookEditorToolbar = ({
-  onBack,
-  className,
-  backTourAttributes,
+  title,
+  details,
   isEdit,
   isDirty,
   status,
@@ -180,65 +171,25 @@ export const PlaybookEditorToolbar = ({
 }: PlaybookEditorToolbarProps) => {
   const t = useTranslations();
   return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-2",
-        className,
-      )}
-    >
-      {onBack !== null && (
-        <Button
-          onClick={onBack}
-          size="sm"
-          type="button"
-          variant="ghost"
-          {...backTourAttributes}
-        >
-          <ArrowLeftIcon />
-          {t("common.back")}
-        </Button>
-      )}
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-        {isEdit && (
-          <PlaybookStatusBadge approvedAt={approvedAt} status={status} />
-        )}
-        {isDirty && save.type === "button" && (
-          <span className="text-muted-foreground text-xs">
-            {t("common.unsavedChanges")}
-          </span>
-        )}
-        {isEdit && (
-          <Button
-            aria-label={t("knowledge.playbooks.versions.versionHistory")}
-            onClick={onOpenVersionHistory}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <HistoryIcon />
-            <span className="hidden @lg:inline">
-              {t("knowledge.playbooks.versions.versionHistory")}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0 basis-full space-y-2 @2xl:flex-1">
+        {title}
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+          {isEdit && (
+            <>
+              <PlaybookStatusBadge approvedAt={approvedAt} status={status} />
+              <span aria-hidden>·</span>
+            </>
+          )}
+          {details}
+          {isDirty && save.type === "button" && (
+            <span className="text-muted-foreground text-xs">
+              {t("common.unsavedChanges")}
             </span>
-          </Button>
-        )}
-        {isEdit && canApprove && (
-          <Button
-            disabled={isDirty || approving}
-            disabledReason={
-              approving
-                ? t("common.approving")
-                : t("knowledge.playbooks.approval.saveBeforeApprove")
-            }
-            loading={approving}
-            onClick={onApprove}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <ShieldCheckIcon />
-            {t("knowledge.playbooks.approval.approve")}
-          </Button>
-        )}
+          )}
+        </div>
+      </div>
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         {isEdit && canDelete && (
           <AlertDialog onOpenChange={onDeleteOpenChange} open={deleteOpen}>
             <Button
@@ -260,20 +211,56 @@ export const PlaybookEditorToolbar = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={busy}
-                  disabledReason={busyReason}
-                  onClick={onDelete}
-                  variant="destructive"
-                >
-                  {t("common.delete")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={busy}
+                      disabledReason={busyReason}
+                      onClick={onDelete}
+                      variant="destructive"
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>
+        )}
+        {isEdit && (
+          <Button
+            aria-label={t("knowledge.playbooks.versions.versionHistory")}
+            onClick={onOpenVersionHistory}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <HistoryIcon />
+            <span>{t("common.history")}</span>
+          </Button>
+        )}
+        {isEdit && canApprove && (
+          <Button
+            disabled={isDirty || approving}
+            disabledReason={
+              approving
+                ? t("common.approving")
+                : t("knowledge.playbooks.approval.saveBeforeApprove")
+            }
+            loading={approving}
+            onClick={onApprove}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("knowledge.playbooks.approval.approve")}
+          </Button>
         )}
         {save.type === "autosave" ? (
           <div aria-live="polite" className="flex items-center gap-1 text-xs">

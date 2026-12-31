@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { AGENT_HARNESSES } from "@stll/api-contract/agent-harness";
 import { browserSiteGrantOriginsSchema } from "@stll/api-contract/browser-site-grants";
+import { runAgentPermissionsSchema } from "@stll/api-contract/chat-agent-permission-subject";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
 import {
   desktopDictationCleanupRequestSchema,
@@ -418,10 +419,12 @@ export const sidecarHostMessageSchema = v.variant("type", [
     /**
      * What the run's sandboxed commands may not read, apart from the paths
      * the run itself is handed: every chat's folder, the app's own data and
-     * the member's credential stores.
+     * the member's credential stores. Never empty: a run without them could
+     * read every chat.
      */
     unreadablePaths: v.pipe(
       v.array(absolutePathSchema),
+      v.minLength(1),
       v.maxLength(MAX_RUN_UNREADABLE_PATHS),
     ),
     /**
@@ -496,6 +499,8 @@ export const sidecarHostMessageSchema = v.variant("type", [
         approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
         /** The websites the member always allows browser steps on; none when absent. */
         browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+        /** What the member lets the agent do without asking; none when absent. */
+        agentPermissions: v.optional(runAgentPermissionsSchema),
       }),
       desktopRunnerChatNetworkCheck(),
     ),

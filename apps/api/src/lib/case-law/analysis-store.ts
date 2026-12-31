@@ -21,6 +21,7 @@ import { parsePersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
 import { rootDb } from "@/api/db/root";
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 import {
@@ -60,6 +61,7 @@ const ownsGeneration = (stored: unknown, sentinel: AnalysisGenerating) => {
 
 /** Creates the process-local store used when the corpus database is read-only. */
 export const createMemoryAnalysisStore = (
+  canSave: (id: SafeId<"caseLawDecision">) => Promise<boolean>,
   now: () => Date = () => new Date(),
 ): AnalysisStore => {
   const memoryAnalyses = new Map<SafeId<"caseLawDecision">, unknown>();
@@ -107,7 +109,16 @@ export const createMemoryAnalysisStore = (
     // The document behind a memory entry is a read-only row this process
     // never re-parses. Run ids fence claims; revisions compare the same
     // structural expected value as the JSONB writer.
-    save: async ({ analysis, decisionId, ownership }) => {
+    save: async ({ analysis, decisionId, ownership, onHidden }) => {
+      if (!(await canSave(decisionId))) {
+        if (
+          ownership.type === "generation" &&
+          ownsGeneration(memoryAnalyses.get(decisionId), ownership.sentinel)
+        ) {
+          await onHidden?.();
+        }
+        return false;
+      }
       const stored = memoryAnalyses.get(decisionId);
       const held = parsePersistedDecisionAnalysis(stored);
       const owns = (() => {
@@ -130,7 +141,13 @@ export const createMemoryAnalysisStore = (
       }
       return await Promise.resolve(wrote);
     },
-    savePartial: async ({ decisionId, partialTree, sentinel }) => {
+    savePartial: async ({ decisionId, partialTree, sentinel, onHidden }) => {
+      if (!(await canSave(decisionId))) {
+        if (ownsGeneration(memoryAnalyses.get(decisionId), sentinel)) {
+          await onHidden?.();
+        }
+        return false;
+      }
       const wrote = ownsGeneration(memoryAnalyses.get(decisionId), sentinel);
       if (wrote) {
         memoryAnalyses.set(decisionId, {
@@ -163,7 +180,10 @@ export const createMemoryAnalysisStore = (
   };
 };
 
-const memoryAnalysisStore = createMemoryAnalysisStore();
+const memoryAnalysisStore = createMemoryAnalysisStore(async (id) => {
+  const states = await readPublishedDecisionTextStates([id]);
+  return states.get(id)?.availability.type === "shown";
+});
 
 const readsSharedCorpus = (): boolean =>
   envBase.PUBLIC_LAW_DATABASE_URL !== undefined;

@@ -400,6 +400,12 @@ describe("playbook position sources: a sealed matter", () => {
         ...(await restContext()),
         params: { playbookId },
         body: {
+          expectedUpdatedAt: (
+            await testDb.query.playbookDefinitions.findFirst({
+              where: { id: { eq: playbookId } },
+              columns: { updatedAt: true },
+            })
+          )?.updatedAt.toISOString(),
           name: "Sources",
           positions: positionsCiting([
             { workspaceId: SEALED_WORKSPACE_ID, entityId: SEALED_ENTITY_ID },

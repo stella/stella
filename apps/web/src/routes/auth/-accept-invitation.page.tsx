@@ -6,6 +6,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { ROLE_GRANTS, roleAllows } from "@stll/permissions/role-grants";
 import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
 
@@ -15,6 +16,7 @@ import { ThemeLanguagePicker } from "@/components/theme-language-picker";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { completeInvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
+import type { InvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
 import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
@@ -99,9 +101,10 @@ function AcceptInvitation({
   const navigate = routeApi.useNavigate();
   const queryClient = useQueryClient();
   const invalidateSession = useInvalidateSession();
-  const [decision, setDecision] = useState<"pending" | "accepted" | "declined">(
-    "pending",
-  );
+  const [decision, setDecision] = useState<
+    "pending" | "declined" | InvitationAcceptance
+  >("pending");
+  const accepted = decision === "joined" || decision === "role_kept";
   const t = useTranslations();
 
   const acceptInvitation = useMutation({
@@ -109,14 +112,20 @@ function AcceptInvitation({
     mutationFn: async () =>
       await settleBeforeSessionChange(async (left) => {
         const completed = await completeInvitationAcceptance({
-          accepted: decision === "accepted",
+          accepted,
           accept: async () => {
-            const { error } = await authClient.organization.acceptInvitation({
-              invitationId,
-            });
-            return error ? Result.err(toAuthClientError(error)) : Result.ok();
+            const { data, error } =
+              await authClient.organization.acceptInvitation({ invitationId });
+            if (error) {
+              return Result.err(toAuthClientError(error));
+            }
+            return Result.ok(
+              roleAllows(data.member.role, ROLE_GRANTS[invitation.role])
+                ? "joined"
+                : "role_kept",
+            );
           },
-          recordAccepted: () => setDecision("accepted"),
+          recordAccepted: setDecision,
           activate: async () => {
             const { error } = await changeActiveOrganization(
               left,
@@ -189,6 +198,27 @@ function AcceptInvitation({
     );
   }
 
+  if (decision === "role_kept") {
+    return (
+      <Invitation picture={<JoinScene name={name} />}>
+        <SetupHeading
+          reason={t("auth.invitation.keptRoleReason", {
+            organizationName: invitation.organizationName,
+            role: invitation.role,
+          })}
+          title={t("auth.invitation.keptRoleTitle")}
+        />
+        <SetupFooter
+          primary={{
+            busy: acceptInvitation.isPending,
+            label: t("navigation.goToMatters"),
+            onAct: () => acceptInvitation.mutate(),
+          }}
+        />
+      </Invitation>
+    );
+  }
+
   return (
     <Invitation picture={<JoinScene name={name} />}>
       <SetupHeading
@@ -203,10 +233,7 @@ function AcceptInvitation({
       <SetupFooter
         primary={{
           busy: acceptInvitation.isPending,
-          label:
-            decision === "accepted"
-              ? t("common.tryAgain")
-              : t("auth.invitation.join"),
+          label: accepted ? t("common.tryAgain") : t("auth.invitation.join"),
           onAct: () => acceptInvitation.mutate(),
           waitingFor: rejectInvitation.isPending
             ? t("common.declining")
@@ -214,7 +241,7 @@ function AcceptInvitation({
         }}
         // Once accepted there is nothing to decline, only the rest to finish.
         secondary={
-          decision === "accepted"
+          accepted
             ? undefined
             : {
                 busy: rejectInvitation.isPending,

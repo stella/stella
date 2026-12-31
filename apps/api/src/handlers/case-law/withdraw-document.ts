@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 /**
  * Take back the document a decision holds, without tombstoning the row.
  *
@@ -13,6 +13,8 @@ import { and, eq, isNull, sql } from "drizzle-orm";
  * document again never names an object on its way out.
  */
 
+import { chunk } from "@stll/concurrency/chunk";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -20,13 +22,20 @@ import {
 } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransactionAfter,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { readDecisionIdsWithRetiredTx } from "@/api/lib/case-law/decision-alias";
+import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withdrawCaseLawTextCopiesTx } from "@/api/lib/case-law/dropped-copies";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { clearRereadPriorStateForDecisionsTx } from "@/api/lib/case-law/reread-store";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
+} from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -41,7 +50,6 @@ import {
 } from "@/api/lib/legal-search/corpus-address-holds";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
 import {
-  CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -50,6 +58,9 @@ import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-st
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+
+import { lockRemovalProjectionSubjectsTx } from "./erasure";
+import { clearMarkedDecisionTx, REMOVAL_PAGE } from "./removal-stores";
 
 /**
  * Why a decision's document leaves its row. Named apart on purpose: only
@@ -193,7 +204,7 @@ type CorpusPointers = {
  * outcome), and the corpus pointers whose objects this attempt gives up.
  */
 type WithdrawalStart = {
-  pointers: CorpusPointers;
+  pointers: WithdrawalPointers;
   withdrawn: TimestampCasToken | null;
 };
 
@@ -334,10 +345,8 @@ const markTextWithdrawn = async <Refused>(
       decisionIds: withdrawnIds,
       reason: "withdrawn",
     });
-    const pointers = await selectCorpusPointers(tx, decisionId);
-    return pointers === undefined
-      ? { type: "missing" }
-      : { type: "marked", pointers, since };
+    const pointers = await selectCorpusPointers(tx, withdrawnIds);
+    return { type: "marked", pointers, since };
   });
   switch (marked.type) {
     case "marked":
@@ -362,7 +371,7 @@ const markTextWithdrawn = async <Refused>(
 
 /** What the mark's transaction did. */
 type MarkStep<Refused> =
-  | { type: "marked"; pointers: CorpusPointers; since: TimestampCasToken }
+  | { type: "marked"; pointers: WithdrawalPointers; since: TimestampCasToken }
   | { type: "missing" }
   | { type: "refused"; refusal: Refused }
   | { type: "contended" };
@@ -379,48 +388,29 @@ const readWithdrawalStart = async (
   decisionId: SafeId<"caseLawDecision">,
 ): Promise<WithdrawalStart | undefined> =>
   await scopedDb(async (tx) => {
-    const row = (
-      await tx
-        .select({
-          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-          textS3Key: caseLawDecisions.textS3Key,
-          normalizedS3Key: caseLawDecisions.normalizedS3Key,
-          astS3Key: caseLawDecisions.astS3Key,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, decisionId))
-        .limit(1)
-    ).at(0);
-    return row === undefined
-      ? undefined
-      : { pointers: corpusPointersOf(row), withdrawn: row.withdrawn };
+    const pointers = await selectCorpusPointers(tx, [decisionId]);
+    const decision = pointers.at(0);
+    return decision && { pointers, withdrawn: decision.withdrawn };
   });
 
-const corpusPointersOf = ({
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-}: CorpusPointers): CorpusPointers => ({
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-});
+type WithdrawalPointers = Awaited<ReturnType<typeof selectCorpusPointers>>;
 
 const selectCorpusPointers = async (
   tx: WithdrawalTransaction,
-  decisionId: SafeId<"caseLawDecision">,
-): Promise<CorpusPointers | undefined> =>
-  (
-    await tx
-      .select({
-        textS3Key: caseLawDecisions.textS3Key,
-        normalizedS3Key: caseLawDecisions.normalizedS3Key,
-        astS3Key: caseLawDecisions.astS3Key,
-      })
-      .from(caseLawDecisions)
-      .where(eq(caseLawDecisions.id, decisionId))
-      .limit(1)
-  ).at(0);
+  ids: readonly SafeId<"caseLawDecision">[],
+) =>
+  await tx
+    .select({
+      id: caseLawDecisions.id,
+      withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+      textS3Key: caseLawDecisions.textS3Key,
+      normalizedS3Key: caseLawDecisions.normalizedS3Key,
+      astS3Key: caseLawDecisions.astS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, ids))
+    .orderBy(caseLawDecisions.id)
+    .limit(ids.length);
 
 /**
  * The first step: the mark for a withdrawal from publication, which its
@@ -468,55 +458,59 @@ const emptyWithdrawnRow = async ({
   scopedDb,
   start,
 }: EmptyRowOptions): Promise<WithdrawalWrite> => {
-  const { pointers } = start;
+  const { pointers: snapshot } = start;
   const lockObjects = async (tx: WithdrawalTransaction) =>
     await lockCorpusAddressesTx(tx, objects);
   const emptyRowTx = async (
-    tx: WithdrawalTransaction,
+    tx: ExclusiveCitationGraphTransaction<WithdrawalTransaction>,
   ): Promise<WithdrawalWrite> => {
-    const sourceLock = await Result.tryPromise({
-      try: async () =>
-        await lockActiveCorpusProjectionSourceTx(tx, {
-          family: "case_law",
-          entityId: decisionId,
-        }),
-      catch: (cause) => cause,
-    });
-    if (Result.isError(sourceLock)) {
-      // A subject the projection does not know is the row not being there,
-      // which is an answer. Anything else — a lock timeout, a dropped
-      // connection — says nothing about the row, and is carried back so the
-      // caller can hold its place and try again.
-      return sourceLock.error instanceof
-        CorpusIndexProjectionSubjectMissingError
-        ? { type: "missing" }
-        : { type: "lock-failed", cause: sourceLock.error };
+    const group = withdrawsFromPublication(removal)
+      ? await readDecisionIdsWithRetiredTx(tx, decisionId)
+      : [decisionId];
+    const locked = await lockRemovalProjectionSubjectsTx(
+      tx,
+      group.toSorted(),
+      lockActiveCorpusProjectionSourceTx,
+    );
+    if (locked.type === "lock-failed") {
+      return locked;
     }
-    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
-    const decision = (
-      await tx
-        .select({
-          withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-          textS3Key: caseLawDecisions.textS3Key,
-          normalizedS3Key: caseLawDecisions.normalizedS3Key,
-          astS3Key: caseLawDecisions.astS3Key,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, decisionId))
-        .limit(1)
-    ).at(0);
-    if (decision === undefined) {
+    const withdrawnIds = locked.subjects.map(({ subject }) => subject.entityId);
+    if (!withdrawnIds.includes(decisionId)) {
       return { type: "missing" };
     }
-    // Under the row lock: the row still carries the withdrawal and the
-    // pointers the first step read, or this attempt writes nothing.
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: withdrawnIds });
+    const current = await selectCorpusPointers(tx, withdrawnIds);
+    const decision = current.find((row) => row.id === decisionId);
+    if (!decision) {
+      return { type: "missing" };
+    }
+    // The address locks cover only the snapshot. A new member or a
+    // settlement on any alias requires taking those locks again.
     if (
       decision.withdrawn !== start.withdrawn ||
-      !sameCorpusPointers(corpusPointersOf(decision), pointers)
+      current.length !== snapshot.length ||
+      current.some((row, index) => {
+        const prior = snapshot.at(index);
+        return (
+          prior?.id !== row.id ||
+          prior.withdrawn !== row.withdrawn ||
+          !sameCorpusPointers(row, prior)
+        );
+      })
     ) {
       return { type: "superseded" };
     }
 
+    if (withdrawsFromPublication(removal)) {
+      await writeDecisionResolution(tx, withdrawnIds, async (rowTx) => {
+        for (const id of withdrawnIds) {
+          // db-await-in-loop: aliases share the canonical withdrawal.
+          await clearMarkedDecisionTx(rowTx, id, "withdrawal");
+        }
+        return { value: undefined, written: new Set(withdrawnIds) };
+      });
+    }
     const write = replayWrite(caseLawDecisions, {
       corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       ...TRIMMED_CORPUS_PAYLOAD_COLUMNS,
@@ -527,58 +521,72 @@ const emptyWithdrawnRow = async ({
       normalizedS3Key: null,
       astS3Key: null,
     });
-    await tx
-      .update(caseLawDecisions)
-      .set(write.set)
-      .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
-    // A mirror write already in flight would otherwise settle the payload
-    // back onto the row it was just taken off. The upload cleanup removes what
-    // it has stored, once the transfer can no longer land.
-    const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
-      decisionIds: [decisionId],
-      tx,
-    });
-    await recordCorpusAddressHoldsTx(tx, objects);
-    await writeCaseLawWithdrawalTombstonesTx(tx, {
-      decisionId,
-      addresses: [
-        pointers.textS3Key,
-        pointers.normalizedS3Key,
-        pointers.astS3Key,
-        ...cancelledIntents.flatMap(({ textKey, sectionsKey, astKey }) => [
-          textKey,
-          sectionsKey,
-          astKey,
-        ]),
-      ],
-    });
+    for (const page of chunk(objects, REMOVAL_PAGE)) {
+      await recordCorpusAddressHoldsTx(tx, page);
+    }
+    for (const pointers of current) {
+      const { id } = pointers;
+      // db-await-in-loop: each alias releases only its own fenced addresses.
+      await tx
+        .update(caseLawDecisions)
+        .set(write.set)
+        .where(and(write.setWhere, eq(caseLawDecisions.id, id)));
+      // A mirror write already in flight would otherwise settle the payload
+      // back onto the row it was just taken off. The upload cleanup removes what
+      // it has stored, once the transfer can no longer land.
+      // db-await-in-loop: reservations belong to one member.
+      const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
+        decisionIds: [id],
+        tx,
+      });
+
+      // db-await-in-loop: attribute each packed member to its owner.
+      await writeCaseLawWithdrawalTombstonesTx(tx, {
+        decisionId: id,
+        addresses: [
+          pointers.textS3Key,
+          pointers.normalizedS3Key,
+          pointers.astS3Key,
+          ...cancelledIntents.flatMap(({ textKey, sectionsKey, astKey }) => [
+            textKey,
+            sectionsKey,
+            astKey,
+          ]),
+        ],
+      });
+    }
     if (withdrawsFromPublication(removal)) {
-      // What earlier writes replaced says the withdrawn text too.
+      // The dropped-copy owner expands the canonical id to all retired ids.
       await withdrawCaseLawTextCopiesTx(tx, decisionId);
     }
-    const withdrawnIds = await readDecisionIdsWithRetiredTx(tx, decisionId);
     await clearRereadPriorStateForDecisionsTx(tx, {
-      decisionIds: withdrawnIds,
+      decisionIds: group,
       reason: "withdrawn",
     });
-    if (sourceLock.value !== null) {
-      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-        lock: sourceLock.value,
-        subject: { family: "case_law", entityId: decisionId },
-      });
+    for (const { sourceLock, subject } of locked.subjects) {
+      if (sourceLock !== null) {
+        // db-await-in-loop: each subject uses its own projection fence.
+        await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+          lock: sourceLock,
+          subject,
+        });
+      }
     }
     // The audit row and the columns it describes are written together, so
     // a withdrawal cannot land without a record of why. It follows the
     // desired-state write, so its instant follows every copy reserved before
     // the withdrawal reached the state (`recordCorpusWithdrawalAuditEvent`).
-    await recordCorpusWithdrawalAuditEvent(tx, {
-      decisionId,
-      reason,
-    });
+    for (const page of chunk(withdrawnIds, REMOVAL_PAGE)) {
+      await recordCorpusWithdrawalAuditEvent(tx, { decisionId: page, reason });
+    }
     await runDecisionWriteExtension(tx, decisionId);
     return { type: "written" };
   };
-  return await runTransactionAfter(scopedDb, lockObjects, emptyRowTx);
+  return await runExclusiveCitationGraphTransactionAfter(
+    scopedDb,
+    lockObjects,
+    emptyRowTx,
+  );
 };
 
 const withdrawDocument = async <Refused>(
@@ -608,7 +616,7 @@ const withdrawDocument = async <Refused>(
     return Result.ok(read.value.refusal);
   }
   const { start } = read.value;
-  const objects = standaloneKeys(start.pointers);
+  const objects = [...new Set(start.pointers.flatMap(standaloneKeys))];
   const reportRemaining = (error: unknown) => {
     captureError(
       error,

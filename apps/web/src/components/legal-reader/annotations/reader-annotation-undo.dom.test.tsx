@@ -64,6 +64,7 @@ const recordingStore = () => {
   let next = 0;
   const calls: string[] = [];
   const writes: ReaderAnnotationWrites = {
+    unavailableIds: () => [],
     create: async (input) => {
       store = createGuestAnnotation({
         input,

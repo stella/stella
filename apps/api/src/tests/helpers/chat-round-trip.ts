@@ -59,11 +59,12 @@ export type ScriptedTurn =
 /**
  * One provider iteration shaped like a reasoning model's: optional thinking,
  * optional text, then any number of tool calls in one response. With no tool
- * calls it ends the run as a text answer, cut off at the output limit when
- * `finishReason` is `length`.
+ * calls it ends the run as a text answer. A `finishReason` of `length` cuts
+ * the response off at the output limit, its calls included, and one of
+ * `content_filter` ends it by the provider's filter.
  */
 type ScriptedStep = {
-  finishReason?: "length" | "stop" | undefined;
+  finishReason?: "content_filter" | "length" | "stop" | undefined;
   reasoning?: string | undefined;
   /**
    * Where the provider goes quiet and stays quiet until the run is aborted
@@ -84,6 +85,8 @@ type ScriptedStep = {
   textAfterCalls?: string | undefined;
   toolCalls: readonly {
     arguments: string;
+    /** The response ends inside these arguments: no `TOOL_CALL_END` follows. */
+    cutInArguments?: true | undefined;
     /**
      * The input the adapter hands the engine on `TOOL_CALL_END`, when it
      * differs from `arguments`: a strict-mode provider spells an absent
@@ -250,6 +253,9 @@ async function* scriptedStepChunks({
       await untilAborted(signal);
       return;
     }
+    if (call.cutInArguments) {
+      continue;
+    }
     yield {
       type: EventType.TOOL_CALL_END,
       toolCallId: call.toolCallId,
@@ -292,7 +298,11 @@ async function* scriptedStepChunks({
     runId,
     threadId,
     finishReason:
-      step.toolCalls.length > 0 ? "tool_calls" : (step.finishReason ?? "stop"),
+      step.toolCalls.length > 0 &&
+      step.finishReason !== "length" &&
+      step.finishReason !== "content_filter"
+        ? "tool_calls"
+        : (step.finishReason ?? "stop"),
     model,
     timestamp,
     usage: step.usage ?? DEFAULT_TURN_USAGE,

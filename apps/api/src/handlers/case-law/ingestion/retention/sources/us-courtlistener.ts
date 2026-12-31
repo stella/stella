@@ -19,7 +19,6 @@
 import { panic, Result } from "better-result";
 
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-// Type-only: the column precedence is checked against the parser's list.
 import type { COURTLISTENER_TEXT_FORMATS } from "@stll/case-law-parsers/courtlistener/select";
 import { load } from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -540,7 +539,19 @@ const projectCourtListenerCluster = (
   }
   const counts: ReadCounts = { overlongTags: 0, unsettledColumns: 0 };
   const front = frontMatterParagraphs(cluster, counts);
-  const rows = opinions.filter(isRecord);
+  // Project a separately printed column against its own source alone.
+  const rows = opinions.filter(isRecord).flatMap((row) => {
+    let main = row;
+    const editions = TEXT_COLUMNS.flatMap((column) => {
+      const id = `${stringField(row, "id")}-${column.replaceAll("_", "-")}`;
+      if (!furtherEditionRowIds.has(id)) {
+        return [];
+      }
+      main = { ...main, [column]: "" };
+      return [{ id, [column]: row[column] }];
+    });
+    return [main, ...editions];
+  });
   const isFurtherEdition = (row: Record<string, unknown>): boolean =>
     furtherEditionRowIds.has(stringField(row, "id"));
   const paragraphs = [

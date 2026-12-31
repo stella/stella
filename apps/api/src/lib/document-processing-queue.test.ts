@@ -724,10 +724,12 @@ describe("bounded search-index replay", () => {
           indexEntity: async () => await Promise.reject(providerFailure),
         }),
       ),
-    ).toMatchObject({
-      code: "search_index_failed",
-      cause: providerFailure,
-    });
+    ).toEqual(
+      expect.objectContaining({
+        code: "search_index_failed",
+        cause: providerFailure,
+      }),
+    );
   });
 
   test("fails a black-holed attempt by its deadline and continues later phases", async () => {
@@ -1379,7 +1381,7 @@ describe("repair sweep rest", () => {
     sweep.failReady(true);
 
     const rejection: unknown = await rejectionOf(sweep.run());
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({ message: "redis unavailable" });
 
     sweep.failReady(false);
     await sweep.run();
@@ -1707,13 +1709,14 @@ describe("createReconciliationProgress", () => {
     const progress = createReconciliationProgress();
     await progress.runTick(async () => []);
 
+    const failure = new Error("reconcile unavailable");
     const rejection: unknown = await rejectionOf(
       progress.runTick(async () => {
-        throw new Error("reconcile unavailable");
+        throw failure;
       }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toBe(failure);
     expect(await progress.hasUnfinishedWork()).toBe(true);
   });
 });

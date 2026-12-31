@@ -545,13 +545,13 @@ if (!databaseUrl || !runPostgres) {
         const remainingB = (
           await settingsB((tx) => tx.select().from(billingDraftUserSettings))
         ).unwrap();
-        expect(remainingB).toMatchObject([
-          {
+        expect(remainingB).toEqual([
+          expect.objectContaining({
             organizationId: organizationB,
             userId,
             consentAt: new Date("2026-10-02T12:00:00Z"),
             preference: "Organization B preference",
-          },
+          }),
         ]);
         const stillGranted = await loadGatedContext({
           safeDb: createSafeDb(db, [], organizationB, userId),

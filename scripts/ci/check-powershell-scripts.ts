@@ -1,7 +1,7 @@
+import { panic } from "better-result";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-import { panic } from "better-result";
 import { repoRelativePath } from "../../packages/portable-path/src/index.ts";
 import { trackedPaths } from "../../packages/scripts/src/git-tracked-paths.ts";
 import { guardEnforcesLine } from "../guard-rollouts.ts";

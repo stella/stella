@@ -380,31 +380,6 @@ export const readSessionTwoFactorAccess = async (
   return decidedStatus(rows);
 };
 
-/**
- * The decision for work the server starts for a member, which carries no
- * session: read in the caller's transaction, so it sees the requirement the
- * transaction's locks have settled.
- */
-export const readCredentialTwoFactorAccess = async (
-  db: TwoFactorDecisionDb,
-  {
-    organizationId,
-    userId,
-  }: {
-    organizationId: SafeId<"organization">;
-    userId: SafeId<"user">;
-  },
-): Promise<TwoFactorAccess> => {
-  const rows = await db.execute(sql`
-    select ${statusCase({
-      organizationId,
-      userId,
-      ssoCovered: accountHasOrganizationSsoIdentity(userId, organizationId),
-    })} as status
-  `);
-  return decidedStatus(rows);
-};
-
 /** Read sign-in time and factor coverage from the same live session snapshot. */
 export const readTwoFactorAdministration = async (
   db: Pick<Transaction, "select">,

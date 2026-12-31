@@ -39,7 +39,7 @@ import {
 } from "@/api/lib/document-review/reference-visibility";
 import { DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX } from "@/api/lib/document-review/run-contract";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import { fileNameWithExtension } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import {
   buildCsvExport,
@@ -220,7 +220,10 @@ const exportDocumentReviewRun = createSafeHandler(
         body,
         contentType: CONTENT_TYPE[query.format],
         disposition: "attachment",
-        fileName: sanitizeFilename(`${exportName}.${query.format}`),
+        fileName: fileNameWithExtension({
+          name: exportName,
+          extension: `.${query.format}`,
+        }),
       }),
     );
   },

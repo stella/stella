@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -127,8 +127,8 @@ const responseFailureLine = (error: unknown): string => {
   return lines.join("");
 };
 
-test("no free text of a failure reaches its diagnostic line", () => {
-  assertProperty(
+test("no free text of a failure reaches its diagnostic line", async () => {
+  await assertProperty(
     "no free text of a failure reaches its diagnostic line",
     fc.property(
       fc.record({
@@ -194,6 +194,7 @@ test("a document rendered as a loader failure leaves one structured line", () =>
     status: 403,
   });
   const diagnostics = routeFailureLines({
+    source: "router",
     matches: [
       { routeId: "__root__", status: "success" },
       { routeId: CASE_ROUTE, status: "error", error: refused },
@@ -223,10 +224,13 @@ test("a transport failure names how the read failed", () => {
 
   expect(
     describeSsrRouteFailure({
+      source: "router",
       matches: [{ routeId: CASE_ROUTE, status: "error", error: timedOut }],
       status: 500,
     }),
   ).toEqual({
+    severity: "ERROR",
+    message: "ssr.route_failed",
     route: CASE_ROUTE,
     status: 500,
     error: "ApiError",
@@ -239,6 +243,7 @@ test("only string route identifiers enter diagnostics", () => {
   for (const status of ["success", "error"]) {
     expect(
       describeSsrRouteFailure({
+        source: "router",
         matches: [{ routeId: { path: "unrelated" }, status }],
         status: 503,
       })?.route,
@@ -246,19 +251,43 @@ test("only string route identifiers enter diagnostics", () => {
   }
 });
 
+test("a route requesting a server error without a failed match leaves one warning", () => {
+  const lines = routeFailureLines({
+    source: "header",
+    matches: [{ routeId: CASE_ROUTE, status: "success" }],
+    status: 502,
+  });
+  expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
+    {
+      severity: "WARNING",
+      message: "ssr.route_degraded",
+      route: CASE_ROUTE,
+      status: 502,
+    },
+  ]);
+});
+
 test("a server-error document without a failed match is still reported", () => {
   expect(
     describeSsrRouteFailure({
+      source: "router",
       matches: [{ routeId: CASE_ROUTE, status: "success" }],
       status: 503,
     }),
-  ).toEqual({ route: CASE_ROUTE, status: 503, error: "UnknownError" });
+  ).toEqual({
+    severity: "ERROR",
+    message: "ssr.route_failed",
+    route: CASE_ROUTE,
+    status: 503,
+    error: "UnknownError",
+  });
 });
 
 test("successful, missing and redirected documents leave no line", () => {
   for (const status of [200, 307, 404]) {
     expect(
       routeFailureLines({
+        source: "router",
         matches: [{ routeId: CASE_ROUTE, status: "notFound" }],
         status,
       }),

@@ -8,13 +8,13 @@ sidebar:
 stella exposes a remote MCP server. Any assistant that supports Streamable HTTP
 with OAuth can connect to the matters and documents you can access.
 
-The fastest way is to let your agent do it: copy the instructions from
-**Settings → Connections** in stella and paste them into Claude Code, Codex,
-Cursor, or another agent. The steps it follows are below.
+The fastest way is to let your AI app do it: copy the instructions from
+**Settings → Connections** in stella and paste them into Claude Code, Codex
+or another AI app. The steps it follows are below.
 
 ## Add stella to Claude Code or Codex
 
-Install the stella plugin, then ask your agent to connect to stella. The
+Install the stella plugin, then ask your AI app to connect to stella. The
 plugin adds stella's MCP server and a skill that runs the sign-in and checks
 the connection.
 
@@ -32,12 +32,14 @@ codex plugin marketplace add stella/plugins
 codex plugin add stella@stella
 ```
 
-Your agent shows you a sign-in link; open it, approve the connection in
-stella, and the agent confirms once the sign-in succeeds. **Settings →
+Your AI app shows you a sign-in link; open it, approve the connection in
+stella, and the app confirms once the sign-in succeeds. **Settings →
 Connections** in stella lists the connection afterwards, and you can
 disconnect it there.
 
-## Instructions for AI agents
+<!-- Keep the old link for at least two releases after the app starts copying the new one. -->
+
+## Instructions for AI apps<span id="instructions-for-ai-agents"></span>
 
 If your user asked you to connect them to stella, follow these steps. Use the
 server address they gave you; without one, use `https://api.stll.app/mcp`.
@@ -87,10 +89,10 @@ Your user can also install the CLI with `npm i -g @stll/cli` and sign in with
 `stella auth login --server <API address>`, where the API address is the server
 address without `/mcp`. Run it the same way as the sign-in above.
 
-If your user wants personal data masked, use the address ending in
-`/mcp-anonymized` instead; for public case law and legislation only, use
-`/mcp-law`. If you cannot change your own settings or run commands, as in a
-chat app, point your user to the manual steps below.
+If your user wants stella to replace the personal data it finds, use the
+address ending in `/mcp-anonymized` instead; for public case law and legislation
+only, use `/mcp-law`. If you cannot change your own settings or run commands, as
+in a chat app, point your user to the manual steps below.
 
 ## Before you begin
 

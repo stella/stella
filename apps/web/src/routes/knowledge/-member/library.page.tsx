@@ -28,6 +28,7 @@ import type { LibraryContributor } from "@stll/api-contract/library-contributors
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { TabsFace } from "@stll/ui/control-face";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -79,6 +80,7 @@ import { StatusMark } from "@stll/ui/status-mark";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
@@ -90,7 +92,10 @@ import {
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
 import { isPageEscape } from "@/components/page-escape";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LoadingAnnouncement,
+  QueryViewFeedback,
+} from "@/components/query-view-feedback";
 import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_TOOLBAR_SLOT,
@@ -110,6 +115,7 @@ import {
   type LibraryCollectionScope,
   LibraryCollectionsRail,
 } from "@/features/library/components/library-collections-rail";
+import { LibraryFilterBarFrame } from "@/features/library/components/library-frame.pending";
 import {
   LibraryImportStagingDialog,
   type StagedImportPreview,
@@ -174,7 +180,10 @@ import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
-import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
+import {
+  LibraryBooksPending,
+  LibraryPending,
+} from "@/routes/knowledge/-member/library.pending";
 
 type LibraryTab = "all" | LibraryWorkShelf;
 type LibraryCounts =
@@ -352,18 +361,25 @@ const CreateWorkDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={
-                createWorkMutation.isPending || title.trim().length === 0
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              disabledReason={t("internalLibrary.workTitleLabel")}
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
+              main={
+                <Button
+                  disabled={
+                    createWorkMutation.isPending || title.trim().length === 0
+                  }
+                  disabledReason={t("internalLibrary.workTitleLabel")}
+                  type="submit"
+                >
+                  {t("common.save")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </BlockingForm>
       </DialogPopup>
@@ -476,20 +492,27 @@ const UploadEditionDialog = ({
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              disabled={
-                upload.pending ||
-                editionLabel.trim().length === 0 ||
-                sourceFile === null
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
               }
-              disabledReason={t("internalLibrary.supportedFormatsHint")}
-              type="submit"
-            >
-              {t("internalLibrary.uploadEdition")}
-            </Button>
+              main={
+                <Button
+                  disabled={
+                    upload.pending ||
+                    editionLabel.trim().length === 0 ||
+                    sourceFile === null
+                  }
+                  disabledReason={t("internalLibrary.supportedFormatsHint")}
+                  type="submit"
+                >
+                  {t("internalLibrary.uploadEdition")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>
@@ -880,6 +903,15 @@ const LibraryCatalogueList = ({
 }) => {
   const t = useTranslations();
 
+  if (worksView.type === "pending") {
+    return (
+      <>
+        <LoadingAnnouncement />
+        <LibraryBooksPending />
+      </>
+    );
+  }
+
   if (worksView.type !== "items" && worksView.type !== "empty") {
     return (
       <div className="p-6">
@@ -893,7 +925,7 @@ const LibraryCatalogueList = ({
 
   if (isLibraryEmpty) {
     return (
-      <div className="bg-muted/15 mx-auto my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center">
+      <div className="bg-muted/15 mx-4 my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center sm:mx-auto">
         <div className="bg-muted flex size-11 items-center justify-center rounded-full">
           <LibraryIcon className="text-muted-foreground size-5" />
         </div>
@@ -1082,6 +1114,10 @@ const LibraryCatalogueHeader = ({
   onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
+  // The field is called what it shows.
+  const searchHint = useIsMobile()
+    ? t("navigation.search")
+    : t("internalLibrary.searchBooksPlaceholder");
   const format = useFormatter();
 
   const activeSortOption =
@@ -1201,12 +1237,12 @@ const LibraryCatalogueHeader = ({
       }
       search={
         <SearchField
-          aria-label={t("internalLibrary.searchBooksPlaceholder")}
+          aria-label={searchHint}
           clearLabel={t("common.clearSearch")}
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
-          placeholder={t("internalLibrary.searchBooksPlaceholder")}
+          placeholder={searchHint}
           size="sm"
           value={searchQuery}
         />
@@ -1332,84 +1368,87 @@ const LibraryBooksFilterBar = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <TruncatedText className="text-xs font-medium">
-          {scopeTitle}
-        </TruncatedText>
-        <span className="text-muted-foreground text-2xs tabular-nums">
-          {filteredCount === null ? "" : format.number(filteredCount)}
-        </span>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <div className="w-fit max-w-56 min-w-0">
-          <Select
-            onValueChange={(val) => {
-              if (
-                val === "all" ||
-                val === "commentaries" ||
-                val === "references" ||
-                val === "processing"
-              ) {
-                onTabChange(val);
-              }
-            }}
-            value={activeTab}
-          >
-            <SelectTrigger aria-label={t("common.filter")} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="all">
-                {t("internalLibrary.allTypes")}
-              </SelectItem>
-              <SelectItem value="commentaries">
-                {shelfLabel("commentaries")}
-              </SelectItem>
-              <SelectItem value="references">
-                {shelfLabel("references")}
-              </SelectItem>
-              {(counts?.processing ?? 0) > 0 || activeTab === "processing" ? (
-                <SelectItem value="processing">
-                  {shelfLabel("processing")}
-                </SelectItem>
-              ) : null}
-            </SelectPopup>
-          </Select>
-        </div>
-
-        {jurisdictions.length > 1 ? (
-          <div className="w-fit max-w-56 min-w-0">
+    <LibraryFilterBarFrame
+      title={
+        <>
+          <TruncatedText className="text-xs font-medium">
+            {scopeTitle}
+          </TruncatedText>
+          <span className="text-muted-foreground text-2xs tabular-nums">
+            {filteredCount === null ? "" : format.number(filteredCount)}
+          </span>
+        </>
+      }
+      filters={
+        <>
+          <div className="w-fit max-w-76 min-w-0">
             <Select
               onValueChange={(val) => {
-                if (typeof val === "string") {
-                  onJurisdictionChange(val);
+                if (
+                  val === "all" ||
+                  val === "commentaries" ||
+                  val === "references" ||
+                  val === "processing"
+                ) {
+                  onTabChange(val);
                 }
               }}
-              value={jurisdictionFilter}
+              value={activeTab}
             >
-              <SelectTrigger
-                aria-label={t("internalLibrary.jurisdictionLabel")}
-                size="sm"
-              >
+              <SelectTrigger aria-label={t("common.filter")} size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
                 <SelectItem value="all">
-                  {t("internalLibrary.allJurisdictions")}
+                  {t("internalLibrary.allTypes")}
                 </SelectItem>
-                {namedJurisdictions.map(({ code, name }) => (
-                  <SelectItem key={code} value={code}>
-                    {name}
+                <SelectItem value="commentaries">
+                  {shelfLabel("commentaries")}
+                </SelectItem>
+                <SelectItem value="references">
+                  {shelfLabel("references")}
+                </SelectItem>
+                {(counts?.processing ?? 0) > 0 || activeTab === "processing" ? (
+                  <SelectItem value="processing">
+                    {shelfLabel("processing")}
                   </SelectItem>
-                ))}
+                ) : null}
               </SelectPopup>
             </Select>
           </div>
-        ) : null}
-      </div>
-    </div>
+
+          {jurisdictions.length > 1 ? (
+            <div className="w-fit max-w-56 min-w-0">
+              <Select
+                onValueChange={(val) => {
+                  if (typeof val === "string") {
+                    onJurisdictionChange(val);
+                  }
+                }}
+                value={jurisdictionFilter}
+              >
+                <SelectTrigger
+                  aria-label={t("internalLibrary.jurisdictionLabel")}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="all">
+                    {t("internalLibrary.allJurisdictions")}
+                  </SelectItem>
+                  {namedJurisdictions.map(({ code, name }) => (
+                    <SelectItem key={code} value={code}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          ) : null}
+        </>
+      }
+    />
   );
 };
 
@@ -1745,7 +1784,7 @@ const useLibraryList = ({
       : [];
   return {
     counts,
-    isOpening: worksView.type === "pending" && countsView.type === "pending",
+    isCounting: countsView.type === "pending",
     listedCount: listedCountOf({
       listed: works.length,
       isListedWhole:
@@ -1841,7 +1880,7 @@ const MemberLibraryPage = () => {
   const askLater = useDebouncedCallback(setAskedSearch, SEARCH_DELAY_MS);
   const [jurisdictionFilter, setJurisdictionFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<LibraryWorkSort>("updated");
-  const { counts, isOpening, listedCount, works, worksQuery, worksView } =
+  const { counts, isCounting, listedCount, works, worksQuery, worksView } =
     useLibraryList({
       organizationId,
       activeTab,
@@ -1911,7 +1950,9 @@ const MemberLibraryPage = () => {
     });
   };
 
-  if (isOpening) {
+  // Whether the library is empty decides what the page looks like, so it opens
+  // once that is known. The books and the rail have loading rows of their own.
+  if (isCounting) {
     return <LibraryPending />;
   }
 
@@ -1942,7 +1983,7 @@ const MemberLibraryPage = () => {
       className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
     >
       {isDropTarget ? (
-        <div className="bg-background/90 border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed backdrop-blur-xs">
+        <div className="soft-surface border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed [--soft-surface-line:0px]">
           <UploadIcon className="text-primary size-8" />
           <p className="text-base font-semibold">
             {t("internalLibrary.dropOverlayTitle")}

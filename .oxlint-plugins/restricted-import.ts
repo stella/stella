@@ -194,29 +194,7 @@ const ICON_SOURCES = [
   "@stll/ui/icons",
   ICON_MODULE.replace(/\.ts$/u, ""),
 ] as const;
-const TANSTACK_DEVTOOLS_ROOT =
-  "apps/web/src/components/tanstack-devtools-root.tsx";
-const TABLE_DEVTOOLS =
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools.tsx";
 const TANSTACK_START_SERVER = "@tanstack/react-start/server";
-
-const STATIC_DEVTOOLS_PACKAGE_MESSAGE =
-  "Keep TanStack devtools package imports inside the approved lazy-loaded devtools modules.";
-
-const staticDevtoolsPackage = (
-  packages: readonly string[],
-  owners: readonly string[],
-): RestrictedImportEntry => ({
-  messageId: "staticDevtoolsPackage",
-  message: STATIC_DEVTOOLS_PACKAGE_MESSAGE,
-  modules: packages,
-  restriction: {
-    type: "module",
-    typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
-    dynamicImports: DYNAMIC_IMPORTS.allowed,
-  },
-  owners,
-});
 
 // One row per icon-module entry that declares `ownedBy:`: the entry is
 // importable only in its owner component (and the icon module). The message
@@ -535,39 +513,6 @@ const RESTRICTED_IMPORT_RULES = {
   // drawn only by that component (CopyButton confirms a copy in place), so a
   // call site cannot draw it with different behaviour. Read from icons.ts.
   "no-unowned-icon": ownedIconRestrictions(readIconEntries()),
-  // Devtools packages can schedule browser work while routes are still
-  // mounting, so they load only inside lazy islands, and the islands
-  // themselves are reached only through `import()`.
-  "no-static-devtools-import": [
-    staticDevtoolsPackage(
-      [
-        "@tanstack/react-devtools",
-        "@tanstack/react-query-devtools",
-        "@tanstack/react-router-devtools",
-      ],
-      [TANSTACK_DEVTOOLS_ROOT],
-    ),
-    staticDevtoolsPackage(
-      ["@tanstack/react-table-devtools"],
-      [TANSTACK_DEVTOOLS_ROOT, TABLE_DEVTOOLS],
-    ),
-    {
-      messageId: "staticDevtoolsModule",
-      message:
-        "Keep devtools modules behind a dynamic import so route shells can " +
-        "mount before devtools code loads.",
-      modules: [
-        "apps/web/src/components/tanstack-devtools-root",
-        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools",
-      ],
-      restriction: {
-        type: "module",
-        typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
-        dynamicImports: DYNAMIC_IMPORTS.allowed,
-      },
-      owners: [],
-    },
-  ],
   // Most effects are unnecessary; external-system sync goes through the
   // named wrappers so intent is explicit. See /conventions-use-effect.
   // On iOS the native stack's bars, modals and sheets are UIKit views no app
@@ -590,6 +535,24 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["apps/mobile/src/components/window-overlay.tsx"],
     },
   ],
+  // An iPad's tab bar floats under the navigation bar, whose height leaves it
+  // out: a page padded by that height alone starts underneath the tabs.
+  "mobile-bar-insets-owner": [
+    {
+      messageId: "requireBarInsets",
+      message:
+        "Take the room the bars cover from useBarInsets in " +
+        "'@/components/use-bar-insets'. The header's height alone leaves " +
+        "out an iPad's tab bar, which floats below it.",
+      modules: [packageWithSubpaths("expo-router")],
+      restriction: {
+        type: "exports",
+        names: new Set(["useHeaderHeight"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: ["apps/mobile/src/components/use-bar-insets.ts"],
+    },
+  ],
   "no-raw-use-effect": [
     {
       messageId: "noRawUseEffect",
@@ -606,6 +569,41 @@ const RESTRICTED_IMPORT_RULES = {
         hit: EXPORT_HIT.call,
       },
       owners: ["packages/ui/src/effects/effects.ts"],
+    },
+  ],
+  "no-strict-stored-ast": [
+    {
+      messageId: "strictStoredAst",
+      message:
+        "Use hasReadableAst for stored documents. {{name}} enforces parser output order.",
+      modules: [
+        "@stll/legal-ast",
+        "@stll/legal-ast/document-ast",
+        "packages/legal-ast/src/document-ast",
+        "packages/legal-ast/src",
+      ],
+      restriction: {
+        type: "exports",
+        names: new Set(["hasUsableAst", "isDocumentAst", "documentAstSchema"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: [
+        "packages/legal-ast/src/index.ts",
+        "packages/case-law-ingestion-core/src/document-stage-observation.ts",
+        "apps/api/scripts/seed-case-law-provisions.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts",
+        "apps/api/src/handlers/case-law/ingestion/retention/retention-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
+        "apps/api/src/handlers/case-law/ingestion/portal-document-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/replay.ts",
+        "apps/api/src/handlers/case-law/decisions/transient-document.ts",
+        "apps/api/src/lib/case-law/corpus-ast-census.ts",
+        "apps/api/src/lib/legal-search/collection-document-part.ts",
+        "apps/api/src/lib/legal-search/decision-body-state.ts",
+        "scripts/parser-output-fixtures.ts",
+      ],
     },
   ],
   // A layout effect blocks paint, and one that writes state renders twice

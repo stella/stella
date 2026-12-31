@@ -105,6 +105,7 @@ export const projectCorpusFulltext = (
 /** One plain-text projection for corpus readers and passage indexing. */
 export const corpusBlockTextProjection = (
   blocks: readonly CorpusPlainTextBlock[],
+  purpose: "read" | "index" = "read",
 ): ((block: CorpusPlainTextBlock) => string) => {
   const noteLabels = new Map(
     blocks.flatMap(({ anchorId, note }) =>
@@ -114,24 +115,30 @@ export const corpusBlockTextProjection = (
     ),
   );
   const inlineText = ({ inlines, plainText }: InlineText): string => {
-    const projected =
-      inlines === undefined ? undefined : noteCallsAsText(inlines, noteLabels);
-    return projected === undefined ? plainText : projectPlainText(projected);
+    if (inlines === undefined) {
+      return plainText;
+    }
+    const projected = noteLabels.size
+      ? noteCallsAsText(inlines, noteLabels)
+      : undefined;
+    return projected !== undefined || purpose === "index"
+      ? projectPlainText(projected ?? inlines)
+      : plainText;
   };
   return (block) => {
-    if (noteLabels.size === 0) {
+    if (purpose === "read" && noteLabels.size === 0) {
       return block.plainText;
     }
-    if (block.rows === undefined) {
+    if (block.rows === undefined || block.rows.length === 0) {
       return inlineText(block);
     }
-    let changed = false;
+    let changed = purpose === "index";
     const rows: string[][] = [];
     for (const row of block.rows) {
       const cells: string[] = [];
       for (const cell of row) {
         const text = inlineText(cell);
-        if (text !== cell.plainText) {
+        if (!changed && text !== cell.plainText) {
           changed = true;
         }
         cells.push(text);

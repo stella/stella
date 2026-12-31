@@ -8,6 +8,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { INBOX_ITEM_TYPE, INBOX_LISTS } from "@stll/api-contract/inbox";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { repoRelativePath } from "@stll/portable-path";
 import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
@@ -22,11 +24,13 @@ import { claimCommentKeys } from "@/features/avt/claim-comments-query";
 import { readerAnswersOptions } from "@/features/case-law/components/case-viewer/reader-answers-query";
 import { browserSiteGrantsOptions } from "@/features/chat/browser-control/browser-site-grants";
 import { browserSiteNotesOptions } from "@/features/chat/browser-control/browser-site-notes";
+import { agentPermissionsOptions } from "@/features/chat/chat-agent-permissions";
 import { chatFileDocumentsOptions } from "@/features/chat/chat-file-documents-queries";
 import { chatLimitReminderOptions } from "@/features/chat/chat-limit-reminder";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { threadCommentsOptions } from "@/features/chat/comments/thread-comments-queries";
+import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
 import { lawSuggestionComputerOptions } from "@/features/law-suggestions/law-suggestion-computer-query";
@@ -48,7 +52,11 @@ import {
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { inboxCountOptions } from "@/lib/inbox/queries";
+import {
+  inboxCountOptions,
+  inboxPageOptions,
+  inboxRecipientOptions,
+} from "@/lib/inbox/queries";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
@@ -58,10 +66,12 @@ import {
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalOptions,
+  skillProposalsOptions,
   skillReviewOptions,
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { skillAccessOptions } from "@/lib/knowledge/skill-access";
 import {
   skillBlindTestOptions,
   skillBlindTestsOptions,
@@ -73,7 +83,9 @@ import {
 } from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
+import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
+import { toSafeId } from "@/lib/safe-id";
 import {
   searchAggregationsOptions,
   searchFacetOptions,
@@ -89,6 +101,7 @@ import {
   workspacesWithArchivedOptions,
 } from "@/lib/workspaces/queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { endingTextOptions } from "@/lib/workspaces/queries/ending-text";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import {
   entityViewKeys,
@@ -107,6 +120,7 @@ import {
 } from "@/lib/workspaces/queries/legal-lists";
 import { myTimeEntriesInfiniteOptions } from "@/lib/workspaces/queries/my-time-entries";
 import { myTimeSuggestionsOptions } from "@/lib/workspaces/queries/my-time-suggestions";
+import { rateSuggestionsOptions } from "@/lib/workspaces/queries/rates";
 import { reportExportsKeys } from "@/lib/workspaces/queries/report-exports";
 import {
   taskCommentsOptions,
@@ -117,6 +131,7 @@ import {
   timeApprovalQueueOptions,
 } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
+import { unsavedCopiesOptions } from "@/lib/workspaces/queries/unsaved-copies";
 import { viewTemplateKeys } from "@/lib/workspaces/queries/view-templates";
 import { workspaceMemberPreviewsOptions } from "@/lib/workspaces/queries/workspace-member-previews";
 import { featureEnrolmentsOptions } from "@/queries/feature-enrolments";
@@ -199,6 +214,13 @@ const SEARCH_PROBE = {
   userId: USER,
   workspaceIds: [],
 };
+
+const rateSuggestionKey = (viewerUserId: string) =>
+  rateSuggestionsOptions(ownerGrant(RATE_CARD_READ_PERMISSION), viewerUserId, {
+    workspaceId: WORKSPACE,
+    userId: "timekeeper-probe",
+    date: "2026-02-01",
+  }).queryKey;
 
 // Keyed by handler path under apps/api/src/handlers.
 const PER_USER_READS: Record<string, PerUserRead> = {
@@ -435,6 +457,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       }).queryKey,
     ],
   },
+  "chat/waiting-call-input.ts": {
+    kind: "keyed",
+    calls: ['api.chat.threads()["waiting-calls"]().input.get'],
+    files: ["features/chat/waiting-call-input.ts"],
+    keys: () => [
+      waitingCallInputOptions({
+        activeOrganizationId: ORG,
+        threadId: toSafeId<"chatThread">("thread"),
+        toolCallId: "call",
+        userId: USER,
+      }).queryKey,
+    ],
+  },
   "chat/comments/list.ts": {
     kind: "keyed",
     calls: ["api.chat.threads().comments.get"],
@@ -513,6 +548,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     },
   },
   "chat/saved-secret.ts": { kind: "owned-id", reason: OWNED_THREAD },
+  "chat/agent-permissions/list.ts": {
+    kind: "keyed",
+    calls: ['api.chat["agent-permissions"].get'],
+    files: ["features/chat/chat-agent-permissions.ts"],
+    keys: () => [
+      agentPermissionsOptions({ activeOrganizationId: ORG, userId: USER })
+        .queryKey,
+    ],
+  },
   "chat/tool-grants/list.ts": {
     kind: "keyed",
     calls: ['api.chat["tool-grants"].get'],
@@ -617,6 +661,25 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "caller-marker",
     reason: OWN_EDIT_SESSION,
   },
+  "entities/get.ts": {
+    kind: "caller-marker",
+    reason:
+      "The shared document marks whether its reader has a kept copy. The copies themselves use the reader's key.",
+  },
+  "entities/ending-text/get.ts": {
+    kind: "keyed",
+    calls: ['api.entities()["ending-text"].post'],
+    files: ["lib/workspaces/queries/ending-text.ts"],
+    keys: () => [
+      endingTextOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        target: { type: "items", entityIds: ["entity-probe"] },
+        question: 1,
+      }).queryKey,
+    ],
+  },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
   "entities/recovery-drafts/list.ts": {
     kind: "keyed",
@@ -624,6 +687,34 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/workspaces/queries/entity-versions.ts"],
     keys: () => [
       recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: "entity-probe",
+        role: "member",
+      }).queryKey,
+    ],
+  },
+  "entities/recovery-drafts/matter/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities()["recovery-drafts"].get'],
+    files: ["lib/workspaces/queries/entity-versions.ts"],
+    keys: () => [
+      recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: null,
+        role: "member",
+      }).queryKey,
+    ],
+  },
+  "entities/unsaved-copies/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities().entity()["unsaved-copies"].get'],
+    files: ["lib/workspaces/queries/unsaved-copies.ts"],
+    keys: () => [
+      unsavedCopiesOptions({
         organizationId: ORG,
         userId: USER,
         workspaceId: WORKSPACE,
@@ -802,7 +893,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ['api.me["oauth-connections"].get'],
     files: ["routes/_protected.settings/-queries/connections.ts"],
-    keys: () => [connectedAppsOptions(USER).queryKey],
+    keys: () => [connectedAppsOptions(ORG, USER).queryKey],
   },
   "me/professional-use.ts": {
     kind: "keyed",
@@ -859,6 +950,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.playbooks.recent.get"],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [recentPlaybooksOptions(ORG, USER).queryKey],
+  },
+  "rates/suggestions/list.ts": {
+    kind: "keyed",
+    calls: ["api.rates().suggestions.get"],
+    files: ["lib/workspaces/queries/rates.ts"],
+    keys: () => [rateSuggestionKey(USER)],
   },
   "rates/entries/list.ts": { kind: "not-per-user", reason: JOINS_NAMES },
   "reports/exports/get.ts": {
@@ -996,15 +1093,32 @@ const PER_USER_READS: Record<string, PerUserRead> = {
       "read fresh by run id, never cached; a run answers only the member who started it",
   },
   "inbox/count.ts": {
-    kind: "no-web-caller",
-    calls: ["api.inbox.count.get"],
-  },
-  "inbox/list.ts": { kind: "no-web-caller", calls: ["api.inbox.get"] },
-  "signals/count.ts": {
     kind: "keyed",
-    calls: ["api.signals.count.get"],
+    calls: ["api.inbox.count.get"],
     files: ["lib/inbox/queries.ts"],
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
+  },
+  "inbox/recipients.ts": {
+    kind: "keyed",
+    calls: ["api.inbox.recipients.get"],
+    files: ["lib/inbox/queries.ts"],
+    keys: () => [
+      inboxRecipientOptions(ORG, USER, {
+        id: "task-probe",
+        type: INBOX_ITEM_TYPE.TASK,
+      }).queryKey,
+    ],
+  },
+  "inbox/list.ts": {
+    kind: "keyed",
+    calls: ["api.inbox.get"],
+    files: ["lib/inbox/queries.ts"],
+    keys: () =>
+      INBOX_LISTS.map((view) => inboxPageOptions(ORG, USER, view).queryKey),
+  },
+  "signals/count.ts": {
+    kind: "no-web-caller",
+    calls: ["api.signals.count.get"],
   },
   "signals/list.ts": { kind: "no-web-caller", calls: ["api.signals.get"] },
   "skill-blind-tests/get.ts": {
@@ -1024,6 +1138,25 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ['api["skill-builds"].threads().get'],
     files: ["lib/knowledge/skill-build-queries.ts"],
     keys: () => [threadSkillBuildOptions(ORG, USER, "thread").queryKey],
+  },
+  "skills/access/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills.access.list.get"],
+    files: ["lib/knowledge/skill-access.ts"],
+    keys: () => [
+      skillAccessOptions({
+        type: "skill",
+        organizationId: ORG,
+        userId: USER,
+        skillId: "skill",
+      }).queryKey,
+      skillAccessOptions({
+        type: "group",
+        organizationId: ORG,
+        userId: USER,
+        groupId: "group",
+      }).queryKey,
+    ],
   },
   "skills/commands/list.ts": {
     kind: "no-web-caller",
@@ -1077,6 +1210,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/knowledge/queries.ts"],
     keys: () => [skillProposalOptions(ORG, USER, "skill", "proposal").queryKey],
   },
+  "skills/proposals/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills().proposals.get"],
+    files: ["lib/knowledge/queries.ts"],
+    keys: () => [skillProposalsOptions(ORG, USER, "skill").queryKey],
+  },
   "tasks/list.ts": { kind: "no-web-caller", calls: ["api.tasks.get"] },
   "templates/condition-decisions/get.ts": {
     kind: "not-per-user",
@@ -1106,14 +1245,17 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/workspaces/queries/time-entries.ts"],
     keys: () => [timeEntriesKeys.list(WORKSPACE, USER, {})],
   },
+  "time-entries/approval-queue/count.ts": {
+    kind: "keyed",
+    calls: ['api["time-entries"]["approval-queue"].count.get'],
+    files: ["lib/workspaces/queries/time-approvals.ts"],
+    keys: () => [timeApprovalPendingOptions(ORG, USER).queryKey],
+  },
   "time-entries/approval-queue/list.ts": {
     kind: "keyed",
     calls: ['api["time-entries"]["approval-queue"].get'],
     files: ["lib/workspaces/queries/time-approvals.ts"],
-    keys: () => [
-      timeApprovalQueueOptions(ORG, USER, {}).queryKey,
-      timeApprovalPendingOptions(ORG, USER).queryKey,
-    ],
+    keys: () => [timeApprovalQueueOptions(ORG, USER, {}).queryKey],
   },
   "time-entries/report/get.ts": {
     kind: "keyed",
@@ -1302,7 +1444,7 @@ const AUTH_CLIENT_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ["authClient.organization.list"],
     files: [
-      "lib/organization/queries.ts",
+      "lib/organization/list-request.ts",
       // Signs in and picks an organization; nothing is cached.
       "routes/auth/-components/dev-quick-start-button.tsx",
       // Read in the invitation's route loader; nothing is cached.
@@ -2089,6 +2231,20 @@ describe("per-user reads", () => {
 
     expect(unkeyed).toEqual([]);
   });
+});
+
+test("the same timekeeper and matter have separate suggestions for each viewer in one cache", () => {
+  const client = new QueryClient();
+  const first = rateSuggestionKey(USER);
+  const second = rateSuggestionKey("other-viewer");
+  client.setQueryData(first, [
+    { hourlyRate: 25_000, currency: "EUR", name: "Emma", usual: true },
+  ]);
+  expect(client.getQueryData(second)).toBeUndefined();
+  client.setQueryData(second, []);
+  expect(client.getQueryData(first)).toHaveLength(1);
+  expect(client.getQueryData(second)).toEqual([]);
+  client.clear();
 });
 
 test("invoice send keys isolate caller reply-to metadata and retain invoice invalidation", async () => {

@@ -1,4 +1,4 @@
-import { Fragment, useDeferredValue, useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import {
   useQuery,
@@ -9,37 +9,27 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { createCaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
+import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
   parseStatuteQuery,
   type StatuteQueryIntent,
 } from "@stll/api-contract/statute-query-intent";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
+import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import {
-  LANDING_ROW_CLASS,
-  LANDING_SECTION_HEADING_CLASS,
-  LandingEmpty,
-  LandingItemText,
-  LandingRowsPending,
-} from "@stll/ui/landing";
+import { LandingEmpty, LandingRowsPending } from "@stll/ui/landing";
 
 import { publicLawAskScope } from "@/components/public-law-search";
 import {
   publicCaseLawCountryFromParam,
   toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import {
-  decisionLinkElement,
-  formatDecisionDate,
-} from "@/features/case-law/components/decision-cells";
 import { useDecisionColumnPreferences } from "@/features/case-law/decision-column-preferences";
 import { openDecisionMatch } from "@/features/case-law/open-decision-match";
 import { latestDecisionsOptions } from "@/features/case-law/queries/decisions";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useLawHistory } from "@/features/law-search-history/law-search-history-query";
-import { StatuteSignalText } from "@/features/statutes/components/statute-signal-text";
 import { openStatuteMatch } from "@/features/statutes/open-statute-match";
 import { legislationShelfOptions } from "@/features/statutes/queries/statutes";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -50,13 +40,19 @@ import { queryView } from "@/lib/query-view.logic";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
+  DecisionSummary,
+  LAW_ROW_CLASS,
+  LawSummary,
+} from "@/routes/law/-components/law-summary-row";
+import {
   lawHomeDescriptor,
   type LawScope,
   statuteCountryOf,
-} from "@/routes/law/-law-home/jurisdictions";
+} from "@/routes/law/-law-home/jurisdictions.logic";
 import { LawDatabaseStatus } from "@/routes/law/-law-home/law-database-status";
 import { LawEntryBox } from "@/routes/law/-law-home/law-entry-box";
 import {
+  LawHomeHeadingLinkLabel,
   LawHomeShell,
   LawHomeSignalsLabel,
   LawHomeTopCourtsLabel,
@@ -93,6 +89,57 @@ const wantsStatutes = (
 };
 
 const routeApi = getRouteApi("/law/");
+
+type LawHomeBrowseProps = {
+  countryParam: ReturnType<typeof toCaseLawCountryParam>;
+  statuteCountry: ReturnType<typeof statuteCountryOf>;
+};
+
+/** The ways into the database are tapped first on a phone: full touch height. */
+const BROWSE_LINK_CLASS_NAME = "pointer-coarse:min-h-11";
+
+const LawHomeBrowse = ({
+  countryParam,
+  statuteCountry,
+}: LawHomeBrowseProps) => {
+  const t = useTranslations();
+
+  return (
+    <nav className="flex flex-wrap items-center gap-2">
+      <Button
+        className={BROWSE_LINK_CLASS_NAME}
+        render={<Link params={{ country: countryParam }} to="/law/$country" />}
+        size="sm"
+        variant="outline"
+      >
+        {t("caseLaw.browse.courts")}
+      </Button>
+      {statuteCountry !== null && (
+        <Button
+          className={BROWSE_LINK_CLASS_NAME}
+          render={
+            <Link
+              params={{ country: statuteCountry }}
+              to="/law/$country/statutes"
+            />
+          }
+          size="sm"
+          variant="outline"
+        >
+          {t("statutes.title")}
+        </Button>
+      )}
+      <Button
+        className={BROWSE_LINK_CLASS_NAME}
+        render={<Link to="/law/coverage" />}
+        size="sm"
+        variant="outline"
+      >
+        {t("caseLaw.coverage.title")}
+      </Button>
+    </nav>
+  );
+};
 
 export function LawHomePage() {
   const t = useTranslations();
@@ -139,11 +186,13 @@ export function LawHomePage() {
       : `${historyOwner.userId}:${historyOwner.organizationId}:${scope}`;
   const [editedHistoryId, setEditedHistoryId] = useState<string | null>(null);
   // Nothing searched or opened here yet: the column has nothing to say, so
-  // the others take its room. A failed read or import still says so. Only a
-  // known reader has a history, so nobody else sees one load.
+  // the others take its room. A failed read or import still says so. The
+  // loader reads the history before the page is drawn; where it is still on
+  // its way (a reload of the server's paint), the column joins once it has
+  // something to show, instead of coming and going for a reader without one.
   const isHistoryUnused =
     historyId === null ||
-    (history.status === "ready" &&
+    (history.status !== "error" &&
       !hasHistory &&
       editedHistoryId !== historyId &&
       historyImport.type !== "error");
@@ -279,29 +328,50 @@ export function LawHomePage() {
         <LandingRowsPending label={t("common.loading")} />
       );
     }
-    return signalRows.map(({ item, side }) => (
-      <Link
-        className={LANDING_ROW_CLASS}
-        key={item.id}
-        params={createStatuteRouteParams({
-          country: actsCountry,
-          documentId: item.id,
-          eli: item.eli,
-          slug: item.slug,
-          version: null,
-        })}
-        to="/law/$country/statutes/$slug"
-      >
-        <StatuteSignalText
-          meta={signalLine(side, item.versionValidFrom)}
-          statute={item}
-        />
-      </Link>
-    ));
+    return signalRows.map(({ item, side }) => {
+      const label = statuteDisplayLabel(item);
+      const params = createStatuteRouteParams({
+        country: actsCountry,
+        documentId: item.id,
+        eli: item.eli,
+        slug: item.slug,
+        version: side === "enteringIntoForce" ? item.versionValidFrom : null,
+      });
+      const destination =
+        params.version === undefined
+          ? { to: "/law/$country/statutes/$slug" as const, params }
+          : {
+              to: "/law/$country/statutes/$slug/v/$version" as const,
+              params: { ...params, version: params.version },
+            };
+      return (
+        <Link className={LAW_ROW_CLASS} key={item.id} {...destination}>
+          <LawSummary
+            title={label.subject || label.text}
+            meta={
+              <bdi>
+                {[
+                  label.subject ? label.identity : null,
+                  signalLine(side, item.versionValidFrom),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </bdi>
+            }
+          />
+        </Link>
+      );
+    });
   };
 
   return (
     <LawHomeShell
+      browse={
+        <LawHomeBrowse
+          countryParam={countryParam}
+          statuteCountry={statuteCountry}
+        />
+      }
       entry={
         <LawEntryBox
           askScope={publicLawAskScope(
@@ -339,59 +409,18 @@ export function LawHomePage() {
       topCourts={{
         heading: (
           <Link
-            className={LANDING_SECTION_HEADING_CLASS}
+            className="underline-offset-4 hover:underline"
             search={{ country: countryParam }}
             to="/law/cases"
           >
-            <LawHomeTopCourtsLabel />
+            <LawHomeHeadingLinkLabel>
+              <LawHomeTopCourtsLabel />
+            </LawHomeHeadingLinkLabel>
           </Link>
         ),
-        rows: (
-          <>
-            {/* On its own the column is as wide as the box, so each court's
-            decisions stand side by side; beside another they stack. */}
-            <div className="@container">
-              <div className="grid grid-cols-1 gap-1 @lg:grid-cols-2">
-                {topCourtRows.map(({ court, decision }) => {
-                  const date =
-                    decision.decisionDate === null
-                      ? null
-                      : formatDecisionDate(decision.decisionDate, format);
-                  return (
-                    <Fragment key={decision.id}>
-                      {decisionLinkElement({
-                        children: (
-                          <LandingItemText
-                            meta={date === null ? court : `${court} · ${date}`}
-                            title={decision.caseNumber}
-                          />
-                        ),
-                        className: LANDING_ROW_CLASS,
-                        params: createCaseLawDecisionRouteParams({
-                          caseNumber: decision.caseNumber,
-                          country: decision.country,
-                          court: decision.court,
-                          decisionId: decision.id,
-                          language: decision.language,
-                          languageAlternates: decision.languageAlternates,
-                          slug: decision.slug,
-                        }),
-                      })}
-                    </Fragment>
-                  );
-                })}
-              </div>
-            </div>
-            {/* What the corpus says about itself: every country it holds, the
-            ones the public search cannot reach yet included. */}
-            <Link
-              className="text-muted-foreground hover:text-foreground ps-8 pe-2 pt-2 text-xs underline underline-offset-2"
-              to="/law/coverage"
-            >
-              {t("caseLaw.coverage.title")}
-            </Link>
-          </>
-        ),
+        rows: topCourtRows.map(({ decision }) => (
+          <DecisionSummary key={decision.id} decision={decision} />
+        )),
       }}
       signals={
         statuteCountry === null || hasNoSignals
@@ -399,11 +428,17 @@ export function LawHomePage() {
           : {
               heading: (
                 <Link
-                  className={LANDING_SECTION_HEADING_CLASS}
+                  className="underline-offset-4 hover:underline"
                   params={{ country: statuteCountry }}
                   to="/law/$country/statutes"
                 >
-                  <LawHomeSignalsLabel />
+                  <LawHomeHeadingLinkLabel>
+                    {signalRows.length === 0 ? (
+                      <LawHomeSignalsLabel />
+                    ) : (
+                      t("lawHome.newAndChangedLaws")
+                    )}
+                  </LawHomeHeadingLinkLabel>
                 </Link>
               ),
               rows: signalRowsOf(statuteCountry),

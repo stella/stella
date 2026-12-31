@@ -21,7 +21,10 @@ import {
 } from "@stll/test-kit";
 
 import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
-import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import {
+  openMemberWaitKeys,
+  type PersistedChatMessage,
+} from "@/components/chat/chat-ui-tools";
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
   createChatRuntime,
@@ -37,6 +40,7 @@ import {
   replayFromTruncation,
 } from "@/features/chat/hooks/edit-user-message";
 import { nextChatThreadTick } from "@/features/chat/queries";
+import { pageWorkSettled } from "@/lib/account/page-work";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import * as desktopBridge from "@/lib/desktop-bridge";
 import { toSafeId } from "@/lib/safe-id";
@@ -225,6 +229,26 @@ const openChatResponse = ({
 
 const previousFetch = globalThis.fetch;
 
+/** The stops and held requests of the running test, answered when it ends:
+ *  one left open counts as unfinished work of the page in every later test. */
+const unanswered = new Set<Deferred<Response>>();
+
+const heldAnswer = (): Deferred<Response> => {
+  const answer = deferred<Response>();
+  unanswered.add(answer);
+  return answer;
+};
+
+const answerAllRequests = async () => {
+  for (const answer of unanswered) {
+    answer.resolve(new Response(null, { status: 410 }));
+  }
+  unanswered.clear();
+  await settledWithin(pageWorkSettled(new AbortController().signal), {
+    description: "the page's requests to end with the test",
+  });
+};
+
 /** Serves the page's chat requests as turns `turnIds`, in order, and holds
  *  every stop request until the test answers it. */
 const installServer = (
@@ -258,7 +282,7 @@ const installServer = (
       const cancel = CANCEL_PATH.exec(url.pathname)?.groups?.["turnId"];
       if (cancel !== undefined) {
         server.log.push(`cancel ${cancel}`);
-        const stopAnswer = deferred<Response>();
+        const stopAnswer = heldAnswer();
         server.cancels.push({ answer: stopAnswer, turnId: cancel });
         for (const waiter of cancelWaiters) {
           if (server.cancels.length >= waiter.count) {
@@ -271,7 +295,7 @@ const installServer = (
       if (turnId === undefined) {
         await beforeHold?.();
         server.log.push("chat (held)");
-        const held = deferred<Response>();
+        const held = heldAnswer();
         server.held.push(held);
         firstHeld.resolve(held);
         return await held.promise;
@@ -453,9 +477,13 @@ describe("the composer's Stop", () => {
   beforeEach(() => {
     resetChatRequestStateForTests();
   });
-  afterEach(() => {
-    globalThis.fetch = previousFetch;
-    mock.restore();
+  afterEach(async () => {
+    try {
+      await answerAllRequests();
+    } finally {
+      globalThis.fetch = previousFetch;
+      mock.restore();
+    }
   });
 
   test("stops the turn on the server, then closes the request and reloads", async () => {
@@ -486,20 +514,42 @@ describe("the composer's Stop", () => {
     expect(await sent).toEqual(Result.ok(undefined));
   });
 
-  test("a stopped turn's question waits until the stop reloads it", async () => {
-    const server = installServer([TURN_A], "question");
-    const page = openPage();
-    const sent = send(page, "018f0000-0000-7000-8000-000000000001");
-    await tick();
-    page.runtime.stop();
-    await tick();
-    server.chats[0]?.fail();
-    await tick();
-    server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
-    await sent;
-    expect(page.runtime.getSnapshot().isLoading).toBe(false);
-    expect(page.memberWaits).toBe(1);
-  });
+  for (const streamFailsFirst of [true, false]) {
+    test(`a stopped turn keeps its question when the ${streamFailsFirst ? "stream" : "stop"} settles first`, async () => {
+      const server = installServer([TURN_A], "question");
+      const page = openPage();
+      const sent = send(page, "018f0000-0000-7000-8000-000000000001");
+      await waitFor(
+        () =>
+          openMemberWaitKeys(page.runtime.getSnapshot()).includes(
+            `part:${ASK_CALL_ID}`,
+          )
+            ? true
+            : undefined,
+        { description: "the question to reach the member" },
+      );
+      page.runtime.stop();
+      await server.cancelsReceived(1);
+      expect(page.memberWaits).toBe(0);
+      expect(server.chats[0]?.aborted()).toBe(false);
+      if (streamFailsFirst) {
+        server.chats[0]?.fail();
+        await sent;
+        expect(page.runtime.getSnapshot().stop.status).toBe("pending");
+        expect(page.reloads).toBe(0);
+        expect(page.memberWaits).toBe(1);
+      }
+      server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
+      await waitForStopReload(page);
+      await sent;
+      if (!streamFailsFirst) {
+        expect(server.chats[0]?.aborted()).toBe(true);
+      }
+      expect(page.runtime.getSnapshot().isLoading).toBe(false);
+      expect(page.reloads).toBe(1);
+      expect(page.memberWaits).toBe(1);
+    });
+  }
 
   test("a failed turn's question does not wait", async () => {
     const server = installServer([TURN_A], "question");
@@ -734,7 +784,8 @@ describe("the composer's Stop", () => {
     // The server finished the turn before the stop reached it, and the user
     // sent the next message.
     server.chats[0]?.end();
-    await tick();
+    // The page refuses a message while the turn before it still runs.
+    expect(await firstSent).toEqual(Result.ok(undefined));
     const secondSent = send(page, "018f0000-0000-7000-8000-000000000004");
     await waitForChats(server, 2);
 
@@ -745,7 +796,6 @@ describe("the composer's Stop", () => {
     expect(page.reloads).toBe(0);
     expect(page.runtime.getSnapshot().stop).toEqual({ status: "idle" });
     server.chats[1]?.end();
-    expect(await firstSent).toEqual(Result.ok(undefined));
     expect(await secondSent).toEqual(Result.ok(undefined));
   });
 

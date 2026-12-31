@@ -6,10 +6,6 @@ import {
   isPublicCaseLawCountry,
   isPublicCaseLawPageCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
-import {
-  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
-  PROFESSIONAL_USE_STATEMENT_VERSION,
-} from "@stll/api-contract/professional-use";
 import { MARKETING_CASE_LAW } from "@stll/playwright-tools/marketing-case-law";
 import {
   MARKETING_LOCALE_ACCOUNTS,
@@ -21,6 +17,7 @@ import { setFixedBrowserTime } from "@stll/ui/browser-clock";
 
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
 import { apiJson, respond } from "../helpers/route-mock";
+import { signInWithNewCode } from "../helpers/sign-in";
 import { test } from "../helpers/storm-watch-fixture";
 import {
   getMarketingAgentThreadId,
@@ -622,11 +619,17 @@ const captureLocale = async ({
           .click();
         await expect(page.getByRole("grid")).toBeVisible();
         await page
+          .locator('[data-slot="workspace-view-toolbar"]')
           .getByRole("button", {
+            exact: true,
+            name: uiText(locale, "common.actions"),
+          })
+          .click();
+        await page
+          .getByRole("menuitem", {
             exact: true,
             name: uiText(locale, "workspaces.views.exportTable"),
           })
-          .first()
           .click();
         await expect(
           page.getByRole("menuitem", {
@@ -963,31 +966,12 @@ const authenticateMarketingSession = async (
   const webOrigin = new URL(
     process.env["E2E_WEB_URL"] ?? "http://localhost:3000",
   ).origin;
-  const sendResponse = await request.post(
-    `${apiBaseURL}/api/auth/email-otp/send-verification-otp`,
-    { data: { email, type: "sign-in" }, headers: { origin: webOrigin } },
-  );
-  expect(sendResponse.ok(), await sendResponse.text()).toBe(true);
-
-  const otpResponse = await request.get(
-    `${apiBaseURL}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
-  );
-  expect(otpResponse.ok()).toBe(true);
-  const { otp } = await otpResponse.json();
-
-  const signInResponse = await request.post(
-    `${apiBaseURL}/api/auth/sign-in/email-otp`,
-    {
-      data: {
-        email,
-        otp,
-        [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
-          PROFESSIONAL_USE_STATEMENT_VERSION,
-      },
-      headers: { origin: webOrigin },
-    },
-  );
-  expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
+  await signInWithNewCode({
+    api: request,
+    email,
+    professionalUse: "confirmed",
+    origin: webOrigin,
+  });
 
   // A fresh sign-in has no active organization; set it on the session so the
   // workspace captures resolve without the org-picker UI. The session cookie

@@ -19,8 +19,8 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Form } from "@stll/ui/form";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -52,14 +52,9 @@ export const InfoSoudSection = ({ workspaceId }: { workspaceId: string }) => {
           }
         }}
       >
-        <CollapsibleTrigger
-          render={<Button className="group" size="sm" variant="ghost" />}
-        >
+        <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
           {t("workspaces.infosoud.title")}
-          <ChevronDownIcon
-            aria-hidden
-            className="group-data-[panel-open]:rotate-180"
-          />
+          <DisclosureChevron />
         </CollapsibleTrigger>
         <CollapsiblePanel hiddenUntilFound={false} keepMounted={hasOpened}>
           {hasOpened && <InfoSoudForm workspaceId={workspaceId} />}
@@ -411,19 +406,14 @@ const InfoSoudRecords = ({
   }
   return (
     <Collapsible>
-      <CollapsibleTrigger
-        render={<Button className="group" size="sm" variant="ghost" />}
-      >
+      <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
         {label} (
         <bdi>
           {format.number(count)}
           {truncated && "+"}
         </bdi>
         )
-        <ChevronDownIcon
-          aria-hidden
-          className="group-data-[panel-open]:rotate-180"
-        />
+        <DisclosureChevron />
       </CollapsibleTrigger>
       <CollapsiblePanel hiddenUntilFound={false}>
         <ul className="grid gap-1 ps-2 pb-2">

@@ -3808,6 +3808,23 @@ const seedPdf = async () =>
     await pdfBytes(),
   );
 
+test("the PDF view of a file named after a company keeps its extension", async () => {
+  const { fieldId } = await seedStored(
+    { fileName: "Alfa s.r.o..pdf", mimeType: PDF_MIME_TYPE, pdfFileId: null },
+    await pdfBytes(),
+  );
+  const response = await printPdfHandler({
+    scopedDb: scopedDbA(),
+    fieldId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    recordAuditEvent: recorderA(),
+  });
+  expect(
+    response instanceof Response && response.headers.get("content-disposition"),
+  ).toContain('filename="Alfa s.r.o.pdf"');
+});
+
 test("document masking exposes only the live rendition alias and follows policy changes", async () => {
   const { fieldId, entityId, entityVersionId } = await seedPdf();
   const id = createSafeId<"anonymizationBlacklistEntry">();

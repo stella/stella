@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
@@ -10,28 +10,40 @@ import {
   accountDeletionRequests,
   entities,
   taskAssignees,
+  WORK_OBLIGATION_STATUS,
+  workObligations,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import updateWorkObligation from "@/api/handlers/work-obligations/update";
 import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { ACCOUNT_DELETION_ERROR_CODE } from "@/api/lib/account-deletion-steps";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { ASSIGNEE_WITHOUT_ACCESS_MESSAGE } from "@/api/lib/tasks/assignment-membership";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -205,6 +217,7 @@ const fixture = async (db: GatedTestDb) => {
     otherWorkspaceId,
     colleagueId,
     colleagueMemberId,
+    taskId,
     email,
     code: otp.value,
     otpRows: async () =>
@@ -498,22 +511,45 @@ if (!databaseUrl || !runPostgresTests) {
   });
 }
 
+const tryLock = async (
+  db: GatedTestDb,
+  lock: (
+    tx: Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0],
+  ) => Promise<unknown>,
+) =>
+  await Result.tryPromise({
+    try: async () => await db.transaction(lock),
+    catch: (error) => error,
+  });
+
+/** Whether the lock is there to take; only a lock someone holds says no. */
+const isFree = async (
+  db: GatedTestDb,
+  lock: Parameters<typeof tryLock>[1],
+): Promise<boolean> => {
+  const taken = await tryLock(db, lock);
+  if (Result.isOk(taken)) {
+    return true;
+  }
+  if (isPgError(taken.error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
+    return false;
+  }
+  throw new Error("The lock could not be tried", { cause: taken.error });
+};
+
 const lockNowait = async (
   db: GatedTestDb,
   workspaceId: Fixture["workspaceId"],
 ) =>
-  await Result.tryPromise({
-    try: async () =>
-      await db.transaction(
-        async (tx) =>
-          await tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .where(eq(workspaces.id, workspaceId))
-            .for("update", { noWait: true }),
-      ),
-    catch: (error) => error,
-  });
+  await tryLock(
+    db,
+    async (tx) =>
+      await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .for("update", { noWait: true }),
+  );
 
 const describeLocks =
   databaseUrl && runPostgresTests ? describe : describe.skip;
@@ -813,6 +849,357 @@ describeLocks("matter creation against organization removal (postgres)", () => {
       });
     });
   }
+});
+
+type HeldMembershipOptions = {
+  memberId: string;
+  strength?: "update" | "key share";
+};
+
+/** Holds a person's membership until it is settled whether they leave. */
+const heldMembership = (
+  db: GatedTestDb,
+  { memberId, strength = "update" }: HeldMembershipOptions,
+) => {
+  const pid = Promise.withResolvers<number>();
+  const leave = Promise.withResolvers<"leaves" | "stays">();
+  const done = db.transaction(async (tx) => {
+    await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(eq(member.id, memberId))
+      .for(strength);
+    pid.resolve(await backendPid(tx));
+    if ((await leave.promise) === "leaves") {
+      await tx.delete(member).where(eq(member.id, memberId));
+    }
+  });
+  return {
+    // A holder that failed before it held anything ends the wait for it.
+    pid: Promise.race([pid.promise, done.then(async () => await pid.promise)]),
+    settle: leave.resolve,
+    done,
+  };
+};
+
+describeLocks("work handed to a colleague (postgres)", () => {
+  /** The owner's own work, in a matter the colleague reaches by their place in
+   *  the firm alone: removing them does not hold the matter. */
+  const seedWork = async (db: GatedTestDb, data: Fixture) => {
+    await db
+      .update(workspaces)
+      .set({ visibility: "all_members" })
+      .where(eq(workspaces.id, data.workspaceId));
+    await db.insert(workObligations).values({
+      entityId: data.taskId,
+      workspaceId: data.workspaceId,
+      ownerUserId: data.ownerId,
+      status: WORK_OBLIGATION_STATUS.ACTIVE,
+      acknowledgedAt: new Date("2026-08-01T00:00:00.000Z"),
+      acknowledgedByUserId: data.ownerId,
+    });
+  };
+  const storedWork = async (db: GatedTestDb, data: Fixture) =>
+    await db
+      .select({
+        ownerUserId: workObligations.ownerUserId,
+        status: workObligations.status,
+      })
+      .from(workObligations)
+      .where(eq(workObligations.entityId, data.taskId));
+  const handOver = async (db: GatedTestDb, data: Fixture) =>
+    await updateWorkObligation.handler(
+      createTestHandlerContext<
+        Parameters<typeof updateWorkObligation.handler>[0]
+      >({
+        audit: NO_AUDIT,
+        body: {
+          ownerUserId: data.colleagueId,
+          reason: "Covers the lease while I am away",
+        },
+        memberRole: sessionMemberRole("owner"),
+        params: { workspaceId: data.workspaceId, entityId: data.taskId },
+        route:
+          "/v1/work-obligations/:workspaceId/:entityId" satisfies ApiRoutePath,
+        safeDb: safeDbFromScoped(
+          async (fn) =>
+            await db.transaction(async (tx) => await fn(testTransaction(tx))),
+        ),
+        scopedDb: NO_DB,
+        session: { activeOrganizationId: data.organizationId },
+        user: { id: data.ownerId },
+        workspaceId: data.workspaceId,
+      }),
+    );
+
+  test("the handover waits for the work's own change, and does not reopen what it finished", async () => {
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const { db: handoverDb } = openClient();
+      const { db: finishingDb } = openClient();
+      const data = await fixture(db);
+      await seedWork(db, data);
+      const pid = Promise.withResolvers<number>();
+      const finish = Promise.withResolvers<undefined>();
+      const finishing = finishingDb.transaction(async (tx) => {
+        await tx
+          .update(workObligations)
+          .set({ status: WORK_OBLIGATION_STATUS.COMPLETED })
+          .where(eq(workObligations.entityId, data.taskId));
+        pid.resolve(await backendPid(tx));
+        await finish.promise;
+      });
+      let handover: ReturnType<typeof handOver> | undefined;
+      try {
+        const finishingPid = await Promise.race([
+          pid.promise,
+          finishing.then(async () => await pid.promise),
+        ]);
+        handover = handOver(handoverDb, data);
+        await waitUntilHolding(db, finishingPid);
+        finish.resolve(undefined);
+        await finishing;
+
+        expect(await handover).toMatchObject({
+          code: 409,
+          response: { message: "Reopen the work before changing its owner" },
+        });
+        expect(await storedWork(db, data)).toEqual([
+          {
+            ownerUserId: data.ownerId,
+            status: WORK_OBLIGATION_STATUS.COMPLETED,
+          },
+        ]);
+      } finally {
+        finish.resolve(undefined);
+        // Neither may still write while the fixture goes.
+        await Promise.allSettled([finishing, handover]);
+        await data.cleanUp();
+      }
+    });
+  });
+
+  test("the handover waits for a departing colleague's membership with the work still free, then is refused", async () => {
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const { db: handoverDb } = openClient();
+      const { db: departureDb } = openClient();
+      const data = await fixture(db);
+      await seedWork(db, data);
+      const departure = heldMembership(departureDb, {
+        memberId: data.colleagueMemberId,
+      });
+      let handover: ReturnType<typeof handOver> | undefined;
+      try {
+        const departurePid = await departure.pid;
+        handover = handOver(handoverDb, data);
+        await waitUntilHolding(db, departurePid);
+
+        // The handover is past the matter, yet a removal can clear the work.
+        expect(
+          await isFree(
+            db,
+            async (tx) =>
+              await tx
+                .select({ id: workspaces.id })
+                .from(workspaces)
+                .where(eq(workspaces.id, data.workspaceId))
+                .for("update", { noWait: true }),
+          ),
+        ).toBe(false);
+        expect(
+          await isFree(
+            db,
+            async (tx) =>
+              await tx
+                .select({ id: workObligations.entityId })
+                .from(workObligations)
+                .where(eq(workObligations.entityId, data.taskId))
+                .for("update", { noWait: true }),
+          ),
+        ).toBe(true);
+
+        departure.settle("leaves");
+        await departure.done;
+        expect(await handover).toMatchObject({
+          code: 400,
+          response: { message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE },
+        });
+        expect(await storedWork(db, data)).toEqual([
+          { ownerUserId: data.ownerId, status: WORK_OBLIGATION_STATUS.ACTIVE },
+        ]);
+      } finally {
+        departure.settle("stays");
+        // Neither may still write while the fixture goes.
+        await Promise.allSettled([departure.done, handover]);
+        await data.cleanUp();
+      }
+    });
+  });
+});
+
+describeLocks("a matter opened by someone who is leaving (postgres)", () => {
+  const openMatter = async (
+    db: GatedTestDb,
+    {
+      organizationId,
+      creatorId,
+      memberUserIds = [],
+      workspaceId,
+    }: {
+      organizationId: SafeId<"organization">;
+      creatorId: SafeId<"user">;
+      memberUserIds?: SafeId<"user">[];
+      workspaceId: SafeId<"workspace">;
+    },
+  ) =>
+    await Result.gen(() =>
+      createWorkspaceHandler({
+        userEmail: `${creatorId.toLowerCase()}@erasure.test`,
+        safeDb: safeDbFromScoped(
+          async (fn) =>
+            await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`SELECT set_config('app.organization_id', ${organizationId}, true),
+                  set_config('app.user_id', ${creatorId}, true)`,
+              );
+              return await fn(testTransaction(tx));
+            }),
+        ),
+        organizationId,
+        userId: creatorId,
+        recordAuditEvent: createBackgroundAuditRecorder({
+          organizationId,
+          workspaceId: null,
+          userId: creatorId,
+          execution: {
+            performer: { type: "user", id: creatorId },
+            trigger: { type: "system", source: "fixture" },
+          },
+        }),
+        workspaceId,
+        body: {
+          name: "Private notes",
+          filePropertyName: "Files",
+          memberUserIds,
+        },
+      }),
+    );
+
+  test("a matter of one's own waits for the departure, then is refused", async () => {
+    if (!databaseUrl) {
+      throw new Error("DATABASE_URL");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const { db: creationDb } = openClient();
+      const { db: departureDb } = openClient();
+      const data = await fixture(db);
+      const workspaceId = createSafeId<"workspace">();
+      const departure = heldMembership(departureDb, {
+        memberId: data.colleagueMemberId,
+      });
+      let creation: ReturnType<typeof openMatter> | undefined;
+      try {
+        const departurePid = await departure.pid;
+        creation = openMatter(creationDb, {
+          organizationId: data.organizationId,
+          creatorId: data.colleagueId,
+          workspaceId,
+        });
+        await waitUntilHolding(db, departurePid);
+        departure.settle("leaves");
+        await departure.done;
+
+        const refused = await creation;
+        expect(Result.isError(refused) ? refused.error : null).toMatchObject({
+          status: 400,
+          message: "Some users are not members of this organization",
+        });
+        expect(
+          await db.$count(workspaces, eq(workspaces.id, workspaceId)),
+        ).toBe(0);
+      } finally {
+        departure.settle("stays");
+        // Neither may still write while the fixture goes.
+        await Promise.allSettled([departure.done, creation]);
+        await data.cleanUp();
+      }
+    });
+  });
+
+  test.each([
+    { opens: "the first of them", creator: 0, invited: 1 },
+    { opens: "the second", creator: 1, invited: 0 },
+  ] as const)(
+    "two people's memberships are taken in one order when $opens opens the matter",
+    async ({ creator, invited }) => {
+      if (!databaseUrl) {
+        throw new Error("DATABASE_URL");
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: creationDb } = openClient();
+        const { db: holderDb } = openClient();
+        const data = await fixture(db);
+        const pair = await db
+          .select({ memberId: member.id, userId: member.userId })
+          .from(member)
+          .where(inArray(member.id, [data.ownerMemberId, data.leaverMemberId]))
+          .orderBy(member.userId);
+        const [first, second] = pair;
+        const creatorId = pair.at(creator)?.userId;
+        const invitedId = pair.at(invited)?.userId;
+        if (!first || !second || !creatorId || !invitedId) {
+          throw new Error("Two members");
+        }
+        // The weakest hold: a creation that waits for it asks for the row whole,
+        // as a removal does.
+        const holder = heldMembership(holderDb, {
+          memberId: first.memberId,
+          strength: "key share",
+        });
+        let creation: ReturnType<typeof openMatter> | undefined;
+        try {
+          const holderPid = await holder.pid;
+          creation = openMatter(creationDb, {
+            organizationId: data.organizationId,
+            creatorId: brandPersistedUserId(creatorId),
+            memberUserIds: [brandPersistedUserId(invitedId)],
+            workspaceId: createSafeId<"workspace">(),
+          });
+          await waitUntilHolding(db, holderPid);
+
+          // Waiting for the first, it holds nothing of the second.
+          const secondIsFree = await isFree(
+            db,
+            async (tx) =>
+              await tx
+                .select({ id: member.id })
+                .from(member)
+                .where(eq(member.id, second.memberId))
+                .for("update", { noWait: true }),
+          );
+          expect(secondIsFree).toBe(true);
+
+          holder.settle("stays");
+          await holder.done;
+          expect(Result.isOk(await creation)).toBe(true);
+        } finally {
+          holder.settle("stays");
+          // Neither may still write while the fixture goes.
+          await Promise.allSettled([holder.done, creation]);
+          await data.cleanUp();
+        }
+      });
+    },
+  );
 });
 
 /**

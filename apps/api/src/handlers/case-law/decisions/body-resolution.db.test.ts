@@ -535,6 +535,10 @@ test("a reserved publisher identity retains its stored and hydrated host output"
     expect(parseDocumentAst(response.documentAst)?.blocks).toEqual(raw.blocks);
     expect(decisionReaderTextPieces(response)).toEqual(
       raw.blocks.map(({ anchorId, plainText }) => ({
+        // A headnote is a mark on the legal sentence or the summary field.
+        kind: {
+          fields: ["supplement-legal-sentence", "supplement-summary"],
+        },
         anchorId,
         text: plainText,
       })),

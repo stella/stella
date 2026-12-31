@@ -14,7 +14,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
-import { BROWSER_EDIT_LEASE_MS } from "@/api/lib/desktop-edit-sessions";
+import {
+  BROWSER_EDIT_LEASE_MS,
+  canMemberStillEdit,
+} from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { broadcastSessionEvent } from "@/api/lib/sse";
@@ -54,6 +57,16 @@ export default createSafeHandler(
         );
         if (!editSession) {
           return { status: "no_session" as const };
+        }
+        // Access may have ended while this request waited for the lock.
+        if (
+          !(await canMemberStillEdit(tx, {
+            organizationId: authSession.activeOrganizationId,
+            userId: currentUser.id,
+            workspaceId,
+          }))
+        ) {
+          return { status: "forbidden" as const };
         }
 
         if (
@@ -149,6 +162,16 @@ export default createSafeHandler(
         new HandlerError({
           status: 404,
           message: "No active desktop edit session found.",
+        }),
+      );
+    }
+
+    if (result.status === "forbidden") {
+      return Result.err(
+        new HandlerError({
+          status: 403,
+          code: "forbidden",
+          message: "Desktop edit permission was revoked.",
         }),
       );
     }

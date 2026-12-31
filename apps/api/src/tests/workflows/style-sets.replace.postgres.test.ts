@@ -90,7 +90,10 @@ testPostgresWriteWorkflow(
               new Request(`${url}/source`, { method: "POST" }),
             ),
             params: { styleSetId: id },
-            body: v.parse(replace.config.body, { styleSource }),
+            body: v.parse(replace.config.body, {
+              expectedUpdatedAt: createdAt.toISOString(),
+              styleSource,
+            }),
           });
         const storage = startFakeS3();
         const bucket = envBase.S3_BUCKET;

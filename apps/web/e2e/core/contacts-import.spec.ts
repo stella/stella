@@ -56,6 +56,40 @@ test(
       page.getByText("The e-mail address is invalid.", { exact: false }),
     ).toBeVisible(ready);
 
+    // Removing the original frees the later copy, but only after another
+    // validation has checked the surviving contacts.
+    const resume = Promise.withResolvers<null>();
+    const validate = (url: URL) =>
+      url.pathname.replace(/\/$/u, "") === "/v1/contacts/import/validate";
+    await page.route(validate, async (route) => {
+      if (route.request().method() === "POST") {
+        await resume.promise;
+      }
+      await route.fallback();
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest(
+          (call) => call.method() === "POST" && validate(new URL(call.url())),
+          ready,
+        ),
+        page
+          .locator("#import-row-2")
+          .getByRole("button", { name: "Remove", exact: true })
+          .click(ready),
+      ]);
+      await expect(
+        page.getByRole("button", { name: "Import 1 contact", exact: true }),
+      ).toBeDisabled(ready);
+    } finally {
+      resume.resolve(null);
+    }
+    await expect(
+      page.getByText("Duplicate of an earlier row in this file", {
+        exact: true,
+      }),
+    ).toHaveCount(0, ready);
+
     // Commit through the real endpoint, then drop only the first reply.
     // The retry must reuse the same importRequestId and create no doubles.
     let droppedOnce = false;

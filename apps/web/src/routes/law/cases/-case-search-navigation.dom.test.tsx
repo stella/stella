@@ -29,7 +29,6 @@ plugin({
 const { declareRouteShellProviderFixture: registerRouteShellProviderFixture } =
   await import("@/__fixtures__/route-shell/route-shell-provider-fixture");
 await registerRouteShellProviderFixture({
-  mode: "public-knowledge",
   suite: "case-search",
   parseSearch: parseRouteSearch,
 });

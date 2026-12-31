@@ -10,6 +10,7 @@ import {
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import type { AskedHashes } from "@/api/lib/desktop-runner/asked-calls";
 import {
   openCredentialStart,
   sanitizeOutputCredentials,
@@ -49,6 +50,14 @@ const maskedMessageSchema = v.pipe(
   v.brand("MaskedRunMessage"),
 );
 export type MaskedRunMessage = v.InferOutput<typeof maskedMessageSchema>;
+
+/**
+ * A message as its row holds it. The hashes are the server's own: a message a
+ * computer sends has no such field once it is read.
+ */
+export type StoredRunMessage = MaskedRunMessage & {
+  readonly askedHashes?: AskedHashes;
+};
 
 const maskedStepTextSchema = v.pipe(
   v.object({

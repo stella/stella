@@ -128,6 +128,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PUT /v1/inbox/passed-on": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/inbox/seen": {
     type: "non-replay",
     reason: "current-state",
@@ -141,6 +145,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/library/works/:workId/collections": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/chat/agent-permissions/:permissionId": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -262,10 +270,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "DELETE /v1/entity-views/:viewId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
-  "DELETE /v1/flows/:flowId": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -779,6 +783,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "stream",
   },
+  "POST /v1/chat/agent-permissions": { type: "replay" },
   "POST /v1/chat/browser-site-grants": { type: "replay" },
   "POST /v1/clause-categories/:categoryId": {
     type: "non-replay",
@@ -944,9 +949,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/feedback": {
     type: "non-replay",
     reason: "external-effect",
-  },
-  "POST /v1/flows": {
-    type: "replay",
   },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
@@ -1317,6 +1319,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/:signalId/acceptances": { type: "replay" },
   "POST /v1/signals/:signalId/assignments": { type: "replay" },
   "POST /v1/signals/:signalId/dismissals": { type: "replay" },
+  "POST /v1/signals/:signalId/reopenings": { type: "replay" },
   "POST /v1/signals/:signalId/snoozes": { type: "replay" },
   "POST /v1/signals/requests": {
     type: "non-replay",
@@ -1339,6 +1342,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/skill-builds": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skill-builds/skills/:skillId/citation-review": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1384,6 +1391,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/skills/:skillId/resources/upload": {
     type: "non-replay",
     reason: "external-effect",
+  },
+  "POST /v1/skills/:skillId/share": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skills/access/remove": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/skills/access/set": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills/discover-url": {
     type: "non-replay",
@@ -1608,10 +1627,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
   },
   "PUT /v1/firm-billing-codes": {
     type: "replay",
-  },
-  "PUT /v1/flows/:flowId": {
-    type: "non-replay",
-    reason: "current-state",
   },
   "PUT /v1/me/push-devices": {
     type: "non-replay",

@@ -16,8 +16,8 @@ import { isUnknownArray } from "@/api/lib/type-guards";
  * `matterNumberPattern` and the like are unrelated words that must not move.
  * Both projections walk a schema (and a value) to any depth, so a container
  * nested inside a union branch, an array item or a sub-object is renamed too
- * (`flows.create` body.trigger, `playbooks.create` positions passages,
- * `signals.acceptances.create` body.result).
+ * (`playbooks.create` positions passages, `signals.acceptances.create`
+ * body.result).
  *
  * Keyed public -> internal, the direction the wire is read in.
  */
@@ -91,11 +91,10 @@ const SCHEMA_NODE_MAP_KEYWORDS = [
  *
  * The walk covers every place a schema node can hide (`properties`, `items`,
  * `additionalProperties`, `anyOf`/`oneOf`/`allOf`, `$defs`), because the
- * container is not always top level: `flows.create` carries it inside a union
- * branch of `body.trigger`, `playbooks.create` inside an array of passages,
- * `signals.acceptances.create` inside `body.result`. Renaming only the top
- * level would advertise `--matter-id` on one capability and
- * `--body-trigger-workspace-id` on the next.
+ * container is not always top level: `playbooks.create` carries it inside an
+ * array of passages, `signals.acceptances.create` inside `body.result`.
+ * Renaming only the top level would advertise `--matter-id` on one capability
+ * and `--body-result-workspace-id` on the next.
  *
  * The exemption is evaluated per NODE, not per part: a node that already owns
  * the public name (`expenses.create` body declares its own `matterId`) has no

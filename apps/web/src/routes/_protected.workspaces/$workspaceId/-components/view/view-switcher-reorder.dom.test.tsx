@@ -177,7 +177,10 @@ test("dragging a view saves the new order of every view, with the ones the switc
   await waitFor(() =>
     expect(saved).toEqual([
       {
-        body: { viewIds: [HEARINGS, FILINGS, VERIFICATION] },
+        body: {
+          expectedOrder: [FILINGS, VERIFICATION, HEARINGS].join(","),
+          viewIds: [HEARINGS, FILINGS, VERIFICATION],
+        },
         path: `/v1/views/${WORKSPACE_ID}/reorder`,
       },
     ]),

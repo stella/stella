@@ -290,6 +290,8 @@
       "@stll/errors"
     ],
     "Desktop Rust inputs": [
+      ".github/actions/setup-rust/**",
+      "scripts/retry.sh",
       ".gitmodules",
       "apps/desktop/src-tauri/**/*.rs",
       "apps/desktop/rust-toolchain.toml",
@@ -374,7 +376,8 @@
       ".oxlint-plugins/**",
       "@stll/api-contract",
       "@stll/case-law-parsers",
-      "@stll/collections"
+      "@stll/collections",
+      "@stll/sha256"
     ],
     "Queue authority": ["**"],
     "Design token docs": [
@@ -493,6 +496,7 @@
       ".github/workflows/**",
       ".github/actions/**",
       "scripts/check-workflow-shells*.ts",
+      "scripts/workflow-actions.ts",
       "scripts/workflow-steps.ts"
     ],
     "Bun runtime guard": ["**"],
@@ -732,6 +736,7 @@
       "scripts/fork-contributor-commands.sh",
       "scripts/generated-conflicts*.ts",
       "scripts/verify*",
+      "scripts/workflow-actions.ts",
       "scripts/workflow-steps.ts"
     ],
     "Typecheck cache contract": [
@@ -830,6 +835,7 @@
       "@stll/case-law-parsers"
     ],
     "Test dead-columns reference matching": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "scripts/**",
       "@stll/api-contract",
@@ -863,6 +869,7 @@
       "@stll/collections"
     ],
     "Test projection-totality classification": [
+      "packages/ui/src/skill-icon.ts",
       "@stll/api",
       "@stll/agent-input",
       "@stll/ai-catalog",

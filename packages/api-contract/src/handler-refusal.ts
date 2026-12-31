@@ -4,6 +4,7 @@ import type { AgentInputRefusalReason } from "@stll/agent-input";
 
 import type { ACTION_ADMISSION_CODES } from "./action-admission";
 import { API_VALIDATION_CONSTRAINTS, API_VALIDATION_ERROR_CODE } from "./error";
+import type { BlockedInvoiceDocument } from "./invoice-report";
 import type { ProviderDiagnostic } from "./provider-setup";
 import type { ApiRefusalCode } from "./refusal-codes";
 
@@ -119,6 +120,68 @@ export type HandlerErrorAttachment = {
   fileName: string;
 };
 
+/**
+ * Stored text of a document that no version holds, so a client can say whose
+ * it is and what to do about it in its own language.
+ */
+export type HandlerErrorUnsavedText = {
+  entityId: string;
+  /** Names the document inside a folder the caller asked about. */
+  documentName: string;
+} & (
+  | { kind: "own-draft" | "own-desktop-edit" | "shared-edit" }
+  /** `editorName` is null when the editor is no longer a member. */
+  | { kind: "colleague-draft"; editorName: string | null }
+  /** `columnName` is the file column the other matter lacks. */
+  | { kind: "recovery-draft"; columnName: string }
+);
+
+/** Whose text it is, as far as the person asking may know. */
+export type TextAuthors = {
+  /** The person asking has text among it. */
+  own: boolean;
+  /** Other people, a few of them by name. */
+  names: string[];
+  /** Further people: beyond those named, or whose name may not be read. */
+  others: number;
+};
+
+/**
+ * Saved text that no version holds and that a deletion would end. A client
+ * asks the person and repeats the deletion with `confirmation`.
+ */
+export type EndingText = {
+  /** Stands for exactly this text; other text needs a new answer. */
+  confirmation: string;
+  /** How many documents hold such text. */
+  documents: number;
+  /** Offered to its author as a saved draft for `keptDays` days. */
+  kept: TextAuthors;
+  keptDays: number;
+  /** Deleted together with the document. */
+  lost: TextAuthors;
+};
+
+/**
+ * The task links a move would remove. A client asks the person and repeats the
+ * move with this number.
+ */
+export type HandlerErrorTaskLinks = {
+  count: number;
+};
+
+/**
+ * What a credit note over its original's total could still credit: the
+ * largest net amount of one of its lines, the others unchanged; 0 when none
+ * fits. The line is the one the request changed, or the note's last.
+ */
+export const creditLimitSchema = v.object({
+  line: v.picklist(["changed", "last"]),
+  netAmountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  currency: v.string(),
+});
+export type HandlerErrorCreditLimit = v.InferOutput<typeof creditLimitSchema>;
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -137,6 +200,9 @@ export type SafeErrorBody = {
   clause?:
     | { slotKey: string; id?: string | undefined; name?: string | undefined }
     | undefined;
+  /** The name of the document type a refused playbook is for, and the one its
+   *  columns in the matter wait for when that is another. */
+  playbookType?: { current: string; columns?: string | undefined } | undefined;
   contactUrl?: string;
   retryable?: boolean;
   /** Advised wait before retrying, in milliseconds. */
@@ -188,6 +254,24 @@ export type SafeErrorBody = {
   /** The files a request must choose between (see HandlerErrorAttachment).
    *  Optional everywhere. */
   attachments?: HandlerErrorAttachment[];
+  /** The text a request would have removed (see HandlerErrorUnsavedText).
+   *  Optional everywhere. */
+  unsavedText?: HandlerErrorUnsavedText;
+  /** The task links a move would remove (see HandlerErrorTaskLinks).
+   *  Optional everywhere. */
+  taskLinks?: HandlerErrorTaskLinks;
+  /** The saved text a deletion would end (see EndingText).
+   *  Optional everywhere. */
+  endingText?: EndingText;
+  /** Why AI providers turned down the settings a save tried, one entry per
+   *  provider, without the credentials it was given. Optional everywhere. */
+  providerRefusals?: ProviderDiagnostic[];
+  /** What a credit note could still credit (see HandlerErrorCreditLimit).
+   *  Optional everywhere. */
+  creditLimit?: HandlerErrorCreditLimit;
+  /** Authorized billing view only. Keep both fields out of diagnostics. */
+  blockedInvoiceDocuments?: BlockedInvoiceDocument[];
+  blockedInvoiceNumbers?: string[];
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

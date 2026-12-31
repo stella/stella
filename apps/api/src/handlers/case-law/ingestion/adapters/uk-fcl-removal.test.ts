@@ -51,6 +51,18 @@ for (const status of [200, 204, 401, 403, 404, 410, 451] as const) {
 
 test.each([
   {
+    label: "a challenge before absence",
+    status: 404,
+    body: null,
+    headers: new Headers({ "cf-mitigated": "challenge" }),
+  },
+  {
+    label: "a challenge before removal",
+    status: 410,
+    body: '<iframe src="/_Incapsula_Resource"></iframe>',
+    headers: new Headers(),
+  },
+  {
     label: "a challenge mislabeled as XML",
     body: '<html><script src="/_Incapsula_Resource"></script></html>',
     headers: new Headers({ "Content-Type": "application/xml" }),
@@ -67,12 +79,12 @@ test.each([
   },
 ])(
   "pauses the sweep after one request for $label",
-  async ({ body, headers }) => {
+  async ({ body, headers, status = 200 }) => {
     let requests = 0;
     testFetchState.set(
       asFetchMock(async () => {
         requests++;
-        return new Response(body, { headers });
+        return new Response(body, { headers, status });
       }),
     );
 
@@ -90,6 +102,51 @@ test.each([
     expect(requests).toBe(1);
   },
 );
+
+for (const { label, body } of [
+  {
+    label: "with a script that names throttling",
+    body: "<html><script>const throttle = 1;</script><h1>Not found</h1></html>",
+  },
+  {
+    label: "that names a corporate limited partnership",
+    body: "<h1>Not found</h1><p>Corporate</p><p>Limited</p>",
+  },
+  { label: "of 64 KiB", body: "x".repeat(64 * 1024) },
+  {
+    label: "of more than 64 KiB",
+    body: `<h1>Not found</h1>${"<p>Navigation</p>".repeat(8192)}`,
+  },
+]) {
+  test(`an ordinary missing page ${label} confirms absence`, async () => {
+    testFetchState.set(
+      asFetchMock(async () => new Response(body, { status: 404 })),
+    );
+    expect(
+      (
+        await probeUkFclRemoval("uksc/2024/1", new AbortController().signal)
+      ).unwrap(),
+    ).toEqual({ type: "absent", evidence: "http-404" });
+  });
+}
+
+for (const { status, body } of [
+  { status: 404, body: "<html><body>Too many\nrequests</body></html>" },
+  { status: 404, body: "<h1>Too many<br>requests</h1>" },
+  { status: 410, body: "<p>Rate&nbsp;limit reached</p>" },
+  { status: 404, body: "Too many  requests" },
+]) {
+  test(`${JSON.stringify(body)} with HTTP ${status} is a refusal`, async () => {
+    testFetchState.set(asFetchMock(async () => new Response(body, { status })));
+    const observed = await probeUkFclRemoval(
+      "uksc/2024/1",
+      new AbortController().signal,
+    );
+    expect(observed.isErr() && observed.error.stopKind).toBe(
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    );
+  });
+}
 
 test("a document with Retry-After still confirms presence", async () => {
   let requests = 0;

@@ -235,6 +235,9 @@ const MatterCard = (props: MatterProps) => {
                 <bdi>{meta}</bdi>
               </span>
             )}
+            <span className="text-muted-foreground text-xs">
+              {t("answersUse")}
+            </span>
           </div>
         </li>
         <FileRow {...props} />

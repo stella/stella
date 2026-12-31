@@ -152,7 +152,7 @@ const readOrgRows = async (
     })
     .from(documentTypes)
     .where(eq(documentTypes.organizationId, organizationId))
-    .orderBy(asc(documentTypes.sortOrder));
+    .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key));
 
 const readRow = async (
   documentTypeId: SafeId<"documentType">,
@@ -188,7 +188,12 @@ describe("document-types write handlers", () => {
     const foreign = await createType(orgB, "Foreign type");
 
     await runHandler(reorderDocumentTypes, orgA, {
-      body: { orderedIds: [second.id, first.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [second.id, first.id],
+      },
     });
     const { items } = asTestRaw<{ items: DocumentTypeRow[] }>(
       await runHandler(listDocumentTypes, orgA, {}),
@@ -210,10 +215,14 @@ describe("document-types write handlers", () => {
     ]);
   });
 
-  test("create: same label twice yields distinct keys and increasing sortOrder", async () => {
+  test("create: a name another type had before yields a distinct key and a later sortOrder", async () => {
     const context = createOrgContext(ids.orgA, ids.userA1);
 
     const first = await createType(context, "NDA");
+    await runHandler(updateDocumentType, context, {
+      params: { documentTypeId: first.id },
+      body: { label: "Confidentiality agreement" },
+    });
     const second = await createType(context, "NDA");
 
     expect(first.key).toBe("nda");
@@ -300,7 +309,12 @@ describe("document-types write handlers", () => {
     );
 
     const result = await runHandler(reorderDocumentTypes, context, {
-      body: { orderedIds: [c.id, a.id, b.id, foreign.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [c.id, a.id, b.id, foreign.id],
+      },
     });
 
     expect(getStatusCode(result)).toBeNull();

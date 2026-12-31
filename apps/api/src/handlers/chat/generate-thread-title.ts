@@ -51,6 +51,7 @@ import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-path
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const TITLE_GENERATION_TIMEOUT_MS = 10_000;
 
@@ -133,7 +134,7 @@ export const generateAdmittedThreadTitle = async ({
       safeDb,
       serviceTier: TITLE_SERVICE_TIER,
       userId,
-      workspaceId: threadWorkspaceId,
+      workspaceId: threadWorkspaceId ?? noMatter("unscoped_chat"),
     },
     feature: "chat.thread_title",
     modelTask: "short-text",

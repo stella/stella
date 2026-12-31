@@ -111,7 +111,7 @@ test(
       await visitor.goBack({ waitUntil: "commit" });
       await visitor
         .getByRole("group", { name: TOOL, exact: true })
-        .getByRole("button", { name: TOOL, exact: true })
+        .getByRole("link", { name: TOOL, exact: true })
         .click(ready);
       await expect(visitor).toHaveURL(
         ({ pathname }) => pathname === TOOL_PAGE,

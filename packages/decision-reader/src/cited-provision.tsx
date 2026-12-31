@@ -18,6 +18,7 @@ import { cn } from "@stll/ui/utils";
 import { LEGAL_CITATION_LINK_CLASS_NAME } from "./citation-link";
 import { BlockRenderer } from "./document-ast-text";
 import { PrintedWordingDateLine } from "./printed-wording-date";
+import { wordingFromLabel } from "./printed-wording-date.logic";
 import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import {
   fullProvisionOutcome,
@@ -41,7 +42,6 @@ import { ReaderInsetBox } from "./reader-inset-box";
 import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
-  ProvisionViewPayload,
 } from "./reader-types";
 import {
   PEEK_ACTION_PRESENCE,
@@ -80,9 +80,10 @@ const useProvisionPeekTarget = (
 };
 
 /** The provision's facts after its label: the act, then the wording's date. */
-const useProvisionHeaderMeta = (
-  provision: ProvisionViewPayload,
-): PeekMetaPart[] => {
+const useProvisionHeaderMeta = ({
+  payload: provision,
+  windowEnd,
+}: CitedProvisionTarget): PeekMetaPart[] => {
   const messages = useReaderMessages();
   const actText = messages.provisionActText(provision);
   const date = messages.formatValidityDate(provision.versionValidFrom);
@@ -90,10 +91,7 @@ const useProvisionHeaderMeta = (
     ...(actText === "" ? [] : [{ part: "act", text: actText }]),
     {
       part: "date",
-      text:
-        date === null
-          ? messages["statutes.wordingVersionUnknown"]
-          : messages.provisionEffectiveFrom(date),
+      text: wordingFromLabel(messages, date, windowEnd),
     },
   ];
 };
@@ -101,8 +99,8 @@ const useProvisionHeaderMeta = (
 /**
  * The header every cited-provision card draws, inline under a paragraph and
  * in the margin: the peek header the citation's own peek draws, naming the
- * provision, the act by number and title and the date the quoted wording
- * took effect, with the provision's actions.
+ * provision, the act by number and title and the dates of the quoted
+ * wording, with the provision's actions.
  */
 export const ProvisionCardHeader = ({
   actionPresence,
@@ -113,7 +111,7 @@ export const ProvisionCardHeader = ({
     actionPresence={actionPresence}
     actions={usePeekActionItems(useProvisionPeekTarget(provision))}
     kind="provision"
-    meta={useProvisionHeaderMeta(provision.payload)}
+    meta={useProvisionHeaderMeta(provision)}
     primary={label}
   />
 );
@@ -655,7 +653,7 @@ export const CitedProvisionLink = ({
       body={body}
       header={{
         primary: provision.payload.provisionLabel,
-        meta: useProvisionHeaderMeta(provision.payload),
+        meta: useProvisionHeaderMeta(provision),
       }}
       target={useProvisionPeekTarget(provision)}
       className={cn(LEGAL_CITATION_LINK_CLASS_NAME, className)}

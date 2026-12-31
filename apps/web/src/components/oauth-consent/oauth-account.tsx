@@ -3,9 +3,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { OAuthAccountRowFace } from "@/components/oauth-consent/consent-control-faces.pending";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
 import type { SettledWork } from "@/hooks/settle-open-work";
 import { signOutAndRelease } from "@/lib/account/session-change";
@@ -53,44 +51,37 @@ export const useOAuthAccountSwitch = () => {
   return async () => await settleBeforeSessionChange(leaveAccount, "sign-out");
 };
 
-type OAuthAccountRowProps = {
-  disabled: boolean;
-  email: string;
-  onAccountSwitch: () => void;
+/** Whose account a step is about, in the step's quiet line. */
+export const SignedInAs = ({ email }: { email: string }) => {
+  const t = useTranslations("consent");
+  return (
+    <>
+      {t.rich("signedInAs", {
+        accountEmail: email,
+        email: (chunks) => <bdi className="break-all">{chunks}</bdi>,
+      })}
+    </>
+  );
 };
 
-/** The signed-in account, with the way out to a different one. */
-export const OAuthAccountRow = ({
+/** The quiet way out to a different account. */
+export const UseAnotherAccount = ({
   disabled,
-  email,
   onAccountSwitch,
-}: OAuthAccountRowProps) => {
+}: {
+  disabled: boolean;
+  onAccountSwitch: () => void;
+}) => {
   const t = useTranslations("consent");
-  const tAccount = useTranslations("settings.account");
   return (
-    <OAuthAccountRowFace
-      label={tAccount("title")}
-      email={
-        <TruncatedText
-          className="max-w-full"
-          render={<bdi />}
-          tooltip={<bdi>{email}</bdi>}
-        >
-          {email}
-        </TruncatedText>
-      }
-      switchAccount={
-        <Button
-          variant="link"
-          size="xs"
-          className="-ms-2 -mt-3 min-h-11 self-start"
-          disabled={disabled}
-          disabledReason={t("savingDecision")}
-          onClick={onAccountSwitch}
-        >
-          {t("useAnotherAccount")}
-        </Button>
-      }
-    />
+    <Button
+      disabled={disabled}
+      disabledReason={t("savingDecision")}
+      onClick={onAccountSwitch}
+      type="button"
+      variant="ghost"
+    >
+      {t("useAnotherAccount")}
+    </Button>
   );
 };

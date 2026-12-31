@@ -30,6 +30,7 @@ test.each([
     let modelCalls = 0;
     let generationCalls = 0;
     const result = await decide({
+      usageMetering: "no_organization",
       id: "test.required-tools",
       dataClass: "customer",
       orgAIConfig: null,
@@ -76,6 +77,7 @@ test("a mixed batch asks the decision model only about tool-free questions", asy
     requiredCapability: "tools",
   } as const;
   const result = await decideMany({
+    usageMetering: "no_organization",
     id: "test.mixed-capabilities",
     dataClass: "customer",
     orgAIConfig: null,

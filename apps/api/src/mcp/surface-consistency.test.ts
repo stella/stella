@@ -224,6 +224,9 @@ const USED_VOCABULARY = {
     nonCalendarDateCapabilityInputs(capabilityInputs, SURFACE_VOCABULARY),
   ),
   idInputNames: new Set(inputProperties.map(({ name }) => name)),
+  nonCalendarDateInputs: new Set(
+    nonCalendarDateInputs(inputProperties, SURFACE_VOCABULARY),
+  ),
   outputIdNames: new Set(outputProperties.map(({ name }) => name)),
   toolVerbs: new Set(
     wireTools.flatMap((tool) => tool.name.split("_").slice(0, 1)),
@@ -270,7 +273,10 @@ const meantAndExcused = (
 };
 
 const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
-  SURFACE_VOCABULARY.nonCalendarDateInputs,
+  activeVocabularyNames({
+    vocabulary: SURFACE_VOCABULARY,
+    table: "nonCalendarDateInputs",
+  }),
   SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate,
 );
 
@@ -763,12 +769,14 @@ describe("MCP surface vocabulary", () => {
     // In the ledger's order: awaitingFirstUse is its first table.
     awaitingFirstUse,
     capabilityNonCalendarDateInputs: {},
+    nonCalendarDateInputs: {},
     idInputNames: { matter_id: "a matter" },
     outputIdNames,
     toolVerbs: { read: "returns one record" },
   });
   const usedBefore = {
     capabilityNonCalendarDateInputs: new Set<string>(),
+    nonCalendarDateInputs: new Set<string>(),
     idInputNames: new Set(["matter_id"]),
     outputIdNames: new Set<string>(),
     toolVerbs: new Set(["read"]),
@@ -870,30 +878,34 @@ describe("MCP surface vocabulary", () => {
     expect(misnamedIn({ ...parked, awaitingFirstUse: {} })).toEqual([]);
   });
 
-  test("a parked date input excuses none until a capability takes it", () => {
-    const path = "things.update.body.expectedUpdatedAt";
-    const parked = {
-      ...awaitingVocabulary(
-        {},
-        {
-          [`capabilityNonCalendarDateInputs.${path}`]:
-            "the update that lands next",
-        },
-      ),
-      capabilityNonCalendarDateInputs: { [path]: "a last update" },
-    };
-    const table = "capabilityNonCalendarDateInputs";
-    expect(activeVocabularyNames({ vocabulary: parked, table })).toEqual({});
-    expect(
-      settledAwaitingFirstUse({ vocabulary: parked, used: usedBefore }),
-    ).toEqual([]);
-    expect(
-      settledAwaitingFirstUse({
-        vocabulary: parked,
-        used: { ...usedBefore, [table]: new Set([path]) },
-      }),
-    ).toEqual([`${table}.${path} (used)`]);
-  });
+  test.each([
+    {
+      table: "capabilityNonCalendarDateInputs",
+      path: "things.update.body.expectedUpdatedAt",
+    },
+    { table: "nonCalendarDateInputs", path: "save_thing.expected_updated_at" },
+  ] as const)(
+    "a parked date input in $table excuses nothing before its first use",
+    ({ table, path }) => {
+      const parked = {
+        ...awaitingVocabulary(
+          {},
+          { [`${table}.${path}`]: "the update that lands next" },
+        ),
+        [table]: { [path]: "a last update" },
+      };
+      expect(activeVocabularyNames({ vocabulary: parked, table })).toEqual({});
+      expect(
+        settledAwaitingFirstUse({ vocabulary: parked, used: usedBefore }),
+      ).toEqual([]);
+      expect(
+        settledAwaitingFirstUse({
+          vocabulary: parked,
+          used: { ...usedBefore, [table]: new Set([path]) },
+        }),
+      ).toEqual([`${table}.${path} (used)`]);
+    },
+  );
 
   test("a row goes once a tool uses its name", () => {
     expect(

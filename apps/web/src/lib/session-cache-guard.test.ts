@@ -109,21 +109,25 @@ const createClient = (
   const reloads: string[] = [];
   /** The page each load names as the one to come back to. */
   const shownPages: (string | undefined)[] = [];
+  /** Who each load says the next document is for. */
+  const loadedFor: string[] = [];
   const location = { pathname: page };
   installSessionCacheGuard(queryClient, {
     isAuthFlowPage: () => isAuthFlowPathname(location.pathname),
-    reloadDocument: () => {
+    reloadDocument: (nextFor) => {
       reloads.push(location.pathname);
+      loadedFor.push(nextFor);
     },
-    reloadDocumentAt: (href, { shown, onStay }) => {
+    reloadDocumentAt: (href, { shown, onStay, nextFor }) => {
       reloads.push(href);
       shownPages.push(shown);
+      loadedFor.push(nextFor);
       if (answer === "stay") {
         onStay();
       }
     },
   });
-  return { queryClient, reloads, shownPages, location };
+  return { queryClient, reloads, shownPages, loadedFor, location };
 };
 
 /** What a sidebar shows first for the list (the cached pages, if any), then
@@ -260,6 +264,7 @@ describe("sign-in and the client cache", () => {
       await nextNavigation(client.queryClient, { pathname: "/chat" }),
     ).toBe("pending");
     expect(client.reloads).toEqual(["/chat"]);
+    expect(client.loadedFor).toEqual(["another-person", "another-person"]);
   });
 
   test("whoever stays with unsaved work keeps the page they had, and only that one", async () => {

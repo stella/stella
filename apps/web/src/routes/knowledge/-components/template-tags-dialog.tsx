@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -29,7 +30,7 @@ import { filterTemplateTagSuggestions } from "@/routes/knowledge/-components/tem
 type TemplateTagsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  template: Pick<KnowledgeTemplate, "id" | "tags">;
+  template: Pick<KnowledgeTemplate, "id" | "tags" | "updatedAt">;
   suggestions: string[];
 };
 
@@ -58,6 +59,7 @@ const TemplateTagsDialogBody = ({
 }: Omit<TemplateTagsDialogProps, "open">) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
+  const [version] = useState(() => ({ current: template.updatedAt }));
   // What the dialog opened with: a refresh meanwhile is not the person's edit.
   const [opened] = useState(() => optionalArray(template.tags));
   const [tags, setTags] = useState<string[]>(opened);
@@ -93,6 +95,7 @@ const TemplateTagsDialogBody = ({
       async () =>
         await updateTemplate({
           templateId: template.id,
+          version,
           patch: { tags: next },
         }),
     );
@@ -184,18 +187,25 @@ const TemplateTagsDialogBody = ({
         </fieldset>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving}
-          disabledReason={t("common.saving")}
-          onClick={() => {
-            detached(handleSave(), "template-list.save");
-          }}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={saving}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                detached(handleSave(), "template-list.save");
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

@@ -11,6 +11,7 @@ import { repoRelativePath } from "@stll/portable-path";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { createProgram } from "../packages/scripts/src/typescript-program";
+import { registersStaleWrite } from "./stale-write-tests";
 
 export const REACHABILITY_CATEGORIES = [
   "imported-source-subject",
@@ -597,7 +598,18 @@ const runtimeText = (
 
 // The write harness invokes its first argument. Root only that binding so a
 // fixture's own production imports cannot stand in for a missing handler.
+/** The handler a verified registration passes as its first argument. */
+const registeredSubject = (source: ts.SourceFile) => {
+  const registration = source.statements.find(ts.isExpressionStatement);
+  return registration && ts.isCallExpression(registration.expression)
+    ? registration.expression.arguments.at(0)
+    : undefined;
+};
+
 const workflowSubject = async (file: string, source: ts.SourceFile) => {
+  if (registersStaleWrite(file, source.text)) {
+    return registeredSubject(source);
+  }
   const id =
     /^apps\/api\/src\/tests\/workflows\/([^/]+?)(?:\.postgres)?\.test\.ts$/u
       .exec(file)
@@ -606,12 +618,8 @@ const workflowSubject = async (file: string, source: ts.SourceFile) => {
     return undefined;
   }
   const { registeredWorkflow } = await import("./workflow-evidence");
-  if (!registeredWorkflow(id, file, source.text)) {
-    return undefined;
-  }
-  const registration = source.statements.find(ts.isExpressionStatement);
-  return registration && ts.isCallExpression(registration.expression)
-    ? registration.expression.arguments.at(0)
+  return registeredWorkflow(id, file, source.text)
+    ? registeredSubject(source)
     : undefined;
 };
 

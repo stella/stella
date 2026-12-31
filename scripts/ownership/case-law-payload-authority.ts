@@ -19,6 +19,7 @@ const selectingPaths = [
   "apps/api/src/handlers/case-law/ingestion/pipeline/stored-judgment.ts",
   "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.ts",
   "apps/api/src/handlers/case-law/ingestion/replay.ts",
+  "apps/api/src/handlers/case-law/ingestion/reread-run.ts",
   "apps/api/src/handlers/case-law/ingestion/supplement-fold.ts",
   "apps/api/src/handlers/chat/chat-prompt.ts",
   "apps/api/src/handlers/legal-reader/annotations/document-blocks.ts",

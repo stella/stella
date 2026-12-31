@@ -18,7 +18,6 @@ import {
 import { concurrencyBusyError } from "@/api/lib/rate-limit/concurrency-lease";
 import type { PublicReadSlotWait } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import type { McpRequestContext } from "@/api/mcp/context";
-import { MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS } from "@/api/mcp/tool-latency-budgets";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import {
   internalFailureResult,
@@ -45,25 +44,15 @@ import {
  */
 const READ_ON_SHARE_OF_CALL = 0.9;
 
-/**
- * What a read that waited keeps of its call for the work. The budget table
- * holds every healthy ordinary read under half the default budget.
- */
-const WAITED_READ_WORK_RESERVE_MS = MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS / 2;
+// A slower handler gets the same place and wait as a lookup. The caller's
+// cancellation still ends a call that reaches its own transport deadline.
+const MAX_SLOT_WAIT_MS = 10_000;
 
-/**
- * How long a read waits for one of its caller's slots, from the time its call
- * has left: at most half of it, so a read that waited keeps at least as long
- * to run, and never into the reserve its work needs. A call with no time to
- * wait asks once, and no longer than the time it has left.
- */
 export const requestSlotWait = (): PublicReadSlotWait => {
-  const leftMs =
-    remainingRequestBudgetMs() ?? MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS;
-  const maxMs = Math.min(leftMs / 2, leftMs - WAITED_READ_WORK_RESERVE_MS);
-  return maxMs > 0
-    ? { type: "bounded", maxMs }
-    : { type: "once", withinMs: leftMs };
+  const leftMs = remainingRequestBudgetMs();
+  return leftMs !== undefined && leftMs <= 0
+    ? { type: "none" }
+    : { type: "bounded", maxMs: MAX_SLOT_WAIT_MS };
 };
 
 /** What a `busy` answer asks a caller to wait, from the engine's queue. */

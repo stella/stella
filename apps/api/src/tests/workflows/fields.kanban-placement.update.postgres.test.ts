@@ -9,6 +9,7 @@ import {
   properties,
 } from "@/api/db/schema";
 import updateKanbanPlacement from "@/api/handlers/fields/kanban-placement/update";
+import { unwrapStatus } from "@/api/http/status";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
@@ -17,7 +18,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   updateKanbanPlacement,
-  "two people moving one card at the same time leave it where the later move put it",
+  "two moves of one card from the same reading keep only the first",
   async (verify, databaseUrl) => {
     await withOverlappingWrites(
       databaseUrl,
@@ -57,7 +58,9 @@ testPostgresWriteWorkflow(
           tool: { version: 1, type: "manual-input" },
           status: "fresh",
         });
+        const expectedFieldId = createSafeId<"field">();
         await db.insert(fields).values({
+          id: expectedFieldId,
           workspaceId,
           propertyId,
           entityVersionId,
@@ -81,10 +84,14 @@ testPostgresWriteWorkflow(
             workspaceId,
             params: { workspaceId },
             route: "/v1/fields/:workspaceId/kanban-placement",
-            body: { entityId, fields: moves },
+            body: {
+              entityId,
+              fields: moves,
+              expectedUpdatedAt: new Date(0).toISOString(),
+            },
           });
         const moveTo = (value: string) => [
-          { propertyId, content: stage(value) },
+          { propertyId, content: stage(value), expectedFieldId },
         ];
         const event = {
           action: AUDIT_ACTION.UPDATE,
@@ -130,7 +137,7 @@ testPostgresWriteWorkflow(
           ),
           success: {},
           after: {
-            cells: [{ content: stage("Signed") }],
+            cells: [{ content: stage("Review") }],
             events: [
               {
                 ...event,
@@ -138,16 +145,21 @@ testPostgresWriteWorkflow(
                   content: { old: stage("Draft"), new: stage("Review") },
                 },
               },
-              {
-                ...event,
-                changes: {
-                  content: { old: stage("Review"), new: stage("Signed") },
-                },
-              },
             ],
           },
         });
-        deepStrictEqual(await Promise.all(pending), [{}]);
+        deepStrictEqual(
+          (await Promise.all(pending)).map((answer) => unwrapStatus(answer)),
+          [
+            {
+              code: 409,
+              value: {
+                code: "version_conflict",
+                message: "The cell changed after it was read",
+              },
+            },
+          ],
+        );
       },
       "matter",
     );

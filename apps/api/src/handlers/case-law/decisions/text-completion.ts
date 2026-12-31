@@ -11,6 +11,7 @@ import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { decisionTextWithheldReason } from "@/api/lib/legal-search/corpus-source";
 import type { CorpusSourceDescriptor } from "@/api/lib/legal-search/corpus-source";
@@ -97,7 +98,7 @@ export const decisionTextCompletionGate = sql`(
 
 export type DecisionTextCompletionSnapshot = ReturnType<
   typeof decisionTextCompletionOf
->;
+> & { textShown: boolean };
 
 type DecisionTextCompletionCheck =
   | { type: "eligible" }
@@ -109,10 +110,10 @@ type DecisionTextCompletionCheck =
 
 /** A current source denial takes precedence over a revision mismatch. */
 export const checkDecisionTextCompletion = (
-  expectedFingerprint: string,
+  prepared: DecisionTextCompletionSnapshot,
   current: DecisionTextCompletionSnapshot | undefined,
 ): DecisionTextCompletionCheck => {
-  if (current === undefined) {
+  if (!prepared.textShown || !current?.textShown) {
     return { type: "incomplete", reason: "not_served" };
   }
   if (current.textIncompleteReason !== null) {
@@ -121,7 +122,9 @@ export const checkDecisionTextCompletion = (
   if (current.textWithheldReason !== null) {
     return { type: "withheld", reason: current.textWithheldReason };
   }
-  if (current.textEligibilityFingerprint !== expectedFingerprint) {
+  if (
+    current.textEligibilityFingerprint !== prepared.textEligibilityFingerprint
+  ) {
     return { type: "incomplete", reason: "text_changed" };
   }
   return { type: "eligible" };
@@ -147,6 +150,9 @@ export const readDecisionTextCompletions = async ({
   const rows = await tx
     .select({
       id: publishedCaseLawDecisions.id,
+      textShown: decisionTextShownSql(publishedCaseLawDecisions).mapWith(
+        Boolean,
+      ),
       ...decisionTextCompletionColumns,
     })
     .from(publishedCaseLawDecisions)
@@ -162,7 +168,10 @@ export const readDecisionTextCompletions = async ({
     )
     .limit(decisionIds.length);
   return new Map(
-    rows.map((row) => [String(row.id), decisionTextCompletionOf(row)]),
+    rows.map((row) => [
+      String(row.id),
+      { ...decisionTextCompletionOf(row), textShown: row.textShown },
+    ]),
   );
 };
 

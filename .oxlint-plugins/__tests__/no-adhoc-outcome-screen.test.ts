@@ -102,7 +102,7 @@ test("rejects a frame that is a whole page with a title and one way on", async (
   ].join("\n");
   expect(
     await lintSingleRule(RULE, source, {
-      sourcePath: "apps/web/src/routes/example.tsx",
+      sourcePath: "apps/web/src/components/example.tsx",
     }),
   ).toEqual([3, 15, 21, 21, 24]);
 });
@@ -149,7 +149,38 @@ test("accepts section cards, decisions, forms, slots and inline status lines", a
   ].join("\n");
   expect(
     await lintSingleRule(RULE, source, {
-      sourcePath: "apps/web/src/routes/example.tsx",
+      sourcePath: "apps/web/src/components/example.tsx",
     }),
   ).toEqual([]);
+});
+
+test("a page outside the app takes its title and surface from the shared shapes", async () => {
+  const source = [
+    "export const Page = () => (",
+    "  <Frame>",
+    "    <Heading level={1}>{title}</Heading>",
+    "    <form>{fields}</form>",
+    "  </Frame>",
+    ");",
+  ].join("\n");
+  const lint = async (sourcePath: string) =>
+    await lintSingleRule(RULE, source, { sourcePath });
+  expect(await lint("apps/web/src/routes/-ninth.page.tsx")).toEqual([2, 3]);
+  expect(await lint("apps/web/src/routes/auth/-ninth.pending.tsx")).toEqual([
+    2, 3,
+  ]);
+  expect(await lint("apps/web/src/routes/ninth.tsx")).toEqual([2, 3]);
+  // A heading under the page's title is the page's own.
+  expect(
+    await lintSingleRule(
+      RULE,
+      "export const A = () => <Heading level={2}>{x}</Heading>;",
+      {
+        sourcePath: "apps/web/src/routes/-ninth.page.tsx",
+      },
+    ),
+  ).toEqual([]);
+  // The invoice is a document, and pages inside the app have their own rules.
+  expect(await lint("apps/web/src/routes/-invoice-link.page.tsx")).toEqual([]);
+  expect(await lint("apps/web/src/routes/_protected.tasks.tsx")).toEqual([]);
 });

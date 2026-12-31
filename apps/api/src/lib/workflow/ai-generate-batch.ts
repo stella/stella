@@ -92,7 +92,7 @@ type GenerateWorkflowDataProps = {
   managedAIResidency: ManagedAIResidency;
   promptCachingEnabled: boolean;
   serviceTier: AIRequestServiceTier;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   onPartialAnswer?:
     ((update: PartialAnswerUpdate) => Promise<void> | void) | undefined;
   /** Injected by tests; the org's resolved decision model otherwise, null for none. */
@@ -155,7 +155,7 @@ type BuildWorkflowAIAnalyticsPropsInput = {
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   propertyCount: number;
-  usageMetering?: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   workspaceId: SafeId<"workspace">;
 };
 
@@ -179,7 +179,7 @@ export const buildWorkflowAIAnalyticsProps = ({
   },
   sessionId: entityVersionId,
   traceId: Bun.randomUUIDv7(),
-  ...(usageMetering ? { usageMetering } : {}),
+  usageMetering,
 });
 
 const SYSTEM_ONE_ERROR_SOURCE = "workflow.generate-batch.system-one";
@@ -187,7 +187,7 @@ const SYSTEM_ONE_ERROR_SOURCE = "workflow.generate-batch.system-one";
 type SystemOnePhaseOptions = {
   generation: (properties: AIBatchProperty[]) => CloudOnlyDecisionGeneration;
   decisionModel: DecisionModel | null | undefined;
-  usageMetering: AIUsageMetering | undefined;
+  usageMetering: AIUsageMetering;
   orgAIConfig: OrgAIConfig | null | undefined;
   properties: AIBatchProperty[];
   files: readonly PreparedInputFile[];
@@ -281,9 +281,7 @@ const askSystemOne = async ({
     // One call reads the whole batch; the caller's signal still bounds it.
     timeoutMs: 60_000,
     client: decisionModel,
-    usageMetering: usageMetering
-      ? { ...usageMetering, callId: Bun.randomUUIDv7() }
-      : undefined,
+    usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
   });
   const outcomes = decodeSystemOneAnswers({ plan, questions, decisions });
   const resolved = outputFromSystemOneOutcomes({

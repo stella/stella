@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import { notificationPreferenceUpdateSchema } from "@stll/api-contract/notification-preferences";
-import type { NotificationPreferenceMatrix } from "@stll/api-contract/notification-preferences";
+import type { NotificationPreferencesResponse } from "@stll/api-contract/notification-preferences";
 import { classifyFailure } from "@stll/errors";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -9,7 +9,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { changeOwnNotificationOverrides } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  resolveNotificationPreferences,
+  answerNotificationPreferences,
   withNotificationChannel,
 } from "@/api/lib/notifications/notification-preferences";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -76,9 +76,9 @@ export const createUpdateNotificationPreferences = (
       );
     }
     return Result.ok({
-      preferences: resolveNotificationPreferences(
+      preferences: answerNotificationPreferences(
         stored,
-      ) satisfies NotificationPreferenceMatrix,
+      ) satisfies NotificationPreferencesResponse["preferences"],
     });
   });
 

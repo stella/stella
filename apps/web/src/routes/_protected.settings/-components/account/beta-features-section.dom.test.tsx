@@ -191,12 +191,10 @@ test("with time billing on, activity can be turned on and time billing warns tha
   await waitFor(() =>
     expect(
       view.getByText(
-        `${
-          messages.settings.account.betaTimeBillingDescription
-        } ${messages.settings.account.betaTurnsOffFeatures.replace(
+        messages.settings.account.betaTurnsOffFeatures.replace(
           "{features}",
           () => messages.settings.account.betaActivity,
-        )}`,
+        ),
       ),
     ).toBeDefined(),
   );
@@ -232,7 +230,7 @@ test("saving a dependency pauses self-serve toggles until the change settles", a
   const activity = messages.settings.account.betaActivity;
   await view.findByRole("switch", { name: billing });
   act(() => {
-    view.getByText(billing).click();
+    switchFor(view, billing).click();
   });
   await waitFor(() => {
     expect(writes).toEqual(["PUT"]);
@@ -240,7 +238,9 @@ test("saving a dependency pauses self-serve toggles until the change settles", a
     expect(isDisabled(switchFor(view, billing))).toBe(true);
     expect(isDisabled(switchFor(view, activity))).toBe(true);
   });
-  expect(isDisabled(switchFor(view, messages.common.workflows))).toBe(false);
+  expect(isDisabled(switchFor(view, messages.settings.account.betaInbox))).toBe(
+    false,
+  );
   save.resolve(undefined);
   await waitFor(() => {
     expect(isDisabled(switchFor(view, billing))).toBe(false);

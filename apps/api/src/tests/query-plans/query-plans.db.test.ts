@@ -518,7 +518,9 @@ test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
     entry.build,
     "planMode" in entry ? entry.planMode : undefined,
   );
-  const scans = scanOccurrences(plan);
+  const scans = scanOccurrences(plan).filter(
+    ({ relation }) => relation === "case_law_decisions",
+  );
   const paths = indexedAccessPaths(plan, "case_law_decisions", {
     accessKind: "index-only",
   });
@@ -531,9 +533,15 @@ test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
   expect(scans[0]).toMatchObject({
     relation: "case_law_decisions",
     index: "case_law_decisions_document_open_outstanding_idx",
-    limitAbove: true,
   });
-  expect(scans[0]?.limitRows).toBeLessThanOrEqual(1);
+  // Retired candidates can be skipped before the first active result.
+  expect(plan).toMatchObject({ "Node Type": "Limit", "Plan Rows": 1 });
+  expect(scanOccurrences(plan)).toContainEqual(
+    expect.objectContaining({
+      relation: "case_law_decision_aliases",
+      index: "case_law_decision_aliases_pkey",
+    }),
+  );
 });
 
 /**
@@ -675,6 +683,28 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test("a decision named by its identity is never looked for among its country's", async () => {
+  // Small seeds make a country's index cheap to read whole; the corpus does
+  // not, so no identity read may use it whatever the row estimates say.
+  for (const id of [
+    "case-law.ecli-identity",
+    "case-law.docket-family-identity",
+    "case-law.docket-family-key-identity",
+  ]) {
+    const entry =
+      QUERY_PLAN_REGISTRY.find((candidate) => candidate.id === id) ??
+      panic(`${id} has no query-plan entry`);
+    const scans = await explainPhysical(entry.role, entry.build);
+    const decisionIndexes = scans
+      .filter(({ relation }) => relation === "case_law_decisions")
+      .map(({ index }) => index);
+    expect(decisionIndexes.length).toBeGreaterThan(1);
+    expect(decisionIndexes).not.toContain(
+      "case_law_decisions_country_date_published_idx",
+    );
+  }
+});
 
 test(
   "the old unbounded sitemap refresh exposes heap-fetch risk",

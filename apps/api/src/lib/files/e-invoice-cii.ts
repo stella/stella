@@ -1,22 +1,24 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
-
 import {
   addressLines,
   amountInCurrency,
   at,
-  attributeOf,
   capLines,
   childrenOf,
   documentTypeFromUnCode,
   type EmbeddedInvoiceFile,
+  invoiceAttribute,
+  invoiceFieldsIn,
+  type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
+  paymentCalendarDate,
+  sharedPaymentDate,
   statedQuantity,
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "@stll/invoicing/e-invoice-nodes";
 
 // UN/CEFACT Cross Industry Invoice D16B as bound to EN 16931 by
 // CEN/TS 16931-3-3 (Factur-X / ZUGFeRD XML, XRechnung CII).
@@ -24,13 +26,12 @@ import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
 // UNTDID 2379 format 102 is a calendar date written CCYYMMDD.
 const CALENDAR_DATE = /^(\d{4})(\d{2})(\d{2})$/u;
 
-const dateOf = (node: DocumentXmlNode | undefined): string | null => {
-  const value = at(node, "DateTimeString") ?? at(node, "DateString");
+const dateValue = (value: InvoiceXmlNode | undefined): string | null => {
   const text = textOf(value);
   if (text === null) {
     return null;
   }
-  if (attributeOf(value, "format") !== "102") {
+  if (invoiceAttribute(value, "format") !== "102") {
     return text;
   }
   const match = CALENDAR_DATE.exec(text);
@@ -42,11 +43,14 @@ const dateOf = (node: DocumentXmlNode | undefined): string | null => {
     : text;
 };
 
+const dateOf = (node: InvoiceXmlNode | undefined) =>
+  dateValue(at(node, "DateTimeString") ?? at(node, "DateString"));
+
 // UNTDID 1153 scheme ids on a tax registration: VA is a VAT id, FC a tax number.
 const taxIdentifierKind = (scheme: string | null) =>
   scheme === "VA" ? ("vat" as const) : ("tax" as const);
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const address = at(node, "PostalTradeAddress");
   const legal = at(node, "SpecifiedLegalOrganization", "ID");
   return {
@@ -56,7 +60,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         (registration) => {
           const id = at(registration, "ID");
           const value = textOf(id);
-          const scheme = attributeOf(id, "schemeID");
+          const scheme = invoiceAttribute(id, "schemeID");
           return value === null
             ? []
             : [{ kind: taxIdentifierKind(scheme), scheme, value }];
@@ -67,7 +71,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         : [
             {
               kind: "registration" as const,
-              scheme: attributeOf(legal, "schemeID"),
+              scheme: invoiceAttribute(legal, "schemeID"),
               value: textOf(legal) ?? "",
             },
           ]),
@@ -79,7 +83,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
             : [
                 {
                   kind: "other" as const,
-                  scheme: attributeOf(id, "schemeID"),
+                  scheme: invoiceAttribute(id, "schemeID"),
                   value,
                 },
               ];
@@ -97,24 +101,55 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+const ram = invoiceFieldsIn(
+  "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+);
+
+const udt = invoiceFieldsIn(
+  "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+);
+
+const termDueDate = (term: InvoiceXmlNode) => {
+  const due = ram.one(term, "DueDateDateTime");
+  const values = [
+    ...udt.all(due, "DateTimeString"),
+    ...udt.all(due, "DateString"),
+  ];
+  const value = values.length === 1 ? values.at(0) : undefined;
+  if (!value || value.children.length > 0) {
+    return null;
+  }
+  const format = invoiceAttribute(value, "format");
+  if (
+    format !== null &&
+    (format !== "102" || !CALENDAR_DATE.test(value.text.trim()))
+  ) {
+    return null;
+  }
+  return paymentCalendarDate(dateValue(value));
+};
+
+export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const document = at(root, "ExchangedDocument");
-  const transaction = at(root, "SupplyChainTradeTransaction");
+  const transaction = invoiceFieldsIn(root.namespaceURI).one(
+    root,
+    "SupplyChainTradeTransaction",
+  );
   const agreement = at(transaction, "ApplicableHeaderTradeAgreement");
-  const settlement = at(transaction, "ApplicableHeaderTradeSettlement");
-  const summation = at(
+  const settlement = ram.one(transaction, "ApplicableHeaderTradeSettlement");
+  const summation = ram.one(
     settlement,
     "SpecifiedTradeSettlementHeaderMonetarySummation",
   );
-  const terms = childrenOf(settlement, "SpecifiedTradePaymentTerms");
+  const terms = ram.all(settlement, "SpecifiedTradePaymentTerms");
   const taxes = childrenOf(settlement, "ApplicableTradeTax");
   const lines = childrenOf(transaction, "IncludedSupplyChainTradeLineItem");
   const typeCode = textAt(document, "TypeCode");
-  const currency = textAt(settlement, "InvoiceCurrencyCode");
-  const dueDate =
-    terms
-      .map((term) => dateOf(at(term, "DueDateDateTime")))
-      .find((date) => date !== null) ?? null;
+  const currency = ram.text(settlement, "InvoiceCurrencyCode");
+  const amount = ram.amountsIn(currency);
+  // Payment terms belong to the settlement, not to individual bank accounts.
+  const dates = terms.map(termDueDate);
+  const dueDate = sharedPaymentDate(dates);
   const invoice: EInvoice = {
     documentType: documentTypeFromUnCode(typeCode),
     typeCode,
@@ -125,6 +160,7 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
         .map((tax) => dateOf(at(tax, "TaxPointDate")))
         .find((date) => date !== null) ?? null,
     dueDate,
+    paymentTermDates: dueDate === null ? statedValues(dates) : [],
     currency,
     seller: party(at(agreement, "SellerTradeParty")),
     buyer: party(at(agreement, "BuyerTradeParty")),
@@ -135,28 +171,20 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
           "SpecifiedLineTradeDelivery",
           "BilledQuantity",
         );
-        const lineSettlement = at(line, "SpecifiedLineTradeSettlement");
+        const lineSettlement = ram.one(line, "SpecifiedLineTradeSettlement");
+        const price = ram.one(
+          ram.one(line, "SpecifiedLineTradeAgreement"),
+          "NetPriceProductTradePrice",
+        );
         const product = at(line, "SpecifiedTradeProduct");
         return {
           id: textAt(line, "AssociatedDocumentLineDocument", "LineID"),
           description:
             textAt(product, "Name") ?? textAt(product, "Description"),
           quantity: textOf(quantity),
-          unitCode: attributeOf(quantity, "unitCode"),
-          unitPrice: textAt(
-            line,
-            "SpecifiedLineTradeAgreement",
-            "NetPriceProductTradePrice",
-            "ChargeAmount",
-          ),
-          priceBasis: statedQuantity(
-            at(
-              line,
-              "SpecifiedLineTradeAgreement",
-              "NetPriceProductTradePrice",
-              "BasisQuantity",
-            ),
-          ),
+          unitCode: invoiceAttribute(quantity, "unitCode"),
+          unitPrice: amount(price, "ChargeAmount"),
+          priceBasis: statedQuantity(at(price, "BasisQuantity")),
           vatRate: textAt(
             lineSettlement,
             "ApplicableTradeTax",
@@ -167,9 +195,11 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
             "ApplicableTradeTax",
             "CategoryCode",
           ),
-          netAmount: textAt(
-            lineSettlement,
-            "SpecifiedTradeSettlementLineMonetarySummation",
+          netAmount: amount(
+            ram.one(
+              lineSettlement,
+              "SpecifiedTradeSettlementLineMonetarySummation",
+            ),
             "LineTotalAmount",
           ),
         };
@@ -179,40 +209,40 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
     vatBreakdown: taxes.map((tax) => ({
       rate: textAt(tax, "RateApplicablePercent"),
       category: textAt(tax, "CategoryCode"),
-      taxableAmount: textAt(tax, "BasisAmount"),
-      taxAmount: textAt(tax, "CalculatedAmount"),
+      taxableAmount: amount(tax, "BasisAmount"),
+      taxAmount: amount(tax, "CalculatedAmount"),
       exemptionReason: textAt(tax, "ExemptionReason"),
     })),
     totals: {
-      netAmount: textAt(summation, "TaxBasisTotalAmount"),
+      netAmount: amount(summation, "TaxBasisTotalAmount"),
       taxAmount: amountInCurrency(
-        childrenOf(summation, "TaxTotalAmount"),
+        ram.all(summation, "TaxTotalAmount"),
         currency,
       ),
-      grossAmount: textAt(summation, "GrandTotalAmount"),
-      prepaidAmount: textAt(summation, "TotalPrepaidAmount"),
-      payableAmount: textAt(summation, "DuePayableAmount"),
+      grossAmount: amount(summation, "GrandTotalAmount"),
+      prepaidAmount: amount(summation, "TotalPrepaidAmount"),
+      payableAmount: amount(summation, "DuePayableAmount"),
     },
-    payments: childrenOf(
-      settlement,
-      "SpecifiedTradeSettlementPaymentMeans",
-    ).map((means) => {
-      const account = at(means, "PayeePartyCreditorFinancialAccount");
-      return {
-        meansCode: textAt(means, "TypeCode"),
-        dueDate,
-        amount: null,
-        iban: textAt(account, "IBANID"),
-        bic: textAt(
+    settlementReference: ram.literal(settlement, "PaymentReference"),
+    payments: ram
+      .all(settlement, "SpecifiedTradeSettlementPaymentMeans")
+      .map((means) => {
+        const account = ram.one(means, "PayeePartyCreditorFinancialAccount");
+        const institution = ram.one(
           means,
           "PayeeSpecifiedCreditorFinancialInstitution",
-          "BICID",
-        ),
-        accountNumber: textAt(account, "ProprietaryID"),
-        bankCode: null,
-        reference: textAt(settlement, "PaymentReference"),
-      };
-    }),
+        );
+        return {
+          meansCode: ram.literal(means, "TypeCode"),
+          dueDate,
+          amount: null,
+          iban: ram.literal(account, "IBANID"),
+          bic: ram.literal(institution, "BICID"),
+          accountNumber: ram.literal(account, "ProprietaryID"),
+          bankCode: null,
+          reference: null,
+        };
+      }),
     notes: statedValues([
       ...childrenOf(document, "IncludedNote").map((note) =>
         textAt(note, "Content"),
@@ -238,7 +268,7 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
         return [
           {
             fileName:
-              attributeOf(object, "filename") ??
+              invoiceAttribute(object, "filename") ??
               textAt(reference, "IssuerAssignedID") ??
               "attachment",
             description:

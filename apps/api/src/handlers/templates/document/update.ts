@@ -9,10 +9,12 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 
 const saveDocumentBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
 });
 
@@ -24,8 +26,8 @@ const config = {
   effect: "write",
   contract: "replace",
   precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/templates/document/update.ts",
+    type: "updatedAt",
+    field: "expectedUpdatedAt",
   },
   contentDelivery: {
     type: "none",
@@ -108,7 +110,10 @@ const saveTemplateDocument = createSafeRootHandler(
           safeDb,
           organizationId,
           templateId,
-          mode: { type: "new-version" },
+          mode: {
+            type: "new-version",
+            expectedUpdatedAt: body.expectedUpdatedAt,
+          },
           editorId: user.id,
           recordAuditEvent,
           prepare: () => Result.ok({ file: scanned }),

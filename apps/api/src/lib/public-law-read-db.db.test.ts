@@ -265,11 +265,13 @@ test("a caught select cancellation is logged with the surface that ran it", asyn
         }),
     );
 
-    expect(result).toMatchObject({
-      _tag: "PublicLawStatementError",
-      message: "Public-law statement failed",
-      cause: cancelled,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        _tag: "PublicLawStatementError",
+        message: "Public-law statement failed",
+        cause: cancelled,
+      }),
+    );
     expect(getPgErrorCode(result)).toBe("57014");
     const timeout = runWithPublicReadStatementTimeout(
       { budgetMs: PUBLIC_READ_STATEMENT_TIMEOUT_MS.browse },

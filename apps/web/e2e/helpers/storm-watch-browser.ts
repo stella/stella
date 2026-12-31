@@ -10,6 +10,7 @@ import { createRenderProbe } from "../../../../packages/render-probe/src/probe";
 import type { RenderSnapshot } from "../../../../packages/render-probe/src/probe";
 import {
   createStormLedger,
+  DEFAULT_STORM_LIMITS,
   type StormStimulus,
   type StormViolation,
 } from "../../../../packages/render-probe/src/storm-ledger";
@@ -30,7 +31,17 @@ const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const REPORTED_VIOLATIONS = 5;
 const REPORTED_COMPONENTS = 8;
 
-const ledger = createStormLedger();
+// Only the two frame-loop fixtures start with one input's worth of credit.
+// The ordinary watch and the menu check always use the full bucket.
+declare const STORM_WATCH_FRAME_LOOP: boolean;
+const ledger = createStormLedger(
+  STORM_WATCH_FRAME_LOOP
+    ? {
+        ...DEFAULT_STORM_LIMITS,
+        bucketCapacity: DEFAULT_STORM_LIMITS.refillPerStimulus,
+      }
+    : DEFAULT_STORM_LIMITS,
+);
 // Its own probe, separate from the one render budgets reset: it is reset at
 // every outside stimulus, so at a violation it holds exactly the renders
 // nothing outside the app explains.

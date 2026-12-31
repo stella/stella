@@ -1,3 +1,4 @@
+import type { useTransition } from "react";
 import { Suspense, use, useRef, useState } from "react";
 
 import { Result } from "better-result";
@@ -8,7 +9,10 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { screenStyles } from "@/components/empty-state-screen";
+import { LoadFailedCard } from "@/components/load-failure";
 import { TaskEditor } from "@/components/task-editor";
+import { createTaskReads } from "@/components/task-reads";
+import type { TaskReads } from "@/components/task-reads";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
@@ -27,6 +31,9 @@ const LANDING_MARGIN = 96;
 export const EntityDetailSheet = ({
   commentId,
   entityId,
+  fallbackHeader,
+  inline = false,
+  transition,
   onDeleted,
   source,
   workspaceId,
@@ -34,13 +41,16 @@ export const EntityDetailSheet = ({
   /** The comment to open a task at. */
   commentId?: string | undefined;
   entityId: string;
+  fallbackHeader?: React.ReactNode;
+  inline?: boolean;
+  transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
 }) => {
   const colors = useAppColors();
   const { end } = useSession();
-  const [load] = useState(async () => {
+  const read = async () => {
     const result = await readEntityDetail({
       fetch,
       source,
@@ -51,7 +61,12 @@ export const EntityDetailSheet = ({
       end(source);
     }
     return result;
-  });
+  };
+  const [load, setLoad] = useState(read);
+  // Held here, above the boundary below, whose content can start over.
+  const [reads] = useState(() =>
+    createTaskReads({ end, matterId: workspaceId, source, taskId: entityId }),
+  );
 
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const content = useRef<React.ComponentRef<typeof View>>(null);
@@ -81,12 +96,26 @@ export const EntityDetailSheet = ({
       keyboardShouldPersistTaps="handled"
       style={[styles.sheet, { backgroundColor: colors.card }]}
     >
-      <Suspense fallback={<Loader style={styles.loading} />}>
+      <Suspense
+        fallback={
+          <>
+            {fallbackHeader}
+            <Loader style={styles.loading} />
+          </>
+        }
+      >
         <LoadedEntity
           commentId={commentId}
           load={load}
           onCommentShown={landOnComment}
+          fallbackHeader={fallbackHeader}
+          inline={inline}
+          transition={transition}
           onDeleted={onDeleted}
+          onReload={() => {
+            setLoad(read());
+          }}
+          reads={reads}
           source={source}
           workspaceId={workspaceId}
         />
@@ -99,14 +128,24 @@ const LoadedEntity = ({
   commentId,
   load,
   onCommentShown,
+  fallbackHeader,
+  inline = false,
+  transition,
   onDeleted,
+  onReload,
+  reads,
   source,
   workspaceId,
 }: {
   commentId: string | undefined;
   load: Promise<Result<EntityDetail, ApiError>>;
   onCommentShown: (row: React.ComponentRef<typeof View>) => void;
+  fallbackHeader?: React.ReactNode;
+  inline?: boolean;
+  transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
+  onReload: () => void;
+  reads: TaskReads;
   source: AccessTokenSource;
   workspaceId: string;
 }) => {
@@ -118,9 +157,15 @@ const LoadedEntity = ({
 
   if (Result.isError(result)) {
     return result.error._tag === "SignedOutError" ? null : (
-      <Text style={[styles.failed, { color: colors.muted }]}>
-        {t("loadFailed")}
-      </Text>
+      <>
+        {fallbackHeader}
+        <LoadFailedCard
+          error={result.error}
+          onRetry={onReload}
+          retryLabel={matter("retry")}
+          title={t("loadFailed")}
+        />
+      </>
     );
   }
 
@@ -132,7 +177,11 @@ const LoadedEntity = ({
         commentId={commentId}
         matterId={workspaceId}
         onCommentShown={onCommentShown}
-        onDeleted={onDeleted}
+        fallbackHeader={fallbackHeader}
+        inline={inline}
+        transition={transition}
+        onClose={onDeleted}
+        reads={reads}
         source={source}
         taskId={entity.entityId}
       />
@@ -163,6 +212,7 @@ const LoadedEntity = ({
 
   return (
     <>
+      {fallbackHeader}
       <Text
         accessibilityRole="header"
         style={[
@@ -221,9 +271,6 @@ const styles = StyleSheet.create({
   },
   facts: {
     borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  failed: {
-    fontSize: 15,
   },
   loading: {
     padding: 32,

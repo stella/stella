@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
 import { assertProperty } from "@stll/property-testing";
-
-import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 
 const cases = [
   ["", ""],
@@ -20,6 +19,7 @@ const cases = [
   ["1:2:3:4:5:6:7:8", "1:2:3:4::"],
   ["1:2:0:0::1", "1:2::"],
   ["64:ff9b::192.0.2.1", "64:ff9b::"],
+  ["::0:0:0:0:0.0.0.0", "::"],
   ["fe80::1%eth0", "fe80::"],
   ["2001:db8::1/64", "2001:db8::1/64"],
   ["[::1]", "[::1]"],
@@ -30,8 +30,8 @@ describe("client IP normalization", () => {
     expect(normalizeRateLimitClientAddress(address)).toBe(expected);
   });
 
-  test("normalizes equivalent address spellings to one key", () => {
-    assertProperty(
+  test("normalizes equivalent address spellings to one key", async () => {
+    await assertProperty(
       "normalizes equivalent address spellings to one key",
       fc.property(fc.oneof(fc.ipV4(), fc.ipV6(), fc.string()), (address) => {
         const normalized = normalizeRateLimitClientAddress(address);

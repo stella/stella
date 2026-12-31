@@ -33,6 +33,7 @@ import {
   type DecisionResolutionWriteTransaction,
   writeDecisionResolution,
 } from "@/api/lib/case-law/decision-resolution-write";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   savedDecisionId,
@@ -145,7 +146,7 @@ const restoreRowsTx = async (
         eq(caseLawDecisions.sourceId, sourceId),
         isNull(caseLawDecisions.redactedAt),
         isNull(caseLawDecisions.textWithdrawnAt),
-        isNull(caseLawDecisions.retiredAt),
+        loadableDecisionSql(),
         eq(
           caseLawDecisions.corpusMirrorStatus,
           CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,

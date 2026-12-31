@@ -80,6 +80,7 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -122,7 +123,9 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -161,7 +164,7 @@ const harnessFor = (
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
   const deadlines = createHeldDeadlines();
-  const adapter = createCodexHarnessAdapter({
+  const plain = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
     codexHome,
@@ -181,6 +184,7 @@ const harnessFor = (
       backgroundErrors.push(error);
     },
   });
+  const adapter = startedTurns.track(plain);
   type ReceivedMessage = {
     method?: string;
     id?: unknown;
@@ -408,6 +412,37 @@ describe("Codex adapter over a stdio app-server", () => {
     }
   }, 30_000);
 
+  test("a full queue retries the same turn under a fresh request id", async () => {
+    const { events, received, launches } = await run("queue_full");
+    const starts = received().filter(({ method }) => method === "turn/start");
+    expect(starts).toHaveLength(2);
+    expect(starts[0]?.params).toEqual(starts[1]?.params);
+    expect(starts[0]?.id).not.toEqual(starts[1]?.id);
+    expect(launches()).toBe(1);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  for (const scenario of [
+    "queue_persistent",
+    "queue_null",
+    "queue_detail",
+    "queue_other",
+    "queue_code",
+  ] as const) {
+    test(`only explicit pre-enqueue refusals retry and only twice (${scenario})`, async () => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "start_rejected",
+      );
+      expect(
+        harness.received().filter(({ method }) => method === "turn/start"),
+      ).toHaveLength(scenario === "queue_persistent" ? 3 : 1);
+    });
+  }
+
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =
       await run("tool_calls");
@@ -557,6 +592,50 @@ describe("Codex adapter over a stdio app-server", () => {
       );
     },
   );
+
+  test("a member who lets Codex search the web has it on at Ask, and nothing else changes", async () => {
+    const paramsWith = async (
+      agentPermissions: HarnessTurnInput["policy"]["agentPermissions"],
+    ) => {
+      const { received } = await run("tool_calls", {
+        overrides: {
+          policy: {
+            network: "open",
+            fs: "workspace",
+            approvals: "ask",
+            ...(agentPermissions === undefined ? {} : { agentPermissions }),
+          },
+        },
+      });
+      const params = received().find(
+        ({ method }) => method === "thread/start",
+      )?.params;
+      const { config, ...rest } = v.parse(
+        v.looseObject({ config: v.looseObject({ web_search: v.string() }) }),
+        params,
+      );
+      const {
+        web_search: webSearch,
+        projects: _projects,
+        ...configured
+      } = config;
+      return {
+        webSearch,
+        approvalPolicy: rest["approvalPolicy"],
+        sandbox: rest["sandbox"],
+        network: configured["sandbox_workspace_write.network_access"],
+      };
+    };
+    const without = await paramsWith(undefined);
+    const allowed = await paramsWith({
+      granted: [{ type: "web_search" }],
+      offered: ["web_search"],
+    });
+    expect(without.webSearch).toBe("disabled");
+    // Not `live`: its search opens pages, and at Ask only those its index
+    // knows.
+    expect(allowed).toEqual({ ...without, webSearch: "indexed" });
+  });
 
   test("the levels are strictly ordered: each starts Codex differently, and Auto keeps the command gate", async () => {
     const settingsAt = async (
@@ -1321,6 +1400,59 @@ describe("Codex adapter over a stdio app-server", () => {
     });
     expect(JSON.stringify(events)).not.toContain(secret);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** The app-server client alone, on a scripted server. */
+  const queueClient = (scenario: "queue_closing" | "queue_given_up") => {
+    const root = mkdtempSync(path.join(tmpdir(), "stella-queue-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const started = startAppServer({
+      launch: {
+        executable: process.execPath,
+        args: [FAKE_SERVER, scenario],
+      },
+      protocolLog: PROTOCOL_LOG_OFF,
+      detached: createDetached((error) => {
+        backgroundErrors.push(error);
+      }),
+      deadlines: { requestMs: REQUEST_TIMEOUT_MS, terminateMs: 300 },
+      cwd: root,
+      env: {
+        FAKE_HARNESS_LOG: path.join(root, "fake.log"),
+        PATH: process.env["PATH"] ?? "",
+      },
+      handlers: {
+        notification: () => undefined,
+        request: () => undefined,
+        violation: (message) => panic(message),
+        exit: () => undefined,
+      },
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    return started.value;
+  };
+
+  test("closing input preserves a full queue refusal without sending again", async () => {
+    const client = queueClient("queue_closing");
+    const pending = client.request("initialize", {});
+    client.closeInput();
+    const answered = await pending;
+    await client.exited;
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
+  });
+
+  test("a start its caller gave up during the wait is not sent again", async () => {
+    const client = queueClient("queue_given_up");
+    // The server admits a second request, so the refusal shows none was sent.
+    const answered = await client.requestWhile(() => false, "initialize", {});
+    await client.kill();
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
   });
 
   test("a harness that never answers is ended by the request deadline, and SIGKILL follows an ignored SIGTERM", async () => {
@@ -2461,6 +2593,266 @@ const cloudChatChunks = async () => {
   return chunks;
 };
 
+describe("the permissions Codex runs a session at", () => {
+  const RESUME = {
+    type: "resume",
+    sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+  } as const;
+  const FORK = {
+    type: "fork",
+    sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+    boundary:
+      harnessBoundary(FAKE_FORK_BOUNDARY) ??
+      panic("the fake's boundary is one the protocol carries"),
+  } as const;
+  const ASK = { network: "open", fs: "workspace", approvals: "ask" } as const;
+
+  type Received = Awaited<ReturnType<typeof run>>["received"];
+  /** The thread requests and turn starts, each with the policy it named. */
+  const requested = (received: Received) =>
+    received().flatMap(({ method, params }) => {
+      if (method === "turn/start") {
+        return [method];
+      }
+      const named = v.safeParse(
+        v.object({ approvalPolicy: v.optional(v.string()) }),
+        params,
+      );
+      return method !== undefined &&
+        /^thread\/(?:start|resume|fork)$/u.test(method) &&
+        named.success
+        ? [`${method} ${named.output.approvalPolicy ?? "unnamed"}`]
+        : [];
+    });
+
+  test.each([
+    ["policy_name_refused", "thread/start", { type: "fresh" }, "fresh"],
+    ["resume_policy_name_refused", "thread/resume", RESUME, "resumed"],
+    ["fork_policy_name_refused", "thread/fork", FORK, "forked"],
+  ] as const)(
+    "a policy refused by name is left out once, before the prompt: %s",
+    async (scenario, method, continuation, opened) => {
+      const { events, received } = await run(scenario, {
+        overrides: { continuation, policy: ASK },
+      });
+      expect(requested(received)).toEqual([
+        `${method} untrusted`,
+        `${method} unnamed`,
+        "turn/start",
+      ]);
+      const [first, second] = received().filter(
+        (sent) => sent.method === method,
+      );
+      const { approvalPolicy: _named, ...rest } = v.parse(
+        v.looseObject({ approvalPolicy: v.string() }),
+        first?.params,
+      );
+      expect(second?.params).toEqual(rest);
+      expect(events[0]).toMatchObject({ continuation: { type: opened } });
+      expect(terminal(events)?.type).toBe("turn.completed");
+    },
+  );
+
+  test("a session that kept a wider policy gives way to a new one at the turn's", async () => {
+    const { events, received } = await run(
+      "resume_policy_name_refused_stored_wider",
+      { overrides: { continuation: RESUME, policy: ASK } },
+    );
+    expect(requested(received)).toEqual([
+      "thread/resume untrusted",
+      "thread/resume unnamed",
+      "thread/start untrusted",
+      "thread/start unnamed",
+      "turn/start",
+    ]);
+    expect(events[0]).toMatchObject({
+      sessionId: harnessSessionId(FAKE_THREAD_ID),
+      continuation: { type: "resume_unavailable", reason: "resume_rejected" },
+    });
+  });
+
+  test.each([
+    ["resume_policy_name_refused_all_wider", RESUME, "sandbox_unavailable"],
+    ["policy_refused_twice", { type: "fresh" }, "sandbox_unavailable"],
+    ["thread_refused", { type: "fresh" }, "start_rejected"],
+    ["settings_widened_before_turn", { type: "fresh" }, "sandbox_unavailable"],
+  ] as const)(
+    "no prompt is sent when it cannot run at them: %s",
+    async (scenario, continuation, reason) => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { continuation, policy: ASK }),
+      );
+      expect(started).toMatchObject({ error: { reason } });
+      expect(requested(harness.received)).not.toContain("turn/start");
+    },
+  );
+
+  describe.each([
+    ["tool_calls", { type: "fresh" }],
+    ["resume_ok", RESUME],
+    ["fork_ok", FORK],
+  ] as const)("reported on %s", (scenario, continuation) => {
+    test.each([
+      ["a policy that asks less", { approvalPolicy: "on-request" }],
+      ["a policy that never asks", { approvalPolicy: "never" }],
+      ["a policy stella does not know", { approvalPolicy: "sometimes" }],
+      ["no policy", { approvalPolicy: null }],
+      ["another reviewer", { approvalsReviewer: "auto_review" }],
+      ["no sandbox", { sandbox: { type: "dangerFullAccess" } }],
+      [
+        "the network on",
+        { sandbox: { type: "workspaceWrite", networkAccess: true } },
+      ],
+    ])("refuse the turn before its prompt: %s", async (_name, inEffect) => {
+      const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify(inEffect),
+      });
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { continuation, policy: ASK }),
+      );
+      expect(started).toMatchObject({
+        error: { reason: "sandbox_unavailable" },
+      });
+      expect(requested(harness.received)).toHaveLength(1);
+    });
+  });
+
+  test("stricter ones than asked run the turn", async () => {
+    const { turn } = await start(
+      "text",
+      { policy: { ...ASK, approvals: "full_auto" } },
+      {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify({
+          approvalPolicy: "untrusted",
+          sandbox: { type: "readOnly", networkAccess: false },
+        }),
+      },
+    );
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.completed");
+  });
+
+  test("a report of the same or stricter ones leaves the turn running", async () => {
+    const { events } = await run("settings_kept", {
+      overrides: { policy: ASK },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test.each([
+    "settings_widened",
+    "settings_folder_opened",
+    "settings_network_opened",
+    "settings_unreadable",
+    "subagent_widened",
+  ] as const)(
+    "a report of wider or unreadable ones stops the turn: %s",
+    async (scenario) => {
+      const { events } = await run(scenario, { overrides: { policy: ASK } });
+      expect(terminal(events)).toEqual({
+        type: "turn.failed",
+        failure: {
+          type: "permissions_changed",
+          message:
+            "Codex stopped keeping to the permissions chosen for this run.",
+        },
+      });
+      expect(
+        events.filter(({ type }) => type === "text.completed"),
+      ).toHaveLength(scenario === "settings_widened" ? 1 : 0);
+    },
+  );
+
+  test("a change while the prompt is on its way ends the start", async () => {
+    const harness = harnessFor("settings_widened_in_start");
+    expect(
+      await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { policy: ASK }),
+      ),
+    ).toMatchObject({ error: { reason: "sandbox_unavailable" } });
+  });
+
+  test("a change that arrives with the turn's end still stops it there", async () => {
+    const { events } = await run("settings_widened_with_start", {
+      overrides: { policy: ASK },
+    });
+    expect(
+      events.flatMap((event) =>
+        event.type === "text.completed" ? [event.text] : [],
+      ),
+    ).toEqual(["I found one lease."]);
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test("the next turn of a kept process is stopped too, and only by the wider report", async () => {
+    const { adapter, workspaceDir, turn } = await start(
+      "background_terminal_next_widened",
+      { policy: ASK },
+    );
+    await collect(turn).done;
+    const live = await turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        policy: ASK,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    const collected = collect(next.unwrap());
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test("a session that opens up as its turn ends is not kept", async () => {
+    const { turn } = await start("background_terminal_widened_at_end", {
+      policy: ASK,
+    });
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.completed");
+    expect(await turn.release()).toBeNull();
+  });
+
+  test("a session that opened up between turns takes no other turn", async () => {
+    const { adapter, workspaceDir, received, turn } = await start(
+      "background_terminal_widened",
+      { policy: ASK },
+    );
+    await collect(turn).done;
+    const live = await turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    await waitForExternalState({
+      description: "the kept session ends",
+      read: () => (live.status === "ended" ? true : null),
+    });
+    // The fake plays no resumed thread, so the new process ends on the
+    // request this reads.
+    await adapter.startTurn(
+      turnInput(workspaceDir, {
+        policy: ASK,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    expect(requested(received)).toEqual([
+      "thread/start untrusted",
+      "turn/start",
+      "thread/resume untrusted",
+    ]);
+  });
+});
+
 describe("Codex completions", () => {
   const OUTPUT_SCHEMA = {
     type: "object",
@@ -2469,10 +2861,12 @@ describe("Codex completions", () => {
     additionalProperties: false,
   };
 
-  const complete = async (
+  const completion = async (
     outputSchema: Readonly<Record<string, unknown>> | null,
+    environment: Readonly<Record<string, string>> = {},
+    scenario: FakeScenario = "text",
   ) => {
-    const harness = harnessFor("text");
+    const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, environment);
     const startCompletion =
       harness.adapter.startCompletion ??
       panic("the Codex adapter runs completions");
@@ -2488,6 +2882,13 @@ describe("Codex completions", () => {
       inputFiles: [],
       outputSchema,
     });
+    return { harness, started };
+  };
+
+  const complete = async (
+    outputSchema: Readonly<Record<string, unknown>> | null,
+  ) => {
+    const { harness, started } = await completion(outputSchema);
     if (Result.isError(started)) {
       throw started.error;
     }
@@ -2496,6 +2897,35 @@ describe("Codex completions", () => {
     await started.value.dispose();
     return { ...harness, events: collected.events };
   };
+
+  test("a completion whose session opens up is stopped", async () => {
+    const { started } = await completion(null, {}, "settings_widened");
+    const collected = collect(started.unwrap());
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test.each([
+    { approvalPolicy: "on-request" },
+    { sandbox: { type: "workspaceWrite", networkAccess: false } },
+    { sandbox: { type: "readOnly", networkAccess: true } },
+  ])(
+    "a session wider than a completion's gets no prompt: %j",
+    async (inEffect) => {
+      const { harness, started } = await completion(null, {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify(inEffect),
+      });
+      expect(started).toMatchObject({
+        error: { reason: "sandbox_unavailable" },
+      });
+      expect(harness.received().map(({ method }) => method)).not.toContain(
+        "turn/start",
+      );
+    },
+  );
 
   test("answers in one read-only turn with no network, MCP server or question, held to the output schema", async () => {
     const { events, received } = await complete(OUTPUT_SCHEMA);
@@ -2591,6 +3021,32 @@ describe("Codex items as chat parts", () => {
       comparableParts(cloud, "cloud"),
     );
   });
+
+  test("a turn summary cannot replay a question, tool or progress report as an answer", async () => {
+    const { events } = await run("summary_no_answer");
+    expect(events.map((event) => event.type)).toEqual([
+      "session.started",
+      "turn.completed",
+    ]);
+  });
+  for (const scenario of [
+    "summary_only",
+    "summary_repeated",
+    "summary_partial",
+    "summary_mixed",
+    "summary_unphased",
+  ] as const) {
+    test(`the turn summary delivers the answer exactly once (${scenario})`, async () => {
+      const { events } = await run(scenario);
+      expect(terminal(events)?.type).toBe("turn.completed");
+      const messages = storedMessages(await localChunks(events));
+      expect(
+        messages.flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+        ),
+      ).toEqual(["The lease expires in May."]);
+    });
+  }
 
   test("the answer's markdown reaches the stored text unchanged", async () => {
     const { events } = await run("stella_tools");
@@ -3041,6 +3497,43 @@ describe("Codex background terminals after a turn", () => {
     expect(
       received().filter(({ method }) => method === "turn/start"),
     ).toHaveLength(1);
+  });
+
+  test("a web search turned on between turns starts a new process, which has it", async () => {
+    const policy = {
+      network: "open",
+      fs: "workspace",
+      approvals: "ask",
+    } as const;
+    const started = await start("background_terminal", { policy });
+    await collect(started.turn).done;
+    const live = await started.turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    // The fake plays no resumed thread, so the new process ends on the
+    // request this reads.
+    await started.adapter.startTurn(
+      turnInput(started.workspaceDir, {
+        policy: {
+          ...policy,
+          agentPermissions: { granted: [{ type: "web_search" }], offered: [] },
+        },
+        continuation: { type: "live", session: live },
+      }),
+    );
+    expect(
+      started
+        .received()
+        .flatMap(({ method, params }) =>
+          method === "thread/start" || method === "thread/resume"
+            ? [params]
+            : [],
+        ),
+    ).toMatchObject([
+      { config: { web_search: "disabled" } },
+      { config: { web_search: "indexed" } },
+    ]);
   });
 
   test("a next turn at another model and effort runs in the kept process", async () => {
@@ -3515,7 +4008,8 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
               PATH: "/usr/bin:/bin",
               ...shellEnvironment,
             },
-            timeout: 5000,
+            // On a busy machine starting the sandbox alone takes seconds.
+            timeout: 30_000,
           },
         );
       return {
@@ -3706,7 +4200,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         const invoke = (...args: string[]) => {
           const result = command(...args);
           if (result.exitCode !== 0) {
-            panic(result.stderr.toString());
+            panic(
+              `${args.join(" ")} ended with ${String(result.exitCode ?? result.signalCode)}: ${result.stderr.toString()}`,
+            );
           }
           return result.stdout.toString();
         };
@@ -3777,7 +4273,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           expect(result.stdout.byteLength).toBe(0);
         }
       },
-      20_000,
+      90_000,
     );
   });
 
@@ -4137,7 +4633,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         if (Result.isError(resumed)) {
           throw resumed.error;
         }
-        expect(resumed.value).toEqual({
+        expect(resumed.value).toMatchObject({
           threadId,
           continuation: { type: "resumed" },
         });

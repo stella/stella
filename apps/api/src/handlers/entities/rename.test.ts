@@ -183,6 +183,20 @@ test("returns the same file metadata it commits without replacing field identity
   expect(audit).toHaveBeenCalledTimes(1);
 });
 
+test("saving the same name leaves the stored file name as it is", async () => {
+  const before = await stored();
+  const storedName = before?.currentVersion?.fields.flatMap(({ content }) =>
+    content.type === "file" ? [content.fileName] : [],
+  );
+  // The name the file has differs from the one a rename would give it.
+  expect(storedName).not.toEqual(["previous.md"]);
+  const result = await invocation(fixture.ids.entityA1, "previous.md").run();
+  expect(result.unwrap().file?.fileName).toBe(storedName?.at(0));
+  expect((await stored())?.currentVersion?.fields).toEqual(
+    before?.currentVersion?.fields,
+  );
+});
+
 test("returns an explicit absent file when the current version has no file", async () => {
   await fixture.testDb
     .update(entities)

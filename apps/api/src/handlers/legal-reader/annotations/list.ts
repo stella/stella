@@ -1,8 +1,9 @@
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { readWithdrawnCopyProjectionForList } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   listAnnotationsQuerySchema,
-  listReaderAnnotationsHandler,
+  listReaderMarksHandler,
 } from "@/api/lib/legal-search/reader-annotations/list";
 
 const config = {
@@ -18,17 +19,17 @@ const config = {
 } satisfies HandlerConfig;
 
 type ReadDependencies = Pick<
-  Parameters<typeof listReaderAnnotationsHandler>[0],
+  Parameters<typeof listReaderMarksHandler>[0],
   "readCopies"
 >;
 
 export const createListReaderAnnotations = ({
-  readCopies,
+  readCopies = readWithdrawnCopyProjectionForList,
 }: ReadDependencies = {}) =>
   createSafeRootHandler(
     config,
     async function* ({ query, safeDb, session, user: me }) {
-      return yield* listReaderAnnotationsHandler({
+      return yield* listReaderMarksHandler({
         organizationId: session.activeOrganizationId,
         query,
         safeDb,

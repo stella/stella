@@ -11,11 +11,10 @@ import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * The list of terms that are always anonymized, drawn by both phases: the
+ * The list of terms stella always looks for, drawn by both phases: the
  * line that adds a term, the terms, and the closed fold on the files an
  * import reads. The live card (`./anonymization-deny-list-card.tsx`) fills
  * it; while only the terms load it shows `AnonymizationEntriesPending` in
@@ -82,7 +81,8 @@ export const AnonymizationEntriesPending = () =>
   ));
 
 /** The section in the page's pending phase. The kind picker shows the kind a
- *  new term starts with. */
+ *  new term starts with. How many terms there are is not known yet, so the
+ *  fold under them arrives with the page. */
 export const AnonymizationDenyListCardPending = () => (
   <AnonymizationDenyListFrame
     addTerm={
@@ -111,7 +111,7 @@ export const AnonymizationDenyListCardPending = () => (
         </ButtonFace>
       </FormFace>
     }
-    details={<SettingsFoldPending />}
+    details={null}
     importAction={
       <ButtonFace size="sm" variant="ghost">
         <UploadIcon />

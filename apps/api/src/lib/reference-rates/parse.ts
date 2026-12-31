@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
+import { load } from "@stll/html";
 import { Temporal } from "@stll/time";
 
 import { REFERENCE_RATE_MAX_CHANGES } from "@/api/lib/reference-rates/series";
@@ -165,6 +166,78 @@ export const parseEcbSeriesCsv = (
       ratePercent === null
     ) {
       return fail(`The ECB series has an unreadable line: ${row}`);
+    }
+    changes.push({ effectiveFrom, ratePercent });
+  }
+  return checkHistory(changes, definition);
+};
+
+/** A table cell's text without the typographic spaces and joiners around it. */
+const cellText = (text: string): string =>
+  text.replace(/[\s\u2060]/gu, "").replace("\u2212", "-");
+
+/** The first half-year the Bundesbank's table lists. */
+const BASE_RATE_FIRST_LISTED = "2002-07-01";
+
+/**
+ * The Bundesbank's base-rate page: a table headed `aktueller Stand` and
+ * `gültig ab`, newest first, one `1,27 %` and `01.07.2025` row per calendar
+ * half-year. A negative rate carries a typographic minus sign. A half-year
+ * missing from the table is refused: its rate cannot be told from the page.
+ */
+export const parseBundesbankBaseRate = (
+  text: string,
+  definition: Pick<ReferenceRateSeriesDefinition, "minimumChanges">,
+): Result<readonly ParsedRateChange[], ReferenceRateParseError> => {
+  const $ = load(text);
+  const tables = $("table")
+    .toArray()
+    .map((table) =>
+      $(table)
+        .find("tr")
+        .toArray()
+        .map((row) =>
+          $(row)
+            .find("th, td")
+            .toArray()
+            .map((cell) => cellText($(cell).text())),
+        ),
+    )
+    .filter(([header]) => header?.join("|") === "aktuellerStand|gültigab");
+  const [table, ...others] = tables;
+  if (table === undefined || others.length > 0) {
+    return fail(
+      `The Bundesbank page has ${String(tables.length)} base-rate tables; one is expected`,
+    );
+  }
+  const changes: ParsedRateChange[] = [];
+  for (const cells of table.slice(1).toReversed()) {
+    const [rate, date] = cells;
+    const groups = /^(?<d>\d{2})\.(?<m>\d{2})\.(?<y>\d{4})$/u.exec(
+      date ?? "",
+    )?.groups;
+    const effectiveFrom =
+      groups === undefined
+        ? null
+        : isoDate(
+            `${groups["y"] ?? ""}-${groups["m"] ?? ""}-${groups["d"] ?? ""}`,
+          );
+    const ratePercent =
+      rate?.endsWith("%") === true ? canonicalPercent(rate.slice(0, -1)) : null;
+    if (cells.length !== 2 || effectiveFrom === null || ratePercent === null) {
+      return fail(
+        `The Bundesbank table has an unreadable row: ${cells.join("|")}`,
+      );
+    }
+    const previous = changes.at(-1);
+    const expected =
+      previous === undefined
+        ? Temporal.PlainDate.from(BASE_RATE_FIRST_LISTED)
+        : Temporal.PlainDate.from(previous.effectiveFrom).add({ months: 6 });
+    if (effectiveFrom !== expected.toString()) {
+      return fail(
+        `The Bundesbank table lists ${effectiveFrom} where ${expected.toString()} is expected`,
+      );
     }
     changes.push({ effectiveFrom, ratePercent });
   }

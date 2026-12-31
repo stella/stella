@@ -9,6 +9,7 @@ import { legislationDocuments } from "@/api/db/schema";
 export const legislationExpressionLabelColumns = {
   expressionKind: legislationDocuments.expressionKind,
   windowDisposition: legislationDocuments.windowDisposition,
+  claimCutoff: legislationDocuments.claimCutoff,
   windowDispositionBasis: legislationDocuments.windowDispositionBasis,
 };
 
@@ -22,5 +23,6 @@ export const inconsistentVersionColumns = {
   language: legislationDocuments.language,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
+  claimCutoff: legislationDocuments.claimCutoff,
   basis: legislationDocuments.windowDispositionBasis,
 };

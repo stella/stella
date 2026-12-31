@@ -20,11 +20,12 @@ import { Text } from "@stll/ui/text";
 
 import { ChoiceMenu } from "@/components/choice-menu";
 import { DisclosureIcon } from "@/components/direction-icons";
-import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { MatterRow } from "@/components/matter-row";
 import { useMattersView } from "@/components/matters-view";
+import { NoMatters } from "@/components/no-matters";
+import { useCan } from "@/components/role";
 import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
 import type { ApiError } from "@/state/api-request";
@@ -61,6 +62,7 @@ export const LoadedMatters = ({
   const router = useRouter();
   const locale = useLocale();
   const colors = useAppColors();
+  const canAdd = useCan({ workspace: ["create"] });
   const { result } = use(load);
   const loadedTimers = use(timers);
 
@@ -75,8 +77,16 @@ export const LoadedMatters = ({
   const [first, ...others] = found;
   const lead = searching || !hasActivity(first) ? undefined : first;
   const matters = lead === undefined ? found : others;
+  const unused = Result.isOk(result) && result.value.length === 0 && !searching;
+  const openArchived = () => {
+    router.push("/archived-matters");
+  };
   const empty = Result.isOk(result) ? (
-    <EmptyCard description={t("emptyDescription")} title={t("emptyTitle")} />
+    <NoMatters
+      canAdd={canAdd}
+      onOpenArchived={openArchived}
+      query={query.trim()}
+    />
   ) : (
     <LoadFailedCard
       error={result.error}
@@ -112,9 +122,7 @@ export const LoadedMatters = ({
     <ChoiceMenu
       action={{
         label: t("archivedMatters"),
-        onPress: () => {
-          router.push("/archived-matters");
-        },
+        onPress: openArchived,
       }}
       onChange={setGroupBy}
       options={[
@@ -129,7 +137,7 @@ export const LoadedMatters = ({
     <>
       {lead === undefined ? null : row(lead, false, "lead")}
       {/* Without a client's heading to stand beside, the control has a line of its own. */}
-      {groupBy === "client" && matters.length > 0 ? null : (
+      {unused || (groupBy === "client" && matters.length > 0) ? null : (
         <ListGroupHeader action={grouping} first={lead === undefined} />
       )}
     </>

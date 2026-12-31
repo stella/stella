@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -171,6 +171,13 @@ const candidatesOf = (...ids: string[]) => ids.map((id) => ({ id, score: 1 }));
 
 /** The registry as a request holds it, without a database to read it from. */
 const courtWeights = courtWeightMapFromSeed();
+const originalPayload = {
+  fulltext: "Synthetic decision text.",
+  metadata: { category: "A", legalSentence: "Právní věta." },
+  textS3Key: null,
+  normalizedS3Key: null,
+  astS3Key: null,
+};
 
 beforeAll(
   async () => {
@@ -256,11 +263,10 @@ beforeAll(
         language: "cs",
         languageGroupKey: "hydration-group",
         contentHash: "hash-cze",
-        fulltext: "Synthetic decision text.",
+        ...originalPayload,
         decisionType: "nález",
         citationAuthority: 2,
         citationCount: 7,
-        metadata: { category: "A", legalSentence: "Právní věta." },
       },
       {
         id: slovakId,
@@ -1753,7 +1759,7 @@ test("both search paths end the partial phase the same way for every set of matc
   try {
     await assertProperty(
       "both search paths end the partial phase the same way for every set of matches",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 8 }),
         fc.integer({ min: 1, max: 3 }),
         async (count, limit) => {
@@ -4043,6 +4049,10 @@ test.each([
           ?.textAvailability,
       ).toBe(expected);
     } finally {
+      await db
+        .update(caseLawDecisions)
+        .set(originalPayload)
+        .where(eq(caseLawDecisions.id, czechId));
       resetPublicCaseLawConfigForTesting();
     }
   },

@@ -100,10 +100,38 @@ const SOURCES = [
   },
 ] as const;
 
-const xmlFixture = async (): Promise<string> =>
-  await Bun.file(
+const xmlFixture = async ({
+  caseNumber,
+  court,
+  courtField,
+  decisionDate,
+}: {
+  caseNumber: string;
+  court: string;
+  courtField: string;
+  decisionDate: string;
+}): Promise<string> => {
+  const raw = await Bun.file(
     new URL("../parsers/__fixtures__/at-ris-jjt-1925.xml", import.meta.url),
   ).text();
+  const [year, month, day] = decisionDate.split("-");
+  const ct = courtField === "EntscheidendeBehoerde" ? "organ" : "gericht";
+  return raw
+    .replace(
+      /<absatz\b[^>]*\bct="gericht"[^>]*>[^<]*<\/absatz>/u,
+      () => `<absatz typ="erltext" ct="${ct}" halign="j">${court}</absatz>`,
+    )
+    .replace(
+      /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+      () =>
+        `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">${day ?? "01"}.${month ?? "01"}.${year ?? "2026"}</absatz>`,
+    )
+    .replace(
+      /<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u,
+      () => `<absatz typ="erltext" ct="gz" halign="j">${caseNumber}</absatz>`,
+    )
+    .replace(/<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u, "");
+};
 
 const documentUrl = (application: string, id: string, extension: string) =>
   `https://ogd.ris.bka.gv.at/Dokumente/${application}/${id}/${id}.${extension}`;
@@ -190,8 +218,6 @@ const emptyHeadnoteListing = (application: string): Response =>
 
 describe("Austrian official RIS court sources", () => {
   it("uses each publisher application, identity, metadata branch, and path", async () => {
-    const xml = await xmlFixture();
-
     for (const {
       source,
       id,
@@ -200,6 +226,12 @@ describe("Austrian official RIS court sources", () => {
       courtField,
       decisionDate,
     } of SOURCES) {
+      const xml = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
       const urls: string[] = [];
       const responses = [
         listingResponse({
@@ -275,7 +307,7 @@ describe("Austrian official RIS court sources", () => {
                 const { pathname, searchParams } = new URL(url);
                 if (pathname.startsWith("/Dokumente/")) {
                   return new Response(
-                    `<risdok><nutzdaten><abschnitt><absatz ct="text">Die Karte zeigt den Stand:</absatz>${pictures}<absatz ct="text">Danach folgt der Text.</absatz></abschnitt></nutzdaten></risdok>`,
+                    `<risdok><nutzdaten><abschnitt><absatz ct="gz">${caseNumber}</absatz><absatz ct="text">Die Karte zeigt den Stand:</absatz>${pictures}<absatz ct="text">Danach folgt der Text.</absatz></abschnitt></nutzdaten></risdok>`,
                   );
                 }
                 return searchParams.get("Dokumenttyp.SucheInRechtssaetzen") ===
@@ -305,6 +337,7 @@ describe("Austrian official RIS court sources", () => {
       );
       expect(both?.fulltext).toBe(
         [
+          caseNumber,
           "Die Karte zeigt den Stand:",
           IMAGE_PLACEHOLDER.text,
           IMAGE_PLACEHOLDER.text,

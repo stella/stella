@@ -8,7 +8,7 @@ import { cn } from "@stll/ui/utils";
  * `background` text so it reads as "on" in both themes.
  *
  * The interactive states are pinned in the SAME arbitrary-variant syntax
- * the Button `ghost`/`outline` variants use (`[:hover,[data-pressed]]:`,
+ * the Button `outline` variant uses (`[:hover,[data-pressed]]:`,
  * `data-pressed:`, `dark:…`). A plain `hover:` utility does NOT merge
  * against the variant's `[:hover,[data-pressed]]:bg-accent`, so both
  * survive and the translucent `accent` wins on hover — leaving light
@@ -26,7 +26,6 @@ type ToggleChipProps = {
   children: ReactNode;
   className?: string;
   onClick: () => void;
-  variant?: "ghost" | "outline";
 };
 
 export const ToggleChip = ({
@@ -34,10 +33,6 @@ export const ToggleChip = ({
   children,
   className,
   onClick,
-  // No `= "outline"` default in the pattern: react-compiler 1.0.0 bails
-  // on AssignmentPattern property values (BuildHIR::lowerAssignment Todo),
-  // so the default is applied at the use site instead.
-  variant,
 }: ToggleChipProps) => (
   <Button
     aria-pressed={active}
@@ -49,7 +44,7 @@ export const ToggleChip = ({
     onClick={onClick}
     size="sm"
     type="button"
-    variant={variant ?? "outline"}
+    variant="outline"
   >
     {children}
   </Button>

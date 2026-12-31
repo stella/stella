@@ -1,16 +1,11 @@
 import { Result, TaggedError } from "better-result";
 
-import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import { scanMediaType } from "@/api/lib/file-scan/media-type";
+import { declaredTypeConflict } from "@/api/lib/file-scan/declared-type";
 import { mapMatchFinding, scanner } from "@/api/lib/file-scan/pipeline";
 import type { ScanContext } from "@/api/lib/file-scan/scanner";
 import type { ScanFinding, ScanResult } from "@/api/lib/file-scan/types";
 import { aggregateVerdict } from "@/api/lib/file-scan/verdict";
-import { hasZipMagic, ZIP_BASED_MEDIA_TYPES } from "@/api/lib/file-scan/zip";
-import {
-  isEncryptedOoxmlContainer,
-  isExactEncryptedOoxmlLayout,
-} from "@/api/lib/files/encrypted-ooxml";
+import { isExactEncryptedOoxmlLayout } from "@/api/lib/files/encrypted-ooxml";
 
 /** `signatures.ts`: any CFB container warns. */
 const OLE2_CONTAINER_RULE = "ole2_container";
@@ -35,16 +30,10 @@ export const scanFile = async ({
     try: async () => {
       const findings: ScanFinding[] = [];
 
-      // A password-protected Office document is a CFB container around the
-      // encrypted zip, not a zip; it is accepted under its declared type and
-      // recorded as encrypted, like an encrypted PDF.
-      if (
-        ZIP_BASED_MEDIA_TYPES.has(scanMediaType(declaredMimeType)) &&
-        !hasZipMagic(buffer) &&
-        !isEncryptedOoxmlContainer(declaredMimeType, buffer)
-      ) {
+      const conflict = declaredTypeConflict(declaredMimeType, buffer);
+      if (conflict === "corrupt-zip") {
         findings.push({
-          rule: "corrupt-zip",
+          rule: conflict,
           severity: "reject",
           message:
             `File declared as ${declaredMimeType} ` +
@@ -61,9 +50,9 @@ export const scanFile = async ({
       // without a known signature pass through unchecked. The scan
       // still continues — a spoofed or polyglot file must also be
       // inspected by the content scanner below.
-      if (!declaredMimeMatchesMagic(declaredMimeType, buffer)) {
+      if (conflict === "mime-magic-mismatch") {
         findings.push({
-          rule: "mime-magic-mismatch",
+          rule: conflict,
           severity: "reject",
           message:
             `File declared as ${declaredMimeType} ` +

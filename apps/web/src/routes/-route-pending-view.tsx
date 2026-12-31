@@ -1,7 +1,11 @@
 import type { ComponentType, ReactElement } from "react";
 
 import { Navigate, useRouter, useRouterState } from "@tanstack/react-router";
-import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
+import type {
+  AnyRoute,
+  RouteComponent,
+  StaticDataRouteOption,
+} from "@tanstack/react-router";
 
 import { DefaultPendingComponent } from "@/components/default-pending";
 import { InPlaceOfPage } from "@/components/page-main";
@@ -9,6 +13,11 @@ import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launc
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import { isFramePendingView } from "@/routes/-pending-view.logic";
+import {
+  isRoute,
+  isSplitLazyPendingComponent,
+  routeById,
+} from "@/routes/-split-pending-view.logic";
 import type { FileRouteTypes } from "@/routeTree.gen";
 
 /*
@@ -52,29 +61,18 @@ import type { FileRouteTypes } from "@/routeTree.gen";
  */
 export type RouteState = "pending" | "loaded";
 
-type RedirectRouteComponent = RouteComponent & {
-  /** The route this one sends every visitor to. */
-  readonly redirectTarget: string;
-};
-
-const hasRedirectTarget = (
-  component: unknown,
-): component is RedirectRouteComponent =>
-  typeof component === "function" &&
-  "redirectTarget" in component &&
-  typeof component.redirectTarget === "string";
-
-const isRoute = (value: unknown): value is AnyRoute =>
-  typeof value === "object" &&
-  value !== null &&
-  "options" in value &&
-  "isRoot" in value;
-
-// The router types its route map by the generated ids, so it is read here as
-// the plain object it is at runtime.
-const routeById = (routesById: object, id: string): AnyRoute | undefined => {
-  const route: unknown = Reflect.get(routesById, id);
-  return isRoute(route) ? route : undefined;
+/**
+ * Where a route that only redirects leads, from its static data: the router's
+ * build wraps the component itself, so nothing on it can be read before it
+ * has loaded.
+ */
+const redirectTargetOf = (route: AnyRoute): string | undefined => {
+  const staticData: unknown = route.options.staticData;
+  if (typeof staticData !== "object" || staticData === null) {
+    return undefined;
+  }
+  const target: unknown = Reflect.get(staticData, "redirectTarget");
+  return typeof target === "string" ? target : undefined;
 };
 
 const routeByPath = (
@@ -108,31 +106,14 @@ const leafPageRoute = (
     if (route === undefined || route.isRoot) {
       return undefined;
     }
-    const { component } = route.options;
-    if (!hasRedirectTarget(component)) {
+    const target = redirectTargetOf(route);
+    if (target === undefined) {
       return route;
     }
-    route = routeByPath(routesById, component.redirectTarget);
+    route = routeByPath(routesById, target);
   }
   return undefined;
 };
-
-// TanStack Router wraps code-split `pendingComponent` exports in
-// `lazyRouteComponent(...)`, which does not copy the `framePendingView`
-// symbol onto the wrapper function. Every page route's `pendingComponent`
-// is enforced to be a `framePendingView` by the `route-pending-component`
-// lint rule; the own `preload` property distinguishes a router-split lazy
-// wrapper from an unmarked inline component (and survives minification and
-// post-load `preload = undefined` cleanup). A layout's `LeafPendingView` is
-// never split (`route-code-splitting.ts`), so it is never taken for a page's.
-type SplitLazyPendingComponent = RouteComponent & {
-  preload?: (() => Promise<void>) | undefined;
-};
-
-const isSplitLazyPendingComponent = (
-  value: unknown,
-): value is SplitLazyPendingComponent =>
-  typeof value === "function" && Object.hasOwn(value, "preload");
 
 /**
  * The pending view of the page the matched routes lead to: the leaf route's
@@ -189,10 +170,7 @@ export const leafRedirectFrameScope = (
   const leaf = matches.at(-1);
   const leafRoute =
     leaf === undefined ? undefined : routeById(routesById, leaf.routeId);
-  if (
-    leafRoute === undefined ||
-    !hasRedirectTarget(leafRoute.options.component)
-  ) {
+  if (leafRoute === undefined || redirectTargetOf(leafRoute) === undefined) {
     return undefined;
   }
   for (
@@ -219,7 +197,10 @@ const frameOwnerOf = (routesById: object, routeId: string): unknown => {
   ) {
     const scope = frameScopeOf(route);
     if (scope !== undefined) {
-      if (scope === APP_FRAME_SCOPE.knowledge) {
+      if (
+        scope === APP_FRAME_SCOPE.knowledge ||
+        scope === APP_FRAME_SCOPE.published
+      ) {
         return isPublicKnowledgeEnabled() ? scope : APP_FRAME_SCOPE.member;
       }
       const layoutId: unknown = route.id;
@@ -235,13 +216,21 @@ const frameOwnerOf = (routesById: object, routeId: string): unknown => {
  */
 export const leavesAppFrame = (
   routesById: object,
-  move: { current: { routeId: string }; next: { routeId: string } },
+  move: Record<"current" | "next", { pathname: string; routeId: string }>,
 ): boolean => {
   const current = frameOwnerOf(routesById, move.current.routeId);
+  // Opened before its visitor was known, a published page keeps the visitors'
+  // frame until it is left.
+  if (current === APP_FRAME_SCOPE.published) {
+    return move.current.pathname !== move.next.pathname;
+  }
   const next = frameOwnerOf(routesById, move.next.routeId);
   return (
     current !== next &&
-    !(current === APP_FRAME_SCOPE.knowledge && next === APP_FRAME_SCOPE.member)
+    !(
+      current === APP_FRAME_SCOPE.knowledge &&
+      (next === APP_FRAME_SCOPE.member || next === APP_FRAME_SCOPE.published)
+    )
   );
 };
 
@@ -297,35 +286,48 @@ export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => (
   <View />
 );
 
+/** A redirect-only route's `staticData.redirectTarget`: a route there is. The
+ *  static data's own type cannot name the routes, which are typed by it. */
+export const redirectTarget = (to: FileRouteTypes["to"]): string => to;
+
 type RedirectRoute = {
-  /** The route the visitor is sent to: its pending view (and its frame)
-   *  stands while the navigation runs. */
-  to: FileRouteTypes["to"];
-  /**
-   * Runs the navigation itself and renders nothing, for a target whose
-   * params are made at the time (a new chat's id) or one a read decides
-   * (the root, which sends a visitor without a session to sign in). Without
-   * it, the route navigates to `to`.
-   */
-  navigator?: ComponentType | undefined;
+  /** Runs the navigation itself and renders nothing. */
+  navigator: ComponentType;
 };
 
 /**
  * The component of a route whose only job is to send the visitor to another
- * route. It names its target, and while the navigation runs it shows the
- * target's pending view, so the redirect is no blank step on the way in.
- * The `route-pending-component` rule accepts it in place of a page.
+ * route, where the navigation takes more than an address: a target whose
+ * params are made at the time (a new chat's id) or one a read decides (the
+ * root, which sends a visitor without a session to sign in). The route names
+ * that page in `staticData.redirectTarget`, and while the navigation runs its
+ * pending view (and its frame) stands, so the redirect is no blank step on the
+ * way in. The `route-pending-component` rule accepts it in place of a page.
  */
 export const redirectRouteComponent = ({
   navigator: Navigator,
-  to,
-}: RedirectRoute): RedirectRouteComponent => {
+}: RedirectRoute): RouteComponent => {
   const RedirectRoute = () => (
     <>
-      {Navigator === undefined ? <Navigate replace to={to} /> : <Navigator />}
+      <Navigator />
       <LeafPendingView />
     </>
   );
-  RedirectRoute.redirectTarget = to;
   return RedirectRoute;
 };
+
+/**
+ * The options of a route that always leads to one address, spread into the
+ * route's own: `createFileRoute("/old")({ ...redirectRoute("/new") })`. The
+ * build splits only a component it reads in the route file, so this one stays
+ * with its route: the code that loads a chunk is longer than the redirect.
+ */
+export const redirectRoute = (
+  to: FileRouteTypes["to"],
+  staticData?: Omit<StaticDataRouteOption, "redirectTarget">,
+) => ({
+  staticData: { ...staticData, redirectTarget: to },
+  component: redirectRouteComponent({
+    navigator: () => <Navigate replace to={to} />,
+  }),
+});

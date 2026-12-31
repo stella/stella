@@ -43,6 +43,12 @@ describe("where a reference in chat text opens", () => {
     });
   });
 
+  test("a cited memory is its plain words", () => {
+    for (const href of [`#stella-memory=${ENTITY}`, "#stella-memory=mem_1"]) {
+      expect(chatTextReference(href, "sold in Q4", MATTER)).toBe("unresolved");
+    }
+  });
+
   test("an item with no matter, in a thread with none, opens nothing", () => {
     expect(target(`#stella-entity=${ENTITY}`, "Lease")).toBeUndefined();
     expect(target(`#stella-entity=${ENTITY}`, "Lease", MATTER)).toEqual({
@@ -73,7 +79,10 @@ describe("where a reference in chat text opens", () => {
   test("a decision named by its docket is found by a search", () => {
     expect(
       target("#stella-decision=Pl.%20%C3%9AS%201%2F23", "Pl. ÚS 1/23"),
-    ).toEqual({ type: "find", docket: "Pl. ÚS 1/23" });
+    ).toEqual({
+      type: "find",
+      docket: "Pl. ÚS 1/23",
+    });
   });
 
   test("a person and a skill open nothing", () => {
@@ -108,6 +117,18 @@ describe("where a reference in chat text opens", () => {
         params: { entityId: ENTITY, workspaceId: MATTER },
       },
     });
+  });
+
+  test("a named version of a document never opens the current one", () => {
+    const href = toChatSourceCitationHref({
+      type: "document-version",
+      workspaceId: toSafeId<"workspace">(MATTER),
+      entityId: toSafeId<"entity">(ENTITY),
+      entityVersionId: toSafeId<"entityVersion">(DECISION),
+      fieldId: toSafeId<"field">(DECISION),
+      mimeType: "application/pdf",
+    });
+    expect(chatTextReference(href, "Lease", undefined)).toBe("unresolved");
   });
 
   test("a link that names nothing in stella is no reference", () => {

@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 
 import { apiDelete, apiPost } from "../helpers/api";
+import { openSkillText } from "../helpers/skill-page";
 import { waitForStableGeometry } from "../helpers/stable-geometry";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 const createdSkillSchema = v.object({ id: v.string() });
-const VIEWS = ["Configure", "Monitor", "Tests", "How it runs"] as const;
+const VIEWS = ["Configure", "Monitor", "Tests", "Settings"] as const;
 const WIDTHS = [1440, 390, 360] as const;
 
 /** What keeps the row's controls from standing on one line, whole. */
@@ -62,10 +63,18 @@ for (const width of WIDTHS) {
         await page.goto(`/knowledge/tools/skills/${id}`, {
           waitUntil: "commit",
         });
-        const row = page.locator('[data-slot="skill-header-controls"]');
-        await expect(row).toBeVisible({
+        const header = page.locator('[data-slot="skill-header-controls"]');
+        await expect(header).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
+        await waitForStableGeometry(page, header);
+        expect(
+          await header.evaluate(misplacedControls),
+          `top bar at ${width} px`,
+        ).toEqual([]);
+        // The views stand over the text, once it is opened.
+        await openSkillText(page);
+        const row = page.locator('[data-slot="skill-page-tools"]');
         for (const view of VIEWS) {
           await row.getByRole("combobox").click();
           await page.getByRole("option", { exact: true, name: view }).click();

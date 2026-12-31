@@ -35,7 +35,6 @@ import {
   persistFailedChatTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
 import {
-  canAcceptChatTurnOnTx,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
   CHAT_TURN_RUN_LEASE_MS,
   claimChatTurnForExecution,
@@ -43,6 +42,7 @@ import {
   insertChatTurnAcceptanceOnTx,
   readChatTurnTiming,
   renewChatTurnExecutionLease,
+  reserveChatTurnOnTx,
   settleChatTurnOnTx,
   stopChatTurnOnTx,
   withClaimedChatTurnExecution,
@@ -1570,12 +1570,12 @@ describe("durable chat turn persistence", () => {
       await withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            const reserved = await canAcceptChatTurnOnTx({
+            const reserved = await reserveChatTurnOnTx({
               pings,
               threadId,
               tx,
             });
-            if (reserved) {
+            if (reserved === "reserved") {
               await tx.insert(chatMessages).values({
                 content: toPersistedChatMessageContentV3({
                   data: [{ content: "Competing request", type: "text" }],
@@ -1591,7 +1591,7 @@ describe("durable chat turn persistence", () => {
           }),
       ),
     );
-    expect(canAccept).toBe(false);
+    expect(canAccept).toBe("turn-running");
     expect(
       await testDb.query.chatMessages.findFirst({
         where: { id: { eq: candidateId } },
@@ -1763,7 +1763,10 @@ describe("durable chat turn persistence", () => {
       withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            if (!(await canAcceptChatTurnOnTx({ pings, threadId, tx }))) {
+            if (
+              (await reserveChatTurnOnTx({ pings, threadId, tx })) !==
+              "reserved"
+            ) {
               return false;
             }
             await tx.insert(chatMessages).values({

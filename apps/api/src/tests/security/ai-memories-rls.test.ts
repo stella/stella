@@ -6,6 +6,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { aiMemories, workspaces } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { PG_ERROR } from "@/api/lib/pg-error";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -290,9 +291,21 @@ describe("ai_memories lifecycle", () => {
         source: "user",
       }),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject({
+      cause: {
+        code: PG_ERROR.UNIQUE_VIOLATION,
+        constraint: "ai_memories_org_dedup_uidx",
+      },
+    });
   });
 });
+
+const checkRefusal = (constraint: string) => ({
+  cause: { code: PG_ERROR.CHECK_VIOLATION, constraint },
+});
+
+// Postgres's not_null_violation SQLSTATE; no production path branches on it.
+const NOT_NULL_VIOLATION = "23502";
 
 describe("ai_memories CHECK constraints", () => {
   test("rejects a missing tenant identifier", async () => {
@@ -319,7 +332,9 @@ describe("ai_memories CHECK constraints", () => {
         )
       `),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject({
+      cause: { code: NOT_NULL_VIOLATION, column: "organization_id" },
+    });
   });
 
   test("user scope with a workspace_id is rejected", async () => {
@@ -336,7 +351,7 @@ describe("ai_memories CHECK constraints", () => {
         source: "user",
       }),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject(checkRefusal("ai_memories_scope_ids_check"));
   });
 
   test("a matter-specific kind at user scope is rejected", async () => {
@@ -352,7 +367,7 @@ describe("ai_memories CHECK constraints", () => {
         source: "user",
       }),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject(checkRefusal("ai_memories_kind_scope_check"));
   });
 
   test("organization scope with a user_id is rejected", async () => {
@@ -368,7 +383,7 @@ describe("ai_memories CHECK constraints", () => {
         source: "user",
       }),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject(checkRefusal("ai_memories_scope_ids_check"));
   });
 
   test("explicit memories cannot carry model confidence", async () => {
@@ -385,23 +400,26 @@ describe("ai_memories CHECK constraints", () => {
         source: "user",
       }),
     );
-    expect(error).not.toBeNull();
+    expect(error).toMatchObject(checkRefusal("ai_memories_confidence_check"));
   });
 
-  test("extracted confidence is bounded to the unit interval", async () => {
-    const error = await tryCatch(async () =>
-      testDb.insert(aiMemories).values({
-        id: memId(),
-        organizationId: ids.orgA,
-        scope: "user",
-        userId: ids.userA1,
-        kind: "preference",
-        content: "invalid extracted confidence",
-        confidence: 1.1,
-        dedupKey: dedupKey(),
-        source: "extracted",
-      }),
-    );
-    expect(error).not.toBeNull();
-  });
+  test.each([-0.1, 1.1])(
+    "extracted confidence is bounded to the unit interval: %p",
+    async (confidence) => {
+      const error = await tryCatch(async () =>
+        testDb.insert(aiMemories).values({
+          id: memId(),
+          organizationId: ids.orgA,
+          scope: "user",
+          userId: ids.userA1,
+          kind: "preference",
+          content: "invalid extracted confidence",
+          confidence,
+          dedupKey: dedupKey(),
+          source: "extracted",
+        }),
+      );
+      expect(error).toMatchObject(checkRefusal("ai_memories_confidence_check"));
+    },
+  );
 });

@@ -15,6 +15,10 @@ import {
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
   parseChatDecisionPassageHref,
 } from "./chat-decision-passage-link";
+import {
+  isChatMemoryCitationHref,
+  parseChatMemoryCitationHref,
+} from "./chat-memory-citation";
 import type { ChatSourceScope } from "./chat-source-scope";
 import {
   chatSourceScopeKindOfHref,
@@ -23,6 +27,7 @@ import {
 import type { EntityKind } from "./entity-kinds";
 import { parseChatResourceHref } from "./resource-link";
 import { RESOURCE_TYPE } from "./resource-ref";
+import type { SafeId } from "./safe-id";
 
 /**
  * How a chat link names a decision: by the id or docket a
@@ -61,6 +66,8 @@ export type ChatReference =
     }
   | { type: "skill"; slug: string; label: string }
   | { type: "user"; userId: string; label: string }
+  /** A saved memory the answer relies on. */
+  | { type: "memory"; memoryId: SafeId<"aiMemory">; label: string }
   /** A public corpus the turn is scoped to ("@Case law · Czechia"). */
   | { type: "corpus"; scope: ChatCorpusScope; label: string }
   /** A business registry the turn is scoped to ("@ARES"). */
@@ -119,6 +126,7 @@ export const isReferenceHref = (href: string): boolean =>
   href.startsWith(LEGACY_ENTITY_REF_PREFIX) ||
   href.startsWith(LEGACY_MATTER_REF_PREFIX) ||
   href.startsWith(SKILL_REF_HREF_PREFIX) ||
+  isChatMemoryCitationHref(href) ||
   chatSourceScopeKindOfHref(href) !== null;
 
 type HrefContext = {
@@ -203,6 +211,13 @@ export const referenceFromHref = (
     return slug.length > 0
       ? asReference({ type: "skill", slug, label })
       : { type: "unresolved" };
+  }
+
+  if (isChatMemoryCitationHref(href)) {
+    const memoryId = parseChatMemoryCitationHref(href);
+    return memoryId === null
+      ? { type: "unresolved" }
+      : asReference({ type: "memory", memoryId, label });
   }
 
   const target = parseChatResourceHref(href);

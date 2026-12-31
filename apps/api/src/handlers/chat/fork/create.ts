@@ -59,8 +59,10 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import { copyPlaceholderOriginsOnTx } from "@/api/lib/chat/placeholder-origins";
 import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
+import { copyThreadPlaceholdersOnTx } from "@/api/lib/chat/thread-placeholders";
 import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,
@@ -1401,6 +1403,12 @@ export const createForkThread = ({
             userId: user.id,
           });
           await tx.insert(chatThreads).values(forkThreadValues);
+          // Another member's thread shares only what the copied messages hold.
+          if (!copiesSharedThread) {
+            const copy = { from: params.threadId, to: newThreadId, tx };
+            await copyThreadPlaceholdersOnTx(copy);
+            await copyPlaceholderOriginsOnTx(copy);
+          }
 
           await consumeInBatches({
             batchSize: FORK_INSERT_BATCH_SIZE,

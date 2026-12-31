@@ -14,6 +14,7 @@ import {
   FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME,
   loadPersistedFolioSnapshot,
 } from "@/api/lib/files/folio-collab-snapshot-loader";
+import { GROUPED_PICTURE, minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 const savedVersionId = toSafeId<"entityVersion">("ev_saved");
@@ -131,6 +132,48 @@ describe("persisted Folio collaboration snapshot loading", () => {
 });
 
 describe("room materialization", () => {
+  test("a stored undo that no longer replays cannot serve or replace a document", async () => {
+    const read = (file: string) =>
+      new Uint8Array(
+        readFileSync(
+          new URL(`fixtures/folio-core-0.108.0/${file}`, import.meta.url),
+        ),
+      );
+    const seed = read("seed.docx");
+    const update = read("undo.yjs");
+    const { document, snapshot } = await FolioDocxReviewer.openRoomBase(
+      seed.slice().buffer,
+    );
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, update);
+      const before = Y.encodeStateAsUpdate(doc);
+      const served = serveCanonicalYjsRoom({ doc, document, snapshot });
+      expect(served.isErr() && served.error.reason).toBe("restoreFailed");
+      expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+    } finally {
+      doc.destroy();
+    }
+    const materialize = async (bytes: Uint8Array) =>
+      await materializeRoomOverScannedDocx({
+        source: testScannedFile({
+          bytes: bytes.slice().buffer,
+          mimeType: DOCX_MIME_TYPE,
+        }),
+        yjsUpdate: update,
+      });
+    const newer = await materialize(fixture("saved.docx"));
+    expect(newer.isErr() && newer.error).toMatchObject({
+      reason: "snapshotMismatch",
+    });
+    const original = await materialize(seed);
+    expect(original.isErr() && original.error).toMatchObject({
+      reason: "refused",
+      ground: { condition: "stale" },
+    });
+    expect(update).toEqual(read("undo.yjs"));
+  });
+
   test("a seeded room saves its DOCX, and refuses a DOCX it was not seeded from", async () => {
     const savedDocx = fixture("saved.docx");
     const yjsUpdate = await seededRoomSnapshot(savedDocx);
@@ -279,4 +322,17 @@ test("a saved hash bound to another version cannot mark the current snapshot cle
       historicalBaseline: "initial-seed",
     }),
   ).toBe("unsaved");
+});
+
+test("room materialization refuses grouped shapes", async () => {
+  const bytes = await minimalDocx(GROUPED_PICTURE);
+  const source = testScannedFile({
+    bytes: bytes.slice().buffer,
+    mimeType: DOCX_MIME_TYPE,
+  });
+  const result = await materializeRoomOverScannedDocx({
+    source,
+    yjsUpdate: await seededRoomSnapshot(bytes),
+  });
+  expect(result.isErr()).toBe(true);
 });

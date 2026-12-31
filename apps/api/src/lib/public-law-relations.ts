@@ -150,12 +150,9 @@ export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: { wording_publication: "permitted" },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
-/**
- * Permit the day a stated version claim needs renewal so a later release
- * can grant the column while this reader is still running.
- */
-export const LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION = {
-  legislation_documents: { claim_cutoff: "permitted" },
+/** The first day a stated version claim needs renewal. */
+const LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { claim_cutoff: "required" },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**

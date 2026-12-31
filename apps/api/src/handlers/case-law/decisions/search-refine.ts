@@ -43,6 +43,7 @@ import {
 import type { PublicCountryUnavailableAnswer } from "@/api/lib/legal-search/public-law-country";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const CASE_LAW_REFINE_MAX_ATTEMPTS = 3;
 const CASE_LAW_REFINE_TIMEOUT_MS = 20_000;
@@ -145,7 +146,7 @@ export const createRefineCaseLawSearch = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("public_corpus"),
         },
         feature: "case-law.search.refine",
         modelTask: "search-expand",

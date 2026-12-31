@@ -31,6 +31,9 @@ test(
     });
     const toast = (title: string) =>
       page.getByRole("heading", { name: title, exact: true });
+    const filter = page
+      .locator('[data-slot="clause-list-filter"]')
+      .getByRole("button");
     const sidebar = page.locator('[data-slot="category-sidebar"]');
     const category = sidebar.getByRole("button", {
       name: CATEGORY,
@@ -40,6 +43,7 @@ test(
     const wording = page.locator('[contenteditable="true"]').first();
 
     await page.goto("/knowledge/clauses", { waitUntil: "commit" });
+    await filter.click(ready);
     await sidebar
       .getByRole("button", { name: "New category", exact: true })
       .click(ready);
@@ -52,6 +56,8 @@ test(
       .click(ready);
     await expect(newCategory).toBeHidden(ready);
     await expect(category).toBeVisible(ready);
+    await page.keyboard.press("Escape");
+    await expect(sidebar).toBeHidden(ready);
 
     await page
       .getByRole("button", { name: "New clause", exact: true })
@@ -136,10 +142,7 @@ test(
     await page
       .getByRole("listitem")
       .filter({ hasText: VARIANT_LABEL })
-      .getByRole("button", { name: "Actions", exact: true })
-      .click(ready);
-    await page
-      .getByRole("menuitem", { name: "Use as main body", exact: true })
+      .getByRole("button", { name: "Use as main body", exact: true })
       .click(ready);
     await page
       .getByRole("alertdialog", { name: "Use as main body" })
@@ -149,6 +152,8 @@ test(
 
     await page.goto("/knowledge/clauses", { waitUntil: "commit" });
     await expect(row).toContainText(CATEGORY, ready);
+    await expect(row).toContainText(VARIANT, ready);
+    await filter.click(ready);
     await category.hover(ready);
     await category
       .locator("..")
@@ -166,7 +171,10 @@ test(
 
     await page.reload({ waitUntil: "commit" });
     await expect(row).toContainText("Uncategorized", ready);
+    await filter.click(ready);
+    await expect(sidebar).toBeVisible(ready);
     await expect(category).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await row.getByRole("button").click(ready);
     await expect(wording).toContainText(VARIANT, ready);
     expect(

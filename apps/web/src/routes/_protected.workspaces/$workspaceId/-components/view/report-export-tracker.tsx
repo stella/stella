@@ -125,13 +125,11 @@ export const ReportExportTracker = ({
 
     if (settledExport.mode === "download" && settledDetail.download !== null) {
       const handleDownload = async () => {
-        const result = await Result.tryPromise(async () => {
-          await downloadReportExport({
-            exportId: settledExport.exportId,
-            queryClient,
-            userId: requestedBy,
-            workspaceId: settledExport.workspaceId,
-          });
+        const result = await downloadReportExport({
+          exportId: settledExport.exportId,
+          queryClient,
+          userId: requestedBy,
+          workspaceId: settledExport.workspaceId,
         });
         if (Result.isError(result)) {
           analytics.captureError(result.error, {

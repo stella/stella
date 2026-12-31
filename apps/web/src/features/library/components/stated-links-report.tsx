@@ -84,7 +84,7 @@ const FileReport = ({ filename, report }: FileReportProps) => {
           ) : null}
           {report.truncated ? (
             <p className="text-muted-foreground">
-              {t("internalLibrary.statedLinksTruncated", {
+              {t("common.listTruncated", {
                 count: format.number(report.unconfirmed.length),
               })}
             </p>

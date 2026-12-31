@@ -69,12 +69,14 @@ import {
   createEntityFromBufferOnce,
   SameBytesFiledError,
 } from "@/api/lib/entities/create-from-buffer";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import {
   entityListCursorCondition,
   entityListTimestampCursorExpr,
 } from "@/api/lib/entities/list-cursor";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { versionForRead } from "@/api/lib/entity-versions/shown-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
@@ -109,11 +111,17 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 import {
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
+  brandPersistedFieldId,
   brandPersistedPropertyId,
 } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
 import { canExtractMimeType } from "@/api/lib/search/extractable-mime-types";
+import {
+  formatPages,
+  loadMissingTextPages,
+} from "@/api/lib/search/missing-text";
+import { unreadPagesMarkOf } from "@/api/lib/search/unread-pages";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 import {
   COMPARE_DOCUMENTS_DOWNLOAD_OUTPUT_CONTRACT,
@@ -136,6 +144,7 @@ import {
   UPLOAD_DOCUMENT_VERSION_OUTPUT_SCHEMA,
   uploadRemoteDocumentVersion,
 } from "@/api/mcp/document-file-upload";
+import { shownVersionGoneResult } from "@/api/mcp/document-version-text";
 import {
   hasEffectiveAuthority,
   mcpMemberAuthority,
@@ -650,6 +659,38 @@ type CurrentDocumentForState = {
   }[];
 };
 
+type DocumentProcessingRemediation =
+  | {
+      type: "action";
+      tool: typeof MCP_CAPABILITY_EXECUTORS.write;
+      arguments: {
+        capability: "entities.ocr.create";
+        input: {
+          params: {
+            matterId: SafeId<"workspace">;
+            entityId: SafeId<"entity">;
+          };
+          body: { fieldId: SafeId<"field"> };
+        };
+      };
+    }
+  | {
+      type: "escalation";
+      requiredScope: "stella:matters_write";
+      requiredPermission: "entity:update";
+      instruction: string;
+    };
+
+/** Where the recognition of a partial text's missing pages stands. */
+type PartialRecognition =
+  | { status: "pending" }
+  | {
+      status: "failed";
+      retryable: boolean;
+      remediation: DocumentProcessingRemediation;
+    }
+  | { status: "not_started"; remediation: DocumentProcessingRemediation };
+
 type DocumentContentState =
   | { status: "not_applicable" }
   | {
@@ -657,6 +698,17 @@ type DocumentContentState =
       source: "direct_docx" | "extracted_text";
       sourceVersionId: SafeId<"entityVersion">;
       updatedAt: string;
+      /** Pages recognition found no text on. */
+      pagesWithoutText?: string;
+    }
+  | {
+      status: "partial";
+      source: "extracted_text";
+      sourceVersionId: SafeId<"entityVersion">;
+      updatedAt: string;
+      /** Pages the text lacks. */
+      unreadPages: string;
+      recognition: PartialRecognition;
     }
   | {
       status: "pending";
@@ -667,27 +719,7 @@ type DocumentContentState =
   | {
       status: typeof DOCUMENT_PROCESSING_REQUIRED_STATUS;
       sourceVersionId: SafeId<"entityVersion">;
-      remediation:
-        | {
-            type: "action";
-            tool: typeof MCP_CAPABILITY_EXECUTORS.write;
-            arguments: {
-              capability: "entities.ocr.create";
-              input: {
-                params: {
-                  matterId: SafeId<"workspace">;
-                  entityId: SafeId<"entity">;
-                };
-                body: { fieldId: SafeId<"field"> };
-              };
-            };
-          }
-        | {
-            type: "escalation";
-            requiredScope: "stella:matters_write";
-            requiredPermission: "entity:update";
-            instruction: string;
-          };
+      remediation: DocumentProcessingRemediation;
     }
   | {
       status: "failed";
@@ -799,8 +831,12 @@ const loadDocumentProcessingStates = async ({
               workspaceId: { eq: workspaceId },
             },
             columns: {
+              unreadPages: true,
+              unreadPagesExtractedAt: true,
+              unreadPagesReaderVersion: true,
               charCount: true,
               extractedAt: true,
+              ocrRunId: true,
               sourceEntityVersionId: true,
               sourceFieldId: true,
               sourceFileId: true,
@@ -868,6 +904,17 @@ const loadDocumentProcessingStates = async ({
     currentVersionId: current.currentVersionId,
     fields: current.fields,
   });
+  const missingPages = currentExtracted
+    ? await context.scopedDb(
+        async (tx) =>
+          await loadMissingTextPages({
+            entityVersionId: current.currentVersionId,
+            extracted: currentExtracted,
+            tx,
+            workspaceId,
+          }),
+      )
+    : { unread: [], withoutResult: [] };
   // Keep this defensive check even though the database query applies the same
   // source identity fence; test doubles and future query refactors must not let
   // a superseded file influence current state.
@@ -928,6 +975,47 @@ const loadDocumentProcessingStates = async ({
     }) &&
     context.grantedScopes.includes("stella:matters_write");
 
+  const recognitionRemediation = (): DocumentProcessingRemediation =>
+    canQueueManualOcr
+      ? {
+          type: "action",
+          tool: MCP_CAPABILITY_EXECUTORS.write,
+          arguments: {
+            capability: "entities.ocr.create",
+            input: {
+              // The remediation is handed to an agent to call verbatim, so
+              // it speaks the public name the capability advertises.
+              params: { matterId: workspaceId, entityId },
+              body: {
+                fieldId:
+                  sourceFieldId ??
+                  panic("OCR remediation requires a source field"),
+              },
+            },
+          },
+        }
+      : {
+          type: "escalation",
+          requiredScope: "stella:matters_write",
+          requiredPermission: "entity:update",
+          instruction:
+            "Ask a matter editor to start document processing for this field.",
+        };
+
+  const resolvePartialRecognition = (): PartialRecognition => {
+    if (ocrRun?.status === "queued" || ocrRun?.status === "running") {
+      return { status: "pending" };
+    }
+    return ocrRun?.status === "failed" &&
+      ocrRun.errorCode !== "search_index_failed"
+      ? {
+          status: "failed",
+          retryable: isDocumentProcessingRetryScheduled(ocrRun),
+          remediation: recognitionRemediation(),
+        }
+      : { status: "not_started", remediation: recognitionRemediation() };
+  };
+
   const resolveContentState = (): DocumentContentState => {
     if (
       !sourceFile.encrypted &&
@@ -954,12 +1042,25 @@ const loadDocumentProcessingStates = async ({
       };
     }
     if (currentExtracted && currentExtracted.charCount > 0) {
-      return {
-        status: "ready",
+      const base = {
         source: "extracted_text",
         sourceVersionId: current.currentVersionId,
         updatedAt: currentExtracted.extractedAt.toISOString(),
-      };
+      } as const;
+      return missingPages.unread.length > 0
+        ? {
+            ...base,
+            status: "partial",
+            unreadPages: formatPages(missingPages.unread),
+            recognition: resolvePartialRecognition(),
+          }
+        : {
+            ...base,
+            status: "ready",
+            ...(missingPages.withoutResult.length > 0
+              ? { pagesWithoutText: formatPages(missingPages.withoutResult) }
+              : {}),
+          };
     }
     if (
       ocrRun?.status === "failed" &&
@@ -995,6 +1096,8 @@ const loadDocumentProcessingStates = async ({
     }
     if (
       currentExtracted?.charCount === 0 &&
+      // A file of empty pages has nothing to recognize.
+      unreadPagesMarkOf(currentExtracted)?.pages.length !== 0 &&
       (ocrRun === undefined || ocrTerminalCancellation) &&
       extractionMimeType === PDF_MIME_TYPE &&
       (settings?.documentProcessingMode ?? DEFAULT_DOCUMENT_PROCESSING_MODE) ===
@@ -1003,31 +1106,7 @@ const loadDocumentProcessingStates = async ({
       return {
         status: DOCUMENT_PROCESSING_REQUIRED_STATUS,
         sourceVersionId: current.currentVersionId,
-        remediation: canQueueManualOcr
-          ? {
-              type: "action",
-              tool: MCP_CAPABILITY_EXECUTORS.write,
-              arguments: {
-                capability: "entities.ocr.create",
-                input: {
-                  // The remediation is handed to an agent to call verbatim, so
-                  // it speaks the public name the capability advertises.
-                  params: { matterId: workspaceId, entityId },
-                  body: {
-                    fieldId:
-                      sourceFieldId ??
-                      panic("OCR remediation requires a source field"),
-                  },
-                },
-              },
-            }
-          : {
-              type: "escalation",
-              requiredScope: "stella:matters_write",
-              requiredPermission: "entity:update",
-              instruction:
-                "Ask a matter editor to start document processing for this field.",
-            },
+        remediation: recognitionRemediation(),
       };
     }
     if (currentExtracted) {
@@ -1181,26 +1260,25 @@ type ReadDocumentVersion = v.InferInput<
   typeof READ_DOCUMENT_VERSION_PROJECTION
 >;
 
-const readSpecificDocumentVersion = async ({
-  context,
-  workspaceId,
-  entityId,
-  ownerName,
-  versionIdInput,
-}: {
+type LoadLiveVersionOptions = {
   context: AuthorizedMcpRequestContext;
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
-  ownerName: string;
-  versionIdInput: string;
-}) => {
-  const versionId = brandPersistedEntityVersionId(versionIdInput);
+  versionId: SafeId<"entityVersion">;
+};
+
+const loadLiveVersion = async ({
+  context,
+  workspaceId,
+  entityId,
+  versionId,
+}: LoadLiveVersionOptions) =>
   // Read the version metadata and its fields in one tombstone-checked query.
   // Loading the fields separately (keyed only by entityVersionId) after the
   // version's `deletedAt IS NULL` check left a TOCTOU window: a tombstone
   // landing between the two reads would still hand a withdrawn version's
   // field content back through the tool.
-  const versionRow = await context.scopedDb((tx) =>
+  await context.scopedDb((tx) =>
     tx.query.entityVersions.findFirst({
       where: {
         id: { eq: versionId },
@@ -1223,8 +1301,19 @@ const readSpecificDocumentVersion = async ({
       },
     }),
   );
+
+const readSpecificDocumentVersion = async ({
+  ownerName,
+  notFound,
+  ...version
+}: LoadLiveVersionOptions & {
+  ownerName: string;
+  notFound: () => ReturnType<typeof notFoundResult>;
+}) => {
+  const { entityId, workspaceId } = version;
+  const versionRow = await loadLiveVersion(version);
   if (!versionRow) {
-    return notFoundResult("Version not found");
+    return notFound();
   }
   const { fields: versionFields, ...versionMeta } = versionRow;
 
@@ -1248,6 +1337,87 @@ const readSpecificDocumentVersion = async ({
     payload,
     textFields,
     redactInAnonymized: () => redactFieldContents(payload.version.fields),
+  });
+};
+
+const compareDocumentVersions = async ({
+  baseVersionId,
+  context,
+  entityId,
+  ownerName,
+  versionId: targetVersionId,
+  workspaceId,
+}: LoadLiveVersionOptions & {
+  baseVersionId: SafeId<"entityVersion">;
+  ownerName: string;
+}) => {
+  const document = {
+    safeDb: context.safeDb,
+    workspaceId,
+    organizationId: context.organizationId,
+    entityId,
+  };
+  const baseResult = await Result.gen(() =>
+    loadEntityVersionDocxText({ ...document, versionId: baseVersionId }),
+  );
+  if (Result.isError(baseResult)) {
+    return internalFailureResult(
+      baseResult.error,
+      "mcp.handleReadDocumentTool.baseResult_error",
+    );
+  }
+  const targetResult = await Result.gen(() =>
+    loadEntityVersionDocxText({ ...document, versionId: targetVersionId }),
+  );
+  if (Result.isError(targetResult)) {
+    return internalFailureResult(
+      targetResult.error,
+      "mcp.handleReadDocumentTool.targetResult_error",
+    );
+  }
+
+  const segments = buildLineDiffSegments(baseResult.value, targetResult.value);
+  const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
+    documentId: entityId,
+    name: ownerName,
+    diff: { baseVersionId, targetVersionId, segments },
+  });
+  const textFields = runTextFieldSpecs(
+    readDocumentDiffTextFieldSpecs(workspaceId),
+    payload,
+  );
+  return structuredEgressPlan<
+    v.InferInput<typeof READ_DOCUMENT_DIFF_PROJECTION>,
+    typeof payload
+  >({ payload, textFields });
+};
+
+const readCurrentVersion = async ({
+  context,
+  entityId,
+  includeCitations,
+  workspaceId,
+}: {
+  context: AuthorizedMcpRequestContext;
+  entityId: SafeId<"entity">;
+  includeCitations: boolean;
+  workspaceId: SafeId<"workspace">;
+}) => {
+  const read = await Result.gen(() =>
+    readEntityByIdHandler({
+      safeDb: context.safeDb,
+      workspaceId,
+      entityId,
+      includeCitations,
+    }),
+  );
+  return read.map((current) => {
+    context.onCurrentVersionRead?.({
+      entityId,
+      versionId: current.currentVersionId,
+      versionNumber: current.currentVersionNumber,
+    });
+    return current;
   });
 };
 
@@ -1280,79 +1450,74 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     const targetVersion =
       parsed.output.version_id ??
       panic("compare_with_version_id passed schema check without version_id");
-    const targetVersionId = brandPersistedEntityVersionId(targetVersion);
-    const baseVersionId = brandPersistedEntityVersionId(
-      parsed.output.compare_with_version_id,
-    );
-    const baseResult = await Result.gen(() =>
-      loadEntityVersionDocxText({
-        safeDb: context.safeDb,
-        workspaceId,
-        organizationId: context.organizationId,
-        entityId,
-        versionId: baseVersionId,
-      }),
-    );
-    if (Result.isError(baseResult)) {
-      return internalFailureResult(
-        baseResult.error,
-        "mcp.handleReadDocumentTool.baseResult_error",
-      );
-    }
-    const targetResult = await Result.gen(() =>
-      loadEntityVersionDocxText({
-        safeDb: context.safeDb,
-        workspaceId,
-        organizationId: context.organizationId,
-        entityId,
-        versionId: targetVersionId,
-      }),
-    );
-    if (Result.isError(targetResult)) {
-      return internalFailureResult(
-        targetResult.error,
-        "mcp.handleReadDocumentTool.targetResult_error",
-      );
-    }
-
-    const segments = buildLineDiffSegments(
-      baseResult.value,
-      targetResult.value,
-    );
-    const payload = projectionPayload(READ_DOCUMENT_DIFF_PROJECTION, {
-      documentId: entityId,
-      name: owner.name,
-      diff: { baseVersionId, targetVersionId, segments },
+    return await compareDocumentVersions({
+      context,
+      workspaceId,
+      entityId,
+      ownerName: owner.name,
+      baseVersionId: brandPersistedEntityVersionId(
+        parsed.output.compare_with_version_id,
+      ),
+      versionId: brandPersistedEntityVersionId(targetVersion),
     });
-
-    const textFields = runTextFieldSpecs(
-      readDocumentDiffTextFieldSpecs(workspaceId),
-      payload,
-    );
-
-    return structuredEgressPlan({ payload, textFields });
   }
 
   // Specific version metadata + field values.
-  if (parsed.output.version_id !== undefined) {
+  const asked = versionForRead({
+    entityId,
+    namedVersionId: parsed.output.version_id,
+    shownVersion: context.shownVersion,
+  });
+  if (asked.type === "named") {
     return await readSpecificDocumentVersion({
       context,
       workspaceId,
       entityId,
       ownerName: owner.name,
-      versionIdInput: parsed.output.version_id,
+      versionId: brandPersistedEntityVersionId(asked.versionId),
+      notFound: () => notFoundResult("Version not found"),
     });
   }
 
-  // Default: current version metadata + field values.
-  const currentResult = await Result.gen(() =>
-    readEntityByIdHandler({
-      safeDb: context.safeDb,
+  // The version list of a document shown in an earlier version comes with
+  // that version's fields; every other read of it is the version alone.
+  let shownFields:
+    | NonNullable<Awaited<ReturnType<typeof loadLiveVersion>>>["fields"]
+    | undefined;
+  if (asked.type === "shown") {
+    if (asked.version.type === "unavailable") {
+      return shownVersionGoneResult();
+    }
+    const { versionId } = asked.version;
+    if (parsed.output.include_versions !== true) {
+      return await readSpecificDocumentVersion({
+        context,
+        workspaceId,
+        entityId,
+        ownerName: owner.name,
+        versionId,
+        notFound: shownVersionGoneResult,
+      });
+    }
+    const shown = await loadLiveVersion({
+      context,
       workspaceId,
       entityId,
-      includeCitations: parsed.output.citations_cursor === undefined,
-    }),
-  );
+      versionId,
+    });
+    if (shown === undefined) {
+      return shownVersionGoneResult();
+    }
+    shownFields = shown.fields;
+  }
+
+  // Default: current version metadata + field values.
+  const currentResult = await readCurrentVersion({
+    context,
+    workspaceId,
+    entityId,
+    includeCitations: parsed.output.citations_cursor === undefined,
+  });
   if (Result.isError(currentResult)) {
     return internalFailureResult(
       currentResult.error,
@@ -1408,14 +1573,15 @@ const handleReadDocumentTool: TypedMcpToolHandler<
     documentId: current.entityId,
     kind: current.kind,
     name: current.name,
-    fields: current.fields.map((field) => ({
+    fields: (shownFields ?? current.fields).map((field) => ({
       ...field,
       content: documentFieldContent(field.content),
     })),
-    ...(effectiveCitationsStatus === undefined
+    // Citations are read from the current version's text only.
+    ...(effectiveCitationsStatus === undefined || shownFields !== undefined
       ? {}
       : { citationsStatus: effectiveCitationsStatus }),
-    ...(effectiveCitations
+    ...(effectiveCitations && shownFields === undefined
       ? {
           citations: projectMcpDocumentCitations(effectiveCitations),
           hasMoreCitations: effectiveHasMoreCitations,
@@ -2094,8 +2260,6 @@ const fileChatFileAsDocument = async ({
       safeDb: context.safeDb,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
     },
-    // Only a member's own upload starts flows.
-    afterCreate: undefined,
     signal: context.request?.signal ?? AbortSignal.any([]),
     createEntity: context.testDependencies?.createEntityFromBufferOnce,
   });
@@ -2492,6 +2656,7 @@ const deleteDocumentArgsSchema = nullAsAbsent(
         ),
       ),
     ),
+    confirmed_unsaved_text: confirmedUnsavedTextSchema,
   }),
 );
 
@@ -2517,6 +2682,8 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
   }
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
+  const { confirmed_unsaved_text: confirmedUnsavedText } = parsed.output;
+
   // Deleting a single version is an entity update; deleting the whole document
   // needs the stronger delete permission.
   if (parsed.output.version_id !== undefined) {
@@ -2531,6 +2698,7 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
         entityId,
         versionId,
         deletedByUserId: context.userId,
+        confirmedUnsavedText,
         recordAuditEvent,
       }),
     );
@@ -2552,8 +2720,9 @@ const handleDeleteDocumentTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       workspaceId,
+      deletedByUserId: context.userId,
       recordAuditEvent,
-      body: { entityIds: [entityId] },
+      body: { entityIds: [entityId], confirmedUnsavedText },
     }),
   );
   if (Result.isError(deleted)) {
@@ -2635,6 +2804,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     tx
       .select({
         createdAt: propertyPageCursorCodec.cursorValue.as("created_at_cursor"),
+        updatedAt: properties.updatedAt,
         id: properties.id,
         name: properties.name,
         content: properties.content,
@@ -2658,6 +2828,7 @@ const handleListPropertiesTool: TypedMcpToolHandler<
     name: property.name,
     valueType: property.content.type,
     status: property.status,
+    updatedAt: property.updatedAt.toISOString(),
     writeMethod: PROPERTY_WRITE_METHODS[property.content.type],
   }));
 
@@ -2741,6 +2912,14 @@ const setFieldValueContentSchema = v.variant("type", [
 const setFieldValueArgsSchema = nullAsAbsent(
   v.strictObject({
     document_id: uuidInputSchema("Document ID whose cell to set"),
+    expected_field_id: v.optional(
+      v.pipe(
+        v.union([v.pipe(v.string(), v.uuid()), v.literal("empty")]),
+        v.description(
+          "Field ID from read_document or 'empty' for an unset cell.",
+        ),
+      ),
+    ),
     property_id: uuidInputSchema("Property ID, as returned by list_properties"),
     content: v.pipe(
       setFieldValueContentSchema,
@@ -2814,6 +2993,21 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
+  const expectedFieldId = parsed.output.expected_field_id;
+  if (expectedFieldId === undefined) {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "Pass expected_field_id from the version you read.",
+      hint: "Call read_document and copy the field id as expected_field_id, or pass 'empty' if there is no cell for this property.",
+      issues: [
+        {
+          path: "expected_field_id",
+          message: "Missing expected_field_id",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
+    });
+  }
 
   const entityId = brandPersistedEntityId(parsed.output.document_id);
   const owner = await resolveEntityWorkspace({ context, entityId });
@@ -2837,6 +3031,10 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
       entityId,
       propertyId: brandPersistedPropertyId(parsed.output.property_id),
+      expectedFieldId:
+        expectedFieldId === "empty"
+          ? "empty"
+          : brandPersistedFieldId(expectedFieldId),
       content: toFieldContent(parsed.output.content),
       // A null int clear still names its type, so it must match the property.
       expectedType: parsed.output.content.type,
@@ -2903,8 +3101,8 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       "returns the current version's name, kind, and property values. " +
       "When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. " +
       "The default response also reports contentState and searchIndexState, " +
-      "including an actionable remediation or escalation requirement when " +
-      "document text processing is required. " +
+      "including missing pages and an actionable remediation or escalation " +
+      "requirement when document text processing is required. " +
       "Pass version_id to inspect a specific version instead. Pass version_id " +
       "and compare_with_version_id to get a plain-text line diff between two " +
       "versions. Pass include_versions to also return the version history. To " +
@@ -3026,10 +3224,7 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Set a document property cell. Pass document_id, property_id from " +
-      "list_properties, and content matching the property's type: 'text' string; " +
-      "'single-select' string or null; 'multi-select' string array; 'date' ISO value " +
-      "or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+      "Set a document property with expected_field_id. Empty content clears the cell.",
     inputSchema: setFieldValueArgsSchema,
     // Not idempotent: writeFieldValue unconditionally deletes/reinserts and
     // reindexes the cell and records a fresh audit event + updatedAt bump on

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { Temporal } from "@stll/time";
 
+import { DOUBLE_PRESS_MS } from "../../src/components/billing/single-click";
 import { apiPost, apiPut } from "./api";
 import type { ApiOk } from "./route-mock";
 import { expect } from "./test";
@@ -35,6 +36,19 @@ export const expectAmount = async (
       options,
     )
     .toBe(minorUnits);
+};
+
+/**
+ * Presses a button that stands where the last one was pressed. The composer
+ * takes two presses at one point in quick succession as one double click, so
+ * this one comes after that time, as a person's next decision does.
+ */
+export const pressNext = async (
+  button: Locator,
+  options?: { timeout: number },
+) => {
+  await button.page().waitForTimeout(DOUBLE_PRESS_MS + 50);
+  await button.click(options);
 };
 
 type BilledMatterOptions = {

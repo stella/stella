@@ -26,6 +26,7 @@ import type { createEntityWithReceipt } from "@/api/lib/entities/create-entity-w
 import type {
   createEntityFromBuffer,
   createEntityFromBufferOnce,
+  createEntityFromBufferWithId,
 } from "@/api/lib/entities/create-from-buffer";
 import type { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
@@ -41,6 +42,7 @@ const WRITERS = new Set([
   "writeFileVersion",
   "createEntityFromBuffer",
   "createEntityFromBufferOnce",
+  "createEntityFromBufferWithId",
   "createEntityWithReceipt",
   "createEntityVersionFromBuffer",
 ]);
@@ -108,8 +110,6 @@ const EXPECTED_SITES: Record<string, string> = {
   "src/lib/entity-versions/write-file-version.ts:fileContentWithMintedObject:0":
     "encryption",
   "src/lib/files/pdf-signing/finalize.ts:createEntityVersionFromBuffer:0":
-    "serverBuiltFileEncryption()",
-  "src/lib/flows/flow-executor.ts:createEntity:0":
     "serverBuiltFileEncryption()",
   "src/lib/recording-transcription/run-queue.ts:createEntityFromBuffer:0":
     "serverBuiltFileEncryption()",
@@ -419,6 +419,9 @@ const writerInputsRequireEncryption: {
   createEntityFromBufferOnce: RequiresEncryption<
     InputOf<typeof createEntityFromBufferOnce>
   >;
+  createEntityFromBufferWithId: RequiresEncryption<
+    InputOf<typeof createEntityFromBufferWithId>
+  >;
   createEntityWithReceipt: RequiresEncryption<
     InputOf<typeof createEntityWithReceipt>
   >;
@@ -432,6 +435,7 @@ const writerInputsRequireEncryption: {
 } = {
   createEntityFromBuffer: true,
   createEntityFromBufferOnce: true,
+  createEntityFromBufferWithId: true,
   createEntityWithReceipt: true,
   createEntityVersionFromBuffer: true,
   fileContentWithMintedObject: true,

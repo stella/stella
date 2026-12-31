@@ -149,11 +149,8 @@ test("full birth dates use the calendar and preserve the stored date precision",
   expect(
     screen.queryByPlaceholderText(messages.contacts.fields.month),
   ).toBeNull();
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /Date of birth/u }));
-  });
   const date = screen.getByRole("textbox", { name: /Date of birth/u });
-  expect(date).toHaveProperty("value", "1984-03-12");
+  expect(date).toHaveProperty("value", "March 12, 1984");
   await act(async () => {
     fireEvent.change(date, { target: { value: "2000-02-29" } });
   });
@@ -222,18 +219,14 @@ test.each(["en", "ar"])(
   async (locale) => {
     await mount({ locale });
     const catalog = locale === "ar" ? arabicMessages : messages;
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: new RegExp(catalog.common.anonymizationLabels.dateOfBirth, "u"),
-        }),
-      );
-    });
     const date = screen.getByRole("textbox", {
       name: catalog.common.anonymizationLabels.dateOfBirth,
     });
     await act(async () => {
       fireEvent.change(date, { target: { value: "9999-01-01" } });
+    });
+    await act(async () => {
+      fireEvent.blur(date);
     });
     expect(date.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toBe(

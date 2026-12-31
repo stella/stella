@@ -5,8 +5,8 @@ import type * as React from "react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import { dialogViewportRef } from "../lib/dialog-viewport";
 import {
-  dialogViewportRef,
   NOTICE_ROOM_CORNER_CLASS_NAME,
   NOTICE_ROOM_TOP_EDGE_CLASS_NAME,
 } from "../lib/notice-room";
@@ -21,6 +21,7 @@ import {
 } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { FooterDecisions } from "./footer-decisions";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
@@ -116,9 +117,11 @@ const SheetPopup = ({
     <SheetViewport ref={dialogViewportRef} side={side} variant={variant}>
       <SheetPrimitive.Popup
         className={cn(
-          "bg-popover text-popover-foreground relative flex max-h-full min-h-0 w-full min-w-0 flex-col shadow-lg/5 transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          "bg-popover text-popover-foreground shadow-popup before:shadow-edge relative flex max-h-full min-h-0 w-full min-w-0 flex-col transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden",
           DIALOG_MOTION.sheetPopup,
           DIALOG_MOTION.sheetSide[side],
+          // Content as tall as the popup gives way to a page notice beside it.
+          "[&>.h-full]:min-h-0",
           // The popup paints to the screen edge it is attached to; its content
           // stays clear of the notch and the home indicator on that edge.
           // After cn merges width overrides, an unconstrained w-full popup
@@ -183,6 +186,7 @@ const SheetHeader = ({ className, ...props }: React.ComponentProps<"div">) => (
 );
 
 const SheetFooter = ({
+  children,
   className,
   variant = "default",
   ...props
@@ -199,7 +203,9 @@ const SheetFooter = ({
     )}
     data-slot="sheet-footer"
     {...props}
-  />
+  >
+    <FooterDecisions close={SheetClose}>{children}</FooterDecisions>
+  </div>
 );
 
 const SheetTitle = ({ className, ...props }: SheetPrimitive.Title.Props) => (

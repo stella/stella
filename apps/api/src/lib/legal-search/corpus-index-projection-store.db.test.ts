@@ -1228,13 +1228,15 @@ test("a superseded cancel of a state that still wants the revision backs it off 
       at,
     ),
   ).toEqual({ cancelled: 1, leaseLost: 0, backedOff: 1, notSuperseded: 1 });
-  expect(await decisionState()).toMatchObject({
-    workStatus: "retry_scheduled",
-    retryNotBefore: new Date(
-      at.getTime() + CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
-    ),
-    noProgressAttempts: 1,
-  });
+  expect(await decisionState()).toEqual(
+    expect.objectContaining({
+      workStatus: "retry_scheduled",
+      retryNotBefore: new Date(
+        at.getTime() + CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+      ),
+      noProgressAttempts: 1,
+    }),
+  );
   expect(await reservePass(at)).toEqual([]);
 });
 
@@ -1265,11 +1267,13 @@ test("a hand-back of a state waiting out a failure keeps the failure and the lat
     .set({ retryNotBefore: new Date(due.getTime() + 3_600_000) })
     .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
   await settleAt(again, HANDED_BACK, due);
-  expect(await decisionState()).toMatchObject({
-    retryNotBefore: new Date(due.getTime() + 3_600_000),
-    noProgressAttempts: 2,
-    lastFailureKind: "payload_unavailable",
-  });
+  expect(await decisionState()).toEqual(
+    expect.objectContaining({
+      retryNotBefore: new Date(due.getTime() + 3_600_000),
+      noProgressAttempts: 2,
+      lastFailureKind: "payload_unavailable",
+    }),
+  );
 });
 
 test("a cancel whose state moved past the revision leaves the moved state runnable", async () => {
@@ -2373,17 +2377,19 @@ test("an append start past the lease deadline records the expiry, not drift", as
   ]);
   // The run took the work and never started it: the state waits the
   // hand-back backoff instead of being reserved again at once.
-  expect(await decisionState()).toMatchObject({
-    workStatus: "retry_scheduled",
-    retryNotBefore: new Date(
-      Date.parse("2026-08-25T12:00:00.000Z") +
-        LEASE_MS +
-        1 +
-        CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
-    ),
-    noProgressAttempts: 1,
-    lastFailureKind: "handed_back",
-  });
+  expect(await decisionState()).toEqual(
+    expect.objectContaining({
+      workStatus: "retry_scheduled",
+      retryNotBefore: new Date(
+        Date.parse("2026-08-25T12:00:00.000Z") +
+          LEASE_MS +
+          1 +
+          CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+      ),
+      noProgressAttempts: 1,
+      lastFailureKind: "handed_back",
+    }),
+  );
 });
 
 test("an append start under a moved desired state records the drift", async () => {
@@ -2436,17 +2442,19 @@ test("a single append start past the lease deadline records the expiry", async (
   expect(await readCancelReason()).toEqual([
     { lastError: CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired },
   ]);
-  expect(await decisionState()).toMatchObject({
-    workStatus: "retry_scheduled",
-    retryNotBefore: new Date(
-      Date.parse("2026-08-25T12:00:00.000Z") +
-        LEASE_MS +
-        1 +
-        CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
-    ),
-    noProgressAttempts: 1,
-    lastFailureKind: "handed_back",
-  });
+  expect(await decisionState()).toEqual(
+    expect.objectContaining({
+      workStatus: "retry_scheduled",
+      retryNotBefore: new Date(
+        Date.parse("2026-08-25T12:00:00.000Z") +
+          LEASE_MS +
+          1 +
+          CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+      ),
+      noProgressAttempts: 1,
+      lastFailureKind: "handed_back",
+    }),
+  );
 });
 
 test("a rejected append start reads one clock, so a later expiry cannot take the blame", async () => {

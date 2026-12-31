@@ -6,6 +6,7 @@ import type {
   LegalAnswerBasis,
   LegalResolveResponse,
 } from "@stll/api-contract/legal-resolve";
+import { statedUntilFields } from "@stll/api-contract/legislation-expression";
 import {
   type HungarianActDesignation,
   hungarianDesignationWorkEli,
@@ -595,17 +596,28 @@ type CitedProvisionRead =
   | { type: "unchecked"; basis: LegalAnswerBasis };
 
 /** The wording's window under its own names and the published `inForce`. */
-const recordedWindow = ({
-  versionValidFrom: from,
-  versionValidTo: to,
-}: {
-  versionValidFrom: string | null;
-  versionValidTo: string | null;
-}) => ({
-  versionValidFrom: from,
-  versionValidTo: to,
-  inForce: { from, to },
-});
+const recordedWindow = (
+  document: Extract<
+    Awaited<ReturnType<typeof readPublicLegislationHandler>>,
+    { eli: string }
+  >,
+  day: string,
+) => {
+  const { versionValidFrom: from, versionValidTo: to, wordingCheck } = document;
+  const version = { ...document, claimCutoff: document.claimCutoff ?? null };
+  return {
+    versionValidFrom: from,
+    versionValidTo: to,
+    ...statedUntilFields(version),
+    inForce: { from, to },
+    documentStatus: document.status,
+    wordingCheck,
+    versionStatus:
+      wordingCheck === "date_unchecked"
+        ? wordingCheck
+        : versionStandingOn(version, day),
+  } as const;
+};
 
 type ReadCitedProvisionOptions = {
   anchorScheme: StatuteAnchorScheme;
@@ -983,13 +995,7 @@ const createLawResolver =
           readerUrl:
             preview.url ??
             panic("Resolved public-law provision has no reader URL"),
-          ...recordedWindow(document),
-          documentStatus: document.status,
-          wordingCheck: document.wordingCheck,
-          versionStatus:
-            document.wordingCheck === "date_unchecked"
-              ? "date_unchecked"
-              : versionStandingOn(document, legalDay),
+          ...recordedWindow(document, legalDay),
           // Clients of an earlier release draw this text as it is, so it
           // states its gaps itself.
           blocks: preview.blocks.map(({ gaps = [], text, ...block }) => ({

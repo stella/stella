@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import { isRegularlyCheckedSource } from "@/features/case-law/case-law-source-label.logic";
 import type { caseLawCorpusStatusOptions } from "@/features/case-law/queries/decisions";
 import type { TranslationKey } from "@/i18n/types";
 
@@ -65,7 +66,7 @@ export const caseLawFreshnessHeadline = ({
 export const SOURCES_BEHIND_SHOWN = 4;
 
 type CaseLawSourcesBehind = {
-  /** Sources expected to keep syncing: neither switched off nor fixed releases. */
+  /** Sources expected to keep syncing. */
   tracked: number;
   /** Of those, the ones that are current. */
   current: number;
@@ -75,15 +76,12 @@ type CaseLawSourcesBehind = {
 
 /**
  * The reader's next question after the headline: which sources are behind
- * it and since when. A switched-off source and a fixed release are not
- * behind anything, so they are neither counted nor listed.
+ * it and since when. Only a source checked regularly can fall behind.
  */
 export const caseLawSourcesBehind = (
   sources: readonly CaseLawStatusSource[],
 ): CaseLawSourcesBehind => {
-  const tracked = sources.filter(
-    ({ health }) => health.state !== "disabled" && health.state !== "snapshot",
-  );
+  const tracked = sources.filter(isRegularlyCheckedSource);
   const behind = tracked
     .filter(({ health }) => health.state !== "current")
     // ISO 8601 UTC instants compare correctly as strings.

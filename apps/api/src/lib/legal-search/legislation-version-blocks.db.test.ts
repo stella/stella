@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -125,7 +125,8 @@ test.each(CORPUS_STORAGE_MODES)(
   async (mode) => {
     const rows = await db
       .select(versionAstColumnsFor(mode))
-      .from(legislationDocuments);
+      .from(legislationDocuments)
+      .where(inArray(legislationDocuments.id, [STORED_ID, MIRRORED_ID]));
 
     expect(rows).toHaveLength(2);
     for (const row of rows) {
@@ -147,7 +148,8 @@ test.each(CORPUS_STORAGE_MODES)(
   async (mode) => {
     const rows = await db
       .select({ id: legislationDocuments.id, ...versionTextColumnsFor(mode) })
-      .from(legislationDocuments);
+      .from(legislationDocuments)
+      .where(inArray(legislationDocuments.id, [STORED_ID, MIRRORED_ID]));
 
     expect(rows).toHaveLength(2);
     for (const row of rows) {

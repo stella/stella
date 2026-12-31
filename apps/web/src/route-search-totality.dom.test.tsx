@@ -2,7 +2,6 @@ import { declareRouteShellProviderFixture as registerRouteShellProviderFixture }
 import { parseRouteSearch } from "@/route-search-params";
 
 await registerRouteShellProviderFixture({
-  mode: "public-knowledge",
   suite: "route-search",
   parseSearch: parseRouteSearch,
 });

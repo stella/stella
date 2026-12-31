@@ -24,6 +24,9 @@ const MAX_DICTATION_SAMPLES = MAX_TRANSCRIPTION_AUDIO_SECONDS * SAMPLE_RATE;
 /** Recording stops itself a second short of the most audio one transcription takes. */
 const DICTATION_MAX_MS = (MAX_TRANSCRIPTION_AUDIO_SECONDS - 1) * 1000;
 
+/** A recording this small holds container headers and at most a moment of audio. */
+const EMPTY_RECORDING_MAX_BYTES = 1024;
+
 /** A headset or a call can mute the microphone for a moment; that is not told. */
 const MICROPHONE_MUTED_GRACE_MS = 1000;
 
@@ -41,6 +44,7 @@ export type DictationRecording = {
 type DictationTranscribeOutcome =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "silent" }
+  | { readonly type: "too-long" }
   | { readonly type: "error"; readonly error: unknown };
 
 type DictationStartOutcome =
@@ -163,13 +167,18 @@ export const encodeWav = (samples: Float32Array, sampleRate: number): Blob => {
 };
 
 /** The browser's recording (WebM, Ogg or MP4) as mono 16 kHz WAV. */
-const recordingToWav = async (recording: Blob): Promise<File> => {
+const recordingToWav = async (recording: Blob): Promise<File | null> => {
   // Decoding in a context at 16 kHz resamples as it decodes.
   const decoded = await new OfflineAudioContext(
     1,
     1,
     SAMPLE_RATE,
   ).decodeAudioData(await recording.arrayBuffer());
+  // Background tabs can delay Stop. Never transcribe just the beginning
+  // and then discard the only copy of the rest.
+  if (decoded.length > MAX_DICTATION_SAMPLES) {
+    return null;
+  }
   const channels: Float32Array[] = [];
   for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
     channels.push(decoded.getChannelData(channel));
@@ -184,23 +193,30 @@ export const applyDictatedText = (
   controller: Pick<ChatEditorController, "editor" | "focus" | "setContent">,
   text: string,
   locale = "",
+  focus = true,
 ) => {
   const liveEditor = getLiveEditor(controller.editor);
   if (liveEditor === null) {
-    return;
+    return false;
   }
   if (liveEditor.isEmpty) {
     controller.setContent(composerText(text));
-    controller.focus();
-    return;
+    if (focus) {
+      controller.focus();
+    }
+    return true;
   }
   const before = liveEditor.getText();
   const joined = joinDictation({ before, text, names: [], locale });
   if (joined.text === "" && joined.erase === 0) {
-    liveEditor.chain().focus("end").run();
-    return;
+    return !focus || liveEditor.chain().focus("end").run();
   }
-  const chain = liveEditor.chain().focus("end");
+  const chain = liveEditor
+    .chain()
+    .setTextSelection(liveEditor.state.doc.content.size - 1);
+  if (focus) {
+    chain.focus("end");
+  }
   if (joined.erase > 0) {
     const textEnd = Math.max(1, liveEditor.state.doc.content.size - 1);
     const tail = liveEditor.state.doc.textBetween(
@@ -214,18 +230,24 @@ export const applyDictatedText = (
   if (joined.text !== "") {
     chain.insertContent({ type: "text", text: joined.text });
   }
-  chain.run();
+  return chain.run();
 };
 
 export const transcribeDictationAudio = async ({
   audio,
   context,
+  signal,
 }: {
+  signal: AbortSignal;
   audio: Blob;
   context: Pick<ComposerContextMenuProps, "threadRef"> | undefined;
 }): Promise<DictationTranscribeOutcome> => {
   const result = await Result.tryPromise(async () => {
     const file = await recordingToWav(audio);
+    signal.throwIfAborted();
+    if (file === null) {
+      return null;
+    }
     return await invokeCapability("dictation.transcribe", async (request) =>
       api.dictation.transcribe.post(
         {
@@ -234,12 +256,23 @@ export const transcribeDictationAudio = async ({
             ? { matterId: context.threadRef.workspaceId }
             : {}),
         },
-        request,
+        { ...request, fetch: { signal } },
       ),
     );
   });
   if (Result.isError(result)) {
+    // A recorder stopped before its first audio packet hands over headers
+    // alone, which no browser decodes.
+    if (
+      audio.size <= EMPTY_RECORDING_MAX_BYTES &&
+      readErrorName(result.error) === "EncodingError"
+    ) {
+      return { type: "silent" };
+    }
     return { type: "error", error: result.error };
+  }
+  if (result.value === null) {
+    return { type: "too-long" };
   }
   if (result.value.error) {
     return { type: "error", error: toAPIError(result.value.error) };

@@ -2,6 +2,11 @@ import { panic } from "better-result";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
+  lifecycleIn,
+  lifecycleIs,
+  lifecycleIsNot,
+} from "@/api/db/literal-comparison";
+import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -26,9 +31,6 @@ import {
   corpusIndexProjectionErasureIsPending,
   corpusIndexProjectionIntentIsOutstanding,
   corpusIndexProjectionProducesAppend,
-  lifecycleIn,
-  lifecycleIs,
-  lifecycleIsNot,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 

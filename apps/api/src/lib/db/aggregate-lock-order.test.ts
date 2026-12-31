@@ -6,6 +6,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   aggregateExecutionRows,
   aggregateFences,
@@ -21,8 +22,14 @@ import {
   lockCaseLawKeys,
   lockCitationGraphGate,
   lockCitationGraphGateWithin,
+  lockDepartingOrganizations,
+  lockDepartingOrganizationWithHoldFence,
+  lockDepartingTimePolicies,
+  lockDepartingTimerOwner,
+  lockTimerOwner,
   lockWorkspaceLifecycle,
   lockWorkspaceLifecycles,
+  orderTimePolicyBeforeTimers,
   ROW_LOCK_MODES,
   tryLockCaseLawKey,
   withAggregateLock,
@@ -476,6 +483,128 @@ const savepointParent = (tx: RecorderTx) => ({
   rollback: () => undefined,
   transaction: async <Value>(run: (savepoint: RecorderTx) => Promise<Value>) =>
     await run({ execute: tx.execute }),
+});
+
+describe("time policy before a member's timers", () => {
+  const INVERSION =
+    "Take the organization's time policy before a member's timers";
+  const timerOwner = () => ({
+    organizationId: aggregateFences().workspace.id.organizationId,
+    userId: toSafeId<"user">("timer-owner"),
+  });
+  const departure = (organizationId: SafeId<"organization">) =>
+    ({ organizationIds: [organizationId], wait: "block" }) as const;
+
+  test("the policy refuses before its statement while only the timers are held", async () => {
+    const owner = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await lockTimerOwner(tx, owner);
+    expect(() => {
+      orderTimePolicyBeforeTimers(tx, owner.organizationId);
+    }).toThrow(INVERSION);
+    expect(
+      await rejectionOf(
+        lockDepartingTimePolicies({ tx, ...departure(owner.organizationId) }),
+      ),
+    ).toMatchObject({ message: INVERSION });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("the policy, the timers and the policy again run", async () => {
+    const owner = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await lockDepartingTimePolicies({
+      tx,
+      ...departure(owner.organizationId),
+    });
+    await lockDepartingTimerOwner(tx, owner);
+    await lockDepartingTimePolicies({
+      tx,
+      ...departure(owner.organizationId),
+    });
+    orderTimePolicyBeforeTimers(tx, owner.organizationId);
+    expect(
+      statements.map(({ sql }) => /FROM "public"\."(\w+)"/u.exec(sql)?.[1]),
+    ).toEqual(["organization", "organization_settings", undefined]);
+  });
+
+  test("the organization's row refuses once its settings are held", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    expect(
+      await rejectionOf(
+        lockDepartingTimePolicies({ tx, ...departure(organizationId) }),
+      ),
+    ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("a removal takes the organization with its hold fence, then the settings", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await lockDepartingOrganizationWithHoldFence(tx, organizationId);
+    await lockDepartingTimePolicies({ tx, ...departure(organizationId) });
+    expect(statements).toHaveLength(2);
+    expect(statements[0]?.sql).toMatch(
+      /FOR KEY SHARE\) ordered .*pg_advisory_xact_lock_shared/u,
+    );
+    expect(statements[1]?.sql).toContain("organization_settings");
+  });
+
+  test("the organization and its fence refuse once the settings are held", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    await withAggregateLock({
+      aggregate: "organizationSettings",
+      id: organizationId,
+      mode: "share",
+      tx,
+    });
+    expect(
+      await rejectionOf(
+        lockDepartingOrganizationWithHoldFence(tx, organizationId),
+      ),
+    ).toMatchObject({ message: "Aggregate lock rank inversion" });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("the organizations held once are not locked again", async () => {
+    const { organizationId } = timerOwner();
+    const { tx, statements } = aggregateRecorder();
+    const organizations = departure(organizationId);
+    await lockDepartingOrganizations({ tx, ...organizations });
+    await lockDepartingOrganizations({ tx, ...organizations });
+    expect(statements).toHaveLength(1);
+    await lockDepartingTimePolicies({ tx, ...organizations });
+    expect(statements).toHaveLength(2);
+  });
+
+  test("a departure without the policy may not take the timers", async () => {
+    const { tx, statements } = aggregateRecorder();
+    expect(
+      await rejectionOf(lockDepartingTimerOwner(tx, timerOwner())),
+    ).toMatchObject({
+      message: "A departure takes the time policy before the member's timers",
+    });
+    expect(statements).toHaveLength(0);
+  });
+
+  test("timers locked in a savepoint count for its parent", async () => {
+    const owner = timerOwner();
+    const parent = savepointParent(aggregateRecorder().tx);
+    await withAggregateSavepoint(parent, async (tx) => {
+      await lockTimerOwner(tx, owner);
+    });
+    expect(() => {
+      orderTimePolicyBeforeTimers(parent, owner.organizationId);
+    }).toThrow(INVERSION);
+  });
 });
 
 describe("matter key before matter row", () => {

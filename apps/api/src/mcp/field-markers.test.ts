@@ -67,4 +67,20 @@ describe("values protected through anonymization", () => {
       AnonymizedFieldBoundaryError,
     );
   });
+
+  test("takes any number of values and hides those the fields hold", () => {
+    const values = Array.from(
+      { length: 200_000 },
+      (_, index) => `[PERSON_${index + 1}]`,
+    );
+    const fields = ["[PERSON_1] met [PERSON_199999].", "Nobody."];
+    const protectedInput = Result.unwrap(
+      protectValuesForAnonymization({ fields, values }),
+    );
+
+    expect(protectedInput.fields.join("")).not.toContain("PERSON");
+    expect(
+      Result.unwrap(protectedInput.restore(protectedInput.fields)),
+    ).toEqual(fields);
+  });
 });

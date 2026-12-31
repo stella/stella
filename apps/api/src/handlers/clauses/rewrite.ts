@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * AI assist for clause authoring: revise a clause body's prose in place,
  * guided by the clause's usage notes and a free-text instruction from the
@@ -12,8 +13,6 @@
  * authored. Reuses the `generateTanStackObjectForTask` structured-output
  * pattern (see suggest-template-fields).
  */
-
-import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
@@ -41,8 +40,14 @@ import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-erro
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import { requestTimeoutFor } from "@/api/lib/load/request-time-limits";
+import {
+  type DocumentPrompt,
+  documentPrompt,
+  promptDirective,
+} from "@/api/lib/prompt-safety";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const REWRITE_TIMEOUT_MS = 45_000;
 
@@ -83,7 +88,7 @@ const buildPrompt = ({
   instruction,
   usageNotes,
   title,
-}: BuildPromptArgs): string => {
+}: BuildPromptArgs): DocumentPrompt => {
   const context: string[] = [];
   if (title) {
     context.push(`Clause title: ${title}`);
@@ -94,8 +99,8 @@ const buildPrompt = ({
     );
   }
   const prefix = context.length > 0 ? `${context.join("\n")}\n\n` : "";
-  return `${prefix}Revise the clause below according to this instruction:
-${instruction}
+  return documentPrompt`${prefix}Revise the clause below according to this instruction:
+${promptDirective(instruction)}
 
 Return revised text ONLY for the numbered paragraphs you actually change, each as { index, text } reusing the SAME index. Omit paragraphs you leave unchanged. Keep every {{ ... }} marker verbatim, and do not add or remove paragraphs.
 
@@ -190,7 +195,7 @@ export const createRewriteClause = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "clauses.rewrite",
         modelTask: "short-text",
@@ -229,7 +234,7 @@ export const createRewriteClause = (
                   instruction: body.instruction,
                   usageNotes: body.usageNotes,
                   title: body.title,
-                }),
+                }) satisfies DocumentPrompt,
                 outputSchema: rewriteOutputSchema,
                 serviceTier: "standard",
                 deadlineMs,

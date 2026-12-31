@@ -126,6 +126,7 @@ const NewInvoiceComposer = ({ grant, workspaceId }: NewInvoiceProps) => {
       {opening && readProblem === null && <InvoiceComposerSkeleton />}
       {!opening && (
         <InvoiceComposer
+          activityGrant={grant}
           grant={grant}
           onSaveProgress={onSaveProgress}
           prefill={work}

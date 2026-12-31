@@ -169,6 +169,7 @@ export const useCreatePropertiesBatch = ({
 };
 
 type UpdatePropertyVars = {
+  expectedUpdatedAt: string;
   workspaceId: string;
   propertyId: string;
   name: string;
@@ -186,17 +187,21 @@ export const useUpdateProperty = () => {
 
   return useResourceMutation({
     resource: { mutation: "updateProperty" },
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     mutationFn: async ({
       workspaceId,
       propertyId,
       name,
       content,
       tool,
+      expectedUpdatedAt,
     }: UpdatePropertyVars) => {
       const response = await api
         .properties({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .property({ propertyId: toSafeId<"property">(propertyId) })
         .post({
+          expectedUpdatedAt,
           name,
           content,
           tool:

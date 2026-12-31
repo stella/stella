@@ -15,13 +15,17 @@ import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { LIMITS } from "@/api/lib/limits";
 import * as tanstackModels from "@/api/lib/tanstack-ai-models";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
+import * as decisions from "@/api/lib/workflow/decisions/decide";
 import * as decisionModel from "@/api/lib/workflow/decisions/decision-model";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createScopedDbMock,
+  createSelectQueryMock,
+} from "@/api/tests/scoped-db-mock";
 
 import {
   createTemplateAuthoringTools,
@@ -67,6 +71,7 @@ const stubSafeDb = () => {
 describe("createTemplateTools", () => {
   test("registers list, describe, read and fill template tools", () => {
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb([]),
@@ -87,6 +92,7 @@ describe("createTemplateTools", () => {
   // `suggest_template_fields` belongs to `createTemplateAuthoringTools` instead.
   test("does not register the authoring-only suggest tool", () => {
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb([]),
@@ -106,6 +112,7 @@ describe("createTemplateTools", () => {
     ];
     let findManyOptions: unknown;
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb(rows, (options) => {
@@ -138,6 +145,7 @@ describe("read_template", () => {
       query: { templates: { findFirst } },
     });
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu",
       scopedDb,
@@ -220,7 +228,7 @@ describe("fill_template grades the fill", () => {
     aiPrompt: "Is this a consumer contract?",
   };
 
-  const gatedDocx = async (): Promise<Uint8Array> => {
+  const gatedDocx = async (field = conditionField): Promise<Uint8Array> => {
     const body = [
       "Preamble.",
       "{% if is_consumer %}",
@@ -243,25 +251,26 @@ describe("fill_template grades the fill", () => {
       [],
       [
         {
-          path: conditionField.path,
+          path: field.path,
           expression: undefined,
-          filters: filtersFromFieldConfig(conditionField),
+          filters: filtersFromFieldConfig(field),
         },
       ],
     );
     return new Uint8Array(file.bytes);
   };
 
-  /** Run fill_template over `docx` behind `thirdPartyBoundary` with no AI
-   *  backend of any tier, returning the tool result and the fill rows. */
+  /** Run fill_template over `docx` with the turn's send mode. */
   const runFill = async ({
     docx,
     values,
     thirdPartyBoundary,
+    decisionBackend = false,
   }: {
     docx: Uint8Array;
     values: Record<string, unknown>;
     thirdPartyBoundary: ChatThirdPartyBoundary;
+    decisionBackend?: boolean;
   }) => {
     const providerSpy = spyOn(
       tanstackModels,
@@ -270,12 +279,29 @@ describe("fill_template grades the fill", () => {
     const decisionSpy = spyOn(
       decisionModel,
       "hasInstanceDecisionModel",
-    ).mockReturnValue(false);
+    ).mockReturnValue(decisionBackend);
     const fakeS3 = startFakeS3();
     try {
       fakeS3.put("stella", s3Key, docx);
       const rows: Record<string, unknown>[] = [];
-      const { scopedDb } = createScopedDbMock({
+      const { scopedDb, safeDb } = createScopedDbMock({
+        select: () =>
+          createSelectQueryMock([
+            {
+              id: toSafeId<"agentSkill">("skl_consumer"),
+              slug: "consumer-contracts",
+              name: "Consumer contracts",
+              description: "Determine whether the buyer is a consumer.",
+              scope: "private",
+              origin: "authored",
+              command: null,
+              invocation: "manual",
+              metadata: {},
+              version: "1",
+              compatibility: null,
+              license: null,
+            },
+          ]),
         query: {
           templates: {
             findFirst: async () => ({
@@ -304,10 +330,11 @@ describe("fill_template grades the fill", () => {
         }),
       });
       const tools = createTemplateTools({
+        workspaceId: null,
         orgAIConfig: null,
         managedAIResidency: "eu" as const,
         scopedDb,
-        safeDb: stubSafeDb,
+        safeDb,
         organizationId: orgId,
         modelAdmission: testModelAdmission(orgId),
         userId,
@@ -325,6 +352,55 @@ describe("fill_template grades the fill", () => {
       decisionSpy.mockRestore();
     }
   };
+
+  const anonymizedBoundary = () =>
+    createChatThirdPartyBoundary({
+      anonymizeFields: async ({ fields }: { fields: string[] }) =>
+        Result.ok({ entityCount: 0, fields, redactionMap: new Map() }),
+      anonymizationScopeId: "workspace-A",
+      organizationId: orgId,
+      scopedDb: createScopedDbMock({}).scopedDb,
+      sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
+      threadRestorations: [],
+    });
+
+  test("only a raw chat offers skill reads to a linked template condition", async () => {
+    const docx = await gatedDocx({
+      ...conditionField,
+      aiPrompt:
+        "Is this a consumer contract under [Consumer contracts](#stella-skill-ref=consumer-contracts)?",
+    });
+    const decide = spyOn(decisions, "decide").mockResolvedValue({
+      state: "undecided",
+      reason: "refusal",
+      source: "generative",
+      confidence: null,
+      model: null,
+    });
+    try {
+      for (const thirdPartyBoundary of [
+        { type: "raw" } as const,
+        anonymizedBoundary(),
+      ]) {
+        await runFill({
+          docx,
+          values: {},
+          thirdPartyBoundary,
+          decisionBackend: true,
+        });
+      }
+      expect(decide).toHaveBeenCalledTimes(2);
+      expect(
+        decide.mock.calls.map(
+          ([{ generation }]) =>
+            generation?.tools?.map(({ name }) => String(name)) ?? [],
+        ),
+      ).toEqual([["load-skill", "read-skill-resource"], []]);
+    } finally {
+      decide.mockRestore();
+    }
+  });
 
   test("an undecided AI condition records and returns the fill as partial", async () => {
     const { result, rows } = await runFill({
@@ -365,22 +441,12 @@ describe("fill_template grades the fill", () => {
       "[Content_Types].xml",
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
     );
-    const thirdPartyBoundary = createChatThirdPartyBoundary({
-      anonymizeFields: async ({ fields }: { fields: string[] }) =>
-        Result.ok({ entityCount: 0, fields, redactionMap: new Map() }),
-      anonymizationScopeId: "workspace-A",
-      organizationId: orgId,
-      scopedDb: createScopedDbMock({}).scopedDb,
-      sendMode: CHAT_SEND_MODE.anonymized,
-      threadRestorations: [],
-    });
-
     // A placeholder the turn never sent cannot be restored, so the document
     // carries the placeholder instead of a name.
     const { result, rows } = await runFill({
       docx: await zip.generate({ compression: "store" }),
       values: { party_name: "[PERSON_4]" },
-      thirdPartyBoundary,
+      thirdPartyBoundary: anonymizedBoundary(),
     });
 
     expect(result).toMatchObject({
@@ -403,6 +469,7 @@ describe("fill_template grades the fill", () => {
 describe("createTemplateAuthoringTools", () => {
   test("registers the suggest-fields authoring tool", () => {
     const tools = createTemplateAuthoringTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       safeDb: stubSafeDb,
@@ -436,10 +503,12 @@ describe("createTemplateAuthoringTools", () => {
       organizationId: orgId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const sentTexts: string[] = [];
     const tools = createTemplateAuthoringTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       safeDb: stubSafeDb,

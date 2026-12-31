@@ -43,6 +43,7 @@ import type {
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { checkRulingWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
@@ -57,6 +58,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   admitDecisionRowWrite,
+  isSolePublisherHostTx,
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
@@ -85,7 +87,10 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawFallbackIdentities,
+  lockCaseLawSourceRows,
+} from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
@@ -102,6 +107,8 @@ import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/c
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+
+import { replacementProof } from "../reread-proof";
 
 /**
  * The columns of a row inserted already settled: the pointers to its staged
@@ -424,6 +431,9 @@ const refreshDecisionRowTx = async (
     });
   }
 
+  if (inputProvenance.type === "stored" && inputProvenance.replacement) {
+    return null;
+  }
   const refreshedAliases = fallbackAliasRows(write, existing.id, existing);
   if (refreshedAliases.length > 0) {
     await tx
@@ -703,6 +713,17 @@ const writeDecisionRow = async (
       composedSupplements,
       inputProvenance,
     } = write;
+    const { replacement, replayCaseNumber } =
+      inputProvenance.type === "stored" ? inputProvenance : {};
+    if (replacement) {
+      // The ledger needs UPDATE. Upgrading a projection share after the
+      // decision lock can wait on an attachment taking those locks in order.
+      await lockCaseLawSourceRows({
+        tx,
+        sourceIds: [sourceId],
+        strength: "update",
+      });
+    }
     unclaimStagedCorpus(write);
     const unread = await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
@@ -770,10 +791,6 @@ const writeDecisionRow = async (
       ) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
-      const replacement =
-        inputProvenance.type === "stored"
-          ? inputProvenance.replacement
-          : undefined;
       const prior =
         replacement === undefined
           ? null
@@ -784,6 +801,27 @@ const writeDecisionRow = async (
             });
       if (replacement !== undefined && prior === null) {
         return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
+      const { result, persistedDecisionDate } = write;
+      if (
+        !staleDatePolicyBasis &&
+        replacedState &&
+        (await checkRulingWriteTx(tx, {
+          id: existing.id,
+          binding: { where },
+          stored: replacedState,
+          incoming: result,
+          check: write.heldDecisionCheck && {
+            ...write.heldDecisionCheck,
+            isSolePublisherHostTx,
+          },
+          sourceId,
+          printedCaseNumber: write.printedCaseNumber,
+          decisionDate: persistedDecisionDate,
+          replayCaseNumber,
+        })) === "conflict"
+      ) {
+        return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations
@@ -821,12 +859,24 @@ const writeDecisionRow = async (
       });
       if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
         if (replacement !== undefined && prior !== null) {
+          // A worker can disappear before it even reserves the mirror. Bind the
+          // complete first commit independently of the settled audit receipt.
+          const [proof] = await tx
+            .select(replacementProof)
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, existing.id));
+          const priorSnapshot = {
+            ...prior,
+            ...(proof ?? panic("Missing replacement")),
+          };
           await settleReplacementTx(tx, replacement.item, {
             state: "done",
-            priorSnapshot: prior,
+            priorSnapshot,
           });
         }
-        await clearOwnedUnreadDetail(tx, unread);
+        if (!replacement) {
+          await clearOwnedUnreadDetail(tx, unread);
+        }
       }
       return status;
     }

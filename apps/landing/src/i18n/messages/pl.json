@@ -16,7 +16,7 @@
     "startFree": "Zacznij za darmo"
   },
   "footer": {
-    "agent": "Agent AI",
+    "agent": "Czat z AI",
     "anonymization": "Anonimizacja",
     "connect": "Kontakt",
     "contact": "Skontaktuj się",
@@ -40,7 +40,7 @@
   "hero": {
     "badge": "Aktywnie rozwijany",
     "selfHost": "Self-hosting",
-    "subtitle": "Prawniczy obszar roboczy <gh>open source</gh>: sprawy, dokumenty, przegląd i agent AI, który odpowiada ze wskazaniem źródeł.",
+    "subtitle": "Prawniczy obszar roboczy <gh>open source</gh>: sprawy, dokumenty, przegląd i AI, która odpowiada ze wskazaniem źródeł.",
     "title": "Zaprzęgnij AI do każdej sprawy."
   },
   "home": {
@@ -54,7 +54,7 @@
     "subtitle": "Przenieś aktualny kontekst sprawy do narzędzi, w których pracujesz.",
     "title": "Twój obszar roboczy rozumie już MCP.",
     "toolsBody": "Wyszukuj, czytaj i wypełniaj szablony przez ten sam rejestr, z którego powstaje CLI aplikacji stella.",
-    "toolsTitle": "Narzędzia dla agentów AI."
+    "toolsTitle": "Narzędzia dla aplikacji AI."
   },
   "meta": {
     "homeDescription": "Prawniczy obszar roboczy open source dla kancelarii prawnych: sprawy, dokumenty, analiza umów i orzecznictwo. Hostuj sam albo w chmurze. AI płatna za użycie.",
@@ -89,16 +89,16 @@
     "product": "Produkt",
     "products": {
       "agent": {
-        "blurb": "Rozmawiaj ze swoimi sprawami, dokumentami, rejestrami i podłączonymi narzędziami w jednym miejscu. Agent AI pyta o zatwierdzenie i pokazuje podgląd źródeł, opiera odpowiedzi na cytowaniach, a rozszerzysz go o umiejętności i zewnętrzne konektory.",
-        "discover": "Poznaj Agenta AI",
-        "eyebrow": "Agent AI",
-        "title": "Agent AI, który działa w Twoich sprawach, plikach i narzędziach."
+        "blurb": "Rozmawiaj ze swoimi sprawami, dokumentami, rejestrami i podłączonymi narzędziami w jednym miejscu. AI pyta o zatwierdzenie i pokazuje podgląd źródeł, opiera odpowiedzi na cytowaniach, a rozszerzysz ją o umiejętności i zewnętrzne konektory.",
+        "discover": "Poznaj czat z AI",
+        "eyebrow": "Czat z AI",
+        "title": "AI, która działa w Twoich sprawach, plikach i narzędziach."
       },
       "anonymization": {
-        "blurb": "Usuń nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI, prosto z czatu i z przeglądu dokumentów, z zanonimizowanym wynikiem, który sprawdzisz, zanim cokolwiek pójdzie dalej.",
+        "blurb": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące. Wynik sprawdzisz przed wysłaniem.",
         "discover": "Poznaj Anonimizację",
         "eyebrow": "Anonimizacja",
-        "title": "Przygotuj materiały dla AI bez ujawniania danych identyfikujących."
+        "title": "Zastąp nazwiska i inne dane, zanim zobaczy je AI."
       },
       "cli-mcp": {
         "blurb": "Szukaj, czytaj i pracuj z aplikacją stella z wiersza poleceń albo z dowolnego klienta zgodnego z MCP. Oba interfejsy korzystają z tego samego rejestru możliwości, uprawnień i danych obszaru roboczego.",
@@ -113,7 +113,7 @@
         "title": "Edytuj dokumenty Word w przeglądarce, nie opuszczając sprawy."
       },
       "public-data": {
-        "blurb": "Orzecznictwo i rejestry spółek z oficjalnych źródeł publicznych, zbierane z zachowaniem struktury przez Legal Atlas w aplikacji stella. Przeczytaj orzeczenie, sprawdź spółkę, prześledź cytowania i powołaj się na dowolne z nich ze sprawy albo przekaż je agentowi AI.",
+        "blurb": "Orzecznictwo i rejestry spółek z oficjalnych źródeł publicznych, zbierane z zachowaniem struktury przez Legal Atlas w aplikacji stella. Przeczytaj orzeczenie, sprawdź spółkę, prześledź cytowania i powołaj się na dowolne z nich ze sprawy albo przekaż je AI.",
         "discover": "Poznaj Dane publiczne",
         "eyebrow": "Dane publiczne",
         "title": "Dane prawne gotowe do Twojej pracy."
@@ -161,7 +161,7 @@
           "title": "Działa we wszystkich Twoich sprawach"
         },
         "1": {
-          "body": "Dodaj dokumenty do rozmowy i poproś agenta AI, aby je przeczytał, porównał albo streścił.",
+          "body": "Dodaj dokumenty do czatu i poproś AI, aby je przeczytała, porównała albo streściła.",
           "title": "Czyta Twoje pliki"
         },
         "2": {
@@ -169,11 +169,11 @@
           "title": "Podłączone narzędzia"
         },
         "3": {
-          "body": "Agent AI pyta, zanim zadziała, więc każdy krok pozostaje pod Twoją kontrolą.",
+          "body": "AI pyta o zgodę, zanim zacznie działać. Ty decydujesz, co może robić bez pytania, i w każdej chwili możesz to zmienić.",
           "title": "Najpierw zatwierdzenie, potem działanie"
         },
         "4": {
-          "body": "Zobacz, co czyta agent AI: przy każdym kroku pokazuje podgląd źródła, na którym pracuje.",
+          "body": "Zobacz, co czyta AI: przy każdym kroku pokazuje podgląd źródła, na którym pracuje.",
           "title": "Podgląd źródeł"
         },
         "5": {
@@ -182,41 +182,41 @@
         }
       },
       "cta": {
-        "heading": "Powierz agentowi AI prawdziwą sprawę."
+        "heading": "Wypróbuj czat z AI na przykładzie prawdziwej sprawy."
       },
       "faqs": {
         "0": {
-          "answer": "Nie. Przed każdym działaniem prosi o zatwierdzenie i pokazuje podgląd źródła, które czyta, więc prześledzisz i potwierdzisz każdy krok.",
-          "question": "Czy agent AI działa samodzielnie?"
+          "answer": "Nie. Przed wykonaniem działania prosi o zatwierdzenie, chyba że zezwalasz już na takie działania. Pokazuje podgląd źródła, z którego czyta.",
+          "question": "Czy AI działa samodzielnie?"
         },
         "1": {
-          "answer": "Przez umiejętności (instrukcje i narzędzia wielokrotnego użytku) oraz zewnętrzne konektory zgodne z MCP. Jedno i drugie poszerza zasięg agenta AI, nie zmieniając samego czatu.",
+          "answer": "Przez umiejętności (instrukcje i narzędzia wielokrotnego użytku) oraz zewnętrzne konektory zgodne z MCP. Jedno i drugie poszerza zasięg AI, nie zmieniając samego czatu.",
           "question": "Jak dodać nowe możliwości?"
         },
         "2": {
           "answer": "Z Twoich spraw, plików, rejestrów i podłączonych narzędzi. Funkcje AI działają na Twoich własnych kluczach dostawcy, a odpowiedzi są poparte cytowaniami prowadzącymi do źródła.",
-          "question": "Skąd pochodzą jego odpowiedzi?"
+          "question": "Skąd pochodzą odpowiedzi?"
         }
       },
-      "metaDescription": "Rozmawiaj ze swoimi sprawami, dokumentami, rejestrami i narzędziami. Agent AI pyta o zatwierdzenie, cytuje źródła i rośnie o kolejne umiejętności.",
-      "metaTitle": "Agent AI dla prawników i kancelarii | stella",
+      "metaDescription": "Rozmawiaj ze swoimi sprawami, dokumentami, rejestrami i narzędziami. AI pyta o zatwierdzenie, cytuje źródła i rośnie o kolejne umiejętności.",
+      "metaTitle": "Czat z AI do spraw prawnych | stella",
       "quickAnswer": {
-        "answer": "Agent AI rozmawia z Twoimi sprawami, plikami, rejestrami firm i podłączonymi narzędziami. Przed działaniem prosi o zatwierdzenie, pokazuje podgląd źródła, które czyta, i opiera odpowiedzi na cytowaniach. Rozszerzysz go o umiejętności wielokrotnego użytku i zewnętrzne konektory zgodne z MCP.",
-        "question": "Co potrafi agent AI?"
+        "answer": "AI w czacie korzysta z Twoich spraw, plików, rejestrów firm i podłączonych narzędzi. Przed wykonaniem działania prosi o zatwierdzenie, chyba że zezwalasz już na takie działania. Pokazuje podgląd źródła, z którego czyta, i uzasadnia odpowiedzi cytatami. Rozszerzysz ją o umiejętności wielokrotnego użytku i zewnętrzne konektory zgodne z MCP.",
+        "question": "Co potrafi czat z AI?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Sprawy, dokumenty i kontakty w jednej rozmowie",
+            "0": "Sprawy, dokumenty i kontakty na jednym czacie",
             "1": "Dodaj dane firm i rejestrów do tego samego wątku",
-            "2": "Przekaż agentowi AI przegląd tabelaryczny i dopytuj"
+            "2": "Przekaż AI przegląd tabelaryczny i dopytuj"
           },
           "heading": "Jedno pytanie, cała sprawa"
         },
         "1": {
           "bullets": {
-            "0": "Każde działanie czeka na Twoje zatwierdzenie",
-            "1": "Podgląd źródła pokazuje, na czym oparty jest każdy krok",
+            "0": "Każde działanie czeka na Twoje zatwierdzenie, chyba że zezwalasz na nie z góry",
+            "1": "Podgląd źródła pokazuje, co AI przeczytała na każdym etapie",
             "2": "Cytowania otwierają dokument źródłowy we wskazanym fragmencie"
           },
           "heading": "Kontrola zostaje po Twojej stronie"
@@ -224,7 +224,7 @@
         "2": {
           "bullets": {
             "0": "Umiejętności to instrukcje i narzędzia do użycia w każdej sprawie",
-            "1": "Zewnętrzne konektory są zgodne z MCP, więc agent AI sięga po kolejne narzędzia",
+            "1": "Zewnętrzne konektory są zgodne z MCP, więc AI sięga po kolejne narzędzia",
             "2": "Nowe możliwości bez zmiany działania czatu"
           },
           "heading": "Poszerz go o umiejętności i konektory"
@@ -248,24 +248,24 @@
       },
       "capabilities": {
         "0": {
-          "body": "Usuwa nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI.",
-          "title": "Dane identyfikujące zostają poza AI"
+          "body": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące.",
+          "title": "Zastępuje nazwiska i inne dane"
         },
         "1": {
           "body": "Działa wprost na czacie i w przeglądzie dokumentów, a nie w osobnym narzędziu.",
           "title": "Działa w czacie i w przeglądzie"
         },
         "2": {
-          "body": "Dodaj własne terminy i listy nazw swojej organizacji, żeby ważne dla Ciebie nazwy zawsze zostały wychwycone.",
+          "body": "Dodaj nazwiska, nazwy i słowa, których stella ma zawsze szukać.",
           "title": "Twoje własne terminy"
         },
         "3": {
-          "body": "Pokazuje zanonimizowany dokument w kontekście, więc potwierdzasz, co opuszcza sprawę.",
+          "body": "Zanonimizowany dokument możesz przejrzeć przed wysłaniem. Dokładność nie wynosi 100%.",
           "title": "Wynik do sprawdzenia"
         }
       },
       "cta": {
-        "heading": "Trzymaj dane identyfikujące z dala od pracy z AI."
+        "heading": "Najpierw anonimizacja, potem AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Czy anonimizacja jest już dostępna?"
         },
         "1": {
-          "answer": "W przygotowaniu materiałów do pracy z AI bez ujawniania nazwisk, nazw organizacji ani danych identyfikujących, z zanonimizowanym wynikiem do sprawdzenia.",
+          "answer": "W przygotowaniu materiałów dla AI. Zastępuje znalezione nazwiska i inne dane, a wynik sprawdzisz przed wysłaniem.",
           "question": "W czym pomaga?"
         }
       },
-      "metaDescription": "Usuń nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI, prosto z czatu i przeglądu dokumentów, z wynikiem do sprawdzenia.",
+      "metaDescription": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące. Wprost na czacie i w przeglądzie dokumentów. Wynik sprawdzisz przed wysłaniem.",
       "metaTitle": "Anonimizacja dokumentów przed wysłaniem do AI | stella",
       "quickAnswer": {
-        "answer": "Usuwa nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do pracy z AI, i pokazuje zanonimizowany wynik, więc potwierdzasz, co opuszcza sprawę. Jest wbudowana wprost w czat i w przegląd dokumentów.",
+        "answer": "Zanim materiały trafią do AI, stella zastępuje znalezione w nich nazwiska, nazwy organizacji i dane identyfikujące, a wynik pokazuje Ci do sprawdzenia. Działa to wprost na czacie i w przeglądzie dokumentów.",
         "question": "Czym jest anonimizacja w aplikacji stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Nazwiska, nazwy organizacji i dane identyfikujące nie trafiają do AI",
+            "0": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące",
             "1": "Zbudowana z myślą o pracy prawników z AI, nie o ogólnym maskowaniu dokumentów",
             "2": "Przed kolejnym krokiem zostaje zanonimizowany dokument do sprawdzenia"
           },
@@ -335,7 +335,7 @@
           "title": "Uprawnienia obszaru roboczego obowiązują"
         },
         "4": {
-          "body": "Polecenia zwracają czytelny dla maszyn JSON dla skryptów i agentów AI oraz czytelny dla ludzi wynik w terminalu.",
+          "body": "Polecenia zwracają czytelny dla maszyn JSON dla skryptów i aplikacji AI oraz czytelny dla ludzi wynik w terminalu.",
           "title": "Ustrukturyzowane wyniki"
         },
         "5": {
@@ -363,7 +363,7 @@
       "metaDescription": "Szukaj, czytaj i pracuj z aplikacją stella z wiersza poleceń albo z klienta zgodnego z MCP. Oba interfejsy dzielą możliwości, uprawnienia i dane.",
       "metaTitle": "Serwer MCP i CLI dla kancelarii | stella",
       "quickAnswer": {
-        "answer": "To dwa interfejsy do tych samych możliwości aplikacji stella. CLI odwzorowuje rejestr narzędzi MCP jako polecenia, a serwer MCP pozwala zgodnym agentom AI i narzędziom pracować na sprawach, dokumentach, szablonach i publicznych danych prawnych, pod tymi samymi zasadami dostępu.",
+        "answer": "To dwa interfejsy do tych samych możliwości aplikacji stella. CLI odwzorowuje rejestr narzędzi MCP jako polecenia, a serwer MCP pozwala zgodnym aplikacjom AI i narzędziom pracować na sprawach, dokumentach, szablonach i publicznych danych prawnych, pod tymi samymi zasadami dostępu.",
         "question": "Czym są CLI i serwer MCP aplikacji stella?"
       },
       "sections": {
@@ -379,7 +379,7 @@
           "bullets": {
             "0": "Udostępnij sprawy, dokumenty, orzecznictwo, szablony i inne zatwierdzone narzędzia",
             "1": "Katalog możliwości i polecenia CLI powstają z jednego rejestru",
-            "2": "Podłącz zgodne agenty AI bez kopiowania danych prawnych do innego obszaru roboczego"
+            "2": "Podłącz zgodne aplikacje AI bez kopiowania danych prawnych do innego obszaru roboczego"
           },
           "heading": "Te same możliwości przez MCP"
         }
@@ -399,8 +399,8 @@
             "body": "Dodaj serwer i zaloguj się:"
           }
         },
-        "heading": "Podłącz agenta AI",
-        "intro": "Skieruj dowolnego klienta zgodnego z MCP na poniższy adres, a przy self-hostingu na ścieżkę /mcp Twojego serwera. Pierwsze połączenie otwiera logowanie w przeglądarce, a agent AI dostaje tylko te uprawnienia, które zatwierdzisz.",
+        "heading": "Podłącz aplikację AI",
+        "intro": "Skieruj dowolnego klienta zgodnego z MCP na poniższy adres, a przy self-hostingu na ścieżkę /mcp Twojego serwera. Pierwsze połączenie otwiera logowanie w przeglądarce, a aplikacja AI dostaje tylko te uprawnienia, które zatwierdzisz.",
         "outro": "Tak samo połączy się każdy klient obsługujący Streamable HTTP z OAuth 2.1. Wolisz terminal? Zainstaluj CLI i zaloguj się:"
       }
     },
@@ -470,7 +470,7 @@
           "question": "Czy mogę otworzyć ten sam dokument w Microsoft Word?"
         },
         "5": {
-          "answer": "Tak. Dokument należy do swojej sprawy, więc agent AI może go przeczytać i zaproponować poprawki jako śledzone zmiany w tym samym dokumencie.",
+          "answer": "Tak. Dokument należy do swojej sprawy, więc AI może go przeczytać i zaproponować poprawki jako śledzone zmiany w tym samym dokumencie.",
           "question": "Czy AI w aplikacji stella może pracować na dokumencie, który edytuję?"
         }
       },
@@ -496,7 +496,7 @@
             "0": "Przechodź między dokumentem a sprawą bez wgrywania kopii",
             "1": "Właściwości i wersje dokumentu zostają przy pliku",
             "2": "W razie potrzeby otwórz ten sam dokument przez mostek desktopowy",
-            "3": "Używaj dokumentu jako kontekstu dla agenta AI"
+            "3": "Używaj dokumentu jako kontekstu dla AI"
           },
           "heading": "Połączony z resztą sprawy"
         }
@@ -511,7 +511,7 @@
           "body": "Rozmawiaj o sprawach, plikach i źródłach, z zatwierdzeniami i cytowaniami."
         },
         "product:anonymization": {
-          "body": "Przygotuj wrażliwe materiały dla AI bez ujawniania danych identyfikujących."
+          "body": "Zastąp nazwiska i inne dane w poufnych materiałach, zanim zobaczy je AI."
         },
         "product:tabular-review": {
           "body": "Zamień zbiór dokumentów w tabelę przeglądu w sprawie."
@@ -539,7 +539,7 @@
           "title": "Według jurysdykcji"
         },
         "5": {
-          "body": "Powołaj się ze sprawy na dowolne źródło, żeby odpowiedzi agenta AI dało się do niego prześledzić.",
+          "body": "Powołaj się ze sprawy na dowolne źródło, żeby odpowiedzi AI dało się do niego prześledzić.",
           "title": "Podstawa odpowiedzi AI"
         }
       },
@@ -556,14 +556,14 @@
           "question": "Które jurysdykcje i rejestry są objęte?"
         },
         "2": {
-          "answer": "Tak. Dane publiczne przywołane ze sprawy stają się źródłem, na którym agent AI opiera odpowiedź: cytuje orzeczenie lub wpis, z których korzysta, więc jego odpowiedzi da się prześledzić.",
+          "answer": "Tak. Dane publiczne przywołane ze sprawy stają się źródłem, na którym AI opiera odpowiedź: cytuje orzeczenie lub wpis, z których korzysta, więc jej odpowiedzi da się prześledzić.",
           "question": "Czy AI może korzystać z tych danych?"
         }
       },
       "metaDescription": "Orzecznictwo i rejestry firm z oficjalnych źródeł publicznych. Czytaj orzeczenia, sprawdzaj firmy, śledź cytowania i dodawaj je wprost do sprawy.",
       "metaTitle": "Research prawniczy: orzecznictwo i rejestry firm | stella",
       "quickAnswer": {
-        "answer": "Dwa rodzaje. Oficjalne publiczne orzecznictwo, wczytane z zachowaniem struktury, więc przeczytasz i przeszukasz orzeczenia oraz prześledzisz ich cytowania. Oraz bezpośredni dostęp do krajowych rejestrów spółek i rejestrów handlowych, więc pobierzesz oficjalne dane o spółce prosto do sprawy. Jedno i drugie to źródła, które agent AI może cytować i na których opiera odpowiedzi.",
+        "answer": "Dwa rodzaje. Oficjalne publiczne orzecznictwo, wczytane z zachowaniem struktury, więc przeczytasz i przeszukasz orzeczenia oraz prześledzisz ich cytowania. Oraz bezpośredni dostęp do krajowych rejestrów spółek i rejestrów handlowych, więc pobierzesz oficjalne dane o spółce prosto do sprawy. Jedno i drugie to źródła, które AI może cytować i na których opiera odpowiedzi.",
         "question": "Jakie dane publiczne wnosi aplikacja stella?"
       },
       "sections": {
@@ -586,10 +586,10 @@
         "2": {
           "bullets": {
             "0": "Powołaj się ze sprawy na orzeczenie albo wpis o firmie",
-            "1": "Agent AI cytuje źródło, a nie parafrazę",
+            "1": "AI cytuje źródło, a nie parafrazę",
             "2": "Szukaj we wszystkich źródłach, nie tylko w jednym"
           },
-          "heading": "Jedno pewne źródło dla agenta AI"
+          "heading": "Jedno pewne źródło dla AI"
         }
       }
     },
@@ -602,7 +602,7 @@
           "body": "Rozmawiaj o sprawach, plikach i podłączonych źródłach, z zatwierdzeniami i podglądem źródeł."
         },
         "product:anonymization": {
-          "body": "Przygotuj wrażliwe materiały dla AI bez ujawniania danych identyfikujących."
+          "body": "Zastąp nazwiska i inne dane w poufnych materiałach, zanim zobaczy je AI."
         },
         "product:public-data": {
           "body": "Oficjalne orzecznictwo i rejestry firm, dostępne wprost w sprawie."
@@ -677,7 +677,7 @@
         "2": {
           "bullets": {
             "0": "Przeglądy należą do sprawy, obok jej plików i czatu",
-            "1": "Przekaż przegląd agentowi AI i dopytuj",
+            "1": "Przekaż przegląd AI i dopytuj",
             "2": "Wyeksportuj tabelę albo dopracowuj ją na miejscu"
           },
           "heading": "Jest tam, gdzie toczy się praca"
@@ -812,7 +812,7 @@
           "title": "Przegląd i research"
         },
         "3": {
-          "body": "Wprowadź agenta AI i narzędzia wiedzy do tego samego obszaru roboczego co Twoje pliki.",
+          "body": "Wprowadź AI i narzędzia wiedzy do tego samego obszaru roboczego co Twoje pliki.",
           "title": "Czat i narzędzia wiedzy"
         },
         "4": {
@@ -868,8 +868,8 @@
     }
   },
   "story": {
-    "agentBody": "Agent AI przeszukuje sprawę, czyta istotny tekst i odpowiada z cytatami, które otwierają źródło dokładnie we wskazanym fragmencie. Korzystaj z niego w aplikacji stella albo połącz go z narzędziami, z których już korzystasz.",
-    "agentEyebrow": "Agent AI",
+    "agentBody": "AI przeszukuje sprawę, czyta istotny tekst i odpowiada z cytatami, które otwierają źródło dokładnie we wskazanym fragmencie. Korzystaj z niej w aplikacji stella albo połącz ją z narzędziami, z których już korzystasz.",
+    "agentEyebrow": "Czat z AI",
     "agentTitle": "Wystarczy zapytać. Każda odpowiedź wskazuje źródło.",
     "bringEditorToFront": "Przenieś na wierzch edytor aplikacji stella",
     "bringTerminalToFront": "Przenieś na wierzch terminal aplikacji stella",
@@ -882,14 +882,14 @@
     "dataMainAlt": "Orzeczenie czeskiego Sądu Najwyższego 27 Cdo 59/2022 z numerowanymi akapitami, uwagą AI dotyczącą zagadnienia prawnego, zaznaczeniem, podkreśleniem, komentarzem prawnika i rozmową zawierającą dwa pytania i odpowiedzi z odnośnikami do źródeł.",
     "dataSupremeAlt": "Orzeczenie czeskiego Sądu Najwyższego 27 Cdo 1525/2025 z numerowanymi akapitami, uwagą AI dotyczącą zagadnienia prawnego, zaznaczeniem, podkreśleniem, komentarzem prawnika i rozmową zawierającą dwa pytania i odpowiedzi z odnośnikami do źródeł.",
     "dataTitle": "Orzecznictwo i rejestry pod ręką.",
-    "exploreAgent": "Poznaj agenta AI",
+    "exploreAgent": "Odkryj czat z AI",
     "exploreAnonymization": "Poznaj anonimizację",
     "explorePublicData": "Poznaj dane publiczne",
     "exploreTabularReview": "Poznaj przegląd tabelaryczny",
     "exploreTemplates": "Poznaj szablony",
     "exploreWorkspace": "Poznaj obszar roboczy",
     "eyebrow": "Połączony obszar roboczy",
-    "intro": "Materiały źródłowe, przegląd i gotowe dokumenty zostają w sprawie, a kolejne etapy korzystają z wcześniejszych. Pracuj nad sprawą z agentem AI i sprawdzaj każdy jego krok.",
+    "intro": "Materiały źródłowe, przegląd i gotowe dokumenty zostają w sprawie, a kolejne etapy korzystają z wcześniejszych. Pracuj nad sprawą z AI i sprawdzaj każdy jej krok.",
     "openEditor": "Otwórz edytor",
     "proofByokBody": "Używaj własnych kluczy dostawców do funkcji AI.",
     "proofByokTitle": "Własne modele",

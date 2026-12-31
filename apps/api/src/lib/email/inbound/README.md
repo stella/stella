@@ -44,15 +44,31 @@ Addresses use 32 random bytes encoded as 64 lowercase hexadecimal characters.
 
 Retain the raw source and queue delivery until the receiver returns success.
 A successful `dropped` result is terminal and should be acknowledged silently.
-Do not bounce, reply, or expose acceptance details to the sender. A Result error
-means the transport must retry with the same source. Use a bounded queue retry
+Do not bounce, reply, or expose acceptance details to the sender by email. Only a
+sender who passed the authentication and access checks is told, inside stella (see
+below). A `kept` result means that a check gave no answer on the last attempt, or
+that a filed email still waits for its attachments: leave the source and the queue
+message in place. A Result error means the transport must retry with the same source. Use a bounded queue retry
 policy and retain exhausted deliveries for operator repair; never acknowledge a
 failed filing. The development command leaves source-file retention to its caller.
 
 The record and each filer converge under unique keys. Matching extracts forwarded
 by colleagues share one record, retaining the initial delivery's authentication
 and recording each distinct filer. Intake is part of the key, so a direct delivery
-cannot merge with an extracted original. Attachment completion
+cannot merge with an extracted original.
+
+What a forwarder sent with an original (own text, further files) is a record of its
+own, filed in the original's transaction and linked to it in
+`correspondence_coverings`: both are filed or neither. An attached original leaves
+the covering's files; with a quoted original the files stay with the original,
+because the message does not say whose they are. The attachment limit counts both
+records together. A covering is always a direct delivery and an original never is,
+so links do not chain. The original is part of the covering's key: the same words sent
+with another original, or by themselves, are another record. The matter's list and
+activity show the original; the covering stays, as an entry of its own, once its
+original is gone.
+
+Attachment completion
 commits each document and ordinal link atomically through `createEntityFromBuffer`.
 A replay resumes missing ordinals, including after an uncertain commit. MIME parts
 are sorted by their content fingerprint, so reordered deliveries converge. A
@@ -62,12 +78,27 @@ extraction and derivative repair retain their existing durable recovery paths.
 
 Receipt-level virus verdicts fail closed. The existing upload scanner additionally
 checks attachment content before persistence. A transient delivery verifier or
-scanner failure is retryable. Provider GRAY/unknown authentication results do not prove
+scanner failure is retryable until the last receive. Provider GRAY/unknown authentication results do not prove
 alignment and are rejected. Provider integration must supply definitive verdicts.
 
-Rejected deliveries retain only sender, receipt time and a reason, once per
-matter/source digest. Matter members can read these through the bounded endpoint
-`GET /workspaces/:workspaceId/correspondence/drops`. Authentication failures include
+Emails not filed are listed with sender, receipt time and a reason, once per
+matter/source digest, and with the name of the attachment that caused it where the
+sender may file into the matter. Matter members can read these through the bounded
+endpoint `GET /workspaces/:workspaceId/correspondence/drops`.
+
+One person is told in stella, with one notification standing per sender, matter and
+hour (one withdrawn since does not silence the next): the member
+who sent the email, or whoever approved its shared mailbox; where that person can
+no longer open the matter, whoever set up its address, then its lead. An
+unauthenticated or unauthorized sender causes no notification.
+
+An email no check could answer for is listed as `check_unavailable` and kept. Once
+a repair files it, its entry and its notification go in the same transaction; a
+repair that refuses it settles the entry's reason without telling anyone again. An
+email whose record exists in the matter is kept, not listed, since the record may
+still wait for attachments; where its sender or address has lost the right to file,
+only if that same sender had filed it. A second copy of an email filed since loses
+its entry on its next delivery. Authentication failures include
 `configure_sender_spf_dkim_dmarc` as a setup hint. No subject or body is stored in
 this log. Unknown tokens have no matter in which to retain a log.
 Oversized provider objects stop streaming at the limit and become terminal
@@ -97,7 +128,12 @@ filed, duplicate, dropped, or the provider's setup notification. A malformed
 envelope, another topic or an unsupported notification type is logged as
 poison and left; so is a retryable error. Both return when their visibility
 timeout ends and reach the dead-letter queue after the redrive limit, where
-they remain for operator repair. A failed or cancelled delete leaves a filed
+they remain for operator repair. `INBOUND_MAIL_RECEIVES` must equal the queue's
+`maxReceiveCount`: on that receive a check without an answer ends as `kept`, which
+also leaves the message to the redrive and its source in the bucket. Sending it back
+from the dead-letter queue repeats the filing. That helps where our attachment
+scanner or signature check gave no answer; the provider's own verdicts are part of
+the notification and stay the same. A failed or cancelled delete leaves a filed
 message on the queue; its redelivery converges as a duplicate. Logs carry the
 queue message id, receive count and outcome, never subjects, bodies, addresses
 or tokens.

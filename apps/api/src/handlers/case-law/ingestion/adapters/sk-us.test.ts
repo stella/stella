@@ -49,12 +49,18 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
+registerSharedPublisherGate();
 const testFetchState = createTestFetch();
 
 const reconciliation = requireReconciliation(skUsAdapter);
@@ -440,11 +446,60 @@ const searchResponse = (stub: SearchStub): Response => {
 };
 
 type MockHandle = {
+  contents: string[];
   /** Listing queries: the crawl's own cost, excluding the facet reads. */
   calls: () => number;
   downloads: () => number;
   facetCalls: () => number;
 };
+
+test("two refused documents at one DMS endpoint store a hold before the third", async () => {
+  const documents = ["101", "102", "103"].map((documentId) => ({
+    ...PLENARY_OPINION,
+    documentId,
+  }));
+  const stub = mockFetch({
+    search: [{ type: "page", documents, numFound: 3 }],
+    supplementary: { content: { type: "status", status: 403 } },
+  });
+  let time = 1_800_000_000_000;
+  const now = () => time;
+  const store = publisherGateRedisFixture(now);
+  const page = await withPublisherGateFixture(
+    {
+      redis: () => store.redis,
+      now,
+      sleep: async (duration) => {
+        time += duration;
+      },
+    },
+    async () => await skUsAdapter.fetchPage("2021:0", {}),
+  );
+  expect(stub.contents).toHaveLength(2);
+  expect(stub.contents.at(0)).toContain('"documentId":"101"');
+  expect(stub.contents.at(1)).toContain('"documentId":"102"');
+  expect(page.isErr() ? page.error : undefined).toMatchObject({
+    stopKind: "publisher_refusal",
+  });
+  expect(store.cooldownUntil()).toBeGreaterThan(now());
+});
+
+test("repeat refusals for the same POST body count once", async () => {
+  const stub = mockFetch({
+    search: [
+      {
+        type: "page",
+        documents: [PLENARY_OPINION, PLENARY_OPINION],
+        numFound: 2,
+      },
+    ],
+    supplementary: { content: { type: "status", status: 403 } },
+  });
+  const page = await skUsAdapter.fetchPage("2021:0", {});
+  expect(stub.contents).toHaveLength(2);
+  expect(stub.contents.at(0)).toEqual(stub.contents.at(1));
+  expect(page.isOk()).toBe(true);
+});
 
 const mockFetch = ({
   dissenters = [],
@@ -459,6 +514,7 @@ const mockFetch = ({
     content: Buffer.from(DOCUMENT_XHTML).toBase64(),
   }),
 }: MockOptions): MockHandle => {
+  const contents: string[] = [];
   let searchCall = 0;
   let downloadCall = 0;
   let facetCall = 0;
@@ -492,6 +548,10 @@ const mockFetch = ({
         );
       }
       if (url.pathname === CONTENT_PATH) {
+        if (typeof init?.body !== "string") {
+          panic("Expected a serialized content request");
+        }
+        contents.push(init.body);
         return surfaceAnswer(
           supplementary.content,
           () => new Response(contentBody, { headers: JSON_HEADERS }),
@@ -519,6 +579,7 @@ const mockFetch = ({
     }),
   );
   return {
+    contents,
     calls: () => searchCall,
     downloads: () => downloadCall,
     facetCalls: () => facetCall,
@@ -974,7 +1035,11 @@ describe("sk-us listSlicePage", () => {
       reconciliation.listSlicePage({ slice: "2026-06", page: 0 }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({
+      _tag: "AdapterFetchError",
+      message: "SK ÚS search failed: 500",
+      stopKind: "source_unreachable",
+    });
     // Retried once, then surfaced: a slice recorded empty during an outage
     // would settle and never be walked again.
     expect(stub.calls()).toBe(2);
@@ -1165,7 +1230,11 @@ describe("sk-us listSlicePage", () => {
       await rejectionOf(
         reconciliation.listSlicePage({ slice: "2026-06", page: 0 }),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({
+      name: "PublisherPageError",
+      message: "Publisher page rejected: invalid-shape",
+      stopKind: "adapter_error",
+    });
   });
 });
 

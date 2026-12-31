@@ -1,22 +1,21 @@
+import { isPublicKnowledgeCrawlAllowed } from "@/lib/knowledge/public-knowledge-launch";
 import {
   createPublicCanonicalUrl,
   createPublicHead,
   type JsonLdObject,
   type PublicHeadInput,
 } from "@/lib/public-seo";
-import { isPublicToolsCrawlAllowed } from "@/lib/public-tools-launch";
 import { spdxLicenseUrl } from "@/lib/spdx-license";
 
-type PublicToolsHeadInput = Omit<PublicHeadInput, "crawlAllowed"> & {
-  crawlAllowed?: boolean;
-};
+type PublicToolsHeadInput = Omit<PublicHeadInput, "crawlAllowed">;
 
 export const createPublicToolsCanonicalUrl = createPublicCanonicalUrl;
 
-export const createPublicToolsHead = ({
-  crawlAllowed = isPublicToolsCrawlAllowed(),
-  ...rest
-}: PublicToolsHeadInput) => createPublicHead({ crawlAllowed, ...rest });
+export const createPublicToolsHead = (input: PublicToolsHeadInput) =>
+  createPublicHead({
+    crawlAllowed: isPublicKnowledgeCrawlAllowed(),
+    ...input,
+  });
 
 type ToolEntryJsonLdInput = {
   author: string;

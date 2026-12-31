@@ -8,6 +8,11 @@ import { API_STORABLE_INSTANT_CHECK } from "./api-date";
 import { STELLA_API_VERSION_PREFIX } from "./api-version";
 import { browserSiteGrantOriginsSchema } from "./browser-site-grants";
 import {
+  CHAT_AGENT_PERMISSION_SUBJECT_TYPES,
+  type ChatAgentPermissionSubjectType,
+  runAgentPermissionsSchema,
+} from "./chat-agent-permission-subject";
+import {
   CHAT_LOCAL_RUN_TOOL_LIMITS,
   chatLocalRunShownText,
 } from "./chat-local-run-tool";
@@ -130,7 +135,8 @@ export const DESKTOP_RUNNER_DESKTOP_ID_HEADER = "stella-desktop-id";
  *   life; a `reconnect` frame with the delay to wait precedes it.
  * - `unsupportedData`: a binary frame; the protocol is JSON text.
  * - 1008, `policyViolation(reason)`: a frame the contract rejects
- *   (`not_json`, `unknown_type`, `invalid`), a message before `hello`
+ *   (`not_json`, `unknown_type`, `invalid`), a run message naming a request by
+ *   a UUID that is not in lower case (`invalid`), a message before `hello`
  *   (`hello_required`), a second `hello` (`hello_repeated`), a run message its
  *   run's state does not allow (`run_state`), a chunk that is not a valid
  *   AG-UI event or pauses for a question without a UUID request id
@@ -272,12 +278,33 @@ export const DESKTOP_RUNNER_SERVER_MESSAGE = {
  * API sends a message that needs one only to a desktop that lists it.
  *
  * - `background_stop`: it takes `run.background_stop`.
+ * - `web_search_permission`: a run's `policy.agentPermissions` may let the
+ *   agent search the web without asking.
  */
-export const DESKTOP_RUNNER_CAPABILITIES = ["background_stop"] as const;
+export const DESKTOP_RUNNER_CAPABILITIES = [
+  "background_stop",
+  "web_search_permission",
+] as const;
 export type DesktopRunnerCapability =
   (typeof DESKTOP_RUNNER_CAPABILITIES)[number];
 
-const isDesktopRunnerCapability = (
+/** What a desktop lists to be sent standing permissions of each kind. */
+const AGENT_PERMISSION_CAPABILITY = {
+  web_search: "web_search_permission",
+} as const satisfies Record<
+  ChatAgentPermissionSubjectType,
+  DesktopRunnerCapability
+>;
+
+/** The standing permissions a desktop listing `capabilities` understands. */
+export const understoodAgentPermissions = (
+  capabilities: readonly DesktopRunnerCapability[],
+): readonly ChatAgentPermissionSubjectType[] =>
+  CHAT_AGENT_PERMISSION_SUBJECT_TYPES.filter((type) =>
+    capabilities.includes(AGENT_PERMISSION_CAPABILITY[type]),
+  );
+
+export const isDesktopRunnerCapability = (
   name: string,
 ): name is DesktopRunnerCapability =>
   DESKTOP_RUNNER_CAPABILITIES.some((known) => known === name);
@@ -1313,6 +1340,12 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
            * none, as in a command queued before the field existed.
            */
           browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+          /**
+           * What the member lets this run's agent do without asking, as
+           * stored when the run started. Sent only to a desktop that lists
+           * the capability of every kind in it; absent for any other.
+           */
+          agentPermissions: v.optional(runAgentPermissionsSchema),
         }),
         desktopRunnerChatNetworkCheck(),
       ),

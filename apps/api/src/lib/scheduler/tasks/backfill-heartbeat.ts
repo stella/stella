@@ -73,6 +73,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   provisionState: SHARED,
   parsedInputState: SHARED,
   listingOnly: SHARED,
+  heldUploads: SHARED,
   expressionIds: SHARED,
   projectionRevisions: SHARED,
   changeLogPrune: SHARED,

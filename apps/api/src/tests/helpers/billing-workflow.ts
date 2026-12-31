@@ -68,6 +68,7 @@ const makeScope = () => ({
   organizationId: mintAuthProviderId<"organization">(),
   workspaceId: createSafeId<"workspace">(),
   actors: {
+    admin: mintAuthProviderId<"user">(),
     owner: mintAuthProviderId<"user">(),
     member: mintAuthProviderId<"user">(),
     intern: mintAuthProviderId<"user">(),
@@ -147,6 +148,8 @@ const workflow = (
       | ""
       | "/batch"
       | "/arrangement"
+      | "/first"
+      | "/suggestions"
       | {
           sellerProfileId: SafeId<"sellerProfile">;
           child?: "/logo" | "/default";
@@ -290,8 +293,10 @@ export const withBillingWorkflow = async (
   resource: keyof typeof resources,
   run: (
     fixture: BillingWorkflow,
+    /** `own` answers on a connection of its own, for two writes at once. */
     contextFor: (
       resource: keyof typeof resources,
+      connection?: "shared" | "own",
     ) => BillingWorkflow["context"],
   ) => Promise<void>,
 ) =>
@@ -302,7 +307,9 @@ export const withBillingWorkflow = async (
       await seed(db, scope);
       await run(
         workflow(db, scope, resource),
-        (target) => workflow(db, scope, target).context,
+        (target, connection = "shared") =>
+          workflow(connection === "own" ? openClient().db : db, scope, target)
+            .context,
       );
     } finally {
       await deleteMatterBillingRecords(db, {

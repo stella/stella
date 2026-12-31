@@ -260,6 +260,7 @@ describe("OpenAI Decisions boundary", () => {
       answers: [{ type: "refusal", name: "damaged" }, fixture.answers.at(1)],
     });
     const result = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.refusal",
       orgAIConfig: null,
@@ -296,6 +297,7 @@ describe("OpenAI Decisions boundary", () => {
         ],
       });
       const result = await decideMany({
+        usageMetering: "no_organization",
         generator: failingDecisionGenerator,
         id: "test.floor",
         confidencePurpose: purpose,
@@ -556,6 +558,7 @@ test.each(["typesafe", "openai"] as const)(
       expect(serializedNames(asked.value.answers)).toEqual(names.toSorted());
     }
     const result = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.question-names",
       orgAIConfig: null,
@@ -572,6 +575,7 @@ test.each(["typesafe", "openai"] as const)(
       ),
     ).toBe(true);
     const skipped = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.question-names",
       orgAIConfig: null,

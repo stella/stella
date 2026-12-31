@@ -17,6 +17,7 @@ import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dia
 import { SettingsPanel } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -29,18 +30,19 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyPageHeld } from "@/lib/errors/page-held";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import { OrganizationAuditArchive } from "./organization-audit-archive";
-import { OrganizationAuditArchivePending } from "./organization-audit-archive.pending";
 import {
-  OrganizationDangerZoneRow,
-  OrganizationDangerZoneSection,
-} from "./organization-danger-zone.pending";
+  OrganizationAuditArchiveFrame,
+  OrganizationAuditArchivePending,
+} from "./organization-audit-archive.pending";
+import { OrganizationDangerZoneRow } from "./organization-danger-zone.pending";
 
 type OrganizationDangerZoneProps = {
   organizationId: string;
@@ -62,7 +64,7 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
     case ORGANIZATION_LEAVE_REFUSAL_CODE.onlyOwner:
       return "admin.leaveRefusedOnlyOwner";
     case PAGE_MEMBER_CHANGED_CODE:
-      return "admin.leaveRefusedOrganizationChanged";
+      return "session.otherOrganization.title";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth:
       return "admin.leaveRefusedLockedMonth";
     case MATTER_STEWARD_HANDOVER_REQUIRED_CODE:
@@ -180,10 +182,13 @@ export const OrganizationDangerZone = ({
   const readMembership = async () => {
     // Also replaces the cached session cookie the lost answer would have set.
     await fetchSession({ bypassCookieCache: true });
-    const organizations = await queryClient.query({
-      ...organizationListOptions(userId),
-      staleTime: 0,
-    });
+    const organizations = await readUnlessOffline(
+      async () =>
+        await queryClient.query({
+          ...organizationListOptions(userId),
+          staleTime: 0,
+        }),
+    );
     return organizations.some(({ id }) => id === organizationId)
       ? "member"
       : "left";
@@ -270,7 +275,7 @@ export const OrganizationDangerZone = ({
 
   return (
     <>
-      <OrganizationDangerZoneSection>
+      <ul className="divide-y">
         <OrganizationDangerZoneRow
           action={
             <Button
@@ -287,21 +292,32 @@ export const OrganizationDangerZone = ({
               {t("admin.leaveOrganization")}
             </Button>
           }
-          description="admin.leaveDescription"
+          title="settings.organization.accessSummary"
+          description="settings.organization.leaveSummary"
         />
-        {isOwner && <SettingsFeedbackRow view={auditExportView} />}
-        {isOwner && auditExportView.type === "pending" && (
-          <OrganizationAuditArchivePending />
+        {isOwner && (
+          <>
+            {auditExportView.type === "error" && (
+              <OrganizationAuditArchiveFrame>
+                <QueryViewFeedback view={auditExportView} />
+              </OrganizationAuditArchiveFrame>
+            )}
+            {auditExportView.type === "items" && (
+              <SettingsFeedbackRow view={auditExportView} />
+            )}
+            {auditExportView.type === "pending" && (
+              <OrganizationAuditArchivePending />
+            )}
+            {(auditExportView.type === "empty" ||
+              auditExportView.type === "items") && (
+              <OrganizationAuditArchive
+                status={auditArchive}
+                requestPending={requestAuditArchive.isPending}
+                onRequest={() => requestAuditArchive.mutate()}
+              />
+            )}
+          </>
         )}
-        {isOwner &&
-          (auditExportView.type === "empty" ||
-            auditExportView.type === "items") && (
-            <OrganizationAuditArchive
-              status={auditArchive}
-              requestPending={requestAuditArchive.isPending}
-              onRequest={() => requestAuditArchive.mutate()}
-            />
-          )}
         {isOwner && (
           <OrganizationDangerZoneRow
             action={
@@ -318,7 +334,8 @@ export const OrganizationDangerZone = ({
                 {t("admin.deleteOrganization")}
               </Button>
             }
-            description="admin.deleteConsequence"
+            title="settings.organization.organizationData"
+            description="settings.organization.deleteSummary"
           />
         )}
         {outcome.status === "refused" && (
@@ -333,7 +350,7 @@ export const OrganizationDangerZone = ({
             </div>
           </SettingsPanel>
         )}
-      </OrganizationDangerZoneSection>
+      </ul>
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={organizationName}

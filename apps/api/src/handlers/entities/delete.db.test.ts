@@ -159,6 +159,7 @@ const seedFolders = async () => {
       await Result.gen(() =>
         deleteEntitiesHandler({
           body,
+          deletedByUserId: userId,
           enqueueCleanup: async (requestId) => {
             journal.note(HANDOFF);
             const [request] = await db
@@ -299,7 +300,7 @@ const storeDocument = async (
   {
     parentId,
     files,
-  }: { parentId: SafeId<"entity">; files: { id: string; pdfFileId: string }[] },
+  }: { parentId: SafeId<"entity">; files: ReturnType<typeof newFile>[] },
 ) => {
   const documentId = createSafeId<"entity">();
   const propertyId = createSafeId<"property">();
@@ -342,8 +343,7 @@ const storeDocument = async (
       content: {
         type: "file" as const,
         version: 1 as const,
-        id: file.id,
-        pdfFileId: file.pdfFileId,
+        ...file,
         fileName: `Kupní smlouva v${String(versionNumber)}.docx`,
         mimeType: DOCX_MIME_TYPE,
         sizeBytes: 8,
@@ -363,7 +363,17 @@ const storeDocument = async (
 const newFile = () => ({
   id: createSafeId<"userFile">(),
   pdfFileId: createSafeId<"userFile">(),
+  thumbnailFileId: createSafeId<"userFile">(),
 });
+
+/** Where the original, its PDF and its thumbnail are stored. */
+const storageKeys = (
+  { organizationId, workspaceId }: Matter,
+  { id, pdfFileId, thumbnailFileId }: ReturnType<typeof newFile>,
+) =>
+  [`${id}.docx`, `${pdfFileId}.pdf`, `${thumbnailFileId}.webp`].map(
+    (name) => `${organizationId}/${workspaceId}/${name}`,
+  );
 
 const recordOcrRuns = async (
   { organizationId, workspaceId }: Matter,
@@ -433,10 +443,8 @@ describe("stored files of a deleted document", () => {
     const prefix = `${matter.organizationId}/${matter.workspaceId}`;
     expect(matter.handedOff.flatMap(({ s3Keys }) => s3Keys).toSorted()).toEqual(
       [
-        `${prefix}/${first.id}.docx`,
-        `${prefix}/${first.pdfFileId}.pdf`,
-        `${prefix}/${second.id}.docx`,
-        `${prefix}/${second.pdfFileId}.pdf`,
+        ...storageKeys(matter, first),
+        ...storageKeys(matter, second),
         `${prefix}/${room.yjsSnapshotFileId}.bin`,
         `${prefix}/${room.docxCheckpointFileId}.docx`,
         `${prefix}/ocr/${String(ocrRunId)}.pdf`,
@@ -456,6 +464,8 @@ describe("stored files of a deleted document", () => {
       "insert entity_deletion_cleanup_requests",
       "insert entity_deletion_cleanup_requests",
       "insert entity_deletion_cleanup_requests",
+      // Kept drafts let go of the document before its rows take them along.
+      "update desktop_edit_sessions",
       "delete entities",
       "update workspaces",
       "insert search_projection_repair_queue",
@@ -495,9 +505,8 @@ describe("stored files of a deleted document", () => {
     const result = await matter.remove({ entityIds: [matter.suggested] });
 
     expect(Result.isOk(result)).toBe(true);
-    const prefix = `${matter.organizationId}/${matter.workspaceId}`;
     expect(matter.handedOff.flatMap(({ s3Keys }) => s3Keys).toSorted()).toEqual(
-      [`${prefix}/${own.id}.docx`, `${prefix}/${own.pdfFileId}.pdf`].toSorted(),
+      storageKeys(matter, own).toSorted(),
     );
   });
 

@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { parseXmlDocument } from "slimdom";
 import * as v from "valibot";
 
 import {
@@ -8,15 +9,24 @@ import {
   INVOICE_LINE_SOURCE,
   INVOICE_SEND_LIMITS,
 } from "@stll/api-contract";
+import { INVOICE_PAYMENT_INSTRUCTIONS } from "@stll/api-contract/billing";
+import {
+  INVOICE_EXPORT_FORMATS,
+  isInvoiceXmlFormat,
+} from "@stll/api-contract/invoice-report";
 import { compareCodeUnit } from "@stll/collation";
 import {
   buildCzechQrPaymentPayload,
   buildInvoiceSummaryTable,
+  buildIsdocFiles,
   buildMoneyS3Xml,
+  buildUblFiles,
+  calculateDocumentTotals,
   INVOICE_PDF_LABELS,
   variableSymbolOf,
 } from "@stll/invoicing";
 import type { InvoiceExportRecord } from "@stll/invoicing";
+import { amountDueCents } from "@stll/invoicing/payment-amounts";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -73,6 +83,7 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
+import { buildInvoiceExportFile } from "@/api/lib/billing/invoice-export-file";
 import {
   loadInvoiceExport,
   toExportRecords,
@@ -89,7 +100,10 @@ import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
 import type { InvoicePdfRenderer } from "@/api/lib/billing/invoice-pdf/document";
 import {
   invoiceDocumentRenderOptions,
+  layOutInvoiceDocument,
   loadInvoiceDocument,
+  renderInvoiceDocumentPdf,
+  UNREADABLE_LOGO,
 } from "@/api/lib/billing/invoice-pdf/document";
 import { assertInvoicePaymentRequest } from "@/api/lib/billing/invoice-pdf/payment.test-helpers";
 import { createInvoiceFormatters } from "@/api/lib/billing/invoice-pdf/render-helpers";
@@ -104,6 +118,7 @@ import {
   transitionBatch,
 } from "@/api/lib/db/transitions";
 import { EMAIL_DELIVERY_MAX_MS } from "@/api/lib/email/email";
+import { readEInvoiceFile } from "@/api/lib/files/e-invoice-document";
 import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -126,6 +141,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -134,6 +150,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { replacePgliteInvoiceLinkDocument } from "@/api/tests/pglite-schema";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -148,6 +165,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 let testDb: TestDatabase;
 let ids: TestIds;
+const buyerLegalName = "Example Client";
 const sellerLegalName = "Example Law Office";
 let sellerA: SafeId<"sellerProfile">;
 let server: TestServer;
@@ -260,6 +278,30 @@ const syncTestClockToDatabase = async () => {
   testClock.setTime(Number(databaseTime.now));
 };
 
+const createSeller = async (vatId: string | null) => {
+  const id = createSafeId<"sellerProfile">();
+  seededSellerIds.push(id);
+  await testDb.insert(sellerProfiles).values({
+    id,
+    vatId,
+    vatPayer: vatId !== null,
+    organizationId: ids.orgA,
+    legalName: sellerLegalName,
+    country: "CZ",
+    registrationId: "12345678",
+    registerEntry: "C 12345 vedená u Městského soudu v Praze",
+    addressLine1: "Example street 1",
+    city: "Prague",
+    postalCode: "110 00",
+    email: "billing@firm.example.test",
+    defaultCurrency: "CZK",
+    iban: "CZ3301000000000002970297",
+    // Not the default, so a link that dropped the issuer's layout would show.
+    invoiceLayout: "chambers",
+  });
+  return id;
+};
+
 testState.beforeAll(async () => {
   testState.setConfig("FEATURE_INVOICE_LINKS", true);
   testState.setConfig("FEATURE_TIME_BILLING", true);
@@ -305,24 +347,7 @@ testState.beforeAll(async () => {
       },
     ])
     .onConflictDoNothing();
-  sellerA = createSafeId<"sellerProfile">();
-  seededSellerIds.push(sellerA);
-  await testDb.insert(sellerProfiles).values({
-    id: sellerA,
-    organizationId: ids.orgA,
-    legalName: sellerLegalName,
-    country: "CZ",
-    registrationId: "12345678",
-    registerEntry: "C 12345 vedená u Městského soudu v Praze",
-    addressLine1: "Example street 1",
-    city: "Prague",
-    postalCode: "110 00",
-    email: "billing@firm.example.test",
-    defaultCurrency: "CZK",
-    iban: "CZ3301000000000002970297",
-    // Not the default, so a link that dropped the issuer's layout would show.
-    invoiceLayout: "chambers",
-  });
+  sellerA = await createSeller(null);
   server = serveForTest(
     createHttpApp({
       routes: linkRoutes({ budget: budgetOf(1000) }),
@@ -371,27 +396,42 @@ const seedInvoice = async ({
   tenant = "A",
   status,
   lineCount = 1,
+  paymentInstruction = null,
+  reference = null,
+  vatTreatment = "not_vat_payer",
+  number,
 }: {
+  paymentInstruction?: (typeof INVOICE_PAYMENT_INSTRUCTIONS)[number] | null;
+  reference?: string | null;
+  vatTreatment?: "not_vat_payer" | "domestic_vat";
+  number?: string;
   tenant?: Tenant;
   status: InvoiceStatus;
   lineCount?: number;
 }) => {
   const { organizationId, workspaceId } = tenantOf(tenant);
+  const vatAmount = vatTreatment === "domestic_vat" ? 21_000 : 0;
+  const sellerProfileId =
+    vatTreatment === "domestic_vat"
+      ? await createSeller("CZ12345678")
+      : sellerA;
   const invoiceId = createSafeId<"invoice">();
   seededInvoiceIds.push(invoiceId);
   await testDb.insert(invoices).values({
     id: invoiceId,
     organizationId,
     workspaceId,
-    invoiceNumber: numberOf(invoiceId),
+    invoiceNumber: number ?? numberOf(invoiceId),
+    reference,
+    paymentInstruction,
     invoiceDate: "2026-10-01",
     taxableSupplyDate: "2026-10-01",
     dueDate: "2026-10-15",
     currency: "CZK",
     language: "cs",
     status,
-    sellerProfileId: tenant === "A" ? sellerA : null,
-    buyerName: "Example Client",
+    sellerProfileId: tenant === "A" ? sellerProfileId : null,
+    buyerName: buyerLegalName,
     buyerRegistrationId: "87654321",
     buyerAddressLine1: "Client street 2",
     buyerCity: "Brno",
@@ -400,8 +440,8 @@ const seedInvoice = async ({
     finalizedAt:
       status === INVOICE_STATUS.DRAFT ? null : new Date(testClock.now()),
     netAmount: cents(100_000 * lineCount),
-    vatAmount: cents(0),
-    totalAmount: cents(100_000 * lineCount),
+    vatAmount: cents(vatAmount * lineCount),
+    totalAmount: cents((100_000 + vatAmount) * lineCount),
   });
   await testDb.insert(invoiceLines).values(
     Array.from({ length: lineCount }, (_, position) => ({
@@ -413,11 +453,11 @@ const seedInvoice = async ({
       quantity: "1",
       unit: "h",
       unitPrice: cents(100_000),
-      vatRateBps: 0,
-      vatTreatment: "not_vat_payer" as const,
+      vatRateBps: vatTreatment === "domestic_vat" ? 2100 : 0,
+      vatTreatment,
       netAmount: cents(100_000),
-      vatAmount: cents(0),
-      grossAmount: cents(100_000),
+      vatAmount: cents(vatAmount),
+      grossAmount: cents(100_000 + vatAmount),
       source: INVOICE_LINE_SOURCE.MANUAL,
     })),
   );
@@ -445,7 +485,7 @@ const seedCreditNote = async (
     language: "cs",
     status,
     sellerProfileId: sellerA,
-    buyerName: "Example Client",
+    buyerName: buyerLegalName,
     buyerRegistrationId: "87654321",
     buyerAddressLine1: "Client street 2",
     buyerCity: "Brno",
@@ -1913,12 +1953,14 @@ describe("sending an invoice by link", () => {
       panic("The successful transport must have carried the original token");
     }
     const original = (await sendRows(invoiceId)).at(0);
-    expect(original).toMatchObject({
-      deliveryStatus: "failed",
-      revokedByUserId: ids.userA1,
-      revokedAt: withdrawalStamps.at(0),
-      failedRecipients: [],
-    });
+    expect(original).toEqual(
+      expect.objectContaining({
+        deliveryStatus: "failed",
+        revokedByUserId: ids.userA1,
+        revokedAt: withdrawalStamps.at(0),
+        failedRecipients: [],
+      }),
+    );
     const invoice = await testDb.query.invoices.findFirst({
       where: { id: { eq: invoiceId } },
       columns: { status: true, sentAt: true, reference: true },
@@ -2522,6 +2564,25 @@ describe("invoice send row security", () => {
 });
 
 describe("opening an invoice link", () => {
+  test("replacing the document projection refuses changed privileges and rolls back", async () => {
+    const { token } = await sentInvoice("access-check@example.test");
+    const replacement = await Result.tryPromise(
+      async () =>
+        await testDb.transaction(async (tx) => {
+          await tx.execute(
+            sql`REVOKE EXECUTE ON FUNCTION public.invoice_link_invoice(text) FROM stella`,
+          );
+          await replacePgliteInvoiceLinkDocument(tx);
+          return tx.rollback();
+        }),
+    );
+    expect(replacement.isErr()).toBe(true);
+    if (replacement.isErr()) {
+      expect(getPgErrorCode(replacement.error)).toBe("P0001");
+    }
+    expect((await post(server, "view", { token })).status).toBe(200);
+  });
+
   test("public token scopes have no matter authority while authenticated matter reads remain available", async () => {
     const { token } = await sentInvoice("narrow-public-scope@example.test");
     const base = tokenDb();
@@ -2735,7 +2796,7 @@ describe("opening an invoice link", () => {
     expect(body).toMatchObject({
       language: "cs",
       seller: "Example Law Office",
-      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: "Example Client" },
+      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: buyerLegalName },
       settlement: { kind: "open" },
       files: {
         pdf: { fileName: expect.stringContaining("LINK-") },
@@ -2774,7 +2835,31 @@ describe("opening an invoice link", () => {
       file: "e_invoice",
     });
     expect(eInvoice.status).toBe(200);
-    expect(await eInvoice.text()).toContain("<Invoice");
+    const downloaded = await readEInvoiceFile(
+      new Uint8Array(await eInvoice.arrayBuffer()),
+    );
+    expect(downloaded.unwrap()?.preview).toMatchObject({
+      syntax: "isdoc",
+      version: "6.0.2",
+      invoices: [
+        {
+          number: numberOf(invoiceId),
+          currency: "CZK",
+          seller: { name: sellerLegalName },
+          buyer: { name: buyerLegalName },
+          lines: [{ description: "Contract review", netAmount: "1000.00" }],
+          totals: {
+            netAmount: "1000.00",
+            taxAmount: "0.00",
+            grossAmount: "1000.00",
+            alreadyClaimedGross: "0.00",
+            grossDifference: "1000.00",
+            prepaidAmount: "0.00",
+            payableAmount: "1000.00",
+          },
+        },
+      ],
+    });
 
     const downloads = await testDb
       .select({ action: auditLogs.action })
@@ -2990,7 +3075,7 @@ describe("opening an invoice link", () => {
             tx,
             spec: DATABASE_TRANSITIONS.invoices,
             id: invoiceId,
-            options: { ...edge, set: { updatedAt: now } },
+            options: edge,
             effectContext: {
               organizationId: ids.orgA,
               actorUserId: ids.userA1,
@@ -3356,7 +3441,7 @@ describe("opening an invoice link", () => {
         const opened = await post(server, "view", { token });
         expect(opened.status).toBe(200);
         expect(await opened.json()).toMatchObject({
-          buyer: { value: "Example Client" },
+          buyer: { value: buyerLegalName },
         });
         for (const file of ["pdf", "e_invoice"]) {
           const downloaded = await post(server, "download", { token, file });
@@ -3775,6 +3860,90 @@ describe("the amount a client page and email state as due", () => {
     return { amountDue: message.amountDue, token: tokenSentTo(to) };
   };
 
+  test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
+    "a link requests %s for the remaining amount without bank details",
+    async (paymentInstruction) => {
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        paymentInstruction,
+      });
+      await addPayment(invoiceId, { amount: 60_000, paidOn: "2026-10-02" });
+      const { token, amountDue } = await sendTo(
+        invoiceId,
+        `terms-${paymentInstruction}@example.test`,
+      );
+      expect(amountDue).toBe(money(40_000));
+      expect(await memberBalance(invoiceId)).toBe(40_000);
+      const response = await post(server, "view", { token });
+      expect(response.status).toBe(200);
+      const page: unknown = await response.json();
+      const labels = INVOICE_PDF_LABELS.cs;
+      expect(page).toMatchObject({
+        title: expect.stringContaining(numberOf(invoiceId)),
+        settlement: { kind: "open" },
+        outstandingAmount: 40_000,
+        payment: {
+          amountDue: { value: money(40_000) },
+          details: [
+            { label: labels.paymentMethod, value: labels[paymentInstruction] },
+          ],
+          qrSvg: null,
+        },
+        files: {
+          eInvoice: {
+            format: "isdoc",
+            fileName: `invoice-${numberOf(invoiceId)}-isdoc.isdoc`,
+          },
+        },
+      });
+      expect(JSON.stringify(page)).not.toContain("IBAN");
+      const download = await post(server, "download", {
+        token,
+        file: "e_invoice",
+      });
+      expect(download.status).toBe(200);
+      expect(download.headers.get("content-disposition")).toContain(
+        `invoice-${numberOf(invoiceId)}-isdoc.isdoc`,
+      );
+      expect(download.headers.get("content-type")).toContain("application/xml");
+      const xml = await download.text();
+      expect(xml).toContain(
+        `<PaymentMeansCode>${paymentInstruction === "cash" ? "10" : "48"}</PaymentMeansCode>`,
+      );
+      expect(xml).toContain("<PaidAmount>1000.00</PaidAmount>");
+      expect(xml).not.toContain("<Details>");
+      expect(
+        (await post(server, "download", { token, file: "pdf" })).status,
+      ).toBe(200);
+    },
+  );
+
+  test("a link with an unrepresentable reference keeps the PDF without exposing the internal refusal", async () => {
+    const invoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      paymentInstruction: "cash",
+      reference: "ORDER-\r23",
+    });
+    const { token } = await createStandaloneLink(invoiceId);
+    const response = await post(server, "view", { token });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ files: { eInvoice: null } });
+    const unsupported = await post(server, "download", {
+      token,
+      file: "e_invoice",
+    });
+    expect(unsupported.status).toBe(409);
+    const refusal: unknown = await unsupported.json();
+    expect(refusal).toMatchObject({ code: "e_invoice_not_buildable" });
+    expect(JSON.stringify(refusal)).not.toMatch(
+      /blockedInvoice|preserve|ORDER|reference/iu,
+    );
+    expect(JSON.stringify(refusal)).not.toContain(numberOf(invoiceId));
+    expect(
+      (await post(server, "download", { token, file: "pdf" })).status,
+    ).toBe(200);
+  });
+
   test("a fully credited invoice states nothing due and requests no payment, and the link stays open", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     const { token } = await sendTo(invoiceId, "credited-full@example.test");
@@ -3944,10 +4113,384 @@ describe("invoice exports state a payment only for money received", () => {
         "Credited export fixture must build its records",
       );
     return {
+      token,
+      linked,
+      document: linked.document,
+      ledger: linked.ledger,
+      amountDue: linked.amountDue,
       public: records(linked.exportData),
       authenticated: records(authenticated),
     };
   };
+  const issuedPdfText = async (
+    issued: Awaited<ReturnType<typeof exportRecords>>,
+  ) => {
+    const pdf = (
+      await renderInvoiceDocumentPdf({
+        loaded: issued.document,
+        ledger: issued.ledger,
+        unreadableLogo: UNREADABLE_LOGO.omit,
+      })
+    ).unwrap();
+    return (await inspectPdfPages(pdf))
+      .map(({ text }) => text)
+      .join(" ")
+      .replaceAll(/\s/gu, "");
+  };
+
+  test.each(
+    INVOICE_PAYMENT_INSTRUCTIONS.flatMap((paymentInstruction) =>
+      (["not_vat_payer", "domestic_vat"] as const).map((vatTreatment) => ({
+        paymentInstruction,
+        vatTreatment,
+      })),
+    ),
+  )(
+    "a link with a separate reference offers a labelled UBL invoice for $paymentInstruction and $vatTreatment",
+    async ({ paymentInstruction, vatTreatment }) => {
+      const vat = vatTreatment === "domestic_vat";
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        paymentInstruction,
+        vatTreatment,
+        reference: "00037",
+      });
+      await testDb
+        .update(invoices)
+        .set({ buyerCountry: "Česká republika" })
+        .where(eq(invoices.id, invoiceId));
+      const fileName = `invoice-${numberOf(invoiceId)}-ubl.xml`;
+      const issued = await exportRecords(invoiceId);
+      const { token } = issued;
+      const printed = await issuedPdfText(issued);
+      const { money } = createInvoiceFormatters({
+        currency: "CZK",
+        locale: "cs",
+      });
+      const gross = vat ? 121_000 : 100_000;
+      for (const field of [
+        numberOf(invoiceId),
+        "00037",
+        INVOICE_PDF_LABELS.cs[paymentInstruction],
+        money(gross),
+      ]) {
+        expect(printed).toContain(field.replaceAll(/\s/gu, ""));
+      }
+      let original: string | undefined;
+      for (const amount of [0, 60_000, vat ? 61_000 : 40_000]) {
+        if (amount) {
+          await addPayment(invoiceId, { amount, paidOn: "2026-10-04" });
+        }
+        const response = await post(server, "view", { token });
+        expect(response.status).toBe(200);
+        const page: unknown = await response.json();
+        expect(page).toMatchObject({
+          files: {
+            eInvoice: { format: "ubl", fileName },
+            pdf: { fileName: expect.stringMatching(/\.pdf$/u) },
+          },
+        });
+        expect(JSON.stringify(page)).not.toMatch(
+          /blockedInvoice|ISDOC|payment_refusal/u,
+        );
+        const download = await post(server, "download", {
+          token,
+          file: "e_invoice",
+        });
+        expect(download.status).toBe(200);
+        expect(download.headers.get("content-disposition")).toContain(fileName);
+        expect(download.headers.get("content-type")).toContain(
+          "application/xml",
+        );
+        const xml = await download.text();
+        expect(xml).toContain("<cbc:BuyerReference>00037</cbc:BuyerReference>");
+        expect(xml).toContain(
+          `<cbc:PaymentMeansCode>${paymentInstruction === "cash" ? "10" : "48"}</cbc:PaymentMeansCode>`,
+        );
+        expect(xml).toContain(
+          `<cbc:PayableAmount currencyID="CZK">${vat ? "1210.00" : "1000.00"}</cbc:PayableAmount>`,
+        );
+        expect(
+          xml.match(/<cbc:IdentificationCode>CZ<\/cbc:IdentificationCode>/gu),
+        ).toHaveLength(2);
+        const supplier = parseXmlDocument(xml)
+          .getElementsByTagNameNS("*", "AccountingSupplierParty")
+          .at(0);
+        const legal = supplier
+          ?.getElementsByTagNameNS("*", "PartyLegalEntity")
+          .at(0);
+        expect(
+          legal?.getElementsByTagNameNS("*", "CompanyID").at(0)?.textContent,
+        ).toBe("12345678");
+        expect(xml.includes("<cbc:CompanyID>CZ12345678</cbc:CompanyID>")).toBe(
+          vat,
+        );
+        expect(xml).not.toMatch(
+          /<cbc:PaymentID>|<cbc:PrepaidAmount|<cac:PayeeFinancialAccount>|2970297/u,
+        );
+        original ??= xml;
+        expect(xml).toBe(original);
+      }
+      expect(
+        (await post(server, "download", { token, file: "pdf" })).status,
+      ).toBe(200);
+    },
+  );
+
+  test.each([null, "00037"])(
+    "a link with mixed VAT keeps the PDF and only compatible XML for reference %s",
+    async (reference) => {
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        reference,
+        paymentInstruction: "card",
+        vatTreatment: "domestic_vat",
+      });
+      await testDb.insert(invoiceLines).values({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        invoiceId,
+        position: 1,
+        description: "Court fee",
+        quantity: "1",
+        unitPrice: cents(30_000),
+        vatRateBps: 0,
+        vatTreatment: "outside_scope",
+        netAmount: cents(30_000),
+        vatAmount: cents(0),
+        grossAmount: cents(30_000),
+        source: INVOICE_LINE_SOURCE.MANUAL,
+      });
+      await testDb
+        .update(invoices)
+        .set({ netAmount: cents(130_000), totalAmount: cents(151_000) })
+        .where(eq(invoices.id, invoiceId));
+      const { token } = await createStandaloneLink(invoiceId);
+      const response = await post(server, "view", { token });
+      expect(response.status).toBe(200);
+      const page: unknown = await response.json();
+      expect(page).toMatchObject({
+        files: {
+          eInvoice: reference === null ? { format: "isdoc" } : null,
+          pdf: { fileName: expect.stringMatching(/\.pdf$/u) },
+        },
+      });
+      expect(JSON.stringify(page)).not.toMatch(
+        /blockedInvoice|vat_mix|BR-O-|e_invoice_not_buildable/u,
+      );
+      expect(
+        (await post(server, "download", { token, file: "pdf" })).status,
+      ).toBe(200);
+      const request = await post(server, "download", {
+        token,
+        file: "e_invoice",
+      });
+      if (reference === null) {
+        expect(request.status).toBe(200);
+        const xml = await request.text();
+        expect(xml).toContain("<PaymentMeansCode>48</PaymentMeansCode>");
+        expect(xml).toContain("<PayableAmount>1510.00</PayableAmount>");
+        expect(xml).toContain("Court fee");
+      } else {
+        expect(request.status).toBe(409);
+        const blocked = await request.text();
+        expect(blocked).toContain("e_invoice_not_buildable");
+        expect(blocked).not.toMatch(
+          /blockedInvoice|00037|vat_mix|BR-O-|outside the scope/iu,
+        );
+      }
+    },
+  );
+
+  test("a link without a payment conflict serves the member's original ISDOC bytes", async () => {
+    const invoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      reference: "00037",
+    });
+    const { token, authenticated } = await exportRecords(invoiceId);
+    const [issued] = buildIsdocFiles(authenticated).unwrap();
+    const response = await post(server, "view", { token });
+    const fileName = `invoice-${numberOf(invoiceId)}-isdoc.isdoc`;
+    expect(await response.json()).toMatchObject({
+      files: {
+        eInvoice: { format: "isdoc", fileName },
+        pdf: { fileName: expect.stringMatching(/\.pdf$/u) },
+      },
+    });
+    const download = await post(server, "download", {
+      token,
+      file: "e_invoice",
+    });
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-disposition")).toContain(fileName);
+    expect(download.headers.get("content-type")).toContain("application/xml");
+    expect(await download.text()).toBe(
+      issued?.content ?? panic("Expected one ISDOC file"),
+    );
+  });
+
+  test("a linked record that cannot be exported has only a public file error", async () => {
+    const invoiceId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      paymentInstruction: "cash",
+      reference: "00037",
+    });
+    const { linked } = await exportRecords(invoiceId);
+    const result = await buildLinkedEInvoice({
+      ...linked,
+      exportData: { ...linked.exportData, sellers: new Map() },
+    });
+    if (result.isOk()) {
+      panic("An incomplete record produced a download");
+    }
+    expect(result.error.code).toBe("e_invoice_not_buildable");
+    expect(result.error.message).not.toContain(numberOf(invoiceId));
+    expect(result.error.message).not.toMatch(/seller|profile|reference/iu);
+  });
+
+  const formats = INVOICE_EXPORT_FORMATS.filter(isInvoiceXmlFormat);
+  const paymentTerms = INVOICE_PAYMENT_INSTRUCTIONS.flatMap(
+    (paymentInstruction, index) =>
+      [null, "00037"].map((reference, refIndex) => ({
+        paymentInstruction,
+        reference,
+        number: `2026-${index}0${refIndex}`,
+      })),
+  );
+
+  test.each(paymentTerms)(
+    "the issued PDF and XML keep the same payment terms after partial and full receipts for $number",
+    async ({ paymentInstruction, reference, number }) => {
+      // Read an already issued invoice without creating a new draft or enabling writes.
+      const invoiceId = await seedInvoice({
+        status: INVOICE_STATUS.SENT,
+        paymentInstruction,
+        reference,
+        number,
+      });
+      const issued = await exportRecords(invoiceId);
+      const labels = INVOICE_PDF_LABELS.cs;
+      const { money } = createInvoiceFormatters({
+        currency: "CZK",
+        locale: "cs",
+      });
+      const printed = await issuedPdfText(issued);
+      for (const field of [
+        number,
+        labels[paymentInstruction],
+        money(100_000),
+        ...(reference ? [reference] : []),
+      ]) {
+        expect(printed).toContain(field.replaceAll(/\s/gu, ""));
+      }
+      expect(printed).not.toContain(
+        labels.variableSymbol.replaceAll(/\s/gu, ""),
+      );
+      expect(printed).not.toMatch(/IBAN|2970297/u);
+      expect(
+        layOutInvoiceDocument(issued.document, issued.ledger).unwrap().payment,
+      ).toMatchObject({
+        accountNumber: null,
+        qr: null,
+        details: [
+          { label: labels.paymentMethod, value: labels[paymentInstruction] },
+        ],
+      });
+
+      const readBack = async (records: InvoiceExportRecord[]) => {
+        const exports = [];
+        for (const format of formats) {
+          const result = await buildInvoiceExportFile({
+            records,
+            format,
+            lang: "cs",
+            packageId: "TEST",
+          });
+          // The Czech seller has no Polish NIP. Only UBL can carry a separate reference here.
+          if (
+            format === "flexibee" ||
+            format === "peppol_sk" ||
+            format === "ksef_fa3" ||
+            (reference !== null && format !== "ubl")
+          ) {
+            expect(result.isErr()).toBe(true);
+            continue;
+          }
+          const xml = new TextDecoder().decode(result.unwrap().body);
+          const document = parseXmlDocument(xml);
+          const namespace = {
+            isdoc: "http://isdoc.cz/namespace/2013",
+            ubl: "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+            pohoda: "http://www.stormware.cz/schema/version_2/type.xsd",
+            money_s3: null,
+          }[format];
+          const fields = (tag: string) =>
+            Array.from(
+              document.getElementsByTagNameNS(namespace, tag),
+              (node) => node.textContent,
+            );
+          const code = paymentInstruction === "cash" ? "10" : "48";
+          switch (format) {
+            case "isdoc":
+              expect(fields("ID").at(0)).toBe(number);
+              expect(fields("PaymentMeansCode")).toEqual([code]);
+              expect(fields("PaidAmount")).toEqual(["1000.00"]);
+              expect(fields("PayableAmount")).toEqual(["1000.00"]);
+              break;
+            case "ubl":
+              expect(fields("ID").at(0)).toBe(number);
+              expect(fields("PaymentMeansCode")).toEqual([code]);
+              expect(fields("PayableAmount")).toEqual(["1000.00"]);
+              expect(fields("BuyerReference")).toEqual(
+                reference === null ? [] : [reference],
+              );
+              break;
+            case "pohoda":
+              expect(fields("numberRequested")).toEqual([number]);
+              expect(fields("paymentType")).toEqual([
+                paymentInstruction === "cash" ? "cash" : "creditcard",
+              ]);
+              expect(fields("priceSum")).toEqual(["1000.00"]);
+              break;
+            case "money_s3":
+              expect(fields("Doklad")).toEqual([number]);
+              expect(fields("Uhrada")).toEqual([
+                paymentInstruction === "cash" ? "hotově" : "platební kartou",
+              ]);
+              expect(fields("Celkem")).toEqual(["1000.00"]);
+              break;
+            default:
+              format satisfies never;
+              return panic("Missing XML readback");
+          }
+          expect(xml).not.toMatch(
+            /<Details>|<VariableSymbol>|<cbc:PaymentID>|<cbc:PrepaidAmount|<cac:PayeeFinancialAccount>|<inv:account>|<inv:symVar>|<VarSymbol>|<Uhrazeno>|2970297/u,
+          );
+          exports.push(xml);
+        }
+        return exports;
+      };
+      const original = await readBack(issued.authenticated);
+      expect(await readBack(issued.public)).toEqual(original);
+      for (const receipt of [
+        { amount: 60_000, paidOn: "2026-10-02", balance: 40_000 },
+        { amount: 40_000, paidOn: "2026-10-03", balance: 0 },
+      ]) {
+        await addPayment(invoiceId, receipt);
+        const later = await exportRecords(invoiceId);
+        expect(amountDueCents(later.amountDue)).toBe(cents(receipt.balance));
+        for (const records of [later.public, later.authenticated]) {
+          expect(records).toMatchObject([
+            {
+              paymentInstruction,
+              paidDate: receipt.balance === 0 ? receipt.paidOn : null,
+            },
+          ]);
+          expect(await readBack(records)).toEqual(original);
+        }
+      }
+    },
+  );
   const paidOnColumn = (table: ReturnType<typeof buildInvoiceSummaryTable>) => {
     const column = table.headers.indexOf("Paid on");
     return table.rows.map((row) => {
@@ -3970,6 +4513,101 @@ describe("invoice exports state a payment only for money received", () => {
         .matchAll(/<Uhrazeno>([^<]*)<\/Uhrazeno>/gu),
     ].map(([, day]) => day),
     summaryPaidOn: paidOnColumn(buildInvoiceSummaryTable(records, "en")),
+  });
+
+  test("a credit note names the preceding invoice in both structured previews", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const creditId = await seedCreditNote(invoiceId, {
+      amount: 40_000,
+      status: INVOICE_STATUS.FINALIZED,
+    });
+    await testDb.insert(invoiceLines).values({
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      invoiceId: creditId,
+      position: 0,
+      description: "Consultation adjustment",
+      quantity: "1",
+      unitPrice: cents(40_000),
+      vatRateBps: 0,
+      vatTreatment: "not_vat_payer",
+      netAmount: cents(-40_000),
+      vatAmount: cents(0),
+      grossAmount: cents(-40_000),
+      source: INVOICE_LINE_SOURCE.MANUAL,
+    });
+    const { authenticated } = await exportRecords(creditId);
+    const previews = await Promise.all(
+      [buildIsdocFiles(authenticated), buildUblFiles(authenticated)].map(
+        async (result) => {
+          const [file] = result.unwrap();
+          const document = (
+            await readEInvoiceFile(new TextEncoder().encode(file?.content))
+          ).unwrap();
+          return document?.preview.invoices.at(0);
+        },
+      ),
+    );
+    expect(previews).toMatchObject([
+      {
+        number: numberOf(creditId),
+        lineCount: 1,
+        precedingInvoices: [{ number: numberOf(invoiceId), issueDate: null }],
+      },
+      {
+        number: numberOf(creditId),
+        lineCount: 1,
+        precedingInvoices: [
+          { number: numberOf(invoiceId), issueDate: "2026-10-01" },
+        ],
+      },
+    ]);
+  });
+
+  test("a UBL final invoice shows its advance allowance separately from payments", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const { authenticated } = await exportRecords(invoiceId);
+    const record = authenticated.at(0) ?? panic("Expected an issued invoice");
+    const advanceDeductions = [
+      {
+        advanceNumber: "ADV-007",
+        advanceIssueDate: "2026-09-01",
+        vatRateBps: 0,
+        vatTreatment: "not_vat_payer" as const,
+        netAmountMinor: cents(40_000),
+        vatAmountMinor: cents(0),
+        grossAmountMinor: cents(40_000),
+      },
+    ];
+    const { totals } = calculateDocumentTotals({
+      documentType: record.documentType,
+      lines: record.lines,
+      advanceDeductions,
+    }).unwrap();
+    const [file] = buildUblFiles([
+      { ...record, advanceDeductions, totals },
+    ]).unwrap();
+    const document = (
+      await readEInvoiceFile(new TextEncoder().encode(file?.content))
+    ).unwrap();
+    expect(document?.preview.invoices.at(0)).toMatchObject({
+      currency: "CZK",
+      documentAdjustments: [
+        {
+          kind: "allowance",
+          amount: "400.00",
+          reasons: ["Paid advance invoice ADV-007"],
+        },
+      ],
+      totals: {
+        lineNetTotal: "1000.00",
+        allowanceTotal: "400.00",
+        chargeTotal: null,
+        netAmount: "600.00",
+        prepaidAmount: null,
+        payableAmount: "600.00",
+      },
+    });
   });
 
   test("a fully credited invoice is exported without a payment", async () => {

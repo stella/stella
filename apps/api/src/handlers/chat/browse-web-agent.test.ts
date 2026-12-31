@@ -298,6 +298,7 @@ const browseScenario = ({
     }
     const messages = processor.getMessages();
     const suspended = await prepareSuspendedBrowseRuns({
+      browserTool: undefined,
       boundary: { type: "raw" },
       messages: asTestRaw<ChatMessage[]>(messages),
       workspaceIds: [],
@@ -881,6 +882,7 @@ describe("the browsing sub-agent's model", () => {
   test("a model that fails to resolve ends the child's request failed once", async () => {
     const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     const family = createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "customer",
       feature: "chat.stream",
       modelTier: MANAGED_MODEL_TIER.standard,

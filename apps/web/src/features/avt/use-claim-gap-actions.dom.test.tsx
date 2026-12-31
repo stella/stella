@@ -269,7 +269,7 @@ for (const [index, refusedPath] of WRITE_PATHS.entries()) {
     await act(async () => {
       expect(
         await rejectionOf(result.current.addFact.mutateAsync(input)),
-      ).toBeDefined();
+      ).toMatchObject({ status: 400 });
     });
     await waitFor(() => expect(result.current.addFact.isError).toBe(true));
     expect(
@@ -329,7 +329,7 @@ test("a lost source response replays the pinned version after the claim panel re
   await act(async () => {
     expect(
       await rejectionOf(first.result.current.addFact.mutateAsync(input)),
-    ).toBeDefined();
+    ).toMatchObject({ transportKind: "network" });
   });
   await waitFor(() => expect(first.result.current.addFact.isError).toBe(true));
   const sourceAttempts = () =>
@@ -456,7 +456,7 @@ test("overlapping remounts share a source rejection and a later retry replays th
       firstFailure,
       overlappingFailure,
     ]);
-    expect(firstError).toBeDefined();
+    expect(firstError).toMatchObject({ transportKind: "network" });
     expect(overlappingError).toBe(firstError);
   });
   expect(requests.filter(({ path }) => path === WRITE_PATHS[0])).toHaveLength(

@@ -109,8 +109,8 @@ export const readCommentPage = async (
           .where(inArray(commentMentions.commentId, ids))
           .orderBy(asc(commentMentions.commentId), asc(commentMentions.start))
           .limit(ids.length * LIMITS.mentionTargetsMax);
-  // The ids come from comments the viewer reads, so an author keeps their
-  // name after leaving the organization.
+  // The row policy of `user` (`auth_user_select`) decides which authors have
+  // a name here; an author it hides stays on the comment without one.
   const authors = await readAuthorIdentities(tx, [
     ...new Set(
       page.items.flatMap(({ authorId }) =>

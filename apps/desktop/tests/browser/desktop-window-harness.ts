@@ -4,7 +4,12 @@ import { panic } from "better-result";
 
 import type { ActivitySettingsSnapshot } from "../../src/activity/activity-types";
 import type { AgentsPhase } from "../../src/mainview/agents-phase";
+import type { AntigravityStatus } from "../../src/mainview/antigravity-status";
+import type { ChatGptStatus } from "../../src/mainview/chatgpt-status";
+import type { ClaudeCodeStatus } from "../../src/mainview/claude-code-status";
 import type { MicrophonesSnapshot } from "../../src/mainview/dictation-microphone";
+import type { DictationNoticeSnapshot } from "../../src/mainview/dictation-notice";
+import type { HarnessStatus } from "../../src/mainview/harness-install-status";
 import { ONBOARDING_STEPS } from "../../src/onboarding/onboarding-types";
 import type {
   ConnectedAccount,
@@ -197,7 +202,16 @@ export const ONBOARDING_SCREENS = [
   },
 ] as const satisfies readonly { name: string; snapshot: OnboardingSnapshot }[];
 
+type Subscriptions = {
+  chatGpt: ChatGptStatus;
+  claudeCode: ClaudeCodeStatus;
+  antigravity: AntigravityStatus;
+  afterCheck?: AntigravityStatus;
+  harnesses: HarnessStatus[];
+};
+
 type WindowFixture = {
+  subscriptions?: Subscriptions | undefined;
   /** The saved appearance. */
   appearance: DesktopAppearance;
   /** The activity settings, or null while the feature is off. */
@@ -228,7 +242,7 @@ type WindowFixture = {
   signingCertificates: unknown;
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
-  clipboardSettings?: unknown;
+  clipboardSettings?: typeof CLIPBOARD_SETTINGS;
   /** What is left of the agents once they were turned off; on by default. */
   agentsPhase?: AgentsPhase | undefined;
   /** The page's function that reads the connected account in setup. */
@@ -292,16 +306,65 @@ const openWindow = async (
         data.account ??
         Promise.reject(new TypeError("The account could not be read.")),
       account_record_use: () => null,
-      // No connection status: the section stays hidden, as with local agents off.
-      chatgpt_auth_get_status: () => null,
-      claude_code_auth_get_status: () => null,
-      antigravity_get_status: () => null,
-      // No install status either, read the same as the refusal with local agents off.
-      harness_get_status: () => null,
+      // Without a subscription snapshot the section stays hidden, as with local agents off.
+      chatgpt_auth_get_status: () => data.subscriptions?.chatGpt ?? null,
+      claude_code_auth_get_status: () => data.subscriptions?.claudeCode ?? null,
+      antigravity_get_status: ({ refresh }) =>
+        (refresh === true ? data.subscriptions?.afterCheck : undefined) ??
+        data.subscriptions?.antigravity ??
+        null,
+      harness_get_status: () => data.subscriptions?.harnesses ?? null,
+      chatgpt_auth_open_usage: () => null,
+      chatgpt_auth_disconnect: () => ({ revocationConfirmed: true }),
+      claude_code_auth_sign_out: () => null,
       local_skill_folders_get: () => null,
       signing_certificates: () => data.signingCertificates,
       signing_driver_get: () => data.signingDriver,
       clipboard_get_settings: () => data.clipboardSettings ?? null,
+      clipboard_create_group: (args) => {
+        const settings = data.clipboardSettings;
+        const color = args["color"];
+        const name = args["name"];
+        if (
+          !settings ||
+          typeof color !== "string" ||
+          typeof name !== "string"
+        ) {
+          return null;
+        }
+        const group = { color, name, id: String(settings.revision) };
+        data.clipboardSettings = {
+          ...settings,
+          groups: [...settings.groups, group],
+          revision: settings.revision + 1,
+        };
+        return data.clipboardSettings;
+      },
+      clipboard_move_group: (args) => {
+        const settings = data.clipboardSettings;
+        const to = args["index"];
+        if (
+          !settings ||
+          typeof to !== "number" ||
+          !Number.isInteger(to) ||
+          to < 0 ||
+          to >= settings.groups.length
+        ) {
+          return null;
+        }
+        const group = settings.groups.find((item) => item.id === args["id"]);
+        if (!group) {
+          return null;
+        }
+        const groups = settings.groups.filter((item) => item !== group);
+        groups.splice(to, 0, group);
+        data.clipboardSettings = {
+          ...settings,
+          groups,
+          revision: settings.revision + 1,
+        };
+        return data.clipboardSettings;
+      },
       local_linked_folders_get: () => null,
       desktop_report_error: () => null,
       desktop_report_timing: () => null,
@@ -324,6 +387,7 @@ const openWindow = async (
       // The updater is idle, so About shows only its check button.
       updater_state: () => ({ revision: 1, state: { status: "idle" } }),
       onboarding_get_snapshot: () => data.onboarding,
+      onboarding_set_try_it_ready: () => null,
       onboarding_advance: async () => {
         if (!data.onboardingNext) {
           return await Promise.withResolvers<never>().promise;
@@ -399,6 +463,8 @@ const openWindow = async (
             ],
             ["dictation_set_cleanup_model", "model", "cleanupModel"],
             ["dictation_set_cleanup_place", "place", "cleanupPlace"],
+            ["dictation_set_bar_placement", "placement", "barPlacement"],
+            ["dictation_set_insert_text", "mode", "insertText"],
             ["dictation_set_sounds", "enabled", "sounds"],
             ["dictation_set_retype_shortcut", "enabled", "retypeShortcut"],
             ["dictation_set_while_dictating", "choice", "whileDictating"],
@@ -654,12 +720,7 @@ export const finishOpening = async (opening: Locator) => {
 /** Opens the panel dictation shows when it could not hear the microphone. */
 export const openDictationNoticeWindow = async (
   page: Page,
-  notice: {
-    fix: "chooseMicrophone" | "openSettings" | "openSound" | "request" | null;
-    inputDevice: string | null;
-    kind: "microphone" | "microphoneMissing" | "nothingHeard";
-    missing: string | null;
-  },
+  notice: DictationNoticeSnapshot,
   options: WindowVariant,
 ) => {
   await openWindow(page, {
@@ -711,8 +772,11 @@ export const openSettingsWindow = async (
   page: Page,
   tab: SettingsPage,
   options: WindowVariant & {
+    clipboardSettings?: typeof CLIPBOARD_SETTINGS;
     /** Another account state than the linked fixture account. */
     account?: DesktopAccountSnapshot | null;
+    subscriptions?: Subscriptions;
+    agentFocus?: "codex" | "claude-code";
     agentsPhase?: AgentsPhase;
     /** The saved appearance; the system's by default. */
     appearance?: DesktopAppearance;
@@ -723,6 +787,7 @@ export const openSettingsWindow = async (
   await openWindow(page, {
     fixture: {
       account: options.account === undefined ? ACCOUNT : options.account,
+      subscriptions: options.subscriptions,
       agentsPhase: options.agentsPhase,
       appearance: options.appearance ?? "system",
       // On for every page, so each one is checked with the Activity and
@@ -743,9 +808,9 @@ export const openSettingsWindow = async (
       shortcut: SHORTCUT,
       signingCertificates: SIGNING_CERTIFICATES,
       signingDriver: SIGNING_DRIVER,
-      clipboardSettings: CLIPBOARD_SETTINGS,
+      clipboardSettings: options.clipboardSettings ?? CLIPBOARD_SETTINGS,
     },
-    path: `/#${tab}`,
+    path: options.agentFocus ? `/#${tab}/${options.agentFocus}` : `/#${tab}`,
     platform: options.platform,
     scheme: options.scheme,
     size: {
@@ -773,7 +838,7 @@ export const openSettingsWindow = async (
   }
   if (tab === "dictation") {
     const pane = page.locator("[data-slot=settings-page]");
-    await expect(pane.getByRole("alert")).toBeVisible();
+    await expect(pane.getByRole("tab")).toHaveCount(5);
     // Finishing by voice, sounds, only through speakers, typing the last
     // dictation again, fixing it, citations, cleanup, instructions by voice,
     // both of cleanup's context switches and learning from edits, all

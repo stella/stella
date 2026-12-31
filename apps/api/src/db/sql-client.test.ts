@@ -42,14 +42,16 @@ describe("Bun SQL JSON binder", () => {
           try: () => createDatabase({ client }),
           catch: (error) => error,
         });
-        expect(result).toMatchObject({
-          status: "error",
-          error: {
-            field: "json",
-            message: expect.stringContaining("createSqlClient"),
-            cause: binder === "throwing" ? failure : undefined,
-          },
-        });
+        expect(result).toEqual(
+          expect.objectContaining({
+            status: "error",
+            error: expect.objectContaining({
+              field: "json",
+              message: expect.stringContaining("createSqlClient"),
+              cause: binder === "throwing" ? failure : undefined,
+            }),
+          }),
+        );
         if (result.isErr()) {
           expect(result.error).toBeInstanceOf(SqlClientCodecError);
         }

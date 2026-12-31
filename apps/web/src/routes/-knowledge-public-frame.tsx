@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Separator } from "@stll/ui/separator";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { PublicMemberPaneTrigger } from "@/components/public-member-pane-trigger";
 import { PublicWorkspaceShell } from "@/components/public-workspace-shell";
 import { SidebarTrigger, useSidebar } from "@/components/sidebar";
 import { publicKnowledgeSource } from "@/features/knowledge/public/public-knowledge";
@@ -94,6 +95,7 @@ const KnowledgePublicTopBar = () => {
           </>
         )}
       </nav>
+      <PublicMemberPaneTrigger />
     </header>
   );
 };

@@ -183,10 +183,12 @@ describe("extraction run store contract", () => {
     });
     expect(queued.jobsQueuedAt).not.toBeNull();
     await store.start({ ...key, total: 5 });
-    expect(await readRun(key.id)).toMatchObject({
-      jobsQueuedAt: queued.jobsQueuedAt,
-      total: 2,
-    });
+    expect(await readRun(key.id)).toEqual(
+      expect.objectContaining({
+        jobsQueuedAt: queued.jobsQueuedAt,
+        total: 2,
+      }),
+    );
   });
 
   test("syncs absolute progress monotonically and bounds it to the target", async () => {

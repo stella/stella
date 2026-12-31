@@ -3,55 +3,39 @@ import type { ReactNode } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending, InputFace } from "@stll/ui/control-face";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 
+import {
+  SIGN_IN_CREDENTIAL_INPUT_SIZE,
+  SignInHeading,
+  SignInMessage,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
 import { PendingText } from "@/components/pending-text";
 import type { TranslationKey } from "@/i18n/types";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
 import { codeRecoveryTitleId, isCodeRecoveryError } from "./-error.logic";
 
-type AuthErrorShellProps = {
-  title: ReactNode;
-  description?: ReactNode;
-  panel: ReactNode;
-};
-
-export const AuthErrorShell = ({
+/** The step that proves the email address with a code. */
+export const RecoveryEmailStep = ({
   title,
-  description,
-  panel,
-}: AuthErrorShellProps) => (
-  <Frame className="w-full max-w-sm">
-    <FrameHeader>
-      <FrameTitle>{title}</FrameTitle>
-      {description !== undefined && (
-        <FrameDescription className="min-h-[2lh]">
-          {description}
-        </FrameDescription>
-      )}
-    </FrameHeader>
-    <FramePanel>{panel}</FramePanel>
-  </Frame>
-);
-
-export const RecoveryEmailFields = ({
+  line,
   email,
   submit,
 }: {
+  title: ReactNode;
+  line: ReactNode;
   email: ReactNode;
   submit: ReactNode;
 }) => (
-  <div className="flex w-full flex-col gap-3">
+  <SignInStepShell
+    heading={
+      <SignInHeading line={line} lineState="visible-reserved" title={title} />
+    }
+  >
     {email}
     {submit}
-  </div>
+  </SignInStepShell>
 );
 
 export const authErrorDescriptionId = (error: string | undefined) =>
@@ -68,42 +52,33 @@ export const AuthErrorPending = framePendingView(() => {
 
   if (isCodeRecoveryError(error)) {
     return (
-      <AuthErrorShell
+      <RecoveryEmailStep
         title={
           <PendingText id={codeRecoveryTitleId(error)} barClassName="w-12" />
         }
-        description={
-          <span aria-hidden="true" className="grid">
-            <FaceLabelPending className="w-full" />
-            <FaceLabelPending className="w-2/3" />
-          </span>
+        line={<FaceLabelPending className="w-full" />}
+        email={
+          <InputFace size={SIGN_IN_CREDENTIAL_INPUT_SIZE}>
+            <PendingText id="auth.emailPlaceholder" barClassName="w-32" />
+          </InputFace>
         }
-        panel={
-          <RecoveryEmailFields
-            email={
-              <InputFace>
-                <PendingText id="auth.emailPlaceholder" barClassName="w-32" />
-              </InputFace>
-            }
-            submit={
-              <ButtonFace className="w-full" size="default" variant="default">
-                <PendingText id="auth.continueWithEmail" barClassName="w-32" />
-              </ButtonFace>
-            }
-          />
+        submit={
+          <ButtonFace className="w-full" size="lg" variant="default">
+            <PendingText id="auth.continueWithEmail" barClassName="w-32" />
+          </ButtonFace>
         }
       />
     );
   }
 
   return (
-    <AuthErrorShell
+    <SignInMessage
       title={<PendingText id="auth.error.title" barClassName="w-40" />}
-      description={
+      line={
         <PendingText id={authErrorDescriptionId(error)} barClassName="w-44" />
       }
-      panel={
-        <ButtonFace className="w-full" size="default" variant="default">
+      actions={
+        <ButtonFace size="default" variant="default">
           <PendingText id="common.tryAgain" barClassName="w-20" />
         </ButtonFace>
       }

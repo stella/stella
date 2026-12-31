@@ -15,6 +15,7 @@ import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-s
 import {
   boundedDaySchema,
   provisionWordingOnDaySchema,
+  statedUntilSchema,
 } from "@stll/api-contract/provision-wording-on-day";
 import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -183,6 +184,7 @@ export const provisionPreviewOutput = v.strictObject({
   citedAnchorId: v.nullable(v.string()),
   // Absent as `as_of` above can be; the wording is then shown without a date.
   wordingOnDay: v.optional(provisionWordingOnDaySchema),
+  windowEnd: v.optional(statedUntilSchema),
   headings: v.array(previewHeading),
   heading: v.nullable(
     v.strictObject({

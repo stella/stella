@@ -5,7 +5,7 @@ import {
   queryOptions,
   replaceEqualDeep,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, spyOn } from "bun:test";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
@@ -35,6 +35,7 @@ import {
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
@@ -87,6 +88,7 @@ import {
   modelOptionsOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -3112,6 +3114,94 @@ describe("chat runtime", () => {
     expect(putBack.roles).toEqual(["user", "assistant"]);
   });
 
+  test("an answer whose request is refused says it was not sent, and can be given again", async () => {
+    const threadId = toChatThreadId("thread-refused-answer");
+    const requests: unknown[] = [];
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      const runId = parseChatRequestRunId(init);
+      requests.push(parseJsonRequestBody(init));
+      switch (requests.length) {
+        case 1:
+          return createSseResponse(
+            createPendingInterruptChunks({
+              interrupt: createApprovalInterrupt(runId),
+              runId,
+              threadId,
+              toolCall: {
+                id: "tool-save",
+                input: { name: "Employment terms" },
+                name: "save_playbook",
+              },
+            }),
+          );
+        case 2:
+          return Response.json(
+            {
+              code: API_VALIDATION_ERROR_CODE,
+              issues: [{ constraint: "invalid", field: "forwardedProps" }],
+              message: "Invalid request",
+            },
+            { status: 422 },
+          );
+        default:
+          return createSseResponse([
+            { type: "RUN_STARTED", threadId, runId },
+            {
+              type: "RUN_FINISHED",
+              threadId,
+              runId,
+              finishReason: "stop",
+              outcome: { type: "success" },
+            },
+          ]);
+      }
+    });
+    const runtime = createChatRuntime({
+      approvalCeiling: UNREAD_APPROVAL_CEILING,
+      activeTurnId: null,
+      context: CLOUD_CHAT_SURFACE,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: () => {},
+      onFinish: () => {},
+      reloadThread: () => {},
+    });
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222210"),
+    );
+    const answer = async () => {
+      await runtime.resolveToolApproval({
+        approved: true,
+        id: "approval_tool-save",
+      });
+      const { error, messages } = runtime.getSnapshot();
+      return {
+        card: messages
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "tool-call")?.state,
+        error: findChatRequestError(error)?.kind,
+      };
+    };
+
+    expect(await answer()).toEqual({
+      card: "approval-requested",
+      error: "answer_not_sent",
+    });
+    recordShownCallInput(threadId, "tool-save");
+    expect(await answer()).toEqual({
+      card: "approval-responded",
+      error: undefined,
+    });
+    runtime.leave();
+
+    const [, refused, taken] = requests;
+    expect(JSON.stringify(refused)).not.toContain("shownCallInputs");
+    expect(taken).toMatchObject({
+      forwardedProps: { shownCallInputs: ["tool-save"] },
+    });
+  });
+
   test("keeps an answer whose continuation was accepted on a lost attempt, and follows the turn as stored", async () => {
     const threadId = toChatThreadId("thread-replayed-continuation");
     const posted: string[] = [];
@@ -5605,68 +5695,6 @@ describe("file thread binding", () => {
         runTargetSource: "chat",
       });
     }
-  });
-
-  test("a file's chat sends to the cloud when its read names no place", async () => {
-    const storedThreadId = "018f0000-0000-7000-8000-0000000000f1";
-    const {
-      runTarget: _place,
-      runTargetSource: _source,
-      ...reply
-    } = fileThreadResponse(storedThreadId);
-    const sent: unknown[] = [];
-    globalThis.fetch = Object.assign(
-      async (...[input, init]: Parameters<typeof fetch>) => {
-        const url = input instanceof Request ? input.url : input.toString();
-        if (url.includes("/tool-grants")) {
-          return Response.json({ grants: [] });
-        }
-        if (!new URL(url).pathname.endsWith("/chat")) {
-          return Response.json(reply);
-        }
-        sent.push(parseJsonRequestBody(init));
-        const run = {
-          threadId: storedThreadId,
-          runId: parseChatRequestRunId(init),
-        };
-        return createSseResponse([
-          { type: "RUN_STARTED", ...run },
-          { type: "RUN_FINISHED", ...run, finishReason: "stop" },
-        ]);
-      },
-      { preconnect: previousFetch.preconnect },
-    );
-    const client = new QueryClient();
-    const queryKey = await openFile(client, true);
-    const data = client.getQueryData(queryKey) ?? panic("The chat was read");
-    expect(data).toMatchObject({
-      runTarget: CHAT_CLOUD_RUN_TARGET,
-      runTargetSource: "available",
-    });
-
-    const runtime = acquireChatRuntime({
-      activeOrganizationId: "org-1",
-      context: { ...CLOUD_CHAT_SURFACE, allowMissingThread: true },
-      data,
-      key: {
-        scope: "workspace",
-        threadId: toChatThreadId(storedThreadId),
-        workspaceId: fileKey.workspaceId,
-      },
-      queryClient: client,
-    });
-    const started = (
-      await runtime.startRouteHandoffMessage(
-        createOutgoingMessage("22222222-2222-4222-8222-2222222222f1"),
-      )
-    ).unwrap();
-    await started.stream;
-
-    expect(sent).toHaveLength(1);
-    expect(sent.at(0)).toMatchObject({
-      forwardedProps: { runTarget: { kind: "cloud" } },
-    });
-    expect(runtime.getSnapshot().error).toBeUndefined();
   });
 
   /** What happened to the chat's entry while the lookup was on its way. */

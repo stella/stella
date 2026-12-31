@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  ecjDocumentHtml,
+  ecjDocumentRoot,
   parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
 } from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -83,33 +83,46 @@ const validationResultsMatch = (call: CapturedValidation): boolean => {
   return Bun.deepEquals(reused, fresh);
 };
 
+const ECJ_FIXTURES = new URL("eu-ecj/", FIXTURES);
+
+const captureEcjValidation = (html: string) =>
+  captureValidation(() =>
+    parseEcjDecisionHtml({
+      caseNumber: "C-1/20",
+      ecli: undefined,
+      court: "Court of Justice",
+      decisionDate: undefined,
+      decisionType: undefined,
+      sourceUrl: undefined,
+      language: undefined,
+      celex: "62020CJ0001",
+      html,
+    }),
+  ).call;
+
 describe("validation document reuse", () => {
-  test("matches a fresh parse for every whole-document ECJ fixture", async () => {
-    const directory = new URL("eu-ecj/", FIXTURES);
-    for await (const name of new Glob("*.html.gz").scan(
-      fileURLToPath(directory),
-    )) {
-      const html = await gunzip(new URL(name, directory));
-      const source = ecjDocumentHtml(html);
-      if (source.boundary !== "document") {
-        continue;
-      }
-      const { call } = captureValidation(() =>
-        parseEcjDecisionHtml({
-          caseNumber: name,
-          ecli: undefined,
-          court: "Court of Justice",
-          decisionDate: undefined,
-          decisionType: undefined,
-          sourceUrl: undefined,
-          language: undefined,
-          celex: name,
-          html,
-        }),
-      );
-      expect(validationResultsMatch(call)).toBeTrue();
-    }
+  // The parser hands its tree over only where the decision is the whole body;
+  // a decision inside a page is loaded afresh.
+  test("an ECJ decision that is the whole body matches a fresh parse", () => {
+    const call = captureEcjValidation(
+      "<html><body><p>Judgment of the Court</p><p>The appeal is dismissed.</p></body></html>",
+    );
+    expect(call.documentHtml).toContain("The appeal is dismissed.");
+    expect(validationResultsMatch(call)).toBeTrue();
   });
+
+  test.each([...new Glob("*.html.gz").scanSync(fileURLToPath(ECJ_FIXTURES))])(
+    "ECJ fixture %s matches a fresh parse where it is reused",
+    async (name) => {
+      const html = await gunzip(new URL(name, ECJ_FIXTURES));
+      const call = captureEcjValidation(html);
+      const isWholeBody = ecjDocumentRoot(load(html)).root.is("body");
+      expect(call.documentHtml !== undefined).toBe(isWholeBody);
+      if (isWholeBody) {
+        expect(validationResultsMatch(call)).toBeTrue();
+      }
+    },
+  );
 
   test("a mutated document measures differently from its source", () => {
     const secret = "never validate this replacement as the original";

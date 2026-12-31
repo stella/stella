@@ -219,6 +219,7 @@ const task = (name: string, dueDate: string | null) => ({
   matterName: "Harbour lease",
   name,
   status: "open",
+  updatedAt: "2026-10-01T08:00:00.000Z",
 });
 
 const DOCUMENT = {
@@ -285,6 +286,10 @@ const showOverview = async ({
   return container;
 };
 
+/** What a person reads: a file's name carries unseen marks of where it breaks. */
+const shownText = (container: HTMLElement): string =>
+  container.textContent.replaceAll("\u200B", "");
+
 const items = (list: unknown[]) =>
   Response.json({ items: list, nextCursor: null });
 
@@ -303,7 +308,7 @@ const TASKS = {
 };
 const FILES = {
   pathname: "/matter/[workspaceId]/files",
-  params: { workspaceId: "m1" },
+  params: { filter: "documents", workspaceId: "m1" },
 };
 
 test("the next deadline leads, then the other tasks and the documents", async () => {
@@ -314,7 +319,7 @@ test("the next deadline leads, then the other tasks and the documents", async ()
       task("Collect the annexes", null),
     ]),
   });
-  const text = shown.textContent;
+  const text = shownText(shown);
   const order = [
     "File the defence",
     messages.matter.tasks,
@@ -334,7 +339,7 @@ test.each([
     documents: items([]),
     tasks: items(tasks),
   });
-  expect(shown.textContent).toContain(messages.matter.noDocuments);
+  expect(shownText(shown)).toContain(messages.matter.noDocuments);
   expect(shown.textContent.includes(messages.tasks.emptyTitle)).toBe(
     tasks.length === 0,
   );
@@ -350,9 +355,9 @@ test("failed tasks say so and leave the documents and both ways on", async () =>
     documents: items([DOCUMENT]),
     tasks: refused(),
   });
-  expect(shown.textContent).toContain(messages.matter.loadFailed);
-  expect(shown.textContent).not.toContain(messages.tasks.emptyTitle);
-  expect(shown.textContent).toContain("Lease.pdf");
+  expect(shownText(shown)).toContain(messages.matter.loadFailed);
+  expect(shownText(shown)).not.toContain(messages.tasks.emptyTitle);
+  expect(shownText(shown)).toContain("Lease.pdf");
   await press(shown, messages.matter.showAll, 0);
   await press(shown, messages.matter.showAll, 1);
   expect(opened).toEqual([TASKS, FILES]);
@@ -361,5 +366,5 @@ test("failed tasks say so and leave the documents and both ways on", async () =>
 test("nothing loaded is one failure, said once", async () => {
   const shown = await showOverview({ documents: refused(), tasks: refused() });
   expect(shown.textContent.split(messages.matter.loadFailed)).toHaveLength(2);
-  expect(shown.textContent).not.toContain(messages.matter.noDocuments);
+  expect(shownText(shown)).not.toContain(messages.matter.noDocuments);
 });

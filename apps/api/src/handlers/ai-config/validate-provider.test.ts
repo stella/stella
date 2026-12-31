@@ -4,9 +4,9 @@ import * as v from "valibot";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 
-import * as rateLimit from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import * as auth from "@/api/lib/auth";
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
+import * as rateLimit from "@/api/lib/rate-limit/validate-provider-rate-limit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   createTestHandlerContext,
@@ -105,6 +105,7 @@ test("an unreachable provider returns a safe retryable response", async () => {
         safeDb: NO_DB,
         scopedDb: NO_DB,
         sessionScope: {
+          signInScope: { kind: "independent" },
           type: "active-organization",
           sessionId: "session_test",
           organizationId: null,

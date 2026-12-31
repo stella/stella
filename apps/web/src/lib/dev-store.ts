@@ -5,17 +5,13 @@ import { getStorageKey } from "@/consts";
 import { deviceStorage } from "@/lib/account/browser-storage";
 
 type State = {
-  tanstackDevtools: boolean;
-  sourceInspector: boolean;
-  workflowsPreview: boolean;
+  screenModelPanel: boolean;
   inboxPreview: boolean;
   simulateSlowLoad: boolean;
 };
 
 type Actions = {
-  setTanstackDevtools: (value: boolean) => void;
-  setSourceInspector: (value: boolean) => void;
-  setWorkflowsPreview: (value: boolean) => void;
+  setScreenModelPanel: (value: boolean) => void;
   setInboxPreview: (value: boolean) => void;
   setSimulateSlowLoad: (value: boolean) => void;
 };
@@ -23,20 +19,12 @@ type Actions = {
 export const useDevStore = create<State & Actions>()(
   persist(
     (set) => ({
-      tanstackDevtools: false,
-      sourceInspector: false,
-      workflowsPreview: false,
+      screenModelPanel: false,
       inboxPreview: false,
       simulateSlowLoad: false,
 
-      setTanstackDevtools: (tanstackDevtools) => {
-        set({ tanstackDevtools });
-      },
-      setSourceInspector: (sourceInspector) => {
-        set({ sourceInspector });
-      },
-      setWorkflowsPreview: (workflowsPreview) => {
-        set({ workflowsPreview });
+      setScreenModelPanel: (screenModelPanel) => {
+        set({ screenModelPanel });
       },
       setInboxPreview: (inboxPreview) => {
         set({ inboxPreview });

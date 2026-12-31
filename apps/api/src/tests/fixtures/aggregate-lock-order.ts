@@ -256,10 +256,6 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"signal">(), organizationId },
       mode: "update",
     },
-    automatedFlowRunCap: {
-      aggregate: "automatedFlowRunCap",
-      id: createSafeId<"flowDefinition">(),
-    },
     processingClaim: {
       aggregate: "processingClaim",
       id: { id: createSafeId<"documentProcessingRun">(), workspaceId },

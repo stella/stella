@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -129,6 +129,18 @@ beforeAll(async () => {
     })),
   );
 }, TIMEOUT);
+
+// The settings decide what a screening records, and the pages read across the
+// organization's contacts, so no test may inherit either. A contact takes its
+// matches, screenings, events and marks with it.
+beforeEach(async () => {
+  await db
+    .delete(contacts)
+    .where(inArray(contacts.organizationId, [orgId, otherOrg]));
+  await db
+    .delete(organizationSettings)
+    .where(eq(organizationSettings.organizationId, orgId));
+});
 
 afterAll(async () => {
   await client.close();
@@ -703,20 +715,23 @@ test(
     await client.exec(
       `CREATE FUNCTION reject_synthetic_coverage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic coverage failure'; END $$; CREATE TRIGGER synthetic_coverage_failure BEFORE INSERT ON sanctions_contact_screenings FOR EACH ROW EXECUTE FUNCTION reject_synthetic_coverage();`,
     );
-    await expectFailure(
-      async () => await commit(result),
-      "synthetic coverage failure",
-    );
-    expect(await eventsFor(contact.id)).toEqual([]);
-    expect(
-      await db
-        .select()
-        .from(sanctionsContactMatches)
-        .where(eq(sanctionsContactMatches.contactId, contact.id)),
-    ).toEqual([]);
-    await client.exec(
-      "DROP TRIGGER synthetic_coverage_failure ON sanctions_contact_screenings; DROP FUNCTION reject_synthetic_coverage();",
-    );
+    try {
+      await expectFailure(
+        async () => await commit(result),
+        "synthetic coverage failure",
+      );
+      expect(await eventsFor(contact.id)).toEqual([]);
+      expect(
+        await db
+          .select()
+          .from(sanctionsContactMatches)
+          .where(eq(sanctionsContactMatches.contactId, contact.id)),
+      ).toEqual([]);
+    } finally {
+      await client.exec(
+        "DROP TRIGGER synthetic_coverage_failure ON sanctions_contact_screenings; DROP FUNCTION reject_synthetic_coverage();",
+      );
+    }
     await commit(result);
     expect(await eventsFor(contact.id)).toHaveLength(1);
   },
@@ -1101,7 +1116,7 @@ test(
             otherOrg,
             contactRows.at(0)?.id ?? panic("Missing contact"),
             "eu",
-            "one",
+            hashSha256Hex("one"),
           ]),
           now,
         }),
@@ -1129,6 +1144,16 @@ test(
         (row) => row.type === "new" || row.type === "reopened",
       ),
     ).toBe(true);
+    const foreignEvents = await scopedFor(otherOrg)(
+      async (tx) =>
+        await listSanctionsMonitoringEvents(tx, {
+          organizationId: otherOrg,
+          cursor: eventPage.nextCursor ?? panic("Missing event cursor"),
+        }),
+    );
+    expect(foreignEvents.isErr() && foreignEvents.error.code).toBe(
+      "invalid_cursor",
+    );
     const nextEvents = (
       await scopedDb(
         async (tx) =>
@@ -1139,7 +1164,7 @@ test(
           }),
       )
     ).unwrap();
-    expect(nextEvents.items).toHaveLength(2);
+    expect(nextEvents.items).toHaveLength(1);
     expect(
       nextEvents.items.every(
         (row) => !eventPage.items.some((previous) => previous.id === row.id),
@@ -2055,14 +2080,16 @@ test(
     const reviewed = (
       await tenantDb(async (tx) => await reviewSanctionsMatch(tx, options))
     ).unwrap();
-    expect(reviewed).toMatchObject({
-      disposition: "dismissed",
-      reviewedBy: reviewerId,
-      reviewedAt: now,
-      reviewReason: "Reviewed evidence",
-      reviewedContactFingerprint: initial.contactFingerprint,
-      reviewedEntryHash: initial.entryHash,
-    });
+    expect(reviewed).toEqual(
+      expect.objectContaining({
+        disposition: "dismissed",
+        reviewedBy: reviewerId,
+        reviewedAt: now,
+        reviewReason: "Reviewed evidence",
+        reviewedContactFingerprint: initial.contactFingerprint,
+        reviewedEntryHash: initial.entryHash,
+      }),
+    );
     const audit = {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.CONTACT,

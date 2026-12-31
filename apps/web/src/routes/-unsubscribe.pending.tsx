@@ -1,14 +1,12 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
+import { ButtonFace } from "@stll/ui/control-face";
 
+import {
+  SignInChoices,
+  SignInHeading,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
 import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
@@ -20,7 +18,7 @@ type UnsubscribeQuestionProps = {
   settingsLink: ReactNode;
 };
 
-/** The question, as the sign-in frame's other cards ask theirs. */
+/** The question: one main answer, the wider one and the settings under it. */
 export const UnsubscribeQuestion = ({
   title,
   description,
@@ -28,24 +26,21 @@ export const UnsubscribeQuestion = ({
   secondaryAction,
   settingsLink,
 }: UnsubscribeQuestionProps) => (
-  <Frame className="w-full max-w-sm">
-    <FrameHeader>
-      <FrameTitle>{title}</FrameTitle>
-      <FrameDescription className="min-h-[2lh]">{description}</FrameDescription>
-    </FrameHeader>
-    <FramePanel className="flex flex-col gap-2">
-      {primaryAction}
+  <SignInStepShell
+    heading={
+      <SignInHeading
+        line={description}
+        lineState="visible-reserved"
+        title={title}
+      />
+    }
+  >
+    {primaryAction}
+    <SignInChoices>
       {secondaryAction}
       {settingsLink}
-    </FramePanel>
-  </Frame>
-);
-
-const UnsubscribeDescriptionPending = () => (
-  <span aria-hidden="true" className="grid">
-    <FaceLabelPending className="w-11/12" />
-    <FaceLabelPending className="w-3/5" />
-  </span>
+    </SignInChoices>
+  </SignInStepShell>
 );
 
 export const UnsubscribePending = framePendingView(() => (
@@ -53,14 +48,16 @@ export const UnsubscribePending = framePendingView(() => (
     title={
       <PendingText barClassName="w-48" id="emailUnsubscribe.confirmTitle" />
     }
-    description={<UnsubscribeDescriptionPending />}
+    description={
+      <PendingText barClassName="w-72" id="emailUnsubscribe.confirmBody" />
+    }
     primaryAction={
-      <ButtonFace className="w-full" size="default" variant="default">
+      <ButtonFace className="w-full" size="lg" variant="default">
         <PendingText barClassName="w-24" id="emailUnsubscribe.confirmAction" />
       </ButtonFace>
     }
     secondaryAction={
-      <ButtonFace className="w-full" size="default" variant="outline">
+      <ButtonFace size="default" variant="ghost">
         <PendingText
           barClassName="w-28"
           id="emailUnsubscribe.confirmAllAction"
@@ -68,7 +65,7 @@ export const UnsubscribePending = framePendingView(() => (
       </ButtonFace>
     }
     settingsLink={
-      <ButtonFace className="w-full" size="default" variant="ghost">
+      <ButtonFace size="default" variant="ghost">
         <PendingText barClassName="w-24" id="capabilityActions.openSettings" />
       </ButtonFace>
     }

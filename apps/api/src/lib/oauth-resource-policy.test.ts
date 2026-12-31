@@ -1,10 +1,12 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { mobileClientMetadataUrl } from "@stll/api-contract/mobile-client";
 import { outlookClientMetadataUrl } from "@stll/api-contract/outlook-client";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
+import { createTestState } from "@stll/test-state";
 
-import { ownNativeClientResourceLinks } from "@/api/lib/auth/oauth-own-client-links";
+import { env } from "@/api/env";
 import {
   getAllowedClientResourceIdentifiers,
   getApiOAuthResourceIdentifier,
@@ -13,8 +15,9 @@ import {
   isApiResourceClient,
   isMobileAppClient,
 } from "@/api/lib/oauth-resource-policy";
-import { getMcpBaseUrl } from "@/api/mcp/constants";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 const inMode = <T>(
   mode: (typeof RUNTIME_MODE)[keyof typeof RUNTIME_MODE],
@@ -28,6 +31,16 @@ const inMode = <T>(
   }
 };
 
+/** stella's own apps have a client document only on an https origin. */
+const ownAppsOnHttps = () => {
+  const origin = "https://stella.example.test";
+  testState.setConfig("PUBLIC_URL", origin);
+  return {
+    mobile: mobileClientMetadataUrl(origin) ?? panic("No phone app client"),
+    outlook: outlookClientMetadataUrl(origin) ?? panic("No add-in client"),
+  };
+};
+
 describe("which resources a client registration reaches", () => {
   test("every registration receives the MCP audiences and never the REST API", () => {
     const api = getApiOAuthResourceIdentifier();
@@ -38,49 +51,33 @@ describe("which resources a client registration reaches", () => {
     );
   });
 
-  test("outside local development the REST API answers no client but stella's own app", () => {
-    const ownApps = ownNativeClientResourceLinks(getMcpBaseUrl()).map(
-      ({ clientId }) => clientId,
-    );
+  test("outside local development the REST API answers no client but stella's own apps", () => {
+    const { mobile, outlook } = ownAppsOnHttps();
     expect(
-      inMode(RUNTIME_MODE.strict, () =>
-        isApiResourceClient("https://client.example.test/metadata.json"),
+      [mobile, outlook, "https://client.example.test/metadata.json"].map(
+        (clientId) =>
+          inMode(RUNTIME_MODE.strict, () => isApiResourceClient(clientId)),
       ),
-    ).toBe(false);
-    for (const clientId of ownApps) {
-      expect(
-        inMode(RUNTIME_MODE.strict, () => isApiResourceClient(clientId)),
-      ).toBe(true);
-    }
-    // A local server has no document client; the app registers there.
-    expect(
-      inMode(RUNTIME_MODE.open, () => isApiResourceClient("registered-client")),
-    ).toBe(true);
+    ).toEqual([true, true, false]);
   });
 
   test("only the phone app's own client counts as the phone app, outside local development", () => {
-    const origin = getMcpBaseUrl();
-    const mobile = mobileClientMetadataUrl(origin);
-    const outlook = outlookClientMetadataUrl(origin);
-    if (mobile !== undefined) {
-      expect(inMode(RUNTIME_MODE.strict, () => isMobileAppClient(mobile))).toBe(
-        true,
-      );
-    }
-    if (outlook !== undefined) {
-      expect(
-        inMode(RUNTIME_MODE.strict, () => isMobileAppClient(outlook)),
-      ).toBe(false);
-    }
+    const { mobile, outlook } = ownAppsOnHttps();
     expect(
-      inMode(RUNTIME_MODE.strict, () =>
-        isMobileAppClient("https://client.example.test/metadata.json"),
+      [mobile, outlook, "https://client.example.test/metadata.json"].map(
+        (clientId) =>
+          inMode(RUNTIME_MODE.strict, () => isMobileAppClient(clientId)),
       ),
-    ).toBe(false);
-    // A local server has no document client; the app registers there.
+    ).toEqual([true, false, false]);
+  });
+
+  test("a local server has no document client, so the app registered there counts as its own", () => {
+    testState.setConfig("PUBLIC_URL", "http://localhost:3001");
     expect(
-      inMode(RUNTIME_MODE.open, () => isMobileAppClient("registered-client")),
-    ).toBe(true);
+      [isApiResourceClient, isMobileAppClient].map((isOwnClient) =>
+        inMode(RUNTIME_MODE.open, () => isOwnClient("registered-client")),
+      ),
+    ).toEqual([true, true]);
   });
 
   test("a registration may ask for the REST API only on a local development server", () => {

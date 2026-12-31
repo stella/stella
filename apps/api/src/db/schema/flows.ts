@@ -35,13 +35,11 @@ import {
 import { workspaces } from "./contacts";
 import { entities } from "./entities";
 
-// -- Flows (Workflows feature) --
+// -- Flows (stored rows only: nothing creates or runs them) --
 
 /**
- * Org-scoped, reusable flow recipe: a linear list of typed `steps` plus
- * a `trigger` describing how runs are kicked off. Product name is
- * "Workflows"; internal name is `flow` to avoid colliding with the
- * extraction engine in `apps/api/src/lib/workflow/`.
+ * Org-scoped flow recipe: a linear list of typed `steps` plus a `trigger`.
+ * Unrelated to the extraction engine in `apps/api/src/lib/workflow/`.
  */
 export const flowDefinitions = p.pgTable(
   "flow_definitions",
@@ -169,10 +167,9 @@ export const flowRunSteps = p.pgTable(
     output: jsonb().$type<FlowStepOutput>(),
     error: p.text(),
     /**
-     * The task a review gate raises for its reviewer while the run waits.
-     * Settling the gate settles the task and completing the task settles the
-     * gate, so the two never disagree; only a `review-gate` step carries one.
-     * A single-column reference: the tenant pair would need
+     * The task a review gate raised for its reviewer; only a `review-gate`
+     * step carries one. The task is an ordinary task: closing it leaves the
+     * step as it is. A single-column reference: the tenant pair would need
      * `ON DELETE SET NULL (review_task_entity_id)`, which drizzle cannot
      * declare, and every lookup of this column carries the workspace
      * predicate.

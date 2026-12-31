@@ -169,12 +169,21 @@ test(
       const row = (subject: string) =>
         theirs.getByRole("link", { name: subject });
       await expect(
-        row(SUBJECT).getByText("Handled", { exact: true }),
-      ).toBeVisible(ready);
-      await expect(
         row(OTHER_SUBJECT).getByText("New", { exact: true }),
       ).toBeVisible(ready);
+      await expect(
+        theirs.getByRole("heading", { name: "1 new message", exact: true }),
+      ).toBeVisible(ready);
+      await expect(row(SUBJECT)).toBeVisible(ready);
+      await expect(
+        row(SUBJECT).getByText("New", { exact: true }),
+        "a handled email is no longer marked as new",
+      ).toHaveCount(0);
       await row(SUBJECT).click(ready);
+      await expect(
+        theirs.getByRole("button", { name: "Mark new", exact: true }),
+        "the email opens as handled",
+      ).toBeVisible(ready);
       await expect(
         theirs.getByRole("combobox", { name: "Assignee", exact: true }),
       ).toHaveValue(COLLEAGUE, ready);

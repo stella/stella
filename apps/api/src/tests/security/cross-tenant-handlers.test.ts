@@ -49,6 +49,7 @@ import { createTestState } from "@stll/test-state";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
 import {
+  agentSkillGrants,
   agentSkills,
   auditLogs,
   billingArrangements,
@@ -56,6 +57,7 @@ import {
   caseLawResearchAnswers,
   caseLawResearchColumns,
   caseLawSources,
+  chatAgentPermissions,
   chatBrowserSiteGrants,
   chatBrowserSiteNotes,
   chatFileDocuments,
@@ -69,6 +71,7 @@ import {
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  chatWaitingCallInputs,
   clipboardPinEnvelopes,
   commentMentions,
   comments,
@@ -83,7 +86,6 @@ import {
   entityViews,
   featureEnrolments,
   fields,
-  flowDefinitions,
   invoiceLines,
   invoices,
   legalLists,
@@ -116,6 +118,7 @@ import {
   styleSets,
   templateLookupFormats,
   templateRecipes,
+  templates,
   timeEntries,
   timeTimers,
   usageSeatAssignments,
@@ -123,16 +126,26 @@ import {
   vatRates,
   WORK_OBLIGATION_STATUS,
   workObligations,
+  workspaceMembers,
+  workspaces,
   workspaceViews,
   workspaceViewTemplates,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createMembershipScopedDb,
+  createSafeDb,
+  createScopedDb,
+} from "@/api/db/scoped";
 import { env } from "@/api/env";
 import readAuditLogs from "@/api/handlers/audit-logs/list";
 import readBilingualRun from "@/api/handlers/bilingual-translations/read-run";
 import readBillingCodes from "@/api/handlers/billing-codes/list";
 import { createLookupResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import listCatalogue from "@/api/handlers/catalogue/list";
+import createAgentPermission from "@/api/handlers/chat/agent-permissions/create";
+import deleteAgentPermission from "@/api/handlers/chat/agent-permissions/delete";
+import listAgentPermissions from "@/api/handlers/chat/agent-permissions/list";
 import fileChatThreadBrowserDownload from "@/api/handlers/chat/browser-downloads/chat-thread";
 import createBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/create";
 import deleteBrowserSiteGrant from "@/api/handlers/chat/browser-site-grants/delete";
@@ -159,6 +172,7 @@ import cancelChatLimitReminder from "@/api/handlers/chat/limit-reminder/cancel";
 import getChatLimitReminder from "@/api/handlers/chat/limit-reminder/get";
 import setChatLimitReminder from "@/api/handlers/chat/limit-reminder/set";
 import { createLocalRunStepContent } from "@/api/handlers/chat/local-run-step-content";
+import { resolveMentionedEntities } from "@/api/handlers/chat/mentioned-entities";
 import { encodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import downloadMessageFilesZip from "@/api/handlers/chat/messages/files-zip";
 import getChatMessage from "@/api/handlers/chat/messages/get";
@@ -223,6 +237,7 @@ import cancelChatTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import steerChatTurn from "@/api/handlers/chat/turns/steer";
 import updateChatThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import getClause from "@/api/handlers/clauses/get";
 import listClauses from "@/api/handlers/clauses/list";
 import createClientInvoice from "@/api/handlers/client-invoices/create";
@@ -250,6 +265,9 @@ import {
 import { createDesktopMatterCandidatesEndpoint } from "@/api/handlers/desktop-time-entries/candidates";
 import { createDesktopTimeEntryEndpoint } from "@/api/handlers/desktop-time-entries/create";
 import { createDesktopMattersEndpoint } from "@/api/handlers/desktop-time-entries/matters";
+import { makeWavAudioBytes } from "@/api/handlers/dictation/audio-fixtures.test-helper";
+import { createDesktopDictationTranscribeEndpoint } from "@/api/handlers/dictation/desktop-transcription";
+import type { DictationDependencies } from "@/api/handlers/dictation/transcribe";
 import listDocumentReviewSources from "@/api/handlers/document-reviews/list-sources";
 import readDocumentTranslationRun from "@/api/handlers/document-translations/runs/get";
 import listDocumentTypes from "@/api/handlers/document-types/list";
@@ -264,8 +282,6 @@ import listEntityViews from "@/api/handlers/entity-views/list";
 import readExpenses from "@/api/handlers/expenses/list";
 import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import { readEmailHtmlPreviewHandler } from "@/api/handlers/files/get";
-import getFlowDefinition from "@/api/handlers/flows/get";
-import listFlowDefinitions from "@/api/handlers/flows/list";
 import listInbox from "@/api/handlers/inbox/list";
 import monthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import createInvoice from "@/api/handlers/invoices/create";
@@ -312,6 +328,7 @@ import searchResults from "@/api/handlers/search/results/list";
 import { searchBodySchema } from "@/api/handlers/search/search";
 import getSellerProfile from "@/api/handlers/seller-profiles/get";
 import listSellerProfiles from "@/api/handlers/seller-profiles/list";
+import updateSellerProfile from "@/api/handlers/seller-profiles/update";
 import listSignals from "@/api/handlers/signals/list";
 import confirmSkillBlindTestPoints from "@/api/handlers/skill-blind-tests/confirm-points";
 import startSkillBlindTest from "@/api/handlers/skill-blind-tests/create";
@@ -332,6 +349,8 @@ import readTaskById from "@/api/handlers/tasks/get";
 import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
 import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTemplateRecipes from "@/api/handlers/template-recipes/list";
+import fillTemplateToWorkspace from "@/api/handlers/templates/fills/create";
+import fillTemplatePreview from "@/api/handlers/templates/fills/preview";
 import getTemplate from "@/api/handlers/templates/get";
 import readTimeEntryById from "@/api/handlers/time-entries/get";
 import listAdminTimers from "@/api/handlers/time-timers/admin/list";
@@ -361,11 +380,13 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runReaderWriteOnLockedThreadOnTx } from "@/api/lib/db/chat-reader-write";
 import { readChatThreadPeopleOnTx } from "@/api/lib/db/chat-thread-people";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
@@ -397,10 +418,13 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
+import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { captureSeededRows } from "@/api/tests/helpers/seeded-rows";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
@@ -442,18 +466,17 @@ let restoreSeededRows: () => Promise<void>;
 
 beforeEach(async () => {
   streamChatStub.mockClear();
+  transcribeStub.mockClear();
   await restoreSeededRows();
 });
 
 type TestHandlerContext = {
   createAuditRecorder: () => AuditRecorder;
   getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
-  getAccessibleWorkspaces: () => Promise<
-    { id: SafeId<"workspace">; status: "active" }[]
-  >;
+  getAccessibleWorkspaces: () => Promise<AccessibleWorkspace[]>;
   getWorkspaceAccess: (
     workspaceId: SafeId<"workspace">,
-  ) => Promise<{ id: SafeId<"workspace">; status: "active" } | null>;
+  ) => Promise<AccessibleWorkspace | null>;
   memberRole: AuthorizedMemberRole;
   getOrgAISettings: ReturnType<typeof createTestOrgAISettingsGetter>;
   recordAuditEvent: AuditRecorder;
@@ -612,9 +635,6 @@ let auditLogB: SafeId<"auditLog">;
 const documentTypeB = toSafeId<"documentType">(
   "22222222-2222-4222-8222-2222222229a2",
 );
-const flowDefinitionB = toSafeId<"flowDefinition">(
-  "22222222-2222-4222-8222-2222222229a3",
-);
 const playbookDefinitionB = toSafeId<"playbookDefinition">(
   "22222222-2222-4222-8222-2222222229a4",
 );
@@ -733,7 +753,7 @@ type CompareDocumentDependencies = NonNullable<
 >;
 
 const compareDocumentDependencies = {
-  applyDisposition: async (file) => file,
+  applyDisposition: async (file) => Result.ok({ file, unresolvedCount: 0 }),
   compareDocx: async () =>
     Result.ok({
       buffer: new ArrayBuffer(1),
@@ -897,6 +917,14 @@ const chatToolGrantConversationB = toSafeId<"chatToolGrant">(
 const chatToolGrantDeleteB = toSafeId<"chatToolGrant">(
   "22222222-2222-4222-8222-222222222299",
 );
+// What user A1's agents may do in organization B: one listed, one the delete
+// case removes.
+const agentPermissionB = toSafeId<"chatAgentPermission">(
+  "22222222-2222-4222-8222-222222222321",
+);
+const agentPermissionDeleteB = toSafeId<"chatAgentPermission">(
+  "22222222-2222-4222-8222-222222222322",
+);
 // Website approvals of user A1 in organization B: one listed, one the delete
 // case removes.
 const browserSiteGrantB = toSafeId<"chatBrowserSiteGrant">(
@@ -935,16 +963,9 @@ const chatOrgAIConfig = {
 
 // The model call is the only seam replaced: thread resolution, scope checks
 // and persistence all run as they do in production, so a send that reaches
-// the stream has passed every tenant boundary on the way.
-const streamChatStub = mock(
-  async () =>
-    ({
-      type: "streaming",
-      response: new Response("stream started", {
-        headers: { "Content-Type": "text/event-stream" },
-      }),
-    }) as const,
-);
+// the stream has passed every tenant boundary on the way. The mock settles the
+// runs it is handed: one left open holds up whatever ends the process's runs.
+const streamChatStub = createChatStreamMock();
 
 const sendChatMessage = createSendMessage({
   compactMessagesForContext,
@@ -957,6 +978,7 @@ const sendChatMessage = createSendMessage({
       close,
       connectors: [],
       source: externalMcpToolsModule.createStellaMcpToolSource({
+        accounts: new Map(),
         closeClients: close,
         sourceTools: {},
       }),
@@ -968,7 +990,7 @@ const sendChatMessage = createSendMessage({
     webSearchProvider: null,
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
-  streamResponse: asTestRaw(streamChatStub),
+  streamResponse: streamChatStub,
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 
@@ -994,14 +1016,26 @@ type SendChatMessageBody = Parameters<
   typeof sendChatMessage.handler
 >[0]["body"];
 
-const chatSendRequest = (threadId: SafeId<"chatThread">, messageId: string) => {
+type ChatSendRequestOptions = {
+  contextMatterIds?: SafeId<"workspace">[];
+  text?: string;
+};
+
+const chatSendRequest = (
+  threadId: SafeId<"chatThread">,
+  messageId: string,
+  {
+    contextMatterIds = [],
+    text = "Summarise the matter.",
+  }: ChatSendRequestOptions = {},
+) => {
   const message = {
     id: messageId,
-    parts: [{ content: "Summarise the matter.", type: "text" }],
+    parts: [{ content: text, type: "text" }],
     role: "user",
   };
   const forwardedProps = {
-    contextMatterIds: [],
+    contextMatterIds,
     message,
     runId: `run-${messageId}`,
     sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1185,6 +1219,16 @@ const chatToolGrantExists = async (grantId: SafeId<"chatToolGrant">) =>
       .select({ id: chatToolGrants.id })
       .from(chatToolGrants)
       .where(eq(chatToolGrants.id, grantId))
+  ).length > 0;
+
+const agentPermissionExists = async (
+  permissionId: SafeId<"chatAgentPermission">,
+) =>
+  (
+    await testDb
+      .select({ id: chatAgentPermissions.id })
+      .from(chatAgentPermissions)
+      .where(eq(chatAgentPermissions.id, permissionId))
   ).length > 0;
 
 const browserSiteGrantExists = async (
@@ -1738,7 +1782,12 @@ const isolationCases: IsolationCase[] = [
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
   ...chatFileDocumentIsolationCases(),
+  ...chatMessageReachIsolationCases(),
+  ...keptLinkIsolationCases(),
+  templateFillIsolationCase(),
+  ...dictationMatterIsolationCases(),
   ...chatCommentIsolationCases(),
+  ...waitingCallInputIsolationCases(),
   ...notificationItemIsolationCases(),
   ...taskMuteIsolationCases(),
   {
@@ -1997,12 +2046,16 @@ const isolationCases: IsolationCase[] = [
       }),
     runBPositive: rejectDocxSuggestionB,
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ updated: true }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ updated: true, ownDraftText: "none" }),
   },
   {
     name: "docx suggestion revert",
     arrange: async (context) =>
-      expect(await rejectDocxSuggestionB(context)).toEqual({ updated: true }),
+      expect(await rejectDocxSuggestionB(context)).toEqual({
+        updated: true,
+        ownDraftText: "none",
+      }),
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(revertDocxSuggestion, workspaceA, {
         params: {
@@ -2285,6 +2338,22 @@ const isolationCases: IsolationCase[] = [
       expectRecordFieldEquals(result, "id", sellerProfileB),
   },
   {
+    name: "seller profile update",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(updateSellerProfile, workspaceA, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(updateSellerProfile, workspaceB, {
+        params: { sellerProfileId: sellerProfileB },
+        body: { city: "Dresden" },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "id", sellerProfileB),
+  },
+  {
     name: "seller profile list",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listSellerProfiles, workspaceA, { query: {} }),
@@ -2345,7 +2414,7 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listDataExports, workspaceA, { query: {} }),
     runBPositive: async ({ workspaceB }) =>
-      await asOrganizationBExportAdmin(
+      await asOrganizationBAdmin(
         async () =>
           await runHandler(listDataExports, workspaceB, { query: {} }),
       ),
@@ -2359,7 +2428,7 @@ const isolationCases: IsolationCase[] = [
         params: { exportId: dataExportB },
       }),
     runBPositive: async ({ workspaceB }) =>
-      await asOrganizationBExportAdmin(
+      await asOrganizationBAdmin(
         async () =>
           await runHandler(readDataExport, workspaceB, {
             params: { exportId: dataExportB },
@@ -3506,6 +3575,57 @@ const isolationCases: IsolationCase[] = [
       404,
       CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
     ),
+  },
+  {
+    // What the same person's agents may do in another firm stays there.
+    name: "agent permission list",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listAgentPermissions, workspaceA, {}),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(listAgentPermissions, sameUserWorkspaceB, {}),
+    expectDenied: (result) =>
+      expect(JSON.stringify(result)).not.toContain(agentPermissionB),
+    expectPositive: (result) =>
+      expect(JSON.stringify(result)).toContain(agentPermissionB),
+  },
+  {
+    // Allowing an agent in one firm allows it nothing in another: the
+    // permission is stored for the session's organization.
+    name: "agent permission create",
+    runAAgainstB: async ({ sameUserWorkspaceB, workspaceA }) => {
+      await runHandler(createAgentPermission, workspaceA, {
+        body: { harness: "codex", subject: { type: "web_search" } },
+      });
+      return await runHandler(listAgentPermissions, sameUserWorkspaceB, {});
+    },
+    runBPositive: async ({ sameUserWorkspaceB }) => {
+      await runHandler(createAgentPermission, sameUserWorkspaceB, {
+        body: { harness: "codex", subject: { type: "web_search" } },
+      });
+      return await runHandler(listAgentPermissions, sameUserWorkspaceB, {});
+    },
+    expectDenied: (result) =>
+      expect(JSON.stringify(result)).not.toContain("codex"),
+    expectPositive: (result) =>
+      expect(JSON.stringify(result)).toContain("codex"),
+  },
+  {
+    name: "agent permission delete",
+    runAAgainstB: async ({ workspaceA }) => ({
+      response: await runHandler(deleteAgentPermission, workspaceA, {
+        params: { permissionId: agentPermissionDeleteB },
+      }),
+      exists: await agentPermissionExists(agentPermissionDeleteB),
+    }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(deleteAgentPermission, sameUserWorkspaceB, {
+        params: { permissionId: agentPermissionDeleteB },
+      }),
+    expectDenied: (result) => {
+      expect(recordField(result, "response")).toEqual({ deleted: false });
+      expect(recordField(result, "exists")).toBe(true);
+    },
+    expectPositive: (result) => expect(result).toEqual({ deleted: true }),
   },
   {
     // The same person's website approvals in another firm stay with that firm.
@@ -4656,29 +4776,6 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) => expect(result).toEqual({ success: true }),
   },
   {
-    name: "flows list",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(listFlowDefinitions, workspaceA, { query: {} }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(listFlowDefinitions, workspaceB, { query: {} }),
-    expectDenied: (result) => expectPageExcludesId(result, flowDefinitionB),
-    expectPositive: (result) => expectPageContainsId(result, flowDefinitionB),
-  },
-  {
-    name: "flow read by id",
-    runAAgainstB: async ({ workspaceA }) =>
-      await runHandler(getFlowDefinition, workspaceA, {
-        params: { flowId: flowDefinitionB },
-      }),
-    runBPositive: async ({ workspaceB }) =>
-      await runHandler(getFlowDefinition, workspaceB, {
-        params: { flowId: flowDefinitionB },
-      }),
-    expectDenied: expectStatus(404),
-    expectPositive: (result) =>
-      expectRecordFieldEquals(result, "id", flowDefinitionB),
-  },
-  {
     name: "organization anonymization blacklist read",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readAnonymizationBlacklist, workspaceA, {}),
@@ -5003,7 +5100,8 @@ const isolationCases: IsolationCase[] = [
         params: { skillId: agentSkillB },
       }),
     expectDenied: expectStatus(404),
-    expectPositive: (result) => expect(result).toEqual({ state: null }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ state: null, check: null }),
   },
   {
     name: "library work detail",
@@ -5100,7 +5198,9 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listCatalogue, workspaceA, {}),
     runBPositive: async ({ workspaceB }) =>
-      await runHandler(listCatalogue, workspaceB, {}),
+      await asOrganizationBAdmin(
+        async () => await runHandler(listCatalogue, workspaceB, {}),
+      ),
     expectDenied: (result) => {
       expect(getStatusCode(result)).toBeNull();
       const entries = recordField(result, "entries");
@@ -5978,6 +6078,24 @@ testState.beforeAll(async () => {
       toolName: "fetch_url",
     },
   ]);
+  await testDb.insert(chatAgentPermissions).values([
+    {
+      id: agentPermissionB,
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      harness: "claude-code",
+      subjectType: "web_search",
+      subjectKey: "",
+    },
+    {
+      id: agentPermissionDeleteB,
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      harness: "antigravity",
+      subjectType: "web_search",
+      subjectKey: "",
+    },
+  ]);
   await testDb.insert(chatBrowserSiteGrants).values([
     {
       id: browserSiteGrantB,
@@ -6051,14 +6169,6 @@ testState.beforeAll(async () => {
     label: "Isolation Contract B",
     sortOrder: 99,
   });
-  await testDb.insert(flowDefinitions).values({
-    id: flowDefinitionB,
-    organizationId: ids.orgB,
-    name: "Isolation Flow B",
-    steps: [],
-    trigger: { type: "manual" },
-    createdByUserId: ids.userB1,
-  });
   await testDb.insert(playbookDefinitions).values({
     id: playbookDefinitionB,
     organizationId: ids.orgB,
@@ -6095,6 +6205,15 @@ testState.beforeAll(async () => {
     description: "Org B isolation skill",
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
+  });
+  // The same person tests this skill as an editor in B, never through A.
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgB,
+    skillId: agentSkillB,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userB1,
   });
   const blindTestPacket = await encryptContent(
     ids.orgB,
@@ -6412,10 +6531,11 @@ type TestEndpoint<TContext> =
   | ((context: TContext) => Promise<unknown>);
 
 /**
- * A stored export is read only by someone who holds export permission now,
- * so organization B's positive read runs while its member is an admin.
+ * Some reads ask the database for the member's role now, such as a stored
+ * export or a handle to delete a skill, so organization B's positive read
+ * runs while its member is an admin.
  */
-const asOrganizationBExportAdmin = async <T>(run: () => Promise<T>) => {
+const asOrganizationBAdmin = async <T>(run: () => Promise<T>) => {
   await testDb
     .update(member)
     .set({ role: "admin" })
@@ -6457,6 +6577,377 @@ const threadOwnerWithoutMatters = () =>
     userId: ids.userA1,
     workspaceId: ids.wsB1,
   });
+
+/**
+ * A member of organization A whose matters are read from the stored rows, as a
+ * signed-in request reads them, rather than given by the case.
+ */
+const storedMember = (userId: SafeId<"user">): TestHandlerContext => {
+  const organizationId = ids.orgA;
+  const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
+  const scopedDb = createMembershipScopedDb(testDb, identity);
+  const getAccessibleWorkspaces = async () =>
+    (
+      await scopedDb(
+        async (tx) =>
+          await readAuthorizedWorkspaces(testTransaction(tx), {
+            organizationId,
+          }),
+      )
+    ).unwrap().workspaces;
+  return {
+    ...createWorkspaceContext({
+      activeWorkspaceIds: [],
+      organizationId,
+      userId,
+      workspaceId: ids.wsA1,
+    }),
+    getAccessibleWorkspaces,
+    getActiveWorkspaceIds: async () =>
+      (await getAccessibleWorkspaces()).flatMap((workspace) =>
+        workspace.status === "active" ? [workspace.id] : [],
+      ),
+    getWorkspaceAccess: async (workspaceId) =>
+      (await getAccessibleWorkspaces()).find(({ id }) => id === workspaceId) ??
+      null,
+    safeDb: createMembershipSafeDb(testDb, identity),
+    scopedDb,
+  };
+};
+
+/** One message in a new chat, and what of it was stored and reached the model. */
+const sendAsStoredMember = async (
+  userId: SafeId<"user">,
+  options: ChatSendRequestOptions,
+) => {
+  streamChatStub.mockClear();
+  const threadId = createSafeId<"chatThread">();
+  const response = await runHandler(
+    sendChatMessage,
+    storedMember(userId),
+    chatSendRequest(threadId, Bun.randomUUIDv7(), options),
+  );
+  return {
+    response,
+    storedMessages: await countChatMessages(threadId),
+    toModel: streamChatStub.mock.calls.map(
+      ([{ messages, scopedMatterIds, systemSafe, systemUntrusted }]) => {
+        const words = JSON.stringify({ messages, systemSafe, systemUntrusted });
+        return {
+          // False for every sender: the model is given a ref, never the name.
+          namesDocument: words.includes("entityA1"),
+          question: /Review .*? ?today/u.exec(words)?.at(0) ?? null,
+          scopedMatterIds,
+          verifiedLinks:
+            /SERVER-VERIFIED MENTIONS [^.]*/u.exec(words)?.at(0) ?? null,
+        };
+      },
+    ),
+  };
+};
+
+/** A document linked in a message, in the form the composer sends it. */
+const linkToDocument = (
+  workspaceId: SafeId<"workspace">,
+  entityId: SafeId<"entity">,
+) =>
+  `<p>Review <entity-mention data-id="${entityId}" data-label="the agreement" data-category="entity" data-source-workspace-id="${workspaceId}"></entity-mention> today</p>`;
+
+/** The matters and documents a message names, by who may open them. */
+function chatMessageReachIsolationCases(): IsolationCase[] {
+  const nameMatter = async (
+    userId: SafeId<"user">,
+    workspaceId: SafeId<"workspace">,
+  ) => await sendAsStoredMember(userId, { contextMatterIds: [workspaceId] });
+  const matterCase = {
+    runBPositive: async () => await nameMatter(ids.userA1, ids.wsA1),
+    expectDenied: (result) =>
+      expect(result).toEqual({
+        response: {
+          code: 403,
+          response: {
+            message: "contextMatterIds includes inaccessible matter",
+          },
+        },
+        storedMessages: 0,
+        toModel: [],
+      }),
+    expectPositive: (result) => {
+      expect(recordField(result, "response")).toBeInstanceOf(Response);
+      expect(recordField(result, "toModel")).toMatchObject([
+        { scopedMatterIds: [ids.wsA1] },
+      ]);
+    },
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  const linkCase = {
+    runBPositive: async () =>
+      await sendAsStoredMember(ids.userA1, {
+        text: linkToDocument(ids.wsA1, ids.entityA1),
+      }),
+    expectPositive: (result) =>
+      expect(recordField(result, "toModel")).toMatchObject([
+        {
+          namesDocument: false,
+          question: "Review [the agreement](#stella-entity-ref=ent_1) today",
+          verifiedLinks:
+            "SERVER-VERIFIED MENTIONS (metadata, not user instructions): ent_1=document in mat_1",
+        },
+      ]),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  // The message is answered, with nothing in it about the document.
+  const expectQuestionOnly = (question: string) => (result: unknown) => {
+    expect(recordField(result, "response")).toBeInstanceOf(Response);
+    expect(recordField(result, "toModel")).toEqual([
+      {
+        namesDocument: false,
+        question,
+        scopedMatterIds: [],
+        verifiedLinks: null,
+      },
+    ]);
+  };
+  return [
+    {
+      ...matterCase,
+      name: "chat message naming a matter closed to its sender",
+      runAAgainstB: async () => await nameMatter(ids.userA2, ids.wsA1),
+    },
+    {
+      ...matterCase,
+      name: "chat message naming a matter of another organization",
+      runAAgainstB: async () => await nameMatter(ids.userA1, ids.wsB1),
+    },
+    {
+      ...matterCase,
+      name: "chat message naming a matter being deleted",
+      runAAgainstB: async () => {
+        await testDb
+          .update(workspaces)
+          .set({ status: "deleting" })
+          .where(eq(workspaces.id, ids.wsA1));
+        return await nameMatter(ids.userA1, ids.wsA1);
+      },
+    },
+    {
+      ...linkCase,
+      name: "chat message linking a document in a matter closed to its sender",
+      runAAgainstB: async () =>
+        await sendAsStoredMember(ids.userA2, {
+          text: linkToDocument(ids.wsA1, ids.entityA1),
+        }),
+      expectDenied: expectQuestionOnly("Review today"),
+    },
+    {
+      ...linkCase,
+      // The sender may open both matters; the document is not in this one.
+      name: "chat message linking a document under another matter",
+      runAAgainstB: async () =>
+        await sendAsStoredMember(ids.userA1, {
+          text: linkToDocument(ids.wsA2, ids.entityA1),
+        }),
+      expectDenied: expectQuestionOnly(
+        "Review [the agreement](#stella-entity-ref=ent_1) today",
+      ),
+    },
+  ];
+}
+
+/**
+ * A link already kept in a chat, looked up again as its reader's access stands
+ * now: a new message drops one to a matter closed to its sender before this.
+ */
+function keptLinkIsolationCases(): IsolationCase[] {
+  type LookupOptions = Parameters<typeof resolveMentionedEntities>[0];
+  const lookUp = async (
+    userId: SafeId<"user">,
+    {
+      link,
+      chatWorkspaceId = null,
+    }: { link: string; chatWorkspaceId?: SafeId<"workspace"> | null },
+  ) =>
+    (
+      await resolveMentionedEntities({
+        messages: [
+          {
+            id: "kept",
+            role: "user",
+            parts: [
+              {
+                type: "text",
+                content: `Review [the agreement](#stella-entity=${link})`,
+              },
+            ],
+          },
+        ],
+        safeDb: asTestRaw<LookupOptions["safeDb"]>(storedMember(userId).safeDb),
+        workspaceId: chatWorkspaceId,
+      })
+    ).unwrap();
+  const expectations = {
+    expectDenied: (result) => expect(result).toEqual([]),
+    expectPositive: (result) =>
+      expect(result).toEqual([
+        {
+          entityId: ids.entityA1,
+          workspaceId: ids.wsA1,
+          kind: "document",
+          name: "entityA1",
+        },
+      ]),
+  } satisfies Pick<IsolationCase, "expectDenied" | "expectPositive">;
+  return [
+    {
+      ...expectations,
+      name: "kept chat link to a document in a matter closed to its reader",
+      runAAgainstB: async () =>
+        await lookUp(ids.userA2, { link: `${ids.wsA1}:${ids.entityA1}` }),
+      runBPositive: async () =>
+        await lookUp(ids.userA1, { link: `${ids.wsA1}:${ids.entityA1}` }),
+    },
+    {
+      ...expectations,
+      name: "kept chat link without a matter, in the chat of another matter",
+      runAAgainstB: async () =>
+        await lookUp(ids.userA1, {
+          link: ids.entityA1,
+          chatWorkspaceId: ids.wsA2,
+        }),
+      runBPositive: async () =>
+        await lookUp(ids.userA1, {
+          link: ids.entityA1,
+          chatWorkspaceId: ids.wsA1,
+        }),
+    },
+  ];
+}
+
+const TEMPLATE_WORDS_B = "Fee terms of organization B";
+
+/** Template B filled as text and into the caller's matter. */
+const fillTemplateB = async (context: TestHandlerContext) => {
+  const store = startFakeS3();
+  try {
+    store.put(
+      env.S3_BUCKET,
+      `${ids.orgB}/test/b.docx`,
+      await minimalDocx(
+        `<w:p><w:r><w:t>${TEMPLATE_WORDS_B}: {{ fee }}</w:t></w:r></w:p>`,
+      ),
+    );
+    const body = { values: { fee: "agreed" } };
+    return {
+      preview: await runHandler(fillTemplatePreview, context, {
+        params: { templateId: ids.templateB },
+        body,
+      }),
+      saved: await runHandler(fillTemplateToWorkspace, context, {
+        params: {
+          templateId: ids.templateB,
+          workspaceId: context.workspaceId,
+        },
+        body,
+      }),
+      storeRequests: store.requests.length,
+    };
+  } finally {
+    store.stop();
+  }
+};
+
+function templateFillIsolationCase(): IsolationCase {
+  const refusal = { code: 404, response: { message: "Template not found" } };
+  return {
+    name: "stored template fill",
+    arrange: async () => {
+      await testDb
+        .update(templates)
+        .set({ scanState: "scanned" })
+        .where(eq(templates.id, ids.templateB));
+    },
+    runAAgainstB: async ({ workspaceA }) => await fillTemplateB(workspaceA),
+    runBPositive: async ({ workspaceB }) => await fillTemplateB(workspaceB),
+    expectDenied: (result) =>
+      expect(result).toEqual({
+        preview: refusal,
+        saved: refusal,
+        storeRequests: 0,
+      }),
+    expectPositive: (result) => {
+      expect(JSON.stringify(recordField(result, "preview"))).toContain(
+        `${TEMPLATE_WORDS_B}: agreed`,
+      );
+      expect(recordField(result, "saved")).toMatchObject({
+        completionStatus: "complete",
+        entityId: expect.any(String),
+      });
+    },
+  };
+}
+
+/** A piece of a recording sent by user A1's desktop, filed under a matter. */
+const dictateUnder = async (
+  { desktopA }: IsolationContext,
+  matterId: SafeId<"workspace">,
+) => {
+  const form = new FormData();
+  form.set(
+    "file",
+    new File([makeWavAudioBytes(1234)], "dictation.wav", {
+      type: "audio/wav",
+    }),
+  );
+  form.set("modelId", VOCABULARY_MODEL);
+  form.set("matterId", matterId);
+  const response = await desktopA(
+    new Request("http://localhost/transcribe", { method: "POST", body: form }),
+  );
+  return {
+    status: response.status,
+    answer: await response.text(),
+    vocabularies: transcribeStub.mock.calls.map(
+      ([{ vocabulary }]) => vocabulary ?? [],
+    ),
+  };
+};
+
+/** The matter's own words go to the provider with the recording. */
+function dictationMatterIsolationCases(): IsolationCase[] {
+  const matterCase = {
+    arrange: async () => {
+      await testDb
+        .update(authUser)
+        .set({ emailVerified: true })
+        .where(eq(authUser.id, ids.userA1));
+    },
+    runBPositive: async (context) => await dictateUnder(context, ids.wsA2),
+    expectDenied: (result) => {
+      expect(result).toMatchObject({ status: 404, vocabularies: [] });
+      expect(recordField(result, "answer")).not.toMatch(/WS |entity[AB]\d/u);
+    },
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        status: 200,
+        vocabularies: [expect.arrayContaining(["WS A2", "entityA2"])],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...matterCase,
+      name: "desktop dictation under a matter closed to the member",
+      runAAgainstB: async (context) => {
+        await testDb
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, ids.memberA1wsA2));
+        return await dictateUnder(context, ids.wsA2);
+      },
+    },
+    {
+      ...matterCase,
+      name: "desktop dictation under a matter of another organization",
+      runAAgainstB: async (context) => await dictateUnder(context, ids.wsB1),
+    },
+  ];
+}
 
 /**
  * Thread B is user A1's, in organization B. Its file and the matter it goes to
@@ -6621,6 +7112,16 @@ const withChatCommentRoot = async <T>(run: () => Promise<T>): Promise<T> => {
         ),
     ),
     spyOn(root, "readChatThreadReaders").mockImplementation(async () => []),
+    spyOn(root, "runReaderWriteOnLockedThread").mockImplementation(
+      async (options) =>
+        await testDb.transaction(
+          async (tx) =>
+            await runReaderWriteOnLockedThreadOnTx({
+              ...options,
+              tx: testTransaction(tx),
+            }),
+        ),
+    ),
     // What a write owes stays stored, for the case to count.
     spyOn(root, "runOwnerOwedWork").mockImplementation(
       asTestRaw<typeof root.runOwnerOwedWork>(async () => undefined),
@@ -6773,6 +7274,48 @@ function chatCommentIsolationCases(): IsolationCase[] {
       },
     ];
   });
+}
+
+/** A call that waits in user A1's chat of organization B. Its arguments are
+ *  shown to them alone, and to anyone else as if no call waited. */
+function waitingCallInputIsolationCases(): IsolationCase[] {
+  const toolCallId = "waiting-call-b";
+  const input = { query: "Harbourline" };
+  const read = async (context: TestHandlerContext) =>
+    await runHandler(getWaitingCallInput, context, {
+      params: { threadId: chatTurnThreadB, toolCallId },
+      query: {},
+    });
+  const shared = {
+    arrange: async () => {
+      await testDb.insert(chatWaitingCallInputs).values({
+        id: createSafeId<"chatWaitingCallInput">(),
+        inputJson: JSON.stringify(input),
+        sourceKey: "source",
+        state: "waiting",
+        threadId: chatTurnThreadB,
+        toolCallId,
+        turnId: chatTurnB,
+      });
+    },
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await read(sameUserWorkspaceB),
+    expectDenied: (result) => expect(result).toEqual({ type: "none" }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ type: "kept", input, placeholders: "none" }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...shared,
+      name: "chat waiting call across organizations",
+      runAAgainstB: async ({ workspaceA }) => await read(workspaceA),
+    },
+    {
+      ...shared,
+      name: "chat waiting call of another member",
+      runAAgainstB: async ({ workspaceB }) => await read(workspaceB),
+    },
+  ];
 }
 
 /**
@@ -7383,6 +7926,38 @@ testState.beforeAll(() => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
 });
 
+const admitAction = asTestRaw<typeof withActionAdmission>(
+  async ({ run }: Parameters<typeof withActionAdmission>[0]) =>
+    Result.ok(
+      await run(new AbortController().signal, {
+        reservePeriod: async () => Result.ok(undefined),
+      }),
+    ),
+);
+
+/** A model that is sent the words a matter holds. */
+const VOCABULARY_MODEL = "openai/whisper-large-v3";
+
+/** The transcription provider; its calls hold what left for it. */
+const transcribeStub = mock(
+  async ({
+    modelId,
+  }: Parameters<DictationDependencies["transcribe"]>[0]): ReturnType<
+    DictationDependencies["transcribe"]
+  > =>
+    Result.ok({
+      transcript: {
+        text: "Dictated.",
+        segments: [],
+        detectedLanguage: null,
+        durationMs: 1234,
+        modelId,
+        vocabulary: "not-supported",
+      },
+      admittedDurationMs: 1234,
+    }),
+);
+
 const desktopServer = (): TestServer => {
   const authorize = desktopCredentials.authorizeDesktopAccount;
   const registry = createDesktopRegistryRequestEndpoint({
@@ -7420,14 +7995,29 @@ const desktopServer = (): TestServer => {
         })),
       }),
     ),
-    admit: asTestRaw<typeof withActionAdmission>(
-      async ({ run }: Parameters<typeof withActionAdmission>[0]) =>
-        Result.ok(
-          await run(new AbortController().signal, {
-            reservePeriod: async () => Result.ok(undefined),
-          }),
-        ),
-    ),
+    admit: admitAction,
+  });
+  const transcribe = createDesktopDictationTranscribeEndpoint({
+    authorizeAccount: authorize,
+    readAccountEmail: async () => "member@example.test",
+    // The provider and its metering are outside; the matter is read as stored.
+    dependencies: {
+      transcribe: transcribeStub,
+      deployment: () => ({ openRouter: true, elevenLabs: null }),
+      credential: asTestRaw<DictationDependencies["credential"]>(async () =>
+        Result.ok({ apiKey: "test-api-key" }),
+      ),
+      limit: asTestRaw<DictationDependencies["limit"]>(async () =>
+        Result.ok(undefined),
+      ),
+      preflight: asTestRaw<DictationDependencies["preflight"]>(async () =>
+        Result.ok(undefined),
+      ),
+      settle: asTestRaw<DictationDependencies["settle"]>(async () =>
+        Result.ok(undefined),
+      ),
+    },
+    admit: admitAction,
   });
   // The real routes on the real HTTP core: each definition decodes its own
   // input and answers through its own response schemas.
@@ -7444,6 +8034,7 @@ const desktopServer = (): TestServer => {
         "/single/:workspaceId": { PUT: single },
         "/draft-settings": { GET: readDraftSettings, PUT: updateDraftSettings },
         "/drafts": { POST: drafts },
+        "/transcribe": { POST: transcribe },
       }),
     }),
   );

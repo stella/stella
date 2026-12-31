@@ -272,6 +272,7 @@ export const readProvisionHistoryHandler = async ({
       sourceUrl: version.sourceUrl,
 
       versionValidFrom: version.versionValidFrom,
+      claimCutoff: version.claimCutoff,
       versionValidTo: version.versionValidTo,
       documentStatus: version.documentStatus,
       expressionKind: version.expressionKind,

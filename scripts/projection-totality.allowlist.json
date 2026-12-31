@@ -16,20 +16,12 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
-    "file": "apps/api/src/handlers/case-law/erasure.ts",
-    "reason": "operator redaction, not a client projection: the rows it reads are storage pointers it deletes, and it answers a typed outcome to the redaction script"
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/get.ts",
     "reason": "unguarded as of 2026-09-23, when its rename to a list/get handler made it a projection module; add the projection guard when next touched"
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/replay.ts",
-    "reason": "not a row projection: the replay-batch row type supplies only an internal boolean readmission predicate; replay responses contain classified outcomes, never reservation rows"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/polarity/rule-engine.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+    "file": "apps/api/src/handlers/case-law/ingestion/reread-list.ts",
+    "reason": "not a client projection: the rows it reads are run bookkeeping, and it answers counts and outcomes to the operator script"
   },
   {
     "file": "apps/api/src/handlers/case-law/provisions/list-for-decision.ts",
@@ -74,6 +66,10 @@
   {
     "file": "apps/api/src/handlers/chat/stream-chat.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+  },
+  {
+    "file": "apps/api/src/handlers/chat/tools/registry-adapter/version-read-note.ts",
+    "reason": "not a client projection: it reads two version numbers and answers one sentence that names them"
   },
   {
     "file": "apps/api/src/handlers/clauses/read.ts",
@@ -149,14 +145,6 @@
   },
   {
     "file": "apps/api/src/handlers/expenses/list.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
-  },
-  {
-    "file": "apps/api/src/handlers/flows/read.ts",
-    "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
-  },
-  {
-    "file": "apps/api/src/handlers/flows/run-read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
@@ -438,6 +426,10 @@
   {
     "file": "apps/api/src/handlers/workspaces/workspace-contacts-read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
+  },
+  {
+    "file": "apps/api/src/handlers/entities/ending-text/get.ts",
+    "reason": "not a row projection: it selects only the ids the deletion would take, and the answer is the shared contract's EndingText, counts and names built by apps/api/src/lib/entities/ending-text.ts; no row is returned"
   },
   {
     "file": "apps/api/src/handlers/entities/hidden-text/get.ts",

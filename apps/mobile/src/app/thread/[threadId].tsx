@@ -3,6 +3,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { ChatThreadView } from "@/components/chat-thread-view";
+import { ChatTitle } from "@/components/chat-title";
 import { screenStyles } from "@/components/empty-state-screen";
 import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
 import { useSession } from "@/connection/session-provider";
@@ -16,7 +17,7 @@ import { useAppColors } from "@/theme";
  */
 const ThreadScreen = () => {
   const colors = useAppColors();
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
   const { commentId, dictated, fresh, matterId, shareId, threadId, title } =
     useLocalSearchParams<{
@@ -41,13 +42,18 @@ const ThreadScreen = () => {
         options={{
           headerBackButtonDisplayMode: "minimal",
           headerShadowVisible: false,
-          headerShown: true,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },
-          title: title ?? t("threadTitle"),
         }}
       />
+      <ChatTitle
+        fallback={title ?? t("chat")}
+        fresh={fresh === "1"}
+        threadId={threadId}
+      >
+        {(shown) => <Stack.Screen options={{ title: shown }} />}
+      </ChatTitle>
       <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView

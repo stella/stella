@@ -1,9 +1,10 @@
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { Awareness } from "y-protocols/awareness";
 import type { Doc } from "yjs";
 
 import { FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE } from "@stll/api-contract/folio-collab";
+import { BatchRejection } from "@stll/docx-core/ops";
 import { CanonicalCollaborationError } from "@stll/folio-core/controller/canonicalCollaboration";
 import {
   registerDomEnvironment,
@@ -119,18 +120,24 @@ const { useRef } = await import("react");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
+const { signInAfterSaving } = await import("@/lib/account/session-change");
+const { SAVE_ANSWER_WAIT_MS } = await import("@/hooks/open-work");
 const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
+const { resolveDocxDocumentStatus } =
+  await import("./docx-document-status.logic");
 const { useFolioCollaborationRoom } =
   await import("./use-folio-collaboration-room");
 
 const messages = await loadLocaleMessages("en");
 
-afterEach(() => {
+afterEach(async () => {
   SyncedProvider.latest = null;
   restoreRealTimers();
+  await act(async () => stellaToast.dismiss());
   cleanup();
   server.joinGate = null;
   server.joinSignal = null;
@@ -164,6 +171,9 @@ const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
     return (
       <>
         <p>{state.status}</p>
+        <button type="button" onClick={() => signInAfterSaving("/editor")}>
+          {messages.session.signIn}
+        </button>
         <OpenWorkQuestion />
       </>
     );
@@ -176,6 +186,7 @@ const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <RouterProvider router={router} />
+      <ToastProvider closeLabel="Close notification" />
     </IntlProvider>,
   );
   await screen.findByText("connecting");
@@ -195,6 +206,71 @@ const openRoom = async (openedAs: "readOnly" | "synced" = "synced") => {
   };
 };
 
+test("a slow document confirmation waits for a new click to open sign-in", async () => {
+  const { report } = await openRoom();
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    act(() => report(1));
+    jest.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.session.signIn));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(6000);
+    });
+    screen.getByText(messages.common.saving);
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => {
+      report(0);
+    });
+    restoreRealTimers();
+    screen.getByText(messages.common.saved);
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.auth.sso.signInAnotherWay));
+    });
+    expect(open.mock.calls.at(0)?.slice(0, 2)).toEqual([
+      "/auth?reauth=1&redirectTo=%2Feditor",
+      "_blank",
+    ]);
+  } finally {
+    open.mockRestore();
+  }
+});
+
+test("an unanswered document save keeps sign-in closed and offers a retry", async () => {
+  const { report } = await openRoom();
+  const open = spyOn(window, "open").mockReturnValue(null);
+  try {
+    act(() => report(1));
+    jest.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.session.signIn));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(SAVE_ANSWER_WAIT_MS);
+    });
+    screen.getByText(messages.session.otherOrganization.unsaved);
+    expect(open).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByText(messages.common.retry));
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(6000);
+    });
+    screen.getByText(messages.common.saving);
+    await act(async () => {
+      report(0);
+    });
+    restoreRealTimers();
+    screen.getByText(messages.common.saved);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByText("synced")).toBeTruthy();
+  } finally {
+    open.mockRestore();
+  }
+});
+
 test("the last words of a shared document are confirmed before the session changes", async () => {
   const { report } = await openRoom();
   act(() => report(1));
@@ -203,14 +279,31 @@ test("the last words of a shared document are confirmed before the session chang
   const outcome = settleBeforeSessionChange(change);
   await screen.findByText(messages.common.saving);
   expect(change).not.toHaveBeenCalled();
-  expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
+  expect(
+    screen.queryByText(messages.common.leaveUnsavedDescription),
+  ).toBeNull();
 
   act(() => report(0));
   expect(await outcome).toEqual({ type: "ran", result: "changed" });
-  expect(screen.queryByText(messages.common.unsavedLeaveConfirm)).toBeNull();
+  expect(
+    screen.queryByText(messages.common.leaveUnsavedDescription),
+  ).toBeNull();
   await waitFor(() =>
     expect(screen.queryByText(messages.common.saving) === null).toBe(true),
   );
+});
+
+test("room sync does not promise a saved document version", async () => {
+  const { room } = await openRoom();
+  expect(
+    resolveDocxDocumentStatus({
+      autosaveStatus: "synced",
+      collaborationState: { status: "synced", room },
+      isFinishing: false,
+      isLoadingDraft: false,
+      isUnlocked: true,
+    }),
+  ).toBe("synced");
 });
 
 test("a shared document with every edit confirmed holds nothing back", async () => {
@@ -230,6 +323,31 @@ const stopRoom = (room: NonNullable<RoomState["room"]>) =>
       message: "The room moved on without this editor.",
     }),
   });
+
+test("a failed document save keeps the document and offers retry without opening sign-in", async () => {
+  const { report, room } = await openRoom();
+  const open = spyOn(window, "open").mockReturnValue(null);
+  const shown = spyOn(stellaToast, "add");
+  try {
+    act(() => report(1));
+    fireEvent.click(screen.getByText(messages.session.signIn));
+    await screen.findByText(messages.common.saving);
+    act(() => stopRoom(room));
+    await waitFor(() =>
+      expect(shown.mock.calls.at(-1)?.[0].title).toBe(
+        messages.session.otherOrganization.unsaved,
+      ),
+    );
+    expect(shown.mock.calls.at(-1)?.[0].action?.label).toBe(
+      messages.common.retry,
+    );
+    expect(open).not.toHaveBeenCalled();
+    screen.getByText("kept");
+  } finally {
+    open.mockRestore();
+    shown.mockRestore();
+  }
+});
 
 test("a stopped room stays unavailable when its connection closes afterwards", async () => {
   const { provider, room } = await openRoom();
@@ -252,6 +370,28 @@ test("a stopped room is not joined again by a late generation retry or refusal",
   // A rejoin starts by disconnecting once more.
   expect(provider.disconnect).toHaveBeenCalledTimes(1);
   screen.getByText("unavailable");
+});
+
+test("an edit the room refuses is reported undone only when its text is gone", async () => {
+  const { room } = await openRoom();
+  const shown = spyOn(stellaToast, "add");
+  const refusal = {
+    type: "localEditRefused",
+    opId: "edit-1",
+    reason: new BatchRejection({ message: "Refused", reason: "blockConflict" }),
+    ops: [],
+  } as const;
+  try {
+    act(() => room.collaboration.onEvent?.({ ...refusal, textReturned: true }));
+    expect(shown).not.toHaveBeenCalled();
+    act(() => room.collaboration.onEvent?.(refusal));
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown.mock.calls.at(0)?.[0].title).toBe(
+      messages.folio.collaborationEditRefused,
+    );
+  } finally {
+    shown.mockRestore();
+  }
 });
 
 const BACKOFF_ROUNDS = 1000;

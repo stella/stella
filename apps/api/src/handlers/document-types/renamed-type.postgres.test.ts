@@ -1,0 +1,414 @@
+/** A playbook run leaves a matter as it is when its type has another name. */
+import { describe, expect, test } from "bun:test";
+
+import {
+  type ClassifiedMatter,
+  withClassifiedMatter,
+} from "@/api/tests/helpers/classified-matter";
+
+const databaseUrl = process.env["DATABASE_URL"];
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+const RENAMED = {
+  code: 409,
+  response: { code: "playbook_document_type_renamed", retryable: false },
+};
+/** The refusal names both names, so that the person can go back. */
+const RENAMED_TO_TENANCY = {
+  code: 409,
+  response: {
+    ...RENAMED.response,
+    playbookType: { current: "Tenancy", columns: "Lease" },
+  },
+};
+const NOT_OFFERED = {
+  code: 400,
+  response: { code: "playbook_scope_unresolved", retryable: false },
+};
+const NAME_TAKEN = {
+  code: 409,
+  response: { code: "document_type_name_taken", retryable: false },
+};
+
+/** Two leases with stored answers; a person has fixed those of one of them. */
+const answeredLeases = async (matter: ClassifiedMatter) => {
+  await matter.addDocument("Office", "Lease");
+  await matter.addDocument("Warehouse", "Lease");
+  await matter.addDocument("Secrecy", "NDA");
+  expect(await matter.run("lease")).toMatchObject({ documentRunCount: 2 });
+  expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
+  await matter.lockAnswers("Warehouse");
+};
+
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("a renamed document type on Postgres", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
+      expect(true).toBe(true);
+    });
+  });
+} else {
+  describe("a renamed document type on Postgres", () => {
+    test("no run of the playbook changes what is stored after the rename", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        const before = await matter.stored();
+
+        const answers = {
+          columns: await matter.run("lease"),
+          reviewOnly: await matter.run("lease", "none"),
+        };
+
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
+        expect(await matter.stored()).toEqual(before);
+        expect(answers).toMatchObject({
+          columns: RENAMED_TO_TENANCY,
+          reviewOnly: RENAMED_TO_TENANCY,
+        });
+      });
+    });
+
+    test.each([
+      [
+        "renamed",
+        async (matter: ClassifiedMatter) => {
+          await matter.rename("lease", "Tenancy");
+        },
+      ],
+      [
+        "deleted",
+        async (matter: ClassifiedMatter) => {
+          await matter.deleteType("lease");
+        },
+      ],
+    ] as const)(
+      "the columns go on under the name the matter offers after the type is %s",
+      async (_change, change) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await answeredLeases(matter);
+          await change(matter);
+          const before = await matter.stored();
+
+          expect(await matter.upload("Garage", "Lease")).toEqual({
+            status: "started",
+          });
+          expect(await matter.sorted()).toMatchObject({ Garage: "Lease" });
+          expect(await matter.answered()).toEqual([
+            "Garage",
+            "Office",
+            "Warehouse",
+          ]);
+          const after = await matter.stored();
+          expect(after.answers).toEqual(expect.arrayContaining(before.answers));
+          expect(after.gates).toEqual(before.gates);
+
+          const started = {
+            edit: await matter.runDocument("Office", "Lease"),
+            ownColumns: await matter.runColumnsOf("lease"),
+            cell: await matter.retryCell("lease", "Office"),
+          };
+          expect(started).toEqual({
+            edit: { status: "started" },
+            ownColumns: { status: "started" },
+            cell: { status: "started" },
+          });
+          expect(await matter.answered()).toEqual([
+            "Garage",
+            "Office",
+            "Warehouse",
+          ]);
+          const last = await matter.stored();
+          expect(last.cells).toEqual(before.cells);
+          expect(last.gates).toEqual(before.gates);
+        });
+      },
+    );
+
+    test.each([
+      ["both names", ["Lease", "Tenancy", "NDA"]],
+      ["only the new name", ["Tenancy", "NDA"]],
+    ] as const)(
+      "a matter that offers %s keeps the columns that wait for the former one and runs the rest",
+      async (_offer, offered) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          await answeredLeases(matter);
+          expect(await matter.run("nda")).toMatchObject({
+            documentRunCount: 1,
+          });
+          await matter.rename("lease", "Tenancy");
+          await matter.offer(offered);
+          const before = await matter.stored();
+
+          expect(await matter.runColumnsOf("lease")).toMatchObject(
+            RENAMED_TO_TENANCY,
+          );
+          expect(await matter.retryCell("lease", "Office")).toMatchObject(
+            RENAMED_TO_TENANCY,
+          );
+          expect(await matter.stored()).toEqual(before);
+
+          expect(await matter.upload("Second secrecy", "NDA")).toEqual({
+            status: "started",
+          });
+          expect(await matter.upload("Garage", "Tenancy")).toEqual({
+            status: "started",
+          });
+          expect((await matter.stored()).answers).toEqual(
+            expect.arrayContaining(before.answers),
+          );
+          // Sorted under the new name, the document keeps its earlier answer.
+          expect(await matter.runDocument("Office", "Tenancy")).toEqual({
+            status: "started",
+          });
+          expect(await matter.sorted()).toMatchObject({
+            Garage: "Tenancy",
+            Office: "Tenancy",
+          });
+          expect(await matter.answered()).toEqual([
+            "Office",
+            "Second secrecy",
+            "Secrecy",
+            "Warehouse",
+          ]);
+          for (const body of [{}, { propertyIds: [] as [] }]) {
+            // db-await-in-loop: two starts of one test matter, one after another
+            await matter.offer(offered);
+            // db-await-in-loop: two starts of one test matter, one after another
+            expect(await matter.runMatter(body)).toEqual({ status: "started" });
+          }
+          // One that named the columns and waited while the names changed.
+          expect(await matter.runColumnsOf("lease", "earlier")).toEqual({
+            status: "skipped",
+          });
+          expect(await matter.answered()).toEqual([
+            "Office",
+            "Second secrecy",
+            "Secrecy",
+            "Warehouse",
+          ]);
+        });
+      },
+    );
+
+    test("columns whose type name the matter no longer offers are left as they are", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.offer(["NDA"]);
+        const before = await matter.stored();
+
+        expect(await matter.runColumnsOf("lease")).toMatchObject(NOT_OFFERED);
+        expect(await matter.retryCell("lease", "Office")).toMatchObject(
+          NOT_OFFERED,
+        );
+        expect(await matter.stored()).toEqual(before);
+
+        expect(await matter.runDocument("Office", "NDA")).toEqual({
+          status: "started",
+        });
+        expect(await matter.sorted()).toMatchObject({ Office: "NDA" });
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
+
+        // The columns of a deleted playbook stay, with the name they wait for.
+        await matter.deletePlaybook("lease");
+        expect(await matter.runDocument("Office", "NDA")).toEqual({
+          status: "started",
+        });
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
+      });
+    });
+
+    test("following the advice for one playbook keeps the answers of another of the same type", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.scopePlaybook("nda", "lease");
+        await matter.rename("lease", "Tenancy");
+        expect(await matter.run("nda")).toMatchObject(NOT_OFFERED);
+
+        await matter.offer(["Lease", "Tenancy", "NDA"]);
+        await matter.runDocument("Office", "Tenancy");
+        await matter.runDocument("Warehouse", "Tenancy");
+        expect(await matter.answered()).toEqual(["Office", "Warehouse"]);
+
+        const { answers } = await matter.stored();
+        expect(await matter.run("nda")).toMatchObject({ documentRunCount: 2 });
+        expect((await matter.stored()).answers).toEqual(
+          expect.arrayContaining(answers),
+        );
+      });
+    });
+
+    test("columns that do not wait for the renamed type still run", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Office", "Lease");
+        await matter.addDocument("Secrecy", "NDA");
+        await matter.rename("lease", "Tenancy");
+        // Every document has its type already, so nothing is left to do.
+        expect(await matter.runMatter()).toEqual({ status: "skipped" });
+
+        expect(await matter.run("nda")).toMatchObject({ documentRunCount: 1 });
+        await matter.addDocument("Second secrecy", "NDA");
+        expect(await matter.runColumnsOf("nda")).toEqual({ status: "started" });
+        expect(await matter.answered()).toEqual(["Second secrecy", "Secrecy"]);
+      });
+    });
+
+    test("the run of every playbook names the refused one and runs the others", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+
+        expect(await matter.runAll()).toMatchObject({
+          playbooksRun: 1,
+          documentRunCount: 1,
+          refusals: [
+            {
+              code: RENAMED.response.code,
+              playbookName: "Lease review",
+              playbookType: { current: "Tenancy", columns: "Lease" },
+            },
+          ],
+        });
+        expect(await matter.answered()).toEqual([
+          "Office",
+          "Secrecy",
+          "Warehouse",
+        ]);
+      });
+    });
+
+    test("offering the new name does not let a run past the stored one", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.offer(["Lease", "Tenancy", "NDA"]);
+        const before = await matter.stored();
+
+        expect(await matter.run("lease")).toMatchObject(RENAMED);
+        expect(await matter.stored()).toEqual(before);
+      });
+    });
+
+    test("the playbook runs again once the type has its name back", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        expect(await matter.run("lease")).toMatchObject(RENAMED);
+        await matter.rename("lease", "Lease");
+        await matter.addDocument("Garage", "Lease");
+
+        expect(await matter.run("lease")).toMatchObject({
+          runPropertyCount: 2,
+        });
+        expect(await matter.answered()).toEqual([
+          "Garage",
+          "Office",
+          "Warehouse",
+        ]);
+      });
+    });
+
+    test("two types that swapped names through a third do not take over each other's columns", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        expect(await matter.run("nda")).toMatchObject({ documentRunCount: 1 });
+        await matter.rename("lease", "Between");
+        await matter.rename("nda", "Lease");
+        await matter.rename("lease", "NDA");
+        const before = await matter.stored();
+
+        expect(await matter.run("lease")).toMatchObject(RENAMED);
+        expect(await matter.run("nda")).toMatchObject(RENAMED);
+        expect(await matter.stored()).toEqual(before);
+      });
+    });
+
+    test("a playbook given another type keeps the columns of the first one", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.scopePlaybook("lease", "nda");
+        const before = await matter.stored();
+
+        expect(await matter.run("lease")).toMatchObject(RENAMED);
+        expect(await matter.stored()).toEqual(before);
+
+        await matter.deleteColumnsOf("lease");
+        expect(await matter.run("lease")).toMatchObject({
+          runPropertyCount: 2,
+        });
+        expect(await matter.answered()).toEqual(["Secrecy"]);
+      });
+    });
+
+    test("without its columns the playbook starts over once the matter offers the new name", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await answeredLeases(matter);
+        await matter.rename("lease", "Tenancy");
+        await matter.deleteColumnsOf("lease");
+        expect(await matter.run("lease")).toMatchObject(NOT_OFFERED);
+
+        await matter.offer(["Lease", "Tenancy", "NDA"]);
+        // The documents still carry the former name until they are sorted again.
+        expect(await matter.run("lease")).toMatchObject({
+          documentRunCount: 0,
+        });
+        expect(await matter.answered()).toEqual([]);
+
+        await matter.sortAgain("Office", "Tenancy");
+        expect(await matter.run("lease")).toMatchObject({
+          documentRunCount: 1,
+        });
+        expect(await matter.answered()).toEqual(["Office"]);
+      });
+    });
+
+    test("a type the matter does not offer yet refuses the run and writes nothing", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        await matter.addDocument("Office", "Lease");
+        const created = await matter.createType("Addendum");
+        expect(created).toMatchObject({ key: "addendum" });
+        await matter.scopePlaybook("lease", "addendum");
+        const before = await matter.stored();
+
+        expect(await matter.run("lease")).toMatchObject(NOT_OFFERED);
+        expect(await matter.stored()).toEqual(before);
+
+        await matter.offer(["Lease", "NDA", "Addendum"]);
+        await matter.addDocument("First addendum", "Addendum");
+        expect(await matter.run("lease")).toMatchObject({
+          documentRunCount: 1,
+        });
+        expect(await matter.answered()).toEqual(["First addendum"]);
+      });
+    });
+
+    test("a name another type has is refused for a new type and for a rename", async () => {
+      await withClassifiedMatter(databaseUrl, async (matter) => {
+        expect(await matter.createType(" nda ")).toMatchObject(NAME_TAKEN);
+        expect(await matter.rename("lease", "NDA")).toMatchObject(NAME_TAKEN);
+        expect(await matter.rename("lease", "LEASE")).toMatchObject({
+          label: "LEASE",
+        });
+      });
+    });
+
+    test.each(["rename", "create"] as const)(
+      "a %s waits for a name being given to another type and is then refused",
+      async (action) => {
+        await withClassifiedMatter(databaseUrl, async (matter) => {
+          const second = await matter.whileNaming(
+            "nda",
+            "Contract",
+            async () =>
+              action === "rename"
+                ? await matter.rename("lease", "Contract")
+                : await matter.createType("Contract"),
+          );
+          expect(second).toEqual({
+            waited: true,
+            answer: expect.objectContaining({ code: NAME_TAKEN.code }),
+          });
+        });
+      },
+    );
+  });
+}

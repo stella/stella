@@ -16,6 +16,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -27,7 +28,7 @@ import {
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
-import { Form } from "@stll/ui/form";
+import { focusDateDraft, Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
@@ -123,9 +124,9 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
-import { downloadFile } from "@/lib/utils";
 import type { ChangedEntities } from "@/lib/workspace-realtime";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resolveCanonicalDocumentDestinationQuery } from "@/lib/workspaces/resolve-document-destination-query";
@@ -895,10 +896,13 @@ const FieldRenderer = ({
           required={required}
         />
         <DatePickerPopover
+          dateInputLabel={label}
           day="personal"
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}
           value={typeof value === "string" ? value : ""}
+          yearlessDate="nearest"
+          variant="field"
         />
         <DateQuickChips
           onPick={(iso) => {
@@ -1999,6 +2003,10 @@ export const TemplateForm = ({
         return;
       }
 
+      const offer = prepareDownload({
+        kind: "template",
+        id: templateId ?? file.name,
+      });
       const action: SubmitAction =
         format === "pdf" ? "downloadPdf" : "downloadDocx";
       if (!skipEmptyGate && !confirmEmptyFields(action, values)) {
@@ -2053,10 +2061,14 @@ export const TemplateForm = ({
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
         purpose: "download",
       });
-      downloadFile(
-        new Blob([bytes], { type: download.contentType }),
-        download.fileName,
-      );
+      if (
+        !(await offer(
+          new Blob([bytes], { type: download.contentType }),
+          download.fileName,
+        ))
+      ) {
+        return;
+      }
 
       const ranOnTitle = ranOnText(tAi, fillRanOnLine(ranOn));
       if (ranOnTitle !== undefined) {
@@ -2349,9 +2361,15 @@ export const TemplateForm = ({
     );
   };
 
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const datesReady = () => !focusDateDraft(fieldsRef.current);
+
   /** "Move to matter": validate first so the picker only opens over a
    *  submittable form. */
   const handleChooseMatter = () => {
+    if (!datesReady()) {
+      return;
+    }
     if (!validateAll(values)) {
       notifyUserProblem("expected", t("templates.validationErrors"), {
         id: validationToastId,
@@ -2387,6 +2405,7 @@ export const TemplateForm = ({
   };
 
   const submission = useBlockingSubmission({
+    validate: datesReady,
     onSubmit: async () => {
       if (letterheadDisabledReason === null) {
         await createDocument();
@@ -2440,7 +2459,7 @@ export const TemplateForm = ({
     if (action === "moveToMatter") {
       return t("templates.moveToMatterAnyway");
     }
-    return t("templates.downloadAnyway");
+    return t("common.downloadAnyway");
   };
 
   // Keep one live visibility projection for both the rendered inputs and the
@@ -2499,7 +2518,7 @@ export const TemplateForm = ({
       onSubmit={submission.submit}
     >
       <BlockingFields pending={loading}>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={fieldsRef} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl p-6">
             {/* Transient (upload) fill shows the form header + "upload different";
             server-side fill is embedded in the Studio's Fill tab, which labels
@@ -2728,25 +2747,32 @@ export const TemplateForm = ({
               />
             </DialogPanel>
             <DialogFooter>
-              <Button
-                onClick={() => setMatterDialogOpen(false)}
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                disabled={matterTarget === null || waiting}
-                disabledReason={chooseMatterDisabledReason}
-                onClick={submission.action(async () => {
-                  if (matterTarget !== null) {
-                    await fillToMatter(matterTarget);
-                  }
-                })}
-              >
-                {loading
-                  ? t("templates.generating")
-                  : t("templates.createDocument")}
-              </Button>
+              <DecisionBar
+                footer
+                cancel={
+                  <Button
+                    onClick={() => setMatterDialogOpen(false)}
+                    variant="outline"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                }
+                main={
+                  <Button
+                    disabled={matterTarget === null || waiting}
+                    disabledReason={chooseMatterDisabledReason}
+                    onClick={submission.action(async () => {
+                      if (matterTarget !== null) {
+                        await fillToMatter(matterTarget);
+                      }
+                    })}
+                  >
+                    {loading
+                      ? t("templates.generating")
+                      : t("templates.createDocument")}
+                  </Button>
+                }
+              />
             </DialogFooter>
           </BlockingFields>
         </DialogPopup>

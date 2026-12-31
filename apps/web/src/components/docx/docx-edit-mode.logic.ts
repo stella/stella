@@ -6,7 +6,15 @@ import { activeFileVocabulary } from "@/lib/anonymize/file-anonymization-policy.
 import type { FileAnonymizationVocabulary } from "@/lib/anonymize/file-anonymization-policy.logic";
 import { detached } from "@/lib/detached";
 
-export type AutosaveStatus = "synced" | "pending" | "syncing" | "failed";
+export type AutosaveStatus =
+  | "synced"
+  | "pending"
+  | "syncing"
+  | "failed"
+  /** Not saved: the organization's plan has no room for the draft. */
+  | "storageFull"
+  /** The document lacks the text; the server keeps it as a copy. */
+  | "kept";
 
 type ResolveCheckpointAutosaveStatusOptions = {
   buffer: ArrayBuffer | null;

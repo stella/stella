@@ -44,7 +44,6 @@ import {
   createEntityFromBufferOnce,
   SameBytesFiledError,
 } from "@/api/lib/entities/create-from-buffer";
-import type { CreateEntityFromBufferInput } from "@/api/lib/entities/create-from-buffer";
 import { documentCreateHandlerError } from "@/api/lib/entities/document-create-handler-error";
 import { callerAbortRefusal } from "@/api/lib/errors/request-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -101,8 +100,6 @@ type SaveChatFileToMatterOptions = {
     /** Bound to the destination matter. */
     recordAuditEvent: AuditRecorder;
   };
-  /** Runs with the write of a new document, in its transaction. */
-  afterCreate: CreateEntityFromBufferInput["afterCreate"];
   signal: AbortSignal;
   createEntity?: typeof createEntityFromBufferOnce | undefined;
 };
@@ -296,7 +293,6 @@ export const readChatFile = async ({
 
 /** Saves one file of a chat to a matter: see the module's comment. */
 export const saveChatFileToMatter = async ({
-  afterCreate,
   createEntity = createEntityFromBufferOnce,
   destination,
   file,
@@ -419,12 +415,10 @@ export const saveChatFileToMatter = async ({
           scanWarnings,
           // A full matter still answers with the document it has.
           copySearch: "before-reserving",
-          afterCreate: async (tx, document) => {
-            const { entityId } = document;
+          afterCreate: async (tx, { entityId }) => {
             // audit: skip — the document's own creation entry, in this
             // transaction, names the chat file it came from.
             await tx.insert(chatFileDocuments).values({ ...link, entityId });
-            await afterCreate?.(tx, document);
           },
         }),
       catch: toSafeDbError,

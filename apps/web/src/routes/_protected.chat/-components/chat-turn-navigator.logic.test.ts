@@ -35,16 +35,34 @@ describe("chat turn navigation items", () => {
       {
         assistantPreview: "The filing is complete.",
         id: "user-1",
+        questionNumber: 1,
         userAttachmentCount: 0,
         userPreview: "Review the filing",
       },
       {
         assistantPreview: null,
         id: "user-2",
+        questionNumber: 2,
         userAttachmentCount: 0,
         userPreview: "Check the deadline",
       },
     ]);
+  });
+
+  test("the long thread list keeps the latest forty questions in reading order", () => {
+    const items = buildChatTurnNavigationItems({
+      limit: 40,
+      locale: "en",
+      messages: Array.from({ length: 42 }, (_, index) =>
+        textMessage(String(index), "user", String(index)),
+      ),
+      toUserPlainText: userMessageFallbackText,
+    });
+    expect(items).toHaveLength(40);
+    expect(items.at(0)?.id).toBe("2");
+    expect(items.at(0)?.questionNumber).toBe(3);
+    expect(items.at(-1)?.questionNumber).toBe(42);
+    expect(items.at(-1)?.id).toBe("41");
   });
 
   test("counts file-only prompts and keeps previews bounded", () => {

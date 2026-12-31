@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { findPageNotice } from "@/__fixtures__/page-notice";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 GlobalRegistrator.register({
@@ -17,10 +18,12 @@ const { focusManager, QueryClient, QueryClientProvider } =
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { PageNoticeSlot } = await import("@/features/session/page-notice-slot");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { endPageHeldNotice, showPageHeldNotice } =
   await import("@/lib/errors/page-held");
 const { OrganizationDangerZone } = await import("./organization-danger-zone");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -57,6 +60,7 @@ const CURRENT_ARCHIVE = {
 afterEach(() => {
   stellaToast.dismiss();
   cleanup();
+  endPageHeldNotice();
   globalThis.fetch = originalFetch;
   focusManager.setFocused(undefined);
 });
@@ -87,7 +91,7 @@ afterAll(async () => {
 const mount = (
   isOwner = true,
   afterSuccess?: () => Promise<void>,
-  auditArchive: AuditArchive = CURRENT_ARCHIVE,
+  auditArchive: AuditArchive | "unread" = CURRENT_ARCHIVE,
 ) => {
   let completed = 0;
   const client = new QueryClient({
@@ -96,11 +100,13 @@ const mount = (
       mutations: { retry: false },
     },
   });
-  client.setQueryData(
-    organizationAuditExportLatestOptions("organization-fixture", user.id)
-      .queryKey,
-    auditArchive,
-  );
+  if (auditArchive !== "unread") {
+    client.setQueryData(
+      organizationAuditExportLatestOptions("organization-fixture", user.id)
+        .queryKey,
+      auditArchive,
+    );
+  }
   const rootRoute = createRootRoute({
     component: () => (
       <OrganizationDangerZone
@@ -126,7 +132,10 @@ const mount = (
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
             <ToastProvider closeLabel="Close notification">
-              <RouterProvider router={router} />
+              <PageNoticeSlot />
+              <PendingTextIntlScope formattingLocale="en">
+                <RouterProvider router={router} />
+              </PendingTextIntlScope>
             </ToastProvider>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -161,7 +170,7 @@ test.each([
     messages.admin.leaveRefusedOnlyOwner,
   ],
   ["matter_steward_handover_required", messages.admin.leaveRefusedLastAssigned],
-  [PAGE_MEMBER_CHANGED_CODE, messages.admin.leaveRefusedOrganizationChanged],
+  [PAGE_MEMBER_CHANGED_CODE, messages.session.otherOrganization.title],
   ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
   ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
 ])(
@@ -318,12 +327,12 @@ test("a held page leaves the refusal to its notice", async () => {
     expect(requests).toHaveLength(1);
     expect(screen.queryByRole("alertdialog") === null).toBe(true);
   });
-  expect(toastTitles()).toEqual([messages.session.otherOrganization.title]);
+  expect(toastTitles()).toEqual([]);
+  await findPageNotice(screen, messages.session.otherOrganization.title);
   expect(
-    screen.queryByText(messages.admin.leaveRefusedOrganizationChanged),
-  ).toBeNull();
+    screen.getAllByText(messages.session.otherOrganization.title),
+  ).toHaveLength(1);
   expect(completed()).toBe(0);
-  endPageHeldNotice();
 });
 
 test("renewing-subscription deletion stays open and offers plan and usage recovery", async () => {
@@ -367,7 +376,10 @@ test("renewing-subscription deletion stays open and offers plan and usage recove
 });
 
 test("administrators can leave but cannot open organization deletion", async () => {
-  mount(false);
+  const reads = serveLatestArchive(() =>
+    Response.json({ latest: CURRENT_ARCHIVE }),
+  );
+  mount(false, undefined, "unread");
   expect(
     await screen.findByRole("button", {
       name: messages.admin.leaveOrganization,
@@ -376,6 +388,10 @@ test("administrators can leave but cannot open organization deletion", async () 
   expect(
     screen.queryByRole("button", { name: messages.admin.deleteOrganization }),
   ).toBeNull();
+  expect(
+    screen.queryByText(messages.settings.organization.activityLog),
+  ).toBeNull();
+  expect(reads).toEqual([]);
 });
 
 test("successful leave remains completed when destination refresh fails", async () => {
@@ -551,6 +567,33 @@ test("returning to the page rereads a failed archive another session replaced", 
       messages.admin.deleteWithoutAuditArchive,
     ),
   ).toBeNull();
+});
+
+test("the activity log still has a search title and retry when the first read fails", async () => {
+  let available = false;
+  const reads = serveLatestArchive(() =>
+    available
+      ? Response.json({ latest: CURRENT_ARCHIVE })
+      : Response.json(
+          { code: "internal_error", message: "Unavailable" },
+          { status: 500 },
+        ),
+  );
+  mount(true, undefined, "unread");
+  await screen.findByRole("alert");
+  const title = screen.getByText(messages.settings.organization.activityLog);
+  expect(title.closest('[data-slot="settings-row-title"]')).not.toBeNull();
+  available = true;
+  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await screen.findByText(messages.admin.auditArchiveReady, { exact: false });
+  expect(screen.queryByRole("alert") === null).toBe(true);
+  expect(reads).toEqual([
+    "GET /v1/organizations/audit-export",
+    "GET /v1/organizations/audit-export",
+  ]);
+  expect(
+    screen.getByText(messages.settings.organization.activityLog),
+  ).toBeDefined();
 });
 
 test("a failed archive refresh says so and the confirmation recommends a new archive", async () => {

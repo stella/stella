@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { ListGroupAction } from "@stll/ui/list";
@@ -13,8 +12,9 @@ import {
 } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
 
-import { PickerRow } from "@/components/picker-row";
-import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
+import { ChoiceIcon } from "@/components/direction-icons";
+import { PickerCard, PickerRow } from "@/components/picker-row";
+import { CheckIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 export type ChoiceMenuProps<Value extends string> = {
@@ -32,7 +32,8 @@ export type ChoiceMenuProps<Value extends string> = {
 /**
  * A choice in words beside a list's heading: it says what the list shows now
  * and opens the other choices, the current one ticked. On Android a sheet
- * holds them; an iPhone opens the system's menu (./choice-menu.ios.tsx).
+ * holds them; an iPhone opens the system's menu (./choice-menu.ios.tsx). Its
+ * mark points both ways: one that points down folds a group (`DisclosureIcon`).
  */
 export const ChoiceMenu = <Value extends string>({
   action,
@@ -53,7 +54,7 @@ export const ChoiceMenu = <Value extends string>({
       <ListGroupAction
         accessibilityLabel={title}
         accessibilityValue={{ text: label }}
-        mark={<ChevronDownIcon color={ui.mutedForeground} size={16} />}
+        mark={<ChoiceIcon color={ui.mutedForeground} size={16} />}
         onPress={() => {
           setOpen(true);
         }}
@@ -66,7 +67,7 @@ export const ChoiceMenu = <Value extends string>({
             <SheetTitle>{title}</SheetTitle>
             <SheetClose>{tabs("close")}</SheetClose>
           </SheetHeader>
-          <View className="border-border bg-card rounded-xl border px-3">
+          <PickerCard>
             {options.map((option, index) => (
               <PickerRow
                 accessibilityRole="radio"
@@ -99,7 +100,7 @@ export const ChoiceMenu = <Value extends string>({
                 </Text>
               </PickerRow>
             )}
-          </View>
+          </PickerCard>
         </SheetPopup>
       </Sheet>
     </>

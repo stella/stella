@@ -6,19 +6,29 @@ import type { SafeDb, SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
 import { chatMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { AnonymizationRefusalError } from "@/api/handlers/chat/anonymization-refusal";
 import type { ChatThreadCompactionCheckpoint } from "@/api/handlers/chat/persistent-compaction";
 import {
   decodeChatCompactionDeltaCursor,
   readLatestChatCompactionOnTx,
 } from "@/api/handlers/chat/persistent-compaction";
+import {
+  listedPlaceholdersOf,
+  threadPlaceholderLimitRefusal,
+  unreadablePlaceholdersRefusal,
+} from "@/api/handlers/chat/third-party-boundary";
 import type {
+  ChatAnonRestoration,
   ChatMessageRole,
   PersistedChatMessageContent,
 } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
+import { readStoredPlaceholders } from "@/api/lib/chat/thread-placeholders";
+import type { ThreadPlaceholder } from "@/api/lib/chat/thread-placeholders";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -206,6 +216,115 @@ export const loadWindowedThreadMessages = async (
   args: LoadWindowedThreadMessagesArgs,
 ): Promise<Result<WindowedThreadMessage[], SafeDbError>> =>
   (await loadWindowedThreadHistory(args)).map(({ messages }) => messages);
+
+/** A listed pair's `key`, or null where that is no text. */
+const textOfPair = (key: keyof ChatAnonRestoration) =>
+  sql<
+    string | null
+  >`CASE jsonb_typeof(entry.pair -> ${sql.raw(`'${key}'`)}) WHEN 'string' THEN entry.pair ->> ${sql.raw(`'${key}'`)} END`;
+
+/**
+ * The placeholders a thread's messages list, each pair once with its first
+ * place. An entry that is no pair, or no list of them, reads as nulls.
+ */
+export const messagePlaceholdersQuery = ({
+  threadId,
+  tx,
+}: {
+  threadId: SafeId<"chatThread">;
+  tx: Pick<Transaction, "select">;
+}) => {
+  const pairs = sql`${chatMessages.content} #> '{metadata,anonRestorations,pairs}'`;
+  const entries = tx
+    .select({
+      original: textOfPair("original").as("original"),
+      placeholder: textOfPair("placeholder").as("placeholder"),
+      place:
+        sql<number>`row_number() OVER (ORDER BY ${chatMessages.createdAt}, ${chatMessages.id}, entry.position)`.as(
+          "place",
+        ),
+    })
+    .from(chatMessages)
+    .innerJoinLateral(
+      sql`jsonb_array_elements(CASE jsonb_typeof(${pairs}) WHEN 'array' THEN ${pairs} ELSE '[null]'::jsonb END) WITH ORDINALITY AS entry(pair, position)`,
+      sql`TRUE`,
+    )
+    .where(and(eq(chatMessages.threadId, threadId), sql`${pairs} IS NOT NULL`))
+    .as("entries");
+  return tx
+    .select({
+      original: entries.original,
+      place: sql<number>`min(${entries.place})::int`.as("first_place"),
+      placeholder: entries.placeholder,
+    })
+    .from(entries)
+    .groupBy(entries.placeholder, entries.original);
+};
+
+type ReadThreadPlaceholdersArgs = {
+  history: WindowedThreadHistory;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+};
+
+type ThreadPlaceholders = {
+  /** What the messages list, oldest first, whether it is stored or not. */
+  listed: ChatAnonRestoration[];
+  stored: ThreadPlaceholder[];
+};
+
+/**
+ * The placeholders the whole thread already sent. A placeholder names one
+ * value for as long as the thread lives, so a window that starts later than
+ * the thread does not say which are taken: the thread stores them. One that
+ * has stored none yet is asked for all its messages list, and stores that with
+ * the first text it sends.
+ */
+export const readThreadPlaceholders = async ({
+  history: { messages, snapshot },
+  safeDb,
+  threadId,
+}: ReadThreadPlaceholdersArgs): Promise<
+  Result<ThreadPlaceholders, AnonymizationRefusalError | SafeDbError>
+> => {
+  const read = await safeDb(async (tx) => {
+    const stored = await readStoredPlaceholders({ threadId, tx });
+    const asksMessages =
+      stored.type === "complete" &&
+      stored.rows.length === 0 &&
+      snapshot.scope.type !== "thread";
+    return {
+      listed: asksMessages
+        ? await readBounded(
+            messagePlaceholdersQuery({ threadId, tx }).orderBy(
+              sql`first_place`,
+            ),
+            LIMITS.chatThreadPlaceholdersReadMax,
+          )
+        : { type: "complete" as const, rows: listedPlaceholdersOf(messages) },
+      stored,
+    };
+  });
+  if (Result.isError(read)) {
+    return Result.err(read.error);
+  }
+  const { listed, stored } = read.value;
+  if (listed.type === "overflow" || stored.type === "overflow") {
+    return Result.err(threadPlaceholderLimitRefusal());
+  }
+  const pairs = listed.rows.flatMap(({ original, placeholder }) =>
+    original === null || placeholder === null
+      ? []
+      : [{ original, placeholder }],
+  );
+  // Every write of a message checks its list, so one that does not read is a
+  // broken invariant. What it named is unknown, and sending on would let the
+  // thread give its numbers to other values: the turn is refused instead.
+  if (pairs.length < listed.rows.length) {
+    return Result.err(unreadablePlaceholdersRefusal());
+  }
+  return Result.ok({ listed: pairs, stored: stored.rows });
+};
 
 /**
  * Whether the rows a history decision read are still exactly the thread's

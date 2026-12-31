@@ -52,8 +52,8 @@ import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipe
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   decisionTextAvailabilitySelection,
+  decisionTextReadableSql,
   decisionTextShown,
-  decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import {
   type AdmittedPayloadReaders,
@@ -170,7 +170,7 @@ export const selectDocumentCanary = (
         eq(row.sourceId, sourceId),
         // A withdrawn or redacted decision is never a canary: it is neither
         // read nor asked of its publisher, and spends no skip.
-        decisionTextShownSql(row),
+        decisionTextReadableSql(row),
         requiredPart === undefined
           ? storedDecisionReadInFullFor(row)
           : and(
@@ -332,11 +332,11 @@ const classifyCanaryBuild = (
 };
 
 type HistoricalPresenceStamp = {
-  candidate: CanaryCandidate;
+  candidate: Pick<CanaryCandidate, "id" | "sourceRaw" | "sourceRawS3Key">;
   presence: SourceRawPartPresence;
 };
 
-const stampHistoricalPartPresence = async ({
+export const stampHistoricalPartPresence = async ({
   scopedDb,
   sourceId,
   leaseToken,
@@ -366,7 +366,7 @@ const stampHistoricalPartPresence = async ({
         and(
           plan.setWhere,
           eq(row.sourceId, sourceId),
-          decisionTextShownSql(row),
+          decisionTextReadableSql(row),
           isNull(row.sourceRawPartPresence),
           anyOf(
             evidence.map(({ candidate }) =>
@@ -462,7 +462,7 @@ const currentTextKey = async (
         .where(
           and(
             eq(caseLawDecisions.id, id),
-            decisionTextShownSql(caseLawDecisions),
+            decisionTextReadableSql(caseLawDecisions),
           ),
         ),
   );
@@ -1091,7 +1091,7 @@ const retainedPartProbeTarget = async ({
           and(
             eq(row.sourceId, sourceId),
             eq(row.sourceDocumentId, state.documentId),
-            decisionTextShownSql(row),
+            decisionTextReadableSql(row),
           ),
         )
         .limit(1),

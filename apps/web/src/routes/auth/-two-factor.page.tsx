@@ -119,6 +119,7 @@ export function TwoFactorPage() {
   if (expired) {
     return (
       <SignInMessage
+        role="alert"
         actions={
           <Button onClick={signInAgain} size="lg">
             {t("session.signIn")}

@@ -1,5 +1,10 @@
 import { panic } from "better-result";
 
+import type {
+  CreditNoteReplacement,
+  InvoiceReplacementIssue,
+} from "@stll/api-contract";
+
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
@@ -71,7 +76,8 @@ type IssuedInvoice = {
   payments: readonly { voidedAt: string | null }[];
   creditNotes: LinkedInvoices;
   deductedBy: LinkedInvoices;
-  lines: readonly { creditedLineId: string | null }[];
+  creditNoteFinal: boolean;
+  creditNoteReplacement: Pick<CreditNoteReplacement, "type"> | null;
 };
 
 const someStand = (linked: LinkedInvoices) =>
@@ -88,14 +94,17 @@ export const canTakeInvoiceBack = ({
   payments,
   creditNotes,
   deductedBy,
-  lines,
+  creditNoteFinal,
+  creditNoteReplacement,
 }: IssuedInvoice): boolean =>
   ISSUED[status] &&
+  // The work this credit note credits is billable again.
+  !creditNoteFinal &&
+  // The invoice issued in place of the credited one relies on this credit.
+  creditNoteReplacement?.type !== "issued" &&
   payments.every(({ voidedAt }) => voidedAt !== null) &&
   !someStand(creditNotes) &&
-  !someStand(deductedBy) &&
-  // A full credit made the work it credits billable again.
-  lines.every(({ creditedLineId }) => creditedLineId === null);
+  !someStand(deductedBy);
 
 export type InvoiceStep =
   "finalize" | "send" | "mark_sent" | "record_payment" | "record_refund";
@@ -104,7 +113,7 @@ type InvoiceStepOptions = {
   invoice: Pick<
     InvoiceAmounts,
     "documentType" | "outstandingAmount" | "refundLimit" | "status"
-  >;
+  > & { replacementIssue: Pick<InvoiceReplacementIssue, "type"> | null };
   canUpdate: boolean;
   /** Whether stella can email the invoice. */
   canSend: boolean;
@@ -121,7 +130,11 @@ export const nextInvoiceStep = ({
   }
   switch (invoice.status) {
     case "draft":
-      return "finalize";
+      // A replacement waits until the invoice it corrects is credited.
+      return invoice.replacementIssue === null ||
+        invoice.replacementIssue.type === "ready"
+        ? "finalize"
+        : null;
     case "finalized":
       return canSend ? "send" : "mark_sent";
     case "sent":

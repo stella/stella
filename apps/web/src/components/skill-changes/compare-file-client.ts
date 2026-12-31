@@ -14,6 +14,9 @@ export class FileComparisonError extends TaggedError("FileComparisonError")<{
 /** Shorter texts are compared at once: a worker would only take longer. */
 const MAX_INLINE_CHARS = 10_000;
 
+export const fitsInlineComparison = (chars: number) =>
+  chars <= MAX_INLINE_CHARS;
+
 type Waiting = {
   reject: (error: FileComparisonError) => void;
   resolve: (runs: ComparedRun[]) => void;
@@ -68,7 +71,7 @@ export const compareFileInBackground = async ({
   after,
   before,
 }: Omit<CompareFileRequest, "requestId">): Promise<ComparedRun[]> => {
-  if (after.length + before.length <= MAX_INLINE_CHARS) {
+  if (fitsInlineComparison(after.length + before.length)) {
     return compareFile(before, after);
   }
   const { waiting, worker } = getComparer();

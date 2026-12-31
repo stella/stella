@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import * as v from "valibot";
 
 import { evaluate } from "./github-expression";
@@ -194,5 +196,161 @@ describe("the sets of the local run suite", () => {
   test("the parts share one build of the stand-in computer", async () => {
     expect((await jobNamed("local-runs"))["needs"]).toBe("stand-in");
     expect((await jobNamed("stand-in"))["strategy"]).toBeUndefined();
+  });
+});
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+
+/** Where a message to the member's computer passes, from composer to queue. */
+const SEND_PATH = [
+  "apps/api/src/handlers/chat/chat-schema.ts",
+  "apps/api/src/handlers/chat/offline-hold.ts",
+  "apps/api/src/handlers/chat/queue/chat-queue-drain.ts",
+  "apps/api/src/handlers/chat/send-message.ts",
+  "apps/web/src/features/chat/hooks/use-chat-session.ts",
+  "apps/web/src/routes/_protected.chat/-components/chat-thread.page.tsx",
+  "apps/web/src/routes/_protected.chat_.new.tsx",
+  "packages/api-contract/src/chat-message-content.ts",
+];
+
+// The rest of the product runs in every suite; only what is about chats or
+// local runs belongs to this one. By name and not by import, so that nothing
+// hides behind a re-export, a type or a worker.
+const SURFACE = /chat|local-run|desktop-runner/iu;
+const NOT_RUN =
+  /\.(?:test|tear)\.tsx?$|\/src\/.*fixture|^apps\/api\/src\/mcp\/generated\//u;
+
+const surfaceFiles = () =>
+  [
+    "apps/api/src",
+    "apps/web/src",
+    "packages/api-contract/src",
+    "packages/*chat*/src",
+  ]
+    .flatMap((directory) => [
+      ...new Bun.Glob(`${directory}/**/*.{ts,tsx}`).scanSync(REPO_ROOT),
+    ])
+    .filter((file) => SURFACE.test(file) && !NOT_RUN.test(file))
+    .toSorted();
+
+/** The files a path filter leaves out; its last matching pattern decides. */
+const leftOutBy = (paths: readonly string[], files: readonly string[]) => {
+  const rules = paths.map((pattern) => ({
+    glob: new Bun.Glob(pattern.replace(/^!/u, "")),
+    included: !pattern.startsWith("!"),
+  }));
+  return files.filter(
+    (file) => rules.findLast(({ glob }) => glob.match(file))?.included !== true,
+  );
+};
+
+const triggerAndJobs = async () =>
+  v.parse(
+    v.object({
+      on: v.object({
+        pull_request: v.object({ paths: v.array(v.string()) }),
+      }),
+      jobs: v.record(v.string(), v.unknown()),
+    }),
+    Bun.YAML.parse(await Bun.file(WORKFLOW_URL).text()),
+  );
+
+const pullRequestPaths = async () =>
+  (await triggerAndJobs()).on.pull_request.paths;
+
+const LOCAL_ACTION = /\.github\/actions\/[\w-]+/gu;
+const RUN_SCRIPT =
+  /(?:\$\w+\/|(?:\.\.?\/)+)?(?<script>(?:[\w-]+\/)*scripts\/[\w/-]+\.(?:sh|ts))\b/gu;
+/** Where a step's or an action's script path starts from. */
+const SCRIPT_ROOTS = ["", "apps/api/"];
+/** Runs only for a caller that names a journey service. */
+const JOURNEY_SERVICES = "journey-services";
+
+const read = async (file: string) =>
+  await Bun.file(path.join(REPO_ROOT, file)).text();
+
+/**
+ * The local actions the steps use, with every file of theirs, and the scripts
+ * the steps, those actions and those shell scripts run in turn. What a
+ * TypeScript script imports is not followed: every other job runs it too.
+ */
+const calledBySteps = async () => {
+  const steps = JSON.stringify((await triggerAndJobs()).jobs);
+  const files = new Set<string>();
+  const unresolved: string[] = [];
+  const texts = [steps];
+  const add = async (file: string) => {
+    if (files.has(file)) {
+      return;
+    }
+    files.add(file);
+    if (file.endsWith(".ts")) {
+      return;
+    }
+    if (
+      file.endsWith(`/${JOURNEY_SERVICES}.sh`) &&
+      !steps.includes(JOURNEY_SERVICES)
+    ) {
+      return;
+    }
+    texts.push((await read(file)).replaceAll(/^\s*(?:#|\/\/).*$/gmu, ""));
+  };
+  for (let text = texts.pop(); text !== undefined; text = texts.pop()) {
+    for (const [action] of text.matchAll(LOCAL_ACTION)) {
+      for (const file of new Bun.Glob(`${action}/**/*`).scanSync({
+        cwd: REPO_ROOT,
+        dot: true,
+      })) {
+        await add(file);
+      }
+    }
+    for (const { groups } of text.matchAll(RUN_SCRIPT)) {
+      const script = groups?.["script"] ?? "";
+      const found = SCRIPT_ROOTS.map((root) => `${root}${script}`).filter(
+        (file) => existsSync(path.join(REPO_ROOT, file)),
+      );
+      if (found.length === 0) {
+        unresolved.push(script);
+      }
+      for (const file of found) {
+        await add(file);
+      }
+    }
+  }
+  return { files: [...files].toSorted(), unresolved };
+};
+
+describe("the pull requests that run the local run suite", () => {
+  test("change a file about chats or local runs", async () => {
+    const files = surfaceFiles();
+    expect(SEND_PATH.filter((file) => !files.includes(file))).toEqual([]);
+    expect(leftOutBy(await pullRequestPaths(), files)).toEqual([]);
+  });
+
+  test("change an action its steps use or a script that one runs", async () => {
+    const { files, unresolved } = await calledBySteps();
+    expect(unresolved).toEqual([]);
+    const paths = await pullRequestPaths();
+    expect(leftOutBy(paths, files)).toEqual([]);
+    // Only an action runs it; no step names it.
+    const nested = "scripts/ci-service-images.ts";
+    expect(
+      leftOutBy(
+        paths.filter((pattern) => pattern !== nested),
+        files,
+      ),
+    ).toEqual([nested]);
+  });
+
+  test("change more than a test, a fixture or the rest of the product", async () => {
+    const files = [
+      "apps/api/src/handlers/chat/offline-hold.test.ts",
+      "apps/api/src/handlers/invoices/get.ts",
+      "apps/api/src/db/__fixtures__/chat-content.json",
+      "apps/api/src/tests/fixtures/provider/chat.json",
+      "apps/web/src/components/chat/__fixtures__/answer.json",
+      "packages/api-contract/src/chat-local-run-steps.fixtures.json",
+    ];
+    expect(leftOutBy(await pullRequestPaths(), files)).toEqual(files);
   });
 });

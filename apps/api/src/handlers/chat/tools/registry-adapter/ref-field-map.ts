@@ -632,6 +632,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   },
   set_field_value: {
     chatProjectable: true,
+    directIds: ["expected_field_id"],
     // The only write tool with a `property` input ref (called out in
     // `ref-mediation.ts`'s dehydration core). `content` is a plain field value.
     inputRefs: [

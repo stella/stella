@@ -12,6 +12,7 @@ import type { EInvoicePreview } from "@stll/api-contract/e-invoice";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 
+import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
 import type { FileTab } from "@/components/inspector/file-tab";
 import arabicMessages from "@/i18n/langs/ar.json";
@@ -89,6 +90,77 @@ globalThis.fetch = Object.assign(
     }
     if (url.includes("/e-invoice/field-e-invoice-single")) {
       return Response.json({ type: "invoice", invoice: singleInvoicePreview });
+    }
+    if (url.includes("/e-invoice/field-e-invoice-adjustments")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "ubl",
+          version: null,
+          attachments: [],
+          invoices: [
+            {
+              ...sampleInvoice,
+              typeCode: "380",
+              lineCount: 1,
+              documentAdjustments: [
+                {
+                  kind: "allowance",
+                  amount: "100.00",
+                  reasons: ["Paid advance invoice ADV-007"],
+                },
+                {
+                  kind: "charge",
+                  amount: "100.00",
+                  reasons: ["Delivery", "Handling"],
+                },
+                { kind: "unspecified", amount: null, reasons: ["Amendment"] },
+              ],
+              totals: {
+                ...sampleInvoice.totals,
+                lineNetTotal: "1000.00",
+                allowanceTotal: "100.00",
+                chargeTotal: "100.00",
+              },
+            },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
+    if (url.includes("/e-invoice/field-e-invoice-remittance")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            { ...sampleInvoice, settlementReference: "000789", payments: [] },
+          ],
+        } satisfies EInvoicePreview,
+      });
+    }
+    if (url.includes("/e-invoice/field-e-invoice-terms")) {
+      return Response.json({
+        type: "invoice",
+        invoice: {
+          syntax: "cii",
+          version: null,
+          attachments: [],
+          invoices: [
+            {
+              ...sampleInvoice,
+              dueDate: null,
+              settlementReference: "TEST-REF-0001",
+              paymentTermDates: ["2026-02-12", "2026-03-12"],
+              payments: sampleInvoice.payments.map((payment) => ({
+                ...payment,
+                reference: null,
+              })),
+            },
+          ],
+        } satisfies EInvoicePreview,
+      });
     }
     if (url.includes("/e-invoice/field-e-invoice-batch")) {
       return Response.json({ type: "invoice", invoice: invoiceBatchPreview });
@@ -205,7 +277,18 @@ const sampleInvoice = {
 const singleInvoicePreview = {
   syntax: "isdoc",
   version: "6.0.2",
-  invoices: [sampleInvoice],
+  invoices: [
+    {
+      ...sampleInvoice,
+      precedingInvoices: [{ number: "000123", issueDate: null }],
+      totals: {
+        ...sampleInvoice.totals,
+        alreadyClaimedGross: "484.00",
+        grossDifference: "726.00",
+        payableAmount: "726.00",
+      },
+    },
+  ],
   attachments: [
     {
       part: "attachment:0",
@@ -324,6 +407,10 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useDocxEditorHostStore } =
   await import("@/components/docx/docx-editor-host-store");
+const { useDocxDocumentStatusStore } =
+  await import("@/components/docx/docx-document-status-store");
+const { docxEditorHostKey } =
+  await import("@/components/docx/docx-editor-host.logic");
 const { FileTabPanel } = await import("./file-tab-panel");
 const { dataBoxPreviewOptions, emailHtmlPreviewOptions, fileOptions } =
   await import("@/lib/files/queries");
@@ -432,6 +519,40 @@ test("an inactive full-view review waits for tab activation before loading histo
   await waitFor(() => {
     expect(reviewRequests).toEqual(["runs", "parties"]);
   });
+});
+
+test("a review selected before Word failed cannot start on activation", async () => {
+  const mounted = renderFileTab({
+    ...docxTab,
+    metadataLane: "expanded",
+    facet: "playbook",
+  });
+  const activate = await mounted.findByTestId("activate-review");
+  const key = docxEditorHostKey({
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    fileFieldId: DOCX_FIELD_ID,
+  });
+  const store = useDocxDocumentStatusStore.getState();
+  try {
+    await act(async () => {
+      store.setReport(key, {
+        unreadable: true,
+        surface: "fullView",
+        status: null,
+        room: null,
+      });
+    });
+    await act(async () => {
+      fireEvent.click(activate);
+    });
+    expect(mounted.queryByTestId("activate-review")).toBeNull();
+    expect(reviewRequests).toHaveLength(0);
+  } finally {
+    await act(async () => {
+      store.clearReport(key);
+    });
+  }
 });
 
 test("native DOCX keeps the host registry and editor inside the render budget", async () => {
@@ -1733,7 +1854,13 @@ test.each([
     expect(mounted.getByText("Showing 1 of 3 lines")).toBeTruthy();
     expect(mounted.getAllByText("21% (S)")).toHaveLength(2);
     expect(mounted.getByText("Total with VAT")).toBeTruthy();
-    expect(mounted.getAllByText("1210.00 CZK")).toHaveLength(2);
+    expect(mounted.getByText("1210.00 CZK")).toBeTruthy();
+    expect(mounted.getByText("Already claimed with VAT")).toBeTruthy();
+    expect(mounted.getByText("484.00 CZK")).toBeTruthy();
+    expect(mounted.getByText("Preceding invoice")).toBeTruthy();
+    expect(mounted.getByText("000123")).toBeTruthy();
+    expect(mounted.getByText("Difference with VAT")).toBeTruthy();
+    expect(mounted.getAllByText("726.00 CZK")).toHaveLength(2);
     expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
     expect(mounted.getByText("Sample note")).toBeTruthy();
     // A total the file does not state is left out, not shown as empty.
@@ -1758,6 +1885,55 @@ test.each([
   },
 );
 
+test("distinguishes UBL document adjustments from prepaid amounts", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-adjustments"),
+    fileName: "adjustments.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("Paid advance invoice ADV-007")).toBeTruthy();
+  expect(mounted.getByText("Allowance")).toBeTruthy();
+  expect(mounted.getByText("Charge")).toBeTruthy();
+  expect(mounted.getByText("Delivery")).toBeTruthy();
+  expect(mounted.getByText("Handling")).toBeTruthy();
+  expect(mounted.getByText("Adjustment")).toBeTruthy();
+  expect(mounted.getByText("Amendment")).toBeTruthy();
+  expect(mounted.getByText("Line total without VAT")).toBeTruthy();
+  expect(mounted.getByText("Total allowances")).toBeTruthy();
+  expect(mounted.getByText("Total charges")).toBeTruthy();
+  expect(mounted.getAllByText("100.00 CZK")).toHaveLength(5);
+  expect(mounted.queryByText("Paid in advance")).toBeNull();
+});
+
+test("shows the CII settlement reference without any listed bank account", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-remittance"),
+    fileName: "remittance.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("000789")).toBeTruthy();
+  expect(mounted.getByText("Payment reference")).toBeTruthy();
+  expect(mounted.queryByText("XX00TEST0000000000000001")).toBeNull();
+});
+
+test("shows CII term dates without a single payment deadline", async () => {
+  const mounted = renderFileTab({
+    ...pdfTab,
+    id: toSafeId<"field">("field-e-invoice-terms"),
+    fileName: "terms.xml",
+    mimeType: "text/xml",
+  });
+  expect(await mounted.findByText("2026-02-12")).toBeTruthy();
+  expect(mounted.queryByText("Document adjustments")).toBeNull();
+  expect(mounted.getByText("2026-03-12")).toBeTruthy();
+  expect(mounted.getAllByText("Payment term due date")).toHaveLength(2);
+  expect(mounted.queryByText("Payment due date")).toBeNull();
+  expect(mounted.getByText("TEST-REF-0001")).toBeTruthy();
+  expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
+});
+
 test("shows each invoice of an Italian batch under its own heading", async () => {
   const mounted = renderFileTab({
     ...pdfTab,
@@ -1773,6 +1949,9 @@ test("shows each invoice of an Italian batch under its own heading", async () =>
     mounted.getByRole("heading", { name: "Credit note CN-TEST-0002" }),
   ).toBeTruthy();
   expect(mounted.getByText("FatturaPA, version FPR12")).toBeTruthy();
+  expect(mounted.queryByText("Already claimed with VAT")).toBeNull();
+  expect(mounted.queryByText("Preceding invoice")).toBeNull();
+  expect(mounted.queryByText("Difference with VAT")).toBeNull();
   expect(mounted.getByText("Document 1 of 2")).toBeTruthy();
   expect(mounted.getByText("Document 2 of 2")).toBeTruthy();
   // The credit note states no lines, so it has no line table of its own.
@@ -1912,6 +2091,7 @@ function renderFileTab(
       currentVersionId: ENTITY_VERSION_ID,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
+      hasUnsavedCopies: false,
       emailFilingRefusal: null,
       currentVersionReference: null,
       fields: [
@@ -1961,8 +2141,8 @@ function renderFileTab(
     );
     const [, setParentRender] = React.useState(0);
     const [, setDocxCompatibilityByTab] = React.useState(new Map());
-    const [docxScrollTopByTab, setDocxScrollTopByTab] = React.useState(
-      new Map<string, number>([[tab.id, 120]]),
+    const [docxPositionByTab, setDocxPositionByTab] = React.useState(
+      new Map<string, DocxReadingPosition>([[tab.id, 120]]),
     );
     const [editingDocxTabId, setEditingDocxTabId] = React.useState<
       string | null
@@ -2006,7 +2186,7 @@ function renderFileTab(
               </button>
               <button
                 data-testid="report-scroll-top"
-                onClick={() => setDocxScrollTopByTab((current) => current)}
+                onClick={() => setDocxPositionByTab((current) => current)}
                 type="button"
               >
                 {englishMessages.common.retry}
@@ -2034,7 +2214,7 @@ function renderFileTab(
                   closeAll={noop}
                   commitRename={noop}
                   docxActionsRef={docxActionsRef}
-                  docxScrollTopByTab={docxScrollTopByTab}
+                  docxPositionByTab={docxPositionByTab}
                   editingDocxTabId={editingDocxTabId}
                   editingTabId={editingTabId}
                   editValue={editValue}
@@ -2053,7 +2233,7 @@ function renderFileTab(
                   ribbonLabelContextMenuOpenAt={noop}
                   scaleOffsets={scaleOffsets}
                   setDocxCompatibilityByTab={setDocxCompatibilityByTab}
-                  setDocxScrollTopByTab={setDocxScrollTopByTab}
+                  setDocxPositionByTab={setDocxPositionByTab}
                   setEditingTabId={setEditingTabId}
                   setEditingDocxTabId={setEditingDocxTabId}
                   setEditValue={setEditValue}

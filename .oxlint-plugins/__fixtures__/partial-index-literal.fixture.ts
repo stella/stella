@@ -59,6 +59,32 @@ export const shadowedThenAliased = (() => {
   return [shadow, eq(intents.status, "reserved")];
 })();
 
+declare const tx: {
+  query: Record<
+    "corpusIndexProjectionIntents",
+    Record<"findFirst" | "findMany", (config: unknown) => unknown>
+  >;
+};
+export const viaRelationalFilter = tx.query.corpusIndexProjectionIntents.findFirst({
+  where: {
+    indexId: { eq: "case_law_v5" },
+    // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status in a relational filter.
+    status: { eq: "settled" },
+  },
+});
+export const viaRelationalGroup = tx.query.corpusIndexProjectionIntents.findMany({
+  where: {
+    // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status inside a filter group.
+    OR: [{ indexId: "case_law_v5" }, { NOT: { status: "settled" } }],
+  },
+});
+export const viaRawCallback = tx.query.corpusIndexProjectionIntents.findFirst({
+  where: {
+    // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status on the row of a RAW callback.
+    RAW: (row: typeof corpusIndexProjectionIntents) => eq(row.status, "settled"),
+  },
+});
+
 // expect-clean: partial-index-literal/partial-index-literal
 export const rebound = (() => {
   // The same name bound to a row, not the table.
@@ -77,3 +103,10 @@ export const reassignable = (() => {
 })();
 export const literal = lifecycleIs(corpusIndexProjectionIntents.status, "settled");
 export const otherColumn = eq(corpusIndexProjectionIntents.indexId, "case_law_v5");
+export const relationalLiteral = tx.query.corpusIndexProjectionIntents.findFirst({
+  columns: { status: true },
+  where: {
+    indexId: { eq: "case_law_v5" },
+    RAW: (row: { status: unknown }) => lifecycleIs(row.status, "settled"),
+  },
+});

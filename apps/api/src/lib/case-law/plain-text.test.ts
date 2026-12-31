@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { encodeHTML } from "entities";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { containsTagLikeMarkup } from "@stll/case-law-ingestion-core/plain-text-markup";
@@ -16,6 +16,26 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 describe("plain text preserves publisher wording without presentation syntax", () => {
   test.each([
+    ["<<i diritti>>", "<<i diritti>>"],
+    ["<<b>>", "<<b>>"],
+    ["<<a parità di condizioni>>", "<<a parità di condizioni>>"],
+    ["<omissis>", "<omissis>"],
+    ["a<b and c>d", "a<b and c>d"],
+    ["<nella specie>", "<nella specie>"],
+    ["<b>x</b>", "x"],
+    ["<P class='a'>", ""],
+    ["<td nowrap>", ""],
+    ['<a href="x"title="y">Court</a>', "Court"],
+    ["<td align=left width>Court</td>", "Court"],
+    ["<a download>Act</a>", "Act"],
+    ["<details open>Act</details>", "Act"],
+    ["<div itemscope>Act</div>", "Act"],
+    ["<br/>", ""],
+    ['<a title="a > b">', ""],
+    ["<o:p>", ""],
+    ["<!--note-->", ""],
+    ["<![CDATA[words]]>", "words"],
+    ["<?xml version='1.0'?>", ""],
     ["a < b", "a < b"],
     ["§ 5 < 3", "§ 5 < 3"],
     ["x<y", "x<y"],
@@ -34,9 +54,17 @@ describe("plain text preserves publisher wording without presentation syntax", (
     ["&quot;Supreme Court&quot; &#x26; &#38;", '"Supreme Court" & &'],
     ["<?xml version='1.0'?><b>Bundesgerichtshof</b>", "Bundesgerichtshof"],
     ["one\r\n\r\n\r\n two\t words", "one\n\ntwo words"],
-    ["<sp<span>an>hidden</span>", "hidden"],
+    // The separator left by the inner span forms prose, not an element.
+    ["<sp<span>an>hidden</span>", "<sp an>hidden"],
+    ["<<b>testo</b>>", "< testo >"],
+    ["<sp<!--note-->an>hidden</span>", "hidden"],
+    ["<<b<!--note-->>>", "<<b>>"],
+    ["<ſpan> <Kbd>", "<ſpan> <Kbd>"],
   ])("normalizes %s", (raw, expected) => {
-    expect(toPlainText(raw).unwrap() === expected).toBe(true);
+    const output = toPlainText(raw).unwrap();
+    expect(output === expected).toBe(true);
+    expect(containsTagLikeMarkup(output)).toBe(false);
+    expect(toPlainText(output).unwrap()).toBe(output);
   });
 
   test.each([
@@ -93,12 +121,12 @@ describe("plain text preserves publisher wording without presentation syntax", (
     expect(toPlainText(raw).unwrap().toString()).toBe(expected);
   });
 
-  test("one backslashed word in court text stays; an RTF signature is rejected", () => {
+  test("one backslashed word in court text stays; an RTF signature is rejected", async () => {
     const courtText = fc
       .string({ unit: "grapheme", maxLength: 60 })
       // No backslash, brace, quote, markup or entity of its own.
       .map((text) => text.replaceAll(/[\\{<>&"'`“”‘’]/gu, ""));
-    assertProperty(
+    await assertProperty(
       "one backslashed word in court text stays; an RTF signature is rejected",
       fc.property(
         courtText,
@@ -182,8 +210,41 @@ describe("plain text preserves publisher wording without presentation syntax", (
     }
   });
 
-  test("successful output is a markup-free fixed point over arbitrary input", () => {
-    assertProperty(
+  test("letters outside markup survive normalization in order", async () => {
+    await assertProperty(
+      "letters outside markup survive normalization in order",
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.stringMatching(/^[a-zA-Z]{1,12}$/u),
+            fc.constantFrom(
+              "<b>",
+              "</B>",
+              "<sPaN Title='a < b'>",
+              "<TD CHECKED>",
+              "<o:p>",
+              "<!--note-->",
+              "<?Xml ?>",
+              "<![CDATA[]]>",
+            ),
+          ),
+          { minLength: 1, maxLength: 30 },
+        ),
+        (pairs) => {
+          const output = toPlainText(pairs.flat().join("")).unwrap();
+          expect(output.replaceAll(" ", "")).toBe(
+            pairs.map(([word]) => word).join(""),
+          );
+          expect(containsTagLikeMarkup(output)).toBe(false);
+          expect(toPlainText(output).unwrap()).toBe(output);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test("successful output is a markup-free fixed point over arbitrary input", async () => {
+    await assertProperty(
       "successful output is a markup-free fixed point over arbitrary input",
       fc.property(fc.string(), (raw) => {
         const result = toPlainText(raw);
@@ -199,8 +260,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("nested publisher encodings preserve wording and normalize structural whitespace", () => {
-    assertProperty(
+  test("nested publisher encodings preserve wording and normalize structural whitespace", async () => {
+    await assertProperty(
       "nested publisher encodings preserve wording and normalize structural whitespace",
       fc.property(
         fc.array(
@@ -245,13 +306,13 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("numeric entity encodings round trip language-blind publisher text", () => {
+  test("numeric entity encodings round trip language-blind publisher text", async () => {
     const letter = fc.constantFrom(
       ..."Český Najvyšší Sąd Kúria Supreme Bundesgerichtshof 東京 المحكمة".split(
         "",
       ),
     );
-    assertProperty(
+    await assertProperty(
       "numeric entity encodings round trip language-blind publisher text",
       fc.property(
         fc.array(letter, { minLength: 1, maxLength: 80 }),
@@ -267,8 +328,8 @@ describe("plain text preserves publisher wording without presentation syntax", (
     );
   });
 
-  test("contract-recognized structures cannot survive nested encoding or removal", () => {
-    assertProperty(
+  test("contract-recognized structures cannot survive nested encoding or removal", async () => {
+    await assertProperty(
       "contract-recognized structures cannot survive nested encoding or removal",
       fc.property(
         fc.constantFrom(

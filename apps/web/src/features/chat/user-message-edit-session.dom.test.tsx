@@ -28,6 +28,7 @@ import type {
   ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
@@ -63,6 +64,7 @@ globalThis.fetch = Object.assign(
 );
 
 const testing = await import("@testing-library/react");
+const { onlineManager } = await import("@tanstack/react-query");
 const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const {
@@ -74,6 +76,10 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
+const { chatDraftDocPlainText } =
+  await import("@/components/chat/chat-draft-text");
+const { watchChatThreadRead } =
+  await import("@/features/chat/chat-thread-presence");
 const { invalidateChatThread, nextChatThreadTick } =
   await import("@/features/chat/queries");
 const { chatThreadSharesOptions } =
@@ -532,6 +538,25 @@ describe("an edit the server does not accept", () => {
     expect(editField(page)?.textContent).toBe("Second question again");
     expect(server.unexpected).toEqual([]);
   });
+
+  test("without a connection says so at once, over the messages shown", async () => {
+    const server = createServer({ answer: { type: "connection-lost" } });
+    const page = await openPage(server);
+    await editSecondQuestion(page);
+    onlineManager.setOnline(false);
+    try {
+      sendEdit(page);
+
+      expect(await editNotice(page)).toBe(
+        translations.chat.sendErrorConnectionFailed,
+      );
+      expect(onlineManager.isOnline()).toBe(false);
+      expect(shownMessages(page)).toEqual([...STORED]);
+      expect(editField(page)?.textContent).toBe("Second question again");
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
 });
 
 describe("an edit the send gate holds", () => {
@@ -727,6 +752,16 @@ describe("a new answer to a question, in the place the composer shows", () => {
           }).queryKey,
           {
             participants: [],
+            requiredMatters: {
+              visible: [
+                {
+                  id: toSafeId<"workspace">("matter"),
+                  name: "Matter",
+                  color: null,
+                },
+              ],
+              unavailableCount: 0,
+            },
             matterShare: {
               workspaceId: toSafeId<"workspace">("matter"),
               role: matterRole,
@@ -1283,5 +1318,43 @@ describe("a new message while an edit is open", () => {
       message: { id: QUEUED },
     });
     expect(server.unexpected).toEqual([]);
+  });
+});
+
+describe("an open edit in a chat that can no longer be opened", () => {
+  test.each([
+    { name: "not sent", sent: false },
+    { name: "sent, with no answer yet", sent: true },
+  ])("$name, waits in the chat's draft", async ({ sent }) => {
+    const unanswered = Promise.withResolvers<null>();
+    const server = createServer({
+      answer: {
+        code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+        status: 404,
+        type: "refused",
+      },
+      answerAfter: unanswered.promise,
+    });
+    const page = await openPage(server);
+    await editSecondQuestion(page);
+    if (sent) {
+      sendEdit(page);
+      await testing.waitFor(() => expect(server.posted).toHaveLength(1));
+    }
+
+    // The surface puts the notice in the page's place.
+    watchChatThreadRead(COMPOSER_THREAD_REF.threadId)({
+      messages: [],
+      threadExists: false,
+    });
+    testing.cleanup();
+
+    const draft = useChatDraftStore
+      .getState()
+      .getDraft(getChatThreadKey(COMPOSER_THREAD_REF));
+    expect(draft === null ? null : chatDraftDocPlainText(draft.doc)).toBe(
+      "Second question again",
+    );
+    unanswered.resolve(null);
   });
 });

@@ -1,17 +1,39 @@
-import type { Page } from "@playwright/test";
+import { type Page, request as playwrightRequest } from "@playwright/test";
 import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
+import * as v from "valibot";
 
-import { apiGet } from "../helpers/api";
-import { runApiScript } from "../helpers/api-script";
+import {
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+  PROFESSIONAL_USE_STATUS,
+  PROFESSIONAL_USE_TERMS_VERSION,
+} from "@stll/api-contract/professional-use";
+
+import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
+import { runApiScript, startDirectory } from "../helpers/api-script";
+import { enterMailedCode } from "../helpers/auth-pages";
+import { endSession } from "../helpers/end-session";
+import { e2eEnv } from "../helpers/env";
 import { loseFirstReply } from "../helpers/lost-reply";
 import { readOrganizationSession } from "../helpers/member-test";
-import { test } from "../helpers/own-organization-test";
-import { apiAnswer, openBrowserOf } from "../helpers/people";
+import { readOrganizations } from "../helpers/organization";
+import { apiAnswer, openBrowserOf, postAuth } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
+import { watchOrganizationReturn } from "../helpers/repeated-session-refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { signInWithEmailOtp } from "../helpers/sign-in";
+import { deleteTemporaryUser } from "../helpers/temporary-organization";
 import { expect } from "../helpers/test";
+import {
+  activateOrganization,
+  expectOrganizationHome,
+  openOrganizationMenu,
+  otherOrganizationNotice,
+  switchOrganization,
+  test,
+  type TwoOrganizations,
+} from "../helpers/two-organizations-test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
 
@@ -22,19 +44,18 @@ const OLD_ADDRESS = "/admin/sso";
 const SSO_PAGE = "/settings/organization/sso";
 const SSO = "/organization-settings/sso";
 const CONNECTION = "Example identity service";
-// The public half of a key pair made for tests; it signs nothing here.
-const CERTIFICATE =
-  "MIIC9DCCAdygAwIBAgIUdfcejhLSC2sj4RLvzhg/PR7RWDUwDQYJKoZIhvcNAQELBQAwGjEYMBYGA1UEAwwPaWRwLmV4YW1wbGUuY29tMB4XDTI2MTEyNDEyMjQxM1oXDTM2MTEyMTEyMjQxM1owGjEYMBYGA1UEAwwPaWRwLmV4YW1wbGUuY29tMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvrSZpQ4IRJRc8HzcEvjzEt4RRw1USqXBBF+ktauQ0Zmjk48dXajQlg8f3YtOxUI4GaJjIQC07USBvp445yZLonO5Wisn6qcR5yzZzUWa97QlfD92p75tAnSVh1wglci7hySkLZjvDRAA45MDe+shKmj/V0cISgMZjEb9WbDMyNrzS6UrZZwUywF5vG7JmBJu1eAYDurup9IycpyeP4FGBDCZhXoTKhFy1n4HDwDVW88+fd7E3muvnNiWKM87RtRR4pRtmHUB0X5fkOR0USozPu00rr8nb9E2orBToE0TSoH3Dt6FkCQiXh1Epyy2hQufberdhFqqd2TupjInvZC89wIDAQABozIwMDAdBgNVHQ4EFgQUtODknPvLjLtF+4mTY60++Fwlj3cwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEArSiELPLWB4a6vtYALsrRaCf/vHyNAXwzRyGiinr3bQVUxakgglIPWrqDa0a1HrL3cobBiX21OYnNiSgHo36z8eBn/bvkUiDgudF8AzuOhOpHhtbCmXGYGLlJR5CXsNZjJ6/OCRZ6Uey3ZQ0D2lLfsZNpyh3F64vurzH/qzYtOFy1jh64KPi5BwR3it853JpXnMoNFrOI9rO5FkDBE2CFcEZm8PYJMB/xGhFANwK3HaK8m3oCeUUeoHtRy8jmXmaaNXR2YPaz9MoErmTjybUy6umPb2r0aNrR8s5J4NLbhbQo8W8P/3Y5HyBI4IafBp3KWNv9AojNiMZhBIHsu0K80g==";
-
 type IdentityProvider = { entityId: string; signInUrl: string };
 
-const metadataXml = ({ entityId, signInUrl }: IdentityProvider) =>
+const metadataXml = (
+  { entityId, signInUrl }: IdentityProvider,
+  certificate: string,
+) =>
   `<?xml version="1.0" encoding="utf-8"?>
 <EntityDescriptor entityID="${entityId}" xmlns="urn:oasis:names:tc:SAML:2.0:metadata">
   <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
     <KeyDescriptor use="signing">
       <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
-        <X509Data><X509Certificate>${CERTIFICATE}</X509Certificate></X509Data>
+        <X509Data><X509Certificate>${certificate}</X509Certificate></X509Data>
       </KeyInfo>
     </KeyDescriptor>
     <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="${signInUrl}" />
@@ -65,10 +86,254 @@ const readGuide = async (page: Page) => {
   return values;
 };
 
+type CompanyVisit = {
+  link: string;
+  email: string;
+  directory: ReturnType<typeof startDirectory>;
+  answerAddress: string;
+  signInUrl: string;
+  organizations: TwoOrganizations;
+  visitor: Awaited<ReturnType<typeof openBrowserOf>>;
+};
+
+const visitBothOrganizations = async ({
+  visitor,
+  directory,
+  email,
+  link,
+  answerAddress,
+  signInUrl,
+  organizations: { first, second, outside },
+}: CompanyVisit) => {
+  const { page, context } = visitor;
+  const endpoint = new URL(signInUrl);
+  const target = new URL(answerAddress);
+  expect(target.origin).toBe(new URL(E2E_API_ORIGIN).origin);
+  await context.route(
+    (url) => url.origin === endpoint.origin,
+    async (route) => {
+      await route.abort("namenotresolved");
+    },
+  );
+  const signIn = async () => {
+    await page.goto(link, { waitUntil: "commit" });
+    const [sent] = await Promise.all([
+      page.waitForRequest(
+        (request) => request.url().startsWith(signInUrl),
+        ready,
+      ),
+      page
+        .getByRole("button", {
+          name: "Continue with single sign-on",
+          exact: true,
+        })
+        .click(ready),
+    ]);
+    const url = new URL(sent.url());
+    // The local provider posts its signed reply into this browser's session.
+    const reply = await context.request.post(answerAddress, {
+      form: {
+        SAMLResponse: await directory.answer(url),
+        RelayState:
+          url.searchParams.get("RelayState") ?? panic("Missing relay state"),
+      },
+      headers: { origin: endpoint.origin, "sec-fetch-site": "cross-site" },
+      maxRedirects: 0,
+      timeout: SCRIPT_TIMEOUT_MS,
+    });
+    expect(reply.status()).toBe(302);
+    const destination = new URL(
+      reply.headers()["location"] ?? panic("Missing sign-in destination"),
+      e2eEnv.webOrigin,
+    );
+    expect(destination.origin).toBe(new URL(e2eEnv.webOrigin).origin);
+    expect(destination.searchParams.get("error")).toBeNull();
+    await page.goto(destination.href, { waitUntil: "domcontentloaded" });
+    expect(
+      (await readOrganizations(context.request)).map(({ id }) => id),
+    ).toEqual([first.id]);
+  };
+  await signIn();
+  const prompt = page.getByText("Confirm professional use", { exact: true });
+  await expect(prompt).toBeVisible(ready);
+  await page.getByRole("button", { name: "I agree", exact: true }).click(ready);
+  await expect(prompt).toBeHidden(ready);
+  const acceptance = async () =>
+    await apiGet(context.request, "/me/professional-use");
+  const agreed = await acceptance();
+  expect(agreed).toMatchObject({
+    status: PROFESSIONAL_USE_STATUS.accepted,
+    statementVersion: PROFESSIONAL_USE_STATEMENT_VERSION,
+    termsVersion: PROFESSIONAL_USE_TERMS_VERSION,
+  });
+
+  const member = await playwrightRequest.newContext({
+    extraHTTPHeaders: { origin: new URL(e2eEnv.webOrigin).origin },
+    storageState: { cookies: [], origins: [] },
+  });
+  try {
+    await signInWithEmailOtp(member, email);
+    const invitation = await postAuth(
+      await outside(second),
+      "organization/invite-member",
+      { email, role: "member" },
+    );
+    expect(invitation.status, invitation.body).toBe(200);
+    const { id } = v.parse(
+      v.object({ id: v.string() }),
+      JSON.parse(invitation.body),
+    );
+    const accepted = await postAuth(member, "organization/accept-invitation", {
+      invitationId: id,
+    });
+    expect(accepted.status, accepted.body).toBe(200);
+    expect(
+      (await readOrganizations(member)).map((org) => org.id).toSorted(),
+    ).toEqual([first.id, second.id].toSorted());
+
+    await endSession(page);
+    await signIn();
+    expect(await acceptance()).toEqual(agreed);
+    await activateOrganization(context.request, first.id);
+    await page.goto("/contacts", { waitUntil: "commit" });
+    await page
+      .getByRole("button", { name: "New contact", exact: true })
+      .click(ready);
+    await expect(prompt).toHaveCount(0);
+    const dialog = page.getByRole("dialog", { name: "New contact" });
+    await dialog
+      .getByRole("button", { name: "Organization", exact: true })
+      .click(ready);
+    const field = dialog.getByRole("textbox", {
+      name: "Organization name",
+      exact: true,
+    });
+    const text = `Linden ${randomUUID().slice(0, 8)}`;
+    await field.fill(text);
+
+    const menu = await visitor.openTab();
+    await menu.goto("/chat", { waitUntil: "commit" });
+    await openOrganizationMenu(menu, email);
+    await expect(
+      menu.getByText("You signed in through", { exact: false }),
+    ).toContainText(first.name, ready);
+    await expect(
+      menu.getByText("To open another organization, sign in with your email", {
+        exact: false,
+      }),
+    ).toBeVisible(ready);
+    await expect(
+      menu.getByRole("menuitemradio", { name: second.name }),
+    ).toHaveCount(0);
+    using contacts = watchOrganizationReturn(page, {
+      tab: "contacts",
+      organizationId: first.id,
+    });
+    using chat = watchOrganizationReturn(menu, {
+      tab: "chat",
+      organizationId: first.id,
+    });
+    const [another] = await Promise.all([
+      context.waitForEvent("page", ready),
+      menu.getByRole("menuitem", { name: "Sign in another way" }).click(ready),
+    ]);
+    await another
+      .getByRole("textbox", { name: "Email", exact: true })
+      .fill(email, ready);
+    await expect(
+      another.getByText("Use an email code to open another organization."),
+    ).toBeVisible(ready);
+    await another
+      .getByRole("button", { name: "Use an email code instead" })
+      .click(ready);
+    await enterMailedCode(another, email);
+    // Let the clean tab finish its reload before choosing B. Otherwise a
+    // fresh document can start in B and never show the picker.
+    await expect(
+      menu.getByText("Select an organization", { exact: true }),
+    ).toBeVisible(ready);
+    await expect(menu.getByRole("button", { name: first.name })).toBeVisible(
+      ready,
+    );
+    await another.getByRole("button", { name: second.name }).click(ready);
+    await expectOrganizationHome(another);
+    expect(
+      (await readOrganizationSession(another.request)).session
+        .activeOrganizationId,
+    ).toBe(second.id);
+    const hold = otherOrganizationNotice(page, {
+      shown: first.name,
+      open: second.name,
+    });
+    await expect(hold.title).toBeVisible(ready);
+    await expect(field).toHaveValue(text);
+    const [[contactsReturned, chatReturned]] = await Promise.all([
+      another
+        .waitForResponse(
+          (response) =>
+            response.url() ===
+              `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
+            response.request().method() === "POST",
+          ready,
+        )
+        .then((response) => {
+          expect(response.status()).toBe(200);
+          return [contacts.returning(), chat.returning()] as const;
+        }),
+      switchOrganization(another, { email, name: first.name }),
+    ]);
+    await expect(hold.title).toBeHidden(ready);
+    await menu.bringToFront();
+    await expect(menu).toHaveURL(/\/auth\/organization\?/u, ready);
+    await menu.getByRole("button", { name: first.name }).click(ready);
+    await expectOrganizationHome(menu);
+    await expect(
+      menu.getByRole("textbox", { name: /type your question/iu }),
+    ).toHaveText("", ready);
+    await openOrganizationMenu(menu, email);
+    await expect(
+      menu.getByRole("menuitemradio", { name: first.name }),
+    ).toHaveAttribute("aria-checked", "true", ready);
+    await page.bringToFront();
+    await expect(field).toHaveValue(text);
+    await dialog
+      .getByRole("button", { name: "Save", exact: true })
+      .click(ready);
+    await expect(dialog).toBeHidden(ready);
+    const names = async (org: TwoOrganizations["first"]) =>
+      (
+        await apiGet<ApiOk<"v1/contacts", "get">>(
+          await outside(org),
+          "/contacts",
+        )
+      ).items.map((contact) => contact.displayName);
+    expect((await names(first)).filter((name) => name === text)).toEqual([
+      text,
+    ]);
+    expect(await names(second)).not.toContain(text);
+    await Promise.all([contactsReturned(), chatReturned()]);
+  } finally {
+    try {
+      // Stop every tab before deleting the account they are reading.
+      await context.close();
+      await deleteTemporaryUser(member, email);
+    } finally {
+      await member.dispose();
+    }
+  }
+};
+
 test(
   "a proven domain and the provider's metadata lead members to their company sign-in",
   { tag: CORE_WORKFLOW.companySignIn },
-  async ({ browser, browserErrors, colleague, page, request }) => {
+  async ({
+    browser,
+    browserErrors,
+    colleague,
+    organizations,
+    page,
+    request,
+  }) => {
     const domain = `office-${randomUUID().slice(0, 8)}.example`;
     const provider = {
       entityId: `https://identity.${domain}/metadata`,
@@ -145,6 +410,20 @@ test(
       .getByRole("link", { name: /^Other provider – SAML 2\.0/u })
       .click(ready);
     const shownValues = await readGuide(page);
+    const answerAddress =
+      shownValues.find((value) => value.includes("/sso/saml2/sp/acs/")) ??
+      panic("Missing reply address");
+    const entityId =
+      shownValues.find((value) => value.includes("/sso/saml2/sp/metadata?")) ??
+      panic("Missing service provider ID");
+    const email = `ada@${domain}`;
+    using directory = startDirectory({
+      issuer: provider.entityId,
+      email,
+      acsUrl: answerAddress,
+      timeoutMs: 180_000,
+    });
+    const certificate = await directory.certificate();
 
     await page
       .getByRole("textbox", { name: "Display name", exact: true })
@@ -158,7 +437,7 @@ test(
     await chooser.setFiles({
       name: "metadata.xml",
       mimeType: "application/xml",
-      buffer: Buffer.from(metadataXml(provider)),
+      buffer: Buffer.from(metadataXml(provider, certificate)),
     });
     await expect(
       page.getByText(provider.signInUrl, { exact: true }),
@@ -241,7 +520,6 @@ test(
       ).toString();
       // The provider hears the very values the guide told to enter there.
       expect(shownValues.length).toBeGreaterThan(1);
-      const [answerAddress = "", entityId = ""] = shownValues;
       const asked = "the provider is asked with the values the guide showed";
       expect(question, asked).toContain(answerAddress);
       expect(question, asked).toContain(entityId);
@@ -265,5 +543,25 @@ test(
         protocol: "saml",
       },
     ]);
+    const policy = await apiAnswer(request, {
+      method: "PUT",
+      path: `${SSO}/policy`,
+      data: { requirement: "optional", provisioningMode: "jit_active" },
+    });
+    expect(policy.status, policy.body).toBe(200);
+    const visitor = await openBrowserOf({ api: null, browser, browserErrors });
+    try {
+      await visitBothOrganizations({
+        visitor,
+        directory,
+        email,
+        link,
+        answerAddress,
+        signInUrl: provider.signInUrl,
+        organizations,
+      });
+    } finally {
+      await visitor.close();
+    }
   },
 );

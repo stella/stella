@@ -233,10 +233,15 @@ describe.skipIf(!enabled)("save_task assignee updates", () => {
         .where(eq(entities.id, taskEntityId)),
     ).toEqual([{ name: "Assign me", status: "open" }]);
 
+    const opened = await testDb.query.entities.findFirst({
+      where: { id: { eq: taskEntityId } },
+      columns: { updatedAt: true },
+    });
     const assignByEmail = await handleMcpToolCall({
       toolName: "save_task",
       args: {
         task_id: taskId,
+        expected_updated_at: opened?.updatedAt?.toISOString(),
         name: "Assigned and renamed",
         assignee: `${secondAssigneeId}@TEST.LOCAL`,
       },

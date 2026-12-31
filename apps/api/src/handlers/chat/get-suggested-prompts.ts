@@ -53,6 +53,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { cloneOperationInput } from "@/api/lib/proofs/checked-transaction";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 // How many follow-up suggestions to generate. The composer shows the
 // first and reveals the rest behind a toggle.
@@ -319,7 +320,7 @@ const suggestionAnalytics = ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId,
+      workspaceId: workspaceId ?? noMatter("unscoped_chat"),
     },
     feature: "chat.suggested_prompts",
     modelTask: "short-text",

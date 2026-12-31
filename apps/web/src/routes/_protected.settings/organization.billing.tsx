@@ -3,7 +3,6 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { isTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
-import { detached } from "@/lib/detached";
 import { isBillingSettingsAccessible } from "@/lib/organization/billing-settings.logic";
 import { numberSeriesOptions } from "@/lib/organization/number-series";
 import { sellerProfilesOptions } from "@/lib/organization/seller-profiles";
@@ -12,6 +11,7 @@ import {
   ensureRouteQueryData,
   prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
+  settlePageParts,
 } from "@/lib/react-query";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
@@ -58,34 +58,35 @@ export const Route = createFileRoute(
       });
     }
   },
-  loader: ({ context }) => {
+  loader: async ({ context }) => {
     const { activeOrganizationId: organizationId, id: userId } = context.user;
-    // The cards' reads start here, not after their cards mount, and hold
-    // nothing back: each card draws its own loading and its own refusal.
-    detached(
-      Promise.all([
-        prefetchNonCriticalInfiniteQuery(
-          context.queryClient,
-          sellerProfilesOptions(organizationId),
-          captureReadFailure("admin.seller-profiles.loader:failure"),
-        ),
-        prefetchNonCriticalInfiniteQuery(
-          context.queryClient,
-          vatRatesOptions(organizationId),
-          captureReadFailure("admin.vat-rates.loader:failure"),
-        ),
-        prefetchNonCriticalInfiniteQuery(
-          context.queryClient,
-          numberSeriesOptions(organizationId),
-          captureReadFailure("admin.number-series.loader:failure"),
-        ),
-        prefetchRouteQuery(
-          context.queryClient,
-          organizationSettingsOptions({ organizationId, userId }),
-          captureReadFailure("admin.time-policy.loader:failure"),
-        ),
-      ]),
-      "organization-billing.prefetch",
+    // The cards stand one under another, each as long as its list, so they
+    // arrive together. Each still draws its own loading and its own refusal.
+    await settlePageParts(
+      async () =>
+        await Promise.all([
+          prefetchNonCriticalInfiniteQuery(
+            context.queryClient,
+            sellerProfilesOptions(organizationId),
+            captureReadFailure("admin.seller-profiles.loader:failure"),
+          ),
+          prefetchNonCriticalInfiniteQuery(
+            context.queryClient,
+            vatRatesOptions(organizationId),
+            captureReadFailure("admin.vat-rates.loader:failure"),
+          ),
+          prefetchNonCriticalInfiniteQuery(
+            context.queryClient,
+            numberSeriesOptions(organizationId),
+            captureReadFailure("admin.number-series.loader:failure"),
+          ),
+          prefetchRouteQuery(
+            context.queryClient,
+            organizationSettingsOptions({ organizationId, userId }),
+            captureReadFailure("admin.time-policy.loader:failure"),
+          ),
+        ]),
+      captureReadFailure("admin.billing.loader:failure"),
     );
   },
   head: () => ({

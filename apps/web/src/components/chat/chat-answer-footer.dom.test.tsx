@@ -66,12 +66,12 @@ const renderWithProviders = (children: ReactNode) => {
   );
 };
 
-const renderMessage = (message: ChatUIMessage) =>
+const renderMessage = (...items: ChatUIMessage[]) =>
   renderWithProviders(
     <ChatThreadMessages
       threadAnonymization={{ status: "unknown" }}
       activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
-      messages={[message]}
+      messages={items}
       onResend={() => {}}
       onAskUserSubmit={() => {}}
       onCreateDocumentResolve={() => {}}
@@ -135,10 +135,12 @@ test("assistant footer places an unlinked source after the actions", async () =>
       .closest("button")
       ?.classList.contains("max-w-full"),
   ).toBe(true);
-  expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: messages.common.regenerate }),
+  ).toBeTruthy();
 });
 
-test("assistant footer holds the turn's duration and consulted sources in the actions' row", async () => {
+test("the footer keeps consulted sources with actions and leaves duration to More", async () => {
   const view = renderMessage({
     id: "assistant-answer",
     role: "assistant",
@@ -161,8 +163,8 @@ test("assistant footer holds the turn's duration and consulted sources in the ac
   if (footer === null) {
     throw new Error("Expected an assistant answer footer");
   }
-  expect(footerItems(footer)).toEqual(["actions", "duration", "citations"]);
-  expect(footer.textContent).toContain("Processing time: 19s");
+  expect(footerItems(footer)).toEqual(["actions", "citations"]);
+  expect(footer.textContent).not.toContain("Processing time: 19s");
 
   // The disclosure's root leaves its trigger in the row; a wrapper with a box
   // would take the row's items and break the line.
@@ -190,5 +192,26 @@ test("assistant footer omits the divider when there are no citations", async () 
   ).toBeNull();
   expect(
     view.container.querySelector("[data-chat-answer-citations]"),
+  ).toBeNull();
+});
+
+test("a following question leaves the last answer visible without offering Retry", () => {
+  const view = renderMessage(
+    {
+      id: "answer",
+      role: "assistant",
+      parts: [{ type: "text", content: "Answer text" }],
+    },
+    {
+      id: "next",
+      role: "user",
+      parts: [{ type: "text", content: "Next question" }],
+    },
+  );
+  const controls = view.container.querySelector("[data-chat-answer-controls]");
+  expect(controls).not.toBeNull();
+  expect(controls?.classList.contains("pointer-fine:opacity-0")).toBe(false);
+  expect(
+    view.queryByRole("button", { name: messages.common.regenerate }),
   ).toBeNull();
 });

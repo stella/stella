@@ -187,6 +187,7 @@ describe("a statute link on a day the publisher's dates leave unanswered", () =>
   const GAP = [
     {
       basis: "reversed",
+      claimCutoff: null,
       id: "00000000-0000-4000-8000-000000000004",
       language: "cs",
       versionValidFrom: "2022-01-01",

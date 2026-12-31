@@ -17,15 +17,20 @@ export type MicrophonesSnapshot = {
   devices: InputDevice[];
 };
 
-type MicrophoneTestStatus = "hearing" | "listening" | "silent" | "zeros";
+type MicrophoneTestStatus =
+  "accessNeeded" | "hearing" | "lidClosed" | "listening" | "silent" | "zeros";
 
 export type MicrophoneLevel = {
+  testId: string;
   device: string | null;
   finished: boolean;
   levelDb: number;
   peakDb: number;
   status: MicrophoneTestStatus;
 };
+
+export type MicrophoneTestOutcome =
+  "hearing" | "interrupted" | "lidClosed" | "noSound" | null;
 
 /** The select's value for the system default; device ids never match it. */
 export const SYSTEM_DEFAULT = "system-default";
@@ -60,7 +65,9 @@ export const isMicrophonesSnapshot = (
   value["devices"].every(isDevice);
 
 const STATUSES: readonly unknown[] = [
+  "accessNeeded",
   "hearing",
+  "lidClosed",
   "listening",
   "silent",
   "zeros",
@@ -68,6 +75,7 @@ const STATUSES: readonly unknown[] = [
 
 export const isMicrophoneLevel = (value: unknown): value is MicrophoneLevel =>
   isRecord(value) &&
+  typeof value["testId"] === "string" &&
   isNameOrNull(value["device"]) &&
   typeof value["finished"] === "boolean" &&
   typeof value["levelDb"] === "number" &&
@@ -90,6 +98,9 @@ export const testMessage = (level: MicrophoneLevel | null) => {
   switch (level.status) {
     case "hearing":
       return "hearing";
+    case "lidClosed":
+      return "lidClosed";
+    case "accessNeeded":
     case "silent":
     case "zeros":
       return "noSound";

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new tag checks reuse the element list. Existing stray mark handling and recorded parser outputs are unchanged.
 /**
  * Which `<` of a printed text open a start tag.
  *
@@ -55,6 +56,50 @@ const HTML_ELEMENTS: ReadonlySet<string> = new Set(
   style sub summary sup svg table tbody td template textarea tfoot th thead
   time title tr track tt u ul var video wbr xmp`.split(/\s+/u),
 );
+
+/** Drawings and formulas inside a page; only names no court prints as a word. */
+const EMBEDDED_ELEMENTS: ReadonlySet<string> = new Set(
+  `circle clippath defs ellipse g lineargradient path polygon polyline
+  radialgradient rect tspan use mfrac mi mn mo mover mrow mspace msqrt mstyle
+  msub msubsup msup mtable mtd mtext mtr munder munderover`.split(/\s+/u),
+);
+
+// parser-output-unchanged: expose the same names to the metadata predicate.
+export const ELEMENT_NAMES: readonly string[] = [
+  ...HTML_ELEMENTS,
+  ...EMBEDDED_ELEMENTS,
+];
+
+// Sticky matching checks only the name at the given opening bracket.
+const TAG_START =
+  /<(?:!--|!doctype\b|!\[cdata\[|\?[a-z]|\/?(?<name>[a-z][\w.-]*(?::[\w.-]+)?)(?=[\s/>]))/iuy;
+
+const isElementName = (name: string): boolean =>
+  name.includes(":") ||
+  HTML_ELEMENTS.has(name.toLowerCase()) ||
+  EMBEDDED_ELEMENTS.has(name.toLowerCase());
+
+export const isHtmlTagAt = (text: string, offset: number): boolean => {
+  TAG_START.lastIndex = offset;
+  const match = TAG_START.exec(text);
+  if (!match) {
+    return false;
+  }
+  const name = match.groups?.["name"];
+  return name === undefined || isElementName(name);
+};
+
+/** Whether a text is a page: a comment or a lone closing tag makes none. */
+export const hasHtmlTags = (text: string): boolean => {
+  for (let i = text.indexOf("<"); i !== -1; i = text.indexOf("<", i + 1)) {
+    TAG_START.lastIndex = i;
+    const name = TAG_START.exec(text)?.groups?.["name"];
+    if (name !== undefined && text[i + 1] !== "/" && isElementName(name)) {
+      return text.includes(">", i + 1);
+    }
+  }
+  return false;
+};
 
 /**
  * How the content of an element that holds no markup is read. Opened by a
@@ -225,6 +270,15 @@ const readTokens = ({
           stop(end);
           return;
         }
+        // A second opener read as an attribute name belongs to the next
+        // tag. Quoted attribute values may legitimately contain markup.
+        if (
+          token.attrs.some(({ name }) => name.includes("<")) &&
+          !token.attrs.some(({ value }) => value.includes("<"))
+        ) {
+          report({ type: "unfinished", start, end });
+          return;
+        }
         const name = token.tagName;
         const tag = {
           type: "start-tag",
@@ -352,8 +406,12 @@ const settleTokens = (markup: string): readonly MarkupToken[] | null => {
   return settled;
 };
 
-/** `markup` with each `<` that opens no tag escaped. */
-export const escapeMarks = (markup: string): EscapedMarkup => {
+/** Escape stray openers. A caller can substitute a same-width token
+ * at the original and output offsets, outside quoted attributes. */
+export const escapeMarks = (
+  markup: string,
+  replaceStray?: (source: number, escaped: number) => string | undefined,
+): EscapedMarkup => {
   const tokens = settleTokens(markup);
   if (tokens === null) {
     return { status: "unsettled" };
@@ -364,8 +422,10 @@ export const escapeMarks = (markup: string): EscapedMarkup => {
   let overlongTags = 0;
   for (const token of tokens.toReversed()) {
     if (token.type === "stray") {
-      escaped += `${markup.slice(from, token.start)}&lt;`;
-      from = token.start + 1;
+      escaped += markup.slice(from, token.start);
+      const replacement = replaceStray?.(token.start, escaped.length);
+      escaped += replacement ?? "&lt;";
+      from = token.start + (replacement?.length ?? 1);
     } else if (token.type === "start-tag") {
       hasTag = true;
       if (token.length > OVERLONG_TAG_LENGTH) {

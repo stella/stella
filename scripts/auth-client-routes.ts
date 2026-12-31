@@ -30,6 +30,16 @@ export const AUTH_CLIENT_LOCAL_METHODS: ReadonlySet<string> = new Set([
   "getLastUsedLoginMethod",
 ]);
 
+const WORD_PATTERN =
+  /[\p{Ll}\d]+|\p{Lu}+(?!\p{Ll})|\p{Lu}[\p{Ll}\d]+|\p{Lo}+/gu;
+const APOSTROPHE_PATTERN = /['\u2019]/gu;
+
+/** Matches Better Auth's `toKebabCase` route segment conversion. */
+export const toKebabCase = (input: string): string =>
+  (input.replace(APOSTROPHE_PATTERN, "").match(WORD_PATTERN) ?? [])
+    .map((word) => word.toLowerCase())
+    .join("-");
+
 /** Client methods whose route is not their own name in kebab case. */
 export const AUTH_CLIENT_METHOD_ROUTES: ReadonlyMap<string, string> = new Map(
   Object.entries({

@@ -6,8 +6,9 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { CommandIcon, SkillIcon } from "@stll/ui/icons";
+import { CommandIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
@@ -16,11 +17,9 @@ import {
   groupSlashItemsBySection,
   SECTION_LABEL_KEYS,
 } from "@/components/chat/prompt-slash-list.logic";
+import { slashItemIcon } from "@/components/chat/slash-item-icon";
 
 const getItemKey = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return `prompt:${item.prompt.id}`;
-  }
   if (item.kind === "skill") {
     return `skill:${item.skill.id}`;
   }
@@ -28,9 +27,6 @@ const getItemKey = (item: SlashItem): string => {
 };
 
 const getItemName = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.name;
-  }
   if (item.kind === "skill") {
     return item.skill.name;
   }
@@ -44,7 +40,7 @@ const SlashItemIcon = ({ item }: { item: SlashItem }) => {
   if (item.kind === "command") {
     return <CommandIcon aria-hidden="true" className={className} />;
   }
-  return <SkillIcon className={className} />;
+  return <SkillMark className="mt-0.5" icon={slashItemIcon(item)} size={20} />;
 };
 
 type PromptSlashListHandle = ReturnType<
@@ -63,9 +59,6 @@ export const PromptSlashList = ({
 }: PromptSlashListProps) => {
   const t = useTranslations();
   const getItemSecondary = (item: SlashItem): string => {
-    if (item.kind === "prompt") {
-      return item.prompt.body;
-    }
     if (item.kind === "skill") {
       return item.skill.description;
     }

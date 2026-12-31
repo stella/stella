@@ -7,7 +7,6 @@ import {
   PackageIcon,
   PaletteIcon,
   TextQuoteIcon,
-  WorkflowIcon,
 } from "@stll/ui/icons";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -22,19 +21,12 @@ type KnowledgeSectionAccess =
       catalogueTo: KnowledgeCataloguePath;
     }
   | {
-      /** A card that asks for an account, or no card at all. */
-      publicAccess: "account" | "unavailable";
+      /** A card that asks for an account. */
+      publicAccess: "account";
     };
 
 export type KnowledgeSection = KnowledgeSectionAccess & {
-  key:
-    | "templates"
-    | "styles"
-    | "clauses"
-    | "playbooks"
-    | "workflows"
-    | "tools"
-    | "library";
+  key: "templates" | "styles" | "clauses" | "playbooks" | "tools" | "library";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** The organization's own page. */
   to:
@@ -42,11 +34,10 @@ export type KnowledgeSection = KnowledgeSectionAccess & {
     | "/knowledge/styles"
     | "/knowledge/clauses"
     | "/knowledge/playbooks"
-    | "/knowledge/workflows"
     | "/knowledge/tools"
     | "/knowledge/library";
-  // "clauses", "playbooks", and "workflows" reuse the shared common.* labels
-  // instead of feature-scoped duplicates; other sections use their own title.
+  // "clauses" and "playbooks" reuse the shared common.* labels instead of
+  // feature-scoped duplicates; other sections use their own title.
   titleKey: Extract<
     TranslationKey,
     | "knowledge.sections.templates.title"
@@ -55,7 +46,6 @@ export type KnowledgeSection = KnowledgeSectionAccess & {
     | "internalLibrary.title"
     | "common.clauses"
     | "common.playbooks"
-    | "common.workflows"
   >;
 };
 
@@ -104,13 +94,6 @@ export const knowledgeSections: readonly KnowledgeSection[] = [
     icon: ClipboardCheckIcon,
     to: "/knowledge/playbooks",
     titleKey: "common.playbooks",
-  },
-  {
-    key: "workflows",
-    publicAccess: "unavailable",
-    icon: WorkflowIcon,
-    to: "/knowledge/workflows",
-    titleKey: "common.workflows",
   },
 ];
 

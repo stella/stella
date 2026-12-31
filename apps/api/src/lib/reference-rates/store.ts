@@ -14,8 +14,10 @@ import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { halfYearEnd } from "@/api/lib/reference-rates/half-year";
 import {
   canonicalPercent,
+  parseBundesbankBaseRate,
   parseCnbRepoHistory,
   parseEcbSeriesCsv,
 } from "@/api/lib/reference-rates/parse";
@@ -23,16 +25,18 @@ import type { ParsedRateChange } from "@/api/lib/reference-rates/parse";
 import {
   REFERENCE_RATE_MAX_CHANGES,
   REFERENCE_RATE_SERIES,
+  type ReferenceRateSeriesDefinition,
   type ReferenceRateSeriesId,
 } from "@/api/lib/reference-rates/series";
 import { isOutboundTransportFailure } from "@/api/lib/safe-outbound-fetch";
 
-/** The day both publishers date their rates in. */
+/** The day every publisher dates its rates in. */
 const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
 
-// Each history is a few kilobytes; the cap bounds a source that answers with
-// something else, the timeout one that does not answer.
-const MAX_HISTORY_BYTES = 262_144;
+// The largest document is a web page of some 350 kilobytes; the cap bounds a
+// source that answers with something else, the timeout one that does not
+// answer.
+const MAX_HISTORY_BYTES = 1_048_576;
 const HISTORY_REQUEST_TIMEOUT_MS = 20_000;
 
 /**
@@ -70,7 +74,7 @@ export const officialReferenceRateTransport =
       maxBytes: MAX_HISTORY_BYTES,
       timeout: { type: "headers", ms: HISTORY_REQUEST_TIMEOUT_MS },
       headers: {
-        accept: "text/csv, text/plain",
+        accept: "text/csv, text/plain, text/html",
         "user-agent": INGESTION_USER_AGENT,
       },
     });
@@ -90,7 +94,7 @@ export const officialReferenceRateTransport =
   };
 
 /**
- * Both publishers serve ASCII digits in UTF-8; other bytes are refused, never
+ * Every publisher serves UTF-8; other bytes are refused, never
  * read as replacement characters.
  */
 const decodeHistory = (body: ArrayBuffer) =>
@@ -107,6 +111,7 @@ const decodeHistory = (body: ArrayBuffer) =>
 const PARSERS = {
   "cnb-repo-history-text": parseCnbRepoHistory,
   "ecb-sdmx-csv": parseEcbSeriesCsv,
+  "bundesbank-base-rate-html": parseBundesbankBaseRate,
 } as const;
 
 type StoredChange = { effectiveFrom: string; ratePercent: string };
@@ -329,12 +334,41 @@ export type ReferenceRateHistory = {
   changes: readonly ParsedRateChange[];
 };
 
+/**
+ * The last day a history confirmed on `confirmedOn` is complete for. A series
+ * stated anew for every half-year ends with the last half-year it lists, so a
+ * publisher late with the next rate never extends the previous one.
+ */
+export const historyCoveredThrough = (
+  listing: ReferenceRateSeriesDefinition["listing"],
+  confirmedOn: Temporal.PlainDate,
+  changes: readonly Pick<ParsedRateChange, "effectiveFrom">[],
+): Temporal.PlainDate => {
+  switch (listing) {
+    case "changes":
+      return confirmedOn;
+    case "every-half-year": {
+      const last =
+        changes.at(-1) ?? panic("A confirmed history lists at least one rate");
+      const listedThrough = halfYearEnd(
+        Temporal.PlainDate.from(last.effectiveFrom),
+      );
+      return Temporal.PlainDate.compare(listedThrough, confirmedOn) < 0
+        ? listedThrough
+        : confirmedOn;
+    }
+    default:
+      listing satisfies never;
+      return panic("Unknown reference-rate listing");
+  }
+};
+
 type ReadTransaction = Pick<Transaction, "select">;
 
 /**
  * The stored history of one series, or null when no refresh has succeeded
- * yet. A history is complete through the Prague day it was last confirmed:
- * the publisher lists every change in force by then.
+ * yet. A history is complete through the Prague day it was last confirmed,
+ * or less when the publisher has not listed the current half-year yet.
  */
 export const readReferenceRateHistory = async (
   tx: ReadTransaction,
@@ -378,12 +412,13 @@ export const readReferenceRateHistory = async (
     seriesId,
     sourceUrl: series.sourceUrl,
     fetchedAt: lastSuccessAt.toISOString(),
-    coveredThrough: Temporal.Instant.fromEpochMilliseconds(
-      lastSuccessAt.getTime(),
-    )
-      .toZonedDateTimeISO(REFERENCE_RATE_TIME_ZONE)
-      .toPlainDate()
-      .toString(),
+    coveredThrough: historyCoveredThrough(
+      REFERENCE_RATE_SERIES[seriesId].listing,
+      Temporal.Instant.fromEpochMilliseconds(lastSuccessAt.getTime())
+        .toZonedDateTimeISO(REFERENCE_RATE_TIME_ZONE)
+        .toPlainDate(),
+      changes,
+    ).toString(),
     changes: changes.map((change) => ({
       effectiveFrom: change.effectiveFrom,
       ratePercent:

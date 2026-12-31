@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { stellaToast } from "@stll/ui/toast";
 
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
@@ -569,20 +570,27 @@ export const QuestionColumnControls = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={surface.isRunning || !surface.grants.run}
-              disabledReason={
-                surface.isRunning
-                  ? t("caseLaw.research.runInProgress")
-                  : t("caseLaw.research.runPermissionRequired")
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-              onClick={controller.onConfirmRun}
-            >
-              {t("caseLaw.research.runConfirm")}
-            </Button>
+              main={
+                <Button
+                  disabled={surface.isRunning || !surface.grants.run}
+                  disabledReason={
+                    surface.isRunning
+                      ? t("caseLaw.research.runInProgress")
+                      : t("caseLaw.research.runPermissionRequired")
+                  }
+                  onClick={controller.onConfirmRun}
+                >
+                  {t("caseLaw.research.runConfirm")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -597,20 +605,28 @@ export const QuestionColumnControls = ({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("workspaces.properties.deleteProperty")}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{t("folio.deleteColumn")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("caseLaw.research.deleteColumnConfirm")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button onClick={controller.onConfirmRemove} variant="destructive">
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={controller.onConfirmRemove}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

@@ -15,7 +15,11 @@ import {
   userStorageKey,
 } from "@/lib/account/user-scoped-storage";
 import type { StorageOwner } from "@/lib/account/user-scoped-storage";
-import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
+import {
+  readStoredJson,
+  serializeStoredJson,
+  writeStoredJson,
+} from "@/lib/stored-json";
 
 const RECENT_SEARCHES_KEY = getStorageKey("search-recent-searches");
 const MAX_RECENT_SEARCHES = 6;
@@ -147,6 +151,23 @@ export const readRecentSearches = (
   isSearchRecentsScopeCurrent(scope)
     ? readList(scopedKey(RECENT_SEARCHES_KEY, scope), isRecentSearch, storage)
     : [];
+
+export const clearRecentSearches = (
+  scope: SearchRecentsScope,
+  storage: Storage | null = getStorage(),
+): boolean => {
+  if (!isSearchRecentsScopeCurrent(scope) || !storage) {
+    return false;
+  }
+  // An inaccessible key reads as null, just like a missing key. Only an
+  // explicit empty list confirms that the browser accepted the change.
+  const key = scopedKey(RECENT_SEARCHES_KEY, scope);
+  writeList(key, [], storage);
+  return (
+    Result.try(() => storage.getItem(key)).unwrapOr(null) ===
+    serializeStoredJson([])
+  );
+};
 
 export const recordRecentSearch = (
   query: string,

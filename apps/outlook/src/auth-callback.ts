@@ -2,6 +2,7 @@
 // authorization response (code or error, state, issuer) to the task pane,
 // addressed to this page's own origin, and keeps nothing.
 
+import { showInSignInWindow } from "@/i18n/sign-in-window";
 import { buildCallbackMessage } from "@/lib/oauth/authorize";
 import { getOfficeRuntime, waitForOffice } from "@/lib/office";
 
@@ -13,8 +14,7 @@ const forward = async () => {
   await waitForOffice();
   const office = getOfficeRuntime();
   if (!office) {
-    document.body.textContent =
-      "Open stella from Outlook to finish signing in.";
+    showInSignInWindow("openFromOutlook");
     return;
   }
   office.context.ui.messageParent(message, {
@@ -23,6 +23,5 @@ const forward = async () => {
 };
 
 forward().catch(() => {
-  document.body.textContent =
-    "Signing in could not finish. Close this window and try again.";
+  showInSignInWindow("notFinished");
 });

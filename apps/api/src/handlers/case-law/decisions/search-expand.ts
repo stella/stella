@@ -65,6 +65,7 @@ import type { PublicCountryUnavailableAnswer } from "@/api/lib/legal-search/publ
 import { LIMITS } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /**
  * How long a search waits for alternatives. Past this the reader gets the
@@ -228,7 +229,7 @@ export const proposeLegalAlternatives = async ({
       safeDb,
       serviceTier: "standard",
       userId,
-      workspaceId: null,
+      workspaceId: noMatter("public_corpus"),
     },
     feature: "case-law.search.expand",
     modelTask: "search-expand",

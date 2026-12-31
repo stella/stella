@@ -267,7 +267,11 @@ test("reading, editing and saving a migrated clause keeps its nesting", async ()
       safeDb,
       organizationId: ids.orgA,
       clauseId,
-      body: { body: edited, expectedBody: clause.body },
+      body: {
+        body: edited,
+        expectedBody: clause.body,
+        expectedUpdatedAt: clause.updatedAt.toISOString(),
+      },
       recordAuditEvent: async () => undefined,
     }),
   );

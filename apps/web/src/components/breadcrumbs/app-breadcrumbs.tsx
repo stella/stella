@@ -74,8 +74,8 @@ const APP_CRUMB_LIST_CLASS = cn(
   "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:nth-child(3):not(:last-child,[data-crumb-keep])]:shrink-4000",
   // The nearest item above keeps its icon and a short word: a cut stroke of its
   // first letter reads as a fault, and its icon alone is no link.
-  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(+li+[data-crumb-keep])]:min-w-16",
-  "md:pointer-coarse:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(+li+[data-crumb-keep])]:min-w-24",
+  "md:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(svg):has(+li+[data-crumb-keep])]:min-w-16",
+  "md:pointer-coarse:[&:has(>[data-crumb-keep])>[data-slot=breadcrumb-item]:not([data-crumb-keep]):has(svg):has(+li+[data-crumb-keep])]:min-w-24",
   // The least width of: that item and a kept one; the same and a second one.
   "@max-[12rem]/trail:[&:has(>[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",
   "@max-[17.5rem]/trail:[&:has(>[data-crumb-keep]~[data-crumb-keep])>li:not([data-crumb-keep],[data-crumb-keep]~li)]:hidden",

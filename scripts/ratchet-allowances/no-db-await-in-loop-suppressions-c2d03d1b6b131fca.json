@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/removal-stores.ts",
+  "delta": 1,
+  "reason": "Each delete consumes at most 1,000 locked copies. Its row count determines whether another page is required before proceeding to the parent."
+}

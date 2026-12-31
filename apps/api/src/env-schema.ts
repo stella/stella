@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
 import { destinationPortSchema } from "@stll/api-contract/destination-port";
+import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
 import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
@@ -28,13 +29,13 @@ import {
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
-  ORIGIN_VERIFY_HEADER,
   SIGNUP_RATE_LIMIT_IP_SOURCE,
 } from "@/api/lib/client-ip-config";
 import {
   type EmailEventsInput,
   resolveEmailEvents,
 } from "@/api/lib/email/deliverability-config";
+import { checkTransactionalEmailFrom } from "@/api/lib/email/from";
 import {
   type InboundMailReceivingInput,
   resolveInboundMailReceiving,
@@ -906,6 +907,7 @@ export const envApiServerSchema = {
   ),
   FEATURE_TIME_BILLING: featureFlagSchema,
   FEATURE_INVOICE_LINKS: featureFlagSchema,
+  FEATURE_INVOICE_PAYMENT_INSTRUCTIONS: featureFlagSchema,
   FEATURE_GENERATED_VIEWS: featureFlagSchema,
   /** Dark-launch tenant-scoped AI memory until product and performance review. */
   FEATURE_AI_MEMORY: featureFlagSchema,
@@ -950,8 +952,7 @@ export const envApiServerSchema = {
   FEATURE_AGENT_ID_JAG: featureFlagSchema,
 
   /**
-   * Web search backend. Only Tavily is wired today; add a new
-   * picklist entry alongside its WebSearchProvider implementation.
+   * Default web search backend. Explicit firm choices are separate.
    * Leave unset to disable the tool even when FEATURE_WEB_SEARCH=true.
    * TAVILY_API_KEY is the shared platform key; an org's own BYOK key
    * (set in settings) takes precedence per request, so a BYOK-only
@@ -959,6 +960,8 @@ export const envApiServerSchema = {
    */
   WEB_SEARCH_PROVIDER: v.optional(v.picklist(["tavily"])),
   TAVILY_API_KEY: v.optional(v.string()),
+  /** Permit firms to use their own Exa team for search and page reading. */
+  WEB_EXA_ENABLED: featureFlagSchema,
 
   /**
    * URL-fetch backend used by the chat `fetch_url` tool. Unset, stella
@@ -1669,13 +1672,19 @@ export const envApiInvariantViolation = ({
   ) {
     return "MICROSOFT_AUTH_TENANT_ID is required when Microsoft OAuth is configured.";
   }
+  if (
+    EMAIL_PROVIDER !== undefined &&
+    checkTransactionalEmailFrom(TRANSACTIONAL_EMAIL_FROM) !== "usable"
+  ) {
+    return "TRANSACTIONAL_EMAIL_FROM must hold one email address for the selected EMAIL_PROVIDER, such as noreply@example.com or stella <noreply@example.com>.";
+  }
   if (EMAIL_PROVIDER === "ses") {
-    return SES_REGION && TRANSACTIONAL_EMAIL_FROM
+    return SES_REGION
       ? null
       : "Missing required env vars for the selected EMAIL_PROVIDER.";
   }
   if (EMAIL_PROVIDER === "smtp") {
-    return SMTP_HOST && SMTP_PORT !== undefined && TRANSACTIONAL_EMAIL_FROM
+    return SMTP_HOST && SMTP_PORT !== undefined
       ? null
       : "Missing required env vars for the selected EMAIL_PROVIDER.";
   }

@@ -317,12 +317,6 @@
       "lockOwnedContactsForBulkDelete": 1
     }
   },
-  "apps/api/src/lib/flows/maybe-start-upload-triggered-flows.ts::names-contacts-table": {
-    "reason": "Upload-triggered flow lookup: queries enabled file-upload definitions inside withOwnerOrganizationScope with organizationId, the organization of the uploaded entity.",
-    "sites": {
-      "maybeStartUploadTriggeredFlows.definitionsResult.try#withOwnerOrganizationScope(organizationId)": 1
-    }
-  },
   "apps/api/src/lib/imports/upsert-by-external-id.ts::names-contacts-table": {
     "reason": "Contact import writer: runs in the contact import handler's organization-scoped `safeDb` transaction.",
     "sites": {

@@ -196,13 +196,3 @@ export const clipboardGroupsMoved = (
   const rest = groups.filter((group) => group.id !== id);
   return [...rest.slice(0, index), moved, ...rest.slice(index)];
 };
-
-/** A drop on a row of a vertical list: its top edge is before it. */
-export const verticalDropPosition = (
-  edge: "top" | "right" | "bottom" | "left" | null,
-): InlineDropPosition | null => {
-  if (edge === "top") {
-    return "before";
-  }
-  return edge === "bottom" ? "after" : null;
-};

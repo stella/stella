@@ -121,14 +121,21 @@ const busyReplySchema = v.tuple([
   v.literal(0),
   v.pipe(v.number(), v.integer(), v.minValue(1)),
 ]);
-export const concurrencyBusyError = (retryAfterMs: number) =>
+export const concurrencyBusyError = (
+  retryAfterMs: number,
+  queue?: "public_read",
+) =>
   new ActionAdmissionError({
     message: "Concurrent action limit reached",
+    ...(queue && { queue }),
     reason: "busy",
     retryAfterMs,
   });
-export const concurrencyBusyRefusal = (reply: unknown) =>
-  v.is(busyReplySchema, reply) ? concurrencyBusyError(reply[1]) : null;
+export const concurrencyBusyRefusal = (
+  reply: unknown,
+  queue?: "public_read",
+) =>
+  v.is(busyReplySchema, reply) ? concurrencyBusyError(reply[1], queue) : null;
 
 // Both keys share the organization hash slot. The operation admits to both
 // pools atomically, then expires even if the process dies before release.
@@ -190,10 +197,16 @@ export const QUEUED_ACQUIRE_SCRIPT = `
 local clock = redis.call("TIME")
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
 redis.call("ZREMRANGEBYSCORE", KEYS[1], "-inf", now)
-redis.call("ZREMRANGEBYSCORE", KEYS[3], "-inf", now)
-for _, id in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
-  if not redis.call("ZSCORE", KEYS[3], id) then
-    redis.call("ZREM", KEYS[2], id)
+for _, id in ipairs(redis.call("ZRANGEBYSCORE", KEYS[3], "-inf", now)) do
+  redis.call("ZREM", KEYS[2], id)
+  redis.call("ZREM", KEYS[3], id)
+end
+-- A place is written first and removed last. Recover a lost expiry key.
+if redis.call("ZCARD", KEYS[3]) ~= redis.call("ZCARD", KEYS[2]) then
+  for _, id in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
+    if not redis.call("ZSCORE", KEYS[3], id) then
+      redis.call("ZREM", KEYS[2], id)
+    end
   end
 end
 local active = redis.call("ZCARD", KEYS[1])
@@ -236,7 +249,7 @@ const waitingReplySchema = v.tuple([
 /** The refusal a waiter answers with if its wait ends without a slot. */
 export const concurrencyWaitingRefusal = (reply: unknown) =>
   v.is(waitingReplySchema, reply)
-    ? concurrencyBusyRefusal([0, reply[1]])
+    ? concurrencyBusyError(reply[1], "public_read")
     : null;
 
 export const RENEW_SCRIPT = `

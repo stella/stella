@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -134,7 +135,7 @@ type ExportReportControlProps = {
   initialMode?: ReportExportDeliveryMode;
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  view: Pick<WorkspaceView, "id">;
+  view: Pick<WorkspaceView, "id" | "unknownFilterCount">;
   workspaceId: string;
 };
 
@@ -189,7 +190,7 @@ type ExportReportDialogProps = {
   onOpenChange: (open: boolean) => void;
   onClose: () => void;
   onStarted: (exportId: string, mode: ReportExportDeliveryMode) => void;
-  view: Pick<WorkspaceView, "id">;
+  view: Pick<WorkspaceView, "id" | "unknownFilterCount">;
   workspaceId: string;
 };
 
@@ -462,6 +463,9 @@ const ExportReportDialogBody = ({
     }
   };
 
+  const submitDisabledReason = submitting
+    ? t("common.preparing")
+    : t("common.selectExportOptions");
   return (
     <DialogPopup className="sm:max-w-md">
       <DialogFormState
@@ -478,12 +482,7 @@ const ExportReportDialogBody = ({
           setAiNarrative(true);
         }}
       />
-      <DialogHeader>
-        <DialogTitle>{t("workspaces.views.reportExport.title")}</DialogTitle>
-        <DialogDescription>
-          {t("workspaces.views.reportExport.description")}
-        </DialogDescription>
-      </DialogHeader>
+      <ReportHeader view={view} />
       <DialogPanel className="flex max-h-[70dvh] flex-col gap-4 overflow-y-auto">
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium" id="report-template-label">
@@ -554,21 +553,26 @@ const ExportReportDialogBody = ({
         <ReportExportHistory workspaceId={workspaceId} />
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={submitting || !resolvedValue}
-          disabledReason={
-            submitting ? t("common.preparing") : t("common.selectExportOptions")
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
           }
-          onClick={() => {
-            detached(handleSubmit(), "export-report-dialog.submit");
-          }}
-          type="button"
-        >
-          {t("workspaces.views.reportExport.submit")}
-        </Button>
+          main={
+            <Button
+              disabled={submitting || !resolvedValue}
+              disabledReason={submitDisabledReason}
+              onClick={() => {
+                detached(handleSubmit(), "export-report-dialog.submit");
+              }}
+              type="button"
+            >
+              {t("workspaces.views.reportExport.submit")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );
@@ -759,5 +763,26 @@ const TemplateField = ({
         ))}
       </SelectPopup>
     </Select>
+  );
+};
+
+const ReportHeader = ({ view }: Pick<ExportReportDialogProps, "view">) => {
+  const t = useTranslations();
+  return (
+    <DialogHeader>
+      <DialogTitle>{t("workspaces.views.reportExport.title")}</DialogTitle>
+      <DialogDescription>
+        {t("workspaces.views.reportExport.description")}
+        {(view.unknownFilterCount ?? 0) > 0 && (
+          <span className="mt-1 block">
+            {t(
+              view.unknownFilterCount === 1
+                ? "workspaces.views.unknownFilterNotApplied"
+                : "workspaces.views.unknownFiltersNotApplied",
+            )}
+          </span>
+        )}
+      </DialogDescription>
+    </DialogHeader>
   );
 };

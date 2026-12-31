@@ -375,10 +375,12 @@ describe("an unavailable API", () => {
   test("passes a transport failure through", async () => {
     const failure = new NormattivaUnavailableError({ message: "timed out" });
     const transport: NormattivaTransport = async () => Result.err(failure);
-    expect(await listActTypes(transport)).toMatchObject({ error: failure });
+    expect(await listActTypes(transport)).toEqual(
+      expect.objectContaining({ error: failure }),
+    );
     expect(
       await getActByUrn("urn:nir:stato:legge:2001-12-28;448", transport),
-    ).toMatchObject({ error: failure });
+    ).toEqual(expect.objectContaining({ error: failure }));
   });
 
   test("reads throttling and server errors as unavailable", async () => {

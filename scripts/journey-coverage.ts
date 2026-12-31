@@ -7,9 +7,7 @@
 //
 // `workflow-evidence.ts` runs the check. A journey states which screens and
 // queues it covers. The resources it writes are read from its required
-// evidence, so a journey cannot claim a write it never proves. What no browser
-// journey can cover counts as covered while `journey-free-surfaces.ts` finds
-// it so in the sources.
+// evidence, so a journey cannot claim a write it never proves.
 
 import { panic } from "better-result";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -40,7 +38,6 @@ import {
   parseJourneyException,
   parseJourneyGaps,
 } from "./journey-exceptions";
-import { journeyFreeSurfaces } from "./journey-free-surfaces";
 
 const CATALOG = "docs/capability-coverage.md";
 const ROUTES = "apps/web/src/routes/";
@@ -275,7 +272,7 @@ const currentState = () => {
       })),
       kinds: WRITE_KINDS,
       routes: writeRoutes(catalog),
-    }).union(new Set(journeyFreeSurfaces())),
+    }),
     gaps: readGaps(),
     exceptions: readJourneyExceptions(),
   };

@@ -15,14 +15,24 @@ import { LIMITS } from "@/api/lib/limits";
  * by line breaks, and the pages are joined by `OCR_PAGE_SEPARATOR`.
  */
 export const ocrResultStructure = (result: {
-  payload: { pages: readonly { lines: readonly { text: string }[] }[] };
+  payload: {
+    pages: readonly {
+      lines: readonly { text: string }[];
+      origin?: "file" | undefined;
+    }[];
+  };
   text: DocumentOcrResult["text"];
   truncated: DocumentOcrResult["truncated"];
 }): DocumentStructure =>
   ocrDocumentStructure({
     format: PDF_MIME_TYPE,
     maxChars: LIMITS.extractedContentMaxChars,
-    pageLineCounts: result.payload.pages.map((page) => page.lines.length),
+    pageReadabilities: result.payload.pages.map(({ lines, origin }) => {
+      if (origin === "file") {
+        return "text";
+      }
+      return lines.length === 0 ? "unreadable" : "ocr";
+    }),
     pageSeparatorChars: OCR_PAGE_SEPARATOR.length,
     pageTextLengths: result.payload.pages.map((page) =>
       page.lines.reduce(

@@ -218,6 +218,7 @@ describe("resolveSystemOneOutcomes", () => {
       questions: asked,
     });
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       dataClass: "customer",
       id: "case-law.research-answers",
       orgAIConfig: null,

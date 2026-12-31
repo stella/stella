@@ -28,6 +28,7 @@ import {
   type HarnessUsageLimit,
   limitsNetwork,
   networkPolicyRefusal,
+  webSearchOf,
 } from "../adapter";
 import { type HarnessContinuation, sessionHoldsHistory } from "../events";
 import { packageCacheEnvironment } from "../package-cache";
@@ -65,6 +66,7 @@ import {
   isCodexApprovalMode,
   openCompletionThread,
   openThread,
+  permissionsNotKept,
   unsupportedProfilePath,
 } from "./thread";
 import { type CodexCapacityRetry, CodexTurnSession } from "./turn";
@@ -545,6 +547,7 @@ const turnSession = (
 
 /** The turn's prompt, its images and `turn/start` on the open thread. */
 const beginTurn = async ({
+  appServer,
   client,
   input,
   session,
@@ -554,6 +557,7 @@ const beginTurn = async ({
   continuation,
   model,
 }: {
+  appServer: CodexProcess;
   client: AppServerClient;
   input: HarnessTurnInput;
   session: CodexTurnSession;
@@ -565,6 +569,10 @@ const beginTurn = async ({
   /** Another model than the thread's, for this turn and later ones. */
   model?: string;
 }): Promise<Result<HarnessTurn, HarnessStartError>> => {
+  // The last look before the prompt leaves, for every turn of a session.
+  if (!appServer.permissionsKept()) {
+    return Result.err(permissionsNotKept());
+  }
   const started = await client.request("turn/start", {
     threadId,
     input: turnInputItems(files, prompt),
@@ -579,6 +587,10 @@ const beginTurn = async ({
     ? v.safeParse(TurnStartResponseSchema, started.value)
     : null;
   if (parsed === null || !parsed.success) {
+    // Its process was ended for widening while this request was open.
+    if (!appServer.permissionsKept()) {
+      return Result.err(permissionsNotKept());
+    }
     return Result.err(
       new HarnessStartError({
         reason: "start_rejected",
@@ -633,8 +645,8 @@ const continueTurn = async (
     });
   }
   const client = appServer.client;
-  // The approval mode is fixed with the thread, and an effort left unset
-  // would keep the last turn's: either needs a new process.
+  // The approval mode and the web search are fixed with the thread, and an
+  // effort left unset would keep the last turn's: each needs a new process.
   const ran = appServer.settings;
   if (ran && ran.fileScope !== fileScope(input)) {
     await settlesWithin(appServer.stop(client), options.gracePeriodMs);
@@ -649,7 +661,9 @@ const continueTurn = async (
   }
   if (
     ran === null ||
+    !appServer.permissionsKept() ||
     ran.approvals !== input.policy.approvals ||
+    ran.webSearch !== webSearchOf("codex", input.policy) ||
     (input.reasoningEffort === null && ran.effort !== null)
   ) {
     await settlesWithin(appServer.stop(client), options.gracePeriodMs);
@@ -675,6 +689,7 @@ const continueTurn = async (
     return fail(prompt.error);
   }
   const begun = await beginTurn({
+    appServer,
     client,
     input,
     session,
@@ -708,6 +723,7 @@ const settingsOf = (input: HarnessTurnInput): CodexProcessSettings => ({
   model: input.model,
   effort: input.reasoningEffort,
   approvals: input.policy.approvals,
+  webSearch: webSearchOf("codex", input.policy),
 });
 
 const startTurn = async (
@@ -906,8 +922,8 @@ const startProcessTurn = async (
   if (Result.isError(opened)) {
     return fail(opened.error);
   }
-  const { threadId, continuation } = opened.value;
-  appServer.threadId = threadId;
+  const { threadId, continuation, asked } = opened.value;
+  appServer.open(threadId, asked);
   appServer.settings = settingsOf(input);
   const prompt = sessionHoldsHistory(continuation)
     ? buildTurnPrompt({ transcript: input.transcript, mode: "resumed" })
@@ -916,6 +932,7 @@ const startProcessTurn = async (
     return fail(prompt.error);
   }
   const begun = await beginTurn({
+    appServer,
     client,
     input,
     session,
@@ -1009,7 +1026,11 @@ const startCompletion = async (
   if (Result.isError(opened)) {
     return fail(opened.error);
   }
-  const { threadId, continuation } = opened.value;
+  const { threadId, continuation, asked } = opened.value;
+  appServer.open(threadId, asked);
+  if (!appServer.permissionsKept()) {
+    return fail(permissionsNotKept());
+  }
   const started = await client.request("turn/start", {
     threadId,
     input: turnInputItems(input.inputFiles, prompt.value),
@@ -1024,6 +1045,9 @@ const startCompletion = async (
     ? v.safeParse(TurnStartResponseSchema, started.value)
     : null;
   if (parsed === null || !parsed.success) {
+    if (!appServer.permissionsKept()) {
+      return fail(permissionsNotKept());
+    }
     return fail(
       new HarnessStartError({
         reason: "start_rejected",

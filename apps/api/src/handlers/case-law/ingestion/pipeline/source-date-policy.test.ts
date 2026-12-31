@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decisionFields,
+  EMPTY_AST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -23,7 +26,7 @@ import {
 const sourceId = createSafeId<"caseLawSource">();
 const storedDate = "2020-06-11";
 const candidateDate = "2020-06-12";
-const observed = (date: string | undefined) =>
+const observed = (date: string | null | undefined) =>
   observeDecision({
     sourceId,
     input: plainTextIngestionResult({
@@ -32,7 +35,7 @@ const observed = (date: string | undefined) =>
       court: "Szegedi Törvényszék",
       country: "HUN",
       language: "hu",
-      ...(date === undefined ? {} : { decisionDate: date }),
+      ...decisionFields({ decisionDate: date }),
       fulltext: "Constructed decision text.",
       rawHash: "date-policy-example",
       documentAst: EMPTY_AST,
@@ -120,24 +123,28 @@ describe("source date policy", () => {
     expect(documentAst.metadata.decisionDate).toBe(candidateDate);
   });
 
-  test("an unusable stated date cannot clear a dated row under the declared policy", () => {
-    const original = observed("not-a-date");
-    expect(original.persistedDecisionDate).toBeNull();
-    const kept = applySourceDatePolicy({
-      policy: huBhgyDatePolicy,
-      storedDate,
-      observation: original,
-      provenance: { type: "observation" },
-    });
-    expect(kept.persistedDecisionDate).toBeUndefined();
-    expect(kept.observed.decisionDate).toBe(storedDate);
-    expect(
-      kept.observed.metadata[DECISION_DATE_OBSERVATION_METADATA_KEY],
-    ).toMatchObject({
-      type: "stored-date-disagrees",
-      candidateDate: null,
-    });
-  });
+  test.each(["not-a-date", null])(
+    "the policy retains a dated row over %s",
+    (date) => {
+      const original = observed(date);
+      expect(original.persistedDecisionDate).toBeNull();
+      const kept = applySourceDatePolicy({
+        policy: huBhgyDatePolicy,
+        storedDate,
+        observation: original,
+        provenance: { type: "observation" },
+      });
+      expect(kept.persistedDecisionDate).toBeUndefined();
+      expect(kept.observed.decisionDate).toBe(storedDate);
+      expect(kept.observed.refutedFields ?? []).not.toContain("decisionDate");
+      expect(
+        kept.observed.metadata[DECISION_DATE_OBSERVATION_METADATA_KEY],
+      ).toMatchObject({
+        type: "stored-date-disagrees",
+        candidateDate: null,
+      });
+    },
+  );
 
   const provenances: DecisionInputProvenance[] = [
     { type: "observation" },

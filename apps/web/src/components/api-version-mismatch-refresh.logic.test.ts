@@ -11,7 +11,7 @@ describe("version refresh after navigation", () => {
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces/active-matter",
         detectedPathname: "/workspaces/active-matter",
-        hasUnsavedWork: false,
+        isReloadHeld: false,
       }),
     ).toBe(false);
   });
@@ -21,7 +21,7 @@ describe("version refresh after navigation", () => {
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces",
         detectedPathname: "/workspaces/active-matter",
-        hasUnsavedWork: false,
+        isReloadHeld: false,
       }),
     ).toBe(true);
   });
@@ -31,7 +31,7 @@ describe("version refresh after navigation", () => {
       shouldRefreshAfterNavigation({
         currentPathname: "/workspaces",
         detectedPathname: "/workspaces/active-matter",
-        hasUnsavedWork: true,
+        isReloadHeld: true,
       }),
     ).toBe(false);
   });
@@ -42,7 +42,7 @@ describe("version refresh when the tab is hidden", () => {
     expect(
       shouldRefreshWhenHidden({
         visibilityState: "hidden",
-        hasUnsavedWork: false,
+        isReloadHeld: false,
       }),
     ).toBe(true);
   });
@@ -51,7 +51,7 @@ describe("version refresh when the tab is hidden", () => {
     expect(
       shouldRefreshWhenHidden({
         visibilityState: "hidden",
-        hasUnsavedWork: true,
+        isReloadHeld: true,
       }),
     ).toBe(false);
   });
@@ -60,7 +60,7 @@ describe("version refresh when the tab is hidden", () => {
     expect(
       shouldRefreshWhenHidden({
         visibilityState: "visible",
-        hasUnsavedWork: false,
+        isReloadHeld: false,
       }),
     ).toBe(false);
   });

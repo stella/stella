@@ -32,7 +32,10 @@ import { commentWasEdited } from "@/components/legal-reader/annotations/comment-
 import type { CommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { CitedProvisionExpansion } from "@/components/legal-reader/cited-provision-link";
-import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
+import {
+  ReaderSectionDot,
+  ReaderSectionName,
+} from "@/components/legal-reader/reader-section-name";
 import { showReaderBlock } from "@/components/legal-reader/show-reader-block";
 import {
   type CommentWrite,
@@ -63,7 +66,7 @@ const capitalize = (s: string): string =>
 type AnalysisMarginItemBase = {
   id: string;
   heading?: string | undefined;
-  /** The CSS custom property the note's stripe and leader are drawn in. */
+  /** The CSS custom property the note's dot and leader are drawn in. */
   accentVar: string;
   depth: number;
   startAnchorId: string;
@@ -117,6 +120,7 @@ export type CommentMarginItem = {
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
    */
+  onSavePrivate?: ((body: string) => CommentWrite) | undefined;
   onEdit?: ((edit: CommentEdit) => CommentWrite) | undefined;
   onToggleVisibility: () => void;
 };
@@ -610,38 +614,38 @@ type AnalysisNoteStyleOptions = {
   presence: NotePresence;
 };
 
-/** The stripe, indent and position an analysis-shaped note is drawn with. */
 const analysisNoteStyle = ({
   item,
   placement,
-  presence,
-}: AnalysisNoteStyleOptions) => {
-  const cssVar = item.accentVar;
-  // Reverse hover speaks through the colour stripe alone — the words stay
-  // readable in every state. Dimmed washes the stripe out; highlighted goes
-  // full colour, doubled by an inset glow.
-  const stripe = (() => {
-    if (presence === "dimmed") {
-      return `color-mix(in srgb, var(${cssVar}) 22%, transparent)`;
-    }
-    if (
-      presence === "highlighted" ||
-      item.kind === "card" ||
-      item.kind === "example"
-    ) {
-      return `var(${cssVar})`;
-    }
-    return `color-mix(in srgb, var(${cssVar}) 60%, transparent)`;
-  })();
+}: Pick<AnalysisNoteStyleOptions, "item" | "placement">) => ({
+  ...notePlacementPresentation(placement).style,
+  paddingInlineStart: `${item.depth * 0.5}rem`,
+});
 
-  return {
-    ...notePlacementPresentation(placement).style,
-    paddingInlineStart: `${0.625 + item.depth * 0.5}rem`,
-    borderInlineStartColor: stripe,
-    ...(presence === "highlighted" && {
-      boxShadow: `inset 2px 0 0 var(${cssVar})`,
-    }),
-  };
+const NoteDot = ({
+  item,
+  presence,
+}: Omit<AnalysisNoteStyleOptions, "placement">) => {
+  const color = `var(${item.accentVar})`;
+  if (presence === "dimmed") {
+    return (
+      <ReaderSectionDot
+        color={`color-mix(in srgb, ${color} 22%, transparent)`}
+      />
+    );
+  }
+  if (presence === "highlighted") {
+    return <ReaderSectionDot color={color} highlighted />;
+  }
+  return (
+    <ReaderSectionDot
+      color={
+        item.kind === "annotation"
+          ? `color-mix(in srgb, ${color} 60%, transparent)`
+          : color
+      }
+    />
+  );
 };
 
 const NOTE_HEADING_CLASS_NAME =
@@ -666,25 +670,30 @@ const ExampleNote = ({
   <div
     aria-hidden
     className={cn(
-      "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
+      "text-foreground-muted flex items-start gap-1.5 py-1 text-start",
       notePlacementPresentation(placement).className,
     )}
-    style={analysisNoteStyle({ item, placement, presence })}
+    style={analysisNoteStyle({ item, placement })}
   >
-    {item.heading && (
-      <span className={cn("mb-0.5", NOTE_HEADING_CLASS_NAME)}>
-        {capitalize(item.heading)}
-      </span>
-    )}
-    <span className="mt-1 flex flex-col gap-1.5">
-      {item.lines.map((width) => (
-        <span
-          className="bg-muted block h-2 rounded-full"
-          key={width}
-          style={{ width: `${width * 100}%` }}
-        />
-      ))}
+    <span className="flex h-4 items-center">
+      <NoteDot item={item} presence={presence} />
     </span>
+    <div className="min-w-0 flex-1">
+      {item.heading && (
+        <span className={cn("mb-0.5", NOTE_HEADING_CLASS_NAME)}>
+          {capitalize(item.heading)}
+        </span>
+      )}
+      <span className="mt-1 flex flex-col gap-1.5">
+        {item.lines.map((width) => (
+          <span
+            className="bg-muted block h-2 rounded-full"
+            key={width}
+            style={{ width: `${width * 100}%` }}
+          />
+        ))}
+      </span>
+    </div>
   </div>
 );
 
@@ -724,38 +733,43 @@ const AnalysisNote = ({
   return (
     <div
       className={cn(
-        "text-foreground-muted border-s-[3px] py-1 ps-2.5 text-start",
+        "text-foreground-muted flex items-start gap-1.5 py-1 text-start",
         onJump !== undefined && "hover:text-foreground-strong-muted",
         position.className,
       )}
       onMouseEnter={() => onHover?.(true)}
       onMouseLeave={() => onHover?.(false)}
-      style={analysisNoteStyle({ item, placement, presence })}
+      style={analysisNoteStyle({ item, placement })}
     >
-      {heading && (
-        <span className="mb-0.5 flex items-baseline gap-1.5">
-          <ReaderSectionName
-            ai={ai}
-            control={(content) => (
-              // `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads.
-              <span
-                className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
-                data-note-heading={heading}
-              >
-                {operable(content, text ? textId : undefined)}
-              </span>
-            )}
-            markClassName="relative z-1"
-          >
-            {capitalize(heading)}
-          </ReaderSectionName>
-        </span>
-      )}
-      {text && (
-        <span className={NOTE_TEXT_CLASS_NAME} id={textId}>
-          {heading ? text : operable(text)}
-        </span>
-      )}
+      <span className="flex h-4 items-center">
+        <NoteDot item={item} presence={presence} />
+      </span>
+      <div className="min-w-0 flex-1">
+        {heading && (
+          <span className="mb-0.5 flex items-baseline gap-1.5">
+            <ReaderSectionName
+              ai={ai}
+              control={(content) => (
+                // `NOTE_HEADING_ATTRIBUTE`, which the section above the notes reads.
+                <span
+                  className={cn("min-w-0", NOTE_HEADING_CLASS_NAME)}
+                  data-note-heading={heading}
+                >
+                  {operable(content, text ? textId : undefined)}
+                </span>
+              )}
+              markClassName="relative z-1"
+            >
+              {capitalize(heading)}
+            </ReaderSectionName>
+          </span>
+        )}
+        {text && (
+          <span className={NOTE_TEXT_CLASS_NAME} id={textId}>
+            {heading ? text : operable(text)}
+          </span>
+        )}
+      </div>
     </div>
   );
 };
@@ -830,7 +844,7 @@ const CommentNote = ({
   presence,
 }: NoteProps<CommentMarginItem>) => {
   const t = useTranslations();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   // Leaving the editor hands focus back to the Edit button it came from; the
   // button mounts again only once the editor has gone.
   const refocusEdit = useRef(false);
@@ -841,15 +855,18 @@ const CommentNote = ({
   const controllable = item.mine && !isPendingAnnotationId(item.id);
   const onEdit = controllable ? item.onEdit : undefined;
 
-  if (editing && onEdit !== undefined) {
+  if (editing !== null && onEdit !== undefined) {
     const stopEditing = () => {
       refocusEdit.current = true;
-      setEditing(false);
+      setEditing(null);
     };
     return (
       <SelectionCommentComposer
         draft={{
           type: "edit",
+          changedRevision:
+            editing === item.updatedAt ? undefined : item.updatedAt,
+          onSavePrivate: item.onSavePrivate,
           body: item.text,
           visibility: item.visibility,
           // Emptying the words first is the author's own confirmation.
@@ -932,7 +949,7 @@ const CommentNote = ({
               aria-label={t("legalReader.annotations.editComment")}
               // The ref only returns focus; an icon has no portaled
               // descendants to contain.
-              onClick={containedHandler(null, () => setEditing(true))}
+              onClick={containedHandler(null, () => setEditing(item.updatedAt))}
               ref={(button) => {
                 if (button !== null && refocusEdit.current) {
                   refocusEdit.current = false;

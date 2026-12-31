@@ -1,0 +1,44 @@
+name: Mobile bundle start
+description: Start each exported phone bundle in the JavaScript engine the app ships.
+
+inputs:
+  dist:
+    description: The folder `expo export` wrote.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Name the engine release
+      id: engine
+      shell: bash
+      run: echo "version=$(bun apps/mobile/scripts/bundle-start.ts --version)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the engine
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/mobile-engine
+        key: mobile-engine-${{ runner.os }}-${{ runner.arch }}-${{ steps.engine.outputs.version }}-${{ hashFiles('apps/mobile/scripts/bundle-start/build-engine.sh', 'apps/mobile/scripts/bundle-start/load.cpp') }}
+
+    - name: Build the engine
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.engine.outputs.version }}
+      run: |
+        RETRY_ATTEMPTS=2 bash scripts/retry.sh \
+          bash apps/mobile/scripts/bundle-start/build-engine.sh "$VERSION" "$RUNNER_TEMP/mobile-engine"
+
+    - name: Save the engine
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/mobile-engine
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    - name: Start the bundles
+      shell: bash
+      env:
+        DIST: ${{ inputs.dist }}
+      run: bun apps/mobile/scripts/bundle-start.ts --engine "$RUNNER_TEMP/mobile-engine" --dist "$DIST"

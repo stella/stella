@@ -221,7 +221,7 @@ export const vocabularyTerms = (
             term.trim() !== "" &&
             term.length <= MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
         )
-        .sort((a, b) => b.weight - a.weight)
+        .toSorted((a, b) => b.weight - a.weight)
         .map(({ term }) => term.trim()),
     ),
   ].slice(0, MAX_TRANSCRIPTION_VOCABULARY_TERMS);
@@ -381,6 +381,8 @@ export type Dictated = {
   readonly text: string;
   /** The matter's names: a first word that is one of them keeps its capital. */
   readonly names: readonly string[];
+  /** Whether something said is missing from it, which the person hears of. */
+  readonly partly: boolean;
 };
 
 type FinishDictationOptions = {
@@ -433,7 +435,7 @@ type InsertDictationOptions = {
   readonly draft: string;
   /** Unknown, the text goes at the end. */
   readonly selection: TextSelection | undefined;
-  readonly dictated: Dictated;
+  readonly dictated: Pick<Dictated, "text" | "names">;
   /** The app's language: in German, nouns keep their capital mid-sentence. */
   readonly locale: string;
 };

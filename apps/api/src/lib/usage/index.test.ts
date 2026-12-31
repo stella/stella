@@ -27,6 +27,7 @@ import {
   isEntitlementConsumableAt,
   recordUsageEvent,
 } from "@/api/lib/usage/usage-ledger";
+import { NO_TOKENS_REPORTED } from "@/api/lib/usage/usage-model-call";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -51,6 +52,13 @@ type Fixture = {
   periodStart: Date;
   periodEnd: Date;
 };
+
+const modelCall = {
+  provider: "anthropic",
+  requestedModelId: "claude-sonnet-4-6",
+  answeredModelId: undefined,
+  tokens: NO_TOKENS_REPORTED,
+} as const;
 
 const PERIOD_START = new Date("2026-06-01T00:00:00.000Z");
 const PERIOD_END = new Date("2026-07-01T00:00:00.000Z");
@@ -286,6 +294,7 @@ describe("usage ledger — allocation + usage math", () => {
         userId: fx.userId,
         actionType: "doc_review" as const,
         modelTask: "short-text" as const,
+        modelCall,
         unitsConsumed: 300,
         serviceTier: "flex" as const,
         isByok: false,
@@ -349,6 +358,7 @@ describe("usage ledger — allocation + usage math", () => {
         userId: fx.userId,
         actionType: "doc_review",
         modelTask: "short-text",
+        modelCall,
         unitsConsumed: 300,
         serviceTier: "flex",
         isByok: false,
@@ -360,6 +370,7 @@ describe("usage ledger — allocation + usage math", () => {
         userId: fx.userId,
         actionType: "chat",
         modelTask: "chat",
+        modelCall,
         unitsConsumed: 200,
         serviceTier: "standard",
         isByok: false,
@@ -395,6 +406,7 @@ describe("usage ledger — allocation + usage math", () => {
         userId: fx.userId,
         actionType: "chat",
         modelTask: "chat",
+        modelCall,
         serviceTier: "standard",
         isByok: false,
         period: { start: fx.periodStart, end: fx.periodEnd },
@@ -474,6 +486,7 @@ describe("usage ledger — allocation + usage math", () => {
           userId: fx.userId,
           actionType,
           modelTask: "short-text",
+          modelCall,
           unitsConsumed: 1_500_000_000,
           serviceTier: "flex",
           isByok: false,
@@ -612,6 +625,7 @@ describe("usage ledger — idempotency", () => {
         userId: fx.userId,
         actionType: "chat",
         modelTask: "chat",
+        modelCall,
         unitsConsumed: 100,
         serviceTier: "standard",
         isByok: false,
@@ -620,8 +634,41 @@ describe("usage ledger — idempotency", () => {
         period: { start: fx.periodStart, end: fx.periodEnd },
       } as const;
 
-      const first = await recordUsageEvent(input);
+      const first = await recordUsageEvent({
+        ...input,
+        modelCall: {
+          ...modelCall,
+          answeredModelId: "claude-sonnet-4-6-20260217",
+          tokens: { ...NO_TOKENS_REPORTED, input: 1200, output: 0 },
+        },
+      });
+      // A repeated callback neither adds a row nor rewrites the recorded one.
       const second = await recordUsageEvent(input);
+      const recorded = await tx
+        .select({
+          modelProvider: usageEvents.modelProvider,
+          modelId: usageEvents.modelId,
+          requestedModelId: usageEvents.requestedModelId,
+          inputTokens: usageEvents.inputTokens,
+          outputTokens: usageEvents.outputTokens,
+          cacheReadTokens: usageEvents.cacheReadTokens,
+          cacheWriteTokens: usageEvents.cacheWriteTokens,
+          reasoningTokens: usageEvents.reasoningTokens,
+        })
+        .from(usageEvents)
+        .where(eq(usageEvents.organizationId, fx.organizationId));
+      expect(recorded).toEqual([
+        {
+          modelProvider: "anthropic",
+          modelId: "claude-sonnet-4-6-20260217",
+          requestedModelId: "claude-sonnet-4-6",
+          inputTokens: 1200,
+          outputTokens: 0,
+          cacheReadTokens: null,
+          cacheWriteTokens: null,
+          reasoningTokens: null,
+        },
+      ]);
 
       expect(first.status).toBe("recorded");
       expect(second.status).toBe("duplicate");

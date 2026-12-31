@@ -59,6 +59,7 @@ import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { roleForDisplay } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
@@ -509,15 +510,22 @@ const adoptChatTurn = async ({
       owningAssistantMessage: checkpoint,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
+      sender: { organizationId, role: roleForDisplay(caller.memberRole) },
       threadId,
       userId,
       workspaceId: adopted.workspaceId,
     },
   });
   const { registry } = context.refs;
-  const usedSkillIds = new Set(checkpoint.metadata?.pendingLawSkillIds);
+  const { answeredFromVersion, pendingLawSkillIds } = checkpoint.metadata ?? {};
+  const usedSkillIds = new Set(pendingLawSkillIds);
   const production = produceChatTurn({
     usedSkillIds,
+    // An open page learns it at the answer's end, which is this task's. The
+    // checkpoint has all of it: the computer got the version on screen before
+    // its run began, and the stella tools it calls know no screen.
+    versionMetadata: () =>
+      answeredFromVersion === undefined ? {} : { answeredFromVersion },
     readSkillLawNotices: async () =>
       await loadSkillLawNotices({
         scopedDb: caller.scopedDb,

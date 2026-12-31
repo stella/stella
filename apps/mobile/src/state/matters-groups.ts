@@ -36,7 +36,7 @@ export function groupByClient(
   // A fresh array, sorted in place: Hermes has no `toSorted`.
   const clients: MattersGroup[] = [...byClient]
     .map(([client, data]) => ({ client, data, key: `client:${client}` }))
-    .sort((a, b) => compare(a.client, b.client));
+    .toSorted((a, b) => compare(a.client, b.client));
   return personal.length === 0
     ? clients
     : [{ client: null, data: personal, key: "personal" }, ...clients];

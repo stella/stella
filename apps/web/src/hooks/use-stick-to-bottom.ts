@@ -30,7 +30,7 @@ type StickToBottomContextValue = {
   isScrollable: boolean;
   /** Moves the view to `element` at once and holds it there: a link opened
    *  the transcript at it, so its end no longer has a claim on the view. */
-  holdAt: (element: HTMLElement) => void;
+  holdAt: (element: HTMLElement, block?: ScrollLogicalPosition) => void;
   scrollToBottom: () => void;
 };
 
@@ -154,15 +154,17 @@ export const useStickToBottom = () => {
     }
   });
 
-  const holdAt = useLatestCallback((element: HTMLElement) => {
-    element.scrollIntoView({ behavior: "instant", block: "center" });
-    const el = scrollElementRef.current;
-    if (el === null) {
-      return;
-    }
-    followed.current = el;
-    applyTransition(followAfterHold(el));
-  });
+  const holdAt = useLatestCallback(
+    (element: HTMLElement, block: ScrollLogicalPosition = "center") => {
+      element.scrollIntoView({ behavior: "instant", block });
+      const el = scrollElementRef.current;
+      if (el === null) {
+        return;
+      }
+      followed.current = el;
+      applyTransition(followAfterHold(el));
+    },
+  );
 
   useLayoutSyncEffect(() => {
     const el = scrollElement;
@@ -197,7 +199,7 @@ export const useStickToBottom = () => {
   }, [applyTransition, scrollElement]);
 
   useLayoutSyncEffect(() => {
-    if (!content) {
+    if (!content || !scrollElement) {
       return undefined;
     }
 
@@ -232,11 +234,13 @@ export const useStickToBottom = () => {
     // The content's padding is the room a docked composer covers. It grows
     // with a notice above the bar, and resizes the border box alone.
     observer.observe(content, { box: "border-box" });
+    // An in-flow composer changes the viewport height instead.
+    observer.observe(scrollElement, { box: "border-box" });
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [content]);
+  }, [content, scrollElement]);
 
   return {
     scrollRef,

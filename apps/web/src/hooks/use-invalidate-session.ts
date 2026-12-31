@@ -8,14 +8,14 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { refreshAuthQueries } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 
-export const useInvalidateSession = () => {
+export const useInvalidateSession = (source?: "email-code") => {
   const router = useRouter();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
 
   return useMutation({
     mutationFn: async () => {
-      await refreshAuthQueries(queryClient);
+      await refreshAuthQueries(queryClient, source);
       await router.invalidate();
     },
     onError: (error) => {

@@ -1,0 +1,19 @@
+{
+  "id": "decision-bar-owns-choices",
+  "rules": ["decision-bar-owns-choices/decision-bar-owns-choices"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "decision-bar-owns-choices/decision-bar-owns-choices",
+    "apps",
+    "packages"
+  ]
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -7,6 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { isAgentHarness } from "../sandbox";
+import { CODEX_INDEXED_SEARCH_SINCE } from "./codex/thread";
 import {
   bundledHarnessCompatibility,
   HARNESS_COMPATIBILITY_DISPOSITION,
@@ -16,6 +17,29 @@ import {
 } from "./compatibility";
 
 const DESKTOP_VERSION = "0.0.1";
+
+test("stella launches no Codex that lacks the indexed web search it sets at Ask", () => {
+  const launches = (harnessVersion: string | null) =>
+    HARNESS_COMPATIBILITY_DISPOSITION[
+      resolveHarnessCompatibility({
+        manifest: bundledHarnessCompatibility(),
+        harness: "codex",
+        harnessVersion,
+        desktopVersion: DESKTOP_VERSION,
+      }).status
+    ] === "launch";
+  const [major = 0, minor = 0] =
+    CODEX_INDEXED_SEARCH_SINCE.split(".").map(Number);
+  for (let earlier = 0; earlier < minor; earlier += 1) {
+    expect(launches(`${String(major)}.${String(earlier)}.0`)).toBe(false);
+    expect(launches(`${String(major)}.${String(earlier)}.999`)).toBe(false);
+  }
+  // A version that cannot be placed is not launched either.
+  for (const unknown of [null, "", `${CODEX_INDEXED_SEARCH_SINCE}-alpha.1`]) {
+    expect(launches(unknown)).toBe(false);
+  }
+  expect(launches("0.180.0")).toBe(true);
+});
 
 /**
  * The managed CLI releases the desktop installs and the desktop's own
@@ -73,10 +97,10 @@ const parse = (raw: unknown): HarnessCompatibilityManifest => {
 };
 
 describe("bundled harness compatibility", () => {
-  test("covers every stable harness version with exactly one range", () => {
+  test("covers every stable harness version with exactly one range", async () => {
     const manifest = bundledHarnessCompatibility();
     expect(manifest.compatibility.length).toBeGreaterThan(0);
-    assertProperty(
+    await assertProperty(
       "covers every stable harness version with exactly one range",
       fc.property(stableVersion, (version) => {
         for (const policy of manifest.compatibility) {
@@ -173,8 +197,8 @@ describe("resolving a harness version", () => {
     expect(resolve("0.170.4").recommendedVersion).toBe("0.170.0");
   });
 
-  test("a leading v does not change the status", () => {
-    assertProperty(
+  test("a leading v does not change the status", async () => {
+    await assertProperty(
       "a leading v does not change the status",
       fc.property(stableVersion, (version) => {
         expect(resolve(`v${version}`)).toEqual(resolve(version));
@@ -182,8 +206,8 @@ describe("resolving a harness version", () => {
     );
   });
 
-  test("prerelease, missing and malformed versions are unknown and refused", () => {
-    assertProperty(
+  test("prerelease, missing and malformed versions are unknown and refused", async () => {
+    await assertProperty(
       "prerelease, missing and malformed versions are unknown and refused",
       fc.property(
         fc.oneof(
@@ -224,7 +248,7 @@ describe("choosing between manifests", () => {
     .integer({ min: 0, max: 4_000_000_000_000 })
     .map((ms) => Temporal.Instant.fromEpochMilliseconds(ms).toString());
 
-  test("an older or invalid candidate never replaces the manifest in force", () => {
+  test("an older or invalid candidate never replaces the manifest in force", async () => {
     const candidate = fc.oneof(
       isoAt.map((updatedAt) => ({
         validAt: updatedAt,
@@ -236,7 +260,7 @@ describe("choosing between manifests", () => {
         raw: { ...manifestAt(updatedAt), version: 2 },
       })),
     );
-    assertProperty(
+    await assertProperty(
       "an older or invalid candidate never replaces the manifest in force",
       fc.property(fc.array(candidate, { maxLength: 12 }), (candidates) => {
         const floor = bundledHarnessCompatibility();

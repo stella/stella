@@ -84,7 +84,7 @@ export const tableRowWindow = ({
 };
 
 /** What `measureFlowRow` needs of the virtualizer. */
-type RowSizeSource<TElement extends Element> = {
+type RowSizeSource<TElement> = {
   indexFromElement: (element: TElement) => number;
   itemSizeCache: ReadonlyMap<unknown, number>;
   options: {
@@ -104,13 +104,16 @@ type RowSizeSource<TElement extends Element> = {
  * estimate, and the observer's first entry, delivered after layout and before
  * paint, gives the real one.
  */
-export const measureFlowRow = <TElement extends Element>(
+export const measureFlowRow = <TElement>(
   element: TElement,
-  entry: ResizeObserverEntry | undefined,
+  entry: Pick<ResizeObserverEntry, "borderBoxSize"> | undefined,
   virtualizer: RowSizeSource<TElement>,
 ) => {
   const box = entry?.borderBoxSize.at(0);
-  if (box !== undefined) {
+  // A row in a hidden table (a phone held upright shows a list instead)
+  // reports no height. Kept as its size, every row would grow back when the
+  // table shows, and the virtualizer would scroll past them to make up for it.
+  if (box !== undefined && box.blockSize > 0) {
     return box.blockSize;
   }
   const index = virtualizer.indexFromElement(element);

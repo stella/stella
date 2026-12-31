@@ -35,7 +35,7 @@ export const PUBLIC_VISITOR_ROUTE_DEFS = [
       return {
         path: `/knowledge/tools/${tool.slug}`,
         heading: tool.displayName,
-        level: 2,
+        level: 1,
       };
     },
   },

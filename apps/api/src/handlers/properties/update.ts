@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { deepEquals } from "bun";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { GetColumnData } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -30,10 +30,14 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
-import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockPropertyForUpdate,
+  lockWorkspaceLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
 import { computedColumnInputHandlerError } from "@/api/lib/properties/computed-column-input-handler-error";
 import {
@@ -49,6 +53,7 @@ import {
 } from "@/api/lib/properties/dependency-limits";
 import { propertyKindsForUpdate } from "@/api/lib/properties/property-kinds";
 import { UPDATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 type PropertyWithDeps = {
   id: SafeId<"property">;
@@ -264,6 +269,7 @@ const planPropertyUpdate = ({
 };
 
 const updatePropertyBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   name: displayNameSchema(),
   content: scalarPropertyContentSchema,
   tool: v.union([
@@ -288,11 +294,9 @@ const updatePropertyBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/properties/update.ts",
-  },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   description:
+    "Pass expectedUpdatedAt from list_properties. " +
     "Replace one property's name, value type, and tool (an AI prompt with " +
     "its dependencies, or manual input) in a matter. A change that affects " +
     "extraction marks the column, and every column that transitively depends " +
@@ -359,25 +363,11 @@ const updateProperty = createSafeHandler(
     const txResult = yield* Result.await(
       safeDb(async (tx) => {
         await lockWorkspaceLifecycle(tx, workspaceId);
-        const propertyRows = await tx
-          .select({
-            id: properties.id,
-            name: properties.name,
-            content: properties.content,
-            tool: properties.tool,
-            kinds: properties.kinds,
-            role: properties.role,
-            status: properties.status,
-            playbookSourceId: properties.playbookSourceId,
-          })
-          .from(properties)
-          .where(
-            and(
-              eq(properties.id, propertyId),
-              eq(properties.workspaceId, workspaceId),
-            ),
-          )
-          .for("update");
+        const propertyRows = await lockPropertyForUpdate(
+          tx,
+          workspaceId,
+          propertyId,
+        );
         const oldProperty = propertyRows.at(0);
 
         if (!oldProperty) {
@@ -386,6 +376,17 @@ const updateProperty = createSafeHandler(
             status: 404 as const,
             message: "Property not found",
           };
+        }
+
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          resource: "Property",
+          storedUpdatedAt: oldProperty.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+        });
+        if (conflict) {
+          return { conflict };
         }
 
         if (isFileProperty(oldProperty.content) !== isFileProperty(content)) {
@@ -578,7 +579,7 @@ const updateProperty = createSafeHandler(
         const { values, rewriteDependencies } = plan;
         const updatePropertyQuery = tx
           .update(properties)
-          .set(values)
+          .set({ ...values, updatedAt: new Date() })
           .where(eq(properties.id, propertyId));
 
         const promises: Promise<unknown>[] = [updatePropertyQuery];
@@ -643,6 +644,9 @@ const updateProperty = createSafeHandler(
 
     if ("status" in txResult && txResult.status === "error") {
       return txResult;
+    }
+    if ("conflict" in txResult) {
+      return Result.err(txResult.conflict);
     }
     const transactionValue = txResult;
     if (!transactionValue.ok) {

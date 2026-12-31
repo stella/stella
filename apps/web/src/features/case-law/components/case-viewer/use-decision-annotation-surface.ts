@@ -1,14 +1,20 @@
 import { useState } from "react";
 import type { RefObject } from "react";
 
+import { Result } from "better-result";
+
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
+import { inverseOfRemove } from "@/components/legal-reader/annotations/reader-annotation-history.logic";
 import { placeReaderAnnotations } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { OrphanedReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotation-placement.logic";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
-import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
+import type {
+  ReaderAnnotation,
+  UnavailableReaderAnnotation,
+} from "@/components/legal-reader/annotations/reader-annotations-query";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { useActiveReaderAnnotation } from "@/components/legal-reader/annotations/use-active-reader-annotation";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
@@ -20,6 +26,7 @@ import type {
 import { annotationsForMarksFilter } from "@/features/case-law/components/case-viewer/decision-annotation-surface.logic";
 import type { ReaderMarksFilter } from "@/features/case-law/components/case-viewer/decision-annotation-surface.logic";
 import { detached } from "@/lib/detached";
+import { ClientOperationError } from "@/lib/errors/client";
 
 type DecisionAnnotationSurfaceOptions = {
   /** Which stored marks this surface draws. */
@@ -52,6 +59,8 @@ export type DecisionAnnotationSurface = {
   /** Removes one of the reader's own orphaned marks. */
   removeOrphaned: (id: string) => void;
   setActiveAnnotationId: (id: string | null) => void;
+  /** Marks whose words cannot be read just now, so they are not in the text. */
+  unavailable: readonly UnavailableReaderAnnotation[];
   /** The reader chose to comment on these paragraphs. */
   startComposing: ((spans: SelectionAnchor[]) => void) | undefined;
 };
@@ -111,6 +120,22 @@ export const useDecisionAnnotationSurface = ({
             "legal-reader.annotation-remove",
           );
         },
+      },
+      onSavePrivate: async (body) => {
+        const original = inverseOfRemove(annotations.annotations, item.id);
+        if (original?.op !== "restore" || original.input.kind !== "comment") {
+          return Result.err(
+            new ClientOperationError({
+              action: "copy-reader-comment",
+              message: "Missing comment passage",
+            }),
+          );
+        }
+        return annotations.controller.create({
+          ...original.input,
+          body,
+          visibility: "private",
+        });
       },
       onEdit: async (edit) =>
         saveCommentEdit({
@@ -176,6 +201,7 @@ export const useDecisionAnnotationSurface = ({
     // The composer is never filtered away: the reader is mid-sentence in it.
     notes: [...commentNotes, ...composerNotes],
     orphaned,
+    unavailable: annotationsForMarksFilter(annotations.unavailable, marks),
     removeOrphaned: (id) => {
       detached(
         annotations.controller.remove(id),

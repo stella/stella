@@ -256,6 +256,7 @@ const TemplateDetail = ({
         <TemplateStudioPage
           fileName={detail.fileName}
           manifest={detail.manifest}
+          updatedAt={detail.updatedAt}
           metaLabel={`${t("templates.fieldCount", { count: fieldCount })} \u00b7 ${format.dateTime(new Date(detail.createdAt), { dateStyle: "medium" })}`}
           name={detail.name}
           source={detail.download}

@@ -37,6 +37,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import {
@@ -68,6 +69,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const RUN = Bun.randomUUIDv7().slice(-12);
 
 const SKILLS = {
+  home: null,
+  client: null,
   browser: "use-browser",
   counterparty: COUNTERPARTY_CHECK_TOOL_NAME,
   matter: "create_matter_document",
@@ -105,6 +108,7 @@ const sendMessage = createSendMessage({
       close,
       connectors: [],
       source: externalMcpToolsModule.createStellaMcpToolSource({
+        accounts: new Map(),
         closeClients: close,
         sourceTools: {},
       }),
@@ -155,17 +159,31 @@ beforeAll(async () => {
       id,
       organizationId: ids.orgA,
       userId: ids.userA1,
-      scope: "private",
+      scope: key === "client" || key === "web" ? "team" : "private",
+      boundWorkspaceId: key === "home" ? ids.wsA1 : null,
+      boundClientId: key === "client" ? ids.contactA : null,
       origin: "authored",
       slug: slugOf(key),
       name: `Parity ${key}`,
       description: `Parity skill ${key}.`,
-      metadata: { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: SKILLS[key] },
+      metadata:
+        SKILLS[key] === null
+          ? {}
+          : { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: SKILLS[key] },
       contentHash: "0".repeat(64),
       body: `Run the ${key} parity step ${RUN}.`,
       enabled: true,
     });
   }
+  // An ineligible private row must not hide the shared web method.
+  seededSkillIds.push(
+    await insertTestSkill(testDb, {
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      slug: slugOf("web"),
+      binding: { boundWorkspaceId: ids.wsA2, boundClientId: null },
+    }),
+  );
 });
 
 afterAll(async () => {
@@ -190,6 +208,7 @@ type Chat = {
   matter: boolean;
   /** The chat draws from a pinned matter. */
   pinned?: boolean;
+  embedded?: boolean;
   webSearch: boolean;
 };
 
@@ -237,7 +256,10 @@ const callerContext = () => ({
 });
 
 /** The skills the menu offers in `chat`: seeded keys and built-in slugs. */
-const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
+const menuOffers = async (
+  chat: Chat,
+  threadId: SafeId<"chatThread">,
+): Promise<ReadonlySet<string>> => {
   const result = await listUnavailableChatSkills.handler(
     createTestHandlerContext<
       Parameters<typeof listUnavailableChatSkills.handler>[0]
@@ -245,6 +267,7 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
       audit: NO_AUDIT,
       ...callerContext(),
       body: {
+        ...(chat.matter ? { threadId, workspaceId: ids.wsA1 } : {}),
         anonymized: chat.anonymized,
         browserExtension: chat.browserExtension,
         webSearch: chat.webSearch,
@@ -258,7 +281,6 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
               documentId: ids.entityA1,
               ...openFileFieldId(chat.file.field),
             }),
-        ...(chat.matter ? { workspaceId: ids.wsA1 } : {}),
         ...(chat.pinned === true ? { contextMatterIds: [ids.wsA2] } : {}),
       },
     }),
@@ -271,28 +293,49 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
       ({ skillId }) => skillId,
     ),
   );
+  const catalog = new Set(result.catalogIds);
+  for (const key of ["home", "client"] as const) {
+    const id = seededSkillIds.at(SKILL_KEYS.indexOf(key));
+    expect(!result.catalogIds.some((offered) => offered === id)).toBe(
+      !chat.matter || chat.pinned === true || chat.embedded === true,
+    );
+    expect(result.unavailable.some((row) => row.skillId === id)).toBe(false);
+  }
   return new Set([
     ...SKILL_KEYS.filter((_, index) => {
       const skillId = seededSkillIds.at(index);
-      return skillId !== undefined && !withheld.has(skillId);
+      return (
+        skillId !== undefined && catalog.has(skillId) && !withheld.has(skillId)
+      );
     }),
-    ...BUILT_IN_SLUGS.filter((slug) => !withheld.has(slug)),
+    ...BUILT_IN_SLUGS.filter(
+      (slug) => catalog.has(slug) && !withheld.has(slug),
+    ),
   ]);
 };
 
-/** The skills a send from `chat` runs rather than names unavailable. */
-const sendAccepts = async (chat: Chat): Promise<ReadonlySet<string>> => {
+const seedThread = async (chat: Chat) => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   seededThreadIds.push(threadId);
   const workspaceId = chat.matter ? ids.wsA1 : null;
   await testDb.insert(chatThreads).values({
     id: threadId,
     organizationId: ids.orgA,
+    dataWorkspaceIds: chat.embedded === true ? [ids.wsA2] : [],
     title: "Skill availability parity",
     userId: ids.userA1,
     webSearchEnabled: chat.webSearch,
     workspaceId,
   });
+  return threadId;
+};
+
+/** The skills a send from `chat` runs rather than names unavailable. */
+const sendAccepts = async (
+  chat: Chat,
+  threadId: SafeId<"chatThread">,
+): Promise<ReadonlySet<string>> => {
+  const workspaceId = chat.matter ? ids.wsA1 : null;
   const message: ChatSendRequest["message"] = {
     id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
     parts: [
@@ -424,6 +467,24 @@ const CHATS: readonly (Chat & { name: string })[] = [
     webSearch: false,
   },
   {
+    name: "a matter chat drawing on another client's matter",
+    anonymized: false,
+    browserExtension: false,
+    file: false,
+    matter: true,
+    pinned: true,
+    webSearch: false,
+  },
+  {
+    name: "a matter thread containing data from another client",
+    anonymized: false,
+    browserExtension: false,
+    file: false,
+    matter: true,
+    embedded: true,
+    webSearch: false,
+  },
+  {
     name: "a matter chat without the extension or a document",
     anonymized: false,
     browserExtension: false,
@@ -444,8 +505,9 @@ const CHATS: readonly (Chat & { name: string })[] = [
 describe("the composer menu and the send path decide skill availability alike", () => {
   for (const chat of CHATS) {
     test(chat.name, async () => {
-      const offered = await menuOffers(chat);
-      const accepted = await sendAccepts(chat);
+      const threadId = await seedThread(chat);
+      const offered = await menuOffers(chat, threadId);
+      const accepted = await sendAccepts(chat, threadId);
       expect(
         violationsOf(
           CHAT_ORACLE.skillsMenuMatchesSend,
@@ -466,7 +528,9 @@ describe("the composer menu and the send path decide skill availability alike", 
   }
 
   test("every skill is offered in one of these chats and withheld in another", async () => {
-    const offered = await Promise.all(CHATS.map(menuOffers));
+    const offered = await Promise.all(
+      CHATS.map(async (chat) => await menuOffers(chat, await seedThread(chat))),
+    );
     for (const key of SKILL_KEYS) {
       expect(offered.some((chat) => chat.has(key))).toBe(true);
       expect(offered.some((chat) => !chat.has(key))).toBe(true);

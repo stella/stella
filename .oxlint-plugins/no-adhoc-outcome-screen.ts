@@ -12,6 +12,7 @@ import type { Plugin } from "@oxlint/plugins";
 //   window.close();                                     (closing the tab)
 //   <Frame><FrameHeader><FrameTitle>Agent connected</FrameTitle></FrameHeader></Frame>
 //   <div role="status"><h1>Connected</h1></div>
+//   <Heading level={1}>Connect an app</Heading>          (in a page outside the app)
 //
 // Allows:
 //   <OutcomeScreen tone="success" title={...} description={...} closeTab={...} />
@@ -58,6 +59,30 @@ const NON_OUTCOME_DOCUMENTS = [
 // one of them.
 const FIXTURE_PATH =
   /^(?!.*\.oxlint-plugins\/).*(?:(?:^|\/)(?:__fixtures__|fixtures)\/|\.test-fixture\.)/u;
+
+// The pages a person meets outside the signed-in app: each is one step
+// (`SignInStepShell`) or one message (`SignInMessage`, `MessagePage`), and
+// those own the title and the surface. The rule reads a page's own files, so
+// a new page is covered the day it is written.
+const OUTSIDE_PAGE =
+  /(?:^|\/)apps\/web\/src\/routes\/(?:(?!_)[^/]+|auth\/(?!-components\/)[^/]+)\.tsx$/u;
+
+// Pages in those folders that are neither a step nor a message.
+const OTHER_PAGES = [
+  // Shown inside the signed-in app; their routes are under `_protected`.
+  "apps/web/src/routes/-guidance-reader.page.tsx",
+  "apps/web/src/routes/-guidance-reader.pending.tsx",
+  "apps/web/src/routes/-my-week.pending.tsx",
+  "apps/web/src/routes/-time-approvals.page.tsx",
+  "apps/web/src/routes/-time-approvals.pending.tsx",
+  // The frame drawn around the app.
+  "apps/web/src/routes/-app-frame-host.tsx",
+  // The invoice a client opens is a document.
+  "apps/web/src/routes/-invoice-link.page.tsx",
+  "apps/web/src/routes/-invoice-link.pending.tsx",
+];
+
+const OUTSIDE_SHAPE_ELEMENTS = new Set(["Frame", "Heading", "h1"]);
 
 const HTML_DOCTYPE = /<!doctype\s+html/iu;
 const HTML_ROOT = /<html[\s>]/iu;
@@ -272,6 +297,31 @@ const roleAttributeValue = (opening: unknown): string | null => {
   return null;
 };
 
+// A heading inside a page, under its title: `level={2}` and deeper.
+const isSubordinateHeading = (element: unknown): boolean => {
+  const opening = isAstNode(element) ? element.openingElement : undefined;
+  if (!isAstNode(opening) || !Array.isArray(opening.attributes)) {
+    return false;
+  }
+  return opening.attributes.some((attribute: unknown) => {
+    if (
+      !isAstNode(attribute) ||
+      attribute.type !== "JSXAttribute" ||
+      jsxName(attribute.name) !== "level" ||
+      !isAstNode(attribute.value)
+    ) {
+      return false;
+    }
+    const level = attribute.value.expression;
+    return (
+      isAstNode(level) &&
+      level.type === "Literal" &&
+      typeof level.value === "number" &&
+      level.value > 1
+    );
+  });
+};
+
 // Work still under way: a region that shows one is reporting progress, not
 // an outcome.
 const PROGRESS_ELEMENTS = new Set([
@@ -322,6 +372,8 @@ export default {
           htmlDocument: `Do not write an HTML page by hand: it becomes a second outcome design that nobody keeps in step. ${OWNER_HINT}; a page served without React fills the template \`packages/ui/scripts/generate-outcome-page.ts\` renders from it.`,
           windowClose: `Do not close the tab from here: closing it, and falling back when the browser refuses, is the outcome screen's job. ${OWNER_HINT} with its \`closeTab\` option.`,
           messageCard: `Do not build an outcome screen from a frame with a title and one action. ${OWNER_HINT}.`,
+          outsideShape:
+            "Do not give this page a shape of its own. A step someone takes is `SignInStepShell` with `SignInHeading`; a page that only says something is `SignInMessage` inside the sign-in frame or `MessagePage` without it.",
           statusRegion: `Do not build an outcome screen from a status region with a heading. ${OWNER_HINT}.`,
         },
         schema: [],
@@ -340,6 +392,14 @@ export default {
             isTestFile(filename) ||
             FIXTURE_PATH.test(filename) ||
             NON_OUTCOME_DOCUMENTS.some((file) => filename.endsWith(file))
+          );
+        };
+        const isOutsidePage = () => {
+          const filename = filenameForContext(context);
+          return (
+            OUTSIDE_PAGE.test(filename) &&
+            !isTestFile(filename) &&
+            !OTHER_PAGES.some((file) => filename.endsWith(file))
           );
         };
         return {
@@ -367,7 +427,17 @@ export default {
             if (isOwner()) {
               return;
             }
-            if (elementName(node) === "Frame" && isMessageCard(node)) {
+            const name = elementName(node);
+            if (
+              name !== null &&
+              OUTSIDE_SHAPE_ELEMENTS.has(name) &&
+              !(name === "Heading" && isSubordinateHeading(node)) &&
+              isOutsidePage()
+            ) {
+              context.report({ node, messageId: "outsideShape" });
+              return;
+            }
+            if (name === "Frame" && isMessageCard(node)) {
               context.report({ node, messageId: "messageCard" });
               return;
             }

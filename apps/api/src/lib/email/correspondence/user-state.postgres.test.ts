@@ -411,8 +411,8 @@ if (!databaseUrl || !enabled) {
               ),
           };
         });
-        expect(retainedState.record).toMatchObject([
-          {
+        expect(retainedState.record).toEqual([
+          expect.objectContaining({
             id: initial.id,
             createdAt: original?.createdAt,
             handlingState: "handled",
@@ -420,7 +420,7 @@ if (!databaseUrl || !enabled) {
             subject: changed.subject,
             bodyText: changed.bodyText,
             contentHash: changed.contentHash,
-          },
+          }),
         ]);
         expect(retainedState.filers).toEqual(filers);
         expect(retainedState.attachments).toEqual([

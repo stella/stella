@@ -55,6 +55,13 @@ test("query performance scope follows registry imports and database boundaries",
   expect(
     queryPerfRequired(["apps/api/src/lib/search/helper.ts"], false, root),
   ).toBe(true);
+  for (const file of [
+    "apps/api/src/handlers/time-entries/approval-queue/count.ts",
+    "apps/api/src/lib/billing/approval-queue.ts",
+    "apps/api/src/lib/billing/time-entry-authorization.ts",
+  ]) {
+    expect(queryPerfRequired([file], false, root), file).toBe(true);
+  }
   expect(
     queryPerfRequired(
       ["apps/api/drizzle/20261009_add_index/migration.sql"],

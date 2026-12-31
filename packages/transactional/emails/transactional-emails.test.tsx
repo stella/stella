@@ -758,7 +758,7 @@ describe("push alert", () => {
 
   test("a matter alone becomes the title", () => {
     expect(
-      pushAlert("en", "flow_run_failed", [
+      pushAlert("en", "report_export_failed", [
         {
           field: NOTIFICATION_DETAIL_FIELD.MATTER,
           value: "Harbrook v. Northgate",
@@ -766,7 +766,7 @@ describe("push alert", () => {
       ]),
     ).toEqual({
       title: "Harbrook v. Northgate",
-      body: pushAlertBody("en", "flow_run_failed"),
+      body: pushAlertBody("en", "report_export_failed"),
     });
   });
 });

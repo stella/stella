@@ -22,7 +22,7 @@ import {
   type DecisionAliasPair,
   pairStateSql,
   reverseRepublishedDecisionBatch,
-  twinsHoldComparedContentSql,
+  stillMatchesSql,
 } from "@/api/scripts/link-republished-decisions-plan";
 
 /**
@@ -210,7 +210,7 @@ export const surveySourceTwinsTx = async (
                    SELECT 1 FROM case_law_decision_source_identities identity
                     WHERE identity.decision_id = retired.id
                  ) THEN 'no-identity'
-                 WHEN NOT ${twinsHoldComparedContentSql()} THEN 'changed'
+                 WHEN NOT ${stillMatchesSql(CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin)} THEN 'changed'
                  ELSE 'ready'
                END AS state
           FROM unnest(
@@ -272,6 +272,7 @@ type SourceTwinWritten =
   | "written"
   /** The pair moved between the survey and the write. */
   | "skipped"
+  | "refused-withdrawn"
   | "refused-erased"
   | "refused-unrestorable";
 
@@ -365,6 +366,7 @@ const writePageTx = async (
 
 const UNLINKED = {
   reversed: "written",
+  refused_withdrawn: "refused-withdrawn",
   refused_erased: "refused-erased",
   refused_unrestorable: "refused-unrestorable",
 } as const satisfies Record<

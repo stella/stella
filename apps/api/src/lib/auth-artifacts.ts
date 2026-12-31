@@ -16,6 +16,7 @@ import {
   session as sessionTable,
   verification,
 } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   desktopEditHandoffs,
@@ -38,6 +39,7 @@ import { desktopRegistryKeyOrganizationScope } from "@/api/lib/business-registri
 import { lockAccountRow, shareAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import { sessionScopeAllowsOrganization } from "@/api/lib/db/sso-access";
 import { releaseRevokedRunners } from "@/api/lib/desktop-runner/store";
 import { limitTokenRevocations } from "@/api/lib/idempotency/owed-work";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
@@ -319,7 +321,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
       .where(
         and(
           eq(desktopEditSessions.createdBy, userId),
-          eq(desktopEditSessions.status, "open"),
+          lifecycleIs(desktopEditSessions.status, "open"),
           inArray(
             desktopEditSessions.workspaceId,
             workspaceIdsForOrganization(organizationId),
@@ -618,6 +620,7 @@ export const revokeMonitoringSessions = async ({
 // gone.
 
 type HoldLiveSessionCredentialFenceOptions = {
+  organizationId: SafeId<"organization"> | null;
   userId: SafeId<"user">;
   /** The issuing browser session; a credential without one cannot issue. */
   sessionId: string | null;
@@ -626,13 +629,15 @@ type HoldLiveSessionCredentialFenceOptions = {
 type HoldGrantCredentialFenceOptions = HoldLiveSessionCredentialFenceOptions & {
   /** The provider grant a token continues; its earlier tokens prove it. */
   grantId: string | null;
-  /** The organization an organization-scoped token acts in. */
-  organizationId: SafeId<"organization"> | null;
 };
 
 const isSessionLive = async (
   tx: Transaction,
-  { userId, sessionId }: { userId: SafeId<"user">; sessionId: string },
+  {
+    userId,
+    sessionId,
+    organizationId,
+  }: HoldLiveSessionCredentialFenceOptions & { sessionId: string },
 ) => {
   const [live] = await tx
     .select({ id: sessionTable.id })
@@ -643,6 +648,12 @@ const isSessionLive = async (
         eq(sessionTable.userId, userId),
         // The one liveness rule: expiry, the absolute cap and handoff limits.
         liveSessionPredicate(new Date(), sessionTable),
+        organizationId === null
+          ? and(
+              isNull(sessionTable.ssoProviderId),
+              isNull(sessionTable.originConsentId),
+            )
+          : sessionScopeAllowsOrganization(organizationId),
       ),
     )
     .limit(1);
@@ -683,13 +694,19 @@ export class CredentialIssuanceFence {
   /** The fence, or null when the issuing session is not live under it. */
   static async hold(
     tx: Transaction,
-    { userId, sessionId }: HoldLiveSessionCredentialFenceOptions,
+    {
+      userId,
+      sessionId,
+      organizationId,
+    }: HoldLiveSessionCredentialFenceOptions & {
+      organizationId: SafeId<"organization">;
+    },
   ): Promise<CredentialIssuanceFence | null> {
     if (sessionId === null) {
       return null;
     }
     await shareAccountRow(tx, userId);
-    return (await isSessionLive(tx, { userId, sessionId }))
+    return (await isSessionLive(tx, { userId, sessionId, organizationId }))
       ? new CredentialIssuanceFence(tx, userId)
       : null;
   }
@@ -717,7 +734,7 @@ export class CredentialIssuanceFence {
     await shareAccountRow(tx, userId);
     const authorized =
       (sessionId !== null &&
-        (await isSessionLive(tx, { userId, sessionId }))) ||
+        (await isSessionLive(tx, { userId, sessionId, organizationId }))) ||
       (grantId !== null && (await hasGrantToken(tx, { userId, grantId })));
     if (!authorized) {
       return null;

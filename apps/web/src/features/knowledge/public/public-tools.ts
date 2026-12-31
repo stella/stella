@@ -1,4 +1,5 @@
 import type { LoadedCatalogueEntry } from "@stll/catalogue";
+import { catalogueSkillIcon } from "@stll/ui/skill-icon";
 
 import type {
   KnowledgeTool,
@@ -21,6 +22,7 @@ export const toKnowledgeTool = (
   cost: entry.cost,
   setup: entry.setup,
   icon: entry.icon,
+  skillIcon: entry.kind === "skill" ? catalogueSkillIcon(entry) : null,
   iconUrl: entry.iconUrl ?? null,
   jurisdictions: entry.jurisdictions,
   tags: entry.tags,

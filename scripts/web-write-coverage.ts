@@ -16,7 +16,6 @@
 // in the baseline is no new finding, because the write is counted where it is
 // written. A baseline entry may also be replaced by a different write to the
 // same route in the same change, because the check reads that as moved code.
-import { toKebabCase } from "@better-auth/core/utils/string";
 import { panic } from "better-result";
 
 import {
@@ -39,6 +38,7 @@ import {
 import {
   AUTH_CLIENT_LOCAL_METHODS,
   AUTH_CLIENT_METHOD_ROUTES,
+  toKebabCase,
 } from "./auth-client-routes";
 import { type Binding, bindModule, type LexicalModule } from "./lexical-scope";
 import { parseSyntax } from "./parse-memo";

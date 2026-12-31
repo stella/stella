@@ -788,6 +788,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42504
+      },
+      {
+        "reason": "delete_document takes the answer to a refused deletion, about 60 tokens; the rest was added below the tolerance since the last entry",
+        "tokens": 42729
       }
     ],
     "mistral/extended": [
@@ -898,6 +902,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 43030
+      },
+      {
+        "reason": "delete_document takes the answer to a refused deletion, about 60 tokens; the rest was added below the tolerance since the last entry",
+        "tokens": 43256
       }
     ],
     "openai/default": [
@@ -1008,6 +1016,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42047
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 42317
       }
     ],
     "openai/extended": [
@@ -1118,6 +1130,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42562
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 42831
       }
     ],
     "openrouter-anthropic/default": [
@@ -1228,6 +1244,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42455
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 42692
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1338,6 +1358,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42966
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 43203
       }
     ],
     "openrouter/default": [
@@ -1448,6 +1472,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42455
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 42692
       }
     ],
     "openrouter/extended": [
@@ -1558,6 +1586,10 @@
       {
         "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
         "tokens": 42966
+      },
+      {
+        "reason": "Deleting a matter takes a confirmation for unpublished changes (51 to 63 tokens); the rest is earlier growth that stayed within the tolerance",
+        "tokens": 43203
       }
     ]
   },

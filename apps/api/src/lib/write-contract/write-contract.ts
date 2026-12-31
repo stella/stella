@@ -16,37 +16,16 @@ import {
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /** Exact migration identities; the route census binds these to the reasoned baseline. */
-const REPLACE_CONTRACT_DEBT_IDS = [
-  "apps/api/src/handlers/case-law/research/columns-reorder.ts",
-  "apps/api/src/handlers/chat/messages/revisions/accept.ts",
-  "apps/api/src/handlers/clauses/update.ts",
-  "apps/api/src/handlers/clauses/variants/update.ts",
-  "apps/api/src/handlers/contacts/update.ts",
-  "apps/api/src/handlers/document-types/reorder.ts",
-  "apps/api/src/handlers/entities/versions/upload.ts",
-  "apps/api/src/handlers/entity-views/reorder.ts",
-  "apps/api/src/handlers/entity-views/update.ts",
-  "apps/api/src/handlers/fields/upsert.ts",
-  "apps/api/src/handlers/folio-collab/snapshot-store.ts",
-  "apps/api/src/handlers/legal-reader/annotations/update.ts",
-  "apps/api/src/handlers/playbooks/update.ts",
-  "apps/api/src/handlers/properties/update.ts",
-  "apps/api/src/handlers/rates/arrangement/update.ts",
-  "apps/api/src/handlers/style-sets/from-editor/update.ts",
-  "apps/api/src/handlers/style-sets/replace.ts",
-  "apps/api/src/handlers/tasks/update.ts",
-  "apps/api/src/handlers/templates/document/update.ts",
-  "apps/api/src/handlers/templates/update.ts",
-  "apps/api/src/handlers/views/reorder.ts",
-  "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
-] as const;
+const REPLACE_CONTRACT_DEBT_IDS = [] as const;
 
 const REVISION_PRECONDITIONS = {
+  orderedList: ["expectedOrder"],
   billingArrangement: ["revision"],
   messageRevision: ["baseRevision", "selectedTextHash"],
   collaborationSnapshot: ["expectedGeneration", "expectedSnapshotRevision"],
   desktopCheckpoint: ["sessionToken"],
   skillCopy: ["expectedCopyVersion"],
+  openedFile: ["expectedFieldId"],
 } as const;
 
 type RevisionFields =
@@ -211,7 +190,9 @@ export const assertWriteContract = (
       }
       switch (precondition.type) {
         case "deferred":
-          return;
+          return panic(
+            failureMessage("Every replacement requires a precondition"),
+          );
         case "updatedAt":
           if (!bodyRequiresField(config.body, precondition.field)) {
             panic(
@@ -236,7 +217,7 @@ export const assertWriteContract = (
           precondition satisfies never;
           return panic(
             failureMessage(
-              "A replacement precondition must be updatedAt, revision, or deferred",
+              "A replacement precondition must be updatedAt or revision",
             ),
           );
       }

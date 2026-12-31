@@ -36,6 +36,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { OrganizationSignInNotice } from "@/components/auth/organization-sign-in-notice";
 import { CreateOrganizationDialog } from "@/components/create-organization-dialog";
 import { DevSidebarGroup } from "@/components/dev-sidebar-group";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -57,7 +58,11 @@ import {
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
-import { MEMBER_HOME, openOrganization } from "@/lib/account/session-change";
+import {
+  MEMBER_HOME,
+  openOrganization,
+  signInAfterSaving,
+} from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
@@ -70,7 +75,7 @@ import {
   getOrganizationCreationOwner,
   organizationCreationView,
 } from "@/lib/organization/creation-state";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -92,6 +97,32 @@ type SidebarUserMenuProps = {
  * stays identical on both surfaces. */
 export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const t = useTranslations();
+  // The popup unmounts while the member decides what to do with open work.
+  const analytics = useAnalytics();
+  const { isPending: isSwitchPending, mutate: switchOrganization } =
+    useMutation({
+      mutationFn: async (organizationId: string) =>
+        await settleBeforeSessionChange(async (left) =>
+          readQueryResult(
+            await openOrganization({
+              left,
+              organizationId,
+              href: () => MEMBER_HOME,
+            }),
+          ),
+        ),
+      onError: (error) => {
+        notifyUserError(error, t("errors.actionFailed"));
+        analytics.captureError(error, {
+          fingerprintKey: "OrganizationMenuSection:failure",
+          scope: {
+            type: "handler",
+            handlerId: "OrganizationMenuSection:failure",
+          },
+        });
+      },
+    });
+
   const [createOpen, setCreateOpen] = useState(false);
   const queryClient = useQueryClient();
   const creationOwner = getOrganizationCreationOwner(
@@ -189,6 +220,8 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
         </Tooltip>
         <MenuPopup align="end" className="w-56" side="top" sideOffset={8}>
           <OrganizationMenuSection
+            isSwitchPending={isSwitchPending}
+            switchOrganization={switchOrganization}
             onCreate={() => setCreateOpen(true)}
             activeOrganizationId={user.activeOrganizationId}
             role={role}
@@ -309,6 +342,8 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
 };
 
 type OrganizationMenuSectionProps = {
+  isSwitchPending: boolean;
+  switchOrganization: (id: string) => void;
   onCreate: () => void;
   activeOrganizationId: string;
   role: Role | undefined;
@@ -323,42 +358,19 @@ type OrganizationMenuSectionProps = {
  * sidebar reads the active organization and the switchable ones from one cache
  * entry, and therefore one `organization/list` request per route. */
 const OrganizationMenuSection = ({
+  isSwitchPending,
+  switchOrganization,
   onCreate,
   activeOrganizationId,
   role,
   userId,
 }: OrganizationMenuSectionProps) => {
   const t = useTranslations();
-  const analytics = useAnalytics();
   const organizationsQuery = useChromeQuery(organizationListOptions(userId));
   const organizationsView = queryView(organizationsQuery);
   useQueryViewError(organizationsView, "OrganizationMenuSection:query");
   const organizations =
     organizationsView.type === "items" ? organizationsView.items : undefined;
-
-  const { isPending: isSwitchPending, mutate: switchOrganization } =
-    useMutation({
-      mutationFn: async (organizationId: string) =>
-        await settleBeforeSessionChange(async (left) =>
-          readQueryResult(
-            await openOrganization({
-              left,
-              organizationId,
-              href: () => MEMBER_HOME,
-            }),
-          ),
-        ),
-      onError: (error) => {
-        notifyUserError(error, t("errors.actionFailed"));
-        analytics.captureError(error, {
-          fingerprintKey: "OrganizationMenuSection:failure",
-          scope: {
-            type: "handler",
-            handlerId: "OrganizationMenuSection:failure",
-          },
-        });
-      },
-    });
 
   const activeOrganization = organizations?.find(
     (organization) => organization.id === activeOrganizationId,
@@ -376,6 +388,7 @@ const OrganizationMenuSection = ({
         <MenuRadioGroup value={activeOrganizationId}>
           {organizations.map((organization) => (
             <MenuRadioItem
+              closeOnClick
               key={organization.id}
               disabled={isSwitchPending}
               onClick={() => {
@@ -401,6 +414,25 @@ const OrganizationMenuSection = ({
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
+        {activeOrganization.signIn === "company" && (
+          <>
+            <OrganizationSignInNotice
+              purpose="open"
+              organization={activeOrganization.name}
+            />
+            <MenuItem
+              onClick={() =>
+                signInAfterSaving(
+                  window.location.pathname +
+                    window.location.search +
+                    window.location.hash,
+                )
+              }
+            >
+              {t("auth.sso.signInAnotherWay")}
+            </MenuItem>
+          </>
+        )}
       </MenuGroup>
       <MenuItem onClick={onCreate}>
         <PlusIcon />

@@ -2,6 +2,7 @@ import { type InferOk, panic, Result, UnhandledException } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { loadOnce } from "@stll/concurrency/load-once";
 import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
@@ -60,11 +61,17 @@ import {
   releaseCorpusProjectionReservationForQuarantineTx,
   settleCorpusProjectionReservationsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import {
   readCorpusAtAuthoritativePointer,
   readCorpusForRecovery,
   type SizedCorpusAst,
 } from "@/api/lib/legal-search/corpus-storage";
+import {
+  type CorpusTombstoneReader,
+  prefetchCorpusTombstones,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import {
   readLegislationProjectionAst,
   readLegislationProjectionText,
@@ -861,9 +868,41 @@ const NO_STORED_AST = {
   storedAst: { type: "absent" },
 } as const satisfies ProjectionAst;
 
+/** Start each lookup on the window's first packed read. The stream can
+ * look ahead without aging later windows or waiting for the slowest read. */
+export const projectionReadWindows = (
+  page: readonly CorpusProjectionMaterial[],
+  width: number,
+) =>
+  chunkItems(page, width).flatMap((window) => {
+    const keys = window.flatMap(({ family, textS3Key, astS3Key }) => {
+      if (family !== "case_law") {
+        return [];
+      }
+      return astS3Key === null ? [textS3Key] : [textS3Key, astS3Key];
+    });
+    const prime = loadOnce(async () => {
+      // Malformed pointers still fail their owning reads.
+      const valid = keys.filter((key) =>
+        Result.try(() => parseCorpusLocation(key)).isOk(),
+      );
+      // Cache the ordinary reader on failure so later members cannot retry the batch.
+      const result = await Result.tryPromise(
+        async () => await prefetchCorpusTombstones(valid, readCorpusTombstones),
+      );
+      return result.unwrapOr(readCorpusTombstones);
+    });
+    const readTombstones: CorpusTombstoneReader = async (locations) => {
+      const primed = await prime();
+      return await primed(locations);
+    };
+    return window.map((material) => ({ material, readTombstones }));
+  });
+
 export const loadCorpusProjectionPayload = async (
   runInTransaction: ProjectionTransactionRunner,
   material: CorpusProjectionMaterial,
+  readTombstones: CorpusTombstoneReader,
 ) =>
   await Result.gen(async function* () {
     // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one projection step's own reread, under that step's transaction
@@ -886,7 +925,9 @@ export const loadCorpusProjectionPayload = async (
       read: async (storedKey) => {
         const owner = await materialFor(storedKey, material.textS3Key);
         return owner.family === "case_law"
-          ? await readAdmittedCaseLawText(owner.payloadOwner, storedKey)
+          ? await readAdmittedCaseLawText(owner.payloadOwner, storedKey, {
+              readTombstones,
+            })
           : await readLegislationProjectionText(storedKey);
       },
       rereadStoredKey: async () => (await current())?.textS3Key ?? null,
@@ -911,7 +952,7 @@ export const loadCorpusProjectionPayload = async (
                 ? await readAdmittedCaseLawSizedAst(
                     owner.payloadOwner,
                     storedKey,
-                    { report },
+                    { report, readTombstones },
                   )
                 : await readLegislationProjectionAst(storedKey, report);
             },
@@ -1233,6 +1274,7 @@ type LoadCorpusProjectionRevisionBlockOptions = {
   /** Records the synchronous build's share of the payload window. */
   recordBuildMs: (elapsedMs: number) => void;
   payloadReader: CorpusProjectionPayloadReader;
+  readTombstones: CorpusTombstoneReader;
 };
 
 /** Read a reserved revision's payload and build its block. */
@@ -1242,6 +1284,7 @@ export const loadCorpusProjectionRevisionBlock = async ({
   nowMs,
   recordBuildMs,
   payloadReader,
+  readTombstones,
 }: LoadCorpusProjectionRevisionBlockOptions): Promise<
   Result<CorpusProjectionRevisionBlock, CorpusProjectionRevisionBuildFailure>
 > => {
@@ -1249,7 +1292,8 @@ export const loadCorpusProjectionRevisionBlock = async ({
   // would classify as a transient `payload_unavailable` and retry forever
   // instead of blocking.
   const payload = await Result.tryPromise({
-    try: async () => await payloadReader(runInTransaction, material),
+    try: async () =>
+      await payloadReader(runInTransaction, material, readTombstones),
     catch: (cause: unknown) => cause,
   });
   if (payload.isErr()) {

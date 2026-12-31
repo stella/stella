@@ -1,8 +1,13 @@
-import type { ReactNode } from "react";
+import { useImperativeHandle } from "react";
+import type { ReactNode, Ref } from "react";
 
+import { plugin } from "bun";
 import { mock } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import type { StoredSession } from "@/connection/session";
+import type { OpenAuthSession } from "@/connection/sign-in";
+import { webCrypto } from "@/connection/test-support/web-crypto";
 
 const unused = async (): Promise<never> =>
   await Promise.reject(new TypeError("unused"));
@@ -13,24 +18,110 @@ const unused = async (): Promise<never> =>
  * `await import`. What it holds is read when asked, so a test sets it before.
  */
 export const device: {
+  /** What the screen reader was asked to say, in order. */
+  readonly announced: string[];
   /** Hears the app go to the background and come back. */
   readonly appStateListeners: Set<(state: string) => void>;
+  /** Writes the clipboard; null in a build that cannot, decided at import. */
+  copy: ((text: string) => Promise<void>) | null;
+  /** What the person does on the server's sign-in page; closes it by default. */
+  openAuthSession: OpenAuthSession;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
+  /** How tall any view says it is; the screen is 800 points tall. */
+  viewHeight: number;
 } = {
+  announced: [],
   appStateListeners: new Set(),
+  copy: null,
+  openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
   session: null,
+  viewHeight: 400,
 };
 
 const Shown = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
 const Nothing = () => null;
+type PressedProps = {
+  accessibilityLabel?: string;
+  accessibilityState?: { expanded?: boolean };
+  children?: ReactNode;
+  disabled?: boolean;
+  onPress?: () => void;
+};
+const Pressed = ({
+  accessibilityLabel,
+  accessibilityState,
+  children,
+  disabled,
+  onPress,
+}: PressedProps) => (
+  // oxlint-disable-next-line no-native-ui/no-native-button -- stands in for the platform's Pressable, which Button itself is built on
+  <button
+    aria-expanded={accessibilityState?.expanded}
+    aria-label={accessibilityLabel}
+    disabled={disabled}
+    onClick={onPress}
+    type="button"
+  >
+    {children}
+  </button>
+);
+/** A line of text, which the platform lets a person press too. */
+const Worded = (props: PressedProps) =>
+  props.onPress === undefined ? (
+    <div>{props.children}</div>
+  ) : (
+    <Pressed {...props} />
+  );
+
+// React Native defines it before any module runs.
+Reflect.set(globalThis, "__DEV__", false);
+
+// The phone's bundler picks the native file behind these names; bun, the web's.
+plugin({
+  name: "native-ui",
+  setup: (build) => {
+    build.onResolve({ filter: /^@stll\/ui\/(?:list|text)$/u }, ({ path }) => ({
+      path: fileURLToPath(
+        new URL(
+          `../../../../packages/ui/src/components/${path.slice("@stll/ui/".length)}.native.tsx`,
+          import.meta.url,
+        ),
+      ),
+    }));
+  },
+});
+
+type Measure = (
+  told: (x: number, y: number, width: number, height: number) => void,
+) => void;
+const Measured = ({
+  children,
+  ref,
+}: {
+  children?: ReactNode;
+  ref?: Ref<{ measure: Measure }>;
+}) => {
+  useImperativeHandle(ref, () => ({
+    measure: (told) => {
+      told(0, 0, 400, device.viewHeight);
+    },
+  }));
+  return <div>{children}</div>;
+};
 
 void mock.module("react-native", () => ({
+  AccessibilityInfo: {
+    announceForAccessibilityWithOptions: (announcement: string) => {
+      device.announced.push(announcement);
+    },
+  },
   ActionSheetIOS: {},
   Alert: {},
+  Animated: { Value: Object, View: Shown },
   AppState: {
     addEventListener: (_type: string, listener: (state: string) => void) => {
       device.appStateListeners.add(listener);
@@ -39,19 +130,27 @@ void mock.module("react-native", () => ({
     currentState: "active",
   },
   FlatList: Nothing,
+  I18nManager: { isRTL: false },
   Image: Nothing,
   Linking: {},
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   Platform: {
     OS: "ios",
     select: (values: Record<string, unknown>) => values["ios"],
   },
+  Pressable: Pressed,
   RefreshControl: Nothing,
   ScrollView: Shown,
   Share: {},
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
-  View: Shown,
+  Text: Worded,
+  View: Measured,
   useColorScheme: () => "light",
-  useWindowDimensions: () => ({ height: 800, width: 400 }),
+  useWindowDimensions: () => ({ fontScale: 1, height: 800, width: 400 }),
+}));
+void mock.module("@expo/ui/jetpack-compose", () => ({
+  DateTimePicker: Nothing,
+  Host: Shown,
 }));
 void mock.module("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
@@ -78,7 +177,10 @@ void mock.module("@expo/vector-icons/createIconSet", () => ({
 }));
 void mock.module("expo", () => ({
   requireNativeView: () => Nothing,
-  requireOptionalNativeModule: () => null,
+  requireOptionalNativeModule: (name: string) =>
+    name === "QuickDictation" && device.copy !== null
+      ? { copy: async (text: string) => await device.copy?.(text) }
+      : null,
 }));
 void mock.module("expo-asset", () => ({ Asset: {} }));
 void mock.module("expo-audio", () => ({
@@ -99,7 +201,8 @@ void mock.module("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   aesDecryptAsync: unused,
   aesEncryptAsync: unused,
-  digest: unused,
+  digest: async (_algorithm: string, input: Uint8Array<ArrayBuffer>) =>
+    (await webCrypto.sha256(input)).buffer,
   digestStringAsync: async (_algorithm: string, content: string) =>
     await Promise.resolve(content),
   getRandomBytes: (size: number) => new Uint8Array(size),
@@ -164,7 +267,8 @@ void mock.module("expo-secure-store", () => ({
   setItemAsync: async () => await Promise.resolve(),
 }));
 void mock.module("expo-web-browser", () => ({
-  openAuthSessionAsync: async () => await Promise.resolve({ type: "cancel" }),
+  openAuthSessionAsync: async (authorizeUrl: string, redirectUri: string) =>
+    await device.openAuthSession(authorizeUrl, redirectUri),
 }));
 void mock.module("expo/fetch", () => ({
   fetch: async () => await device.openEventStream(),

@@ -222,7 +222,7 @@ test("an add sent again after a lost reply keeps its key, the next add gets its 
     await waitFor(() => expect(writes).toHaveLength(1));
     answer.reject(new TypeError("Failed to fetch"));
     await act(async () => {
-      expect(await lost).toBeInstanceOf(Error);
+      expect(await lost).toMatchObject({ transportKind: "network" });
     });
     answer = Promise.withResolvers<Response>();
     answer.resolve(Response.json({ id: "membership-added" }));
@@ -259,7 +259,7 @@ test("a refused add leaves membership readers and matters current", async () => 
       Response.json({ message: "Member cannot be added" }, { status: 409 }),
     );
     await act(async () => {
-      expect(await failure).toBeInstanceOf(Error);
+      expect(await failure).toMatchObject({ status: 409 });
     });
     expect(state.client.getQueryState(state.own.queryKey)?.isInvalidated).toBe(
       false,

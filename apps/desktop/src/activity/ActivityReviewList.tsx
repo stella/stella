@@ -617,11 +617,10 @@ const EntryEditor = ({
             {suggestion.type === "matched" ? (
               <WorkedMinutesField
                 disabled={editingDisabledReason !== undefined}
-                onChange={(workedMinutes) =>
-                  narratives.update(suggestion, { workedMinutes })
-                }
+                onChange={(change) => narratives.update(suggestion, change)}
                 recordedMinutes={suggestion.workedMinutes}
                 workedMinutes={edit.workedMinutes}
+                workedText={edit.workedText}
               />
             ) : (
               <span className="tabular-nums">{minutesLabel(worked)}</span>
@@ -908,7 +907,6 @@ const ManualEntry = ({
     }),
   );
   const suggestion = manualSuggestion({
-    drafted: session.review.draftedEntries,
     id,
     range,
     segments: session.review.day.segments,
@@ -1019,6 +1017,7 @@ const ReviewNotices = ({
       ) : null}
       <MatterLearningNotice day={review.day} learning={review.learning} />
       <SubmissionFeedback
+        closed={session.closed}
         errorMessage={session.errorMessage}
         onRetry={() => {
           if (session.submission.type === "retry") {

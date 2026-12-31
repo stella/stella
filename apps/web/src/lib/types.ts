@@ -88,8 +88,10 @@ type PlaybookVerdictTool = {
 // the response, instead of silently drifting out of sync.
 export type WorkspaceProperty = Omit<
   WorkspacePropertyWire,
-  "id" | "workspaceId" | "tool" | "kinds" | "role" | "content"
+  "id" | "workspaceId" | "tool" | "kinds" | "role" | "content" | "updatedAt"
 > & {
+  /** Synthetic display columns have no stored revision. */
+  updatedAt?: WorkspacePropertyWire["updatedAt"];
   id: PropertyId;
   workspaceId: WorkspaceId;
   /**
@@ -243,6 +245,7 @@ export type WorkspaceView<T extends ViewLayoutType = ViewLayoutType> = {
   id: string;
   name: string;
   layout: Extract<ViewLayout, { type: T }>;
+  unknownFilterCount?: number | undefined;
   position: number;
   createdAt: string;
 };

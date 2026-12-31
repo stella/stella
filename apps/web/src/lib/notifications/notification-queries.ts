@@ -1,11 +1,18 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import {
+  NOTIFICATION_ENTITY_TYPES,
+  NOTIFICATION_KINDS,
+  notificationItemKey,
+} from "@stll/api-contract/notifications";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { firstNotificationPage } from "@stll/ui/notification-history";
 
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { captureQueryError } from "@/lib/errors/query-result";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -24,6 +31,10 @@ const notificationKeys = {
     [...notificationKeys.all(key), "task-mute-states"] as const,
 };
 
+// Prefetch, older pages and realtime refreshes share this visit. Keep the
+// unrecognized values here only. Analytics receives just the field name.
+const reportedFields = clientKeyedState(() => new Set<string>());
+
 /**
  * The bell's history, newest first.
  *
@@ -40,13 +51,59 @@ export const notificationsOptions = ({
     infiniteQueryOptions({
       queryKey: notificationKeys.list({ organizationId, userId }),
       initialPageParam: stringCursorSeed(),
-      queryFn: async ({ pageParam, signal }) =>
-        unwrapApiResponse(
+      queryFn: async ({ client, queryKey, pageParam, signal }) => {
+        const reported = reportedFields(client, queryKey);
+        const reportOnce = (field: "kind" | "entityType", value: string) => {
+          const key = `${field}:${value}`;
+          if (reported.has(key)) {
+            return;
+          }
+          reported.add(key);
+          captureQueryError(
+            new Error(`Unsupported notification fields: ${field}`),
+            {
+              fingerprintKey: "NotificationBell:unsupported",
+              scope: {
+                type: "handler",
+                handlerId: "NotificationBell:unsupported",
+              },
+            },
+          );
+        };
+        const page = unwrapApiResponse(
           await api.notifications.get({
             query: { ...(pageParam ? { cursor: pageParam } : {}) },
             fetch: { signal },
           }),
-        ),
+        );
+        // Across releases the server may group news this build cannot
+        // describe. Keep one readable row per item and the server's total.
+        const items = page.items.map((row) => {
+          const { entityType } = row;
+          const knownKind = NOTIFICATION_KINDS.includes(row.kind);
+          const knownType =
+            entityType === null ||
+            NOTIFICATION_ENTITY_TYPES.includes(entityType);
+          if (knownKind && knownType) {
+            return row;
+          }
+          if (!knownKind) {
+            reportOnce("kind", row.kind);
+          }
+          if (!knownType) {
+            reportOnce("entityType", entityType);
+          }
+          return {
+            ...row,
+            groupKey: notificationItemKey(row),
+            kind: null,
+            entityType: null,
+            muteState: null,
+            item: { status: "none" as const },
+          };
+        });
+        return { ...page, items };
+      },
       getNextPageParam: ({ nextCursor }) => nextCursor ?? undefined,
     }),
     {

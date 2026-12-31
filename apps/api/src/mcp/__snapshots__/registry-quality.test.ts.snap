@@ -531,7 +531,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -2216,7 +2216,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Create template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Create template is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "annotations": {
       "title": "Create template",
       "destructiveHint": true,
@@ -2233,6 +2233,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -3130,7 +3134,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -3946,6 +3950,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -4006,7 +4015,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -4027,6 +4036,21 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": [
+                "empty"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -4277,7 +4301,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -4300,6 +4324,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -5793,7 +5822,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save task can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save task is confined to the private workspace or a bounded computation."
     },
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "annotations": {
       "title": "Save task",
       "destructiveHint": true,
@@ -5806,6 +5835,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -5814,7 +5847,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to create the task in; required when creating."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -6209,7 +6242,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save clause can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save clause is confined to the private workspace or a bounded computation."
     },
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "annotations": {
       "title": "Save clause",
       "destructiveHint": true,
@@ -6336,6 +6369,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
+        },
         "expected_body": {
           "type": "array",
           "items": {
@@ -6352,7 +6389,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "additionalProperties": {}
           },
           "minItems": 1,
-          "description": "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving."
+          "description": "Require this exact body. Reread on conflict."
         },
         "category_id": {
           "anyOf": [
@@ -7147,7 +7184,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Update reader annotation can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Update reader annotation is confined to the private workspace or a bounded computation."
     },
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "annotations": {
       "title": "Update reader annotation",
       "destructiveHint": true,
@@ -7163,10 +7200,14 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       ],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
-          "description": "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks."
+          "description": "annotationId from list_reader_annotations or chat."
         },
         "change": {
           "description": "One change: { type: body, body } rewrites a comment; { type: color, color } and { type: style, style } restyle a highlight; { type: visibility, visibility } shares or unshares either.",
@@ -8998,10 +9039,10 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
 exports[`MCP registry quality (advanced surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "check_counterparty": "d4927cf73a25d422",
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "configure_template_fields": "cceff9e8c47215f0",
   "create_organization": "baee585f36fe051f",
   "create_reader_annotation": "96d65bdfa8685202",
@@ -9014,7 +9055,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "delete_task": "0bb75d3674088351",
   "delete_time_entry": "aa7b3337581e97b9",
   "describe_capability": "de447808d45031e8",
-  "fetch": "58e8281fc8fdb83e",
+  "fetch": "138ebd7b984c2503",
   "fill_template": "d72492b3333fed46",
   "get_usage": "ea4d10de7624015d",
   "link_matter_contact": "d4e962d1ceb79a16",
@@ -9027,10 +9068,10 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
   "list_playbooks": "edd29041e20c0c34",
-  "list_properties": "20999a2ea128e8ac",
-  "list_reader_annotations": "bd7ef36de850d904",
-  "list_tasks": "8224e6bb1a444c49",
-  "list_templates": "1e5b1c0433b2abc8",
+  "list_properties": "aa0d4051442aaeeb",
+  "list_reader_annotations": "57dc65448d61b45d",
+  "list_tasks": "ef7d5fc805742235",
+  "list_templates": "a296ede7a07800df",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
   "lookup_court_proceeding": "921795aa073400ee",
@@ -9042,28 +9083,28 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "cba9fae3024bd46e",
+  "preview_cited_provision": "f0b8d69d3a4e5df6",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_capability": "800f20c524469791",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_document_review": "4ee39608990ff837",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
   "read_library_section": "af9b18a1813b7132",
-  "read_provision_history": "ef870297877bbd36",
+  "read_provision_history": "9fb09c9a73fc8463",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "1eecbedf14ac4a25",
-  "read_statute_provisions": "d6a233bf83e630c1",
+  "read_statute": "4762d87c3b3aa3ea",
+  "read_statute_provisions": "73200836dad785a0",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "08d1c65c6ca943eb",
+  "resolve_law_citation": "0d9047d9913de887",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_document_review": "c898ef02481a481d",
   "run_playbook": "2b88b16eb8d63576",
@@ -9077,11 +9118,11 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "8ff114e49a80dc08",
+  "search_legislation": "e43e29d4886ec254",
   "search_library": "6e980b728f269981",
   "search_memory": "a2eeb1031fee66b3",
   "set_field_value": "154646e7c6e49d34",
@@ -9626,7 +9667,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -11311,7 +11352,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Create template can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Create template is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "annotations": {
       "title": "Create template",
       "destructiveHint": true,
@@ -11328,6 +11369,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -12225,7 +12270,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -13041,6 +13086,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -13101,7 +13151,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -13122,6 +13172,21 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": [
+                "empty"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -13372,7 +13437,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -13395,6 +13460,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -14888,7 +14958,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save task can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save task is confined to the private workspace or a bounded computation."
     },
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a colleague by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "annotations": {
       "title": "Save task",
       "destructiveHint": true,
@@ -14901,6 +14971,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -14909,7 +14983,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to create the task in; required when creating."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -15217,7 +15291,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save clause can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save clause is confined to the private workspace or a bounded computation."
     },
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "annotations": {
       "title": "Save clause",
       "destructiveHint": true,
@@ -15344,6 +15418,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
+        },
         "expected_body": {
           "type": "array",
           "items": {
@@ -15360,7 +15438,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "additionalProperties": {}
           },
           "minItems": 1,
-          "description": "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving."
+          "description": "Require this exact body. Reread on conflict."
         },
         "category_id": {
           "anyOf": [
@@ -16155,7 +16233,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Update reader annotation can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Update reader annotation is confined to the private workspace or a bounded computation."
     },
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "annotations": {
       "title": "Update reader annotation",
       "destructiveHint": true,
@@ -16171,10 +16249,14 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       ],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
-          "description": "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks."
+          "description": "annotationId from list_reader_annotations or chat."
         },
         "change": {
           "description": "One change: { type: body, body } rewrites a comment; { type: color, color } and { type: style, style } restyle a highlight; { type: visibility, visibility } shares or unshares either.",
@@ -17605,10 +17687,10 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
 exports[`MCP registry quality (default surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "check_counterparty": "d4927cf73a25d422",
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "configure_template_fields": "cceff9e8c47215f0",
   "create_reader_annotation": "96d65bdfa8685202",
   "create_template": "7084d3bdb0c8616c",
@@ -17619,7 +17701,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "delete_reader_annotation": "0bb75d3674088351",
   "delete_task": "0bb75d3674088351",
   "delete_time_entry": "aa7b3337581e97b9",
-  "fetch": "58e8281fc8fdb83e",
+  "fetch": "138ebd7b984c2503",
   "fill_template": "d72492b3333fed46",
   "get_usage": "ea4d10de7624015d",
   "link_matter_contact": "d4e962d1ceb79a16",
@@ -17631,10 +17713,10 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
   "list_playbooks": "edd29041e20c0c34",
-  "list_properties": "20999a2ea128e8ac",
-  "list_reader_annotations": "bd7ef36de850d904",
-  "list_tasks": "8224e6bb1a444c49",
-  "list_templates": "1e5b1c0433b2abc8",
+  "list_properties": "aa0d4051442aaeeb",
+  "list_reader_annotations": "57dc65448d61b45d",
+  "list_tasks": "ef7d5fc805742235",
+  "list_templates": "a296ede7a07800df",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
   "lookup_court_proceeding": "921795aa073400ee",
@@ -17646,25 +17728,25 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "cba9fae3024bd46e",
+  "preview_cited_provision": "f0b8d69d3a4e5df6",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "ef870297877bbd36",
+  "read_provision_history": "9fb09c9a73fc8463",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "1eecbedf14ac4a25",
-  "read_statute_provisions": "d6a233bf83e630c1",
+  "read_statute": "4762d87c3b3aa3ea",
+  "read_statute_provisions": "73200836dad785a0",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "08d1c65c6ca943eb",
+  "resolve_law_citation": "0d9047d9913de887",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
@@ -17677,11 +17759,11 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "8ff114e49a80dc08",
+  "search_legislation": "e43e29d4886ec254",
   "set_field_value": "154646e7c6e49d34",
   "set_practice_jurisdictions": "4e44ee132be91e3c",
   "submit_feedback": "814866a1751f02b0",
@@ -17802,7 +17884,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -18618,6 +18700,11 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -18678,7 +18765,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Set field value can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Set field value is confined to the private workspace or a bounded computation."
     },
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "annotations": {
       "title": "Set field value",
       "destructiveHint": true,
@@ -18699,6 +18786,21 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": [
+                "empty"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -18926,16 +19028,16 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
 
 exports[`MCP registry quality (documents surface) output schema digest snapshot 1`] = `
 {
-  "compare_documents": "4dd3c9e69f79caef",
-  "compare_documents_download": "ac5447d69ddac73a",
+  "compare_documents": "b132e3c5f37c0446",
+  "compare_documents_download": "655e815a4653e25a",
   "delete_document": "0bb75d3674088351",
   "list_documents": "8ddba826f0a849e6",
-  "list_properties": "20999a2ea128e8ac",
+  "list_properties": "aa0d4051442aaeeb",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
   "open_file_comparison": "c409fc9f2fda9718",
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
-  "read_document": "ccda871104330dfa",
+  "read_document": "14385e881d093b20",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "save_document": "88d484032e0d99be",
   "set_field_value": "154646e7c6e49d34",
@@ -19475,7 +19577,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read content across matters does not change state.",
       "openWorldHint": "Read content across matters is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
+    "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more. If missingText is set, name those pages before relying on the text.",
     "annotations": {
       "title": "Read content across matters",
       "destructiveHint": false,
@@ -20795,7 +20897,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "Read document does not change state.",
       "openWorldHint": "Read document is confined to the private workspace or a bounded computation."
     },
-    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. When recognized, citations lists up to 100 legal references in reading order with UTF-16 offsets, resolution and reader paths; pass citations_cursor with nextCitationsCursor for more. The default response also reports contentState and searchIndexState, including missing pages and an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "annotations": {
       "title": "Read document",
       "destructiveHint": false,
@@ -21721,8 +21823,8 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
 
 exports[`MCP registry quality (anonymized surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "26777fa54db690f8",
-  "fetch": "58e8281fc8fdb83e",
+  "case_law_coverage": "c9276b2b902e842b",
+  "fetch": "138ebd7b984c2503",
   "get_usage": "ea4d10de7624015d",
   "list_case_law_courts": "152b6e8f5dd79098",
   "list_clauses": "213014cbbf974bfe",
@@ -21730,36 +21832,36 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
   "list_playbooks": "edd29041e20c0c34",
-  "list_properties": "20999a2ea128e8ac",
-  "list_reader_annotations": "bd7ef36de850d904",
-  "list_tasks": "8224e6bb1a444c49",
-  "list_templates": "1e5b1c0433b2abc8",
+  "list_properties": "aa0d4051442aaeeb",
+  "list_reader_annotations": "57dc65448d61b45d",
+  "list_tasks": "ef7d5fc805742235",
+  "list_templates": "a296ede7a07800df",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "cba9fae3024bd46e",
+  "preview_cited_provision": "f0b8d69d3a4e5df6",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "16d55c04cfdb56f8",
-  "read_content_across_matters": "48abc135201469e1",
-  "read_document": "ccda871104330dfa",
+  "read_content_across_matters": "0b76dca116feb958",
+  "read_document": "14385e881d093b20",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "ef870297877bbd36",
+  "read_provision_history": "9fb09c9a73fc8463",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "1eecbedf14ac4a25",
-  "read_statute_provisions": "d6a233bf83e630c1",
+  "read_statute": "4762d87c3b3aa3ea",
+  "read_statute_provisions": "73200836dad785a0",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "08d1c65c6ca943eb",
+  "resolve_law_citation": "0d9047d9913de887",
   "resolve_rate": "abbcf8f41f0fcd97",
   "search": "c659f1338112ba76",
-  "search_across_matters": "c23ee934d92cafd4",
+  "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "8ff114e49a80dc08",
+  "search_legislation": "e43e29d4886ec254",
   "verify_quote": "3ef175069ea06af5",
 }
 `;
@@ -23278,25 +23380,25 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
 
 exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "fetch": "1124cf7978c47c84",
   "list_case_law_courts": "152b6e8f5dd79098",
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "cba9fae3024bd46e",
+  "preview_cited_provision": "f0b8d69d3a4e5df6",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "ef870297877bbd36",
-  "read_statute": "1eecbedf14ac4a25",
-  "read_statute_provisions": "d6a233bf83e630c1",
+  "read_provision_history": "9fb09c9a73fc8463",
+  "read_statute": "4762d87c3b3aa3ea",
+  "read_statute_provisions": "73200836dad785a0",
   "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "08d1c65c6ca943eb",
+  "resolve_law_citation": "0d9047d9913de887",
   "search": "c659f1338112ba76",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "8ff114e49a80dc08",
+  "search_legislation": "e43e29d4886ec254",
   "verify_quote": "3ef175069ea06af5",
 }
 `;

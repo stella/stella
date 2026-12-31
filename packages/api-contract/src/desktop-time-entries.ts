@@ -3,7 +3,11 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import { API_STORABLE_INSTANT_CHECK, apiDateSchema } from "./api-date";
+import {
+  API_STORABLE_INSTANT_CHECK,
+  apiDateSchema,
+  apiDateTimeSchema,
+} from "./api-date";
 import {
   TIME_ENTRY_ACTIVITY_GROUPS,
   TIME_ENTRY_NARRATIVE_MAX_LENGTH,
@@ -173,33 +177,81 @@ export const desktopTimeEntryBatchSchema = v.strictObject({
 export type DesktopTimeEntryBatch = v.InferOutput<
   typeof desktopTimeEntryBatchSchema
 >;
-export const desktopTimeEntryBatchResponseSchema = v.strictObject({
-  entries: v.pipe(
-    v.array(
-      v.strictObject({
-        id: v.pipe(v.string(), v.maxLength(200)),
-        matterId: v.pipe(v.string(), v.maxLength(200)),
-      }),
-    ),
+const receiptIds = v.strictObject({
+  id: v.pipe(v.string(), v.maxLength(200)),
+  matterId: v.pipe(v.string(), v.maxLength(200)),
+});
+const receiptEntry = v.strictObject({
+  ...receiptIds.entries,
+  /** Undo is offered only for a receipt issued with server support. */
+  undo: v.optional(v.picklist(["available", "removed"])),
+  /** Original version for a conditional undo. Older receipts have none. */
+  updatedAt: v.optional(v.pipe(apiDateTimeSchema, v.maxLength(24))),
+});
+const receiptEntries = <T extends typeof receiptEntry | typeof receiptIds>(
+  entry: T,
+) =>
+  v.pipe(
+    v.array(entry),
     v.minLength(1),
     v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
-  ),
+  );
+export const desktopTimeEntryBatchResponseSchema = v.strictObject({
+  entries: receiptEntries(receiptEntry),
 });
 export type DesktopTimeEntryBatchResponse = v.InferOutput<
   typeof desktopTimeEntryBatchResponseSchema
 >;
 
+const removedBatch = v.strictObject({
+  type: v.literal("removed"),
+  remaining: v.pipe(
+    v.array(
+      v.strictObject({
+        ...receiptEntry.entries,
+        index: v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(0),
+          v.maxValue(DESKTOP_ACTIVITY_REVIEW_LIMIT - 1),
+        ),
+      }),
+    ),
+    v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
+  ),
+  removedEntryIds: v.pipe(
+    v.array(receiptIds.entries.id),
+    v.minLength(1),
+    v.maxLength(DESKTOP_ACTIVITY_REVIEW_LIMIT),
+  ),
+});
+export const desktopTimeEntryBatchReplySchema = v.union([
+  desktopTimeEntryBatchResponseSchema,
+  removedBatch,
+]);
+export const desktopTimeEntryBatchUndoResponseSchema = v.strictObject({
+  type: v.picklist(["removed", "already_removed"]),
+});
+
 export const desktopTimeEntryBatchStatusRequestSchema = v.strictObject({
   idempotencyKey: desktopTimeEntryBatchSchema.entries.idempotencyKey,
+  entries: v.optional(desktopTimeEntryBatchSchema.entries.entries),
 });
 export const DESKTOP_TIME_ENTRY_BATCH_STATUSES = [
   "committed",
   "cancelled",
 ] as const;
 export const desktopTimeEntryBatchStatusSchema = v.variant("type", [
+  removedBatch,
+  v.strictObject({
+    type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
+    entries: receiptEntries(receiptIds),
+  }),
   v.strictObject({
     type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
     ...desktopTimeEntryBatchResponseSchema.entries,
+    /** Only after comparing the original entries. A key alone cannot verify them. */
+    verification: v.literal("entries_matched"),
   }),
   v.strictObject({
     type: v.literal(DESKTOP_TIME_ENTRY_BATCH_STATUSES[1]),

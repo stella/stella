@@ -203,7 +203,11 @@ test(
       row(LEASE).getByText(generated.lease.value ?? "", { exact: true }),
     ).toBeVisible(ready);
     await page
-      .getByRole("button", { name: "Translate answers", exact: true })
+      .locator('[data-slot="workspace-view-toolbar"]')
+      .getByRole("button", { name: "Actions", exact: true })
+      .click(ready);
+    await page
+      .getByRole("menuitem", { name: "Translate answers", exact: true })
       .click(ready);
     await page
       .getByRole("combobox", { name: "Target language" })

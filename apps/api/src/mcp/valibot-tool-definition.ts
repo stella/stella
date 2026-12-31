@@ -356,13 +356,16 @@ const renderOutputSchema = (
   });
 };
 
+type OutputExamplePolicy = "all" | "none" | { omitUnder: string };
+
 export const deriveMcpOutputSchema = (
   schema: v.GenericSchema,
   {
     customSchemaProjection = "none",
     compaction = "equivalent",
     objectUnionDisposition = "compact",
-  }: McpOutputSchemaOptions = {},
+    examples = "all",
+  }: McpOutputSchemaOptions & { examples?: OutputExamplePolicy } = {},
 ): McpToolOutputSchema => {
   const options = {
     customSchemaProjection,
@@ -390,6 +393,7 @@ export const deriveMcpOutputSchema = (
   }
   const published = tolerateOutputWidening(
     compaction === "equivalent" ? nullableAsTypeArray(projected) : projected,
+    examples,
   );
   outputSchemaSources.set(published, () =>
     renderOutputSchema(schema, { ...options, strippedObjects: "as declared" }),
@@ -461,6 +465,7 @@ const EXACT_SUBSCHEMA_KEYWORDS = new Set(["if", "not"]);
  */
 const tolerateOutputWidening = (
   schema: Record<string, unknown>,
+  examples: OutputExamplePolicy = "all",
 ): Record<string, unknown> =>
   Object.fromEntries(
     Object.entries(schema).flatMap(([key, value]): [string, unknown][] => {
@@ -468,6 +473,9 @@ const tolerateOutputWidening = (
         return [];
       }
       if (key === "enum" && isUnknownArray(value)) {
+        if (examples === "none") {
+          return [];
+        }
         const known: unknown = schema["examples"];
         return [
           [
@@ -489,21 +497,33 @@ const tolerateOutputWidening = (
             Object.fromEntries(
               Object.entries(value).map(([name, nested]): [string, unknown] => [
                 name,
-                tolerateOutputWideningIn(nested),
+                tolerateOutputWideningIn(
+                  nested,
+                  typeof examples === "object" && examples.omitUnder === name
+                    ? "none"
+                    : examples,
+                ),
               ]),
             ),
           ],
         ];
       }
-      return [[key, tolerateOutputWideningIn(value)]];
+      return [[key, tolerateOutputWideningIn(value, examples)]];
     }),
   );
 
-const tolerateOutputWideningIn = (value: unknown): unknown => {
+const tolerateOutputWideningIn = (
+  value: unknown,
+  examples: OutputExamplePolicy,
+): unknown => {
   if (Array.isArray(value)) {
-    return value.map((nested: unknown) => tolerateOutputWideningIn(nested));
+    return value.map((nested: unknown) =>
+      tolerateOutputWideningIn(nested, examples),
+    );
   }
-  return isSchemaRecord(value) ? tolerateOutputWidening(value) : value;
+  return isSchemaRecord(value)
+    ? tolerateOutputWidening(value, examples)
+    : value;
 };
 
 /**
@@ -1166,8 +1186,9 @@ export const defineMcpToolInput = <
  */
 export const defineMcpToolOutput = <const TSchema extends v.GenericSchema>(
   outputSchemaSource: TSchema,
+  options?: { examples: OutputExamplePolicy },
 ): McpToolOutputContract<v.InferInput<TSchema>, TSchema, "identity"> => ({
-  outputSchema: deriveMcpOutputSchema(outputSchemaSource),
+  outputSchema: deriveMcpOutputSchema(outputSchemaSource, options),
   outputSchemaSource,
   project: (data) => data,
   projection: "identity",

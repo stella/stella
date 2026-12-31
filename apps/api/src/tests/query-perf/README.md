@@ -23,8 +23,12 @@ Tenant and corpus profiles run in fresh databases cloned from the migrated
 template; each fixture database is dropped after its clients close. The
 corpus is seeded once per run into a kept database (`corpus-template.ts`),
 and each corpus test measures its own clone of it, dropped after the suite. The
-coverage profile uses an isolated schema with a single connection and drops
-it before closing the connection.
+coverage profile grows the indexed decision corpus in one database clone.
+Each size uses a fresh measurement connection and rebuilds counts and pending
+deltas from scratch. The freshness check reads the public population queue,
+so the queue seed and its cleanup also stay in the clone.
+The schema tables use explicit `VACUUM (ANALYZE)` after seeding, with
+autovacuum off for their short lifetime.
 
 - Tenant profiles (`small`, `growth`, `seed.ts`): document search as `stella`
   under row security, with 3,000 and 100,000 documents and 200 matches in
@@ -101,10 +105,19 @@ it before closing the connection.
   and statements may not rise above the committed baseline, and may grow
   between two sizes only by a fixed ratio (`judgeScoreGrowth`), whatever they
   cost at either. A growth over its limit is recorded with its owner and may
-  only shrink. What nobody may open must change no hit, count or order.
+  only shrink. The last step, which only the nightly run measures, records the
+  most a call may read there (`most`, with 1 % to spare) in place of a ratio: a call made cheaper
+  on the small office alone would raise its ratio. What nobody may open must change no hit, count or order.
   The run up to 100,000 open documents needs `GLOBAL_SEARCH_SCORE_FULL=true`;
   without it the last step is left out, and the nightly test runs it. `GLOBAL_SEARCH_SCORE_OUTPUT` names a
   directory for the measured numbers, with the time of each call beside them.
+
+- Owner's approval queue (`approval-queue.test.ts`): the first page and the
+  count an owner reads, as the two routes send them, under row security. One
+  firm has 300 matters, ten approvers and 1,000 submitted entries, ten of them
+  naming an approver outside the matter. Both reads stay within their budgets
+  beside 10,000 and 20,000 approved entries, read the same pages at both, and
+  resolve the matters of each approver once, not once for each entry.
 
 The corpus fixture uses 60,000-row generations and a 120,000-row twin (a 2x
 scale factor); equal reads at both sizes establish the bound independently of
@@ -125,10 +138,14 @@ whose every date precedes its docket filing year. Court facets cover the large
 sources; a fourth source has twenty decisions and no cached facets, exercising
 the exact fallback at both sizes. Every statement the reader issues is captured
 and measured with `EXPLAIN (ANALYZE, BUFFERS)` under the refresh's 30-second
-statement timeout. Combined reads must fit 256 pages and remain constant at
-both sizes. Court rows must sum to the published totals, valid sources retain
-their date endpoints, and rejected dates produce null bounds. The production
-online coverage indexes are installed from their owning DDL exports.
+statement timeout. Its pages are those of the profile's own tables and indexes,
+taken from the table counters around each run: reads inside functions count, and
+the system catalog, which another session's schema changes can make a session
+read again, does not. Combined reads must fit the
+`statement.caseLaw.coverageSources` page budget and remain constant at both
+sizes. Court rows must sum to the published totals, valid sources retain their
+date endpoints, and rejected dates produce null bounds. The production online
+coverage indexes are installed from their owning DDL exports.
 
 A budget marked `overBudget` documents a statement that is over its budget
 while a change is in progress; the suite then requires it to stay over, so the

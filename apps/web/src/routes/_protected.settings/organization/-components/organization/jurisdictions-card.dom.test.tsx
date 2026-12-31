@@ -157,7 +157,9 @@ const mountCard = async (role: "owner" | "member" = "owner") => {
     ).toBe("success");
   });
   // The countries wait behind the row's field, which names the chosen ones.
-  const field = await view.findByRole("button", { name: /^Jurisdictions:/u });
+  const field = await view.findByRole("button", {
+    name: /^Countries you practise in:/u,
+  });
   testing.fireEvent.click(field);
   await view.findByRole("textbox");
   const countryButton = (name: RegExp) => {
@@ -173,17 +175,18 @@ const mountCard = async (role: "owner" | "member" = "owner") => {
   return { client, view, countryButton, field };
 };
 
-// The picker renders a "make primary" star for every selected country once
-// two or more are selected; its pressed state marks the primary one.
 const displayedSelection = (view: ReturnType<typeof testing.render>) =>
-  view.queryAllByLabelText(/^Make .* primary/u).map((star) => ({
-    name: star.getAttribute("aria-label"),
-    isPrimary: star.getAttribute("aria-pressed") === "true",
-  }));
+  testing
+    .within(view.getByRole("dialog"))
+    .getAllByRole("button", { pressed: true })
+    .map((row) => ({
+      name: row.textContent,
+      isPrimary: row.getAttribute("aria-current") === "true",
+    }));
 
 const EXPECTED_DISPLAY = [
-  { name: "Make Czechia primary", isPrimary: true },
-  { name: "Make Slovakia primary", isPrimary: false },
+  { name: "CzechiaMain", isPrimary: true },
+  { name: "SlovakiaSK", isPrimary: false },
 ];
 
 const nextWrite = async (index: number) => {
@@ -326,7 +329,10 @@ test("a change from an older list keeps the countries a colleague added", async 
     ),
   );
 
-  testing.fireEvent.click(view.getByLabelText("Make Slovakia primary"));
+  const makeMain = view.getByLabelText("Make main: Slovakia");
+  makeMain.focus();
+  testing.fireEvent.click(makeMain);
+  expect(document.activeElement === countryButton(/^Slovakia/u)).toBe(true);
   const starred = await nextWrite(1);
   expect(starred.body).toEqual({ add: [], remove: [], primary: "SK" });
   await commit(starred);
@@ -343,6 +349,7 @@ test("the field names the chosen countries, the primary one first", async () => 
   server.practiceJurisdictions = [{ countryCode: "SK", isPrimary: false }, CZ];
   const { client, field } = await mountCard();
   expect(field.textContent).toBe("Czechia and Slovakia");
+  expect(testing.screen.queryByLabelText("Make main: Czechia")).toBeNull();
   client.clear();
 });
 
@@ -381,5 +388,17 @@ test("members without organizationSettings update permission cannot edit jurisdi
   testing.fireEvent.click(czButton);
   await drain();
   expect(writes).toHaveLength(0);
+  client.clear();
+});
+
+test("the field counts more countries and reads every name aloud", async () => {
+  server.practiceJurisdictions = [
+    { countryCode: "SK", isPrimary: false },
+    CZ,
+    { countryCode: "DE", isPrimary: false },
+  ];
+  const { client, field } = await mountCard();
+  expect(field.textContent).toBe("Czechia and Slovakia +1");
+  expect(field.getAttribute("aria-label")).toContain("Germany");
   client.clear();
 });

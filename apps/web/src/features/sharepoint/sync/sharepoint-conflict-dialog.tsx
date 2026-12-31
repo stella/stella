@@ -31,6 +31,7 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { SharepointAccessWarningStep } from "@/features/sharepoint/sharepoint-access-warning-dialog";
 import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
@@ -289,7 +290,12 @@ const compareConflictVersions = async ({
       }),
     );
   }
-  return Result.ok(result.file.versionNumber);
+  return Result.ok({
+    versionNumber: result.file.versionNumber,
+    unresolvedCount: countUnresolvedTrackedChanges(
+      result.unresolvedTrackedChanges,
+    ),
+  });
 };
 
 type ConflictDecisionOptions = {
@@ -361,8 +367,14 @@ const useConflictDecision = ({
           stellaToast.add({
             type: "success",
             title: t("sharepoint.conflict.compared", {
-              versionNumber: comparedVersion ?? 0,
+              versionNumber: comparedVersion?.versionNumber ?? 0,
             }),
+            description:
+              comparedVersion !== null && comparedVersion.unresolvedCount > 0
+                ? t("sharepoint.conflict.comparedUnresolved", {
+                    count: comparedVersion.unresolvedCount,
+                  })
+                : undefined,
           });
           break;
         case SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth:
@@ -763,7 +775,7 @@ const LinkedEditorNotice = ({
           <ReviewOutOfDateNotice
             {...(notice === SHAREPOINT_EDITOR_NOTICE.conflict
               ? {
-                  actionLabel: t("sharepoint.conflict.choose"),
+                  actionLabel: t("common.choose"),
                   onAction: () => conflictPrompt.onOpenChange(true),
                 }
               : {})}
@@ -810,7 +822,7 @@ export const SharepointConflictEntry = ({
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs">{t("sharepoint.conflict.notice")}</p>
           <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-            {t("sharepoint.conflict.choose")}
+            {t("common.choose")}
           </Button>
         </div>
       )}

@@ -24,6 +24,10 @@ use crate::window_placement::WorkArea;
 pub const ONBOARDING_WINDOW_LABEL: &str = "onboarding";
 /// Payload-free: the window re-reads the snapshot.
 pub const CHANGED_EVENT: &str = "onboarding-changed";
+/// Emitted to the setup window when the clipboard shortcut is pressed while
+/// Try it is in front, so the practice scene opens instead of the real
+/// clipboard window.
+pub const SHORTCUT_PRACTICE_EVENT: &str = "onboarding-clipboard-shortcut";
 const PROGRESS_FILE_NAME: &str = "onboarding-v1.json";
 const HISTORY_FILE_NAME: &str = "onboarding-history-v1.json";
 /// The setup window's size. The browser harness reads these lines and
@@ -113,8 +117,6 @@ pub fn visible_steps(context: FlowContext, current: Step) -> Vec<Step> {
 pub enum Input {
   Continue,
   Back,
-  /// The clipboard shortcut fired: the only way Try it succeeds.
-  ShortcutPressed,
 }
 
 /// The step after `input`. A step that is not visible (a stale resume point)
@@ -130,10 +132,6 @@ pub fn next_step(current: Step, input: Input, context: FlowContext) -> Step {
       .checked_sub(1)
       .and_then(|previous| steps.get(previous).copied())
       .unwrap_or(current),
-    Input::ShortcutPressed if current == Step::TryIt => {
-      steps.get(index + 1).copied().unwrap_or(current)
-    }
-    Input::ShortcutPressed => current,
   }
 }
 
@@ -294,10 +292,27 @@ pub fn remember_granted(granted: &mut Vec<Permission>, rows: &[PermissionRow]) {
   }
 }
 
+/// Forgets the listed permissions the user leaves off. One that was turned off
+/// after the list was made stays remembered, so setup still asks about it.
+pub fn forget_declined(
+  granted: &mut Vec<Permission>,
+  listed: &[Permission],
+  rows: &[PermissionRow],
+) {
+  let still_off = revoked(granted, rows);
+  granted.retain(|permission| {
+    !(listed.contains(permission) && still_off.contains(permission))
+  });
+}
+
 pub struct Onboarding {
   progress: Progress,
   /// The step the last snapshot reported; kept for this run only.
   shown: Option<Step>,
+  /// True only while the mounted Try it practice page has confirmed it is
+  /// listening for `SHORTCUT_PRACTICE_EVENT`. Cleared on unmount, page load
+  /// start, window destroy, and leaving Try it.
+  practice_ready: bool,
   preference: DevicePreference,
   history: SetupHistory,
   history_preference: DevicePreference,
@@ -325,6 +340,7 @@ impl Onboarding {
       history,
       history_preference,
       mode: Mode::Tour,
+      practice_ready: false,
       progress,
       shown: None,
       preference,
@@ -670,6 +686,11 @@ pub fn show(app: &AppHandle) {
     LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
   );
   let builder = builder.on_page_load(|window, payload| {
+    if let Some(state) = window.app_handle().try_state::<OnboardingState>()
+      && let Ok(mut onboarding) = state.lock()
+    {
+      onboarding.on_page_load_event(payload.event());
+    }
     if payload.event() != PageLoadEvent::Finished {
       return;
     }
@@ -689,6 +710,11 @@ pub fn show(app: &AppHandle) {
       let handle = app.clone();
       window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
+          if let Some(state) = handle.try_state::<OnboardingState>()
+            && let Ok(mut onboarding) = state.lock()
+          {
+            onboarding.on_window_destroyed();
+          }
           set_window_state(&handle, SetupWindow::Closed);
           crate::clipboard_shortcut::resume_after_window_closed(&handle);
         }
@@ -712,24 +738,108 @@ fn close_window(app: &AppHandle) -> Result<(), String> {
   }
 }
 
-/// Called by the shortcut handler. Only an open setup window on Try it takes
-/// the press; with setup closed the shortcut is ordinary use, not the tour.
-pub fn shortcut_pressed(app: &AppHandle) {
-  if window_state() == SetupWindow::Closed {
-    return;
+impl Onboarding {
+  /// Whether this onboarding state is currently showing Try it in an active tour.
+  fn is_showing_try_it(&self) -> bool {
+    self.mode == Mode::Tour
+      && !matches!(self.progress, Progress::Completed)
+      && self.shown == Some(Step::TryIt)
   }
-  let app = app.clone();
-  tauri::async_runtime::spawn(async move {
-    if apply(&app, Step::TryIt, Input::ShortcutPressed)
-      .await
-      .is_ok()
-    {
-      crate::logging::best_effort(
-        app.emit_to(ONBOARDING_WINDOW_LABEL, CHANGED_EVENT, ()),
-        "emit onboarding change",
-      );
+
+  /// Sets whether the mounted Try it page is ready for shortcut capture.
+  /// `true` only counts while Try it is the shown step of an open tour.
+  pub(crate) fn set_practice_ready(&mut self, ready: bool) {
+    self.practice_ready = ready && self.is_showing_try_it();
+  }
+
+  pub(crate) fn clear_practice_ready(&mut self) {
+    self.practice_ready = false;
+  }
+
+  pub(crate) fn on_page_load_event(&mut self, event: PageLoadEvent) {
+    if event == PageLoadEvent::Started {
+      self.clear_practice_ready();
     }
-  });
+  }
+
+  pub(crate) fn on_window_destroyed(&mut self) {
+    self.clear_practice_ready();
+  }
+
+  pub(crate) fn on_step_transition(&mut self, current: Step, next: Step) {
+    let progress = resumed(self.progress, next);
+    if progress != self.progress {
+      self.save(progress);
+    }
+    if next != current {
+      self.shown = Some(next);
+      self.clear_practice_ready();
+    }
+  }
+
+  pub(crate) fn on_restart(&mut self) {
+    self.mode = Mode::Tour;
+    self.shown = None;
+    self.clear_practice_ready();
+    let progress = restarted(self.progress);
+    self.save(progress);
+  }
+
+  pub(crate) fn captures_shortcut(&self) -> bool {
+    should_capture_shortcut(
+      self.mode == Mode::Tour,
+      self.progress,
+      self.shown,
+      self.practice_ready,
+    )
+  }
+}
+
+#[tauri::command]
+pub fn onboarding_set_try_it_ready(app: AppHandle, ready: bool) -> Result<(), String> {
+  let state = app.state::<OnboardingState>();
+  locked(&state)?.set_practice_ready(ready);
+  Ok(())
+}
+
+/// Pure decision for whether a clipboard shortcut press belongs to the
+/// Try it practice step rather than the real clipboard window.
+pub(crate) const fn should_capture_shortcut(
+  is_tour: bool,
+  progress: Progress,
+  shown: Option<Step>,
+  practice_ready: bool,
+) -> bool {
+  is_tour
+    && !matches!(progress, Progress::Completed)
+    && matches!(shown, Some(Step::TryIt))
+    && practice_ready
+}
+
+/// Called by the shortcut handler. While the setup window is visible,
+/// focused, showing Try it, and the mounted practice page has confirmed it is
+/// ready, the press opens the practice clipboard on that page instead of the
+/// real clipboard window.
+pub fn try_capture_shortcut(app: &AppHandle) -> bool {
+  let Some(window) = app.get_webview_window(ONBOARDING_WINDOW_LABEL) else {
+    return false;
+  };
+  if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
+    return false;
+  }
+  let Some(state) = app.try_state::<OnboardingState>() else {
+    return false;
+  };
+  let captured = state
+    .lock()
+    .is_ok_and(|onboarding| onboarding.captures_shortcut());
+  if captured {
+    crate::logging::best_effort(
+      app.emit_to(ONBOARDING_WINDOW_LABEL, SHORTCUT_PRACTICE_EVENT, ()),
+      "emit onboarding clipboard shortcut practice",
+    );
+  }
+  captured
 }
 
 async fn apply(app: &AppHandle, from: Step, input: Input) -> Result<(), String> {
@@ -742,15 +852,9 @@ async fn apply(app: &AppHandle, from: Step, input: Input) -> Result<(), String> 
   if onboarding.progress == Progress::Completed {
     return Ok(());
   }
-  if input == Input::ShortcutPressed && onboarding.shown != Some(Step::TryIt) {
-    return Ok(());
-  }
   let current = on_screen(onboarding.step(), onboarding.shown, context);
   let next = resolve(current, from, input, context);
-  let progress = resumed(onboarding.progress, next);
-  if progress != onboarding.progress {
-    onboarding.save(progress);
-  }
+  onboarding.on_step_transition(current, next);
   drop(onboarding);
   Ok(())
 }
@@ -851,8 +955,9 @@ pub async fn onboarding_complete(
   close_window(&app)
 }
 
-/// Closes a fix or an introduction. A permission still off is forgotten so
-/// setup does not ask again at every launch; an introduction is not repeated.
+/// Closes a fix or an introduction. A permission the fix listed and that is
+/// still off is forgotten, so setup does not ask again at every launch; an
+/// introduction is not repeated.
 #[tauri::command]
 pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
   let rows = permission_rows(&app).await?;
@@ -862,11 +967,8 @@ pub async fn onboarding_dismiss(app: AppHandle) -> Result<(), String> {
     let mode = onboarding.mode.clone();
     onboarding.update_history(|progress| match mode {
       Mode::Tour => {}
-      Mode::Fix { .. } => {
-        let still_off = revoked(&progress.granted, &rows);
-        progress
-          .granted
-          .retain(|permission| !still_off.contains(permission));
+      Mode::Fix { permissions } => {
+        forget_declined(&mut progress.granted, &permissions, &rows);
       }
       Mode::Introduce { feature } => record_introduced(progress, feature),
     });
@@ -899,10 +1001,7 @@ pub async fn onboarding_restart(app: AppHandle) -> Result<(), String> {
   {
     let state = app.state::<OnboardingState>();
     let mut onboarding = locked(&state)?;
-    onboarding.mode = Mode::Tour;
-    onboarding.shown = None;
-    let progress = restarted(onboarding.progress);
-    onboarding.save(progress);
+    onboarding.on_restart();
   }
   crate::logging::best_effort(
     app.emit_to(ONBOARDING_WINDOW_LABEL, CHANGED_EVENT, ()),
@@ -1083,7 +1182,7 @@ mod tests {
       Step::TryIt
     }
   }
-  const INPUTS: [Input; 3] = [Input::Continue, Input::Back, Input::ShortcutPressed];
+  const INPUTS: [Input; 2] = [Input::Continue, Input::Back];
 
   /// Every input sequence of length `depth` from Welcome, deterministically.
   fn walks(depth: usize) -> Vec<Vec<Input>> {
@@ -1139,20 +1238,73 @@ mod tests {
   }
 
   #[test]
-  fn try_it_succeeds_only_by_the_shortcut_or_an_explicit_continue() {
+  fn try_it_advances_on_explicit_continue() {
     for context in CONTEXTS {
-      assert_eq!(
-        next_step(Step::TryIt, Input::ShortcutPressed, context),
-        after_try_it(context)
-      );
       assert_eq!(
         next_step(Step::TryIt, Input::Continue, context),
         after_try_it(context)
       );
-      for step in Step::ALL.into_iter().filter(|step| *step != Step::TryIt) {
-        assert_eq!(next_step(step, Input::ShortcutPressed, context), step);
-      }
     }
+  }
+
+  #[test]
+  fn shortcut_capture_requires_practice_ready_and_clears_on_every_teardown() {
+    let make_try_it = || Onboarding {
+      history: SetupHistory::default(),
+      history_preference: DevicePreference::in_app_data(HISTORY_FILE_NAME),
+      mode: Mode::Tour,
+      practice_ready: false,
+      progress: Progress::FirstRun {
+        resume: Step::TryIt,
+      },
+      shown: Some(Step::TryIt),
+      preference: DevicePreference::in_app_data(PROGRESS_FILE_NAME),
+    };
+
+    // 1. Not ready until set_practice_ready(true) is called on Try it.
+    let mut onboarding = make_try_it();
+    assert!(!onboarding.captures_shortcut());
+    onboarding.set_practice_ready(true);
+    assert!(onboarding.captures_shortcut());
+
+    // 2. Real page load start handler clears capture.
+    onboarding.on_page_load_event(PageLoadEvent::Started);
+    assert!(!onboarding.captures_shortcut());
+
+    // 3. Real window destroyed handler clears capture.
+    onboarding.set_practice_ready(true);
+    assert!(onboarding.captures_shortcut());
+    onboarding.on_window_destroyed();
+    assert!(!onboarding.captures_shortcut());
+
+    // 4. Real step transition handler clears capture.
+    onboarding.set_practice_ready(true);
+    assert!(onboarding.captures_shortcut());
+    onboarding.on_step_transition(Step::TryIt, Step::Dictation);
+    assert!(!onboarding.captures_shortcut());
+    // set_practice_ready(true) is ignored while another step is shown.
+    onboarding.set_practice_ready(true);
+    assert!(!onboarding.captures_shortcut());
+
+    // 5. Real restart handler clears capture.
+    let mut onboarding = make_try_it();
+    onboarding.set_practice_ready(true);
+    assert!(onboarding.captures_shortcut());
+    onboarding.on_restart();
+    assert!(!onboarding.captures_shortcut());
+
+    // 6. set_practice_ready(true) is ignored when tour is completed or not Tour mode.
+    let mut completed = make_try_it();
+    completed.progress = Progress::Completed;
+    completed.set_practice_ready(true);
+    assert!(!completed.captures_shortcut());
+
+    let mut intro = make_try_it();
+    intro.mode = Mode::Introduce {
+      feature: Introduction::ActivityTimeline,
+    };
+    intro.set_practice_ready(true);
+    assert!(!intro.captures_shortcut());
   }
 
   #[test]
@@ -1196,23 +1348,6 @@ mod tests {
           step = resolve(step, from, input, context);
           assert_eq!(resolve(step, from, input, context), step, "{context:?}");
         }
-      }
-    }
-  }
-
-  #[test]
-  fn the_shortcut_moves_the_flow_only_from_try_it() {
-    for context in CONTEXTS {
-      for step in Step::ALL {
-        let expected = if step == Step::TryIt {
-          after_try_it(context)
-        } else {
-          step
-        };
-        assert_eq!(
-          resolve(step, Step::TryIt, Input::ShortcutPressed, context),
-          expected
-        );
       }
     }
   }
@@ -1509,6 +1644,41 @@ mod tests {
       &rows(&[(Permission::Notifications, PermissionStatus::Granted)]),
     );
     assert_eq!(granted, before);
+  }
+
+  #[test]
+  fn declining_forgets_only_the_listed_permissions_that_are_still_off() {
+    // Notifications: listed and left off. Accessibility: listed and turned
+    // back on. Microphone: turned off after the list was made.
+    let mut granted = vec![
+      Permission::Notifications,
+      Permission::Accessibility,
+      Permission::Microphone,
+    ];
+    let current = rows(&[
+      (Permission::Notifications, PermissionStatus::Denied),
+      (Permission::Accessibility, PermissionStatus::Granted),
+      (Permission::Microphone, PermissionStatus::Denied),
+    ]);
+    forget_declined(
+      &mut granted,
+      &[Permission::Notifications, Permission::Accessibility],
+      &current,
+    );
+    assert_eq!(
+      granted,
+      vec![Permission::Accessibility, Permission::Microphone]
+    );
+    let history = SetupHistory {
+      granted,
+      ..SetupHistory::default()
+    };
+    assert_eq!(
+      launch_mode(Progress::Completed, &history, &current),
+      Some(Mode::Fix {
+        permissions: vec![Permission::Microphone]
+      })
+    );
   }
 
   const SCREEN: WorkArea = WorkArea {

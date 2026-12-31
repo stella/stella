@@ -60,6 +60,9 @@ export const switcherViews = <V extends { layout: { type: string } }>(
 ): V[] =>
   avtEnabled ? [...views] : views.filter((view) => view.layout.type !== "avt");
 
+/** Names the emails that were not filed, within a matter's correspondence. */
+export const UNFILED_EMAILS_ANCHOR = "unfiled-emails";
+
 /**
  * The view that lists a matter's correspondence, to link back to from one
  * message. A matter may have removed it; the overview stands in, then any
@@ -122,7 +125,7 @@ export const cellCitationColumnHidden = (
  * layout union, so every call site that spelled it out inline needed the same
  * helper, and two of them had written it.
  */
-export const mergeLayout = <L extends ViewLayout>(
+const mergeLayout = <L extends ViewLayout>(
   layout: L,
   changes: Partial<L>,
 ): L => ({ ...layout, ...changes });

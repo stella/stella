@@ -2,7 +2,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { settledWithin } from "@stll/test-kit";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { Role } from "@/lib/auth-client";
 import { settingsNavGroups } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
@@ -28,12 +30,15 @@ const {
   RouterProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { registerOpenWork } = await import("@/hooks/open-work");
 const { SidebarProvider } = await import("@/components/sidebar");
 const { SidebarUserMenu } = await import("@/components/sidebar-user-menu");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -77,6 +82,15 @@ const renderUserMenu = async (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   queryClient.setQueryData(roleOptions.queryKey, role);
+  queryClient.setQueryData(authCapabilitiesOptions.queryKey, {
+    requestFields: [],
+    emailOtp: true,
+    localPassword: false,
+    reviewPasswordSignIn: false,
+    bootstrap: false,
+    transactionalEmail: true,
+    social: { apple: false, google: false, microsoft: false },
+  });
   queryClient.setQueryData(organizationListOptions(USER.id).queryKey, [
     ...organizations,
   ]);
@@ -110,6 +124,17 @@ const renderUserMenu = async (
   const menu = await screen.findByRole("menu");
   return { menu, router };
 };
+
+test("the company menu explains the one open organization and offers another sign-in", async () => {
+  const company = { ...ACTIVE_ORGANIZATION, signIn: "company" } as const;
+  const { menu } = await renderUserMenu("member", [company]);
+  expect(menu.textContent).toContain(
+    "sign in with your email or through that organization",
+  );
+  expect(
+    within(menu).getByText(messages.auth.sso.signInAnotherWay),
+  ).toBeDefined();
+});
 
 test.each<Role>(["member", "admin", "owner"])(
   "the %s user menu has one Settings destination and no admin destination",
@@ -182,6 +207,56 @@ test.each([
     ).toBeDefined();
   },
 );
+
+test("choosing an organization closes the menu", async () => {
+  await renderUserMenu("owner", [ACTIVE_ORGANIZATION, OTHER_ORGANIZATION]);
+  fireEvent.click(
+    screen.getByRole("menuitemradio", {
+      name: new RegExp(ACTIVE_ORGANIZATION.name, "u"),
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+});
+
+test("a pending switch stays disabled when the menu reopens", async () => {
+  const decision = Promise.withResolvers<"stay">();
+  const asked = Promise.withResolvers<undefined>();
+  const unregister = registerOpenWork({
+    asks: "itself",
+    isUnsaved: () => true,
+    ask: async () => {
+      asked.resolve(undefined);
+      return await decision.promise;
+    },
+  });
+  try {
+    await renderUserMenu("owner", [ACTIVE_ORGANIZATION, OTHER_ORGANIZATION]);
+    fireEvent.click(
+      screen.getByRole("menuitemradio", {
+        name: new RegExp(OTHER_ORGANIZATION.name, "u"),
+      }),
+    );
+    await settledWithin(asked.promise, {
+      description: "the switch to ask about unsaved work",
+    });
+    await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Menu User/u }));
+    const rows = await screen.findAllByRole("menuitemradio");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(isDisabledControl(row)).toBe(true);
+    }
+    decision.resolve("stay");
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("menuitemradio").map(isDisabledControl),
+      ).toEqual([false, false]);
+    });
+  } finally {
+    decision.resolve("stay");
+    unregister();
+  }
+});
 
 test("organization settings are visible to admins", () => {
   expect(settingsNavGroups(accessFor("admin")).map(({ id }) => id)).toContain(

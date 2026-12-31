@@ -1,7 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
@@ -38,6 +38,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { listMatterLinksHandler } from "@/api/handlers/case-law/matter-links/list";
 import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
@@ -66,6 +67,10 @@ import {
 } from "@/api/lib/account-export/pages";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
@@ -80,8 +85,14 @@ import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-captur
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
-import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
+import {
+  listReaderAnnotationsHandler,
+  listReaderMarksHandler,
+} from "@/api/lib/legal-search/reader-annotations/list";
+import { PUBLIC_LAW_ANNOTATION_PLACEMENT } from "@/api/lib/legal-search/reader-annotations/target";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import {
   openRequestContext,
   runWithRequestIdScope,
@@ -96,6 +107,7 @@ import { searchGlobal } from "@/api/lib/search/index-global";
 import { readSearchPreview } from "@/api/lib/search/preview";
 import { buildSearchTsQuery } from "@/api/lib/search/query";
 import { findThreadSkillBuild } from "@/api/lib/skill-builds/store";
+import { withTimeout } from "@/api/lib/with-timeout";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -106,10 +118,13 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
+import { readWithdrawnCopyProjectionForList } from "./withdrawn-copy-read";
 import type { DecisionCopyStore } from "./withdrawn-copy-registry";
+import withdrawnLabels from "./withdrawn-decision-labels.gen.json";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const secret = "Rozhodnutí Žofie Dvořákové";
@@ -3903,6 +3918,141 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
     expect(source?.title).toBe(own);
     expect(JSON.stringify(source?.messages)).toContain(marker);
     expect(JSON.stringify(source)).not.toContain(secret);
+  });
+
+  test("a status read that hangs hides the quote, keeps the note, and its stand-in is never stored", async () => {
+    const query = { targetType: "decision", targetId: decisionId } as const;
+    const readList = async () =>
+      (
+        await request(async () =>
+          Result.gen(() =>
+            listReaderMarksHandler({
+              ...scope,
+              query,
+              readCopies: async (options) =>
+                await readWithdrawnCopyProjectionForList({
+                  ...options,
+                  // Ends only by the read's own time limit.
+                  caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+                    async <T>(
+                      read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+                    ) =>
+                      await caseLawPublicReadDb(async (tx) => {
+                        await tx.execute(sql`SELECT pg_sleep(20)`);
+                        return await read(tx);
+                      }),
+                  ),
+                }),
+            }),
+          ),
+        )
+      ).unwrap();
+    const errors = spyOn(logger, "error");
+    let listed: Awaited<ReturnType<typeof readList>>;
+    try {
+      listed = await readList();
+      expect(errors.mock.calls.map(([event]) => event)).toContain(
+        "case_law.withdrawal_status.unread",
+      );
+    } finally {
+      errors.mockRestore();
+    }
+    const unavailable = withdrawnLabels.textUnavailable.cs;
+    expect(listed.items).toEqual([]);
+    expect(JSON.stringify(listed)).not.toContain(secret);
+    expect(JSON.stringify(listed)).not.toContain(unavailable);
+    expect(listed.unavailableItems).toMatchObject([
+      {
+        body: own,
+        blockAnchorId: "p1",
+        startOffset: 0,
+        endOffset: secret.length,
+      },
+    ]);
+
+    const storedMarks = async () =>
+      await db
+        .select()
+        .from(legalReaderAnnotations)
+        .where(eq(legalReaderAnnotations.organizationId, organizationId));
+    const before = await storedMarks();
+    const words = { quote: own, quotePrefix: "", quoteSuffix: "" };
+    for (const sentBack of [
+      { quote: unavailable },
+      { quotePrefix: unavailable },
+      { quoteSuffix: unavailable },
+    ]) {
+      const undone = await Result.gen(() =>
+        createReaderAnnotationHandler({
+          ...scope,
+          body: {
+            ...query,
+            kind: "comment",
+            body: own,
+            spans: [
+              {
+                blockAnchorId: "p1",
+                startOffset: 0,
+                endOffset: secret.length,
+                ...words,
+                ...sentBack,
+              },
+            ],
+          },
+          placement: PUBLIC_LAW_ANNOTATION_PLACEMENT,
+          recordAuditEvent: async () => undefined,
+          replayIdentity: "spans",
+        }),
+      );
+      expect(undone.isErr() && undone.error).toMatchObject({ status: 422 });
+    }
+    expect(await storedMarks()).toEqual(before);
+  });
+
+  test("a list does not wait longer for a connection than for the status read", async () => {
+    const poolSize =
+      envBase.PUBLIC_LAW_DATABASE_URL === undefined
+        ? envBase.DATABASE_ROOT_POOL_MAX
+        : envBase.PUBLIC_LAW_DATABASE_POOL_MAX;
+    const occupied = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    let held = 0;
+    const holders = Array.from(
+      { length: poolSize },
+      async () =>
+        await caseLawPublicReadDb(async () => {
+          held += 1;
+          if (held === poolSize) {
+            occupied.resolve(undefined);
+          }
+          await release.promise;
+        }),
+    );
+    try {
+      await withTimeout(async () => await occupied.promise, {
+        label: "occupy_public_read_pool",
+        timeoutMs: 5000,
+      });
+      const projection = await withTimeout(
+        async () =>
+          await request(
+            async () =>
+              await readWithdrawnCopyProjectionForList({
+                values: [{ decisionId }],
+              }),
+          ),
+        {
+          label: "list_status_read",
+          timeoutMs: LIMITS.caseLawWithdrawalStatusListWaitMs + 1000, // timeout under test
+        },
+      );
+      expect(projection.marker({ decisionId })).toBe(
+        withdrawnLabels.textUnavailable.cs,
+      );
+    } finally {
+      release.resolve(undefined);
+      await Promise.all(holders);
+    }
   });
 
   test("10 and 100 distinct source identities have the same read cost and projected response size", async () => {

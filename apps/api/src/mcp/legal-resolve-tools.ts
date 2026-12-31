@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
-import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
+import {
+  decisionResolveResponseSchema,
+  legalResolveResponseSchema,
+} from "@stll/api-contract/legal-resolve";
 import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
@@ -205,7 +208,13 @@ export const LEGAL_RESOLVE_TOOL_SET = defineMcpToolSet(
   LEGAL_RESOLVE_TOOL_DEFINITIONS,
   LEGAL_RESOLVE_TOOL_HANDLERS,
   {
-    resolve_case_law_decision: defineMcpToolOutput(legalResolveResponseSchema),
-    resolve_law_citation: defineMcpToolOutput(legalResolveResponseSchema),
+    resolve_case_law_decision: defineMcpToolOutput(
+      decisionResolveResponseSchema,
+    ),
+    // Retain the shared envelope for listed clients. Review outcomes only
+    // describe decisions, so their examples do not guide statute lookups.
+    resolve_law_citation: defineMcpToolOutput(legalResolveResponseSchema, {
+      examples: { omitUnder: "appealReviews" },
+    }),
   },
 );

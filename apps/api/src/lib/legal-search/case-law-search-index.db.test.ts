@@ -116,33 +116,6 @@ beforeAll(async () => {
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ id: sourceId, name: "tsvector ceiling" }));
-  await db.insert(caseLawDecisions).values([
-    {
-      caseNumber: SHORT_DECISION.caseNumber,
-      country: "CZE",
-      court: SHORT_DECISION.court,
-      ecli: SHORT_DECISION.ecli,
-      fulltext: SHORT_DECISION.fulltext,
-      id: shortId,
-      language: "cs",
-      sourceId,
-    },
-    {
-      caseNumber: "30 Cdo 99/2020",
-      country: "CZE",
-      court: "Nejvyšší soud",
-      fulltext: OVERSIZED_FULLTEXT,
-      id: oversizedId,
-      language: "cs",
-      sourceId,
-    },
-  ]);
-  await db.insert(caseLawDecisionIdentifiers).values({
-    decisionId: shortId,
-    normalizedValue: SHORT_DECISION.identifier,
-    type: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
-    value: SHORT_DECISION.identifier,
-  });
 }, DB_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -150,6 +123,22 @@ afterAll(async () => {
 });
 
 test("a decision within the tsvector ceiling indexes its whole searchable text", async () => {
+  await db.insert(caseLawDecisions).values({
+    caseNumber: SHORT_DECISION.caseNumber,
+    country: "CZE",
+    court: SHORT_DECISION.court,
+    ecli: SHORT_DECISION.ecli,
+    fulltext: SHORT_DECISION.fulltext,
+    id: shortId,
+    language: "cs",
+    sourceId,
+  });
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: shortId,
+    normalizedValue: SHORT_DECISION.identifier,
+    type: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
+    value: SHORT_DECISION.identifier,
+  });
   const warn = spyOn(logger, "warn");
   try {
     expect(
@@ -175,6 +164,15 @@ test("a decision within the tsvector ceiling indexes its whole searchable text",
 test(
   "a decision whose text outgrows the tsvector ceiling is still indexed",
   async () => {
+    await db.insert(caseLawDecisions).values({
+      caseNumber: "30 Cdo 99/2020",
+      country: "CZE",
+      court: "Nejvyšší soud",
+      fulltext: OVERSIZED_FULLTEXT,
+      id: oversizedId,
+      language: "cs",
+      sourceId,
+    });
     const warn = spyOn(logger, "warn");
     try {
       expect(
@@ -255,6 +253,10 @@ test("the corpus engine neither reads nor writes the projection", async () => {
 test(
   "the backfill finds stale text and missing preview passages once each",
   async () => {
+    const staleId = await seedRetryDecision("cs");
+    expect(
+      (await indexDecision(staleId, scopedDb, { resolveConfig })).isOk(),
+    ).toBe(true);
     const previewId = createSafeId<"caseLawDecision">();
     await db.insert(caseLawDecisions).values({
       caseNumber: "31 Cdo 100/2023",
@@ -272,7 +274,7 @@ test(
     await db
       .update(caseLawSearchDocuments)
       .set({ updatedAt: new Date("2000-01-01T00:00:00Z") })
-      .where(eq(caseLawSearchDocuments.decisionId, shortId));
+      .where(eq(caseLawSearchDocuments.decisionId, staleId));
     await db
       .delete(caseLawSearchDocumentPreviewPassages)
       .where(eq(caseLawSearchDocumentPreviewPassages.decisionId, previewId));
@@ -357,6 +359,9 @@ test(
         ),
       ).toHaveLength(1);
     } finally {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, [...indexable, failing]));
       error.mockRestore();
     }
   },
@@ -982,3 +987,36 @@ test("the ingestion role can record retry state while stella cannot read it", as
       .where(eq(caseLawDecisions.id, decisionId));
   }
 });
+
+test.each([
+  "case_law_search_documents",
+  "case_law_search_document_preview_passages",
+])(
+  "a refusal in %s rolls back the projection and skips the item",
+  async (table) => {
+    const id = await seedRetryDecision("cs");
+    await client.exec(`
+    CREATE FUNCTION pg_temp.refuse_projection() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Projection unavailable' USING ERRCODE = 'CL001'; END $$;
+    CREATE TRIGGER refuse_projection AFTER INSERT ON ${table}
+      FOR EACH ROW WHEN (NEW.decision_id = '${id}')
+      EXECUTE FUNCTION pg_temp.refuse_projection();
+  `);
+    try {
+      expect(
+        (await indexDecision(id, scopedDb, { resolveConfig })).isOk(),
+      ).toBe(true);
+      expect(
+        await db
+          .select()
+          .from(caseLawSearchDocuments)
+          .where(eq(caseLawSearchDocuments.decisionId, id)),
+      ).toEqual([]);
+    } finally {
+      await client.exec(
+        `DROP TRIGGER refuse_projection ON ${table}; DROP FUNCTION pg_temp.refuse_projection()`,
+      );
+      await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
+    }
+  },
+);

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   Block,
@@ -126,6 +126,54 @@ const listOpening = [
   { type: "text", text: "2. Next item" },
 ] satisfies Inline[];
 
+test("a complete retained edition can consist solely of blocks with a late caption", () => {
+  const { ast } = body(["Judgment", "Publisher caption"], "4912");
+  const payload = {
+    text: null,
+    sections: null,
+    ast: {
+      ...ast,
+      blocks: ast.blocks.map((block, index) =>
+        index === 1 ? { ...block, role: "apparatus" as const } : block,
+      ),
+    },
+  };
+  const result = compose([
+    {
+      publication: publication("4912", {
+        extent: "complete",
+        legalSentence: null,
+        keywords: [],
+      }),
+      payload,
+    },
+  ]).unwrap();
+  expect(result.payload).toBe(payload);
+});
+
+test("a retained collection keeps the caption following its numbered section", () => {
+  const part = section(1);
+  const { ast } = part.payload;
+  const result = compose([
+    {
+      publication: part.publication,
+      payload: {
+        ...part.payload,
+        ast: {
+          ...ast,
+          blocks: ast.blocks.map((block, index) =>
+            index === 2 ? { ...block, role: "apparatus" } : block,
+          ),
+        },
+      },
+    },
+  ]).unwrap();
+  expect(result.payload.ast?.blocks.at(-1)).toMatchObject({
+    role: "apparatus",
+    plainText: "Common closing",
+  });
+});
+
 test("list wrapping retains an original layout and attributes both variants", () => {
   const first = withOpening(section(1), listOpening);
   const second = withOpening(section(2), [
@@ -152,8 +200,8 @@ test("list wrapping retains an original layout and attributes both variants", ()
   );
 });
 
-test("case-law.collection-list-wrapping-preserves-original", () => {
-  assertProperty(
+test("case-law.collection-list-wrapping-preserves-original", async () => {
+  await assertProperty(
     "case-law.collection-list-wrapping-preserves-original",
     fc.property(
       fc.array(fc.constantFrom("Alpha", "Beta", "Gamma"), {
@@ -479,8 +527,8 @@ test("duplicate publication identities are refused before payload selection", ()
   expect(result.error.reason).toBe("duplicate-publication");
 });
 
-test("case-law.collection-section-order-and-duplicate-invariance", () => {
-  assertProperty(
+test("case-law.collection-section-order-and-duplicate-invariance", async () => {
+  await assertProperty(
     "case-law.collection-section-order-and-duplicate-invariance",
     fc.property(
       fc.uniqueArray(fc.integer({ min: 1, max: 100 }), {

@@ -1,19 +1,15 @@
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
-import { EllipsisIcon, Maximize2Icon } from "@stll/ui/icons";
+import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
+import { EllipsisIcon } from "@stll/ui/icons";
+import { List, ListItemSkeleton } from "@stll/ui/list-shell";
 import { cn } from "@stll/ui/utils";
 
-import { FileTreeRowPending } from "@/components/file-tree/file-tree.pending";
-import { SkillBodyPending } from "@/components/inspector/skill-history/skill-body.pending";
-import { PendingText } from "@/components/pending-text";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import {
-  SKILL_DESCRIPTION_CLASS,
-  SKILL_EDITOR_CARD_CLASS,
-  SKILL_EDITOR_COLUMN_CLASS,
   SKILL_HEADER_CONTROLS_CLASS,
-  SKILL_TEXT_INSET_CLASS,
-  SkillFileCardHeader,
-  SkillInstructionsTitle,
+  SKILL_OVERVIEW_CLASS,
+  SKILL_OVERVIEW_ICON_CLASS,
+  SKILL_OVERVIEW_TITLE_CLASS,
   SkillPhoneHeader,
 } from "@/routes/knowledge/-components/skill-page-shape";
 
@@ -32,7 +28,7 @@ const HeaderControlsPending = ({ className }: { className?: string }) => (
   </div>
 );
 
-/** A skill's editor before the skill has been read. */
+/** A skill's page before the skill has been read. */
 export const SkillDetailPending = () => (
   <div className="flex min-h-0 w-full flex-1 flex-col">
     <SkillPhoneHeader className="md:hidden">
@@ -42,52 +38,23 @@ export const SkillDetailPending = () => (
       <HeaderControlsPending className="max-md:hidden" />
     </ChromeHeaderActions>
     <div aria-hidden="true" className="min-h-0 flex-1 overflow-hidden">
-      <div
-        className={cn(
-          "mx-auto flex w-full flex-col",
-          SKILL_EDITOR_COLUMN_CLASS,
-        )}
-      >
-        <div
-          className={SKILL_TEXT_INSET_CLASS}
-          data-slot="skill-editor-instructions"
-        >
-          <div className={SKILL_EDITOR_CARD_CLASS}>
-            <SkillFileCardHeader
-              action={
-                <ButtonFace size="icon-xs" variant="ghost">
-                  <Maximize2Icon className="size-3.5" />
-                </ButtonFace>
-              }
-            >
-              <SkillInstructionsTitle
-                file={<FaceLabelPending className="w-14" />}
-              >
-                <PendingText
-                  barClassName="w-16"
-                  id="flows.steps.instructions"
-                />
-              </SkillInstructionsTitle>
-            </SkillFileCardHeader>
-            <p className={SKILL_DESCRIPTION_CLASS}>
-              <FaceLabelPending className="w-64" />
-            </p>
-            <SkillBodyPending />
-          </div>
+      <div className={SKILL_OVERVIEW_CLASS} data-slot="skill-overview-pending">
+        <div className={SKILL_OVERVIEW_TITLE_CLASS}>
+          <p className={SKILL_OVERVIEW_ICON_CLASS}>
+            <FaceLabelPending className="w-7" />
+          </p>
+          <p
+            className={HEADING_VARIANT_CLASS_NAMES.title}
+            data-slot="skill-title"
+          >
+            <FaceLabelPending className="w-full max-w-96" />
+          </p>
         </div>
-        <div className={SKILL_EDITOR_CARD_CLASS}>
-          <div className="flex items-center border-b px-3 py-2">
-            <span
-              className="text-foreground flex min-h-7 items-center text-sm font-medium"
-              data-slot="skill-editor-files"
-            >
-              <PendingText barClassName="w-16" id="chat.composerMenu.context" />
-            </span>
-          </div>
-          <div className="p-2">
-            <FileTreeRowPending nameClassName="w-16" />
-          </div>
-        </div>
+        <List>
+          <ListItemSkeleton index={0} />
+          <ListItemSkeleton index={1} />
+          <ListItemSkeleton index={2} />
+        </List>
       </div>
     </div>
   </div>

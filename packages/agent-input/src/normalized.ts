@@ -82,19 +82,36 @@ export type Normalized<TValue> =
 const MAX_RECEIVED_CHARS = 80;
 
 /** The input as one quoted token: what the agent sent, ready to drop into a
- *  sentence. */
-const describeInput = (input: unknown): string => {
+ *  sentence once `excerpt` has bounded it. */
+const spellInput = (input: unknown): string => {
   // A function or a symbol has no JSON spelling, so it is named by its type
   // rather than stringified into "[object Object]".
   const spelled =
     typeof input === "function" || typeof input === "symbol"
       ? undefined
       : JSON.stringify(input);
-  const rendered =
-    input === undefined ? "undefined" : (spelled ?? `a ${typeof input}`);
-  return rendered.length <= MAX_RECEIVED_CHARS
-    ? rendered
-    : `${rendered.slice(0, MAX_RECEIVED_CHARS)}…`;
+  return input === undefined ? "undefined" : (spelled ?? `a ${typeof input}`);
+};
+
+/** Half of a surrogate pair that a cut left at either end. */
+const CUT_CHARACTER = /^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu;
+
+const excerpt = (spelling: string, from = 0): string => {
+  const end = from + MAX_RECEIVED_CHARS;
+  const shown = spelling.slice(from, end).replace(CUT_CHARACTER, "");
+  return `${from > 0 ? "…" : ""}${shown}${end < spelling.length ? "…" : ""}`;
+};
+
+const describeInput = (input: unknown): string => excerpt(spellInput(input));
+
+/** Where an excerpt of two different spellings starts so that it shows where
+ *  they part: at the beginning if that is near enough. */
+const differenceStart = (one: string, other: string): number => {
+  let index = 0;
+  while (index < one.length && one[index] === other[index]) {
+    index += 1;
+  }
+  return index < MAX_RECEIVED_CHARS ? 0 : index - MAX_RECEIVED_CHARS / 2;
 };
 
 export const readValue = <TValue>(value: TValue): Normalized<TValue> => ({
@@ -112,12 +129,18 @@ export const readValue = <TValue>(value: TValue): Normalized<TValue> => ({
 export const readValueAs = <TValue>(
   input: unknown,
   value: TValue,
-  canonical: string = describeInput(value),
+  canonical: string = spellInput(value),
 ): Normalized<TValue> => {
-  const received = describeInput(input);
-  return received === canonical
-    ? { ok: true, value }
-    : { ok: true, value, note: `Read ${received} as ${canonical}.` };
+  const received = spellInput(input);
+  if (received === canonical) {
+    return { ok: true, value };
+  }
+  const from = differenceStart(received, canonical);
+  return {
+    ok: true,
+    value,
+    note: `Read ${excerpt(received, from)} as ${excerpt(canonical, from)}.`,
+  };
 };
 
 export const askForFix = ({

@@ -26,11 +26,6 @@ import {
   uploadFileEncryption,
 } from "@/api/lib/files/detect-file-encryption";
 import { readFilePart } from "@/api/lib/files/file-part";
-import {
-  oweUploadFlows,
-  uploadFlowsWork,
-} from "@/api/lib/flows/upload-flows-work";
-import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { consumeFilePartSaveRateLimit } from "@/api/lib/rate-limit/file-save-rate-limit";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
@@ -193,18 +188,9 @@ const saveFilePart = createSafeHandler(
           sourceWorkspaceId: workspaceId,
         },
         scanWarnings,
-        afterCreate: async (tx, { entityId, fileName }) => {
-          await oweUploadFlows(tx, {
-            organizationId: session.activeOrganizationId,
-            entityId,
-            workspaceId: destinationWorkspaceId,
-            fileName,
-          });
-        },
       }).then((result) => Result.mapError(result, documentCreateHandlerError)),
     );
 
-    startOwedWork(uploadFlowsWork, { sourceId: created.entityId });
     broadcastOrganizationResourceSetUpdated(
       session.activeOrganizationId,
       RESOURCE_TYPE.WORKSPACE,

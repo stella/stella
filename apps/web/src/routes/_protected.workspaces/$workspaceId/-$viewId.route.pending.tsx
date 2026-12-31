@@ -1,4 +1,4 @@
-import { createContext, use } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 
 import { useParams, useSearch } from "@tanstack/react-router";
@@ -17,11 +17,16 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 import { ViewBodyPending } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-body.pending";
 import {
   cachedViewChrome,
+  hasCachedViews,
   hasViewToolbar,
+  watchCachedViews,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
 import type { CachedViewChrome } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
 import { VIEW_LAYOUT_ICONS } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-icons.logic";
-import { ViewToolbarFace } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
+import {
+  ViewToolbarChipsFace,
+  ViewToolbarFace,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
 
 /**
  * The view tabs row. Loaded views and the route-pending state render the same
@@ -129,9 +134,12 @@ const ViewLayoutTabIcon = ({ view }: { view: WorkspaceView }) => {
 
 /** The toolbar while its controls load: their faces, for the cached view. */
 const ViewToolbarPending = ({ view }: { view: WorkspaceView }) => (
-  <ViewToolbarChrome aria-hidden="true">
-    <ViewToolbarFace view={view} />
-  </ViewToolbarChrome>
+  <>
+    <ViewToolbarChipsFace view={view} />
+    <ViewToolbarChrome aria-hidden="true">
+      <ViewToolbarFace view={view} />
+    </ViewToolbarChrome>
+  </>
 );
 
 /** Two tab names' worth of bars, for a matter whose views are not cached. */
@@ -217,7 +225,7 @@ const ViewChromePending = ({ chrome }: { chrome: CachedViewChrome | null }) => {
  * loaded view's body it draws the body alone. On the way to a document under
  * the view, the view's chrome stays away, as the loaded page keeps it away.
  */
-const ViewPagePendingView = () => {
+const ViewPageFace = () => {
   const { viewId, workspaceId } = useParams({
     strict: false,
     select: (params) => ({
@@ -255,6 +263,25 @@ const ViewPagePendingView = () => {
       {body}
     </ViewShellFace>
   );
+};
+
+/**
+ * A matter opened for the first time has no views in the cache when its
+ * pending view is drawn, and they arrive well before the page does: the view
+ * is drawn again then, once, with the tabs and the layout they name.
+ */
+const ViewPagePendingView = () => {
+  const workspaceId = useParams({
+    strict: false,
+    select: (params) => params.workspaceId,
+  });
+  const cache = usePendingCache();
+  const areViewsKnown = useSyncExternalStore(
+    (onChange) => watchCachedViews(cache, onChange),
+    () => hasCachedViews(cache, workspaceId),
+    () => false,
+  );
+  return <ViewPageFace key={areViewsKnown ? "views" : "no-views"} />;
 };
 
 export const ViewPending = framePendingView(ViewPagePendingView);

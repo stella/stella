@@ -32,6 +32,8 @@ export type {
   DateBoundOptions,
   DateValueOptions,
 } from "./date-value";
+export { itemsAt, propertyAt } from "./declared-property";
+export type { PropertyReading, SchemaPlace } from "./declared-property";
 export { normalizeEli } from "./eli";
 export type { EliOptions } from "./eli";
 export { normalizeEnumValue } from "./enum-value";

@@ -20,8 +20,10 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import { HttpStatusResponse } from "@/api/http/status";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { sourceRegistryError } from "@/api/lib/case-law/non-redistributable-sources";
 import { bodyPreviewJoin } from "@/api/lib/case-law/search-sql";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import { requestAbortRefusal } from "@/api/lib/errors/request-abort";
 import { CorpusServingGenerationAbsentError } from "@/api/lib/legal-search/corpus-index-generation-store";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { CorpusIndexGroupNotReadyError } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
@@ -34,10 +36,19 @@ import {
 import { corpusRankingCursorTarget } from "@/api/lib/legal-search/corpus-ranking-policy";
 import { encodeCorpusSearchCursor } from "@/api/lib/legal-search/corpus-search-cursor";
 import {
+  PUBLIC_READ_TIMEOUT_CODE,
+  publicReadTimeoutError,
+} from "@/api/lib/legal-search/public-read-timeout";
+import {
   SEARCH_INDEX_UNAVAILABLE_CODE,
   searchIndexUnavailableError,
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import {
+  requestBudgetExpiry,
+  runWithinRequestLatencyCap,
+} from "@/api/lib/load/request-latency-budget";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -549,4 +560,286 @@ test("a description whose court-by-year matrix was unread is answered and not co
     },
   ]);
   expect(reported.every(everyAnswerPartRead)).toBe(false);
+});
+
+test("a description refused for an unreadable aggregation observes the facet read's failure", async () => {
+  const originalFetch = globalThis.fetch;
+  testFetchState.set(
+    Object.assign(
+      async (
+        _input: string | URL | Request,
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const body: Record<string, unknown> =
+          typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (body["aggs"] === undefined) {
+          panic("A description alone must not scan a page");
+        }
+        // The engine answers, but with no court aggregation in it.
+        return await Promise.resolve(
+          Response.json({ aggregations: { total: { value: 3 } } }),
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const logs = installRecordingLogger();
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  const target = {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+
+  const answer = await searchCorpusIndexDecisions({
+    body: {
+      // A query no other test caches an aggregation for.
+      query: "describe an unreadable court aggregation",
+      country: "CZE",
+      limit: 1,
+      strict: true,
+      facets: ["court"],
+      describeOnly: true,
+    },
+    caseLawDb: Object.assign(
+      async () => panic("A description alone must not read decision rows"),
+      caseLawPublicReadDb,
+    ),
+    observer: "unobserved",
+    dependencies: {
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readServingTarget: async () => await Promise.resolve(Result.ok(target)),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+    },
+  }).finally(() => {
+    testFetchState.restore();
+    logs.restore();
+  });
+
+  expect(answer).toMatchObject({
+    code: 503,
+    response: { code: SEARCH_INDEX_UNAVAILABLE_CODE, retryable: true },
+  });
+  const refusal = logs.records.find(
+    (record) => record.message === "legal_search.index_unavailable",
+  );
+  expect(refusal?.attributes?.["error.class"]).toBe("CorpusSearchFacetsError");
+});
+
+/** The base Czech corpus group, serving. */
+const readyCzechTarget = () => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  return {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+};
+
+test.each([
+  {
+    label: "its caller's abort",
+    query: "describe a read its caller ends",
+    endedRead: "index",
+    abortsCaller: true,
+    budgetMs: 10_000,
+    expected: { status: 400, code: "request_aborted" },
+  },
+  {
+    label: "its latency budget",
+    query: "describe a read its budget ends",
+    endedRead: "index",
+    abortsCaller: false,
+    budgetMs: 50,
+    expected: { status: 503, code: PUBLIC_READ_TIMEOUT_CODE },
+  },
+  {
+    label: "its caller's abort of the source registry",
+    query: "describe a registry read its caller ends",
+    endedRead: "registry",
+    abortsCaller: true,
+    budgetMs: 10_000,
+    expected: { status: 400, code: "request_aborted" },
+  },
+  {
+    label: "its latency budget at the source registry",
+    query: "describe a registry read its budget ends",
+    endedRead: "registry",
+    abortsCaller: false,
+    budgetMs: 10_000,
+    expected: { status: 503, code: PUBLIC_READ_TIMEOUT_CODE },
+  },
+])(
+  "a description ended by $label is refused as that",
+  async ({ query, endedRead, abortsCaller, budgetMs, expected }) => {
+    const originalFetch = globalThis.fetch;
+    const caller = new AbortController();
+    testFetchState.set(
+      Object.assign(
+        async (
+          _input: string | URL | Request,
+          init?: Parameters<typeof fetch>[1],
+        ) => {
+          const signal = init?.signal ?? panic("Expected a bounded read");
+          const ended = Promise.withResolvers<never>();
+          const reject = () => ended.reject(signal.reason);
+          signal.addEventListener("abort", reject);
+          if (signal.aborted) {
+            reject();
+          }
+          if (abortsCaller) {
+            caller.abort();
+          }
+          return await ended.promise;
+        },
+        { preconnect: originalFetch.preconnect },
+      ),
+    );
+    const logs = installRecordingLogger();
+    const settled = await Result.tryPromise(
+      async () =>
+        await runWithinRequestLatencyCap(
+          { label: "description", budgetMs },
+          async () =>
+            await searchCorpusIndexDecisions({
+              body: {
+                query,
+                country: "CZE",
+                limit: 1,
+                strict: true,
+                facets: ["court"],
+                describeOnly: true,
+              },
+              caseLawDb: Object.assign(
+                async () =>
+                  panic("A description alone must not read decision rows"),
+                caseLawPublicReadDb,
+              ),
+              observer: "unobserved",
+              signal: caller.signal,
+              dependencies: {
+                loadCourtWeights: async () =>
+                  await Promise.resolve(courtWeightMapFromSeed()),
+                readServingTarget: async () =>
+                  await Promise.resolve(Result.ok(readyCzechTarget())),
+                readSourceRegistry: async () => {
+                  if (endedRead === "index") {
+                    return Result.ok({
+                      excludedSourceIds: [],
+                      nameById: new Map(),
+                    });
+                  }
+                  if (abortsCaller) {
+                    caller.abort();
+                  }
+                  return Result.err(
+                    sourceRegistryError(
+                      abortsCaller
+                        ? caller.signal.reason
+                        : requestBudgetExpiry("statement cancelled", {
+                            clampedTimeout: true,
+                          }),
+                    ),
+                  );
+                },
+              },
+            }),
+        ),
+    ).finally(() => {
+      testFetchState.restore();
+      logs.restore();
+    });
+
+    // Read as the route reads it, returned or rejected.
+    const answered = Result.isOk(settled) ? settled.value : settled.error;
+    expect(
+      requestAbortRefusal(caller.signal, answered) ??
+        publicReadTimeoutError(answered),
+    ).toMatchObject(expected);
+    // An ended read is no defect of the server.
+    expect(logs.at("ERROR")).toEqual([]);
+    expect(logs.records.map(({ message }) => message)).not.toContain(
+      "legal_search.index_unavailable",
+    );
+  },
+);
+
+test("an index that fails as its caller leaves is still reported as down", async () => {
+  const originalFetch = globalThis.fetch;
+  const caller = new AbortController();
+  testFetchState.set(
+    Object.assign(
+      async () => {
+        caller.abort();
+        return await Promise.reject(new TypeError("Unable to connect"));
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const logs = installRecordingLogger();
+
+  const answer = await searchCorpusIndexDecisions({
+    body: {
+      query: "describe an index that fails as its caller leaves",
+      country: "CZE",
+      limit: 1,
+      strict: true,
+      facets: ["court"],
+      describeOnly: true,
+    },
+    caseLawDb: Object.assign(
+      async () => panic("A description alone must not read decision rows"),
+      caseLawPublicReadDb,
+    ),
+    observer: "unobserved",
+    signal: caller.signal,
+    dependencies: {
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readServingTarget: async () =>
+        await Promise.resolve(Result.ok(readyCzechTarget())),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+    },
+  }).finally(() => {
+    testFetchState.restore();
+    logs.restore();
+  });
+
+  expect(answer).toMatchObject({
+    code: 503,
+    response: { code: SEARCH_INDEX_UNAVAILABLE_CODE, retryable: true },
+  });
 });

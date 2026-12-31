@@ -21,7 +21,10 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   if (!email || !organizationId) {
     panic("Isolated review account fixture is not configured");
   }
-  const { getAuth } = await import("@/api/lib/auth");
+  const { getAuth, authenticateSession, AUTH_REJECTION_BODY } =
+    await import("@/api/lib/auth");
+  const { createResponseSet } = await import("@/api/http/context");
+  const { status: httpStatus } = await import("@/api/http/status");
   const { readTwoFactorAccessOf } =
     await import("@/api/tests/helpers/two-factor-access");
   const { env } = await import("@/api/env");
@@ -46,9 +49,6 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const { sendAuthRequest } = await import("@/api/tests/helpers/auth-request");
   const auth = getAuth();
   const context = await auth.$context;
-  /** The role an organization route admits these cookies with. */
-  const admittedRole = async (headers: Headers) =>
-    (await readTwoFactorAccessOf(headers)).role;
   const config = {
     email: env.APP_REVIEW_ACCOUNT_EMAIL,
     organizationId: env.APP_REVIEW_ORGANIZATION_ID,
@@ -298,6 +298,17 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
       accounts,
     );
 
+    const authenticate = async (cookies: Headers) =>
+      await authenticateSession(
+        {
+          request: new Request("http://localhost/v1/me/two-factor-requirement", {
+            headers: cookies,
+          }),
+          routeEntry: undefined,
+          set: createResponseSet(),
+        },
+        { sessionScope: "active-organization" },
+      );
     const headers = await Promise.all(
       [0, 1].map(async () => {
         const response = await post("/sign-in/email", { email, password });
@@ -313,7 +324,14 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
         });
         expect(active?.user.id).toBe(created.id);
         expect(active?.session.activeOrganizationId).toBe(organizationId);
-        expect(await admittedRole(sessionHeaders)).toBe("owner");
+        const access =
+          (await readTwoFactorAccessOf(sessionHeaders)) ??
+          panic("Expected a live review session before rotation");
+        expect(access.role).toBe("owner");
+        expect(await authenticate(sessionHeaders)).toMatchObject({
+          ok: true,
+          caller: { user: { id: created.id }, sessionScope: { organizationId } },
+        });
         return sessionHeaders;
       }),
     );
@@ -363,7 +381,11 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
           query: { disableCookieCache: true },
         }),
       ).toBeNull();
-      expect(await admittedRole(sessionHeaders)).toBeUndefined();
+      expect(await readTwoFactorAccessOf(sessionHeaders)).toBeNull();
+      expect(await authenticate(sessionHeaders)).toEqual({
+        ok: false,
+        answer: httpStatus(401, AUTH_REJECTION_BODY[401]),
+      });
     }
     expect((await post("/sign-in/email", { email, password })).status).toBe(
       401,

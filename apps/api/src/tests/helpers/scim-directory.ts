@@ -13,6 +13,7 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { createOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -57,6 +58,7 @@ export const createDirectory = async (
   const created = await createOrganizationScimToken({
     organizationId,
     actorId: owner.userId,
+    recordAuditEvent: auditRecorderDouble(),
   });
   const token = Result.isOk(created)
     ? created.value.bearerToken

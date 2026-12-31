@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { WEB_SEARCH_TOOL_BY_HARNESS } from "@stll/api-contract/chat-agent-permission-subject";
 import {
   type ChatLocalRunToolDetail,
   chatLocalRunToolResultContent,
@@ -188,6 +189,9 @@ export const ASK_USER_QUESTION_TOOL = "AskUserQuestion";
  */
 export const EXIT_PLAN_MODE_TOOL = "ExitPlanMode";
 
+/** The CLI's own web search; a connected server's tool is `mcp__` named. */
+export const WEB_SEARCH_TOOL = WEB_SEARCH_TOOL_BY_HARNESS["claude-code"];
+
 const toolKind = (name: string): ClaudeToolKind => {
   if (name === "Bash") {
     return "command";
@@ -195,7 +199,7 @@ const toolKind = (name: string): ClaudeToolKind => {
   if (isFileTool(name)) {
     return "file_change";
   }
-  if (name === "WebSearch") {
+  if (name === WEB_SEARCH_TOOL) {
     return "web_search";
   }
   if (name === ASK_USER_QUESTION_TOOL) {

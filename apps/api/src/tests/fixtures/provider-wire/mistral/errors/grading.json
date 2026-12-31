@@ -607,6 +607,30 @@
       }
     },
     {
+      "name": "local_runner_permissions_changed",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_permissions_changed"
+      },
+      "expected": {
+        "kind": "local_runner_permissions_changed",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
+      "name": "local_runner_permissions_not_kept",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_permissions_not_kept"
+      },
+      "expected": {
+        "kind": "local_runner_permissions_not_kept",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
       "name": "local_runner_turn_too_large",
       "origin": "local-runner",
       "evidence": {

@@ -181,7 +181,7 @@ describe("resolveComposerMenuShortcut", () => {
   });
 });
 
-test("pins only reorder available skills and prompts while preserving commands and catalog order", () => {
+test("pins only reorder available skills while preserving commands and catalog order", () => {
   const commands = getReservedChatCommands({
     hasSentMessages: true,
     hasSentOrQueuedMessages: true,
@@ -189,15 +189,22 @@ test("pins only reorder available skills and prompts while preserving commands a
   const skill = (id: string) =>
     ({
       kind: "skill",
-      skill: { id, scope: "team", name: id, slug: id, description: id },
+      skill: {
+        icon: "cap",
+        id,
+        scope: "team",
+        name: id,
+        slug: id,
+        description: id,
+      },
     }) as const;
-  const prompt = {
-    kind: "prompt",
-    prompt: { id: "p", name: "p", scope: "private", body: "p" },
+  const shortcut = {
+    kind: "skill",
+    skill: { ...skill("p").skill, scope: "private", command: "review" },
   } as const;
-  const items = [...commands, skill("a"), prompt, skill("b"), skill("c")];
+  const items = [...commands, skill("a"), shortcut, skill("b"), skill("c")];
   expect(prioritizePinnedSkills(items, new Set(["c", "missing", "p"]))).toEqual(
-    [...commands, prompt, skill("c"), skill("a"), skill("b")],
+    [...commands, shortcut, skill("c"), skill("a"), skill("b")],
   );
   expect(prioritizePinnedSkills(items, undefined)).toEqual(items);
 });
@@ -208,8 +215,8 @@ describe("shouldDrainSkillPages", () => {
       open: true,
       isFetchingNextPage: false,
       hasNextPage: true,
-      query: "",
-      missingPin: true,
+      catalogIds: new Set(["pin"]),
+      pages: [],
     };
     expect(shouldDrainSkillPages(options)).toBe(true);
     expect(shouldDrainSkillPages({ ...options, open: false })).toBe(false);
@@ -221,14 +228,18 @@ describe("shouldDrainSkillPages", () => {
     );
   });
 
-  test("keeps loading pages until a non-empty search reaches the end", () => {
+  test("keeps loading until every catalog id is present, regardless of search", () => {
+    const pages = [
+      { builtIn: [{ id: "built-in" }], installed: [{ id: "first" }] },
+    ];
+    const catalogIds = new Set(["built-in", "first", "later"]);
     expect(
       shouldDrainSkillPages({
-        missingPin: false,
+        pages,
+        catalogIds,
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
-        query: "conflict",
       }),
     ).toBe(true);
 
@@ -240,18 +251,18 @@ describe("shouldDrainSkillPages", () => {
       expect(
         shouldDrainSkillPages({
           ...options,
-          missingPin: false,
-          query: "conflict",
+          catalogIds,
+          pages,
         }),
       ).toBe(false);
     }
     expect(
       shouldDrainSkillPages({
-        missingPin: false,
+        pages,
+        catalogIds: new Set(["first", "built-in"]),
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
-        query: "  ",
       }),
     ).toBe(false);
   });

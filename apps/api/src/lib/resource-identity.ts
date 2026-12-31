@@ -115,6 +115,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   chatMessageRevision: { type: "non_resource", reason: "subresource" },
   chatMessageRewrite: { type: "non_resource", reason: "subresource" },
   chatTurn: { type: "non_resource", reason: "workflow" },
+  chatWaitingCallInput: { type: "non_resource", reason: "workflow" },
   chatSubagentRun: { type: "non_resource", reason: "workflow" },
   chatSubagentRunLease: { type: "non_resource", reason: "workflow" },
   chatThreadCompaction: { type: "non_resource", reason: "projection" },
@@ -127,6 +128,9 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   aiExecutionRecord: { type: "non_resource", reason: "event" },
   // A stored approval grant: the caller's own standing tool-approval policy.
   chatToolGrant: { type: "non_resource", reason: "policy" },
+  // What an agent on the caller's computers does without asking: their own
+  // standing policy.
+  chatAgentPermission: { type: "non_resource", reason: "policy" },
   // A stored browser site approval: the caller's own standing policy.
   chatBrowserSiteGrant: { type: "non_resource", reason: "policy" },
   // The agent's own notes about a website's mechanics, never matter content.
@@ -398,6 +402,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   timeEntry: { type: "resource", resourceType: RESOURCE_TYPE.TIME_ENTRY },
   timeEntrySuggestion: { type: "non_resource", reason: "workflow" },
   timeTimer: { type: "resource", resourceType: RESOURCE_TYPE.TIME_TIMER },
+  unsavedDocumentCopy: { type: "non_resource", reason: "workflow" },
   user: { type: "resource", resourceType: RESOURCE_TYPE.USER },
   userFile: { type: "resource", resourceType: RESOURCE_TYPE.USER_FILE },
   workspace: { type: "resource", resourceType: RESOURCE_TYPE.WORKSPACE },

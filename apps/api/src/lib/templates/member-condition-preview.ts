@@ -23,6 +23,7 @@ import {
   CONDITION_DECISION_ID,
   conditionPlace,
 } from "@/api/lib/docx/ai-condition-question";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createModelActionAdmitter,
@@ -33,6 +34,7 @@ import {
   openTemplateConditions,
   type TemplateConditionDecisions,
 } from "@/api/lib/templates/template-decide-conditions";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 /** The form asks between keystrokes; a slower answer is stale by then. */
 const PREVIEW_TIMEOUT_MS = 10_000;
@@ -47,6 +49,7 @@ export type MemberConditionPreviewSeams = {
 type MemberConditionPreviewOptions = MemberConditionPreviewSeams & {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
+  templateSkills: TemplateSkillAccess;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   templateId: SafeId<"template">;
@@ -76,6 +79,7 @@ export const previewMemberConditions = async ({
   organizationId,
   safeDb,
   scopedDb,
+  templateSkills,
   templateId,
   userId,
   values,
@@ -136,7 +140,7 @@ export const previewMemberConditions = async ({
         safeDb,
         serviceTier: "standard" as const,
         userId,
-        workspaceId: null,
+        workspaceId: noMatter("organization"),
       };
       const previewSignal = AbortSignal.any([
         abortSignal,
@@ -152,7 +156,7 @@ export const previewMemberConditions = async ({
             fields,
             values,
             orgAIConfig,
-            skillContext: { organizationId, userId, safeDb },
+            skillContext: { ...templateSkills, organizationId, userId, safeDb },
             timeoutMs: PREVIEW_TIMEOUT_MS,
             abortSignal: previewSignal,
             generation: {

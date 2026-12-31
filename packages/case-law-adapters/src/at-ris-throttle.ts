@@ -80,9 +80,15 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
         if (init.fetchStage === "listing") {
           return inspectPublisherJson(body, () => body);
         }
+        const trimmed = body.trimStart();
+        const withoutXmlDecl = trimmed.replace(/^<\?xml\b[^?]*\?>\s*/iu, "");
+        const looksLikeErrorOrHtmlEnvelope =
+          /^<(?:!doctype\b|html\b|head\b|body\b|div\b|form\b|error\b|fehler\b|fault\b|exception\b|maintenance\b|serviceunavailable\b)/iu.test(
+            withoutXmlDecl,
+          );
         const startsAsXml =
-          /^\s*<(?:\?xml\b|[^!?][\w:-]*)/u.test(body) &&
-          !/^\s*<(?:html|form)\b/iu.test(body);
+          /^<[^!?][\w:-]*/u.test(withoutXmlDecl) &&
+          !looksLikeErrorOrHtmlEnvelope;
         return startsAsXml
           ? Result.ok(body)
           : Result.err({ type: "expected-content-missing" });

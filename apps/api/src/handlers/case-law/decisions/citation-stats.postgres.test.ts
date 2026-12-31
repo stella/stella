@@ -3,7 +3,7 @@ import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, type SQL as SQLChunk, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { compareCodeUnit } from "@stll/collation";
@@ -552,7 +552,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("decision citation projections equal full recount after arbitrary graph transitions", async () => {
       await assertProperty(
         "decision citation projections equal full recount after arbitrary graph transitions",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               operation: fc.integer({ min: 0, max: 15 }),

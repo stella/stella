@@ -54,8 +54,9 @@ test(
         .first()
         .click(ready);
       const form = colleague.getByRole("dialog", { name: "Log time" });
-      await form.getByRole("spinbutton", { name: "Hours" }).fill("1");
-      await form.getByRole("spinbutton", { name: "Minutes" }).fill("30");
+      await form
+        .getByRole("textbox", { name: "Duration", exact: true })
+        .fill("1:30");
       await form
         .getByRole("textbox", { name: "Description", exact: true })
         .fill(NARRATIVE);

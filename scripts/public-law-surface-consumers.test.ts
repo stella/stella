@@ -61,6 +61,8 @@ const CONSUMERS = {
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
+  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
+    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.
@@ -130,7 +132,8 @@ const CONSUMERS = {
   "apps/web/src/routes/law/-law-home/law-home.page.tsx": "search",
   "apps/web/src/routes/law/cases/index.tsx": "search",
   "apps/web/src/routes/law/$country/statutes/index.tsx": "search",
-  "apps/web/src/routes/law/-law-home/jurisdictions.ts": "search",
+  "apps/web/src/routes/law/-law-home/jurisdictions.logic.ts": "search",
+  "apps/web/src/routes/law/-law-home/law-home.pending.tsx": "search",
   "apps/web/src/features/case-law/components/top-bar-country.tsx": "search",
   "apps/web/src/features/chat/hooks/use-global-chat-mention-registration.ts":
     "search",

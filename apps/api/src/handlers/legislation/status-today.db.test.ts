@@ -1,9 +1,18 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import * as publication from "@stll/api-contract/legislation-publication";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 
 import {
@@ -16,7 +25,10 @@ import {
 } from "@/api/db/schema";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { listStatutesHandler } from "@/api/handlers/legislation/list";
-import { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import {
+  legislationSearchCoalescingKey,
+  searchLegislationHandler,
+} from "@/api/handlers/legislation/search";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -56,6 +68,7 @@ type Seed = {
   id: SafeId<"legislationDocument">;
   eli: string;
   stored: LegislationDocumentStatus;
+  claimCutoff?: string;
   validFrom: string | null;
   validTo: string | null;
   /** The status every read must show today. */
@@ -107,45 +120,81 @@ const unversioned = seed(
   [null, null],
   "historical",
 );
-const SEEDS = [predecessor, successor, upcoming, repealed, draft, unversioned];
+const expired = [-1, 0].map((offset) => ({
+  ...seed(
+    `https://example.test/eli/cz/sb/1990/${String(6 + offset)}`,
+    "current",
+    ["2000-01-01", null],
+    "unknown",
+  ),
+  claimCutoff: daysFromToday(offset),
+}));
+const overlapping = expired.map(({ eli }) =>
+  seed(eli, "current", ["1995-01-01", null], "current"),
+);
+const statements = [draft, repealed].map((version) => ({
+  ...version,
+  claimCutoff: today,
+}));
+const SEEDS = [
+  ...overlapping,
+  predecessor,
+  successor,
+  upcoming,
+  ...statements.flatMap((version) => [
+    version,
+    seed(version.eli, version.stored, ["1995-01-01", null], version.stored),
+  ]),
+  unversioned,
+  ...expired,
+];
 
 const sourceId = createSafeId<"legislationSource">();
 let client: PGlite;
 let legislationDb: LegislationReadDb;
 
 const searchHits = async (
-  body: { status?: string },
+  body: { status?: string; asOf?: string },
   provider: "pg-fts" | "corpus-index",
 ) => {
-  const response = await searchLegislationHandler(
-    { query: TERM, jurisdiction: "CZE", limit: 20, ...body },
-    legislationDb,
-    "unobserved",
-    {
-      provider,
-      loadSearchConfigs: async () => [
-        {
-          regconfig: "simple",
-          useUnaccent: false,
-          includeDefault: true,
-          languages: [],
-        },
-      ],
-      readServingGeneration: async () =>
-        Result.ok({
-          family: "legislation",
-          generation: GENERATION,
-          cluster: "q09",
-        }),
-    },
+  // Exercise selection on a published corpus before Italy is admitted.
+  const scope = spyOn(publication, "allowsClaimCutoff").mockImplementation(
+    (country) => country === "CZE",
   );
-  if (!("items" in response)) {
-    return panic("status fixture search was refused");
+  try {
+    const response = await searchLegislationHandler(
+      { query: TERM, jurisdiction: "CZE", limit: 20, ...body },
+      legislationDb,
+      "unobserved",
+      {
+        provider,
+        loadSearchConfigs: async () => [
+          {
+            regconfig: "simple",
+            useUnaccent: false,
+            includeDefault: true,
+            languages: [],
+          },
+        ],
+        readServingGeneration: async () =>
+          Result.ok({
+            family: "legislation",
+            generation: GENERATION,
+            cluster: "q09",
+          }),
+      },
+    );
+    if (!("items" in response)) {
+      return panic("status fixture search was refused");
+    }
+    return response.items.map(({ documentId, status, claimCutoff }) => ({
+      documentId,
+      status,
+      claimCutoff,
+    }));
+  } finally {
+    scope.mockRestore();
   }
-  return response.items.map(({ documentId, status }) => ({
-    documentId,
-    status,
-  }));
 };
 
 beforeAll(async () => {
@@ -168,6 +217,7 @@ beforeAll(async () => {
       language: "cs",
       documentType: "act",
       status: version.stored,
+      claimCutoff: version.claimCutoff ?? null,
       versionValidFrom: version.validFrom,
       versionValidTo: version.validTo,
       contentHash: `status-${String(index)}`,
@@ -179,7 +229,8 @@ beforeAll(async () => {
       searchableText: TERM,
       language: "cs",
       regconfig: "simple",
-      tsv: sql`to_tsvector('simple', ${TERM})`,
+      // A non-current Work shows its strongest text match on both engines.
+      tsv: sql`to_tsvector('simple', ${statements.some(({ id }) => id === version.id) ? `${TERM} ${TERM} ${TERM}` : TERM})`,
     })),
   );
 
@@ -274,6 +325,26 @@ beforeAll(async () => {
     });
 });
 
+test("only searches covering declared countries change keys at legal midnight", () => {
+  const key = (jurisdiction?: string) =>
+    legislationSearchCoalescingKey(
+      { query: TERM, jurisdiction, status: "draft" },
+      { family: "legislation", generation: GENERATION, cluster: "q09" },
+    );
+  try {
+    for (const jurisdiction of ["CZE", "SVK", "ITA", undefined]) {
+      setSystemTime(new Date("2026-01-01T22:59:59Z"));
+      const before = key(jurisdiction);
+      setSystemTime(new Date("2026-01-01T23:00:00Z"));
+      expect(key(jurisdiction) !== before).toBe(
+        jurisdiction === undefined || jurisdiction === "ITA",
+      );
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
 afterAll(async () => {
   await client.close();
 });
@@ -288,6 +359,11 @@ describe("a version's status is read from its window on today's date", () => {
         "pages",
       );
       expect(read).toHaveProperty("status", expected);
+      if (version.validTo === null && version.claimCutoff !== undefined) {
+        expect(read).toHaveProperty("claimCutoff", version.claimCutoff);
+      } else {
+        expect(read).not.toHaveProperty("claimCutoff");
+      }
     },
   );
 
@@ -301,11 +377,19 @@ describe("a version's status is read from its window on today's date", () => {
     if (!("items" in page)) {
       panic("version list was refused");
     }
-    expect(page.items.map(({ id, status }) => ({ id, status }))).toEqual([
-      { id: upcoming.id, status: upcoming.expected },
-      { id: successor.id, status: successor.expected },
-      { id: predecessor.id, status: predecessor.expected },
-    ]);
+    expect(
+      page.items.map(({ id, status, claimCutoff }) => ({
+        id,
+        status,
+        claimCutoff,
+      })),
+    ).toEqual(
+      [upcoming, successor, predecessor].map(({ id, expected }) => ({
+        id,
+        status: expected,
+        claimCutoff: undefined,
+      })),
+    );
   });
 
   test("the statute list shows the wording in force as current", async () => {
@@ -383,11 +467,37 @@ describe("a version's status is read from its window on today's date", () => {
         }
       };
 
+      test.each([
+        { status: "current" },
+        { asOf: today },
+        { asOf: daysFromToday(1) },
+        { asOf: daysFromToday(-2), status: "current" },
+      ])(
+        "an ended winner leaves no older substitute for %j",
+        async (filter) => {
+          await withEngine(async () => {
+            const ids = (await searchHits(filter, provider)).map(
+              (hit) => hit.documentId,
+            );
+            if (filter.asOf === undefined || filter.status === undefined) {
+              expect(ids).toContain(successor.id);
+            }
+            for (const row of [...overlapping, ...expired]) {
+              expect(ids).not.toContain(row.id);
+            }
+          });
+        },
+      );
+
       test("status=current finds the version in force, not the one stamped current", async () => {
         await withEngine(async (queries) => {
           const hits = await searchHits({ status: "current" }, provider);
           expect(hits).toEqual([
-            { documentId: successor.id, status: "current" },
+            {
+              documentId: successor.id,
+              status: "current",
+              claimCutoff: undefined,
+            },
           ]);
           // The engine's stored status is the ingest day's; it is not asked.
           for (const query of queries) {
@@ -406,17 +516,39 @@ describe("a version's status is read from its window on today's date", () => {
         });
       });
 
-      test("a publisher statement is filtered as stored", async () => {
+      test("unknown includes claims through yesterday or earlier", async () => {
         await withEngine(async (queries) => {
-          const hits = await searchHits({ status: "repealed" }, provider);
-          expect(hits).toEqual([
-            { documentId: repealed.id, status: "repealed" },
-          ]);
+          const hits = await searchHits({ status: "unknown" }, provider);
+          for (const row of expired) {
+            expect(hits).toContainEqual({
+              documentId: row.id,
+              status: "unknown",
+              claimCutoff: row.claimCutoff,
+            });
+          }
           for (const query of queries) {
-            expect(query).toContain('status:"repealed"');
+            expect(query).toContain('status:"unknown"');
           }
         });
       });
+
+      test.each(statements)(
+        "the best matching $stored statement survives its cutoff",
+        async ({ id, stored, validTo }) => {
+          await withEngine(async (queries) => {
+            expect(await searchHits({ status: stored }, provider)).toEqual([
+              {
+                documentId: id,
+                status: stored,
+                claimCutoff: validTo === null ? today : undefined,
+              },
+            ]);
+            for (const query of queries) {
+              expect(query).toContain(`status:"${stored}"`);
+            }
+          });
+        },
+      );
 
       test("an unfiltered hit shows today's status", async () => {
         await withEngine(async () => {
@@ -424,6 +556,16 @@ describe("a version's status is read from its window on today's date", () => {
           const byId = new Map(hits.map((hit) => [hit.documentId, hit.status]));
           expect(byId.get(successor.id)).toBe("current");
           expect(byId.get(repealed.id)).toBe("repealed");
+          for (const row of expired) {
+            expect(hits).toContainEqual({
+              documentId: row.id,
+              status: "unknown",
+              claimCutoff: row.claimCutoff,
+            });
+          }
+          for (const row of overlapping) {
+            expect(byId.has(row.id)).toBe(false);
+          }
         });
       });
     },

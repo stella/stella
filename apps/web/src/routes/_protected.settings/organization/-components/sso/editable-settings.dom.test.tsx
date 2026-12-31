@@ -101,7 +101,11 @@ for (const field of [
         <IntlProvider locale="en" messages={messages}>
           <FormattingProvider locale="en" timeZone="UTC">
             {field.key === "domain" ? (
-              <SsoDomains domains={[]} onChanged={onChanged} />
+              <SsoDomains
+                domains={[]}
+                domainsTruncated={false}
+                onChanged={onChanged}
+              />
             ) : (
               <Issuers />
             )}
@@ -109,6 +113,14 @@ for (const field of [
         </IntlProvider>
       </QueryClientProvider>,
     );
+    if (field.key === "issuer") {
+      const trigger = await screen.findByRole("button", {
+        name: autoConnect.title,
+      });
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(trigger);
+      await screen.findByText(autoConnect.warning);
+    }
     const input = await screen.findByLabelText(field.name);
     const form =
       input.closest("form") ?? panic("Expected editable settings form");

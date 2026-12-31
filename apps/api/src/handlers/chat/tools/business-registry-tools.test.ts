@@ -38,24 +38,32 @@ describe("createBusinessRegistryTools", () => {
     expect(BUSINESS_REGISTRY_LOOKUP_TOOL_NAME in tools).toBe(false);
   });
 
-  test("registers business_registry_lookup when at least one jurisdiction is enabled", () => {
-    const tools = createBusinessRegistryTools({
-      organizationId: toSafeId<"organization">("fixture-org"),
-      enabledHandlers: [BUSINESS_REGISTRY_DISPATCH.ares],
-    });
-    expect(tools[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]).toBeDefined();
-  });
-
-  test("registers the tool with multiple jurisdictions in the picklist", () => {
-    const tools = createBusinessRegistryTools({
-      organizationId: toSafeId<"organization">("fixture-org"),
-      enabledHandlers: [
+  test.each([
+    { picklist: ["CZ"], registries: [BUSINESS_REGISTRY_DISPATCH.ares] },
+    {
+      picklist: ["CZ", "NO"],
+      registries: [
         BUSINESS_REGISTRY_DISPATCH.ares,
         BUSINESS_REGISTRY_DISPATCH.brreg,
       ],
-    });
-    expect(tools[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]).toBeDefined();
-  });
+    },
+    // VIES answers for the EU as a pseudo-jurisdiction.
+    { picklist: ["EU"], registries: [BUSINESS_REGISTRY_DISPATCH.vies] },
+  ])(
+    "offers exactly the enabled jurisdictions: $picklist",
+    ({ picklist, registries }) => {
+      const tool = createBusinessRegistryTools({
+        organizationId: toSafeId<"organization">("fixture-org"),
+        enabledHandlers: registries,
+      })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME];
+      const schema = tool
+        ? convertSchemaToJsonSchema(tool.inputSchema)
+        : undefined;
+      expect(schema).toMatchObject({
+        properties: { jurisdiction: { enum: picklist } },
+      });
+    },
+  );
 
   test("an omitted GLEIF selection returns the explicit registry to use", async () => {
     const tool = createBusinessRegistryTools({
@@ -105,14 +113,6 @@ describe("createBusinessRegistryTools", () => {
       retryable: true,
       retryAfterMs: 30_000,
     });
-  });
-
-  test("accepts the EU pseudo-jurisdiction (VIES)", () => {
-    const tools = createBusinessRegistryTools({
-      organizationId: toSafeId<"organization">("fixture-org"),
-      enabledHandlers: [BUSINESS_REGISTRY_DISPATCH.vies],
-    });
-    expect(tools[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME]).toBeDefined();
   });
 
   test("tells the model which enabled registries require canonical identifiers", () => {

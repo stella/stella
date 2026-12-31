@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import type { ChatAgentPermissionSubjectType } from "@stll/api-contract/chat-agent-permission-subject";
 import type {
   ChatLocalRunHarness,
   ChatRunTarget,
@@ -29,6 +30,8 @@ type LocalRunDestination = {
   approvals: DesktopRunnerApprovalMode;
   /** What the harness on that computer reports it can do now. */
   capabilities: readonly DesktopRunnerHarnessCapability[];
+  /** The kinds of standing permission that computer understands. */
+  agentPermissionTypes: readonly ChatAgentPermissionSubjectType[];
   /** The folder linked on that computer the run works in, if any. */
   linkedFolderId: string | null;
 };
@@ -165,6 +168,7 @@ export const routeLocalRun = async ({
           reasoningEffort: target.reasoningEffort,
           approvals: target.approvals,
           capabilities: desktop.harness.capabilities,
+          agentPermissionTypes: desktop.agentPermissionTypes,
           linkedFolderId: folder?.linkId ?? null,
         },
       });

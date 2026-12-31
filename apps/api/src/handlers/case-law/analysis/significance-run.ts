@@ -1,4 +1,10 @@
 import { Result } from "better-result";
+
+import type {
+  DecisionAnalysis,
+  DecisionAnalysisV4,
+} from "@stll/legal-ast/analysis";
+import { isSignificanceCurrent } from "@stll/legal-ast/analysis";
 /**
  * Filling the significance layer, lazily, when a reader opens a decision.
  *
@@ -9,14 +15,9 @@ import { Result } from "better-result";
  * that fingerprint. A decision nobody opens is never analysed for
  * significance, and one nobody cites anew is analysed once.
  */
-
-import type {
-  DecisionAnalysis,
-  DecisionAnalysisV4,
-} from "@stll/legal-ast/analysis";
-import { isSignificanceCurrent } from "@stll/legal-ast/analysis";
 import { Temporal } from "@stll/time";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
@@ -36,6 +37,7 @@ import {
   getTanStackTextModelInfoForTask,
   requireTanStackAIAvailableForTask,
 } from "@/api/lib/tanstack-ai-models";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 import {
   graphFingerprintOf,
@@ -79,6 +81,7 @@ type RefreshSignificanceOptions = {
    * without having made that decision.
    */
   derivedAi: boolean;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -144,6 +147,7 @@ export const readAnalysisSignificance = async (
 };
 
 export const refreshSignificance = async ({
+  safeDb,
   admitModelAction,
   analysis,
   contentHash,
@@ -232,6 +236,11 @@ export const refreshSignificance = async ({
       organizationId,
       orgAIConfig,
       modelTier: admission.modelTier,
+      usageMetering: uncountedUsage(
+        admission,
+        safeDb,
+        noMatter("public_corpus"),
+      ),
       properties: {
         decision_id: decisionId,
         cited_by_count: facts.citedByCount,

@@ -19,7 +19,7 @@ jobs:
   check-latest:
     name: Check latest desktop release
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read # query the repository's GitHub Release API
     steps:
@@ -34,3 +34,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-desktop-release-policy.sh
+
+      # The desktop release holds no CLI files, so each check covers its own.
+      - name: Verify the latest CLI on npm has its standalone files
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/publish-cli-release.sh check "$GITHUB_REPOSITORY"

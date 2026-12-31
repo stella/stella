@@ -1,17 +1,27 @@
 import type { InvoiceStatus } from "@stll/api-contract";
+import {
+  invoiceOverpaymentTotals,
+  invoicePastDue,
+} from "@stll/invoicing/payment-amounts";
+import { invoiceReceivableAging } from "@stll/invoicing/receivable-aging";
 
 import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 
-import { totalsByCurrency } from "./entry-days.logic";
 import { invoiceTakesPayments } from "./invoice-payments.logic";
 
-type InvoiceBalance = {
+export type InvoiceBalance = {
+  id: string;
+  dueDate: string | null;
   currency: string;
   documentType: InvoiceDocumentType;
   /** This matter's part of the total; the whole of it on the matter's own
    *  invoice. */
   matterShare: number;
   outstandingAmount: number;
+  paidAmount: number;
+  settlement:
+    | { kind: "open" | "paid" | "credited" }
+    | { kind: "overpaid"; refundAmount: number };
   status: InvoiceStatus;
   totalAmount: number;
 };
@@ -30,16 +40,19 @@ export const isOwed = ({
 export const isOverdue = (
   invoice: Pick<
     InvoiceBalance,
-    "documentType" | "outstandingAmount" | "status"
-  > & {
-    dueDate: string | null;
-  },
-  today: string,
+    "documentType" | "outstandingAmount" | "status" | "dueDate"
+  >,
+  today: string | null,
 ): boolean =>
-  invoice.dueDate !== null && invoice.dueDate < today && isOwed(invoice);
+  today !== null &&
+  isOwed(invoice) &&
+  invoicePastDue({ dueDate: invoice.dueDate, today });
 
 type MatterOutstanding =
-  | { type: "known"; amounts: { currency: string; amount: number }[] }
+  | ({
+      type: "known";
+      refunds: NonNullable<ReturnType<typeof invoiceOverpaymentTotals>>;
+    } & NonNullable<ReturnType<typeof invoiceReceivableAging<InvoiceBalance>>>)
   | { type: "unknown" };
 
 /**
@@ -53,22 +66,54 @@ type MatterOutstanding =
  */
 export const matterOutstanding = (
   invoices: readonly InvoiceBalance[],
-  { complete }: { complete: boolean },
+  { complete, today }: { complete: boolean; today: string },
 ): MatterOutstanding => {
-  if (!complete) {
+  if (
+    !complete ||
+    new Set(invoices.map(({ id }) => id)).size !== invoices.length
+  ) {
     return { type: "unknown" };
   }
   const owed = invoices.filter(isOwed);
   if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
     return { type: "unknown" };
   }
-  return {
-    type: "known",
-    amounts: totalsByCurrency(
-      owed.map(({ currency, outstandingAmount }) => ({
-        currency,
-        amount: outstandingAmount,
-      })),
-    ),
-  };
+  const refunds = matterRefunds(invoices);
+  const totals = invoiceReceivableAging(owed, today);
+  return totals && refunds
+    ? { type: "known", ...totals, refunds }
+    : { type: "unknown" };
+};
+
+export const matterRefunds = (invoices: readonly InvoiceBalance[]) => {
+  // The original already accounts for credits and recorded refunds. The
+  // open amount on an individual credit note is not a second balance.
+  const excesses = [];
+  for (const invoice of invoices) {
+    const { documentType, status, settlement } = invoice;
+    if (
+      (!invoiceTakesPayments(status) && status !== "paid") ||
+      documentType === "credit_note" ||
+      settlement.kind !== "overpaid"
+    ) {
+      continue;
+    }
+    const { paidAmount, currency, totalAmount } = invoice;
+    if (
+      documentType !== "invoice" ||
+      !Number.isSafeInteger(totalAmount) ||
+      totalAmount <= 0 ||
+      invoice.matterShare !== totalAmount ||
+      invoice.outstandingAmount !== 0 ||
+      paidAmount - settlement.refundAmount > totalAmount
+    ) {
+      return null;
+    }
+    excesses.push({
+      currency,
+      paidAmount,
+      refundAmount: settlement.refundAmount,
+    });
+  }
+  return invoiceOverpaymentTotals(excesses);
 };

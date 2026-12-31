@@ -22,8 +22,9 @@ test("Czech type filters, facets and index ranges emit the base SQL and paramete
       (requested) => decisionTypeKeysSql(requested, "CZE") ?? [],
     ),
   ].map((statement) => dialect.sqlToQuery(statement));
-  // Captured from f2e13796b8, including placeholder ordering and values.
+  // Captured with the Hungarian interim and partial judgment keys, including
+  // placeholder ordering and values.
   expect(sha256Hex(JSON.stringify(statements))).toBe(
-    "6e256f9d8928d16349c88ea51b233f05ff41d7dd7ba53e4f6484996b5eb55213",
+    "a4d06dcad1e03a0b036cc9a6384d56a4a5d37703ba94bcef48e0d1b394d623f2",
   );
 });

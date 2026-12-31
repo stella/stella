@@ -195,3 +195,43 @@ test("every tenant table that holds a copy of a decision has a row-removal dispo
     }),
   ).toEqual([]);
 });
+
+test("every decision id names a removal policy or a retained owner", () => {
+  const policies = new Set([
+    ...CASE_LAW_DECISION_ROW_REMOVAL.filter(({ reason }) => reason.trim()).map(
+      ({ table }) => table,
+    ),
+    ...Object.entries(CASE_LAW_REMOVAL_STORES).flatMap(([name, store]) => {
+      switch (store.type) {
+        case "copies":
+          expect(getTableConfig(store.table).name).toBe(name);
+          return [name];
+        case "remove":
+          return [name];
+        case "removed-by-owner":
+        case "tombstone":
+          return store.owner.trim() ? [name] : [];
+        default:
+          store satisfies never;
+          return [];
+      }
+    }),
+  ]);
+  const missing = (among: readonly PgTable[]) =>
+    among
+      .map(getTableConfig)
+      .filter(
+        ({ columns, foreignKeys }) =>
+          columns.some(({ name }) => /decision_ids?$/u.test(name)) ||
+          foreignKeys.some(
+            (key) => key.reference().foreignTable === schema.caseLawDecisions,
+          ),
+      )
+      .map(({ name }) => name)
+      .filter((name) => !policies.has(name));
+  expect(missing(tables)).toEqual([]);
+  const probe = pgTable("publication_notes", {
+    decisionId: uuid("decision_id"),
+  });
+  expect(missing([probe])).toEqual(["publication_notes"]);
+});

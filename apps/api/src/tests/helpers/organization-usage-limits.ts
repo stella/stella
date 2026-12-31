@@ -12,6 +12,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { allocateUsage, recordUsageEvent } from "@/api/lib/usage/usage-ledger";
+import { NO_TOKENS_REPORTED } from "@/api/lib/usage/usage-model-call";
 
 const PERIOD = {
   start: new Date("2026-01-01T00:00:00.000Z"),
@@ -87,6 +88,12 @@ export const spendManagedBudget = async ({
       userId,
       actionType: "chat",
       modelTask: "chat",
+      modelCall: {
+        provider: "anthropic",
+        requestedModelId: "claude-sonnet-4-6",
+        answeredModelId: undefined,
+        tokens: NO_TOKENS_REPORTED,
+      },
       unitsConsumed: GRANTED_UNITS,
       serviceTier: "standard",
       isByok: false,

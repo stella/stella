@@ -177,6 +177,12 @@ describe("Result consumption guard", () => {
       parseResultConsumptionArgs(["--base", "refs/heads/example"]),
     ).toEqual({ mode: "changed", base: "refs/heads/example" });
     expect(Object.hasOwn(parseResultConsumptionArgs([]), "leg")).toBe(false);
+    expect(
+      parseResultConsumptionArgs(["--without-importers", "--base", "main"]),
+    ).toEqual({ mode: "changed", base: "main", withoutImporters: true });
+    expect(() =>
+      parseResultConsumptionArgs(["--all", "--without-importers"]),
+    ).toThrow("--without-importers");
   });
 
   test("partition legs preserve all changed-file diagnostics exactly once", async () => {

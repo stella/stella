@@ -62,16 +62,18 @@ export type EvaluateRereadGateInput = {
 type Preconditions = Omit<EvaluateRereadGateInput, "rawBytes"> & {
   readonly rawHash: string;
 };
-type Change =
-  | "letter_spacing_normalized"
-  | "paragraph_marker_separated"
-  | "publisher_note_table"
-  | "stored_text_repaired"
-  | "judge_signature_normalized"
-  | "metadata_spacing_normalized"
-  | "complaint_cell_structured"
-  | "caption_split"
-  | "original_aligned";
+export const REREAD_CHANGES = [
+  "letter_spacing_normalized",
+  "paragraph_marker_separated",
+  "publisher_note_table",
+  "stored_text_repaired",
+  "judge_signature_normalized",
+  "metadata_spacing_normalized",
+  "complaint_cell_structured",
+  "caption_split",
+  "original_aligned",
+] as const;
+type Change = (typeof REREAD_CHANGES)[number];
 type Refusal =
   | "unsupported_original_format"
   | "unknown_page_furniture"
@@ -457,7 +459,13 @@ export function evaluateRereadGate({
   if (oldRow.sourceRawS3Key !== rawKey || !keys.every(Boolean)) {
     return refuse("missing_old_corpus_keys");
   }
-  const { metadata, blocks, contentHash: _, textFields, ...identity } = newDoc;
+  const {
+    metadata,
+    blocks,
+    contentHash: _,
+    textFields: _fields,
+    ...identity
+  } = newDoc;
   const changes = new Set<Change>();
   let identical = true;
   for (const [key, value] of Object.entries(identity)) {
@@ -471,11 +479,7 @@ export function evaluateRereadGate({
     }
     identical = false;
   }
-  const fields = Object.entries(textFields ?? {}).flatMap(([k, v]) =>
-    v.type === "present" ? [[k, v.text] as const] : [],
-  );
-  const projected = { ...Object.fromEntries(fields), ...metadata };
-  if (!kept(oldRow.metadata, projected, changes)) {
+  if (!kept(oldRow.metadata, metadata, changes)) {
     return refuse("metadata_key_lost");
   }
   const pages = extractRereadOriginal(rawBytes);

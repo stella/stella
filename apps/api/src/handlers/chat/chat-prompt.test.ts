@@ -12,8 +12,14 @@ import {
 import type { BrowserExtensionStatus } from "@stll/api-contract";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
-import type { Block } from "@stll/legal-ast/document-ast";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -218,6 +224,102 @@ describe("reader marks in the prompt", () => {
     visibility: "shared",
   } as const;
 
+  for (const [field, role] of [
+    ["legalSentence", "headnotes"],
+    ["summary", "headnotes"],
+    ["abstract", "summary"],
+    ["abstract", "syllabus"],
+  ] as const) {
+    test(`reader and chat place a short ${field} mark only on late ${role}`, () => {
+      const quote = "Zastaveno";
+      const absent = absentDecisionTextFields(
+        TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+      );
+      const textFields = {
+        ...absent,
+        [field]: { type: "present", text: quote },
+      } as const;
+      const saved =
+        decisionReaderTextPieces({
+          textFields,
+          fulltext: null,
+          documentAst: null,
+        }).at(0) ?? panic("Missing field");
+      const row = {
+        ...mark(1, quote.length, 5),
+        blockAnchorId: saved.anchorId,
+        quote,
+      };
+      const publisher = (id: string): ParagraphBlock => ({
+        id,
+        anchorId: id,
+        type: "paragraph",
+        role,
+        plainText: quote,
+        inlines: [{ type: "text", text: quote }],
+      });
+      const body = paragraph("ordinary", "Odůvodnění.");
+      const late = publisher("late");
+      for (const { primary, editions, expected } of [
+        {
+          primary: [paragraph("ordinary", quote)],
+          editions: [],
+          expected: null,
+        },
+        {
+          primary: [body],
+          editions: [{ sourceRowId: "2", blocks: [publisher("translation")] }],
+          expected: null,
+        },
+        { primary: [body, late], editions: [], expected: late.anchorId },
+      ]) {
+        const documentAst = {
+          version: 1,
+          source: {
+            system: "court",
+            documentId: "1",
+            webUrl: "",
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: primary,
+          ...(editions.length > 0 ? { furtherEditions: editions } : {}),
+        };
+        const pieces = decisionReaderTextPieces({
+          documentAst,
+          fulltext: null,
+          textFields: expected === null ? absent : textFields,
+        });
+        expect(pieces.filter((piece) => piece.text === quote)).toHaveLength(1);
+        const located = createReaderTextQuoteLocator(pieces)(row);
+        const prompt = formatAnnotationsForPrompt(
+          { rows: [row], total: 1 },
+          primary,
+        );
+        if (expected !== null) {
+          expect(located).toMatchObject({
+            status: "placed",
+            blockAnchorId: expected,
+          });
+          expect(prompt).toContain(`at [${expected}]`);
+        } else {
+          expect(located.status).toBe("orphaned");
+          expect(prompt).toContain(
+            "with no place in the anchored document text above",
+          );
+        }
+      }
+    });
+  }
+
   test("ties a mark to the anchors, style and audience of its rows", () => {
     const formatted = formatAnnotationsForPrompt(
       {
@@ -279,7 +381,30 @@ describe("reader marks in the prompt", () => {
     expect(formatted).not.toContain("[stella: text missing here");
   });
 
-  test("names the anchor a re-parse moved the words to, never the stored one", () => {
+  test("a separate summary outside the prompt does not compete with its body line", () => {
+    const formatted = formatAnnotationsForPrompt(
+      {
+        rows: [
+          {
+            ...highlight,
+            blockAnchorId: "p-1",
+            endOffset: 9,
+            groupId: null,
+            id: "body",
+            quote: "Dismissed",
+            quotePrefix: "",
+            quoteSuffix: "",
+            startOffset: 0,
+          },
+        ],
+        total: 1,
+      },
+      [paragraph("p-2", "Dismissed")],
+    );
+    expect(formatted).toContain("at [p-2] (mark id body)");
+  });
+
+  test("gives a short line no place after a paragraph join", () => {
     // Made when "przepisy ustawy." was its own paragraph p-2; the re-parse
     // joined it to the paragraph before, so p-2 now names the next one.
     const formatted = formatAnnotationsForPrompt(
@@ -316,7 +441,9 @@ describe("reader marks in the prompt", () => {
       ],
     );
 
-    expect(formatted).toContain("at [p-1] (mark id annotation-moved)");
+    expect(formatted).toContain(
+      "with no place in the anchored document text above (mark id annotation-moved)",
+    );
     expect(formatted).toContain(
       "with no place in the anchored document text above (mark id annotation-gone)",
     );
@@ -396,6 +523,7 @@ describe("active statute prompt", () => {
     title: "89/2012 Sb., občanský zákoník",
     versionValidFrom: "2024-01-01",
     versionValidTo: null,
+    claimCutoff: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
     windowDispositionBasis: null,
@@ -450,6 +578,27 @@ describe("active statute prompt", () => {
     expect(prompt).toContain("/eli/cz/sb/2012/89");
     expect(prompt).toContain("This wording applies from: 2024-01-01");
     expect(prompt).toContain("This wording has no recorded end date.");
+  });
+
+  test("limits a publisher statement without asserting the wording ended", () => {
+    const selection = selectStatuteProvisions({
+      annotatedAnchorIds: [],
+      blocks: provision("par_1", 40),
+      maxChars: 5000,
+    });
+    for (const windowDisposition of ["effective", "withdrawn"] as const) {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection,
+        claimCutoff: "2025-01-01",
+        windowDisposition,
+      });
+      expect(prompt).toContain("From 2024-01-01, stated until 2025-01-01");
+      expect(prompt).toContain("Force unknown from then on");
+      expect(prompt).not.toContain("This wording applies");
+      expect(prompt).not.toContain("no recorded end date");
+    }
   });
 
   test("never presents the dates of a wording that cannot apply as a period it applied in", () => {

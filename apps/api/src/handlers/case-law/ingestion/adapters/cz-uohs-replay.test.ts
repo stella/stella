@@ -16,6 +16,7 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -83,7 +84,9 @@ const rejectPublisherReads = () => {
 };
 
 describe("ÚOHS stored document replay", () => {
-  test.each([
+  // Reading a real decision checks every letter on its pages. Each step below
+  // reads the document once, so one test's limit covers one read.
+  describe.each([
     {
       docket: "R0143/2022/VZ",
       reference: "40576/2022/162",
@@ -103,66 +106,68 @@ describe("ÚOHS stored document replay", () => {
       legalForce: "2012-07-06",
     },
   ])(
-    "$docket supplies its issue date on ingest and replay of a row without one",
-    async ({
-      docket,
-      reference,
-      fixture,
-      link,
-      detail,
-      issued,
-      legalForce,
-    }) => {
-      const listed =
-        parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
-        panic("Missing test record");
-      const documentUrl = `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${link}`;
-      const bytes = await Bun.file(
-        new URL(`__fixtures__/${fixture}`, import.meta.url),
-      ).arrayBuffer();
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          expect(input instanceof Request ? input.url : input.toString()).toBe(
-            documentUrl,
-          );
-          return new Response(bytes);
-        }),
-      );
-      const decision = await buildCzUohsDecision({
-        ...listed,
-        iri: `https://uohs.gov.cz/cs/${detail}`,
-        číslo_jednací: reference,
-        spisová_značka: docket,
-        datum_právní_moci: { typ: "Časový okamžik", datum: legalForce },
-        dokument: [{ typ: "Digitální objekt", url: documentUrl }],
-      });
-      expect(decision.decisionDate).toBe(issued);
-      expect(decision.metadata).toHaveProperty(
-        "decisionDateSource",
-        "document",
-      );
+    "$docket without an issue date in its row",
+    ({ docket, reference, fixture, link, detail, issued, legalForce }) => {
+      let ingested: IngestionResult | undefined;
+      const ingestedDecision = () =>
+        ingested ?? panic("The decision was not ingested");
 
-      rejectPublisherReads();
-      const input = replayInput(decision);
-      const previousAvailability = [
+      testFetchState.beforeAll(async () => {
+        const listed =
+          parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+          panic("Missing test record");
+        const documentUrl = `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${link}`;
+        const bytes = await Bun.file(
+          new URL(`__fixtures__/${fixture}`, import.meta.url),
+        ).arrayBuffer();
+        testFetchState.set(
+          asFetchMock(async (input: string | URL | Request) => {
+            const requested =
+              input instanceof Request ? input.url : input.toString();
+            return requested === documentUrl
+              ? new Response(bytes)
+              : panic(`Ingest requested ${requested}`);
+          }),
+        );
+        ingested = await buildCzUohsDecision({
+          ...listed,
+          iri: `https://uohs.gov.cz/cs/${detail}`,
+          číslo_jednací: reference,
+          spisová_značka: docket,
+          datum_právní_moci: { typ: "Časový okamžik", datum: legalForce },
+          dokument: [{ typ: "Digitální objekt", url: documentUrl }],
+        });
+      });
+
+      test("ingest reads the date from the document", () => {
+        const decision = ingestedDecision();
+        expect(decision.decisionDate).toBe(issued);
+        expect(decision.metadata).toHaveProperty(
+          "decisionDateSource",
+          "document",
+        );
+      });
+
+      test.each([
         { status: "not-published-by-source" },
         {
           status: READER_MISS_STATUS,
           parserVersion: 22,
           headersRead: true,
         } satisfies ReaderMiss,
-      ] as const;
-      for (const decisionDateAvailability of previousAvailability) {
-        const replay = await reparse({
-          ...input,
-          decisionDate: null,
-          metadata: { decisionDateAvailability },
-        });
-        expect(replay, decisionDateAvailability.status).toEqual({
-          type: "parsed",
-          result: decision,
-        });
-      }
+      ])(
+        "replay of a row marked $status reproduces the ingest",
+        async (decisionDateAvailability) => {
+          const decision = ingestedDecision();
+          rejectPublisherReads();
+          const replay = await reparse({
+            ...replayInput(decision),
+            decisionDate: null,
+            metadata: { decisionDateAvailability },
+          });
+          expect(replay).toEqual({ type: "parsed", result: decision });
+        },
+      );
     },
   );
 
@@ -282,6 +287,43 @@ describe("ÚOHS stored document replay", () => {
         status: "metadata-only",
       });
     }
+  });
+
+  test("a record with one stored and one refused document is metadata-only and never refetches", async () => {
+    const listed =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("Missing test record");
+    const [stored, refused] = ["stored.pdf", "refused.pdf"].map(
+      (name) =>
+        `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${name}`,
+    );
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) =>
+        (input instanceof Request ? input.url : input.toString()) === refused
+          ? new Response("refused", { status: 403 })
+          : new Response(czUohsSyntheticPdf()),
+      ),
+    );
+    const decision = await buildCzUohsDecision({
+      ...listed,
+      dokument: [
+        { typ: "Digitální objekt", url: stored ?? panic("A stored address") },
+        { typ: "Digitální objekt", url: refused ?? panic("A refused address") },
+      ],
+    });
+    expect(decision.fulltext).toBeString();
+    expect(decision.metadata).toMatchObject({
+      [READ_OUTCOME_METADATA_KEY]: { type: "refused" },
+    });
+    expect(Object.keys(decision.sourceRawObjects ?? {})).toEqual(["document"]);
+
+    rejectPublisherReads();
+    expect(await reparse(replayInput(decision))).toMatchObject({
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      status: "metadata-only",
+      detail: "the stored record has no document object for document-1",
+    });
   });
 });
 

@@ -393,7 +393,6 @@ describe("model dispatch admission guard", () => {
       "handlers/chat/stream-chat.ts",
       "handlers/chat/subagent-runner.ts",
       "lib/workflow/ai-generate-batch.ts",
-      "lib/flows/flow-executor.ts",
       "lib/scheduler/tasks/memory-extractor.ts",
       "lib/workflow/decisions/decide.ts",
       "scripts/ai-provider-canary.ts",
@@ -425,9 +424,7 @@ describe("action kind registry", () => {
     }
     // Kickoff and background kinds of queued work are named through the
     // registry's own maps.
-    for (const kind of ["workflow.start", "flow.start"]) {
-      referenced.add(kind);
-    }
+    referenced.add("workflow.start");
     for (const kind of Object.keys(ACTION_KIND_COUNTED_BY)) {
       referenced.add(kind);
     }

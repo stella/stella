@@ -7,15 +7,25 @@ import {
   unwrapCellTranslation,
 } from "@/api/handlers/workspaces/cells/translate-marks";
 import { translationLanguageInstruction } from "@/api/lib/bilingual/ai";
+import { documentPrompt, promptDirective } from "@/api/lib/prompt-safety";
 
 test("every asked segment keeps its id and its markers", () => {
-  const request = `${translationLanguageInstruction({ type: "automatic-source", targetLang: "DE" })}
+  const direction = translationLanguageInstruction({
+    type: "explicit-source",
+    sourceLang: "EN",
+    targetLang: "DE",
+  });
+  const preceding =
+    "body:p1: [[stella-translation:a]]Heading[[/stella-translation:a]]";
+  const segment =
+    "body:p2: [[stella-translation:b]]The rent: [[/stella-translation:b]][[stella-translation:c]]due.[[/stella-translation:c]]";
+  const request = documentPrompt`${promptDirective(direction)}
 
 Preceding segments (context only, do not return):
-body:p1: [[stella-translation:a]]Heading[[/stella-translation:a]]
+${preceding}
 
 Segments to translate:
-body:p2: [[stella-translation:b]]The rent: [[/stella-translation:b]][[stella-translation:c]]due.[[/stella-translation:c]]`;
+${segment}`;
 
   expect(mockTranslatedSegments(request)).toEqual([
     {
@@ -33,9 +43,10 @@ const language = translationLanguageInstruction({
 
 test("a table answer comes back translated with its own bracket marks only", () => {
   const answer = "Thirty days [page 2]";
+  const segment = `field: ${cellTaggedText(answer)}`;
   const [cell] =
     mockTranslatedSegments(
-      `${language}\n\nSegments to translate:\nfield: ${cellTaggedText(answer)}`,
+      documentPrompt`${promptDirective(language)}\n\nSegments to translate:\n${segment}`,
     ) ?? [];
   const text = unwrapCellTranslation(cell?.text ?? "");
 

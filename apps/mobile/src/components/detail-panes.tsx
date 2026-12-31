@@ -1,6 +1,11 @@
+import { useTransition } from "react";
+
 import { useTranslations } from "use-intl";
 
+import { useIsMounted } from "@stll/ui/effects";
+
 import { ChatThreadView } from "@/components/chat-thread-view";
+import { ChatTitle } from "@/components/chat-title";
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
 import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
 import { MatterName } from "@/components/matter-name";
@@ -20,11 +25,21 @@ import { useSession } from "@/connection/session-provider";
  * message box, which rides above the keyboard as on the thread's own screen.
  */
 export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
 
   return (
-    <Pane title={thread.title ?? t("threadTitle")}>
+    <Pane
+      title={
+        <ChatTitle
+          fallback={thread.title ?? t("chat")}
+          fresh={thread.fresh === true}
+          threadId={thread.threadId}
+        >
+          {(title) => title}
+        </ChatTitle>
+      }
+    >
       <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView
@@ -69,13 +84,20 @@ export const MatterPane = ({ matter }: { matter: MatterSelection }) => {
 export const TaskPane = ({ task }: { task: TaskSelection }) => {
   const { state } = useSession();
   const selection = useSelection();
+  const mounted = useIsMounted();
+  const transition = useTransition();
 
   return state.status === "signed-in" ? (
     <SafeAreaView edges={["top"]}>
       <EntityDetailSheet
+        inline
+        transition={transition}
         entityId={task.entityId}
         onDeleted={() => {
-          selection.select("task", null);
+          // The list may have opened another task during the request.
+          if (mounted()) {
+            selection.select("task", null);
+          }
         }}
         source={state.source}
         workspaceId={task.workspaceId}

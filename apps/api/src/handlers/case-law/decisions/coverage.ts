@@ -9,6 +9,7 @@ import {
 import { isPublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
   ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
   type AdapterEdition,
   type AdapterSchedule,
   IMPORT_SOURCE_MANIFESTS,
@@ -40,6 +41,7 @@ import {
   caseLawSourceHealth,
   countIsStale,
   expireStoredComparison,
+  timedSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
   type CaseLawKnownGaps,
@@ -84,6 +86,8 @@ import {
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
 import {
+  CASE_LAW_COMPLETENESS_REASON,
+  CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
   caseLawSourceHealthSchema,
 } from "@/api/lib/case-law/coverage-verdict-contract";
@@ -266,7 +270,7 @@ type CaseLawCoverage = {
   totals: {
     addedLastWeek: number | null;
     searchable: number | null;
-    stored: { decisions: number; asOf: string | null };
+    stored: CaseLawCoverageCountryBase["stored"];
   };
   countries: readonly CaseLawCoverageCountry[];
 };
@@ -373,12 +377,18 @@ export const coverageAttemptTimeOf = (
   return lastAttempt === undefined ? null : new Date(lastAttempt);
 };
 
-/** Latest activity among the sources admitted by this public read. */
+/** Only standing attempts show that scheduled ingestion is running. */
 export const latestCoverageAttemptAt = (
-  sources: readonly { lastAttemptAt: Date | null }[],
+  sources: readonly { adapterKey: string; lastAttemptAt: Date | null }[],
 ): Date | null => {
   let latest: Date | null = null;
-  for (const { lastAttemptAt } of sources) {
+  for (const { adapterKey, lastAttemptAt } of sources) {
+    if (
+      MANIFEST_BY_ADAPTER_KEY.get(adapterKey)?.schedule !==
+      ADAPTER_SCHEDULE.STANDING
+    ) {
+      continue;
+    }
     if (lastAttemptAt !== null && (latest === null || lastAttemptAt > latest)) {
       latest = lastAttemptAt;
     }
@@ -1070,26 +1080,6 @@ type CaseLawCoverageSnapshot = CaseLawCoverage & {
   provisionProcessing: Awaited<ReturnType<typeof readProvisionPendingCounts>>;
 };
 
-const coverageCountsFreshness = ({
-  countries,
-  countsFreshness,
-}: CaseLawCoverageSnapshot) => {
-  const stale = countries.some(({ sources }) =>
-    sources.some(({ health }) => health.storedCount === "stale"),
-  );
-  return {
-    stale: stale || countsFreshness?.status === "stale",
-    countsFreshness:
-      stale && countsFreshness
-        ? ({
-            status: "stale",
-            fold: countsFreshness.fold,
-            foldedAt: countsFreshness.foldedAt,
-          } as const)
-        : countsFreshness,
-  };
-};
-
 type CaseLawCoverageUnavailable = { message: string };
 
 type CaseLawCoverageAnswer =
@@ -1098,6 +1088,53 @@ type CaseLawCoverageAnswer =
 const COVERAGE_UNAVAILABLE = {
   message: "Coverage is unavailable",
 } as const satisfies CaseLawCoverageUnavailable;
+
+/** Freeze the legacy verdict at summary time, after computing the headline. */
+const sourceHealthForV2 = (
+  health: CaseLawSourceHealth,
+  generatedAt: Date,
+): Exclude<
+  CaseLawSourceHealth,
+  { state: typeof CASE_LAW_COVERAGE_HEALTH.ON_REQUEST }
+> => {
+  if (health.state !== CASE_LAW_COVERAGE_HEALTH.ON_REQUEST) {
+    return health;
+  }
+  const count = health.storedCount ? { storedCount: health.storedCount } : {};
+  return health.failure === null
+    ? {
+        ...timedSourceHealth(
+          health.lastSyncAt === null ? null : new Date(health.lastSyncAt),
+          generatedAt,
+        ),
+        ...count,
+      }
+    : {
+        state: CASE_LAW_COVERAGE_HEALTH.FAILING,
+        lastSyncAt: health.lastSyncAt,
+        ...health.failure,
+        ...count,
+      };
+};
+
+/** Keep the shared summary compatible until all
+ * readers of stella_case_law_coverage_summary_v2 understand schedules. */
+export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
+  countries,
+  ...answer
+}: T) => {
+  const generatedAt = new Date(answer.generatedAt);
+  return {
+    ...answer,
+    countries: countries.map((country) => ({
+      ...country,
+      sources: country.sources.map((source) => ({
+        ...source,
+        health: sourceHealthForV2(source.health, generatedAt),
+      })),
+    })),
+  };
+};
 
 /**
  * The stored answer as the versioned summary function serves it: refused
@@ -1332,7 +1369,78 @@ export const readStoredCaseLawCoverage = (
     logger.warn("case_law.coverage.summary_invalid");
     return COVERAGE_UNAVAILABLE;
   }
-  return parsed.output;
+  const { answer, policyCurrent } = parsed.output;
+  const generatedAt = new Date(answer.generatedAt);
+  const countries = answer.countries.map((country) => {
+    const sources = country.sources.map((source) => {
+      const { health, adapterKey, lastSyncAt } = source;
+      if (
+        health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED ||
+        health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT ||
+        health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST ||
+        MANIFEST_BY_ADAPTER_KEY.get(adapterKey)?.schedule !==
+          ADAPTER_SCHEDULE.ON_REQUEST
+      ) {
+        return source;
+      }
+      // v2 also holds pre-rollout timed verdicts. A formerly current source
+      // can no longer certify completeness from its last manual check.
+      const comparison = source.completeness;
+      let completeness = comparison;
+      if (
+        comparison.state === "complete" ||
+        comparison.state === "incomplete"
+      ) {
+        const {
+          stored,
+          storedAsOf,
+          reported,
+          reportedAsOf,
+          reportedBy,
+          publisherStatement,
+        } = comparison;
+        completeness = {
+          state: "unverified",
+          stored,
+          storedAsOf,
+          reported,
+          reportedAsOf,
+          reportedBy,
+          publisherStatement,
+          reasons: [{ type: CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT }],
+        };
+      }
+      return {
+        ...source,
+        completeness,
+        health: {
+          state: CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+          lastSyncAt,
+          failure:
+            health.state === CASE_LAW_COVERAGE_HEALTH.FAILING
+              ? { since: health.since, failedAttempts: health.failedAttempts }
+              : null,
+          ...(health.storedCount && { storedCount: health.storedCount }),
+        } satisfies CaseLawSourceHealth,
+      };
+    });
+    if (
+      !sources.some(
+        ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
+      )
+    ) {
+      return country;
+    }
+    return {
+      ...country,
+      sources,
+      ...caseLawCountryFreshness(sources, generatedAt),
+      completeness: caseLawCountryCompleteness(
+        sources.map((source) => source.completeness),
+      ),
+    };
+  });
+  return { policyCurrent, answer: { ...answer, countries } };
 };
 
 /**
@@ -1358,18 +1466,19 @@ export const readCaseLawCoverageHandler = async (
       if (source.storedDecisions === null) {
         return source;
       }
-      // Older summaries date measured comparisons and the country's oldest
-      // count, but lack per-source dates for feeds without a publisher total.
-      const legacyDate =
-        "storedAsOf" in source.completeness
+      const observed =
+        source.storedAsOf ??
+        ("storedAsOf" in source.completeness
           ? source.completeness.storedAsOf
-          : country.stored.asOf;
-      const observed = source.storedAsOf ?? legacyDate;
-      if (observed && !countIsStale(new Date(observed), now)) {
+          : null);
+      // The oldest count can prove all legacy sources fresh, but cannot date one.
+      const lowerBound = observed ?? country.stored.asOf;
+      if (lowerBound && !countIsStale(new Date(lowerBound), now)) {
         return source;
       }
       return {
         ...source,
+        storedAsOf: observed,
         health: { ...source.health, storedCount: "stale" as const },
         completeness: expireStoredComparison(source.completeness),
       };
@@ -1385,15 +1494,14 @@ export const readCaseLawCoverageHandler = async (
       ),
     };
   });
-  const answer = { ...stored.answer, countries };
-  const { countsFreshness, stale } = coverageCountsFreshness(answer);
   return {
-    ...answer,
-    ...(countsFreshness && { countsFreshness }),
+    ...stored.answer,
+    countries,
     freshness: caseLawCoverageFreshness({
       generatedAt,
       now,
-      policyCurrent: stored.policyCurrent && !stale,
+      policyCurrent: stored.policyCurrent,
+      countsFreshness: stored.answer.countsFreshness,
     }),
   };
 };
@@ -1664,13 +1772,7 @@ export const computeCaseLawCoverage = async (
   }
   const snapshot = { ...computation.answer, countsFreshness };
   return {
-    answer: projectResponseText(
-      {
-        ...snapshot,
-        countsFreshness: coverageCountsFreshness(snapshot).countsFreshness,
-      },
-      coverageSnapshotSchema,
-    ),
+    answer: projectResponseText(snapshot, coverageSnapshotSchema),
     complete: computation.complete,
   };
 };

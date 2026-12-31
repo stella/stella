@@ -24,6 +24,7 @@ import {
   prefetchCorpusTombstones,
   primedCorpusTombstoneReader,
 } from "@/api/lib/legal-search/corpus-tombstones";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -112,7 +113,7 @@ test("the reader role may read the denial and may not write one", async () => {
 
   // Refusing to serve is a read; recording the refusal is not something the
   // serving role may do.
-  expect(refusal).not.toBeNull();
+  expect(getPgErrorCode(refusal)).toBe(PG_ERROR.INSUFFICIENT_PRIVILEGE);
 });
 
 test("a hydration asks once for every address it is about to read", async () => {

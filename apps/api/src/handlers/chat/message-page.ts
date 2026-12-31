@@ -7,6 +7,7 @@ import {
   unscannedContentReasons,
 } from "@stll/api-contract/file-scan-warnings";
 
+import { lifecycleIn } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
@@ -196,7 +197,7 @@ const loadChatMessagePageOnTx = async ({
   // its answer with no running turn.
   const isActiveTurn = and(
     eq(chatTurns.threadId, threadId),
-    inArray(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
+    lifecycleIn(chatTurns.status, [...ACTIVE_CHAT_TURN_STATUSES]),
   );
   const activeTurnId = tx
     .select({ id: chatTurns.id })

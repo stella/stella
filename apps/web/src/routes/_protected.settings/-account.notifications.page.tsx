@@ -15,16 +15,18 @@ import type {
   NotificationChannelSet,
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
-import { NOTIFICATION_KIND_ORDER } from "@stll/api-contract/notifications";
+import { listedNotificationKinds } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { GridRow, RowsGrid, RowsSection } from "@stll/ui/rows";
 import type { RowsGridColumn } from "@stll/ui/rows";
 
+import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_KIND_LABELS,
+  notificationKindDescription,
 } from "@/lib/notifications/notification-kind-labels.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { NotificationsPageShell } from "@/routes/_protected.settings/-account.notifications.pending";
@@ -51,6 +53,7 @@ const KindRow = ({
   kind: NotificationKind;
 }) => {
   const t = useTranslations();
+  const description = notificationKindDescription(kind);
   const queryClient = useQueryClient();
   const options = usePreferencesQuery();
   const savePreference = resourceMutation({
@@ -89,7 +92,7 @@ const KindRow = ({
       checked={NOTIFICATION_CHANNELS.map((channel) =>
         pending?.channel === channel ? pending.enabled : channels[channel],
       )}
-      description={t(NOTIFICATION_KIND_LABELS[kind].description)}
+      description={description === undefined ? undefined : t(description)}
       onChange={(column, enabled) => {
         const channel =
           NOTIFICATION_CHANNELS[column] ??
@@ -115,9 +118,10 @@ const ChannelGrid = ({
         : undefined,
   });
   const [inApp, push, email] = NOTIFICATION_CHANNELS;
+  const inbox = useInboxPreviewEnabled();
   return (
     <RowsGrid columns={[column(inApp), column(push), column(email)]}>
-      {NOTIFICATION_KIND_ORDER.map((kind) => (
+      {listedNotificationKinds({ inbox }).map((kind) => (
         <KindRow channels={preferences[kind]} key={kind} kind={kind} />
       ))}
     </RowsGrid>

@@ -1,6 +1,10 @@
 import * as v from "valibot";
 
 import reorderTypes from "@/api/handlers/document-types/reorder";
+import {
+  VERSION_CONFLICT_ERROR_CODE,
+  versionConflictMessage,
+} from "@/api/lib/optimistic-concurrency";
 import { typeLists } from "@/api/tests/helpers/document-type-workflow";
 import {
   expectNoChange,
@@ -11,7 +15,7 @@ import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   reorderTypes,
-  "document types are offered in the order the administrator put them, sending it again keeps it, and another firm's administrator moves none of them",
+  "document types are offered in the order the administrator put them, and another firm's administrator moves none of them",
   async (verify, fixture) => {
     const actors = await rlsActors(fixture);
     const { people, request } = actors;
@@ -26,6 +30,10 @@ testRlsWriteWorkflow(
         method: "POST",
         route: "/v1/document-types/reorder",
         body: v.parse(reorderTypes.config.body, {
+          expectedOrder:
+            by === "stranger"
+              ? foreign.id
+              : [lease.id, invoice.id, notice.id].join(","),
           orderedIds: [notice.id, foreign.id, lease.id, invoice.id].filter(
             (id) => by !== "stranger" || id !== foreign.id,
           ),
@@ -42,7 +50,13 @@ testRlsWriteWorkflow(
       refused: input("lawyer"),
       refusal: FORBIDDEN,
       retry: () => input("owner"),
-      replay: "same-success",
+      replay: {
+        code: 409,
+        response: {
+          code: VERSION_CONFLICT_ERROR_CODE,
+          message: versionConflictMessage({ resource: "Order" }),
+        },
+      },
       success: {},
       after: {
         ...beside,

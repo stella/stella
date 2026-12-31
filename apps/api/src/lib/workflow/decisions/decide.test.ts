@@ -33,6 +33,7 @@ import {
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { failingDecisionGenerator } from "@/api/tests/helpers/decision-generator";
+import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
   installRecordingAnalytics,
@@ -154,6 +155,7 @@ describe.each(answerCases)(
       const wire = respondingWith({ answer: fixture.answer });
       let calls = 0;
       const result = await decide({
+        usageMetering: "no_organization",
         id: "test.boundary",
         dataClass: "customer",
         orgAIConfig: null,
@@ -210,6 +212,7 @@ describe.each(answerCases)(
           client = refusalClient;
         }
         const result = await decide({
+          usageMetering: "no_organization",
           id: "test.fallback",
           dataClass: "customer",
           orgAIConfig: null,
@@ -264,6 +267,7 @@ describe.each(answerCases)(
       },
     ])("generative $label stays a typed undecided result", async (failure) => {
       const result = await decide({
+        usageMetering: "no_organization",
         id: "test.unanswerable",
         dataClass: "customer",
         orgAIConfig: null,
@@ -291,6 +295,7 @@ describe.each(answerCases)(
 
 test("a provider's transient failure keeps its grade on the decision", async () => {
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.transient-failure",
     dataClass: "customer",
     orgAIConfig: null,
@@ -338,6 +343,7 @@ test("the real generation runtime receives sanitized state and the canonical dec
     modelOptions: {},
   } as const satisfies ResolvedTanStackTextModel;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.real-runtime",
     dataClass: "customer",
     orgAIConfig: null,
@@ -359,6 +365,7 @@ test("the real generation runtime receives sanitized state and the canonical dec
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -410,6 +417,7 @@ test("a decision outside any organization keeps the cloud, whatever a computer c
     modelOptions: {},
   } as const satisfies ResolvedTanStackTextModel;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.no-organization",
     dataClass: "customer",
     orgAIConfig: null,
@@ -473,6 +481,7 @@ describe("an owned decision nothing can run", () => {
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -482,6 +491,7 @@ describe("an owned decision nothing can run", () => {
   test("is refused as a whole, though the decision model settled one question", async () => {
     analytics = installRecordingAnalytics();
     const asked = await decideMany({
+      usageMetering: "no_organization",
       id: "test.refused",
       dataClass: "customer",
       orgAIConfig: null,
@@ -501,6 +511,7 @@ describe("an owned decision nothing can run", () => {
 
   test("refuses a single question the same way", async () => {
     const asked = await decide({
+      usageMetering: "no_organization",
       id: "test.refused-one",
       dataClass: "customer",
       orgAIConfig: null,
@@ -518,6 +529,7 @@ describe("an owned decision nothing can run", () => {
   test("asks for no place when the decision model settles every question", async () => {
     let reads = 0;
     const asked = await decide({
+      usageMetering: "no_organization",
       id: "test.settled",
       dataClass: "customer",
       orgAIConfig: null,
@@ -540,6 +552,7 @@ describe("an owned decision nothing can run", () => {
     expect(
       await rejectionOf(
         decide({
+          usageMetering: "no_organization",
           id: "test.refused-cancelled",
           dataClass: "customer",
           orgAIConfig: null,
@@ -578,6 +591,7 @@ test("a generative runtime deadline stays a typed undecided result without cance
     modelOptions: {},
   } as const satisfies ResolvedTanStackTextModel;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.runtime-deadline",
     dataClass: "customer",
     orgAIConfig: null,
@@ -598,6 +612,7 @@ test("a generative runtime deadline stays a typed undecided result without cance
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -624,6 +639,7 @@ test("a mixed batch generates once for only the still-open questions", async () 
   });
   let calls = 0;
   const result = await decideMany({
+    usageMetering: "no_organization",
     id: "test.mixed",
     dataClass: "customer",
     orgAIConfig: null,
@@ -725,6 +741,7 @@ test("choice generation sends a closed probability schema through the real runti
     modelOptions: {},
   } as const satisfies ResolvedTanStackTextModel;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.choice-runtime",
     dataClass: "customer",
     orgAIConfig: null,
@@ -744,6 +761,7 @@ test("choice generation sends a closed probability schema through the real runti
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -765,6 +783,7 @@ test("a decision model that fails to resolve ends its request failed once", asyn
   analytics = installRecordingAnalytics();
   const organizationId = toSafeId<"organization">("org-unresolved-model");
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.resolver-failure",
     dataClass: "customer",
     orgAIConfig: null,
@@ -791,6 +810,7 @@ test("a decision model that fails to resolve ends its request failed once", asyn
       prompt: "Read the contract.",
       deadlineMs: 1000,
       analytics: createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_member",
         dataClass: "customer",
         feature: "test.decision-resolution",
         modelTier: MANAGED_MODEL_TIER.standard,
@@ -819,6 +839,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
   const controller = new AbortController();
   let resolverCalls = 0;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.resolver-deadline",
     dataClass: "customer",
     orgAIConfig: null,
@@ -839,6 +860,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -919,6 +941,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
     } as const satisfies ResolvedTanStackTextModel;
     let resolutions = 0;
     const asked = await decideMany({
+      usageMetering: "no_organization",
       id: "test.provider-budget",
       dataClass: "customer",
       orgAIConfig: null,
@@ -938,6 +961,7 @@ test.each(["success", "failed-middle", "stalled-middle"])(
         managedAIResidency: "eu",
         organizationId,
         admission: testModelAdmission(organizationId),
+        analytics: testModelAnalytics(),
         tenantWorkspaceIds: [],
         serviceTier: "standard",
         caching: { enabled: false, reason: "org-disabled" },
@@ -1016,6 +1040,7 @@ test.each(["extra", "duplicate", "missing"])(
       entries.pop();
     }
     const result = await decideMany({
+      usageMetering: "no_organization",
       id: "test.id-census",
       dataClass: "customer",
       orgAIConfig: null,
@@ -1052,6 +1077,7 @@ describe("decideMany without a decision model", () => {
     logs = installRecordingLogger();
 
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.no-backend",
       dataClass: "customer",
@@ -1091,6 +1117,7 @@ describe("decideMany without a decision model", () => {
     logs = installRecordingLogger();
     const wire = respondingWith({ signed: { type: "noul", noul: 0.93 } });
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.request-policy",
       dataClass: "customer",
@@ -1120,6 +1147,7 @@ describe("decideMany without a decision model", () => {
 
   test("an empty question set asks nothing even with a client", async () => {
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.empty",
       dataClass: "customer",
@@ -1138,6 +1166,7 @@ describe("the confidence floor, per answer type", () => {
   test("a choice is measured by its own confidence", async () => {
     const above = respondingWith({ kind: choiceAnswer("purchase", 0.82) });
     const decided = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.choice",
       dataClass: "customer",
@@ -1164,6 +1193,7 @@ describe("the confidence floor, per answer type", () => {
 
     const below = respondingWith({ kind: choiceAnswer("purchase", 0.55) });
     const unsure = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.choice",
       dataClass: "customer",
@@ -1185,6 +1215,7 @@ describe("the confidence floor, per answer type", () => {
   test("a noul is measured by how far from even it sits", async () => {
     const sure = respondingWith({ signed: { type: "noul", noul: 0.93 } });
     const decided = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.noul",
       dataClass: "customer",
@@ -1203,6 +1234,7 @@ describe("the confidence floor, per answer type", () => {
     // 0.7 yes is a 0.4 reading: a yes the model is not sure enough of.
     const even = respondingWith({ signed: { type: "noul", noul: 0.7 } });
     const unsure = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.noul",
       dataClass: "customer",
@@ -1222,6 +1254,7 @@ describe("the confidence floor, per answer type", () => {
   test("a site whose wrong answer costs more passes its own floor", async () => {
     const wire = respondingWith({ kind: choiceAnswer("lease", 0.82) });
     const { decisions } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.floor",
       dataClass: "customer",
@@ -1247,6 +1280,7 @@ describe("a failed call", () => {
     analytics = installRecordingAnalytics();
     let generatedCalls = 0;
     const result = await decide({
+      usageMetering: "no_organization",
       id: "test.thrown-primary",
       dataClass: "customer",
       orgAIConfig: null,
@@ -1296,6 +1330,7 @@ describe("a failed call", () => {
     const wire = failingWire();
 
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.failed",
       dataClass: "customer",
@@ -1341,6 +1376,7 @@ describe("a failed call", () => {
     expect(
       await rejectionOf(
         decideMany({
+          usageMetering: "no_organization",
           generator: failingDecisionGenerator,
           id: "test.aborted",
           dataClass: "customer",
@@ -1377,6 +1413,7 @@ describe("a failed call", () => {
     };
 
     const { decisions, model } = await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.timeout",
       dataClass: "customer",
@@ -1409,6 +1446,7 @@ describe("the log line", () => {
     });
 
     await decideMany({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.log",
       dataClass: "customer",
@@ -1444,6 +1482,7 @@ describe("decide", () => {
     const wire = respondingWith({ answer: choiceAnswer("lease", 0.88) });
 
     const decision = await decide({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.single",
       dataClass: "customer",
@@ -1471,6 +1510,7 @@ describe("decide", () => {
 
   test("with no decision model it is undecided rather than absent", async () => {
     const decision = await decide({
+      usageMetering: "no_organization",
       generator: failingDecisionGenerator,
       id: "test.single",
       dataClass: "customer",
@@ -1493,6 +1533,7 @@ describe("decide", () => {
 
 test("a generated choice that contradicts itself is the model's failure, not a defect", async () => {
   const decision = await decide({
+    usageMetering: "no_organization",
     id: "test.contradicting-output",
     dataClass: "customer",
     orgAIConfig: null,
@@ -1536,6 +1577,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
     },
   } satisfies AnyTextAdapter;
   const result = await decide({
+    usageMetering: "no_organization",
     id: "test.provider-budget-single-question",
     dataClass: "customer",
     orgAIConfig: null,
@@ -1558,6 +1600,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -1606,6 +1649,7 @@ test("a question over the provider budget fails alone while the others are asked
     },
   } satisfies AnyTextAdapter;
   const asked = await decideMany({
+    usageMetering: "no_organization",
     id: "test.provider-budget-partial-fit",
     dataClass: "customer",
     orgAIConfig: null,
@@ -1631,6 +1675,7 @@ test("a question over the provider budget fails alone while the others are asked
       managedAIResidency: "eu",
       organizationId,
       admission: testModelAdmission(organizationId),
+      analytics: testModelAnalytics(),
       tenantWorkspaceIds: [],
       serviceTier: "standard",
       caching: { enabled: false, reason: "org-disabled" },
@@ -1661,6 +1706,7 @@ test("a cloud-only decision runs only under its own backlog entry", async () => 
   const organizationId = toSafeId<"organization">("decision-backlog");
   const refusal = await rejectionOf(
     decide({
+      usageMetering: "no_organization",
       id: "test.borrowed-entry",
       dataClass: "customer",
       orgAIConfig: null,
@@ -1676,6 +1722,7 @@ test("a cloud-only decision runs only under its own backlog entry", async () => 
         managedAIResidency: "eu",
         organizationId,
         admission: testModelAdmission(organizationId),
+        analytics: testModelAnalytics(),
         tenantWorkspaceIds: [],
         serviceTier: "standard",
         caching: { enabled: false, reason: "org-disabled" },

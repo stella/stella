@@ -147,6 +147,12 @@ test(
 
     await page.goBack({ waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/law\/cases/u, ready);
+    // Wait for the grid and one case link before checking all of main.
+    const grid = main.getByRole("grid");
+    await expect(grid).toBeVisible(ready);
+    await expect(
+      grid.getByRole("link", { name: TARGET_CASE_NUMBER, exact: true }),
+    ).toHaveCount(1, ready);
     await expect(targetRow).toBeVisible(ready);
     await expect(otherCourtRow).toBeHidden(ready);
 

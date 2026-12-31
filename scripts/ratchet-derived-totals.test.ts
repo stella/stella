@@ -6,7 +6,9 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -355,6 +357,59 @@ test("the definition paths list the guard's whole import closure", () => {
   ).toEqual([]);
 });
 
+// timeout: exercises seven real ratchet checks in a disposable Git clone.
+test("the local base cache follows the measuring checkout and never replaces a head scan", async () => {
+  await withClone(async (root) => {
+    const home = path.join(path.dirname(root), "cache");
+    const directory = path.join(home, "stella/ratchet-base");
+    const check = async (ci = false) =>
+      run(root, [process.execPath, "scripts/ratchet.ts", "--check"], {
+        CI: ci ? "true" : undefined,
+        GITHUB_ACTIONS: undefined,
+        XDG_CACHE_HOME: home,
+      });
+    const files = () => readdirSync(directory).toSorted();
+    const cold = await check();
+    expect(cold.code, cold.output).toBe(0);
+    const entry = files()[0] ?? "";
+    expect(files()).toHaveLength(1);
+    const file = path.join(directory, entry);
+    const original = readFileSync(file, "utf-8");
+    const verdict = (text: string) =>
+      text.split("\n").filter((line) => !line.startsWith("ratchet timing:"));
+    utimesSync(file, 1, 1);
+    const warm = await check();
+    expect(statSync(file).mtimeMs).toBe(1000);
+    expect(warm.code, warm.output).toBe(0);
+    expect(verdict(warm.output)).toEqual(verdict(cold.output));
+    expect(files()).toEqual([entry]);
+
+    writeFileSync(file, `${original}damage`);
+    expect((await check(true)).code).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe(`${original}damage`);
+    expect((await check()).code).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe(original);
+
+    write({ root, relative: FIRST, contents: casts(3) });
+    const rejected = await check();
+    expect(rejected.code, rejected.output).toBe(1);
+    expect(rejected.output).toContain("as-casts: 6 -> 7");
+    expect(files()).toEqual([entry]);
+
+    const rule = path.join(root, "scripts/lint-suppressions.ts");
+    writeFileSync(rule, `${readFileSync(rule, "utf-8")}\n// updated rule\n`);
+    expect((await check()).code).toBe(1);
+    expect(files()).toHaveLength(2);
+    write({
+      root,
+      relative: "packages/example/package.json",
+      contents: '{"private":true}',
+    });
+    expect((await check()).code).toBe(1);
+    expect(files()).toHaveLength(3);
+  });
+}, 30_000);
+
 test.concurrent(
   "a metric increase fails even with a forged committed budget",
   async () => {
@@ -380,7 +435,7 @@ test.concurrent(
       const script = path.join(root, "scripts/ratchet.ts");
       const original = readFileSync(script, "utf-8");
       const mutant = original.replaceAll(
-        "const baseline = scanMergeBase({ ref: base, previous: head });",
+        "const baseline = readBase(base, head);",
         "const baseline = scanAll(REPO_ROOT);",
       );
       expect(mutant).not.toBe(original);
@@ -852,6 +907,161 @@ const fund = (root: string, allowance: unknown, relative = ALLOWANCE) =>
   write({ root, relative, contents: `${JSON.stringify(allowance)}\n` });
 const check = async (root: string, ...args: string[]) =>
   await run(root, [process.execPath, "scripts/ratchet.ts", "--check", ...args]);
+
+// timeout: three scans of both whole trees beside the short ones.
+test.concurrent(
+  "a changed-files check gives a file metric the verdict of the whole tree",
+  async () => {
+    await withClone(async (root) => {
+      const both = async () => {
+        const [whole, changed] = await Promise.all([
+          check(root),
+          check(root, "--changed"),
+        ]);
+        expect(changed.code, changed.output).toBe(whole.code);
+        return changed;
+      };
+      write({ root, relative: FIRST, contents: casts(3) });
+      await commit(root, "raise");
+      expect((await both()).output).toContain(
+        "as-casts: actual increase 1, funded 0 (unfunded increase)",
+      );
+
+      fund(root, { metric: "as-casts", delta: 1, reason: "Fixture boundary" });
+      await commit(root, "fund the increase");
+      const funded = await both();
+      expect(funded.code, funded.output).toBe(0);
+      expect(funded.output).toContain("metrics that read the whole tree");
+
+      // The total is what counts here, so a fall elsewhere pays for the rise.
+      rmSync(path.join(root, ALLOWANCE));
+      await git(root, "mv", FIRST, "apps/api/src/moved.ts");
+      write({ root, relative: "apps/api/src/moved.ts", contents: casts(2) });
+      await commit(root, "move the file and take the increase back");
+      expect((await both()).code).toBe(0);
+    });
+  },
+  60_000,
+);
+
+test.each(["untracked", "staged", "committed"])(
+  "the changed-files check sees a new %s source",
+  async (state) => {
+    await withClone(async (root) => {
+      const relative = "apps/desktop/src/mainview/SwitchAccountDialog.tsx";
+      write({
+        root,
+        relative,
+        contents: 'export const days = Number(read("days"));\n',
+      });
+      if (state === "staged") {
+        await git(root, "add", relative);
+      } else if (state === "committed") {
+        await commit(root, "add a dialog");
+      }
+      const result = await check(root, "--changed");
+      expect(result.code, result.output).toBe(1);
+      expect(result.output).toContain("raw-numeric-coercions");
+      expect(result.output).toContain(relative);
+    });
+  },
+);
+
+const checkPush = async (root: string) =>
+  await check(root, "--changed", "--pushed");
+
+test("the pushed ratchet reports a committed violation even with a local repair", async () => {
+  await withClone(async (root) => {
+    const relative = "apps/desktop/src/mainview/SwitchAccountDialog.tsx";
+    write({
+      root,
+      relative,
+      contents: 'export const days = Number(read("days"));\n',
+    });
+    await commit(root, "add a dialog");
+    write({ root, relative, contents: "export const days = 1;\n" });
+    await git(root, "add", relative);
+    const result = await checkPush(root);
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain("raw-numeric-coercions");
+    expect(result.output).toContain(relative);
+  });
+});
+
+test("the pushed ratchet compares clean commits with their fork point and ignores local files", async () => {
+  await withClone(async (root) => {
+    const start = await git(root, "rev-parse", "HEAD");
+    write({ root, relative: FIRST, contents: casts(0) });
+    await commit(root, "reduce casts on main");
+    await git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    await git(root, "checkout", "--detach", start);
+    write({ root, relative: FIRST, contents: `${casts(2)}// branch\n` });
+    await commit(root, "keep the original count");
+    write({ root, relative: FIRST, contents: casts(5) });
+    await git(root, "add", FIRST);
+    write({ root, relative: FIRST, contents: casts(6) });
+    write({ root, relative: "apps/api/src/untracked.ts", contents: casts(7) });
+    const result = await checkPush(root);
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain("1 changed file");
+  });
+});
+
+test("the pushed ratchet cannot pass a source change without dependencies", async () => {
+  await withClone(async (root) => {
+    write({ root, relative: FIRST, contents: casts(1) });
+    await commit(root, "reduce casts");
+    rmSync(path.join(root, "node_modules"));
+    const missing = await checkPush(root);
+    expect(missing.code).not.toBe(0);
+    expect(missing.output).toMatch(
+      /node_modules|Cannot find (?:package|module)/u,
+    );
+  });
+});
+
+test("the pushed ratchet skips unrelated paths and reports a missing main", async () => {
+  await withClone(async (root) => {
+    write({ root, relative: "README.md", contents: "text" });
+    await commit(root, "docs");
+    const docs = await checkPush(root);
+    expect(docs.code, docs.output).toBe(0);
+    expect(docs.output).toContain("no changed sources");
+    await git(root, "update-ref", "-d", "refs/remotes/origin/main");
+    const missing = await checkPush(root);
+    expect(missing.code).not.toBe(0);
+    expect(missing.output).toContain("origin/main");
+  });
+});
+
+test("the changed-files check names skipped untracked entries without following links", async () => {
+  await withClone(async (root) => {
+    const hidden = "apps/api/src/.hidden.ts";
+    const link = "apps/api/src/linked.ts";
+    write({ root, relative: hidden, contents: casts(10) });
+    symlinkSync(".hidden.ts", path.join(root, link));
+    const result = await check(root, "--changed");
+    expect(result.code, result.output).toBe(0);
+    for (const file of [hidden, link]) {
+      expect(result.output).toContain(`skipped untracked path "${file}"`);
+    }
+  });
+});
+
+test("a changed-files check refuses what it cannot compare", async () => {
+  for (const args of [
+    ["--changed"],
+    ["--check", "--changed", "--head", "HEAD"],
+  ]) {
+    const refused = await run(ROOT, [
+      process.execPath,
+      "scripts/ratchet.ts",
+      ...args,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain("--changed needs --check");
+  }
+});
 
 for (const { name, count, delta, code, diagnostic } of [
   {

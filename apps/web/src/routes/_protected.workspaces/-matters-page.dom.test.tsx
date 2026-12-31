@@ -27,8 +27,10 @@ const { notifyManager, onlineManager, QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const {
-  default: { matterImport },
+  default: { center, matterImport },
 } = await import("@/features/matter-import/i18n/langs/en.json");
+const { MIGRATION_PATH } =
+  await import("@/features/matter-import/worker-contract");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -157,10 +159,13 @@ const createClient = () => {
 };
 
 /** The page as its route mounts it: the index route under /workspaces. */
-const openMatters = async () => {
-  // One flat grid, no client groups or alphabet index between the cards.
+const openMatters = async (layout: "grid" | "default" = "grid") => {
+  // The card tests use the flat grid. The list test takes the actual default.
   useConfigStore.setState({
-    matters: { ...initialMatters, groupBy: "none", viewMode: "grid" },
+    matters:
+      layout === "default"
+        ? initialMatters
+        : { ...initialMatters, groupBy: "none", viewMode: "grid" },
   });
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
@@ -251,6 +256,58 @@ const emptyStateKind = (ui: Ui) =>
     "collectionEmpty"
   ] ?? null;
 
+test("the default list shows active count, latest activity first and a menu on each row", async () => {
+  serve([LEASE, { ...DISPUTE, lastActivityAt: "2026-10-02T09:00:00.000Z" }]);
+  const ui = await openMatters("default");
+  const table = await ui.findByRole("table");
+  await testing.waitFor(() =>
+    expect(listed(ui)).toEqual([LEASE.name, DISPUTE.name]),
+  );
+  expect(
+    ui.getByRole("button", { name: `${messages.common.active} 2` }),
+  ).toBeDefined();
+  expect(
+    ui.getByRole("button", { name: messages.workspaces.noGrouping }),
+  ).toBeDefined();
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(table.querySelector("tbody tr")?.textContent).toContain(DISPUTE.name);
+  expect(table.textContent).not.toContain(LEASE.reference);
+  for (const entry of BOTH) {
+    const link = testing.within(table).getByRole("link", { name: entry.name });
+    expect(link.getAttribute("href")).toBe(`/workspaces/${entry.id}`);
+  }
+  expect(
+    testing
+      .within(table)
+      .getAllByRole("button", { name: messages.common.actions }),
+  ).toHaveLength(2);
+  expect(table.querySelectorAll("tbody td:nth-child(3)")[0]?.textContent).toBe(
+    "0",
+  );
+  expect(shows(ui, messages.workspaces.parties.personalLabel)).toBe(true);
+  await testing.act(async () => {
+    useConfigStore.getState().toggleMattersColumn("client");
+  });
+  expect(shows(ui, messages.workspaces.parties.personalLabel)).toBe(false);
+  expect(unexpected).toEqual([]);
+});
+
+test("grouped rows name the unit because the group has no visible column labels", async () => {
+  serve([{ ...LEASE, entityCount: 12 }]);
+  const ui = await openMatters("default");
+  await testing.waitFor(() => expect(shows(ui, LEASE.name)).toBe(true));
+  await testing.act(async () => {
+    useConfigStore.getState().updateMatters({ groupBy: "client" });
+  });
+  const table = ui.getByRole("table");
+  expect(table.querySelector("tbody td:nth-child(2)")?.textContent).toBe(
+    "12 items",
+  );
+  expect(table.querySelector("tbody td:first-child")?.textContent).toContain(
+    "12 items",
+  );
+});
+
 describe("matters page empty states", () => {
   test("a search that matches nothing names the query, not the first-use screen", async () => {
     serve(BOTH);
@@ -310,12 +367,18 @@ describe("matters page empty states", () => {
     serve([]);
     const base = globalThis.fetch;
     const writes: unknown[] = [];
+    let workerProbes = 0;
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
         const path = new URL(request.url).pathname;
         if (path.endsWith("/contacts")) {
           return Response.json({ items: [], nextCursor: null });
+        }
+        // This deployment runs no import worker.
+        if (path === MIGRATION_PATH && request.method === "HEAD") {
+          workerProbes += 1;
+          return new Response(null, { status: 404 });
         }
         if (path.endsWith("/workspaces") && request.method === "PUT") {
           writes.push(await request.json());
@@ -332,6 +395,8 @@ describe("matters page empty states", () => {
     testing.fireEvent.click(
       await ui.findByRole("button", { name: matterImport.choose }),
     );
+    await testing.waitFor(() => expect(workerProbes).toBe(1));
+    expect(ui.queryAllByRole("button", { name: center.title }).length).toBe(0);
     const input =
       document.querySelector('input[type="file"]') ?? panic("Expected picker");
     testing.fireEvent.change(input, {
@@ -378,6 +443,10 @@ describe("matters page empty states", () => {
     expect(
       ui.queryAllByRole("button", { name: messages.common.newMatter }).length,
     ).toBe(0);
+    expect(shows(ui, messages.workspaces.emptyMatters.description)).toBe(false);
+    expect(
+      ui.container.querySelector('[data-slot="empty-screen"] [role="group"]'),
+    ).not.toBeNull();
     expect(emptyStateKind(ui)).toBeNull();
     expect(unexpected).toEqual([]);
   });

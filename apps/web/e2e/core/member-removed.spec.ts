@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
@@ -105,9 +106,10 @@ test(
     });
     const theirs = colleague.page;
     try {
-      const nameField = paneOf(theirs).locator(
-        '[data-slot="inline-rename-input"]',
-      );
+      const nameField = paneOf(theirs).getByRole("textbox", {
+        name: "Name",
+        exact: true,
+      });
       const startRename = async (from: string, to: string) => {
         await paneOf(theirs)
           .locator('[data-slot="inspector-title"]')
@@ -128,9 +130,13 @@ test(
       await page.goto("/settings/organization/members", {
         waitUntil: "commit",
       });
-      const memberRow = page.getByRole("row").filter({ hasText: email });
+      const memberRow = page.getByRole("listitem").filter({ hasText: email });
       await memberRow
-        .getByRole("button", { name: "Actions", exact: true })
+        .getByRole("button")
+        .filter({ hasText: email })
+        .click(ready);
+      await memberRow
+        .getByRole("button", { name: "More actions", exact: true })
         .click(ready);
       await page
         .getByRole("menuitem", { name: "Remove member", exact: true })
@@ -154,9 +160,9 @@ test(
       // Their session ended with it, so what they save now is refused.
       browserErrors.expectCaptured(/status of 401 \(Unauthorized\)/u);
       await nameField.press("Enter");
-      await expect(theirs.getByText("Session expired").first()).toBeVisible(
-        ready,
-      );
+      await expect(
+        theirs.getByText(messages.session.expiredDescription).first(),
+      ).toBeVisible(ready);
       expect((await readTask()).name).toBe(RENAMED);
       const refused = await apiAnswer(member.api, {
         method: "GET",

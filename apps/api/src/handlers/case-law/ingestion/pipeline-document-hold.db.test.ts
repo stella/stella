@@ -2316,13 +2316,15 @@ test.each([
       return;
     }
     if (address === "withdrawn") {
-      expect(retry).toMatchObject({
-        slice: publishedSlice,
-        attempts: 0,
-        nextAttemptAt: now,
-        status: "parked",
-        lastError: RECONCILIATION_PART_RETRY.HELD,
-      });
+      expect(retry).toEqual(
+        expect.objectContaining({
+          slice: publishedSlice,
+          attempts: 0,
+          nextAttemptAt: now,
+          status: "parked",
+          lastError: RECONCILIATION_PART_RETRY.HELD,
+        }),
+      );
       nextCycle = true;
       requests.length = 0;
       expect(await runSourceCycle(sourceId)).toMatchObject({
@@ -2336,11 +2338,13 @@ test.each([
       ]);
       return;
     }
-    expect(retry).toMatchObject({
-      attempts: pending.attempts,
-      lastError: pending.lastError,
-      nextAttemptAt: pending.nextAttemptAt,
-    });
+    expect(retry).toEqual(
+      expect.objectContaining({
+        attempts: pending.attempts,
+        lastError: pending.lastError,
+        nextAttemptAt: pending.nextAttemptAt,
+      }),
+    );
   }),
 );
 

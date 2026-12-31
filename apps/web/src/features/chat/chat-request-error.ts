@@ -6,18 +6,20 @@ import {
   parseChatTransportErrorMessage,
 } from "@stll/anonymize-chat";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
-import { AI_FAILURE_CODES } from "@stll/api-contract";
+import {
+  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+} from "@stll/api-contract/ai-errors";
+import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 
 import type { TranslationKey } from "@/i18n/types";
-import {
-  AI_FAILURE_ERROR_KEYS,
-  aiErrorKindFromMessage,
-} from "@/lib/errors/ai-failure";
+import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import type { AIFailureTranslationKey } from "@/lib/errors/ai-failure";
 import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 
 export class ChatRequestError extends TaggedError("ChatRequestError")<{
   kind:
+    | "answer_not_sent"
     | "preparation_failed"
     | "connection_failed"
     | "timed_out"
@@ -30,6 +32,7 @@ export class ChatRequestError extends TaggedError("ChatRequestError")<{
 
 /** What the page tells the user for each way a chat request failed. */
 export const CHAT_REQUEST_ERROR_TRANSLATION_KEYS = {
+  answer_not_sent: "chat.replyKept.notSent",
   preparation_failed: "chat.sendErrorPreparationFailed",
   connection_failed: "chat.sendErrorConnectionFailed",
   timed_out: "chat.sendErrorTimedOut",
@@ -39,14 +42,22 @@ export const CHAT_REQUEST_ERROR_TRANSLATION_KEYS = {
     "errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking",
 } as const satisfies Record<ChatRequestError["kind"], TranslationKey>;
 
+/** Until the server accepts a new message, the composer owns its retry. */
+export class DraftSendFailure extends TaggedError("DraftSendFailure")<{
+  cause: Error;
+  delivery: ChatUndelivered;
+  message: string;
+}> {}
+
 /** SDK transport wrappers retain the typed cause; replay may lose it. */
-export const findChatRequestError = (
+const findCause = <T extends Error>(
   error: unknown,
-): ChatRequestError | undefined => {
+  matches: (value: Error) => value is T,
+): T | undefined => {
   const seen = new Set<Error>();
   let current = error;
   while (current instanceof Error && !seen.has(current)) {
-    if (ChatRequestError.is(current)) {
+    if (matches(current)) {
       return current;
     }
     seen.add(current);
@@ -54,6 +65,11 @@ export const findChatRequestError = (
   }
   return undefined;
 };
+
+export const findChatRequestError = (error: unknown) =>
+  findCause(error, (cause) => ChatRequestError.is(cause));
+export const findDraftSendFailure = (error: unknown) =>
+  findCause(error, (cause) => DraftSendFailure.is(cause));
 
 /** Body-read errors acquire an SDK wrapper after response headers arrive. */
 export const normalizeChatStreamError = (error: Error): Error => {

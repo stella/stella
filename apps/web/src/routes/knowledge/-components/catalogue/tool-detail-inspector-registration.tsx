@@ -1,6 +1,11 @@
 import { lazy, Suspense } from "react";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import { isSkillIcon } from "@stll/ui/skill-icon";
+
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
@@ -54,6 +59,9 @@ const isToolDetailPayload = (value: unknown): value is ToolDetailPayload => {
     return false;
   }
   return (
+    (!("skillIcon" in iconHint) ||
+      iconHint.skillIcon === null ||
+      isSkillIcon(iconHint.skillIcon)) &&
     "icon" in iconHint &&
     (iconHint.icon === null || typeof iconHint.icon === "string") &&
     "iconUrl" in iconHint &&
@@ -79,6 +87,7 @@ function ToolDetailRailIconRenderer(
 
 registerInspectorView<ToolDetailPayload>({
   type: "tool-detail",
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   render: ToolDetailViewRenderer,
   railIcon: ToolDetailRailIconRenderer,
   validate: isToolDetailPayload,

@@ -1,15 +1,17 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import PostalMime from "postal-mime";
 
+import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 import { INBOUND_MAIL_LIMITS } from "./limits";
-import type { InboundMessageError } from "./message";
+import type { InboundRefusal } from "./message";
 import { parseInboundMessage, parseOneMailbox } from "./message";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -18,7 +20,7 @@ const parseValidInboundMessage = async (raw: Uint8Array) => {
   const result = await parseInboundMessage(raw);
   expect(result.isOk()).toBe(true);
   if (result.isErr()) {
-    throw result.error;
+    return panic(`Expected a valid inbound message: ${result.error.reason}`);
   }
   return result.value;
 };
@@ -66,8 +68,8 @@ const addressHeader = fc.oneof(
 );
 
 describe("single mailbox headers", () => {
-  test("inbound-mailbox.reads-back-as-itself", () => {
-    assertProperty(
+  test("inbound-mailbox.reads-back-as-itself", async () => {
+    await assertProperty(
       "inbound-mailbox.reads-back-as-itself",
       fc.property(addressHeader, (header) => {
         const mailbox = parseOneMailbox(header);
@@ -157,6 +159,7 @@ describe("inbound MIME normalization", () => {
         {
           fileName: sanitizeFilename("návrh.pdf"),
           mimeType: "application/pdf",
+          statedMimeType: "application/pdf",
           bytes: bytes("%PDF-1.7\nfixture\n"),
         },
       ]);
@@ -309,7 +312,7 @@ describe("inbound MIME normalization", () => {
       await parseInboundMessageError(await fixture("forged-from.eml")),
     ).toMatchObject({
       reason: "invalidFrom",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("normalizes message metadata and sanitizes active HTML", async () => {
@@ -546,7 +549,7 @@ describe("inbound MIME normalization", () => {
       );
       expect(await parseInboundMessageError(raw)).toMatchObject({
         reason: "invalidFrom",
-      } satisfies Partial<InboundMessageError>);
+      } satisfies Partial<InboundRefusal>);
     }
     const absent = await parseValidInboundMessage(
       message("To: matter@example.test\nSubject: Test", "Body"),
@@ -568,14 +571,14 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "headersTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("rejects oversized raw messages and dangerous attachment names", async () => {
     const oversized = new Uint8Array(INBOUND_MAIL_LIMITS.rawBytes + 1);
     expect(await parseInboundMessageError(oversized)).toMatchObject({
       reason: "rawTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
 
     const raw = message(
       `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
@@ -594,7 +597,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "unsafeAttachment",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("enforces decoded attachment and body limits before storage", async () => {
@@ -612,7 +615,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(hugeAttachment)).toMatchObject({
       reason: "attachmentTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
 
     const hugeBody = message(
       baseHeaders,
@@ -620,7 +623,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(hugeBody)).toMatchObject({
       reason: "bodyTooLarge",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("rejects executable bytes with a harmless filename", async () => {
@@ -638,7 +641,7 @@ describe("inbound MIME normalization", () => {
     );
     expect(await parseInboundMessageError(raw)).toMatchObject({
       reason: "unsafeAttachment",
-    } satisfies Partial<InboundMessageError>);
+    } satisfies Partial<InboundRefusal>);
   });
 
   test("content identity excludes the forwarding wrapper", async () => {
@@ -660,6 +663,174 @@ describe("inbound MIME normalization", () => {
     const first = await parseValidInboundMessage(forwarded("Please file"));
     const second = await parseValidInboundMessage(forwarded("FYI"));
     expect(first.message.contentHash).toBe(second.message.contentHash);
+  });
+
+  const originalLines = [
+    "From: Author <author@outside.test>",
+    "To: Member <member@example.test>",
+    "Subject: Original subject",
+    "Date: Fri, 25 Sep 2026 11:00:00 +0000",
+    "Message-ID: <original@outside.test>",
+  ];
+  const part = (...lines: string[]) => ["--outer", ...lines];
+  const note = part("Content-Type: text/plain", "", "Note the deadline.");
+  const file = (name: string) =>
+    part(
+      "Content-Type: application/pdf",
+      `Content-Disposition: attachment; filename="${name}"`,
+      "",
+      `Bytes of ${name}`,
+    );
+  const attachedMail = (...files: string[]) =>
+    part(
+      "Content-Type: message/rfc822",
+      'Content-Disposition: attachment; filename="original.eml"',
+      "",
+      ...originalLines,
+      "Content-Type: multipart/mixed; boundary=inner",
+      "",
+      "--inner",
+      "Content-Type: text/plain",
+      "",
+      "Original body.",
+      ...files.flatMap((name) => ["--inner", ...file(name).slice(1)]),
+      "--inner--",
+    );
+  const quotedMail = [
+    "",
+    "---------- Forwarded message ---------",
+    ...originalLines.slice(0, 4),
+    "",
+    "Original body.",
+  ];
+  const forward = async (...parts: string[][]) =>
+    await parseInboundMessage(
+      message(
+        `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
+        [...parts.flat(), "--outer--"].join("\r\n"),
+      ),
+    );
+  const names = (attachments: { fileName: string }[]) =>
+    attachments.map(({ fileName }) => fileName).toSorted(compareCodeUnit);
+
+  type ForwardCase = {
+    name: string;
+    parts: string[][];
+    original: string[];
+    covering: { text: string; files: string[] } | null;
+  };
+  test.each<ForwardCase>([
+    {
+      name: "an attached original keeps the note and the other files with their sender",
+      parts: [note, attachedMail("brief.pdf"), file("contract.pdf")],
+      original: ["brief.pdf"],
+      covering: { text: "Note the deadline.", files: ["contract.pdf"] },
+    },
+    {
+      name: "an attached original with only another file beside it",
+      parts: [attachedMail(), file("contract.pdf")],
+      original: [],
+      covering: { text: "", files: ["contract.pdf"] },
+    },
+    {
+      name: "a quoted original keeps the files, whose place is unknown",
+      parts: [[...note, ...quotedMail], file("contract.pdf")],
+      original: ["contract.pdf"],
+      covering: { text: "Note the deadline.", files: [] },
+    },
+    {
+      name: "a bare attached original has nothing sent with it",
+      parts: [attachedMail("brief.pdf")],
+      original: ["brief.pdf"],
+      covering: null,
+    },
+    {
+      name: "a bare quoted original has nothing sent with it",
+      parts: [part("Content-Type: text/plain", "", ...quotedMail)],
+      original: [],
+      covering: null,
+    },
+  ])("$name", async ({ parts, original, covering }) => {
+    const parsed = (await forward(...parts)).unwrap();
+    assert.ok(parsed.forwardSource !== "none");
+    expect(parsed.message).toMatchObject({
+      messageId:
+        parsed.forwardSource === "attached" ? "<original@outside.test>" : null,
+      text: "Original body.",
+    });
+    expect(names(parsed.message.attachments)).toEqual(original);
+    expect(
+      parsed.covering && {
+        from: parsed.covering.from,
+        messageId: parsed.covering.messageId,
+        text: parsed.covering.text,
+        files: names(parsed.covering.attachments),
+      },
+    ).toEqual(
+      covering && {
+        from: "member@example.test",
+        messageId: "<wrapper@example.test>",
+        ...covering,
+      },
+    );
+  });
+
+  test("a covering note written as a web page is kept, an empty one is not", async () => {
+    const page = (body: string) => part("Content-Type: text/html", "", body);
+    const noted = (
+      await forward(page("<p>Note the <b>deadline</b>.</p>"), attachedMail())
+    ).unwrap();
+    assert.ok(noted.forwardSource === "attached");
+    expect(noted.covering?.html).toContain("<b>deadline</b>");
+    const empty = (
+      await forward(page("<div><br></div>"), attachedMail())
+    ).unwrap();
+    assert.ok(empty.forwardSource === "attached");
+    expect(empty.covering).toBeNull();
+  });
+
+  test("the same words sent with another original are another message", async () => {
+    const identity = async (...parts: string[][]) => {
+      const parsed = (await forward(...parts)).unwrap();
+      return parsed.forwardSource === "none"
+        ? parsed.message.contentHash
+        : parsed.covering?.contentHash;
+    };
+    const withFirst = await identity(note, attachedMail("one.pdf"));
+    expect(await identity(note, attachedMail("one.pdf"))).toBe(withFirst);
+    expect(await identity(note, attachedMail("two.pdf"))).not.toBe(withFirst);
+    expect(await identity(note)).not.toBe(withFirst);
+  });
+
+  test("several attached mails all stay as files of the member's message", async () => {
+    const parsed = (
+      await forward(note, attachedMail("one.pdf"), attachedMail("two.pdf"))
+    ).unwrap();
+    expect(parsed.forwardSource).toBe("none");
+    expect(parsed.message.text).toBe("Note the deadline.");
+    expect(names(parsed.message.attachments)).toEqual([
+      "original.eml",
+      "original.eml",
+    ]);
+  });
+
+  test("the attachment limit counts the original and what came with it together", async () => {
+    const files = Array.from(
+      { length: INBOUND_MAIL_LIMITS.attachmentCount },
+      (_, index) => `file-${index}.pdf`,
+    );
+    const split = async (beside: string[]) =>
+      await forward(note, attachedMail(...files.slice(1)), ...beside.map(file));
+    expect((await split(["beside.pdf"])).isOk()).toBe(true);
+    // The attached original itself is none of the files.
+    expect((await forward(attachedMail(), ...files.map(file))).isOk()).toBe(
+      true,
+    );
+    const refused = await split(["beside.pdf", "one-too-many.pdf"]);
+    expect(refused.isErr() && refused.error).toMatchObject({
+      reason: "tooManyAttachments",
+      outerSender: "member@example.test",
+    });
   });
 
   test("two filers forwarding the same attached message yield one content identity", async () => {
@@ -811,6 +982,93 @@ describe("inbound MIME normalization", () => {
     }
     expect(providerDates.size).toBeGreaterThan(1);
     expect(identities.size).toBe(1);
+  });
+
+  const withAttachment = (mimeType: string, name: string, content: string) =>
+    message(
+      `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
+      [
+        "--outer",
+        "Content-Type: text/plain",
+        "",
+        "Original body",
+        "--outer",
+        `Content-Type: ${mimeType}`,
+        `Content-Disposition: attachment; filename="${name}"`,
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from(content).toBase64(),
+        "--outer--",
+      ].join("\r\n"),
+    );
+
+  test.each([
+    ["application/octet-stream", "brief.pdf", "%PDF-1.7\n", "application/pdf"],
+    ["application/x-pdf", "brief", "%PDF-1.7\n", "application/pdf"],
+    ["application/octet-stream", "note.txt", "note", "text/plain"],
+    // The bytes contradict the name, so the statement stands and the scan
+    // does not refuse the message for it.
+    [
+      "application/octet-stream",
+      "brief.pdf",
+      "not a PDF",
+      "application/octet-stream",
+    ],
+    [
+      "application/octet-stream",
+      "brief.docx",
+      "not a ZIP",
+      "application/octet-stream",
+    ],
+    // Stored as `_docx`, a name that no longer says Word.
+    [
+      "application/octet-stream",
+      ".docx",
+      "PK\u0003\u0004",
+      "application/octet-stream",
+    ],
+    // A specific statement stays as it is, for the scan to judge.
+    ["application/pdf", "brief.txt", "not a PDF", "application/pdf"],
+  ])(
+    "an attachment stated as %s and named %s with the bytes %j is a %s",
+    async (stated, name, content, mimeType) => {
+      const parsed = await parseValidInboundMessage(
+        withAttachment(stated, name, content),
+      );
+      expect(parsed.message.attachments).toMatchObject([
+        { mimeType, statedMimeType: stated },
+      ]);
+    },
+  );
+
+  test.each(["cs.ts", "module.cjs", "view.jsx", "drawing.svgz"])(
+    "%s of a generic type is filed as stated",
+    async (name) => {
+      const parsed = await parseValidInboundMessage(
+        withAttachment("application/octet-stream", name, "content"),
+      );
+      expect(parsed.message.attachments).toMatchObject([
+        { fileName: name, mimeType: "application/octet-stream" },
+      ]);
+    },
+  );
+
+  test("refuses an attachment stated as a web page", async () => {
+    const error = await parseInboundMessageError(
+      withAttachment("text/html", "page.txt", "content"),
+    );
+    expect(error.reason).toBe("unsafeAttachment");
+  });
+
+  // The hash is stored with each filed message and recognizes it when it
+  // arrives again, so this value may not change.
+  test("content identity reads the stated attachment type", async () => {
+    const parsed = await parseValidInboundMessage(
+      withAttachment("application/octet-stream", "brief.pdf", "%PDF-1.7\n"),
+    );
+    expect(parsed.message.contentHash).toBe(
+      "c15fc1f5c1363e1b1887deab30ddff84f24b29ae8da5ec78983805089d9ab1a8",
+    );
   });
 
   test("content identity ignores attachment order and transport filenames", async () => {

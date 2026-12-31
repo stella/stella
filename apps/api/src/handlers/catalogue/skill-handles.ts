@@ -1,21 +1,24 @@
 import type { agentSkills } from "@/api/db/schema";
+import { canOpenPublishedSkillChat } from "@/api/lib/agent-skills/access";
+import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import {
-  canManageSkill,
-  canOpenPublishedSkillChat,
-} from "@/api/lib/agent-skills/access";
+  type CallerSkillTier,
+  managesTeamSkills,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-type CatalogueSkillHandleRow = Pick<
+type CatalogueSkillHandleColumns = Pick<
   typeof agentSkills.$inferSelect,
   | "boundClientId"
   | "boundWorkspaceId"
   | "enabled"
+  | "icon"
   | "id"
   | "invocation"
   | "origin"
@@ -24,6 +27,9 @@ type CatalogueSkillHandleRow = Pick<
   | "slug"
   | "userId"
 >;
+type CatalogueSkillHandleRow = CatalogueSkillHandleColumns & {
+  tier: CallerSkillTier;
+};
 
 // The selected columns either supply handles or decide their eligibility and
 // precedence. Classify against the full table so a schema addition forces a decision.
@@ -57,21 +63,32 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
   "updatedBy",
+  "citationReview",
+  "citationsCheckedBuildId",
+  "citationsCheckedAt",
+  "citationsCheckedHash",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 type MissingSkillHandleColumn = UnprojectedColumns<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  CatalogueSkillHandleColumns,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 type UnexpectedSkillHandleColumn = UnbackedProjectionKeys<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  CatalogueSkillHandleColumns,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 
 true satisfies MissingSkillHandleColumn extends never ? true : never;
 true satisfies UnexpectedSkillHandleColumn extends never ? true : never;
+
+export const ownSkillOf = (
+  skill: Pick<CatalogueSkillHandleRow, "origin" | "publication">,
+) =>
+  skill.origin === "default" || skill.origin === "bundled"
+    ? null
+    : { published: skill.publication === "published" };
 
 type ResolveCatalogueSkillHandleMapsArgs = {
   memberRole: AuthorizedMemberRole;
@@ -84,9 +101,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   rows,
   userId,
 }: ResolveCatalogueSkillHandleMapsArgs) => {
-  const preferTeam = hasManagementPermission(memberRole, {
-    agentSkill: ["delete"],
-  });
+  const preferTeam = managesTeamSkills(memberRole, "delete");
   const visibleRowBySlug = selectCatalogueSkillRows({
     isCandidate: () => true,
     preferTeam,
@@ -94,25 +109,32 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const installedSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (skill) =>
-      canManageSkill({ memberRole, skill, spends: "delete", userId }),
+      mayWriteSkill({ memberRole, skill, write: "delete" }),
+    preferTeam,
+    rows,
+  });
+  const editableSkillRowBySlug = selectCatalogueSkillRows({
+    isCandidate: (skill) => mayWriteSkill({ memberRole, skill, write: "edit" }),
     preferTeam,
     rows,
   });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
-      canOpenPublishedSkillChat({
-        ...row,
-        memberRole,
-        skillUserId: row.userId,
-        userId,
-      }),
+      canOpenPublishedSkillChat({ memberRole, skill: row, userId }),
     preferTeam,
     rows,
   });
 
   return {
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
+    editableSkillIdBySlug: mapSkillIdsBySlug(editableSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
+    displayBySlug: new Map(
+      [...visibleRowBySlug].map(([slug, row]) => [
+        slug,
+        { ownSkill: ownSkillOf(row), skillIcon: skillIconOf(row) },
+      ]),
+    ),
     invocationBySlug: new Map(
       [...visibleRowBySlug].map(([slug, row]) => [slug, row.invocation]),
     ),

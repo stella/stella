@@ -21,10 +21,6 @@ import {
   fileChatThreads,
   workspaces,
 } from "@/api/db/schema";
-import {
-  UPLOAD_ENTITY_ORIGIN,
-  uploadTriggeredFlowPolicy,
-} from "@/api/handlers/entities/upload-origin";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -40,8 +36,12 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { hasPersistedGeneratedDocumentActiveDraftContext } from "@/api/lib/chat/active-draft-context";
-import { getGeneratedDocumentDraftState } from "@/api/lib/chat/created-draft";
+import {
+  type GeneratedDocumentDraftLocator,
+  getGeneratedDocumentDraftState,
+} from "@/api/lib/chat/created-draft";
 import { expandThreadDataScopeOnTx } from "@/api/lib/chat/data-scope";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import {
   defaultVarcharSchema,
   fileSchema,
@@ -81,11 +81,6 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
-import {
-  oweUploadFlows,
-  uploadFlowsWork,
-} from "@/api/lib/flows/upload-flows-work";
-import { startOwedWork } from "@/api/lib/idempotency/owed-work";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -136,9 +131,7 @@ type UploadEntityHandlerProps = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
-  body: v.InferOutput<typeof uploadEntityBodySchema> & {
-    origin: (typeof UPLOAD_ENTITY_ORIGIN)[keyof typeof UPLOAD_ENTITY_ORIGIN];
-  };
+  body: v.InferOutput<typeof uploadEntityBodySchema>;
   generatedDraft?:
     | {
         messageId: SafeId<"chatMessage">;
@@ -187,7 +180,7 @@ type GeneratedDocumentDraftThreadLink = {
   workspaceId: SafeId<"workspace">;
 };
 
-export const resolveGeneratedDocumentDraftThreadScope = ({
+const resolveGeneratedDocumentDraftThreadScope = ({
   destinationWorkspaceId,
   threadWorkspaceId,
 }: {
@@ -196,7 +189,7 @@ export const resolveGeneratedDocumentDraftThreadScope = ({
 }): "already-scoped" | "promote" =>
   threadWorkspaceId === destinationWorkspaceId ? "already-scoped" : "promote";
 
-export const hasExactGeneratedDocumentDraftThreadLink = ({
+const hasExactGeneratedDocumentDraftThreadLink = ({
   existingLinks,
   expected,
 }: {
@@ -222,7 +215,7 @@ export const hasExactGeneratedDocumentDraftThreadLink = ({
   );
 };
 
-export const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
+const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
   hasExistingLink,
 }: {
   hasExistingLink: boolean;
@@ -754,7 +747,7 @@ export const uploadEntityHandler = async function* ({
   userId,
   recordAuditEvent,
   generatedDraft,
-  body: { file, name: rawName, origin, propertyId },
+  body: { file, name: rawName, propertyId },
 }: UploadEntityHandlerProps) {
   const name = sanitizeFilename(rawName);
 
@@ -985,10 +978,7 @@ export const uploadEntityHandler = async function* ({
         await lockWorkspacesForEntityTransfer(tx, [workspaceId]);
         await lockObjectCleanupIntentsForWriter(tx, [cleanupIntentId]);
 
-        let generatedDraftLocator: {
-          partIndex: number;
-          persistenceVersion: 2 | 3;
-        } | null = null;
+        let generatedDraftLocator: GeneratedDocumentDraftLocator | null = null;
         let generatedDraftThreadWorkspaceId: SafeId<"workspace"> | null = null;
         let draftChatThread: DraftChatThread | null = null;
         if (generatedDraft !== undefined) {
@@ -1154,10 +1144,6 @@ export const uploadEntityHandler = async function* ({
             mention: `[${resolvedName.value}](${href})`,
             workspaceId,
           } as const;
-          const outputPath =
-            generatedDraftLocator.persistenceVersion === 3
-              ? `{data,${generatedDraftLocator.partIndex},output,value}`
-              : `{data,${generatedDraftLocator.partIndex},output}`;
           // The destination reference becomes durable in this source chat
           // message. Widen the source thread first, in this transaction, so a
           // global thread can never retain destination-matter data without
@@ -1169,18 +1155,15 @@ export const uploadEntityHandler = async function* ({
             threadWorkspaceId: generatedDraftThreadWorkspaceId,
             tx,
           });
-          const linked = await tx
-            .update(chatMessages)
-            .set({
-              content: sql`jsonb_set(
-                ${chatMessages.content},
-                ${outputPath}::text[],
-                ${JSON.stringify(generatedOutput)}::text::jsonb,
-                false
-              )`,
-            })
-            .where(eq(chatMessages.id, generatedDraft.messageId))
-            .returning({ id: chatMessages.id });
+          const linked = await changeStoredMessageContentOnTx({
+            change: {
+              type: "draft-saved",
+              locator: generatedDraftLocator,
+              messageId: generatedDraft.messageId,
+              saved: generatedOutput,
+            },
+            tx,
+          });
           if (linked.length === 0) {
             return panic("A locked draft message was not updated");
           }
@@ -1234,15 +1217,6 @@ export const uploadEntityHandler = async function* ({
           },
         });
 
-        if (uploadTriggeredFlowPolicy(origin) === "start") {
-          await oweUploadFlows(tx, {
-            organizationId,
-            entityId,
-            workspaceId,
-            fileName: resolvedName.value,
-          });
-        }
-
         await retirePublishedObjectCleanupIntentsInTransaction({
           intentIds: [cleanupIntentId],
           tx,
@@ -1278,10 +1252,6 @@ export const uploadEntityHandler = async function* ({
         }),
       ),
     );
-
-    if (uploadTriggeredFlowPolicy(origin) === "start") {
-      startOwedWork(uploadFlowsWork, { sourceId: entityId });
-    }
 
     const storedFile = {
       encrypted,
@@ -1353,8 +1323,8 @@ const config = {
     "Upload a file as a new document in the current matter over a multipart " +
     "request: the file, a name, and the propertyId of the matter's file " +
     "column. The bytes are scanned before they are stored and a rejected " +
-    "file fails the call; text extraction, PDF and thumbnail derivatives, " +
-    "and any upload-triggered flows start afterwards. An agent surface " +
+    "file fails the call; text extraction and PDF and thumbnail derivatives " +
+    "start afterwards. An agent surface " +
     "cannot send multipart: use uploads.create with purpose entity_create " +
     "and then uploads.update.",
   permissions: { entity: ["create"] },
@@ -1393,7 +1363,7 @@ const uploadEntity = createSafeHandler(
       workspaceId,
       userId: user.id,
       recordAuditEvent,
-      body: { ...body, origin: UPLOAD_ENTITY_ORIGIN.USER },
+      body,
     });
   },
 );
@@ -1440,7 +1410,6 @@ export const uploadGeneratedDocument = createSafeHandler(
       body: {
         file: body.file,
         name: body.name,
-        origin: UPLOAD_ENTITY_ORIGIN.GENERATED_DOCUMENT,
         propertyId: body.propertyId,
       },
     });

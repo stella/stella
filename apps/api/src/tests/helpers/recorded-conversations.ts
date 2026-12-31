@@ -1,5 +1,6 @@
-import { StreamProcessor } from "@tanstack/ai";
+import { StreamProcessor, toolDefinition } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import {
@@ -10,13 +11,20 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import type { ChatSendMode } from "@stll/anonymize-chat";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { CHAT_TURN_BUDGET } from "@stll/chat-limits";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads } from "@/api/db/schema";
+import {
+  chatThreads,
+  mcpConnectors,
+  mcpUserConnections,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
 import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
@@ -24,9 +32,11 @@ import {
   ASK_USER_TOOL_NAME,
   CREATE_DOCUMENT_TOOL_NAME,
 } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import type { ChatTurnOutcome } from "@/api/handlers/chat/types";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import {
   APPROVAL_TOOL_NAME,
   approvalToolArguments,
@@ -84,6 +94,8 @@ export const registerRecordedConversationSuite = (
   let ids: TestIds;
   let safeDb: SafeDb;
   let scopedDb: ScopedDb;
+  const connectorId = createSafeId<"mcpConnector">();
+  const userConnectionId = createSafeId<"mcpUserConnection">();
 
   beforeAll(async () => {
     const fixture = await getRlsFixture();
@@ -93,6 +105,22 @@ export const registerRecordedConversationSuite = (
       createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
     );
     safeDb = toSafeDbMock(scopedDb);
+    await testDb.insert(mcpConnectors).values({
+      id: connectorId,
+      organizationId: ids.orgA,
+      slug: `registry-${connectorId}`,
+      displayName: "Registry",
+      description: "",
+      url: REGISTRY_URL,
+      authType: "none",
+    });
+    await testDb.insert(mcpUserConnections).values({
+      id: userConnectionId,
+      organizationId: ids.orgA,
+      connectorId,
+      userId: ids.userA1,
+      status: "connected",
+    });
 
     // Refuse recordings from stale installs that omit the committed SDK patch.
     // The model and encrypted signature are the scripted provider's inputs.
@@ -127,6 +155,7 @@ export const registerRecordedConversationSuite = (
   });
 
   afterAll(async () => {
+    await testDb.delete(mcpConnectors).where(eq(mcpConnectors.id, connectorId));
     await releaseRlsFixture();
   });
 
@@ -166,9 +195,14 @@ export const registerRecordedConversationSuite = (
   type RecordedConversation = {
     initialPage: RecordedPage;
     scenario: string;
+    /** The mode the composer sends in; its default when absent. */
+    sendMode?: ChatSendMode;
     steps: RecordedStep[];
     threadId: string;
   };
+
+  /** Runs anonymized, against a service the member connected. */
+  const CONNECTED_SERVICE_SCENARIO = "connected-service-call";
 
   const EXPECTED_FAILED_OUTCOME_SCENARIOS = new Set([
     "error-before-first-chunk",
@@ -269,6 +303,78 @@ return documents.map(({ id, name }) => ({ id, name }));`;
   /** Reads the document the listing showed as `ent_1`. */
   const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ document_id: "ent_1" });
 return { id: document.documentId, name: document.name };`;
+  // --- A connected service ---
+
+  const REGISTRY_URL = "https://registry.example.test/mcp";
+  const REGISTRY_READ = "mcp__external__read_register";
+  const REGISTRY_ENTER = "mcp__external__enter_register";
+  /** A person the member names, and one only the service names. The prompt
+   *  names `[PERSON_1]` as an example, so the chat's first is `[PERSON_2]`. */
+  const TYPED_PERSON = "Tomáš Vrbický";
+  const RETURNED_PERSON = "Klára Hollensteiner";
+  const registryCall = (
+    toolCallId: string,
+    toolName: string,
+    input: { note?: string; query: string },
+  ) => ({
+    arguments: JSON.stringify({ reference: toolCallId, ...input }),
+    toolCallId,
+    toolName,
+  });
+
+  const detectPeople: typeof anonymizeTextFields = async ({ fields }) => {
+    const redactionMap = new Map<string, string>();
+    const named = fields.map((field) => {
+      let text = field;
+      for (const [index, name] of [TYPED_PERSON, RETURNED_PERSON].entries()) {
+        const placeholder = `[PERSON_${String(index + 1)}]`;
+        if (text.includes(name)) {
+          redactionMap.set(placeholder, name);
+        }
+        text = text.replaceAll(name, () => placeholder);
+      }
+      return text;
+    });
+    return await Promise.resolve(
+      Result.ok({
+        entityCount: redactionMap.size,
+        fields: named,
+        redactionMap,
+      }),
+    );
+  };
+
+  /** What a chat with the member's connected register runs on. */
+  const connectedRegister = () => {
+    const inputSchema = toTanStackToolSchema(
+      v.object({
+        note: v.optional(v.string()),
+        query: v.string(),
+        reference: v.string(),
+      }),
+    );
+    return {
+      boundaryAnonymizer: detectPeople,
+      sources: {
+        connection: { account: "1", url: REGISTRY_URL, userConnectionId },
+        lazyExternalTools: {
+          [REGISTRY_READ]: toolDefinition({
+            name: REGISTRY_READ,
+            description: "Read the register",
+            inputSchema,
+            needsApproval: true,
+          }).server(() => ({ person: RETURNED_PERSON })),
+          [REGISTRY_ENTER]: toolDefinition({
+            name: REGISTRY_ENTER,
+            description: "Enter a person in the register",
+            inputSchema,
+            needsApproval: true,
+          }).server(() => ({ entered: true })),
+        },
+      },
+    } satisfies Partial<Parameters<typeof createApprovalHarness>[0]>;
+  };
+
   const answers = (text: string): ScriptedTurn => ({
     type: "step",
     text,
@@ -484,6 +590,36 @@ return { id: document.documentId, name: document.name };`;
     protocol: {
       "single-approval": async (recorder) => {
         await send(recorder, "Delete the NDA", [
+          asks([approvalCall("call-1")]),
+        ]);
+        await approve(recorder, "call-1", "allow-once", [answers("Deleted")]);
+      },
+      // The first call goes out as the conversation shows it; the second names
+      // a person the service gave itself, and one it did not.
+      [CONNECTED_SERVICE_SCENARIO]: async (recorder) => {
+        await send(
+          recorder,
+          `Enter what the register says for ${TYPED_PERSON}`,
+          [
+            asks([
+              registryCall("call-1", REGISTRY_READ, { query: "register" }),
+            ]),
+          ],
+        );
+        await approve(recorder, "call-1", "allow-once", [
+          asks([
+            registryCall("call-2", REGISTRY_ENTER, {
+              note: "[PERSON_2]",
+              query: "[PERSON_3]",
+            }),
+          ]),
+        ]);
+        await approve(recorder, "call-2", "allow-once", [answers("Entered")]);
+      },
+      // The first model answers nothing, so the second one asks.
+      "second-model-approval": async (recorder) => {
+        await send(recorder, "Delete the NDA", [
+          answers(""),
           asks([approvalCall("call-1")]),
         ]);
         await approve(recorder, "call-1", "allow-once", [answers("Deleted")]);
@@ -818,7 +954,14 @@ return { id: document.documentId, name: document.name };`;
     scenario: string,
     run: (recorder: Recorder) => Promise<void>,
   ): Promise<{ failure: unknown; recording: RecordedConversation }> => {
+    const sendMode =
+      scenario === CONNECTED_SERVICE_SCENARIO
+        ? CHAT_SEND_MODE.anonymized
+        : undefined;
+    const context =
+      sendMode === undefined ? undefined : { getSendMode: () => sendMode };
     const harness = createApprovalHarness({
+      ...(scenario === CONNECTED_SERVICE_SCENARIO ? connectedRegister() : {}),
       model: installScriptedProvider({ testState }),
       ids,
       safeDb,
@@ -829,7 +972,7 @@ return { id: document.documentId, name: document.name };`;
     try {
       const exchanges = harness.recordThread(threadId);
       const initialPage = await harness.readPage(threadId);
-      const client = await harness.openWebClient(threadId);
+      const client = await harness.openWebClient(threadId, { context });
       const recorder: Recorder = {
         client,
         exchanges,
@@ -859,7 +1002,13 @@ return { id: document.documentId, name: document.name };`;
       }
       return {
         failure,
-        recording: { initialPage, scenario, steps: recorder.steps, threadId },
+        recording: {
+          initialPage,
+          scenario,
+          ...(sendMode === undefined ? {} : { sendMode }),
+          steps: recorder.steps,
+          threadId,
+        },
       };
     } finally {
       await harness.close();

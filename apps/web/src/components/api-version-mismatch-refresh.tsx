@@ -10,9 +10,9 @@ import { fetchWithTimeout } from "@stll/fetch";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
-import { hasUnsavedWork } from "@/hooks/unsaved-work-registry";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { browserApiRootUrl } from "@/lib/api-url";
+import { shouldHoldReload } from "@/lib/preload-error-recovery";
 import { queryView } from "@/lib/query-view.logic";
 import { compareSemver } from "@/lib/semver-compare";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -121,7 +121,7 @@ const VersionRefreshObserver = ({ pathname }: VersionRefreshObserverProps) => {
       shouldRefreshAfterNavigation({
         currentPathname: pathname,
         detectedPathname,
-        hasUnsavedWork: hasUnsavedWork(),
+        isReloadHeld: shouldHoldReload(),
       })
     ) {
       window.location.reload();
@@ -134,7 +134,7 @@ const VersionRefreshObserver = ({ pathname }: VersionRefreshObserverProps) => {
       if (
         shouldRefreshWhenHidden({
           visibilityState: document.visibilityState,
-          hasUnsavedWork: hasUnsavedWork(),
+          isReloadHeld: shouldHoldReload(),
         })
       ) {
         window.location.reload();

@@ -25,6 +25,7 @@ import {
   RESOURCE_TYPE,
   type ResourceChange,
   type ResourceType,
+  type SKILL_ACCESS_RESOURCE_TYPES,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
@@ -58,7 +59,6 @@ import {
   contactsQueryRoot,
   correspondenceQueryRoot,
   expensesQueryRoot,
-  flowRunsQueryRoot,
   invoicesQueryRoot,
   legalListsQueryRoot,
   mcpQueryRoot,
@@ -116,6 +116,8 @@ type SaveMeta = {
   failureReport?: string;
   /** Set by `INLINE_FIELD_SAVE`. */
   draft?: string;
+  /** Revision a restored field can retry without another choice. */
+  draftRevision?: string | undefined;
 };
 
 declare module "@tanstack/react-query" {
@@ -169,6 +171,11 @@ export function useResourceQuery<
 ): UseQueryResult<TData, TError> {
   return useQuery(resourceQueryOptions(options, resourceReads), queryClient);
 }
+
+/** The guard reads each list below as written, so the shared one is its type. */
+type SkillAccessResources = typeof SKILL_ACCESS_RESOURCE_TYPES;
+
+export const STANDING_PERMISSION_RESOURCES = [RESOURCE_TYPE.USER] as const;
 
 /**
  * What each resource mutation changes: the resources whose readers refresh
@@ -305,6 +312,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  acknowledgeWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   advanceWorkObligation: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
@@ -314,6 +325,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // Any change to a task, its status included. A task is an entity: its own
     // queries and every entity collection, the matter's tasks and its
     // overview included, refresh.
+    changedEntity: "entityId",
+  },
+  createTaskLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
   // A comment's readers refresh with its task's.
@@ -466,8 +481,37 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  shareSkill: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
+  manageSkillAccess: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
+  // Whoever joins or leaves a group gets or loses the skills shared with it.
   manageOrganizationGroups: {
-    resources: [RESOURCE_TYPE.ORGANIZATION],
+    resources: [
+      RESOURCE_TYPE.ORGANIZATION,
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies readonly [
+      typeof RESOURCE_TYPE.ORGANIZATION,
+      ...SkillAccessResources,
+    ],
   },
   // An owner or admin chooses who may connect AI assistants, or allows one
   // member; the organization's AI assistant settings refresh.
@@ -521,6 +565,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   createRateEntry: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  createTimeEntryRate: {
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   deleteRateEntry: {
@@ -641,6 +688,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // The author's own edit of the build, starting it when there is none; the
   // build read takes the answer in place.
+  decideSkillCitation: { resources: [RESOURCE_TYPE.AGENT_SKILL] },
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
@@ -797,6 +845,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   updateMcpConnection: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
+  },
+  storeStandingPermission: {
+    resources: [
+      RESOURCE_TYPE.USER,
+    ] satisfies typeof STANDING_PERMISSION_RESOURCES,
+  },
+  removeStandingPermission: {
+    resources: [
+      RESOURCE_TYPE.USER,
+    ] satisfies typeof STANDING_PERMISSION_RESOURCES,
+  },
+  disconnectOAuthConnection: {
+    resources: [RESOURCE_TYPE.USER],
   },
   // The member removes research notes the agent kept about a website, one
   // by one or a whole website's; the Settings list refreshes.
@@ -1495,7 +1556,6 @@ const RESOURCE_QUERY_SCOPE = {
   ENTITIES: "entities",
   EXPENSES: "expenses",
   FILES: "files",
-  FLOW_RUNS: "flow_runs",
   FLOW_STATE: "flow_state",
   INVOICES: "invoices",
   JUSTIFICATIONS: "justifications",
@@ -1552,7 +1612,6 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.FIELD]: [RESOURCE_QUERY_SCOPE.ENTITIES],
   [RESOURCE_TYPE.FLOW_DEFINITION]: [],
   [RESOURCE_TYPE.FLOW_RUN]: [
-    RESOURCE_QUERY_SCOPE.FLOW_RUNS,
     RESOURCE_QUERY_SCOPE.FLOW_STATE,
     RESOURCE_QUERY_SCOPE.ENTITIES,
   ],
@@ -1638,8 +1697,6 @@ const getResourceQueryScopeKeys = (
       return [expensesQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FILES:
       return [filesQueryRoot()];
-    case RESOURCE_QUERY_SCOPE.FLOW_RUNS:
-      return [flowRunsQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FLOW_STATE:
       return [
         workspaceWorkflowQueryRoot(workspaceId),
@@ -2166,7 +2223,6 @@ const getResourceEventQueryActions = (
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       return getResourceSetUpdatedQueryActions(event.resourceType, workspaceId);
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       return [];
     default:
       event satisfies never;
@@ -2195,7 +2251,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:
       event satisfies never;

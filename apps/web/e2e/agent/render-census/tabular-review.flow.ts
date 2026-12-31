@@ -66,6 +66,7 @@ const runTabularReviewCensus = async ({
                     {
                       data: {
                         entityId: created.entityId,
+                        expectedFieldId: "empty",
                         propertyId: property.id,
                         content: {
                           type: "text",

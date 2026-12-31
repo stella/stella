@@ -1,6 +1,16 @@
 import type * as React from "react";
 
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+const mergeClasses = extendTailwindMerge({
+  extend: {
+    theme: {
+      shadow: ["popup", "float", "edge", "outcome-tile"],
+      "inset-shadow": ["edge"],
+      text: ["2xs", "3xs", "desc"],
+    },
+  },
+});
 
 export type ClassDictionary = Record<string, unknown>;
 export type ClassArray = ClassValue[];
@@ -72,7 +82,7 @@ export function cx(...inputs: ClassValue[]): string {
 }
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(cx(...inputs));
+  return mergeClasses(cx(...inputs));
 }
 
 /**

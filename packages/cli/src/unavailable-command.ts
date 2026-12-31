@@ -16,7 +16,12 @@ import type {
 import type { RouteNode } from "./route-types.js";
 
 export type CommandUnavailableCause =
-  | { type: "missing-scope"; scope: string; loginCommand: string }
+  | {
+      type: "missing-scope";
+      scope: string;
+      loginCommand: string;
+      organizationNotice?: string;
+    }
   | { type: "feature-disabled"; command: string; feature?: string }
   | { type: "protocol-incompatible"; message: string }
   | { type: "unknown-to-server"; command: string }
@@ -32,6 +37,9 @@ export const commandUnavailableMessage = (
 ): string => {
   switch (cause.type) {
     case "missing-scope":
+      if (cause.organizationNotice) {
+        return `${cause.organizationNotice} Run '${cause.loginCommand}'.`;
+      }
       return `Missing scope ${cause.scope}. Re-run '${cause.loginCommand}' to grant the complete scope set.`;
     case "feature-disabled":
       return `Command '${cause.command}' is not enabled for this organization${cause.feature === undefined ? "" : ` (feature: ${cause.feature})`}.`;

@@ -4,7 +4,6 @@ import { describe, expect, test } from "bun:test";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import type { AnswerShape } from "@/api/lib/workflow/ai-answer-schema";
 import { generateWorkflowData } from "@/api/lib/workflow/ai-generate-batch";
@@ -18,9 +17,11 @@ import type {
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+const modelPdf = await createTestModelPdf();
 
 const organizationId = toSafeId<"organization">("org_test");
 const workspaceId = toSafeId<"workspace">("workspace_test");
@@ -154,6 +155,14 @@ const gradedPassages = async ({
     batch: { id: "batch", inputs: [fileId, inputId], properties: [property] },
     entityVersionId: toSafeId<"entityVersion">("entity_version"),
     organizationId,
+    usageMetering: {
+      actionType: "chat",
+      serviceTier: "standard",
+      organizationId: toSafeId<"organization">("org_test"),
+      userId: toSafeId<"user">("user_test"),
+      workspaceId: toSafeId<"workspace">("workspace_test"),
+      safeDb: createScopedDbMock({}).safeDb,
+    },
     admission: testModelAdmission(organizationId),
     workspaceId,
     scopedDb: scopedDbDouble(async () => {

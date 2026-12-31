@@ -12,13 +12,11 @@ import { chatThreads } from "@/api/db/schema";
 import { projectPageRowsOnTx } from "@/api/handlers/chat/message-page";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import { callerVisibleKeptMessage } from "@/api/handlers/chat/thread-shares/reader-view";
-import {
-  readChatMessageRewriteOnTx,
-  readChatThreadPeopleOnTx,
-} from "@/api/handlers/chat/thread-shares/rewrites";
+import { readChatMessageRewriteOnTx } from "@/api/handlers/chat/thread-shares/rewrites";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
+import { readChatThreadPersonsOnTx } from "@/api/lib/chat/thread-person";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
@@ -115,7 +113,7 @@ const getMessageRewrite = createSafeRootHandler(
           threadId,
           tx,
         });
-        const personOf = await readChatThreadPeopleOnTx({
+        const personOf = await readChatThreadPersonsOnTx({
           organizationId,
           tx,
           userIds: [

@@ -15,7 +15,7 @@ export default {
     names: ["deepLAvailabilityOptions"],
     allowed: [
       {
-        path: "apps/web/src/components/translate-document-dialog.tsx",
+        path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog.tsx",
         reason:
           "Shares the resolver query while the translation dialog is open.",
       },

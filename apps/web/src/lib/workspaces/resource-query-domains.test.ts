@@ -17,10 +17,16 @@ import { deferred } from "@stll/test-kit";
 
 import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
+import { readSessionForPage } from "@/lib/account/page-document";
+import {
+  claimPageForSession,
+  installPageDocument,
+} from "@/lib/account/page-document-install";
+import { testPageHost } from "@/lib/account/page-document.test-fixtures";
 import { roleOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { inboxCountOptions, inboxSignalOptions } from "@/lib/inbox/queries";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,
@@ -79,7 +85,7 @@ afterEach(() => {
 });
 const observeList = (client: QueryClient, organizationId: string) => {
   const base = workspacesRouteOptions(organizationId);
-  const response: WorkspacesData = {
+  let response: WorkspacesData = {
     creationCapacity: { canCreate: true, limit: 1000 },
     workspaces: [],
   };
@@ -104,6 +110,12 @@ const observeList = (client: QueryClient, organizationId: string) => {
   );
   return {
     queryKey: base.queryKey,
+    changeCapacity: () => {
+      response = {
+        ...response,
+        creationCapacity: { canCreate: false, limit: 1000 },
+      };
+    },
     reads: () => reads,
     settled: settled.promise,
   };
@@ -157,11 +169,11 @@ test("same-organization foreign-user projections become stale without fetching e
     let reads = 0;
     const read = async () => {
       reads += 1;
-      return { count: reads };
+      return { needsYou: reads, later: 0, withOthers: 0 };
     };
     const options = {
       ...base,
-      initialData: { count: 0 },
+      initialData: { needsYou: 0, later: 0, withOthers: 0 },
       staleTime: Infinity,
       refetchInterval: false as const,
       queryFn: read,
@@ -365,16 +377,19 @@ test("a colleague's new name reaches the task rows and the item history that sho
 test("the Inbox badge counts a signal announced while it is open", async () => {
   const client = createClient();
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async () => Response.json({ count: 3 }), {
-      preconnect: () => undefined,
-    }),
+    Object.assign(
+      async () => Response.json({ needsYou: 3, later: 0, withOthers: 0 }),
+      {
+        preconnect: () => undefined,
+      },
+    ),
   );
   const count = inboxCountOptions(ORGANIZATION, USER);
-  client.setQueryData(count.queryKey, { count: 2 });
+  client.setQueryData(count.queryKey, { needsYou: 2, later: 0, withOthers: 0 });
   const settled = deferred();
   unsubscribes.push(
     new QueryObserver(client, count).subscribe(({ data }) => {
-      if (data?.count === 3) {
+      if (data?.needsYou === 3) {
         settled.resolve();
       }
     }),
@@ -393,7 +408,7 @@ test("the Inbox badge counts a signal announced while it is open", async () => {
       })),
     );
     await settled.promise;
-    expect(client.getQueryData(count.queryKey)?.count).toBe(3);
+    expect(client.getQueryData(count.queryKey)?.needsYou).toBe(3);
   } finally {
     fetchSpy.mockRestore();
   }
@@ -525,3 +540,58 @@ test("a member who leaves reaches the Inbox rows and the signal that name them",
     "signal",
   ]);
 });
+
+test.each([RESOURCE_TYPE.USER, RESOURCE_TYPE.WORKSPACE])(
+  "a held page waits until reopening to read a %s change once",
+  async (resource) => {
+    const client = createClient();
+    unsubscribes.push(
+      installPageDocument(
+        client,
+        testPageHost({ isTypedTextHeld: () => true }),
+      ),
+    );
+    claimPageForSession(client);
+    const list = observeList(client, ORGANIZATION);
+    const choose = async (activeOrganizationId: string) =>
+      await readSessionForPage({
+        shown: () => MEMBER_SESSION,
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId },
+        }),
+      });
+    await choose("other");
+    const owner = captureSessionQueryOwner(client);
+    const actions = getWorkspaceRealtimeQueryActions(
+      resourceSetUpdatedRealtimeEvent(resource),
+      { workspaceId: "workspace-one", queryClient: client, owner },
+    );
+    applyWorkspaceRealtimeQueryActions(client, actions);
+    expect(list.reads()).toBe(0);
+    expect(client.getQueryState(list.queryKey)?.isInvalidated).toBe(true);
+    let preparations = 0;
+    getRealtimeRefreshScheduler(client).refresh(
+      list.queryKey,
+      () => {
+        preparations += 1;
+      },
+      { owner },
+    );
+    list.changeCapacity();
+    await getRealtimeRefreshScheduler(client).invalidateImmediately(
+      list.queryKey,
+      { owner },
+    );
+    expect(list.reads()).toBe(0);
+    await choose(ORGANIZATION);
+    await list.settled;
+    expect(list.reads()).toBe(1);
+    expect(preparations).toBe(1);
+    expect(client.getQueryData(list.queryKey)?.creationCapacity).toEqual({
+      canCreate: false,
+      limit: 1000,
+    });
+    expect(client.getQueryState(list.queryKey)?.isInvalidated).toBe(false);
+  },
+);

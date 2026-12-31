@@ -63,6 +63,7 @@ import { envBase } from "@/api/env-base";
 import {
   type DecisionIdentityHit,
   decisionIdentityLocatorOf,
+  decisionScopeValue,
   docketFamilyKeyToRead,
   namedPublishedDecisionsCondition,
   readDecisionIdentityHits,
@@ -227,6 +228,7 @@ import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
+import { requestAbortRefusal } from "@/api/lib/errors/request-abort";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
@@ -363,6 +365,10 @@ import {
 } from "@/api/lib/legal-search/legal-alternatives";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
+import {
+  publicReadTimeoutError,
+  publicReadTimeoutResponse,
+} from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
@@ -1114,29 +1120,38 @@ export const caseLawSearchPlan = ({
       ? sql`FROM case_law_search_documents sd JOIN case_law_published_decisions d ON d.id = sd.decision_id`
       : sql`FROM case_law_published_decisions d LEFT JOIN case_law_search_documents sd ON sd.decision_id = d.id`;
 
-  // Optional filters on the decisions table
-  const courtFilter = body.court ? sql`AND d.court = ${body.court}` : sql``;
+  const filter = (condition: SQL) =>
+    sql`AND ${identityIds === undefined ? condition : decisionScopeValue(condition)}`;
+  const courtFilter = body.court ? filter(sql`d.court = ${body.court}`) : sql``;
   const courtListFilter = body.courts
-    ? sql`AND d.court IN (${sql.join(
-        body.courts.map((court) => sql`${court}`),
-        sql`, `,
-      )})`
+    ? filter(
+        sql`d.court IN (${sql.join(
+          body.courts.map((court) => sql`${court}`),
+          sql`, `,
+        )})`,
+      )
     : sql``;
-  const countryFilter = sql`AND d.country = ${body.country}`;
+  const countryFilter = filter(sql`d.country = ${body.country}`);
   const dateFromFilter = body.dateFrom
-    ? sql`AND d.decision_date >= ${body.dateFrom}`
+    ? filter(sql`d.decision_date >= ${body.dateFrom}`)
     : sql``;
   const dateToFilter = body.dateTo
-    ? sql`AND d.decision_date <= ${body.dateTo}`
+    ? filter(sql`d.decision_date <= ${body.dateTo}`)
     : sql``;
   const typeFilter = body.decisionType
-    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, body.decisionType, body.country)}`
+    ? filter(
+        decisionTypeFilterSql(
+          sql`d.decision_type`,
+          body.decisionType,
+          body.country,
+        ),
+      )
     : sql``;
   const sourceFilter = body.sourceId
-    ? sql`AND d.source_id = ${body.sourceId}`
+    ? filter(sql`d.source_id = ${body.sourceId}`)
     : sql``;
   const languageFilter = body.language
-    ? sql`AND d.language = ${body.language}`
+    ? filter(sql`d.language = ${body.language}`)
     : sql``;
   const provisionFilter = body.provision
     ? sql`AND ${provisionLinkMatchSql({
@@ -3742,17 +3757,12 @@ const decisionIdsByIdentityQuery = ({
     })
     .from(publishedCaseLawDecisions)
     .where(
-      and(
-        namedPublishedDecisionsCondition({
-          country,
-          familyKey,
-          locator: decisionIdentityLocatorOf(identity),
-          tx,
-        }),
-        country === undefined
-          ? undefined
-          : eq(publishedCaseLawDecisions.country, country),
-      ),
+      namedPublishedDecisionsCondition({
+        country,
+        familyKey,
+        locator: decisionIdentityLocatorOf(identity),
+        tx,
+      }),
     )
     .limit(LIMITS.caseLawSearchPageSizeMax);
 
@@ -4235,7 +4245,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable" }
+  | { status: "unavailable"; error: unknown }
 > => {
   if (
     queryFor === null ||
@@ -4259,7 +4269,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: registry.error };
   }
 
   // The year buckets run to one year past this one, so a decision a
@@ -4304,7 +4314,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: read.error };
   }
 
   const { court, decisionType, language, source, year } = read.value.facets;
@@ -4833,6 +4843,11 @@ export const readsCaseLawHitWords = (
 ): boolean =>
   legalSearchReads(projection).hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit ||
   caseLawHitGroup("all_terms", order) !== caseLawHitGroup("some_terms", order);
+
+const DESCRIPTION_TIMEOUT_SINK = failureSink({
+  event: "case_law.search_description.timed_out",
+  expected: [],
+});
 
 const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
   event: "case_law.search_term_decision_counts.skipped",
@@ -5814,11 +5829,25 @@ const answerCorpusIndexSearch = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
+      // A read the request itself ended says nothing of the index, whether it
+      // was the source registry's or the index's own. Told by the reason the
+      // request ended with: an index that fails as its caller leaves is down.
+      if (
+        signal !== undefined &&
+        requestAbortRefusal(signal, outcome.error) !== null
+      ) {
+        signal.throwIfAborted();
+      }
+      const timeout = publicReadTimeoutError(outcome.error);
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(
-          new Error("Case-law search description unavailable"),
-        ),
+        answer:
+          timeout === null
+            ? searchIndexUnavailableResponse(outcome.error)
+            : publicReadTimeoutResponse({
+                sink: DESCRIPTION_TIMEOUT_SINK,
+                cause: timeout,
+              }),
       };
     }
     report(0, emptyCorpusIndexScan());

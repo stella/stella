@@ -265,7 +265,10 @@ describe("which glyph a reference gets", () => {
       name: matter.label,
     });
     expect(glyphOf(decision, PENDING_FACTS)).toEqual({ type: "decision" });
-    expect(glyphOf(skill, PENDING_FACTS)).toEqual({ type: "skill" });
+    expect(glyphOf(skill, PENDING_FACTS)).toEqual({
+      type: "skill",
+      slug: "nda-review",
+    });
     // A person draws from the name the message already shows, then from the
     // organization's record.
     expect(glyphOf(person, PENDING_FACTS)).toEqual({

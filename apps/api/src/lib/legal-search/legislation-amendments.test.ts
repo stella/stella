@@ -45,11 +45,11 @@ const classification = {
 } as const;
 
 test("amendment source hashes follow effects and coverage while identical newer observations preserve the hash", () => {
-  const original = new LegislationRevision(document);
-  const later = new LegislationRevision({
+  const original = LegislationRevision.create(document).unwrap();
+  const later = LegislationRevision.create({
     ...document,
     amendments: { ...snapshot, observedAt: "2026-10-17T10:00:00Z" },
-  });
+  }).unwrap();
   expect(original.input.amendments?.relations.at(0)?.amendingTitle).toBe(
     "Act 159",
   );
@@ -83,9 +83,9 @@ test("amendment source hashes follow effects and coverage while identical newer 
   ] satisfies LegislationAmendmentSnapshot[];
   for (const amendments of changes) {
     expect(
-      new LegislationRevision({ ...document, amendments }).sourceHash(
-        classification,
-      ),
+      LegislationRevision.create({ ...document, amendments })
+        .unwrap()
+        .sourceHash(classification),
     ).not.toBe(original.sourceHash(classification));
   }
 });
@@ -248,7 +248,8 @@ test("amendments of a work whose ELI cannot be indexed beside them are refused, 
   // them after the prefix, and one more byte is refused.
   const atBound = `eli/cz/sb/${"č".repeat(251)}`;
   const observation = (eli: string) =>
-    new LegislationRevision({ ...document, eli }).amendmentObservation;
+    LegislationRevision.create({ ...document, eli }).unwrap()
+      .amendmentObservation;
   expect(observation(atBound)).toEqual({ type: "accepted" });
   const refused = observation(`${atBound}x`);
   expect(refused.type === "rejected" && refused.error.reason).toBe(

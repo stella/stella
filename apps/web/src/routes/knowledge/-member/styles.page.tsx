@@ -4,8 +4,10 @@ import type { PropsWithChildren } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -79,7 +81,11 @@ type StyleSetListData = Exclude<
   Response
 >;
 type StyleSetItem = StyleSetListData["items"][number];
-type SourceReplacement = { styleSetId: string; file: File };
+type SourceReplacement = {
+  styleSetId: string;
+  expectedUpdatedAt: string;
+  file: File;
+};
 type StyleSetRename = { styleSetId: string; name: string };
 
 const MemberStyleSetsPage = () => {
@@ -108,12 +114,16 @@ const MemberStyleSetsPage = () => {
     mutation: "replaceStyleSetSource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ styleSetId, file }: SourceReplacement) =>
+    mutationFn: async ({
+      styleSetId,
+      expectedUpdatedAt,
+      file,
+    }: SourceReplacement) =>
       unwrapApiResponse(
         await invokeCapability("style-sets.replace", async (capability) =>
           api["style-sets"]({
             styleSetId: toSafeId<"styleSet">(styleSetId),
-          }).source.post({ styleSource: file }, capability),
+          }).source.post({ expectedUpdatedAt, styleSource: file }, capability),
         ),
       ),
   });
@@ -139,7 +149,11 @@ const MemberStyleSetsPage = () => {
       return;
     }
     setPendingAction("uploading");
-    await replaceSource({ styleSetId: target.id, file });
+    await replaceSource({
+      styleSetId: target.id,
+      expectedUpdatedAt: target.updatedAt,
+      file,
+    });
     setPendingAction(null);
     stellaToast.add({ type: "success", title: t("styleSets.replaced") });
   };
@@ -170,8 +184,17 @@ const MemberStyleSetsPage = () => {
   };
 
   const handleReplace = (target: StyleSetItem, file: File) => {
-    replace(target, file).catch((error: unknown) => {
+    replace(target, file).catch(async (error: unknown) => {
       setPendingAction(null);
+      if (
+        APIError.is(error) &&
+        error.code === API_VERSION_CONFLICT_ERROR_CODE
+      ) {
+        // The next attempt starts from the style set as it is now.
+        await queryClient.invalidateQueries({
+          queryKey: styleSetsOptions(organizationId).queryKey,
+        });
+      }
       showThrownError(
         t("styleSets.replaceFailed"),
         error,
@@ -265,13 +288,33 @@ const MemberStyleSetsPage = () => {
               <StyleSetRow
                 description={
                   <RowDescription
-                    text={format.dateTime(new Date(styleSet.updatedAt), {
-                      dateStyle: "medium",
+                    text={t("templates.updatedAgo", {
+                      time: format.dateTime(new Date(styleSet.updatedAt), {
+                        dateStyle: "long",
+                      }),
                     })}
                   />
                 }
                 name={<RowName text={styleSet.name} />}
-                trailing={<EntityActionsButton size="sm" />}
+                trailing={
+                  <div className="flex items-center gap-1">
+                    {canUpdate && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() =>
+                          setEditorTarget({
+                            type: "saved",
+                            styleSetId: styleSet.id,
+                          })
+                        }
+                      >
+                        {t("common.edit")}
+                      </Button>
+                    )}
+                    <EntityActionsButton size="sm" />
+                  </div>
+                }
               />
             </EntityActions>
           ))}
@@ -485,16 +528,23 @@ const StyleSetFormDialog = ({
           </fieldset>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={saving || name.trim() === "" || (!styleSet && !file)}
-            disabledReason={resolveStyleSetImportDisabledReason()}
-            onClick={handleSave}
-          >
-            {saving ? t("common.loading") : t("common.save")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={saving || name.trim() === "" || (!styleSet && !file)}
+                disabledReason={resolveStyleSetImportDisabledReason()}
+                onClick={handleSave}
+              >
+                {saving ? t("common.loading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

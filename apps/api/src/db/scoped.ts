@@ -225,6 +225,28 @@ export const setScopedTransactionSettings = async ({
   );
 };
 
+/**
+ * Leave one matter in the transaction's scope, or none when the actor's
+ * membership does not reach it now: the matter's own row policy decides. The
+ * subquery reads under the membership scope, before either setting changes,
+ * because its aggregate is computed first.
+ */
+const keepOneMatter = async (
+  tx: ScopedTransactionBase,
+  matterId: SafeId<"workspace">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT
+      set_config('${sql.raw(SETTING_WORKSPACE_IDS)}', reached.ids, true),
+      set_config('${sql.raw(SETTING_WORKSPACE_ACCESS_MODE)}', ${WORKSPACE_ACCESS_MODE.explicit}, true)
+    FROM (
+      SELECT coalesce(pg_catalog.array_agg(${workspaces.id})::text, '{}') AS ids
+      FROM ${workspaces}
+      WHERE ${workspaces.id} = ${matterId}
+    ) reached`,
+  );
+};
+
 type ScopedWorkInTransactionOptions<T> = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -540,6 +562,55 @@ export const attenuateSafeDb = <TSafeDb>(
     ? safeDb[WORKSPACE_SCOPE_ATTENUATOR](workspaceIds)
     : safeDb;
 
+const LIVE_MEMBERSHIP: unique symbol = Symbol("stella.liveMembership");
+
+type LiveMembershipDatabase<TDatabase> = {
+  readonly [LIVE_MEMBERSHIP]: () => TDatabase;
+};
+
+const hasLiveMembership = <TDatabase>(
+  database: TDatabase,
+): database is TDatabase & LiveMembershipDatabase<TDatabase> =>
+  typeof database === "function" && LIVE_MEMBERSHIP in database;
+
+/**
+ * The same handle without its server-validated workspaces: every transaction
+ * reads the actor's membership as it is then. For work that outlasts the
+ * request that proved those workspaces, such as the tools of a chat turn.
+ *
+ * An explicit handle names its workspaces without a membership to read, so it
+ * answers itself; one built without the factories here (a unit-test mock)
+ * passes through unchanged.
+ */
+export const onLiveMembership = <TDatabase>(database: TDatabase): TDatabase =>
+  hasLiveMembership(database) ? database[LIVE_MEMBERSHIP]() : database;
+
+const ONE_MATTER: unique symbol = Symbol("stella.oneMatter");
+
+type OneMatterDatabase<TDatabase> = {
+  readonly [ONE_MATTER]: (matterId: SafeId<"workspace">) => TDatabase;
+};
+
+const hasOneMatter = <TDatabase>(
+  database: TDatabase,
+): database is TDatabase & OneMatterDatabase<TDatabase> =>
+  typeof database === "function" && ONE_MATTER in database;
+
+/**
+ * The same handle for work on one matter's documents. Some tables admit only
+ * the workspaces a transaction names, so a handle on live membership names
+ * this one: each transaction first reads whether the actor reaches the matter
+ * then, and sees that matter alone, or nothing.
+ *
+ * Unlike `attenuateSafeDb`, it never outlives the membership. A handle that
+ * already names the matter, an explicit one, and one built outside the
+ * factories here answer themselves.
+ */
+export const onMatter = <TSafeDb>(
+  safeDb: TSafeDb,
+  matterId: SafeId<"workspace">,
+): TSafeDb => (hasOneMatter(safeDb) ? safeDb[ONE_MATTER](matterId) : safeDb);
+
 type ScopedDbRunner<TTransaction extends ScopedTransactionBase> = <T>(
   fn: (tx: TTransaction) => Promise<T>,
 ) => Promise<T>;
@@ -564,10 +635,16 @@ type SnapshotSafeDbParts<TTransaction> = {
   narrow: (
     workspaceIds: readonly SafeId<"workspace">[],
   ) => SnapshotSafeDb<TTransaction>;
+  /** The same handle without server-validated workspaces (`onLiveMembership`). */
+  live: () => SnapshotSafeDb<TTransaction>;
+  /** The same handle for work on one of its workspaces (`onMatter`). */
+  matter: (matterId: SafeId<"workspace">) => SnapshotSafeDb<TTransaction>;
 };
 
 /** The one place that puts a handle's abilities together. */
 export const composeSafeDb = <TTransaction>({
+  live,
+  matter,
   narrow,
   run,
   runInSnapshot,
@@ -577,6 +654,8 @@ export const composeSafeDb = <TTransaction>({
     retry?: SafeDbRetryConfig<SafeDbError>,
   ) => await run(fn, retry);
   safeDb[WORKSPACE_SCOPE_ATTENUATOR] = narrow;
+  safeDb[LIVE_MEMBERSHIP] = live;
+  safeDb[ONE_MATTER] = matter;
   safeDb[READ_SNAPSHOT_RUNNER] = runInSnapshot;
   return safeDb;
 };
@@ -741,6 +820,14 @@ export const createMembershipScopedDb = <
       featureAccessSnapshot,
       deadline,
     });
+  scopedDb[LIVE_MEMBERSHIP] = () =>
+    createMembershipScopedDb(database, {
+      organizationId,
+      serverValidatedWorkspaceIds: [],
+      userId,
+      featureAccessSnapshot,
+      deadline,
+    });
   return scopedDb;
 };
 
@@ -753,6 +840,15 @@ export type CreateIngestionDbOptions = {
    */
   laneWaitMs?: number;
   signal?: AbortSignal;
+};
+
+type IngestionRoleOptions = {
+  /**
+   * `if-member` leaves a login that may not take the ingestion role in its own
+   * one, for reads a login that only reads makes too. A write states nothing
+   * and is refused.
+   */
+  ingestionRole?: "required" | "if-member";
 };
 
 // SET LOCAL ROLE stella_ingestion per transaction. Used by the
@@ -769,7 +865,11 @@ export type CreateIngestionDbOptions = {
 export const createIngestionDb =
   <TTransaction extends ScopedTransactionBase>(
     database: RlsDatabase<TTransaction>,
-    { laneWaitMs, signal }: CreateIngestionDbOptions = {},
+    {
+      ingestionRole = "required",
+      laneWaitMs,
+      signal,
+    }: CreateIngestionDbOptions & IngestionRoleOptions = {},
   ) =>
   async <T>(
     fn: (tx: TTransaction) => Promise<T>,
@@ -778,7 +878,9 @@ export const createIngestionDb =
     await runUnderCorpusSchemaLane({
       database,
       work: async (tx) => {
-        await enterIngestionRole(tx);
+        await (ingestionRole === "required"
+          ? enterIngestionRole(tx)
+          : enterIngestionRoleIfMember(tx));
         return await fn(tx);
       },
       ...(laneWaitMs === undefined ? {} : { laneWaitMs }),
@@ -789,6 +891,13 @@ export const createIngestionDb =
 const enterIngestionRole = async (tx: ScopedTransactionBase) => {
   await tx.execute(
     sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
+  );
+};
+
+const enterIngestionRoleIfMember = async (tx: ScopedTransactionBase) => {
+  await tx.execute(
+    sql`SELECT CASE WHEN pg_catalog.pg_has_role(current_user, '${sql.raw(stellaIngestion.name)}', 'SET')
+      THEN set_config('role', '${sql.raw(stellaIngestion.name)}', true) END`,
   );
 };
 
@@ -844,9 +953,15 @@ type SafeDbRunnerOptions<TTransaction extends ScopedTransactionBase> = Omit<
   narrow: (
     workspaceIds: readonly SafeId<"workspace">[],
   ) => SnapshotSafeDb<TTransaction>;
+  /** The same scope without server-validated workspaces. */
+  live: () => SnapshotSafeDb<TTransaction>;
+  /** The same scope for work on one of its workspaces. */
+  matter: (matterId: SafeId<"workspace">) => SnapshotSafeDb<TTransaction>;
 };
 
 const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
+  live,
+  matter,
   narrow,
   ...scope
 }: SafeDbRunnerOptions<TTransaction>): SnapshotSafeDb<TTransaction> => {
@@ -865,6 +980,8 @@ const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
     run: runWith(),
     runInSnapshot: runWith("read-snapshot"),
     narrow,
+    live,
+    matter,
   });
 };
 
@@ -882,7 +999,7 @@ export const createExplicitSafeDb = <
   }: ExplicitScopedDbOptions,
 ): SnapshotSafeDb<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
-  return safeDbRunner({
+  const safeDb: SnapshotSafeDb<TTransaction> = safeDbRunner({
     database,
     workspaceScope: {
       type: WORKSPACE_ACCESS_MODE.explicit,
@@ -903,7 +1020,45 @@ export const createExplicitSafeDb = <
         featureAccessSnapshot,
         deadline,
       }),
+    live: () => safeDb,
+    matter: () => safeDb,
   });
+  return safeDb;
+};
+
+/** A membership scope for work on one matter, read anew by each transaction. */
+const createMatterSafeDb = <TTransaction extends ScopedTransactionBase>(
+  database: RlsDatabase<TTransaction>,
+  {
+    matterId,
+    ...identity
+  }: Omit<MembershipScopedDbOptions, "serverValidatedWorkspaceIds"> & {
+    matterId: SafeId<"workspace">;
+  },
+): SnapshotSafeDb<TTransaction> => {
+  const within = (workspaceIds: readonly SafeId<"workspace">[]) =>
+    workspaceIds.includes(matterId)
+      ? safeDb
+      : createExplicitSafeDb(database, { ...identity, workspaceIds: [] });
+  const live = createMembershipSafeDb(database, {
+    ...identity,
+    serverValidatedWorkspaceIds: [],
+  });
+  const onOneMatter =
+    (run: SafeDb<TTransaction>): SafeDb<TTransaction> =>
+    async (fn, retry) =>
+      await run(async (tx) => {
+        await keepOneMatter(tx, matterId);
+        return await fn(tx);
+      }, retry);
+  const safeDb: SnapshotSafeDb<TTransaction> = composeSafeDb({
+    run: onOneMatter(live),
+    runInSnapshot: onOneMatter(live[READ_SNAPSHOT_RUNNER]),
+    narrow: within,
+    live: () => safeDb,
+    matter: (otherId) => within([otherId]),
+  });
+  return safeDb;
 };
 
 /** Result-wrapped form of createScopedDb for an explicit workspace scope. */
@@ -926,8 +1081,8 @@ export const createMembershipSafeDb = <
     featureAccessSnapshot,
     deadline,
   }: MembershipScopedDbOptions,
-): SnapshotSafeDb<TTransaction> =>
-  safeDbRunner({
+): SnapshotSafeDb<TTransaction> => {
+  const safeDb: SnapshotSafeDb<TTransaction> = safeDbRunner({
     database,
     workspaceScope: {
       type: WORKSPACE_ACCESS_MODE.membership,
@@ -945,4 +1100,24 @@ export const createMembershipSafeDb = <
         featureAccessSnapshot,
         deadline,
       }),
+    live: () =>
+      createMembershipSafeDb(database, {
+        organizationId,
+        serverValidatedWorkspaceIds: [],
+        userId,
+        featureAccessSnapshot,
+        deadline,
+      }),
+    matter: (matterId) =>
+      serverValidatedWorkspaceIds.includes(matterId)
+        ? safeDb
+        : createMatterSafeDb(database, {
+            organizationId,
+            userId,
+            featureAccessSnapshot,
+            deadline,
+            matterId,
+          }),
   });
+  return safeDb;
+};

@@ -6,6 +6,7 @@ import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import type { InvoiceTotals } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
@@ -144,7 +145,7 @@ const readInvoiceLineDraft = async (
           eq(timeEntries.id, source.timeEntryId),
           eq(timeEntries.workspaceId, workspaceId),
           eq(timeEntries.activityGroup, TIME_ENTRY_ACTIVITY_GROUP.CLIENT),
-          eq(timeEntries.status, BILLING_STATUS.APPROVED),
+          lifecycleIs(timeEntries.status, BILLING_STATUS.APPROVED),
           eq(timeEntries.billable, true),
           isNull(timeEntries.invoiceId),
           eq(timeEntries.currency, currency),
@@ -227,7 +228,6 @@ const createInvoiceLine = createSafeHandler(
     recordAuditEvent,
   }) {
     const { manualDraft, vat } = yield* prepareLineInput(body);
-    const now = new Date();
 
     const txResult = await resultTx(
       safeDb,
@@ -357,8 +357,7 @@ const createInvoiceLine = createSafeHandler(
             panic("Invoice line insert returned no row");
           const totals = await recalculateInvoiceTotals(
             tx,
-            scope,
-            now,
+            { ...scope, changedLineId: lineId },
             recordAuditEvent,
           );
 

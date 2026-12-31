@@ -15,7 +15,10 @@ import {
   acknowledgeViewerEdit,
   createViewerHandoff,
 } from "@/components/document-viewer/edit-transfer";
-import type { EditReceipt } from "@/components/document-viewer/edit-transfer";
+import type {
+  EditReceipt,
+  NotStoredReason,
+} from "@/components/document-viewer/edit-transfer";
 import type { AccessTokenSource } from "@/connection/session";
 import { discardOpenedFile, downloadDocument } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
@@ -49,7 +52,12 @@ export type EditingPhase =
   | { readonly status: "finishing"; readonly file: OpenedFile | null };
 
 /** Whether the edits so far are stored on the server. */
-export type SaveState = "saved" | "saving" | "notSaved";
+export type SaveState = "saved" | "saving" | "notSaved" | "notSavedStorageFull";
+
+const notSavedAfter = (
+  reason: NotStoredReason | "failed",
+): Extract<SaveState, `notSaved${string}`> =>
+  reason === "storageFull" ? "notSavedStorageFull" : "notSaved";
 
 /** Deletes an uploaded save from the cache: whether it is gone. */
 const removeUpload = (file: File): boolean =>
@@ -89,25 +97,51 @@ const sendCheckpoint = async ({
 const SETTLE_RETRIES_MS = [0, 1000, 2000, 4000, 8000];
 
 /**
- * Why the working copy replaces the version on screen, as the message that
- * says so: it holds an earlier unfinished edit, or the lock is on a version
- * saved after the one on screen.
+ * Why the working copy replaces the version on screen: it holds an earlier
+ * unfinished edit, which may have started before the current version, or the
+ * lock is on a version saved after the one on screen.
  */
-type Replacement = "resumed" | "newerVersion";
+type Replacement =
+  | { readonly type: "resumed" }
+  | {
+      readonly type: "resumedBehind";
+      readonly baseVersion: number;
+      readonly currentVersion: number;
+    }
+  | { readonly type: "newerVersion" };
 
 const replacementFor = ({
   resumedFromCheckpoint,
   baseVersionNumber,
+  newerVersionNumber,
   viewedVersion,
 }: {
   readonly resumedFromCheckpoint: boolean;
   readonly baseVersionNumber: number;
+  readonly newerVersionNumber: number | null;
   readonly viewedVersion: number;
 }): Replacement | null => {
   if (resumedFromCheckpoint) {
-    return "resumed";
+    return newerVersionNumber === null
+      ? { type: "resumed" }
+      : {
+          type: "resumedBehind",
+          baseVersion: baseVersionNumber,
+          currentVersion: newerVersionNumber,
+        };
   }
-  return baseVersionNumber === viewedVersion ? null : "newerVersion";
+  return baseVersionNumber === viewedVersion ? null : { type: "newerVersion" };
+};
+
+const useReplacementMessage = () => {
+  const t = useTranslations("document.edit");
+  return (reason: Replacement) =>
+    reason.type === "resumedBehind"
+      ? t("resumedBehind", {
+          baseVersion: String(reason.baseVersion),
+          currentVersion: String(reason.currentVersion),
+        })
+      : t(reason.type);
 };
 
 type Opened =
@@ -151,10 +185,12 @@ const openForEditing = async ({
           : undefined,
     };
   }
-  const { downloadUrl, baseVersionNumber, ...session } = opened.value;
+  const { downloadUrl, baseVersionNumber, newerVersionNumber, ...session } =
+    opened.value;
   const reason = replacementFor({
     resumedFromCheckpoint: session.draft === "stored",
     baseVersionNumber,
+    newerVersionNumber,
     viewedVersion,
   });
   const copy =
@@ -369,7 +405,8 @@ const useCheckpointQueue = ({
       if (!alive.current || unanswered.current === null) {
         return;
       }
-      if ((await queue.settle(checkpointNow)) !== "failed") {
+      const settled = await queue.settle(checkpointNow);
+      if (settled === "stored" || settled === "takenOver") {
         return;
       }
     }
@@ -395,6 +432,7 @@ const useDocumentSession = ({
   viewedVersion,
 }: Omit<DocumentEditingOptions, "onFinished">) => {
   const t = useTranslations("document.edit");
+  const replacementMessage = useReplacementMessage();
   const [phase, setPhase] = useState<EditingPhase>({ status: "viewing" });
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const dirty = useRef<number | null>(null);
@@ -479,7 +517,7 @@ const useDocumentSession = ({
     if (opened.replacement !== null) {
       saves.replace();
       saved();
-      Alert.alert(t(opened.replacement.reason));
+      Alert.alert(replacementMessage(opened.replacement.reason));
     }
     setPhase({ status: "editing", file });
   };
@@ -512,7 +550,9 @@ const useDocumentSession = ({
       setLease({ session: stored.session, source });
     }
     // Settling an earlier save says nothing about what was typed since.
-    if (stored.outcome === "failed" || bytes === null) {
+    if (stored.outcome !== "stored") {
+      setSaveState(notSavedAfter(stored.outcome));
+    } else if (bytes === null) {
       setSaveState("notSaved");
     }
     return stored.outcome;
@@ -591,12 +631,15 @@ const useDocumentSession = ({
     editDirty: (generation: number) => {
       if (!saves.replacing()) {
         dirty.current = generation;
-        setSaveState("notSaved");
+        // Typing on does not make room: the reason stays until the next save.
+        setSaveState((current) =>
+          current === "notSavedStorageFull" ? current : "notSaved",
+        );
       }
     },
     dirty: () => dirty.current,
     saved,
-    failed: () => setSaveState("notSaved"),
+    failed: (reason: NotStoredReason) => setSaveState(notSavedAfter(reason)),
     resume: () => setPhase({ status: "editing", file: workingCopy.current }),
     block: () => setRefused(true),
     reloadReadOnly,
@@ -680,6 +723,10 @@ export const useDocumentEditing = ({
         editor.block();
         stayOrLeave(t("finishFailed"));
         return;
+      case "storageFull":
+        // The draft is stored and its session open: newer text still saves.
+        stayOrLeave(t("storageFullVersion"));
+        return;
       case "closeUnconfirmed":
         editor.reloadReadOnly();
         Alert.alert(t("closeUnconfirmed"));
@@ -723,7 +770,7 @@ export const useDocumentEditing = ({
       owns: () => editor.owns(owner) && !handoff.unavailable(),
       fail: (reason) => {
         if (receipt.type !== "unchanged" || reason === "notStored") {
-          editor.failed();
+          editor.failed(reason);
         }
         if (final) {
           handoff.received();
@@ -795,7 +842,7 @@ export const useDocumentEditing = ({
     /** The viewer's first page is on screen. */
     viewerReady: saves.ready,
     viewerFailed: () => {
-      editor.failed();
+      editor.failed("notStored");
       if (handoff.disconnect()) {
         stayOrLeave(t("notStored"));
       }

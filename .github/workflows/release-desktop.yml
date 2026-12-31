@@ -290,9 +290,11 @@ jobs:
             scripts/gh-retry.sh
             scripts/retry.sh
             scripts/desktop-release-step.ts
+            scripts/desktop-starts/assets.py
             scripts/ci/vulkan-sdk.sh
             .github/actions/desktop-windows-build/
             .github/actions/setup-vulkan-sdk/
+            .github/actions/setup-rust/
           sparse-checkout-cone-mode: false
 
       - name: Preserve release workflow tooling across source checkouts
@@ -300,11 +302,14 @@ jobs:
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/release-tooling/scripts/ci" "$RUNNER_TEMP/release-tooling/actions"
+          mkdir -p "$RUNNER_TEMP/release-tooling/scripts/desktop-starts"
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-starts/assets.py" "$RUNNER_TEMP/release-tooling/scripts/desktop-starts/"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-release-step.ts" "$RUNNER_TEMP/release-tooling/scripts/desktop-release-step.ts"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/release-tooling/scripts/retry.sh"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/ci/vulkan-sdk.sh" "$RUNNER_TEMP/release-tooling/scripts/ci/vulkan-sdk.sh"
           cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/desktop-windows-build" "$RUNNER_TEMP/release-tooling/actions/desktop-windows-build"
           cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/setup-vulkan-sdk" "$RUNNER_TEMP/release-tooling/actions/setup-vulkan-sdk"
+          cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/setup-rust" "$RUNNER_TEMP/release-tooling/actions/setup-rust"
           echo "RELEASE_TOOLING=$RUNNER_TEMP/release-tooling" >> "$GITHUB_ENV"
 
       - name: Checkout
@@ -322,9 +327,11 @@ jobs:
         run: |
           rm -rf .github/actions/desktop-windows-build
           rm -rf .github/actions/setup-vulkan-sdk
+          rm -rf .github/actions/setup-rust
           mkdir -p .github/actions scripts/ci
           cp -R "$RELEASE_TOOLING/actions/desktop-windows-build" .github/actions/desktop-windows-build
           cp -R "$RELEASE_TOOLING/actions/setup-vulkan-sdk" .github/actions/setup-vulkan-sdk
+          cp -R "$RELEASE_TOOLING/actions/setup-rust" .github/actions/setup-rust
           cp "$RELEASE_TOOLING/scripts/ci/vulkan-sdk.sh" scripts/ci/vulkan-sdk.sh
           cp "$RELEASE_TOOLING/scripts/retry.sh" scripts/retry.sh
 
@@ -353,7 +360,8 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.rust_targets }}
@@ -401,6 +409,7 @@ jobs:
       # short-circuit the ~5 min source compile.
       - name: Build and sign Windows artifacts
         if: matrix.os == 'windows'
+        timeout-minutes: 55
         uses: ./.github/actions/desktop-windows-build
         with:
           dry-run: "false"
@@ -615,18 +624,102 @@ jobs:
         # ordering so latest.json continues to find them.
         run: bash scripts/rename-desktop-artifacts.sh "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle" "${{ matrix.target }}"
 
+      - name: Check the served desktop version
+        timeout-minutes: 5
+        env:
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: python3 "$RELEASE_TOOLING/scripts/desktop-starts/assets.py" before-upload
+
       - name: Upload installers to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
         run: bun "$RELEASE_TOOLING/scripts/desktop-release-step.ts" upload "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
 
+  desktop-pair:
+    name: Pin desktop installers
+    needs: [resolve, build]
+    if: ${{ needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.channel == 'prod' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      pair: ${{ steps.pin.outputs.pair }}
+      receipt: ${{ steps.receipt.outputs.artifact-id }}
+    steps:
+      - &checkout_starts
+        name: Checkout the workflow's desktop policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/desktop-starts
+            scripts/gh-retry.sh
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+      - name: Pin the served version and signed candidate
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: python3 scripts/desktop-starts/assets.py pin
+      - name: Keep the installer identities for this run
+        id: receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-starts-${{ github.run_id }}
+          path: desktop-starts.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # Continuing starts here, downstream of signing and asset selection.
+  desktop-inputs:
+    name: Check desktop inputs
+    needs: [resolve, desktop-pair]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout_starts
+      - name: Require this run's original installers
+        env: &start_receipt
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+          DESKTOP_PAIR: ${{ needs.desktop-pair.outputs.pair }}
+          RECEIPT_ID: ${{ needs.desktop-pair.outputs.receipt }}
+        run: python3 scripts/desktop-starts/assets.py verify
+
+  desktop-mac:
+    name: Desktop starts on macOS v${{ needs.resolve.outputs.app_version }}
+    needs: [resolve, desktop-pair, desktop-inputs]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-starts.yml
+    with:
+      platform: macos-15
+      pair: ${{ needs.desktop-pair.outputs.pair }}
+
+  desktop-windows:
+    name: Desktop starts on Windows v${{ needs.resolve.outputs.app_version }}
+    needs: [resolve, desktop-pair, desktop-inputs]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-starts.yml
+    with:
+      platform: windows-latest
+      pair: ${{ needs.desktop-pair.outputs.pair }}
+
   verify-production:
     # Build the signed desktop artifacts first, then confirm that production
     # still serves this release immediately before publishing latest.json to
     # the public updater feed. This closes the rollback window between the
     # release workflow's promotion check and desktop publication.
-    needs: [resolve, build]
+    needs: [resolve, build, desktop-mac, desktop-windows]
     if: ${{ needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.channel == 'prod' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -664,11 +757,12 @@ jobs:
     # signed artifacts on the GitHub Release. Runs once after every
     # platform finishes so a partial matrix doesn't ship a manifest
     # that promises an installer that doesn't exist.
-    needs: [resolve, build, verify-production]
+    needs: [resolve, build, verify-production, desktop-pair]
     if: ${{ always() && needs.resolve.outputs.should_build == 'true' && needs.build.result == 'success' && (needs.resolve.outputs.channel != 'prod' || needs.verify-production.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # verify the start receipt
       contents: write # upload latest.json to GitHub Release
       id-token: write # OIDC for AWS S3 + CloudFront
     steps:
@@ -679,13 +773,22 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .gh-retry
           persist-credentials: false
-          sparse-checkout: scripts/gh-retry.sh
+          sparse-checkout: |
+            scripts/gh-retry.sh
+            scripts/retry.sh
+            scripts/desktop-starts/assets.py
           sparse-checkout-cone-mode: false
 
       - name: Preserve GitHub API tooling across source checkouts
         run: |
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
+
+      - name: Preserve desktop feed checks across source checkouts
+        run: |
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
+          mkdir -p "$RUNNER_TEMP/desktop-starts"
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-starts/assets.py" "$RUNNER_TEMP/desktop-starts/"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -695,13 +798,28 @@ jobs:
           ref: ${{ needs.resolve.outputs.release_sha }}
           persist-credentials: false
 
+      - &require_starts
+        name: Recheck the signed desktop assets
+        if: needs.resolve.outputs.channel == 'prod'
+        env: *start_receipt
+        run: python3 "$RUNNER_TEMP/desktop-starts/assets.py" verify
+
       - name: Build and upload latest.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
           APP_VERSION: ${{ needs.resolve.outputs.app_version }}
           REPO: ${{ github.repository }}
-        run: bash scripts/build-updater-manifest.sh > latest.json && bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" latest.json --clobber
+          DESKTOP_PAIR: ${{ needs.desktop-pair.outputs.pair }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+        run: |
+          bash scripts/build-updater-manifest.sh > latest.json
+          action=$(python3 "$RUNNER_TEMP/desktop-starts/assets.py" before-manifest)
+          if [[ "$action" == publish ]]; then
+            bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" latest.json --clobber
+          elif [[ "$action" != resume ]]; then
+            exit 1
+          fi
 
       # Mirror the manifest to the downloads CDN so the in-app
       # updater (which polls a stable URL on a domain we control)
@@ -728,8 +846,10 @@ jobs:
             echo "::add-mask::${BASH_REMATCH[0]}"
           fi
 
+      - *require_starts
       - name: Mirror latest.json to downloads CDN
         env:
+          DESKTOP_PAIR: ${{ needs.desktop-pair.outputs.pair }}
           BUCKET: ${{ vars.DOWNLOADS_BUCKET }}
           DIST_ID: ${{ vars.DOWNLOADS_DIST_ID }}
           # Empty channel ("") => prod feed at /desktop/prod/.
@@ -739,12 +859,17 @@ jobs:
         run: |
           channel_dir="${CHANNEL:-prod}"
           key="desktop/$channel_dir/latest.json"
-          echo "Publishing to s3://$BUCKET/$key"
-          aws s3 cp --no-progress \
-            --content-type application/json \
-            --cache-control "public, max-age=60, must-revalidate" \
-            latest.json \
-            "s3://$BUCKET/$key"
+          action=$(python3 "$RUNNER_TEMP/desktop-starts/assets.py" before-manifest)
+          if [[ "$action" == publish ]]; then
+            echo "Publishing to s3://$BUCKET/$key"
+            aws s3 cp --no-progress \
+              --content-type application/json \
+              --cache-control "public, max-age=60, must-revalidate" \
+              latest.json \
+              "s3://$BUCKET/$key"
+          elif [[ "$action" != resume ]]; then
+            exit 1
+          fi
           aws cloudfront create-invalidation \
             --distribution-id "$DIST_ID" \
             --paths "/$key" \
@@ -754,11 +879,12 @@ jobs:
     # GitHub's /releases/latest is the source used by the self-host update
     # banner. Keep this final pointer update separate from artifact and CDN
     # publication so a failed manifest job cannot advertise a partial release.
-    needs: [resolve, manifest]
+    needs: [resolve, manifest, desktop-pair]
     if: ${{ always() && needs.resolve.outputs.should_build == 'true' && needs.resolve.outputs.channel == 'prod' && needs.manifest.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # verify the start receipt
       contents: write # mark the fully assembled desktop release as latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -772,6 +898,10 @@ jobs:
           # Run policy code from the trusted revision containing this workflow.
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+
+      - name: Recheck the signed desktop assets
+        env: *start_receipt
+        run: python3 scripts/desktop-starts/assets.py verify
 
       - name: Promote release to latest
         timeout-minutes: 10
@@ -886,6 +1016,10 @@ jobs:
       [
         resolve,
         build,
+        desktop-pair,
+        desktop-inputs,
+        desktop-mac,
+        desktop-windows,
         verify-production,
         manifest,
         promote-latest,
@@ -909,7 +1043,7 @@ jobs:
             | select(.key != "resolve")
             | select(if $release.should_build == "true" then
                 .key != "carry-forward"
-                and ($release.channel == "prod" or (.key != "verify-production" and .key != "promote-latest"))
+                and ($release.channel == "prod" or .key == "build" or .key == "manifest")
               else .key == "carry-forward" and $release.channel == "prod" end)
             | select(.value.result != "success")
             | [.key, .value.result] | @tsv' <<< "$NEEDS")

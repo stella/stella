@@ -68,6 +68,7 @@ export const downloadAnonymizedFile = async ({
         confirmedBlackout
           ? "anonymized-pages-blacked-out.pdf"
           : "anonymized.pdf",
+        "non-word",
       );
       return Result.ok();
     },

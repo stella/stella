@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
-import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
+import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 
 /**
  * Card writes in flight while a drop moves a selection. No endpoint moves

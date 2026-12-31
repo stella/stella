@@ -21,8 +21,12 @@ const { IntlProvider } = await import("use-intl");
 const { AppFrameHost } = await import("@/routes/-app-frame-host");
 const { RootPendingComponent } = await import("@/routes/-root-pending");
 const { framePendingView } = await import("@/routes/-pending-view.logic");
-const { LeafPendingView, leavesAppFrame, redirectRouteComponent } =
-  await import("@/routes/-route-pending-view");
+const {
+  LeafPendingView,
+  leavesAppFrame,
+  redirectRoute: redirectTo,
+  redirectRouteComponent,
+} = await import("@/routes/-route-pending-view");
 const { ProtectedPendingSkeleton } =
   await import("@/routes/-protected-pending-skeleton");
 const { PageNotFound } = await import("@/components/route-components");
@@ -104,26 +108,21 @@ const renderAt = async (
   const redirectRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/go",
-    component: redirectRouteComponent({ to: "/chat" }),
+    ...redirectTo("/chat"),
   });
   const navigatorRoute = router.createRoute({
     getParentRoute: () => memberRoute,
     path: "/new",
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   // Outside the member frame, as the root route is: it sends a member on
   // into the app once the session is read.
   const framelessRedirectRoute = router.createRoute({
     getParentRoute: () => rootRoute,
     path: "/home",
-    staticData: { appFrame: APP_FRAME_SCOPE.none },
-    component: redirectRouteComponent({
-      navigator: HeldNavigator,
-      to: "/chat",
-    }),
+    staticData: { appFrame: APP_FRAME_SCOPE.none, redirectTarget: "/chat" },
+    component: redirectRouteComponent({ navigator: HeldNavigator }),
   });
   const standaloneRoute = router.createRoute({
     getParentRoute: () => rootRoute,
@@ -434,25 +433,41 @@ test.each([
       router.createRoute({ getParentRoute: () => parent, path });
     const matters = layout("/matters", APP_FRAME_SCOPE.member);
     const knowledge = layout("/knowledge", APP_FRAME_SCOPE.knowledge);
+    const published = layout("/published", APP_FRAME_SCOPE.published);
     const law = layout("/law", APP_FRAME_SCOPE.shell);
     const tools = layout("/tools", APP_FRAME_SCOPE.shell);
     const { routesById } = router.createRouter({
       routeTree: rootRoute.addChildren([
         matters.addChildren([page(matters, "/document")]),
         knowledge.addChildren([page(knowledge, "/clauses")]),
+        published.addChildren([page(published, "/$entry")]),
         law.addChildren([page(law, "/statutes")]),
         tools,
       ]),
     });
-    const leaves = (current: string, next: string) =>
+    const leaves = (
+      current: string,
+      next: string,
+      [from, to] = [current, next],
+    ) =>
       leavesAppFrame(routesById, {
-        current: { routeId: current },
-        next: { routeId: next },
+        current: { pathname: from, routeId: current },
+        next: { pathname: to, routeId: next },
       });
 
     expect(leaves("/matters/document", "/matters")).toBe(false);
     expect(leaves("/matters/document", "/knowledge/clauses")).toBe(isPublic);
     expect(leaves("/knowledge/clauses", "/matters/document")).toBe(false);
+    expect(leaves("/knowledge/clauses", "/published/$entry")).toBe(false);
+    expect(leaves("/matters/document", "/published/$entry")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/knowledge/clauses")).toBe(isPublic);
+    expect(leaves("/published/$entry", "/published/$entry")).toBe(false);
+    expect(
+      leaves("/published/$entry", "/published/$entry", [
+        "/published/first",
+        "/published/second",
+      ]),
+    ).toBe(isPublic);
     expect(leaves("/law", "/law/statutes")).toBe(false);
     expect(leaves("/matters/document", "/law/statutes")).toBe(true);
     expect(leaves("/law/statutes", "/matters/document")).toBe(true);

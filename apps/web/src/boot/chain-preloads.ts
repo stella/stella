@@ -51,6 +51,11 @@ export const BOOT_CHAIN_MODULES = {
     documents: [DOCUMENT_RENDERING.client],
     frames: [APP_FRAME_SCOPE.auth],
   },
+  "knowledge-public-frame": {
+    source: "src/routes/-knowledge-public-frame.tsx",
+    documents: [DOCUMENT_RENDERING.server],
+    frames: [APP_FRAME_SCOPE.published],
+  },
 } as const satisfies Record<
   string,
   {
@@ -71,6 +76,7 @@ export const mapBootChainModules = <T>(
   "auth-client": valueOf("auth-client"),
   "client-document-locale": valueOf("client-document-locale"),
   "auth-frame-pickers": valueOf("auth-frame-pickers"),
+  "knowledge-public-frame": valueOf("knowledge-public-frame"),
 });
 
 const BOOT_CHAIN_ORDER = Object.values(mapBootChainModules((module) => module));

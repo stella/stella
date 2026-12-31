@@ -39,6 +39,7 @@ export type LegislationProvisionVersion = {
   astS3Key: string | null;
   documentAst: unknown;
   versionValidFrom: string | null;
+  claimCutoff: string | null;
   versionValidTo: string | null;
   documentStatus: LegislationDocumentStatus;
   expressionKind: LegislationExpressionKind;

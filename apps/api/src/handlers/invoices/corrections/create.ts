@@ -32,8 +32,11 @@ const createInvoiceCorrection = createSafeHandler(
       "credit note crediting the amount of every line (the work stays " +
       "billed) and a draft replacement invoice with the original's buyer, " +
       "dates, currency and lines as editable manual lines, whose " +
-      "correctsInvoiceId names the original. Edit the replacement, then " +
-      "finalize both with invoices.transition. Returns creditNoteId and " +
+      "correctsInvoiceId names the original. Finalize the credit note first, " +
+      "then edit and finalize the replacement, both with " +
+      "invoices.transition. workOnRemoval from " +
+      "invoices.get says where the work goes if the replacement is deleted " +
+      "or voided. Returns creditNoteId and " +
       "replacementInvoiceId. Any other invoice is refused: delete it with " +
       "invoices.delete, or follow the hint of invoice_removal_blocked.",
     permissions: { invoice: ["create"] },
@@ -73,7 +76,6 @@ const createInvoiceCorrection = createSafeHandler(
             workspaceId,
             invoiceId: params.invoiceId,
             creditNoteDate: body.creditNoteDate,
-            now: new Date(),
             recordAuditEvent,
           }),
       ),

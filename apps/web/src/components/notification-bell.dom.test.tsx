@@ -11,7 +11,10 @@ import {
   test,
 } from "bun:test";
 
-import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -33,12 +36,17 @@ const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
-const { NotificationPanel } = await import("@/components/notification-bell");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { notificationsOptions } =
+  await import("@/lib/notifications/notification-queries");
+const { NotificationBell, NotificationPanel } =
+  await import("@/components/notification-bell");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { CALLER_FEATURE } =
   await import("@/lib/organization/feature-access/surfaces");
+const { useDevStore } = await import("@/lib/dev-store");
 const { toSafeId } = await import("@/lib/safe-id");
 const {
   createMatterViewTestRouter,
@@ -135,9 +143,10 @@ type MentionTarget = Pick<Notification, "entityId" | "entityType"> &
       | "unreadEventCount"
     >
   > & {
+    kind?: NonNullable<Notification["kind"]>;
     metadata?: Notification["metadata"];
     viewPage?: RouteComponent;
-    workspaceId: string;
+    workspaceId: string | null;
   };
 
 const showMention = async ({
@@ -146,6 +155,7 @@ const showMention = async ({
   entityId,
   entityType,
   item = { status: "available", name: null },
+  kind = NOTIFICATION_KIND.MENTION,
   metadata = { actorName: "Radek Hovorka" },
   muteState = null,
   unreadEventCount = 1,
@@ -154,13 +164,14 @@ const showMention = async ({
 }: MentionTarget) => {
   const mention = {
     id: toSafeId<"notification">("019a0000-0000-7000-8000-000000000804"),
-    kind: "mention",
+    kind,
     metadata,
     documentComment,
     entityType,
     entityId,
     commentId,
-    workspaceId: toSafeId<"workspace">(workspaceId),
+    workspaceId:
+      workspaceId === null ? null : toSafeId<"workspace">(workspaceId),
     readAt: null,
     createdAt: "2026-12-01T09:00:00.000Z",
     item,
@@ -169,6 +180,32 @@ const showMention = async ({
   } satisfies Notification;
   const onMute = mock((_task: object) => undefined);
   const onRead = mock((_notification: Notification) => undefined);
+  const OpenPanel = () => (
+    <Popover defaultOpen>
+      <PopoverTrigger>{messages.notifications.title}</PopoverTrigger>
+      <NotificationPanel
+        hasOlder={false}
+        isFetchingOlder={false}
+        items={[mention]}
+        listError={null}
+        onLoadOlder={() => undefined}
+        onMarkAllRead={() => undefined}
+        onMute={onMute}
+        onRead={onRead}
+        onRetry={() => undefined}
+        placement="toolbar"
+        unreadCount={1}
+      />
+    </Popover>
+  );
+  const router = await showNotifications(OpenPanel, viewPage);
+  return { mention, onMute, onRead, router };
+};
+
+const showNotifications = async (
+  Content: RouteComponent,
+  viewPage?: RouteComponent,
+) => {
   const OpenPanel = () => (
     <AuthenticatedUserProvider
       user={{
@@ -182,22 +219,7 @@ const showMention = async ({
         wordEditShortcut: null,
       }}
     >
-      <Popover defaultOpen>
-        <PopoverTrigger>{messages.notifications.title}</PopoverTrigger>
-        <NotificationPanel
-          hasOlder={false}
-          isFetchingOlder={false}
-          items={[mention]}
-          listError={null}
-          onLoadOlder={() => undefined}
-          onMarkAllRead={() => undefined}
-          onMute={onMute}
-          onRead={onRead}
-          onRetry={() => undefined}
-          placement="toolbar"
-          unreadCount={1}
-        />
-      </Popover>
+      <Content />
     </AuthenticatedUserProvider>
   );
   const queryClient = new QueryClient({
@@ -214,8 +236,166 @@ const showMention = async ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { mention, onMute, onRead, router };
+  return router;
 };
+
+test.each([
+  {
+    field: "kind",
+    kind: "future_event",
+    entityType: NOTIFICATION_ENTITY_TYPE.TASK,
+  },
+  {
+    field: "item type",
+    kind: NOTIFICATION_KIND.MENTION,
+    entityType: "future_item",
+  },
+])(
+  "an unknown $field stays readable beside known notifications",
+  async ({ kind, entityType }) => {
+    const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+      () => undefined,
+    );
+    const known = {
+      id: "019a0000-0000-7000-8000-000000000804",
+      kind: NOTIFICATION_KIND.ANNOUNCEMENT,
+      metadata: { title: "Office hours" },
+      entityType: null,
+      entityId: null,
+      workspaceId: null,
+      commentId: null,
+      documentComment: null,
+      item: { status: "none" },
+      createdAt: "2026-12-01T09:00:00.000Z",
+      readAt: null,
+      muteState: null,
+      unreadEventCount: 1,
+    };
+    const other = {
+      ...known,
+      id: "019a0000-0000-7000-8000-000000000805",
+      kind,
+      entityType,
+      entityId: DOCUMENT_ID,
+      workspaceId: TEST_MATTER_ID,
+      metadata: { actorName: "Unrecognized actor" },
+      item: { status: "available", name: "Unrecognized item" },
+      muteState: "unmuted",
+      unreadEventCount: 3,
+    };
+    let read = false;
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const req = new Request(input, init);
+          const path = new URL(req.url).pathname;
+          if (path.endsWith("/notifications")) {
+            return Response.json({
+              items: [
+                known,
+                { ...other, readAt: read ? known.createdAt : null },
+              ],
+              unreadCount: read ? 1 : 2,
+              nextCursor: null,
+              limit: 20,
+            });
+          }
+          if (
+            req.method === "PATCH" &&
+            path.endsWith(`/notifications/${other.id}/read`)
+          ) {
+            read = true;
+            return Response.json({ unreadCount: 1 });
+          }
+          throw new TypeError(`Unexpected request: ${path}`);
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const router = await showNotifications(() => (
+      <NotificationBell placement="toolbar" />
+    ));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "2 unread notifications" }),
+    );
+    await screen.findByText("Office hours");
+    const row = await screen.findByRole("button", {
+      name: new RegExp(messages.notifications.cannotOpen, "u"),
+    });
+    expect(
+      screen.getAllByRole("img", { name: messages.common.unread }),
+    ).toHaveLength(2);
+    expect(screen.queryByText("Unrecognized item")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: messages.notifications.mute.mute }),
+    ).toBeNull();
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0]?.[0]).toEqual(
+      new Error(
+        `Unsupported notification fields: ${kind === "future_event" ? "kind" : "entityType"}`,
+      ),
+    );
+    fireEvent.click(row);
+    await screen.findByRole("button", { name: "1 unread notification" });
+    expect(read).toBe(true);
+    expect(router.state.location.pathname).toBe("/chat");
+  },
+);
+
+test("unsupported fields are reported once per value and visit across list refreshes", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  const load = async (client: InstanceType<typeof QueryClient>) =>
+    await client.infiniteQuery({
+      ...notificationsOptions({ organizationId: "org", userId: "member" }),
+      staleTime: 0,
+    });
+  const first = new QueryClient();
+  const next = new QueryClient();
+  let kinds = ["future_event", "future_event"];
+  let entityType: string | null = null;
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          items: kinds.map((kind, index) => ({
+            id: String(index),
+            kind,
+            entityType,
+            entityId: null,
+          })),
+          unreadCount: kinds.length,
+          nextCursor: null,
+          limit: 20,
+        }),
+      { preconnect: () => undefined },
+    ),
+  );
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(1);
+  kinds = ["future_event"];
+  expect((await load(first)).pages[0]?.items).toHaveLength(1);
+  expect(capture).toHaveBeenCalledTimes(1);
+  kinds.push("other_event");
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(2);
+  entityType = "future_item";
+  await load(first);
+  await load(first);
+  expect(capture).toHaveBeenCalledTimes(3);
+  kinds = ["future_event"];
+  entityType = null;
+  await load(next);
+  expect(capture.mock.calls.map(([error]) => error)).toEqual([
+    new Error("Unsupported notification fields: kind"),
+    new Error("Unsupported notification fields: kind"),
+    new Error("Unsupported notification fields: entityType"),
+    new Error("Unsupported notification fields: kind"),
+  ]);
+  first.clear();
+  next.clear();
+});
 
 describe("following a mention", () => {
   test("on a document opens that document in the inspector over its matter", async () => {
@@ -348,6 +528,28 @@ describe("following a mention", () => {
     expect(search).toBe(`?comment=${commentId}`);
   });
 
+  test("on a kept draft names who deleted, until when it is kept, and links to the matter's saved drafts", async () => {
+    await showMention({
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT,
+      kind: NOTIFICATION_KIND.DRAFT_KEPT,
+      metadata: {
+        actorName: "Radek Hovorka",
+        keptUntil: Date.parse("2026-12-31T09:00:00.000Z"),
+      },
+      workspaceId: TEST_MATTER_ID,
+    });
+    const link = (await screen.findByText("Radek Hovorka")).closest("a");
+    expect(link?.textContent).toContain(
+      "Radek Hovorka deleted the document or version you were editing. Your saved draft is kept until Dec 31, 2026.",
+    );
+    const { pathname } = new URL(
+      link?.getAttribute("href") ?? "",
+      "http://localhost:3000",
+    );
+    expect(pathname).toBe(`/workspaces/${TEST_MATTER_ID}/saved-drafts`);
+  });
+
   test("on a list item links to its matter's Lists, reserved characters escaped", async () => {
     for (const workspaceId of [TEST_MATTER_ID, RESERVED]) {
       await showMention({
@@ -373,6 +575,72 @@ describe("following a mention", () => {
   });
 });
 
+describe("news of an Inbox item", () => {
+  const readHref = () =>
+    screen.getByText("Radek Hovorka").closest("a")?.getAttribute("href");
+
+  test("opens the Inbox where the Inbox is on, and can be marked as read either way", async () => {
+    try {
+      for (const inboxPreview of [true, false]) {
+        useDevStore.setState({ inboxPreview });
+        for (const workspaceId of [TEST_MATTER_ID, null]) {
+          const { onRead } = await showMention({
+            entityId: DOCUMENT_ID,
+            entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
+            item: { status: "available", name: null },
+            kind: NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON,
+            workspaceId,
+          });
+          await screen.findByText("Radek Hovorka");
+          expect(readHref()).toBe(inboxPreview ? "/inbox" : undefined);
+          fireEvent.click(screen.getByText("Radek Hovorka"));
+          expect(onRead).toHaveBeenCalledTimes(1);
+          cleanup();
+        }
+      }
+    } finally {
+      useDevStore.setState(useDevStore.getInitialState());
+    }
+  });
+
+  test.each([
+    [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON, "passed an item on to you"],
+    [NOTIFICATION_KIND.REQUEST_ACCEPTED, "accepted your request"],
+    [NOTIFICATION_KIND.REQUEST_DECLINED, "declined your request"],
+    [NOTIFICATION_KIND.REQUEST_REOPENED, "reopened your request"],
+  ] as const)(
+    "of kind %s names the person and what they did",
+    async (kind, words) => {
+      await showMention({
+        entityId: DOCUMENT_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.SIGNAL,
+        item: { status: "available", name: null },
+        kind,
+        workspaceId: null,
+      });
+      await screen.findByText("Radek Hovorka");
+      expect(document.body.textContent).toContain(`Radek Hovorka ${words}`);
+    },
+  );
+});
+
+test("an email that was not filed names its sender and links to its matter's list of such emails", async () => {
+  await showMention({
+    entityId: DOCUMENT_ID,
+    entityType: NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP,
+    item: { status: "available", name: null },
+    kind: NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
+    workspaceId: TEST_MATTER_ID,
+  });
+  const link = (await screen.findByText("Radek Hovorka")).closest("a");
+  expect(link?.textContent).toContain(
+    "An email from Radek Hovorka was not filed",
+  );
+  expect(link?.getAttribute("href")).toBe(
+    `/workspaces/${TEST_MATTER_ID}/${TEST_FILES_VIEW_ID}#unfiled-emails`,
+  );
+});
+
 describe("an item's row", () => {
   const TASK = {
     entityId: DOCUMENT_ID,
@@ -386,10 +654,33 @@ describe("an item's row", () => {
       item: { status: "available", name: "Draft the lease" },
       unreadEventCount: 3,
     });
-    const row = await screen.findByRole("button", { name: /Draft the lease/u });
+    const row = await screen.findByRole("link", { name: /Draft the lease/u });
     expect(row.textContent).toMatch(
       /Draft the lease.+Radek Hovorka mentioned you.+3 new$/u,
     );
+  });
+
+  test("a modified click reads the task notification and leaves navigation to the browser", async () => {
+    const { mention, onRead } = await showMention(TASK);
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+    expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("middle click reads the task notification, right click leaves it unread", async () => {
+    const { mention, onRead } = await showMention(TASK);
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    const click = (button: number) =>
+      fireEvent(
+        link,
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button }),
+      );
+    click(2);
+    expect(onRead).not.toHaveBeenCalled();
+    expect(click(1)).toBe(true);
+    expect(onRead.mock.calls).toEqual([[mention]]);
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 
   test("on a task opens it at the comment, and reads what the row showed", async () => {
@@ -397,13 +688,22 @@ describe("an item's row", () => {
       "019a0000-0000-7000-8000-000000000805",
     );
     const { mention, onRead } = await showMention({ ...TASK, commentId });
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Radek Hovorka/u }),
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    const address = new URL(
+      link.getAttribute("href") ?? "",
+      "https://example.com",
     );
+    expect(address.pathname).toBe(`/workspaces/${TEST_MATTER_ID}`);
+    expect(address.searchParams.get("task")).toBe(TASK.entityId);
+    expect(address.searchParams.get("comment")).toBe(commentId);
+    fireEvent.click(link);
     expect(useInspectorTabsStore.getState().activeId).toBe(TASK.entityId);
     expect(
       useInspectorCommandStore.getState().pendingCommentFocus,
-    ).toMatchObject({ tabId: TASK.entityId, commentId });
+    ).toMatchObject({
+      tabId: TASK.entityId,
+      commentId,
+    });
     expect(onRead.mock.calls).toEqual([[mention]]);
   });
 
@@ -459,7 +759,7 @@ describe("an item's row", () => {
 
   test("offers no mute where the item cannot be muted", async () => {
     await showMention(TASK);
-    await screen.findByRole("button", { name: /Radek Hovorka/u });
+    await screen.findByRole("link", { name: /Radek Hovorka/u });
     expect(
       screen.queryByRole("button", { name: messages.notifications.mute.mute }),
     ).toBeNull();

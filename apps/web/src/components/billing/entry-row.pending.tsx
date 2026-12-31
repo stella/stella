@@ -10,6 +10,9 @@ import { cn } from "@stll/ui/utils";
  * column with the day's total. Both phases draw this one row.
  */
 
+/* What the person can use in a row is `relative`: it stays above the press
+ * target of the words, which covers the row. */
+
 /** `card` boxes a row that stands alone; `plain` leaves the parting to its
  *  list. */
 export type EntryRowFrame = "card" | "plain";
@@ -21,7 +24,7 @@ const ENTRY_ROW_FRAME_CLASS = {
 
 export const entryRowClass = (frame: EntryRowFrame) =>
   cn(
-    "flex min-h-12 flex-wrap items-start gap-x-3 gap-y-1.5 py-2.5 sm:flex-nowrap sm:items-center",
+    "flex min-h-12 flex-wrap items-start gap-x-3 gap-y-1.5 py-2.5 sm:items-center",
     ENTRY_ROW_FRAME_CLASS[frame],
   );
 
@@ -38,6 +41,8 @@ export type EntryRowContentProps = {
   details?: ReactNode;
   /** What went wrong, or what the person is asked for. */
   note?: ReactNode;
+  /** What the person is asked for, over the full width under the row. */
+  panel?: ReactNode;
   /** The row's one decision. */
   decision?: ReactNode;
   /** The row's other actions. */
@@ -58,11 +63,14 @@ export const EntryRowContent = ({
   leading,
   menu,
   note,
+  panel,
   title,
 }: EntryRowContentProps) => (
   <>
     {hasLeading(leading) && (
-      <div className="flex h-5 items-center sm:h-auto">{leading}</div>
+      <div className="relative z-1 flex h-5 items-center sm:h-auto">
+        {leading}
+      </div>
     )}
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <div className="text-sm">{title}</div>
@@ -73,15 +81,13 @@ export const EntryRowContent = ({
     </div>
     {decision !== undefined && (
       // A phone has no room for it beside the words: it closes the row.
-      <div className="flex shrink-0 justify-end max-sm:order-last max-sm:basis-full">
+      <div className="relative flex shrink-0 justify-end max-sm:order-last max-sm:basis-full">
         {decision}
       </div>
     )}
     {menu !== undefined && (
       // Level with the first line of the words.
-      <div className="shrink-0 empty:hidden max-sm:-my-1 sm:contents">
-        {menu}
-      </div>
+      <div className="relative shrink-0 empty:hidden max-sm:-my-1">{menu}</div>
     )}
     <div className={FIGURE_CLASS}>
       {figure}
@@ -89,6 +95,17 @@ export const EntryRowContent = ({
         <span className="text-muted-foreground text-xs">{figureDetail}</span>
       )}
     </div>
+    {panel !== undefined && (
+      <div className="relative order-last flex basis-full gap-x-3">
+        {hasLeading(leading) && (
+          // Keeps the panel level with the words above it.
+          <div aria-hidden="true" className="invisible" inert>
+            {leading}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">{panel}</div>
+      </div>
+    )}
   </>
 );
 

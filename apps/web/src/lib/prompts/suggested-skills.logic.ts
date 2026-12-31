@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
+import type { ChatSkillMenuAvailability } from "@/lib/prompts/chat-skill-availability.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 
 import type { SuggestedSkill, SuggestedSkills } from "./use-suggested-skills";
@@ -12,10 +14,12 @@ import type { SuggestedSkill, SuggestedSkills } from "./use-suggested-skills";
  * instead of the landing waiting forever.
  */
 export const suggestedSkillsFrom = ({
+  availabilityPending,
   hasNextPage,
   skills,
   view,
 }: {
+  availabilityPending: boolean;
   hasNextPage: boolean;
   skills: readonly SuggestedSkill[];
   view: QueryView<unknown, unknown>;
@@ -29,7 +33,13 @@ export const suggestedSkillsFrom = ({
     case "items": {
       const refetchError =
         view.type === "items" ? view.refetchError : undefined;
-      if (skills.length === 0 && hasNextPage && refetchError === undefined) {
+      // Even the last page yields no rows until chat knows which tools
+      // are available. Keep the guidance below the cards in place.
+      if (
+        skills.length === 0 &&
+        ((view.type === "items" && availabilityPending) || hasNextPage) &&
+        refetchError === undefined
+      ) {
         return { type: "pending" };
       }
       return { type: "loaded", feedback: view, skills };
@@ -39,3 +49,19 @@ export const suggestedSkillsFrom = ({
       return panic("Unhandled suggested skills state");
   }
 };
+
+/** Cards have no disabled state, so only show skills ready for the next send. */
+export const suggestionsForChat = (
+  pages: Parameters<typeof suggestedSkillsFromPages>[0],
+  availability: ChatSkillMenuAvailability,
+) =>
+  availability === undefined
+    ? []
+    : suggestedSkillsFromPages(
+        pages?.map(({ installed }) => ({
+          installed: installed.filter((row) =>
+            availability.catalogIds.has(row.id),
+          ),
+        })),
+        new Set([...availability.hidden, ...availability.blockedHere.keys()]),
+      );

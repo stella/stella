@@ -25,7 +25,8 @@ import { usePDFFitToWidth } from "@/lib/pdf/hooks/use-pdf-fit-to-width";
 import { usePDFWheelZoom } from "@/lib/pdf/hooks/use-pdf-wheel-zoom";
 import { useTextSelection } from "@/lib/pdf/hooks/use-text-selection";
 import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { usePDFRecovery, usePDFStore } from "@/lib/pdf/pdf-context";
+import { PDF_ERROR_PRESENTATION } from "@/lib/pdf/pdf-errors";
 import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
 import { PDF_BANNER_HEIGHT } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
@@ -86,6 +87,7 @@ export const PDFViewport = ({
   password: initialPassword,
   ...contentProps
 }: PDFViewportProps) => {
+  const recovery = usePDFRecovery();
   const [password, setPassword] = useState(initialPassword);
 
   // Re-sync local password to the initialPassword prop using React's
@@ -115,14 +117,14 @@ export const PDFViewport = ({
     );
   }
 
-  if (result.error.code === "BROWSER_UNSUPPORTED") {
-    return <PDFBrowserUnsupported />;
+  const mode = PDF_ERROR_PRESENTATION[result.error.code];
+  if (mode === "browser") {
+    return (
+      <PDFBrowserUnsupported>{recovery?.noticeActions}</PDFBrowserUnsupported>
+    );
   }
 
-  if (
-    result.error.code === "PASSWORD_REQUIRED" ||
-    result.error.code === "INCORRECT_PASSWORD"
-  ) {
+  if (mode === "password") {
     return (
       <PDFPasswordPrompt
         onSubmit={(value) => {
@@ -206,6 +208,7 @@ const PDFViewerContent = ({
     activeSearchMatch.pageIndex < document.pageCount
       ? document.getPageIdForNumber(activeSearchMatch.pageIndex + 1)
       : undefined;
+  const matchPage = searchPageId ? activeSearchMatch?.pageIndex : undefined;
   const settledSearchMatchSummary = getSettledSearchMatchSummary({
     isSettled: searchPageQuery.isSuccess,
     result: searchPageQuery.data,
@@ -248,9 +251,14 @@ const PDFViewerContent = ({
     onSearchMatchSummaryChange?.({
       count: settledSearchMatchCount,
       truncated: settledSearchMatchTruncated,
+      ...(matchPage === undefined
+        ? {}
+        : { page: { number: matchPage + 1, count: document.pageCount } }),
     });
   }, [
     onSearchMatchSummaryChange,
+    matchPage,
+    document.pageCount,
     settledSearchMatchCount,
     settledSearchMatchTruncated,
   ]);
@@ -371,6 +379,7 @@ const PDFPasswordPrompt = ({
   onSubmit,
   incorrectPassword,
 }: PDFPasswordPromptProps) => {
+  const download = usePDFRecovery()?.noticeActions;
   const id = useId();
   const t = useTranslations();
   const [value, setValue] = useState("");
@@ -412,6 +421,7 @@ const PDFPasswordPrompt = ({
           pendingLabel={t("common.loading")}
         />
       </Form>
+      {download}
     </div>
   );
 };

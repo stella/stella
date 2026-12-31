@@ -7,6 +7,7 @@ export { buildPohodaXml } from "./pohoda";
 export { buildPeppolSkFiles } from "./peppol-sk";
 export { buildUblFiles } from "./ubl";
 export {
+  invoiceXmlExportConflicts,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,
@@ -18,7 +19,10 @@ export {
 export {
   buildEso9Table,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
+  invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
   type InvoiceTable,
   type InvoiceTableCell,
   type InvoiceTableLanguage,

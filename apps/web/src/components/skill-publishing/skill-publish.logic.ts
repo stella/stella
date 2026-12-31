@@ -107,14 +107,6 @@ export const canSwitchSkillOn = (
   detail: Pick<SkillDetail, "publication"> | undefined,
 ): boolean => access !== "none" && detail?.publication === "published";
 
-type SkillStateLabel = {
-  /** When it came to stand so; unknown for a skill never published. */
-  at: string | null;
-  label: TranslationKey;
-  /** The same in one word, where the row is short. */
-  short: TranslationKey;
-};
-
 /** Where the copy on screen stands between the draft and what others use. */
 export const skillStateLabel = ({
   changes,
@@ -122,26 +114,26 @@ export const skillStateLabel = ({
   updatedAt,
 }: Pick<SkillDetail, "publication" | "updatedAt"> & {
   changes: SkillChanges | null;
-}): SkillStateLabel => {
+}) => {
   switch (publication) {
     case "unpublished":
       return {
         at: null,
         label: "knowledge.agentSkills.publishing.notPublished",
         short: "knowledge.library.draft",
-      };
+      } as const;
     case "published":
       return changes === null
-        ? {
+        ? ({
             at: updatedAt,
             label: "knowledge.agentSkills.publishing.isPublished",
             short: "knowledge.agentSkills.publishing.isPublished",
-          }
-        : {
+          } as const)
+        : ({
             at: changes.updatedAt,
             label: "knowledge.agentSkills.publishing.unpublishedChanges",
             short: "knowledge.library.draft",
-          };
+          } as const);
     default:
       publication satisfies never;
       return panic("Unhandled skill publication");

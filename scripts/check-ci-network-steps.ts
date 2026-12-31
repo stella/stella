@@ -40,9 +40,12 @@ import { pushEach } from "@stll/collections";
 //   The shared retrying checkout is budgeted too (CHECKOUT_RETRY_MINUTES). Its
 //   job's deadline holds one retry, the deadlines of the steps that run
 //   unconditionally, the longest deadline of a conditional step, and a minute
-//   for the steps without one. Each of those deadlines is a number, or a
-//   computed one COMPUTED_DEADLINES knows, on a step outside a parallel group,
-//   so the sum can be read.
+//   for the steps without one. A checkout with a limit on its first download
+//   may have a shorter deadline that holds the limit and one more download;
+//   beside a checkout without one it counts like any other step. A job whose
+//   checkouts all have deadlines holds their sum and a minute. Each of those
+//   deadlines is a number, or a computed one COMPUTED_DEADLINES knows, on a
+//   step outside a parallel group, so the sum can be read.
 // - prefetch: a blobless clone fetches each blob a later read lacks on its
 //   own, with no retry or deadline. A job whose partial-clone checkout holds
 //   the whole tree and history (no sparse-checkout, a fetch-depth other than
@@ -76,13 +79,21 @@ import { pushEach } from "@stll/collections";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import {
+  CHECK_BUDGETS_PATH,
+  type CheckBudgets,
+  checkPoolRegistryPath,
+  parseCheckBudgets,
+} from "./ci-check-pool-registry";
+import {
   CHECKOUT_RETRY_MINUTES,
+  limitedCheckoutRetryMinutes,
   RETRYING_CHECKOUT_ACTION,
 } from "./ci-job-classification/checkout-actions";
 import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { longestShardBudgetMinutes } from "./e2e-shard-deadline";
 import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { addedEntries } from "./ledger-membership";
+import { repositoryActionPath } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
@@ -943,7 +954,7 @@ const LOCAL_ACTION =
 
 /** The repository action a `uses:` names, or null for a remote action. */
 export const localAction = (uses: string): string | null => {
-  const match = LOCAL_ACTION.exec(uses);
+  const match = LOCAL_ACTION.exec(repositoryActionPath(uses));
   return match?.[1] ?? null;
 };
 
@@ -1091,15 +1102,14 @@ const stepMinutes = (step: Record<string, unknown>): number | undefined => {
  */
 const checkoutRetryShortfall = (
   job: Record<string, unknown>,
+  flatten: typeof flattenWorkflowSteps,
 ): { step: string; message: string } | undefined => {
   const steps = (Array.isArray(job["steps"]) ? job["steps"] : []).filter(
     record,
   );
   const isCheckout = ({ uses }: Record<string, unknown>) =>
     typeof uses === "string" && uses.startsWith(RETRYING_CHECKOUT_ACTION);
-  const first = steps.findIndex((step) =>
-    flattenWorkflowSteps([step]).some(isCheckout),
-  );
+  const first = steps.findIndex((step) => flatten([step]).some(isCheckout));
   const firstStep = steps[first];
   if (firstStep === undefined) {
     return undefined;
@@ -1107,20 +1117,39 @@ const checkoutRetryShortfall = (
   const short = (deadline: unknown, minutes: number) =>
     deadline !== undefined &&
     (typeof deadline !== "number" || deadline < minutes);
+  const retryMinutes = (step: Record<string, unknown>) =>
+    limitedCheckoutRetryMinutes(record(step["with"]) ? step["with"] : {}) ??
+    CHECKOUT_RETRY_MINUTES;
 
   const shortStep = steps.findIndex((step) =>
-    flattenWorkflowSteps([step]).some(
+    flatten([step]).some(
       (leaf) =>
-        isCheckout(leaf) &&
-        short(leaf["timeout-minutes"], CHECKOUT_RETRY_MINUTES),
+        isCheckout(leaf) && short(leaf["timeout-minutes"], retryMinutes(leaf)),
     ),
   );
   const cutStep = steps[shortStep];
   if (cutStep !== undefined) {
     return {
       step: stepName(cutStep, shortStep),
-      message: `one checkout retry takes up to ${String(CHECKOUT_RETRY_MINUTES)} min; drop the step's timeout-minutes or make it a number of at least ${String(CHECKOUT_RETRY_MINUTES)}`,
+      message: `one checkout retry takes up to ${String(Math.ceil(retryMinutes(cutStep)))} min; drop the step's timeout-minutes or make it a number of at least ${String(Math.ceil(retryMinutes(cutStep)))}`,
     };
+  }
+
+  // A checkout with a deadline counts with it, like any other step. Where each
+  // has one, the job holds them all: a retry step runs after a lost first one.
+  const unbounded = (step: Record<string, unknown>) =>
+    step["timeout-minutes"] === undefined && flatten([step]).some(isCheckout);
+  if (!steps.some(unbounded)) {
+    const checkouts = steps
+      .filter(isCheckout)
+      .reduce((total, step) => total + (stepMinutes(step) ?? 0), 0);
+    const least = checkouts + STEP_HEADROOM_MS / MINUTE_MS;
+    return short(job["timeout-minutes"], least)
+      ? {
+          step: stepName(firstStep, first),
+          message: `the job needs a numeric timeout-minutes of at least ${String(least)}: ${String(checkouts)} for its checkouts' deadlines and a minute for the rest`,
+        }
+      : undefined;
   }
 
   const unmeasured = steps.findIndex(
@@ -1135,7 +1164,7 @@ const checkoutRetryShortfall = (
     };
   }
 
-  const others = steps.filter((step) => !isCheckout(step));
+  const others = steps.filter((step) => !unbounded(step));
   const always = others
     .filter((step) => step["if"] === undefined)
     .reduce((total, step) => total + (stepMinutes(step) ?? 0), 0);
@@ -1161,6 +1190,7 @@ const checkoutRetryShortfall = (
 /** Jobs whose deadlines leave no room for one retry of the shared checkout. */
 const checkoutRetryViolations = (
   repo: Repository,
+  flatten: typeof flattenWorkflowSteps,
   workflows: readonly string[],
 ): NetworkViolation[] =>
   workflows.flatMap((file) => {
@@ -1168,7 +1198,7 @@ const checkoutRetryViolations = (
     const jobs = record(parsed) && record(parsed["jobs"]) ? parsed["jobs"] : {};
     return Object.entries(jobs).flatMap(([job, rawJob]) => {
       const shortfall = record(rawJob)
-        ? checkoutRetryShortfall(rawJob)
+        ? checkoutRetryShortfall(rawJob, flatten)
         : undefined;
       return shortfall === undefined
         ? []
@@ -1498,7 +1528,11 @@ const COMPARISON_BASE_VARIABLE = "CI_COMPARISON_BASE";
 const PLANNED_BASE_OUTPUT = /\bneeds\.[\w-]+\.outputs\.target_base_sha\b/u;
 const GIT_HISTORY_FETCHES = new Set(["git fetch", "git pull"]);
 
-/** Whether a checkout leaves a whole blobless tree, and whether with history. */
+/**
+ * Whether a checkout leaves a whole blobless tree, and whether with history.
+ * An empty filter fetches the file contents too; any other value, or one that
+ * cannot be read here, counts as blobless.
+ */
 const bloblessCheckout = (
   step: Record<string, unknown>,
 ): "none" | "blobless" | "blobless-history" => {
@@ -1508,6 +1542,7 @@ const bloblessCheckout = (
   if (
     typeof uses !== "string" ||
     !uses.startsWith(RETRYING_CHECKOUT_ACTION) ||
+    inputs["filter"] === "" ||
     (typeof sparse === "string" && sparse.trim() !== "")
   ) {
     return "none";
@@ -1927,6 +1962,16 @@ export const networkViolations = (
       ];
     }),
   );
+  // A push can inspect committed blobs while the working tree has other edits.
+  const required = (file: string) =>
+    repo.read(file) ?? panic(`Missing ${file}`);
+  let budgets: CheckBudgets | undefined;
+  const flatten = (steps: unknown) =>
+    flattenWorkflowSteps(
+      steps,
+      (job) => required(checkPoolRegistryPath(job)),
+      () => (budgets ??= parseCheckBudgets(required(CHECK_BUDGETS_PATH))),
+    );
   const queued = queueWorkflows(parsedWorkflows);
   for (const [file, parsed] of parsedWorkflows) {
     const jobs = record(parsed["jobs"]) ? parsed["jobs"] : {};
@@ -1941,9 +1986,7 @@ export const networkViolations = (
         definition: rawJob,
         workflow: parsed,
       });
-      for (const [index, step] of flattenWorkflowSteps(
-        rawJob["steps"],
-      ).entries()) {
+      for (const [index, step] of flatten(rawJob["steps"]).entries()) {
         const name = stepName(step, index);
         const uses = step["uses"];
         if (prefetchRule.checkout(step, name)) {
@@ -2049,7 +2092,7 @@ export const networkViolations = (
     ...unbudgetedScripts(repo, scripts),
     ...implicitDockerPullScripts(repo, scripts),
     ...budgetOverrides(repo, [...workflows, ...actions]),
-    ...checkoutRetryViolations(repo, workflows),
+    ...checkoutRetryViolations(repo, flatten, workflows),
   ]) {
     add(violation);
   }
@@ -2149,17 +2192,12 @@ const baseAllowlist = (root: string, ref: string): string[] | null => {
   return parseAllowlist(shown.stdout.toString(), `${ref}:${ALLOWLIST_REL}`);
 };
 
-if (import.meta.main) {
-  const root = path.resolve(import.meta.dir, "..");
-  const args = process.argv.slice(2);
-  const baseIndex = args.indexOf("--base");
-  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
-  if (baseIndex !== -1 && (base === undefined || base === "")) {
-    process.stderr.write("--base requires a ref\n");
-    process.exit(2);
-  }
-  const repo = diskRepository(root);
-  const { workflows, actions, scripts } = repositoryFiles(root);
+export const checkNetworkSteps = (
+  root: string,
+  repo: Repository,
+  { workflows, actions, scripts }: ReturnType<typeof repositoryFiles>,
+  base?: string,
+) => {
   const allowlist = parseAllowlist(
     repo.read(ALLOWLIST_REL) ?? "[]",
     ALLOWLIST_REL,
@@ -2175,7 +2213,29 @@ if (import.meta.main) {
           (id) =>
             `${ALLOWLIST_REL}: ${id} is not in ${base}; the allowlist only shrinks, so retry the fetch and give the step a timeout instead`,
         );
-  const errors = [...report.errors, ...added];
+  return {
+    errors: [...report.errors, ...added],
+    allowlisted: report.allowlisted,
+  };
+};
+
+if (import.meta.main) {
+  const root = path.resolve(import.meta.dir, "..");
+  const args = process.argv.slice(2);
+  const baseIndex = args.indexOf("--base");
+  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
+  if (baseIndex !== -1 && (base === undefined || base === "")) {
+    process.stderr.write("--base requires a ref\n");
+    process.exit(2);
+  }
+  const repo = diskRepository(root);
+  const { workflows, actions, scripts } = repositoryFiles(root);
+  const { errors, allowlisted } = checkNetworkSteps(
+    root,
+    repo,
+    { workflows, actions, scripts },
+    base,
+  );
   for (const error of errors) {
     process.stderr.write(`${error}\n`);
   }
@@ -2183,6 +2243,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   process.stdout.write(
-    `CI network steps: OK. ${report.allowlisted} allowlisted ${report.allowlisted === 1 ? "entry" : "entries"}.\n`,
+    `CI network steps: OK. ${allowlisted} allowlisted ${allowlisted === 1 ? "entry" : "entries"}.\n`,
   );
 }

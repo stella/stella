@@ -30,6 +30,7 @@ import {
   suggestTemplateFieldsOrEmpty,
   type TemplateFieldsCompletionDeps,
 } from "@/api/lib/templates/suggest-template-fields";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 const prepareBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
@@ -125,7 +126,7 @@ export const createPrepareTemplate = (
           safeDb,
           serviceTier: "standard",
           userId: user.id,
-          workspaceId: null,
+          workspaceId: noMatter("organization"),
         },
         feature: "templates.prepare",
         modelTask: "short-text",

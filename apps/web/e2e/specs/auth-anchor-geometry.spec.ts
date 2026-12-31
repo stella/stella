@@ -14,7 +14,7 @@ const LOCALE = "cs";
 const PROVIDER_ID = "anchor-geometry-provider";
 const ORGANIZATION = "Harbrook & Partners";
 const EMAIL = "anchor.geometry@example.test";
-const HEADLINE = "h1";
+const HEADLINE = "[data-auth-headline]";
 const AUTH_HEADING = "[data-auth-heading]";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -40,6 +40,7 @@ const mockSignIn = async (page: Page) => {
           reviewPasswordSignIn: false,
           bootstrap: false,
           transactionalEmail: true,
+          requestFields: [],
           social: { google: true, microsoft: true, apple: false },
         }),
       ),

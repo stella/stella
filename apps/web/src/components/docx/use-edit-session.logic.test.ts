@@ -7,22 +7,73 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { keysOf } from "@/lib/arrays";
 import { toAPIError } from "@/lib/errors/api";
+import { toSafeId } from "@/lib/safe-id";
 
 import type { UnsavedPart } from "./editor-snapshot";
 import {
   checkpointLeaveAction,
+  isSameUpload,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
 } from "./use-edit-session.logic";
-import type { CheckpointOutcome } from "./use-edit-session.logic";
+import type { CheckpointOutcome, Upload } from "./use-edit-session.logic";
+
+describe("a stored upload answers for the next one", () => {
+  const COPY_ID = toSafeId<"unsavedDocumentCopy">(
+    "019a0000-0000-7000-8000-000000000009",
+  );
+  const uploadOf = (changed: Partial<Upload> = {}): Upload => ({
+    sessionId: "019a0000-0000-7000-8000-000000000008",
+    file: new File(["draft"], "draft.docx", { type: DOCX_MIME_TYPE }),
+    suggestions: [{ id: "one", appliedMode: "direct" }],
+    held: { id: COPY_ID, revision: 1 },
+    ...changed,
+  });
+  const unreadable = () => {
+    const file = new File(["draft"], "draft.docx", { type: DOCX_MIME_TYPE });
+    file.arrayBuffer = async () => {
+      throw new DOMException("Not readable", "NotReadableError");
+    };
+    return file;
+  };
+
+  test("when both carry the same", async () => {
+    expect(await isSameUpload(uploadOf(), uploadOf())).toBe(true);
+    expect(
+      await isSameUpload(uploadOf({ held: null }), uploadOf({ held: null })),
+    ).toBe(true);
+  });
+
+  const differences: { of: string; next: Partial<Upload> }[] = [
+    { of: "edit", next: { sessionId: "019a0000-0000-7000-8000-000000000007" } },
+    { of: "file name", next: { file: new File(["draft"], "other.docx") } },
+    { of: "letter", next: { file: new File(["drift"], "draft.docx") } },
+    { of: "length", next: { file: new File(["drafts"], "draft.docx") } },
+    { of: "acceptance", next: { suggestions: [] } },
+    {
+      of: "way of accepting",
+      next: { suggestions: [{ id: "one", appliedMode: "tracked-changes" }] },
+    },
+    { of: "kept copy", next: { held: null } },
+    {
+      of: "state of the kept copy",
+      next: { held: { id: COPY_ID, revision: 2 } },
+    },
+    { of: "readable file", next: { file: unreadable() } },
+  ];
+  test.each(differences)("but not for another $of", async ({ next }) => {
+    expect(await isSameUpload(uploadOf(), uploadOf(next))).toBe(false);
+    expect(await isSameUpload(uploadOf(next), uploadOf())).toBe(false);
+  });
+});
 
 describe("checkpoint API failures", () => {
   const checkpointFailure = async (fetcher: () => Promise<Response>) => {
     const client = createApiClient<WebRoutes>("https://example.test", {
       fetcher,
     }).v1;
-    const { error } = await client["desktop-edit-sessions"]({
+    const { error, headers } = await client["desktop-edit-sessions"]({
       sessionId: "019a0000-0000-7000-8000-000000000008",
     }).checkpoint.post({
       file: new File(["draft"], "draft.docx", { type: DOCX_MIME_TYPE }),
@@ -30,6 +81,7 @@ describe("checkpoint API failures", () => {
     });
     return resolveCheckpointFailure(
       toAPIError(error ?? panic("Expected a failed checkpoint")),
+      headers,
     );
   };
 
@@ -68,11 +120,16 @@ describe("checkpoint API failures", () => {
   });
 
   test.each([
+    { status: 408, expected: "unreachable" },
+    { status: 500, expected: "unreachable" },
+    { status: 503, expected: "unreachable" },
+    { status: 401, expected: "refused" },
     { status: 403, expected: "refused" },
-    { status: 503, expected: "refused" },
+    { status: 413, expected: "refused" },
+    { status: 429, expected: "busy" },
     { status: 404, expected: "recover" },
     { status: 409, expected: "recover" },
-  ])("HTTP $status does not arm a reconnect", async ({ status, expected }) => {
+  ])("HTTP $status is $expected", async ({ status, expected }) => {
     const failure = await checkpointFailure(async () =>
       Response.json({ message: "Checkpoint not accepted" }, { status }),
     );

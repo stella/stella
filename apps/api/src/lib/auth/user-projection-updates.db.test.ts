@@ -201,7 +201,9 @@ test.each(["read-failure", "publish-failure"] as const)(
     expect(updated.name).toBe("Committed");
     expect(await fixture.name()).toBe("Committed");
     expect(fixture.observed).toHaveLength(1);
-    expect(fixture.observed.at(0)).toMatchObject({ cause: fixture.failure });
+    expect(fixture.observed.at(0)).toEqual(
+      expect.objectContaining({ cause: fixture.failure }),
+    );
     expect(fixture.emitted).toEqual([]);
   },
 );

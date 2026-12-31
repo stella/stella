@@ -40,6 +40,8 @@ const row: LoadedMcpConnection = {
   slug: "connector",
   type: "none",
   url: SERVER_URL,
+  account: "1",
+  accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("connection-test"),
 };
 const unusedSafeDb: SafeDb = () => {
@@ -151,17 +153,26 @@ for (const [entrance, connect] of Object.entries(ENTRANCES)) {
     );
 
     test.each([
-      { failingMethod: "notifications/initialized" },
-      { protocolVersion: "1999-01-01" },
-    ])("ends the session when connecting fails: %o", async (failure) => {
+      {
+        failure: { failingMethod: "notifications/initialized" },
+        reason: { status: 500 },
+      },
+      {
+        failure: { protocolVersion: "1999-01-01" },
+        reason: {
+          message: "Server's protocol version is not supported: 1999-01-01",
+        },
+      },
+    ])("ends the session when connecting fails: %o", async (attempt) => {
       const server = createConnectorServer({
         protocol: "older",
         sessionId: SESSION_ID,
-        ...failure,
+        ...attempt.failure,
       });
-      expect(await rejectionOf(connect(server.outboundFetch))).toBeInstanceOf(
-        Error,
-      );
+      expect(await rejectionOf(connect(server.outboundFetch))).toMatchObject({
+        message: "Failed to connect to MCP server",
+        cause: attempt.reason,
+      });
       await settle();
       expect(server.sessionEnds).toHaveLength(1);
     });
@@ -172,9 +183,10 @@ for (const [entrance, connect] of Object.entries(ENTRANCES)) {
         failingSessionId: SESSION_ID,
         protocol: "older",
       });
-      expect(await rejectionOf(connect(server.outboundFetch))).toBeInstanceOf(
-        Error,
-      );
+      expect(await rejectionOf(connect(server.outboundFetch))).toMatchObject({
+        message: "Failed to connect to MCP server",
+        cause: { status: 500 },
+      });
       await settle();
       expect(server.sessionEnds).toEqual([]);
     });
@@ -187,7 +199,7 @@ for (const [entrance, connect] of Object.entries(ENTRANCES)) {
         sessionId: SESSION_ID,
       });
       const client = await connect(server.outboundFetch);
-      expect(await rejectionOf(client.tools())).toBeInstanceOf(Error);
+      expect(await rejectionOf(client.tools())).toMatchObject({ status: 500 });
       await client.close();
       await settle();
       expect(

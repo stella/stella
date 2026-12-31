@@ -129,6 +129,7 @@ test("updater rejects working-file growth and committed growth, preserving the b
           collectCensus: async () => ({
             census: growth,
             documentedAdapters: new Set(["source"]),
+            replayedSources: ["source"],
           }),
         }),
       ),
@@ -152,6 +153,7 @@ test("updater rejects working-file growth and committed growth, preserving the b
       collectCensus: async () => ({
         census: census([]),
         documentedAdapters: new Set(["source"]),
+        replayedSources: ["source"],
       }),
     });
     const baseline: { findings: unknown } = JSON.parse(

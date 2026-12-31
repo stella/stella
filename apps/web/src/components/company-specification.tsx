@@ -15,6 +15,7 @@ import { useDebouncedValue } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Settings2Icon } from "@stll/ui/icons";
 import { Textarea } from "@stll/ui/textarea";
+import { cn } from "@stll/ui/utils";
 
 import {
   CompanyFormatLibrary,
@@ -68,6 +69,7 @@ const CompanySpecificationError = ({
 };
 
 type CompanySpecificationProps = {
+  page?: boolean | undefined;
   registry: LookupRegistryOption["slug"];
   companyId: string;
 };
@@ -76,11 +78,13 @@ type CompanySpecificationProps = {
 export const CompanySpecification = ({
   registry,
   companyId,
+  page,
 }: CompanySpecificationProps) => {
   const { activeOrganizationId } = useAuthenticatedUser();
   return (
     <CompanySpecificationEditor
       key={`${activeOrganizationId}:${registry}:${companyId}`}
+      page={page}
       companyId={companyId}
       registry={registry}
     />
@@ -90,6 +94,7 @@ export const CompanySpecification = ({
 const CompanySpecificationEditor = ({
   registry,
   companyId,
+  page,
 }: CompanySpecificationProps) => {
   const t = useTranslations();
   const { activeOrganizationId } = useAuthenticatedUser();
@@ -155,18 +160,35 @@ const CompanySpecificationEditor = ({
     });
   };
 
+  const copy = (
+    <CopyControl
+      label={page ? t("search.registryDetails.copyWording") : undefined}
+      disabled={
+        !canCopyCompanySpecification({
+          rendered: data?.rendered,
+          isPending,
+          format,
+          debouncedFormat,
+        })
+      }
+      text={
+        data === undefined ? "" : stripRegistryFormatMarkdown(data.rendered)
+      }
+    />
+  );
   return (
     <section className="flex flex-col gap-3">
       <CompanySpecificationCard
+        action={page ? copy : undefined}
         controls={
           <>
             <CompanyFormatPicker library={library} />
             <Button
-              aria-label={t("templates.fieldLookupFormats")}
-              title={t("templates.fieldLookupFormats")}
+              aria-label={page ? undefined : t("templates.fieldLookupFormats")}
+              title={page ? undefined : t("templates.fieldLookupFormats")}
               aria-controls={settingsId}
               aria-expanded={settingsVisibility === "open"}
-              size="icon-sm"
+              size={page ? "sm" : "icon-sm"}
               variant="ghost"
               onClick={() =>
                 setSettingsVisibility(
@@ -175,6 +197,7 @@ const CompanySpecificationEditor = ({
               }
             >
               <Settings2Icon />
+              {page && t("search.registryDetails.editFormat")}
             </Button>
             <div className="ms-auto flex items-center gap-2">
               {explicit ? (
@@ -189,21 +212,7 @@ const CompanySpecificationEditor = ({
                   {t("common.preview")}
                 </Button>
               ) : null}
-              <CopyControl
-                disabled={
-                  !canCopyCompanySpecification({
-                    rendered: data?.rendered,
-                    isPending,
-                    format,
-                    debouncedFormat,
-                  })
-                }
-                text={
-                  data === undefined
-                    ? ""
-                    : stripRegistryFormatMarkdown(data.rendered)
-                }
-              />
+              {!page && copy}
             </div>
           </>
         }
@@ -235,7 +244,11 @@ const CompanySpecificationEditor = ({
         ) : null}
         {data ? (
           <p
-            className="text-base leading-7 whitespace-pre-wrap select-text sm:text-lg sm:leading-8"
+            className={cn(
+              page
+                ? "text-xl leading-8 wrap-anywhere whitespace-pre-wrap lining-nums select-text"
+                : "text-base leading-7 whitespace-pre-wrap select-text sm:text-lg sm:leading-8",
+            )}
             dir="auto"
           >
             {parseRegistryFormatMarkdown(data.rendered).map(

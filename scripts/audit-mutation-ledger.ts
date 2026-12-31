@@ -48,7 +48,7 @@ const REASONS: readonly (readonly [RegExp, string])[] = [
     "Scheduled system job bookkeeping with no member actor; audit when the job changes member-visible state.",
   ],
   [
-    /(?:queue|run-log|flow-executor|extraction-runs|work-obligation)/u,
+    /(?:queue|run-log|extraction-runs|work-obligation)/u,
     "Background work state transition; the request that started the work records the audit event.",
   ],
   [

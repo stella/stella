@@ -53,6 +53,7 @@ export const generateJudgeAnswer: JudgeGenerate<OrgModel> = async ({
           analytics,
           dataClass: "customer",
           feature: "eval-judge",
+          usageMetering: "no_member",
           modelTask: "classify",
           modelTier: MANAGED_MODEL_TIER.standard,
           orgAIConfig,

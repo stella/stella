@@ -90,7 +90,8 @@ const { useSkillBodyReview } =
   await import("./inspector/skill-history/use-skill-body-review");
 const { useSelectionCopyControl } = await import("./copy-control");
 const { PublicLawRefine } = await import("./public-law-search");
-const { SelectionChatButton } = await import("./workspaces/row-actions");
+const { SelectionChatButton } =
+  await import("../routes/_protected.workspaces/$workspaceId/-components/row-actions");
 const { CHAT_SELECTION_ACTION } =
   await import("@/components/chat/chat-selection-branch.logic");
 const { ChatSelectionActions } =
@@ -131,6 +132,7 @@ const skillDetail = {
   publication: "published" as const,
   draft: null,
   enabled: true,
+  icon: "cap" as const,
   invocation: "auto" as const,
   boundClientId: null,
   boundWorkspaceId: null,
@@ -334,7 +336,9 @@ const CONTROLS: readonly Control[] = [
       );
       fireEvent.change(
         screen.getByRole("textbox", { name: messages.chat.pastedText.title }),
-        { target: { value: "Fictional Law Office" } },
+        {
+          target: { value: "Fictional Law Office" },
+        },
       );
     },
     path: "/prefill",

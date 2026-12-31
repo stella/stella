@@ -36,11 +36,7 @@ import {
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
-import {
-  DOCX_EXT_RE,
-  type SanitizedFileName,
-  sanitizeFilename,
-} from "@/api/lib/sanitize-filename";
+import { docxFileName } from "@/api/lib/sanitize-filename";
 import { computerFillTime } from "@/api/lib/templates/fill-request-time";
 import {
   filledDocumentAuthority,
@@ -77,20 +73,6 @@ const fillToWorkspaceBodySchema = v.object({
   name: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(255))),
   parentId: v.optional(resourceIdSchema("entity")),
 });
-
-/** The created document's file name: the caller's sanitized name (extension
- *  ensured) or the template's own file name. */
-const resolveDocumentFileName = (
-  requestedName: SanitizedFileName | null,
-  templateFileName: string,
-): string => {
-  if (requestedName === null) {
-    return templateFileName;
-  }
-  return DOCX_EXT_RE.test(requestedName)
-    ? requestedName
-    : `${requestedName}.docx`;
-};
 
 type FillOutcome = Awaited<ReturnType<typeof fillTemplateDocx<HandlerError>>>;
 
@@ -268,6 +250,7 @@ export const createFillTemplateToWorkspace = (
 ) =>
   createSafeHandler(config, async function* (context) {
     const {
+      templateSkills,
       safeDb,
       scopedDb,
       session,
@@ -341,6 +324,7 @@ export const createFillTemplateToWorkspace = (
     );
 
     const { aiFill, ranOn } = buildTemplateFillAiWiring({
+      templateSkills,
       organizationId,
       userId: user.id,
       safeDb,
@@ -381,10 +365,8 @@ export const createFillTemplateToWorkspace = (
     const filled = yield* filledOrRefusal(outcome);
 
     const requestedName = body.name?.trim() ?? "";
-    const fileName = resolveDocumentFileName(
-      requestedName === "" ? null : sanitizeFilename(requestedName),
-      filled.fileName,
-    );
+    const fileName =
+      requestedName === "" ? filled.fileName : docxFileName(requestedName);
 
     const diagnostics = fillDiagnosticsOf(filled);
 

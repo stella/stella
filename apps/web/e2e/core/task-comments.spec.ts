@@ -137,6 +137,8 @@ test(
     expect(await muteStateFor(member.api)).toBe("unmuted");
 
     const silenced = await openTask(page);
+    await expect(silenced.pane.getByRole("button", muted)).toBeVisible(ready);
+    expect(await muteStateFor(), "the mute survives a reload").toBe("muted");
     await silenced.pane.getByRole("button", muted).click(ready);
     await expect(
       silenced.pane.getByRole("button", { name: /^Mute this task/u }),

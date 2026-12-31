@@ -243,6 +243,7 @@ describe("a turn waiting for an approval", () => {
       answer: {
         type: "steps",
         allowed: { "approval_call-1": false },
+        shown: [],
         asked: {},
         documents: {},
       },
@@ -263,24 +264,62 @@ describe("a turn waiting for an approval", () => {
     expect(body.forwardedProps["resume"]).toEqual(body.resume);
   });
 
-  test("is allowed with the continuation the web sends", () => {
-    const allowed = recorded("single-approval");
-    const pending = answerable(pendingOfPage(exchange(allowed, 0)));
+  test.each(["single-approval", "second-model-approval"])(
+    "is allowed with the continuation the web sends: %s",
+    (scenario) => {
+      const allowed = recorded(scenario);
+      const pending = answerable(pendingOfPage(exchange(allowed, 0)));
+      const { request } = exchange(allowed, 1);
+      const body = wireBody({
+        answer: {
+          type: "steps",
+          allowed: { "approval_call-1": true },
+          shown: [],
+          asked: {},
+          documents: {},
+        },
+        pending,
+        runId: request.runId,
+      });
+      expect(body.parentRunId).toBe(request.parentRunId);
+      expect(body.resume).toEqual(request.resume);
+      expect(body.forwardedProps.message.parts).toEqual(
+        request.forwardedProps.message.parts,
+      );
+    },
+  );
+
+  test("is answered under its turn's run where its interrupt was stored under an attempt's", () => {
+    const allowed = recorded("second-model-approval");
     const { request } = exchange(allowed, 1);
+    const message = storedPage(exchange(allowed, 0)).messages.at(-1);
+    const written = JSON.stringify(message);
+    const underAttempt: typeof message = JSON.parse(
+      written.replace(
+        /"interruptedRunId":"[^"]+"/u,
+        '"interruptedRunId":"chat-1767000000000-k3x9q2a"',
+      ),
+    );
+    expect(JSON.stringify(underAttempt)).not.toBe(written);
     const body = wireBody({
       answer: {
         type: "steps",
         allowed: { "approval_call-1": true },
         asked: {},
         documents: {},
+        shown: [],
       },
-      pending,
+      pending: answerable(
+        pendingInputOf({
+          message: underAttempt,
+          runTarget: undefined,
+          turnApprovals: null,
+        }),
+      ),
       runId: request.runId,
     });
+    expect(body.parentRunId).toBe(request.parentRunId);
     expect(body.resume).toEqual(request.resume);
-    expect(body.forwardedProps.message.parts).toEqual(
-      request.forwardedProps.message.parts,
-    );
   });
 
   test("waits for every call of one step to be decided, and sends them together", () => {
@@ -290,6 +329,7 @@ describe("a turn waiting for an approval", () => {
       continuationOf(pending, {
         type: "steps",
         allowed: { "approval_call-1": true },
+        shown: [],
         asked: {},
         documents: {},
       }),
@@ -300,6 +340,7 @@ describe("a turn waiting for an approval", () => {
       answer: {
         type: "steps",
         allowed: { "approval_call-1": true, "approval_call-2": true },
+        shown: [],
         asked: {},
         documents: {},
       },
@@ -384,6 +425,15 @@ describe("an answer the server refuses", () => {
     );
     expect(pendingInputKey(other)).not.toBe(pendingInputKey(asked));
   });
+
+  test("is a new card once a step is added to the same pause", () => {
+    const asked = answerable(
+      pendingOfPage(exchange(recorded("approvals-in-one-step"), 0)),
+    );
+    expect(asked.approvals.length).toBeGreaterThan(1);
+    const before = { ...asked, approvals: asked.approvals.slice(0, -1) };
+    expect(pendingInputKey(asked)).not.toBe(pendingInputKey(before));
+  });
 });
 
 describe("a turn waiting for the model's questions", () => {
@@ -414,6 +464,7 @@ describe("a turn waiting for the model's questions", () => {
       answer: {
         type: "steps",
         allowed: {},
+        shown: [],
         asked: {
           "client_tool_call-1": { answers: [{ question, answer: "Buyer" }] },
         },
@@ -487,6 +538,7 @@ describe("a turn waiting for the model's questions", () => {
         continuationOf(pending, {
           type: "steps",
           allowed: {},
+          shown: [],
           asked: answers,
           documents: {},
         }),
@@ -496,6 +548,7 @@ describe("a turn waiting for the model's questions", () => {
       continuationOf(pending, {
         type: "steps",
         allowed: { "client_tool_call-1": true },
+        shown: [],
         asked: {},
         documents: {},
       }),
@@ -790,6 +843,7 @@ describe("a turn waiting for a draft the model wrote", () => {
       answer: {
         type: "steps",
         allowed: {},
+        shown: [],
         asked: {},
         documents: {
           [document.interruptId]: compileDraftDocument(
@@ -881,6 +935,7 @@ describe("a step with an approval and the model's questions", () => {
     const answer = {
       type: "steps" as const,
       allowed: { "approval_call-1": true },
+      shown: [],
       asked: {
         "client_tool_call-2": {
           answers: [{ question: "Which side?", answer: "Buyer" }],
@@ -936,6 +991,8 @@ describe("a step with an approval and the model's questions", () => {
 });
 
 describe("a standing grant given from an approval", () => {
+  /** The calls to services that the server says a grant may cover. */
+  const COVERABLE = ["approval_call-1", "approval_call-2", "approval_call-3"];
   const step = pausedStep({
     interrupts: [
       approvalInterrupt("call-1"),
@@ -960,12 +1017,27 @@ describe("a standing grant given from an approval", () => {
         pending.approvals,
         { "approval_call-1": true, "approval_call-4": false },
         "mcp__acme__send",
+        COVERABLE,
       ),
     ).toEqual({
       "approval_call-1": true,
       "approval_call-2": true,
       "approval_call-4": false,
     });
+  });
+
+  test("allows no other call to the service that the server does not name as covered", () => {
+    const pending = answerable(
+      pendingInputOf({ message: step, runTarget: null }),
+    );
+    expect(
+      allowedWithGrant(
+        pending.approvals,
+        { "approval_call-1": true },
+        "mcp__acme__send",
+        ["approval_call-1"],
+      ),
+    ).toEqual({ "approval_call-1": true });
   });
 
   test("is offered only for a tool a stored grant may cover", () => {
@@ -1322,6 +1394,7 @@ describe("resuming a document conversation", () => {
     const result = continuationOf(pending, {
       type: "steps",
       allowed: {},
+      shown: [],
       asked: {},
       documents: { client_tool_draft: output },
     });
@@ -1391,6 +1464,7 @@ test("nested approvals send only their interrupt, alongside any top-level answer
     const answer = continuationOf(pending, {
       type: "steps",
       allowed: { approval_child: false, approval_own: true },
+      shown: [],
       asked: {},
       documents: {},
     });
@@ -1415,6 +1489,54 @@ test("nested approvals send only their interrupt, alongside any top-level answer
   }
 });
 
+test.each([
+  { allowed: true, shown: true, named: true },
+  { allowed: true, shown: false, named: false },
+  { allowed: false, shown: true, named: false },
+])(
+  "an answer names a call whose card showed what is kept for it only when it allows it: %o",
+  ({ allowed, named, shown }) => {
+    const pending = answerable(
+      pendingInputOf({
+        message: pausedStep({
+          interrupts: [approvalInterrupt("call-1")],
+          parts: [serverCall("call-1", "mcp__external__delete")],
+        }),
+        runTarget: null,
+      }),
+    );
+    const settled = continuationOf(pending, {
+      type: "steps",
+      allowed: { "approval_call-1": allowed },
+      shown: shown ? ["approval_call-1"] : [],
+      asked: {},
+      documents: {},
+    });
+    if (!settled) {
+      throw new TypeError("Expected a complete answer");
+    }
+    const body = chatContinueBody({
+      anonymized: true,
+      continuation: {
+        ...settled,
+        messageId: pending.messageId,
+        parentRunId: pending.parentRunId,
+      },
+      matterId: undefined,
+      runId: "new",
+      runTarget: undefined,
+      threadId: THREAD_ID,
+    });
+    for (const sent of [body.forwardedProps, body.data]) {
+      if (named) {
+        expect(sent).toMatchObject({ shownCallInputs: ["call-1"] });
+      } else {
+        expect(sent).not.toHaveProperty("shownCallInputs");
+      }
+    }
+  },
+);
+
 test("a cloud conversation saved without a snapshot answers through the original message alone", () => {
   const call = askCall("question");
   const message = {
@@ -1428,6 +1550,7 @@ test("a cloud conversation saved without a snapshot answers through the original
   const answer = {
     type: "steps" as const,
     allowed: { approval_change: false },
+    shown: [],
     asked: {
       question: { answers: [{ question: "Which side?", answer: "Both" }] },
     },

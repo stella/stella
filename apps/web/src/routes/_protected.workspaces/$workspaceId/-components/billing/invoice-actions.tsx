@@ -29,6 +29,7 @@ import { onSingleClick } from "@/components/billing/single-click";
 import {
   InvoiceRemovalDialogs,
   useInvoiceRemovalStep,
+  WorkOnRemoval,
 } from "@/features/billing/invoice-removal-action";
 import {
   InvoiceActionButton,
@@ -49,7 +50,11 @@ import type { DeductionDetail } from "./advance-deduction-dialog";
 import { CreditNoteDialog } from "./credit-note-dialog";
 import { isCreditableLine } from "./credit-note-dialog.logic";
 import { canDeductAdvance, listedAdvances } from "./invoice-advance-deductions";
-import { InvoiceExportMenu, InvoiceExportSubmenu } from "./invoice-export-menu";
+import {
+  InvoiceExportMenu,
+  InvoiceExportSubmenu,
+  useInvoiceExport,
+} from "./invoice-export-menu";
 import { canRecordInvoicePayment } from "./invoice-payments.logic";
 import { canTakeInvoiceBack, ISSUED } from "./invoice-standing.logic";
 import type { InvoiceStep } from "./invoice-standing.logic";
@@ -111,6 +116,7 @@ export const InvoiceActions = ({
   };
 
   const isPhone = useIsMobile();
+  const mobileExport = useInvoiceExport({ workspaceId, invoiceId: invoice.id });
   const pdf = useInvoicePdfDownload({ invoiceId: invoice.id, workspaceId });
   // A phone's row has room for the menu and the main button only.
   const documentMenu: MenuAction[] = [
@@ -217,17 +223,13 @@ export const InvoiceActions = ({
             workspaceId={workspaceId}
           />
         )}
+        {mobileExport.dialog}
         <InvoiceMenu
           actions={menu.filter(({ offered }) => offered)}
           documentActions={documentMenu.filter(({ offered }) => offered)}
           exports={
             isPhone &&
-            issued && (
-              <InvoiceExportSubmenu
-                invoiceId={invoice.id}
-                workspaceId={workspaceId}
-              />
-            )
+            issued && <InvoiceExportSubmenu exportFile={mobileExport} />
           }
         />
         {step !== null && (
@@ -259,7 +261,14 @@ export const InvoiceActions = ({
       <InvoiceTransitionConfirm
         action="void"
         confirmLabel={t("billing.invoices.voidInvoice")}
-        description={t("billing.invoices.confirmVoid")}
+        description={
+          <>
+            {t("billing.invoices.confirmVoid")}
+            <span className="mt-2 block">
+              <WorkOnRemoval work={invoice.workOnRemoval} />
+            </span>
+          </>
+        }
         onOpenChange={openChange}
         open={dialog === "void"}
         title={t("billing.invoices.voidTitle")}

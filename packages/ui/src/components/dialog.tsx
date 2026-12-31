@@ -6,8 +6,8 @@ import type * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
+import { dialogViewportRef } from "../lib/dialog-viewport";
 import {
-  dialogViewportRef,
   NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
   NOTICE_ROOM_CENTERED_CLASS_NAME,
   NOTICE_ROOM_FULLSCREEN_CLASS_NAME,
@@ -31,6 +31,7 @@ import {
 } from "./dialog-context";
 import { DialogFormContext } from "./dialog-form-state";
 import type { DialogFormSource } from "./dialog-form-state";
+import { FooterDecisions } from "./footer-decisions";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
@@ -72,7 +73,7 @@ const Dialog = <Payload,>({
     clearConfirmation: () => setDismissal("idle"),
   }));
   return (
-    <DialogFormContext value={forms}>
+    <DialogFormContext value={props.open === false ? null : forms}>
       <DialogDismissalContext value={dismissal}>
         <DialogPrimitive.Root
           {...props}
@@ -269,7 +270,7 @@ const DialogPopup = ({
       >
         <DialogPrimitive.Popup
           className={cn(
-            "bg-popover text-popover-foreground relative row-start-2 flex max-h-full min-h-0 w-full min-w-0 -translate-y-[calc(1.25rem*var(--nested-dialogs))] scale-[calc(1-0.1*var(--nested-dialogs))] flex-col rounded-2xl border opacity-[calc(1-0.1*var(--nested-dialogs))] shadow-lg/5 transition-[scale,opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-nested-dialog-open:origin-top data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            "bg-popover text-popover-foreground shadow-popup before:shadow-edge relative row-start-2 flex max-h-full min-h-0 w-full min-w-0 -translate-y-[calc(1.25rem*var(--nested-dialogs))] scale-[calc(1-0.1*var(--nested-dialogs))] flex-col rounded-2xl border opacity-[calc(1-0.1*var(--nested-dialogs))] transition-[scale,opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] data-ending-style:opacity-0 data-ending-style:duration-150 data-nested-dialog-open:origin-top data-starting-style:opacity-0",
             DIALOG_MOTION.popup,
             DIALOG_SIZE_CLASS_NAMES[size],
             DIALOG_MOBILE_POPUP_CLASS_NAMES[mobileLayout],
@@ -320,6 +321,7 @@ const DialogHeader = ({ className, ...props }: React.ComponentProps<"div">) => (
 );
 
 const DialogFooter = ({
+  children,
   className,
   variant = "default",
   ...props
@@ -336,7 +338,9 @@ const DialogFooter = ({
     )}
     data-slot="dialog-footer"
     {...props}
-  />
+  >
+    <FooterDecisions close={DialogClose}>{children}</FooterDecisions>
+  </div>
 );
 
 /** `sm` heads a dialog whose form starts right under its title. */

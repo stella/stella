@@ -17,6 +17,8 @@ import { ALL_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
  * parses, so the assertion binds the runtime validator, not a mirror of it.
  */
 const NON_UUID_ID_INPUTS: Record<string, string> = {
+  "set_field_value.expected_field_id":
+    "A field UUID or the literal empty for an unset cell, compared under lock.",
   // Both values are contact JSON metadata, never foreign keys or uuid columns.
   "save_contact.metadata.data_boxes[].id":
     "external seven-character data box identifier",

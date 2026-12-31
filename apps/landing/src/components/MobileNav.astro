@@ -132,11 +132,8 @@ const connect = resolveNavLinks(connectLinks, t);
   .mobile-nav-panel {
     z-index: 60;
     border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--background) 98%, transparent);
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--color-white) 25%, transparent),
-      0 28px 70px -34px color-mix(in srgb, var(--foreground) 40%, transparent);
-    backdrop-filter: blur(20px);
+    background: var(--background);
+    box-shadow: var(--soft-surface-shadow);
     opacity: 0;
     pointer-events: none;
     transform: translate3d(0, -0.4rem, 0);
@@ -155,7 +152,7 @@ const connect = resolveNavLinks(connectLinks, t);
      headings here would open every page's outline above its <h1>. */
   .mobile-nav-heading {
     color: var(--muted-foreground);
-    font-size: 0.7rem;
+    font-size: var(--text-2xs);
     font-weight: 600;
   }
 
@@ -164,7 +161,7 @@ const connect = resolveNavLinks(connectLinks, t);
     min-height: 2.75rem;
     align-items: center;
     color: var(--foreground);
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     font-weight: 500;
     text-decoration: none;
   }

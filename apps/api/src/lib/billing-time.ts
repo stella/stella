@@ -18,6 +18,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { orderTimePolicyBeforeTimers } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export const DEFAULT_TIME_POLICY = {
@@ -34,35 +35,38 @@ export type TimePolicy = {
   timeNarrativeRequired: boolean;
 };
 
+/** The settings a time policy is read from. */
+export const TIME_POLICY_COLUMNS = {
+  timeMinimumUnitMinutes: true,
+  timeEditWindowDays: true,
+  timeLockedThroughMonth: true,
+  timeNarrativeRequired: true,
+} as const;
+
+const readTimePolicyOnTx = async (
+  tx: Pick<Transaction, "query">,
+  organizationId: SafeId<"organization">,
+): Promise<TimePolicy> =>
+  toTimePolicy(
+    await tx.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: organizationId } },
+      columns: TIME_POLICY_COLUMNS,
+    }),
+  );
+
 export const readTimePolicy = async ({
   safeDb,
   organizationId,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
-}) => {
-  const row = await safeDb((tx) =>
-    tx.query.organizationSettings.findFirst({
-      where: { organizationId: { eq: organizationId } },
-      columns: {
-        timeMinimumUnitMinutes: true,
-        timeEditWindowDays: true,
-        timeLockedThroughMonth: true,
-        timeNarrativeRequired: true,
-      },
-    }),
-  );
-  return row.map(toTimePolicy);
-};
+}) => await safeDb(async (tx) => await readTimePolicyOnTx(tx, organizationId));
 
 type TimePolicySettings = Pick<
   typeof organizationSettings.$inferSelect,
-  | "timeMinimumUnitMinutes"
-  | "timeEditWindowDays"
-  | "timeLockedThroughMonth"
-  | "timeNarrativeRequired"
+  keyof typeof TIME_POLICY_COLUMNS
 >;
-const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
+export const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
   timeMinimumUnitMinutes:
     settings?.timeMinimumUnitMinutes ??
     DEFAULT_TIME_POLICY.timeMinimumUnitMinutes,
@@ -74,11 +78,15 @@ const toTimePolicy = (settings: TimePolicySettings | undefined) => ({
     DEFAULT_TIME_POLICY.timeNarrativeRequired,
 });
 
-/** Keep approval decisions serialized with concurrent month-closing updates. */
+/**
+ * Keep approval decisions serialized with concurrent month-closing updates.
+ * Before the timers of any member of the organization.
+ */
 export const lockTimePolicy = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) => {
+  orderTimePolicyBeforeTimers(tx, organizationId);
   // Materialize the optional defaults so a concurrent first update has a row to lock.
   await tx
     .insert(organizationSettings)

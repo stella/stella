@@ -26,6 +26,9 @@ const annotationQuoteFields = quoteFieldsForProjection("annotation");
 
 type DecisionReferences = Set<string>;
 
+/** In place of the withdrawn ids when the status read gave no answer. */
+export const WITHDRAWAL_STATUS_UNREAD = "withdrawal-status-unread";
+
 /** Explicit identities survive nested tool snapshots and citation links. */
 export const decisionReferencesIn = (value: unknown): DecisionReferences => {
   const references: DecisionReferences = new Set();
@@ -83,13 +86,29 @@ export const decisionReferencesIn = (value: unknown): DecisionReferences => {
 export const sourceDecisionIdsIn = (value: unknown) =>
   [...decisionReferencesIn(value)].map(brandPersistedCaseLawDecisionId);
 
+/**
+ * Which decisions a batch hides. An unread status hides every decision, so a
+ * copy is never shown on a verdict nobody gave.
+ */
+type HiddenDecisions =
+  { type: "withdrawn"; ids: ReadonlySet<string> } | { type: "status-unread" };
+
 /** A batch's verdict is shared by all projections assembled from that batch. */
 export class WithdrawnCopyProjection {
-  private readonly withdrawnIds: ReadonlySet<string>;
+  private readonly hidden: HiddenDecisions;
   private readonly label: string;
 
-  constructor(decisionIds: readonly string[], label: string) {
-    this.withdrawnIds = new Set(decisionIds.map((id) => id.toLowerCase()));
+  constructor(
+    decisionIds: readonly string[] | typeof WITHDRAWAL_STATUS_UNREAD,
+    label: string,
+  ) {
+    this.hidden =
+      decisionIds === WITHDRAWAL_STATUS_UNREAD
+        ? { type: "status-unread" }
+        : {
+            type: "withdrawn",
+            ids: new Set(decisionIds.map((id) => id.toLowerCase())),
+          };
     this.label = label;
   }
 
@@ -98,17 +117,32 @@ export class WithdrawnCopyProjection {
     return this.label;
   }
 
+  /** Whether nothing is known about any decision, rather than who is hidden. */
+  get statusUnread(): boolean {
+    return this.hidden.type === "status-unread";
+  }
+
+  private hides(decisionId: string): boolean {
+    switch (this.hidden.type) {
+      case "withdrawn":
+        return this.hidden.ids.has(decisionId.toLowerCase());
+      case "status-unread":
+        return true;
+      default:
+        this.hidden satisfies never;
+        return panic("Unhandled withdrawal verdict");
+    }
+  }
+
   marker(value: unknown, decisionId?: string | null): string | null {
     if (
       decisionId !== undefined &&
       decisionId !== null &&
-      this.withdrawnIds.has(decisionId.toLowerCase())
+      this.hides(decisionId)
     ) {
       return this.label;
     }
-    return [...decisionReferencesIn(value)].some((id) =>
-      this.withdrawnIds.has(id),
-    )
+    return [...decisionReferencesIn(value)].some((id) => this.hides(id))
       ? this.label
       : null;
   }

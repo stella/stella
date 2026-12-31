@@ -20,10 +20,14 @@ import { isDocumentAst } from "@stll/legal-ast/document-ast";
 import { isRecord } from "@/api/lib/type-guards";
 import type { StructureFidelityCensus } from "@/api/tests/helpers/structure-fidelity-baseline";
 
-import { collectParserOutputs } from "../../../../../scripts/parser-output-fixtures.ts";
+import {
+  CONFORMANCE_FIXTURE,
+  visitParserOutputs,
+} from "../../../../../scripts/parser-output-fixtures.ts";
 
 export type StructureFidelityCensusResult = {
   census: StructureFidelityCensus;
+  replayedSources: readonly string[];
   /** Adapters with at least one recorded fixture that yields a document. */
   documentedAdapters: ReadonlySet<string>;
 };
@@ -87,25 +91,33 @@ const findingsOf = (
 
 export const collectStructureFidelityCensus =
   async (): Promise<StructureFidelityCensusResult> => {
-    const outputs = await collectParserOutputs(REPOSITORY_ROOT);
-    const census: StructureFidelityCensus = {};
+    const replayedSources: string[] = [];
+    // Preserve the harness's first-seen adapter order in baseline updates.
+    const byAdapter = new Map<string, StructureFidelityCensus[string]>();
     const documentedAdapters = new Set<string>();
-    for (const [adapter, fixtures] of Object.entries(outputs)) {
-      for (const [fixture, output] of Object.entries(fixtures)) {
+    await visitParserOutputs(
+      REPOSITORY_ROOT,
+      ({ adapter, fixture, output }) => {
+        if (fixture === CONFORMANCE_FIXTURE) {
+          replayedSources.push(adapter);
+        }
+        const rows = byAdapter.get(adapter) ?? {};
+        byAdapter.set(adapter, rows);
         const decision = decisionOf(output);
         const findings =
           decision === null ? null : findingsOf(adapter, decision);
         if (findings === null) {
-          continue;
+          return;
         }
         documentedAdapters.add(adapter);
         if (findings.length === 0) {
-          continue;
+          return;
         }
-        const rows = census[adapter] ?? {};
         rows[fixture] = findings;
-        census[adapter] = rows;
-      }
-    }
-    return { census, documentedAdapters };
+      },
+    );
+    const census = Object.fromEntries(
+      [...byAdapter].filter(([, rows]) => Object.keys(rows).length > 0),
+    );
+    return { census, documentedAdapters, replayedSources };
   };

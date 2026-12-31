@@ -824,8 +824,8 @@ test("translation availability is consumed by the dialog owner", async () => {
   const source =
     'import { deepLAvailabilityOptions, deepLConfigOptions } from "@/lib/deepl/queries";';
   const sourcePaths = [
-    "apps/web/src/components/translate-document-dialog.tsx",
-    "apps/web/src/components/workspaces/row-actions.tsx",
+    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog.tsx",
+    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
     "apps/web/src/components/other-dialog.tsx",
   ];
   expect(

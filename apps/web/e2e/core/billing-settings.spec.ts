@@ -12,6 +12,7 @@ import {
   createBilledClient,
   createBilledMatter,
   createSeller,
+  pressNext,
 } from "../helpers/billing";
 import { printedText, withoutSpaces } from "../helpers/invoice-files";
 import { test } from "../helpers/own-organization-test";
@@ -284,7 +285,10 @@ test(
     await page
       .getByRole("button", { name: "Continue to details" })
       .click(ready);
-    await page.getByRole("button", { name: "Continue to issue" }).click(ready);
+    await pressNext(
+      page.getByRole("button", { name: "Continue to issue" }),
+      ready,
+    );
     await expect(
       page.getByRole("heading", { name: /^\D*2,178\.00\D*$/u }),
       "the policy's unit, the hourly rate and the VAT rate make the total",
@@ -292,9 +296,10 @@ test(
     await expect(
       page.getByText(/^Excl\. VAT \D*1,800\.00\D* · VAT \D*378\.00\D*$/u),
     ).toBeVisible(ready);
-    await page
-      .getByRole("button", { name: "Issue invoice", exact: true })
-      .click(ready);
+    await pressNext(
+      page.getByRole("button", { name: "Issue invoice", exact: true }),
+      ready,
+    );
     await expect(
       page.getByRole("heading", { name: /^Invoice \d{4}-LIT-0001 issued$/u }),
     ).toBeVisible(ready);

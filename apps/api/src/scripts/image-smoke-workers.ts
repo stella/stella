@@ -13,8 +13,13 @@ import path from "node:path";
 
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { markedPdf, PDF_MARKINGS } from "@stll/pdf-engine/test-fixture";
 
+import { DEFAULT_SANDBOX_LIMITS } from "@/api/handlers/chat/tools/execute/sandbox/limits";
+import { buildHostBridgePrelude } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
+import { runScriptProcess } from "@/api/handlers/chat/tools/execute/sandbox/script-process";
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
+import { readDarklinePages } from "@/api/lib/files/darkline";
 import {
   blankPagePdf,
   labelPdfForModel,
@@ -111,7 +116,26 @@ const checkLocalOcrWorker = async () => {
   }
 };
 
+/** The CLI is a published build: page text is what the page draws. */
+const checkNativePdfText = async () => {
+  const drawn = "Drawn text";
+  for (const marking of PDF_MARKINGS) {
+    const pdf = markedPdf({ drawn, property: "Property", marking });
+    const pages = await readDarklinePages({
+      stdin: new Blob([pdf]),
+      timeoutMs: 30_000,
+    });
+    if (pages.isErr()) {
+      panic("The native PDF reader did not read the sample", pages.error);
+    }
+    if (pages.value.join("\n").trim() !== drawn) {
+      panic("The native PDF reader's text differs from the drawn page");
+    }
+  }
+};
+
 const checkPdfWorker = async () => {
+  await checkNativePdfText();
   const result = await spawnWorker({
     workerPath: pdfWorkerPath(),
     args: [PDF_WORKER_OPERATION.encryption],
@@ -211,7 +235,36 @@ const checkRecordingReaderWorker = async () => {
   }
 };
 
+// A script that calls the API and answers, then an endless one.
+const checkChatScriptWorker = async () => {
+  const run = async (body: string, maxDurationMs: number) =>
+    await runScriptProcess({
+      script: `${buildHostBridgePrelude()}\n(async () => { ${body} })()`,
+      registry: {
+        echo: { execute: async ({ input }) => await Promise.resolve(input) },
+      },
+      limits: { ...DEFAULT_SANDBOX_LIMITS, maxDurationMs },
+      nameGuide: undefined,
+      signal: undefined,
+    });
+  const answered = await run(
+    "return (await read.echo({ value: 6 })).value * 7;",
+    DEFAULT_SANDBOX_LIMITS.maxDurationMs,
+  );
+  if (answered.isErr()) {
+    panic("chat script worker failed", answered.error);
+  }
+  if (answered.value.value !== 42) {
+    panic("chat script worker did not answer 6 * 7");
+  }
+  const ended = await run("while (true) {}", 500);
+  if (ended.isOk() || ended.error.reason !== "timeout") {
+    panic("chat script worker outlived its time limit");
+  }
+};
+
 export const RUNTIME_WORKER_PROBES = {
+  chatScript: checkChatScriptWorker,
   documentMask: checkDocumentMaskWorker,
   extraction: checkExtractionWorker,
   officeEvidence: checkOfficeEvidenceWorker,

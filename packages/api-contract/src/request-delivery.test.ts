@@ -1,6 +1,30 @@
 import { expect, test } from "bun:test";
 
-import { mayHaveReachedServer } from "./request-delivery";
+import {
+  checkpointNeverStored,
+  mayHaveReachedServer,
+  STORAGE_FULL_CODE,
+} from "./request-delivery";
+
+test("a repeated save was never stored only where its content is refused", () => {
+  for (const [status, code, neverStored] of [
+    [undefined, undefined, false],
+    [400, undefined, true],
+    [401, undefined, false],
+    [409, undefined, false],
+    [413, undefined, true],
+    [413, null, true],
+    [413, STORAGE_FULL_CODE, false],
+    [422, undefined, true],
+    [500, undefined, false],
+  ] as const) {
+    expect({
+      status,
+      code,
+      neverStored: checkpointNeverStored({ status, code }),
+    }).toEqual({ status, code, neverStored });
+  }
+});
 
 test("a failed request did nothing only where the server refused it", () => {
   for (const [status, mayHave] of [

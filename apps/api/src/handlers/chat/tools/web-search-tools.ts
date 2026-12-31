@@ -64,6 +64,15 @@ const allowUrl = (allowlist: FetchUrlAllowlist, url: string): void => {
   }
 };
 
+const allowSearchResults = (
+  allowlist: FetchUrlAllowlist,
+  results: WebSearchOutput["results"],
+): void => {
+  for (const { url } of results) {
+    allowUrl(allowlist, url);
+  }
+};
+
 const webSearchInputSchema = v.strictObject({
   query: v.pipe(
     v.string(),
@@ -158,11 +167,15 @@ const createWebSearchTool = (
   provider: WebSearchProvider,
   fetchableUrls: FetchUrlAllowlist,
   observeWebSearch: WebSearchRequestObserver,
+  canFetch: boolean,
 ) =>
   toolDefinition({
     name: WEB_SEARCH_TOOL_NAME,
-    description:
-      "Search the public web for news, commentary, regulator guidance, and primary sources outside stella's case-law/legislation tools. Returns an optional synthesized `answer` plus per-result titles, URLs, and snippets. When snippets are short or contradict, follow up with `fetch_url`. Pass a jurisdiction for country-specific queries.",
+    description: `Search the public web for news, commentary, regulator guidance, and primary sources outside stella's case-law/legislation tools. Returns an optional synthesized \`answer\` plus per-result titles, URLs, and snippets.${
+      canFetch
+        ? " When snippets are short or contradict, follow up with `fetch_url`."
+        : ""
+    } Pass a jurisdiction for country-specific queries.`,
     inputSchema: toTanStackToolSchema(webSearchInputSchema),
     outputSchema: toTanStackToolSchema(webSearchOutputSchema),
   }).server(
@@ -182,6 +195,7 @@ const createWebSearchTool = (
       const normalizedMaxResults = maxResults ?? 6;
       try {
         const { results, answer } = await searchWeb({
+          permit: grantThirdPartyOutboundPermit(),
           provider,
           observer: observeWebSearch,
           query,
@@ -195,8 +209,8 @@ const createWebSearchTool = (
         // provider's own ordering is the only thing that matters.
         for (const [index, result] of results.entries()) {
           result.id = `${context.toolCallId}-${index}`;
-          allowUrl(fetchableUrls, result.url);
         }
+        allowSearchResults(fetchableUrls, results);
         const output: WebSearchOutput = {
           query,
           jurisdiction: normalizedJurisdiction,
@@ -279,23 +293,34 @@ export const createWebSearchTools = ({
   webSearchProvider,
   urlFetcher,
   latestUserMessageUrls = [],
+  storedSearches = [],
   observeWebSearch = () => undefined,
 }: {
   webSearchProvider: WebSearchProvider;
   urlFetcher: UrlFetcher | null;
   /** URLs the user wrote in the turn's latest message; readable as offered. */
   latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What `web_search` returned in earlier requests of this turn: one that
+   * waited for the member goes on in another request, and its searches count
+   * there as they did before.
+   */
+  storedSearches?: readonly WebSearchOutput[] | undefined;
   observeWebSearch?: WebSearchRequestObserver | undefined;
 }): WebSearchToolSet => {
   const fetchableUrls: FetchUrlAllowlist = new Set();
   for (const url of latestUserMessageUrls) {
     allowUrl(fetchableUrls, url);
   }
+  for (const { results } of storedSearches) {
+    allowSearchResults(fetchableUrls, results);
+  }
   const tools: WebSearchToolSet = {
     [WEB_SEARCH_TOOL_NAME]: createWebSearchTool(
       webSearchProvider,
       fetchableUrls,
       observeWebSearch,
+      urlFetcher !== null,
     ),
   };
 

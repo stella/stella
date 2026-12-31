@@ -174,7 +174,7 @@ describe("fill to workspace records the completion decision", () => {
           audit: recordTemplateEvents,
           orgAIConfig: null,
           params: { workspaceId: ids.wsA1, templateId },
-          body: { values: {}, name: "Consumer NDA" },
+          body: { values: {}, name: "NDA Alfa s.r.o." },
         }),
       );
 
@@ -192,6 +192,11 @@ describe("fill to workspace records the completion decision", () => {
         ],
       });
       createdEntityId = asTestRaw<{ entityId: string }>(result).entityId;
+      const created = await testDb
+        .select({ name: entities.name })
+        .from(entities)
+        .where(eq(entities.id, asTestRaw(createdEntityId)));
+      expect(created).toEqual([{ name: "NDA Alfa s.r.o.docx" }]);
 
       const fills = await testDb
         .select()

@@ -90,6 +90,17 @@ describe.serial("HTML parser helper ownership", () => {
     );
   });
 
+  test("requires named markup when stripping tags", async () => {
+    expect(
+      await lint([
+        'text.replace(/<[^>]*>/gu, "")',
+        'text.replace(new RegExp("<[^>]+>", "g"), "")',
+        'text.replace(/<[^<>]+>/gu, "")',
+        'text.replace(/<br[^>]*>/gu, " ")',
+      ]),
+    ).toEqual([1, 2, 3]);
+  });
+
   test("rejects raw text reads through load aliases, selection aliases and typed parameters", async () => {
     expect(
       await lint([

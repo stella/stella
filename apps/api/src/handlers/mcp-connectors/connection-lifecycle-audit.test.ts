@@ -1,319 +1,247 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import type { SafeDb } from "@/api/db/safe-db";
+import { auditLogs, mcpConnectors, mcpUserConnections } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import createMcpConnection from "@/api/handlers/mcp-connectors/create-connection";
 import deleteMcpConnection from "@/api/handlers/mcp-connectors/delete-connection";
 import updateMcpConnection from "@/api/handlers/mcp-connectors/update-connection";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-const organizationId = toSafeId<"organization">("org_1");
-const userId = toSafeId<"user">("user_1");
-const connectorId = toSafeId<"mcpConnector">("connector_1");
-const connectionId = toSafeId<"mcpUserConnection">("connection_1");
+const ids = createTestIds();
+const MEMBER = ids.userA2;
+const COLLEAGUE = ids.userA1;
 const STATIC_TOKEN = "static-token-value";
 
-type Chain = Record<string, unknown>;
+let database: TestDatabase;
 
-// A fluent stand-in for the drizzle builder: every step returns the chain and
-// the terminal steps resolve to the rows the scenario supplies.
-const chainResolving = ({
-  limit = [],
-  returning = [],
-}: {
-  limit?: unknown[];
-  returning?: unknown[];
-}): Chain => {
-  const chain: Chain = {};
-  for (const step of [
-    "select",
-    "from",
-    "where",
-    "insert",
-    "values",
-    "onConflictDoUpdate",
-    "update",
-    "set",
-    "delete",
-  ]) {
-    chain[step] = () => chain;
-  }
-  chain["limit"] = async () => await Promise.resolve(limit);
-  chain["returning"] = async () => await Promise.resolve(returning);
-  return chain;
-};
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+}, 30_000);
 
-const baseContext = ({
-  audits,
-  safeDb,
-}: {
-  audits: unknown[];
-  safeDb: (operation: (tx: Chain) => Promise<unknown>) => Promise<unknown>;
-}) => ({
-  safeDb,
-  session: { activeOrganizationId: organizationId },
-  user: { id: userId },
-  memberRole: sessionMemberRole("member"),
-  recordAuditEvent: async (_tx: unknown, event: unknown) => {
-    audits.push(...[event].flat());
-    await Promise.resolve();
-  },
+afterAll(async () => {
+  await releaseTestDb();
 });
 
-describe("per-user MCP connection audit trail", () => {
-  test("a bearer connection records a create row without the token", async () => {
-    const audits: unknown[] = [];
-    let calls = 0;
-    type Context = Parameters<typeof createMcpConnection.handler>[0];
-    const context = asTestRaw<Context>({
-      ...baseContext({
-        audits,
-        // Connector lookup, then the upsert. Later reads (tool-cache refresh)
-        // fail so the test never reaches an upstream server.
-        safeDb: async (operation) => {
-          calls += 1;
-          if (calls === 1) {
-            return Result.ok(
-              await operation(
-                chainResolving({
-                  limit: [
-                    {
-                      id: connectorId,
-                      authType: "bearer",
-                      url: "https://connector.example.test/mcp",
-                    },
-                  ],
-                }),
-              ),
-            );
-          }
-          if (calls === 2) {
-            return Result.ok(
-              await operation(
-                chainResolving({
-                  returning: [{ id: connectionId, status: "connected" }],
-                }),
-              ),
-            );
-          }
-          return Result.err(new DatabaseError({ message: "not in fixture" }));
-        },
-      }),
-      body: { connectorSlug: "registry", token: STATIC_TOKEN },
-      request: new Request("https://api.example.test/v1/mcp/connections", {
-        method: "POST",
-      }),
-      route: "/v1/mcp/connections" satisfies ApiRoutePath,
-    });
+const newConnector = async () => {
+  const connectorId = createSafeId<"mcpConnector">();
+  const connectorSlug = `registry-${connectorId}`;
+  await database.insert(mcpConnectors).values({
+    id: connectorId,
+    organizationId: ids.orgA,
+    slug: connectorSlug,
+    displayName: "Registry",
+    description: "",
+    url: "https://connector.example.test/mcp",
+    authType: "bearer",
+  });
+  return { connectorId, connectorSlug };
+};
 
-    expect(await createMcpConnection.handler(context)).toEqual({
-      id: connectionId,
-      status: "connected",
-    });
-    expect(audits).toEqual([
-      {
-        action: AUDIT_ACTION.CREATE,
-        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-        resourceId: connectionId,
-        workspaceId: null,
-        metadata: {
-          connectorId,
-          connectorSlug: "registry",
-          credential: "static_token",
-        },
-      },
-    ]);
-    expect(JSON.stringify(audits)).not.toContain(STATIC_TOKEN);
+const connectedAs = async (userId: SafeId<"user">) => {
+  const { connectorId } = await newConnector();
+  const connectionId = createSafeId<"mcpUserConnection">();
+  await database.insert(mcpUserConnections).values({
+    id: connectionId,
+    organizationId: ids.orgA,
+    connectorId,
+    userId,
+    status: "connected",
+    enabled: true,
+    writePolicy: "ask_before_writing",
+  });
+  return { connectionId, connectorId };
+};
+
+const memberDb = () =>
+  asTestRaw<SafeDb>(createSafeDb(database, [], ids.orgA, MEMBER));
+
+const caller = (safeDb: SafeDb = memberDb()) => ({
+  scopedDb: NO_DB,
+  safeDb,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: MEMBER },
+  memberRole: sessionMemberRole("member"),
+  audit: createAuditRecorder({
+    organizationId: ids.orgA,
+    workspaceId: null,
+    userId: MEMBER,
+    request: new Request("https://api.example.test/v1/mcp/connections"),
+    server: null,
+  }),
+});
+
+type UpdateContext = Parameters<typeof updateMcpConnection.handler>[0];
+
+const update = async (
+  connectionId: SafeId<"mcpUserConnection">,
+  body: UpdateContext["body"],
+) =>
+  await updateMcpConnection.handler(
+    createTestHandlerContext<UpdateContext>({
+      ...caller(),
+      params: { connectionId },
+      body,
+    }),
+  );
+
+const remove = async (connectionId: SafeId<"mcpUserConnection">) =>
+  await deleteMcpConnection.handler(
+    createTestHandlerContext<Parameters<typeof deleteMcpConnection.handler>[0]>(
+      { ...caller(), params: { connectionId } },
+    ),
+  );
+
+const historyOf = async (connectionId: SafeId<"mcpUserConnection">) =>
+  await database
+    .select({
+      userId: auditLogs.userId,
+      action: auditLogs.action,
+      resourceType: auditLogs.resourceType,
+      metadata: auditLogs.metadata,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.resourceId, connectionId));
+
+const stored = async (connectionId: SafeId<"mcpUserConnection">) =>
+  await database
+    .select({
+      enabled: mcpUserConnections.enabled,
+      writePolicy: mcpUserConnections.writePolicy,
+    })
+    .from(mcpUserConnections)
+    .where(eq(mcpUserConnections.id, connectionId));
+
+/** Where the request came from; the test's request says nothing about it. */
+const NO_ORIGIN = { forwardedFor: null, ipAddress: null, userAgent: null };
+
+const entry = (action: string, metadata: Record<string, unknown>) => ({
+  userId: MEMBER,
+  action,
+  resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
+  metadata: { ...metadata, ...NO_ORIGIN },
+});
+
+test("connecting with a token is recorded, and the token is readable nowhere", async () => {
+  const { connectorId, connectorSlug } = await newConnector();
+  const db = memberDb();
+  let calls = 0;
+  // Only the connector lookup and the save reach the database: the refresh
+  // that follows finds no connection, so it never calls the connector.
+  const safeDb: SafeDb = async (run, retry) => {
+    calls += 1;
+    return calls > 2
+      ? Result.err(new DatabaseError({ message: "Connection lost" }))
+      : await db(run, retry);
+  };
+
+  const answer: unknown = await createMcpConnection.handler(
+    createTestHandlerContext<Parameters<typeof createMcpConnection.handler>[0]>(
+      { ...caller(safeDb), body: { connectorSlug, token: STATIC_TOKEN } },
+    ),
+  );
+
+  const connections = await database
+    .select()
+    .from(mcpUserConnections)
+    .where(eq(mcpUserConnections.connectorId, connectorId));
+  expect(connections).toMatchObject([{ userId: MEMBER, status: "connected" }]);
+  const [connection] = connections;
+  expect(answer).toEqual({ id: connection?.id, status: "connected" });
+  const secret = Buffer.from(connection?.staticTokenEncrypted ?? []);
+  expect(secret.byteLength).toBeGreaterThan(0);
+  expect(secret.includes(STATIC_TOKEN)).toBe(false);
+
+  const history = connection ? await historyOf(connection.id) : [];
+  expect(history).toEqual([
+    entry(AUDIT_ACTION.CREATE, {
+      connectorId,
+      connectorSlug,
+      credential: "static_token",
+    }),
+  ]);
+});
+
+test("changing what a connection may write and switching it off are recorded with the new value", async () => {
+  const { connectionId, connectorId } = await connectedAs(MEMBER);
+
+  expect(await update(connectionId, { writePolicy: "read_only" })).toEqual({
+    id: connectionId,
+    enabled: true,
+    status: "connected",
+    writePolicy: "read_only",
+  });
+  expect(await update(connectionId, { enabled: false })).toEqual({
+    id: connectionId,
+    enabled: false,
+    status: "connected",
+    writePolicy: "read_only",
   });
 
-  test("toggling a connection records the new enabled state", async () => {
-    const audits: unknown[] = [];
-    type Context = Parameters<typeof updateMcpConnection.handler>[0];
-    const context = asTestRaw<Context>({
-      ...baseContext({
-        audits,
-        safeDb: async (operation) =>
-          Result.ok(
-            await operation(
-              chainResolving({
-                returning: [
-                  {
-                    id: connectionId,
-                    connectorId,
-                    enabled: false,
-                    status: "connected",
-                    writePolicy: "ask_before_writing",
-                  },
-                ],
-              }),
-            ),
-          ),
-      }),
-      params: { connectionId },
-      body: { enabled: false },
-      request: new Request(
-        `https://api.example.test/v1/mcp/connections/${connectionId}`,
-        { method: "PATCH" },
-      ),
-      route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
-    });
-
-    expect(await updateMcpConnection.handler(context)).toEqual({
-      id: connectionId,
+  expect(await stored(connectionId)).toEqual([
+    { enabled: false, writePolicy: "read_only" },
+  ]);
+  const history = await historyOf(connectionId);
+  expect(history).toHaveLength(2);
+  expect(history).toContainEqual(
+    entry(AUDIT_ACTION.UPDATE, {
+      connectorId,
       enabled: false,
-      status: "connected",
-      writePolicy: "ask_before_writing",
-    });
-    expect(audits).toEqual([
-      {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-        resourceId: connectionId,
-        workspaceId: null,
-        metadata: { connectorId, enabled: false, operation: "set_enabled" },
-      },
-    ]);
-  });
-
-  test("updating writePolicy records the new policy in the audit trail", async () => {
-    const audits: unknown[] = [];
-    type Context = Parameters<typeof updateMcpConnection.handler>[0];
-    const context = asTestRaw<Context>({
-      ...baseContext({
-        audits,
-        safeDb: async (operation) =>
-          Result.ok(
-            await operation(
-              chainResolving({
-                returning: [
-                  {
-                    id: connectionId,
-                    connectorId,
-                    enabled: true,
-                    status: "connected",
-                    writePolicy: "read_only",
-                  },
-                ],
-              }),
-            ),
-          ),
-      }),
-      params: { connectionId },
-      body: { writePolicy: "read_only" },
-      request: new Request(
-        `https://api.example.test/v1/mcp/connections/${connectionId}`,
-        { method: "PATCH" },
-      ),
-      route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
-    });
-
-    expect(await updateMcpConnection.handler(context)).toEqual({
-      id: connectionId,
-      enabled: true,
-      status: "connected",
+      operation: "set_enabled",
+    }),
+  );
+  expect(history).toContainEqual(
+    entry(AUDIT_ACTION.UPDATE, {
+      connectorId,
       writePolicy: "read_only",
-    });
-    expect(audits).toEqual([
-      {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-        resourceId: connectionId,
-        workspaceId: null,
-        metadata: {
-          connectorId,
-          writePolicy: "read_only",
-          operation: "set_write_policy",
-        },
-      },
-    ]);
+      operation: "set_write_policy",
+    }),
+  );
+});
+
+test("disconnecting removes the connection and is recorded", async () => {
+  const { connectionId, connectorId } = await connectedAs(MEMBER);
+
+  expect(await remove(connectionId)).toEqual({ id: connectionId });
+
+  expect(await stored(connectionId)).toEqual([]);
+  expect(await historyOf(connectionId)).toEqual([
+    entry(AUDIT_ACTION.DELETE, { connectorId }),
+  ]);
+});
+
+test("a colleague's connection cannot be changed or removed, and nothing is recorded", async () => {
+  const { connectionId } = await connectedAs(COLLEAGUE);
+  const before = await stored(connectionId);
+  expect(before).toHaveLength(1);
+
+  expect(await update(connectionId, { enabled: false })).toMatchObject({
+    code: 404,
   });
+  expect(await remove(connectionId)).toMatchObject({ code: 404 });
 
-  test("a missing connection records nothing", async () => {
-    const audits: unknown[] = [];
-    type Context = Parameters<typeof updateMcpConnection.handler>[0];
-    const context = asTestRaw<Context>({
-      ...baseContext({
-        audits,
-        safeDb: async (operation) =>
-          Result.ok(await operation(chainResolving({ returning: [] }))),
-      }),
-      params: { connectionId },
-      body: { enabled: true },
-      request: new Request(
-        `https://api.example.test/v1/mcp/connections/${connectionId}`,
-        { method: "PATCH" },
-      ),
-      route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
-    });
-
-    expect(await updateMcpConnection.handler(context)).toMatchObject({
-      code: 404,
-    });
-    expect(audits).toEqual([]);
-  });
-
-  test("disconnecting records a delete row", async () => {
-    const audits: unknown[] = [];
-    type Context = Parameters<typeof deleteMcpConnection.handler>[0];
-    const context = asTestRaw<Context>({
-      ...baseContext({
-        audits,
-        safeDb: async (operation) =>
-          Result.ok(
-            await operation({
-              ...chainResolving({}),
-              returning: () => undefined,
-              $with: () => ({ as: () => ({}) }),
-              with: () => ({
-                select: () => ({
-                  from: () => ({
-                    leftJoin: () => ({
-                      leftJoin: async () =>
-                        await Promise.resolve([
-                          // Never signed in, so there is no token to revoke.
-                          {
-                            id: connectionId,
-                            connectorId,
-                            organizationId,
-                            userId,
-                            responseDisposition: "normal",
-                            accessTokenEncrypted: null,
-                            accessTokenIv: null,
-                            refreshTokenEncrypted: null,
-                            refreshTokenIv: null,
-                            authorizationServerUrl: null,
-                          },
-                        ]),
-                    }),
-                  }),
-                }),
-              }),
-            }),
-          ),
-      }),
-      params: { connectionId },
-      request: new Request(
-        `https://api.example.test/v1/mcp/connections/${connectionId}`,
-        { method: "DELETE" },
-      ),
-      route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
-    });
-
-    expect(await deleteMcpConnection.handler(context)).toEqual({
-      id: connectionId,
-    });
-    expect(audits).toEqual([
-      {
-        action: AUDIT_ACTION.DELETE,
-        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
-        resourceId: connectionId,
-        workspaceId: null,
-        metadata: { connectorId },
-      },
-    ]);
-  });
+  expect(await stored(connectionId)).toEqual(before);
+  expect(await historyOf(connectionId)).toEqual([]);
 });

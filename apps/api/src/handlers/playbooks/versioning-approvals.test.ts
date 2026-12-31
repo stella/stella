@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { playbookDefinitions } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -205,6 +206,9 @@ describe("POST /playbooks/:playbookId/approve", () => {
     const updateResult = await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Changed in another editor",
         positions: { version: 3, items: [] },
       },
@@ -340,22 +344,13 @@ describe("PUT /playbooks/:playbookId concurrency", () => {
     expect((await readStoredPlaybook(playbookId)).name).toBe("Second save");
   });
 
-  test("a caller that sends no expectedUpdatedAt still saves", async () => {
-    const context = createOrgContext(ids.orgA, ids.userA1);
-    const playbookId = await createPlaybook(context, "Unguarded caller");
-
-    const result = await runHandler(updatePlaybookDefinition, context, {
-      params: { playbookId },
-      body: {
+  test("an edit requires the version read with the definition", () => {
+    expect(
+      v.safeParse(updatePlaybookDefinition.config.body, {
         name: "Written without a token",
         positions: { version: 3, items: [] },
-      },
-    });
-
-    expect(getStatusCode(result)).toBeNull();
-    expect((await readPlaybook(playbookId))?.name).toBe(
-      "Written without a token",
-    );
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -370,6 +365,9 @@ describe("update after approval", () => {
     const updateResult = await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Revert on edit (edited)",
         positions: { version: 3, items: [] },
       },
@@ -392,6 +390,9 @@ describe("POST /playbooks/:playbookId/versions/:version/restore", () => {
     await runHandler(updatePlaybookDefinition, context, {
       params: { playbookId },
       body: {
+        expectedUpdatedAt: (
+          await readStoredPlaybook(playbookId)
+        ).updatedAt.toISOString(),
         name: "Mutated after approval",
         positions: { version: 3, items: [] },
       },

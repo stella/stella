@@ -399,11 +399,14 @@ const errorCause = (error: unknown): unknown => {
   return error["cause"];
 };
 
-const namesUnavailableModel = (source: unknown): boolean =>
+const someProviderErrorBody = (
+  source: unknown,
+  matches: (body: Record<string, unknown>) => boolean,
+): boolean =>
   [
     providerErrorBodyOf(source),
     providerErrorBodyOf(providerMessageBody(source)),
-  ].some((body) => body !== undefined && isProviderModelUnavailable(body));
+  ].some((body) => body !== undefined && matches(body));
 
 const providerResponseKind = (error: unknown): AIErrorKind | null => {
   const response = selectProviderResponse(error, "classification");
@@ -426,8 +429,18 @@ const providerResponseKind = (error: unknown): AIErrorKind | null => {
   }
   // A 403 whose body names the model as the refused resource is the same
   // configuration state as a 404: the key cannot use the configured model.
-  if (statusCode === 403 && namesUnavailableModel(response?.source)) {
+  if (
+    statusCode === 403 &&
+    someProviderErrorBody(response?.source, isProviderModelUnavailable)
+  ) {
     return "model_unavailable";
+  }
+  // A 403 also refuses a spending limit that is spent.
+  if (
+    statusCode === 403 &&
+    someProviderErrorBody(response?.source, isProviderAccountOutOfCredit)
+  ) {
+    return "provider_billing";
   }
   return providerStatusKind(statusCode) ?? "unknown";
 };
@@ -676,6 +689,8 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   local_runner_model_unavailable: false,
   local_runner_reasoning_effort_unavailable: false,
   local_runner_approvals_unavailable: false,
+  local_runner_permissions_not_kept: false,
+  local_runner_permissions_changed: false,
   local_runner_folder_not_approved: false,
   local_runner_tools_unavailable: false,
   local_runner_actions_unchecked: false,
@@ -747,8 +762,11 @@ export const classifyRejectedProviderRequest = (
   }
 };
 
-export const classifyAIBoundaryFailure = (error: unknown): AIErrorKind => {
-  const kind = classifyAIError(error);
+export const classifyAIBoundaryFailure = (
+  error: unknown,
+  /** A kind the caller read from more than the error, such as its model. */
+  kind: AIErrorKind = classifyAIError(error),
+): AIErrorKind => {
   if (kind !== "unknown" && typeof error === "object" && error !== null) {
     classifyFailure(error, AI_ERROR_KIND_FAILURE_REASON[kind]);
   }
@@ -929,6 +947,8 @@ const aiKindHandlerError = (
     case "local_runner_model_unavailable":
     case "local_runner_reasoning_effort_unavailable":
     case "local_runner_approvals_unavailable":
+    case "local_runner_permissions_not_kept":
+    case "local_runner_permissions_changed":
     case "local_runner_folder_not_approved":
     case "local_runner_tools_unavailable":
     case "local_runner_actions_unchecked":

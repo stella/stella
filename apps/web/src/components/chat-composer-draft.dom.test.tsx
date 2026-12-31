@@ -2,11 +2,13 @@ import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import type { SessionChangeKind } from "@/hooks/open-work";
 import messages from "@/i18n/langs/en.json";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
@@ -340,10 +342,12 @@ test("a failed send restores typed text and file attachments once, for an identi
   expect(Object.keys(useChatDraftStore.getState().draftsByThreadKey)).toEqual([
     firstKey,
   ]);
-  expect(useChatDraftStore.getState().getDraft(firstKey)).toMatchObject({
-    attachments: originalAttachments,
-    doc: originalDoc,
-  });
+  const stored = useChatDraftStore.getState().getDraft(firstKey);
+  expect(stored?.doc).toEqual(originalDoc);
+  expect(stored?.attachments).toHaveLength(2);
+  for (const [index, attachment] of originalAttachments.entries()) {
+    expect(stored?.attachments.at(index)).toBe(attachment);
+  }
   expect(
     ui.getAllByRole("button", { name: messages.common.remove }),
   ).toHaveLength(2);
@@ -382,10 +386,10 @@ test("a send that keeps the draft restores it in place", async () => {
 
   expect(controller().editor?.getJSON()).toEqual(originalDoc);
   expect(controller().attachments).toEqual(originalAttachments);
-  expect(useChatDraftStore.getState().getDraft(firstKey)).toMatchObject({
-    attachments: originalAttachments,
-    doc: originalDoc,
-  });
+  const stored = useChatDraftStore.getState().getDraft(firstKey);
+  expect(stored?.doc).toEqual(originalDoc);
+  expect(stored?.attachments).toHaveLength(1);
+  expect(stored?.attachments.at(0)).toBe(originalAttachments.at(0));
   expect(controller().canSubmit).toBe(true);
 });
 
@@ -624,4 +628,48 @@ test("a key pressed as the chat's page appears outlives the page's first draft s
   await waitFor(() =>
     expect(page().editor?.getText()).toBe("Also check the annex"),
   );
+});
+
+const checkLastKeystroke = async (kind: SessionChangeKind) => {
+  const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
+  const { settleBeforeSessionChange } =
+    await import("@/hooks/settle-open-work");
+  const { controller } = await mount(firstThread);
+  const questions: string[] = [];
+  const stop = registerOpenWorkQuestion({
+    ask: async ({ risk }) => {
+      questions.push(risk);
+      return "stay";
+    },
+    showWait: () => () => undefined,
+  });
+  const leave = async () =>
+    await act(async () =>
+      settleBeforeSessionChange(async () => "changed", kind),
+    );
+  jest.useFakeTimers();
+  try {
+    const question = "Quote every statute with its date";
+    type(controller(), question);
+    expect(storedText(firstKey)).toBeUndefined();
+    expect(await leave()).toEqual({ type: "stayed" });
+    expect(questions).toEqual(["unsaved-changes"]);
+    expect(controller().editor?.getText()).toBe(question);
+    act(() => {
+      controller().editor?.commands.clearContent();
+    });
+    expect(await leave()).toEqual({ type: "ran", result: "changed" });
+    expect(questions).toHaveLength(1);
+  } finally {
+    stop();
+    restoreRealTimers();
+  }
+};
+
+test("sign-out asks about the last keystroke before the draft store catches up", async () => {
+  await checkLastKeystroke("sign-out");
+});
+
+test("switching organizations asks about the last keystroke before the draft store catches up", async () => {
+  await checkLastKeystroke("organization");
 });

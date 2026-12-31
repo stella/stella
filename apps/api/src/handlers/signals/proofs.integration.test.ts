@@ -17,7 +17,6 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { SIGNAL_EVENT_TYPE, signals } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { emitSignalRequest } from "@/api/handlers/signals/requests/write";
-import { transitionSignal } from "@/api/handlers/signals/transition";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import { withSignalRequestAuthorization } from "@/api/lib/signals/proofs/may-create-signal-request";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
+import { transitionSignal } from "@/api/lib/signals/transition";
 import { openOrganizationTab } from "@/api/tests/helpers/organization-announcements";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";

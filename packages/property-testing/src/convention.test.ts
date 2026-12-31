@@ -13,6 +13,8 @@ import {
   visitorKeys,
 } from "oxc-parser";
 
+import { HOSTED_SCAN_FACTOR } from "../../../scripts/script-test-timeout";
+import { propertyTestTimeout } from "./index";
 import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
 
 const isNode = (value: unknown): value is Node =>
@@ -158,8 +160,9 @@ const inspectPropertyTest = ({ relativePath, source }: PropertyTestFile) => {
         assertionBindings.add(binding.local.name);
       }
       if (
-        statement.source.value === "fast-check" &&
-        (imported === "assert" || imported === "check")
+        (statement.source.value === "fast-check" && imported === "assert") ||
+        (statement.source.value === "@stll/property-testing" &&
+          imported === "runDetails")
       ) {
         runnerBindings.add(binding.local.name);
       }
@@ -237,7 +240,7 @@ const inspectPropertyTest = ({ relativePath, source }: PropertyTestFile) => {
         callee.type === "MemberExpression" &&
         callee.object.type === "Identifier" &&
         fastCheckBindings.has(callee.object.name) &&
-        (member === "assert" || member === "check");
+        member === "assert";
       if (callee.type === "Identifier" && assertionBindings.has(callee.name)) {
         propertyCalls += 1;
       }
@@ -477,13 +480,14 @@ const collectWorkspaceScripts = async (): Promise<
   return workspaces;
 };
 
-const collectPropertyScriptCommands = async (): Promise<Map<string, string>> =>
-  new Map(
-    [...(await collectWorkspaceScripts())].flatMap(([workspace, scripts]) => {
-      const command = scripts[PROPERTY_SCRIPT];
-      return command === undefined ? [] : [[workspace, command] as const];
-    }),
-  );
+const workspaceScripts = await collectWorkspaceScripts();
+
+const propertyScriptCommands = new Map(
+  [...workspaceScripts].flatMap(([workspace, scripts]) => {
+    const command = scripts[PROPERTY_SCRIPT];
+    return command === undefined ? [] : [[workspace, command] as const];
+  }),
+);
 
 const UNIT_TEST_SCRIPTS = ["test", "test:unit"];
 
@@ -492,9 +496,14 @@ const isolatesTestFiles = (command: string): boolean =>
   /(?:^|\s)--isolate(?:\s|$)|\bscripts\/run-tests\.ts(?:\s|$)/u.test(command);
 
 describe("property-test convention", () => {
-  test("every property runner call uses configured parameters", () => {
-    expect(collectViolations()).toEqual([]);
-  });
+  // timeout: parses property candidates across all workspaces.
+  test(
+    "every property runner call uses configured parameters",
+    () => {
+      expect(collectViolations()).toEqual([]);
+    },
+    propertyTestTimeout(2000 * HOSTED_SCAN_FACTOR),
+  );
 
   test("no root tooling property predicate spawns a process", () => {
     expect(collectSpawningProperties()).toEqual([]);
@@ -527,7 +536,7 @@ describe("property-test convention", () => {
 
   test("allows spawns outside predicates and pure helper calls inside them", () => {
     const source = `
-      import fc from "fast-check";
+      import * as fc from "fast-check";
       const plans = Bun.spawnSync(["bash", "-c", "true"]);
       const pure = (file) => file.length;
       const recursive = (file) => (file === "" ? 0 : recursive(file.slice(1)));
@@ -541,11 +550,11 @@ describe("property-test convention", () => {
 
   test("checks each call rather than the presence of an import", () => {
     const source = `
-      import fc from "fast-check";
-      import { propertyConfig } from "@stll/property-testing";
+      import * as fc from "fast-check";
+      import { propertyConfig, runDetails } from "@stll/property-testing";
       fc.assert(property, propertyConfig());
       fc.assert(property);
-      fc.check(property, { numRuns: 10 });
+      runDetails(property, { numRuns: 10 });
       fc.assert(property, { unrelated: propertyConfig() });
     `;
     const { violations } = inspectPropertyTest({
@@ -562,12 +571,12 @@ describe("property-test convention", () => {
 
   test("recognizes configured helpers, aliases, and parameter values", () => {
     const source = `
-      import fc, { check as run } from "fast-check";
-      import { propertyConfig as configure, assertProperty } from "@stll/property-testing";
+      import * as fc from "fast-check";
+      import { propertyConfig as configure, assertProperty, runDetails, runDetails as run } from "@stll/property-testing";
       const config = (numRuns) => configure({ numRuns });
       const parameters = configure();
       fc.assert(property, config(10));
-      fc.check(property, parameters);
+      runDetails(property, parameters);
       run(property, configure());
       assertProperty("fixture", property);
       const text = "fc.assert(property)";
@@ -596,12 +605,12 @@ describe("property-test convention", () => {
     ).toBe(0);
   });
 
-  test("property runners preload the factor-scaled Bun timeout", async () => {
-    const commands = await collectPropertyScriptCommands();
-    const violations = [...commands].flatMap(([workspace, command]) =>
-      /--preload\s+@stll\/property-testing\/preload(?:\s|$)/u.test(command)
-        ? []
-        : [`${workspace}: test:property does not preload property-testing`],
+  test("property runners preload the factor-scaled Bun timeout", () => {
+    const violations = [...propertyScriptCommands].flatMap(
+      ([workspace, command]) =>
+        /--preload\s+@stll\/property-testing\/preload(?:\s|$)/u.test(command)
+          ? []
+          : [`${workspace}: test:property does not preload property-testing`],
     );
 
     expect(violations).toEqual([]);
@@ -610,8 +619,8 @@ describe("property-test convention", () => {
   // Files that need their own globals in the unit run need them here too: in
   // one shared process a hung file breaks every file after it, and memory
   // grows over the whole run.
-  test("a workspace that isolates its test files isolates its property run", async () => {
-    const isolated = [...(await collectWorkspaceScripts())].filter(
+  test("a workspace that isolates its test files isolates its property run", () => {
+    const isolated = [...workspaceScripts].filter(
       ([, scripts]) =>
         scripts[PROPERTY_SCRIPT] !== undefined &&
         UNIT_TEST_SCRIPTS.some((name) =>
@@ -630,10 +639,7 @@ describe("property-test convention", () => {
     const fixtureRoot = mkdtempSync(path.join(tmpdir(), "property-selectors-"));
     try {
       const violations: string[] = [];
-      for (const [
-        workspace,
-        command,
-      ] of await collectPropertyScriptCommands()) {
+      for (const [workspace, command] of propertyScriptCommands) {
         if (workspace === "apps/api") {
           if (
             // The API generates the CLI and capability runtime modules it
@@ -726,17 +732,22 @@ describe("property-test convention", () => {
    * its whole suite (`bun test` with an empty selection). Assert the two sets
    * match in both directions.
    */
-  test("workspaces with fc.assert tests and test:property scripts coincide", async () => {
-    const withPropertyTests = new Set(
-      collectPropertyTestFiles().flatMap(({ relativePath }) => {
-        const runner = propertyRunnerOf(relativePath);
-        return runner.type === "property-script" ? [runner.workspace] : [];
-      }),
-    );
-    const withScript = (await collectPropertyScriptCommands()).keys();
-    expect(withPropertyTests.size).toBeGreaterThan(0);
-    expect([...withPropertyTests].toSorted()).toEqual(
-      [...withScript].toSorted(),
-    );
-  });
+  // timeout: checks every property suite against the workspace scripts.
+  test(
+    "workspaces with fc.assert tests and test:property scripts coincide",
+    () => {
+      const withPropertyTests = new Set(
+        collectPropertyTestFiles().flatMap(({ relativePath }) => {
+          const runner = propertyRunnerOf(relativePath);
+          return runner.type === "property-script" ? [runner.workspace] : [];
+        }),
+      );
+      const withScript = propertyScriptCommands.keys();
+      expect(withPropertyTests.size).toBeGreaterThan(0);
+      expect([...withPropertyTests].toSorted()).toEqual(
+        [...withScript].toSorted(),
+      );
+    },
+    propertyTestTimeout(2400 * HOSTED_SCAN_FACTOR),
+  );
 });

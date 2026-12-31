@@ -2069,7 +2069,7 @@ const CAPABILITY_ARGUMENT_SCHEMAS = {
  *
  * Two rules, both evaluated per NODE rather than per part, because the
  * container can sit inside a union branch, an array item or a sub-object
- * (`flows.create` body.trigger, `signals.acceptances.create` body.result):
+ * (`signals.acceptances.create` body.result):
  *
  *  - a node whose schema declares an internal name is projected: its public
  *    keys are renamed onto the internal ones;

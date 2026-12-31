@@ -8,11 +8,11 @@ import {
   READER_PAGE_COLUMN_CLASS_NAME,
   ReaderScrollViewport,
 } from "@/components/legal-reader/legal-reader-controls.pending";
+import { ReaderTextSizePending } from "@/components/legal-reader/reader-text-size.pending";
 import { StatuteTextPending } from "@/features/statutes/components/statute-text.pending";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { OpenOriginalButtonPending } from "@/routes/law/-components/open-original-button.pending";
-import { ReaderTextSizePending } from "@/routes/law/-components/reader-text-size.pending";
 
 // The statute reader's frame, drawn by both phases: the page, the reader's
 // positioned box (the outline floats over the text in it)

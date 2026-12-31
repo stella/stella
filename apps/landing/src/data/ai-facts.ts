@@ -3,13 +3,13 @@
 // human-visible answers and the machine-readable feed never drift.
 
 export const aiTagline =
-  "stella is an open-source legal workspace and data stack: matters, documents, and Word editing connected to case law, company registries, and an AI agent that works across them. Self-hostable, usage-billed AI, no lock-in.";
+  "stella is an open-source legal workspace and data stack: matters, documents, and Word editing connected to case law, company registries, and AI that works across them. Self-hostable, usage-billed AI, no lock-in.";
 
 // A fuller prose overview for machine-readable feeds (llms-full.txt). Keep it
 // factual and self-contained: it may be ingested without surrounding context.
 export const aiOverview = [
-  "stella is an open-source legal workspace and data stack for legal teams, currently in beta. The workspace covers matters, documents (including Word .docx editing), document review, research, and an AI agent in one place.",
-  "The data stack is what sets stella apart from a general document tool: a case-law reader built on the Legal Atlas ingestion stack for official public legal sources, and typed clients for national company and commercial registries, including ARES (Czechia), Companies House (UK), SEC EDGAR (US), KRS (Poland), PRH (Finland), and VIES (EU VAT). The AI agent can pull from matters, files, and these data sources directly, with approvals and source previews.",
+  "stella is an open-source legal workspace and data stack for legal teams, currently in beta. The workspace covers matters, documents (including Word .docx editing), document review, research, and AI in one place.",
+  "The data stack is what sets stella apart from a general document tool: a case-law reader built on the Legal Atlas ingestion stack for official public legal sources, and typed clients for national company and commercial registries, including ARES (Czechia), Companies House (UK), SEC EDGAR (US), KRS (Poland), PRH (Finland), and VIES (EU VAT). AI can pull from matters, files, and these data sources directly, with approvals and source previews.",
   "The core workspace (matters, documents, and search) is free to use. AI-powered review, research, and drafting are billed by usage and are currently bring-your-own-key (BYOK), so AI requests go to the provider you configure under that provider's terms.",
   "stella is open source under Apache-2.0 and can run on your own infrastructure or on the managed cloud. It uses standard formats with full export, so there is no lock-in, and self-hosted deployments carry no seat licences. AI outputs are grounded by citations traceable back to the source text, and sensitive material can be anonymized before AI workflows.",
 ] as const;
@@ -20,17 +20,17 @@ export const aiFaqs = [
   {
     question: "What is stella?",
     answer:
-      "stella is an open-source legal workspace and data stack. The workspace covers matters, documents (including Word .docx editing), document review, research, and an AI agent; the data stack adds a case-law reader for official public legal sources and typed access to national company registries such as ARES, Companies House, and SEC EDGAR. It is built for legal teams that want control over their tooling and data: open source, self-hostable, and exportable.",
+      "stella is an open-source legal workspace and data stack. The workspace covers matters, documents (including Word .docx editing), document review, research, and AI; the data stack adds a case-law reader for official public legal sources and typed access to national company registries such as ARES, Companies House, and SEC EDGAR. It is built for legal teams that want control over their tooling and data: open source, self-hostable, and exportable.",
   },
   {
     question: "What data sources does stella connect to?",
     answer:
-      "stella includes a case-law reader built on its Legal Atlas ingestion stack for official public legal sources, plus typed clients for national company and commercial registries, including ARES (Czechia), Companies House (UK), SEC EDGAR (US), KRS (Poland), PRH (Finland), and VIES (EU VAT). The AI agent can pull from these sources directly inside a matter, with citations.",
+      "stella includes a case-law reader built on its Legal Atlas ingestion stack for official public legal sources, plus typed clients for national company and commercial registries, including ARES (Czechia), Companies House (UK), SEC EDGAR (US), KRS (Poland), PRH (Finland), and VIES (EU VAT). AI can pull from these sources directly inside a matter, with citations.",
   },
   {
-    question: "What can the stella AI agent do?",
+    question: "What can stella AI do?",
     answer:
-      "The agent chats over your matters, files, connected registries, and tools, with approvals and source previews so you can see where every answer comes from. It also powers Tabular Review, which extracts structured answers from large document sets into matter-scoped review tables for due diligence, discovery, and research.",
+      "AI answers questions about your matters, files, connected registries, and tools, with approvals and source previews so you can see where every answer comes from. It also powers Tabular Review, which extracts structured answers from large document sets into matter-scoped review tables for due diligence, discovery, and research.",
   },
   {
     question: "Does stella have document templates?",
@@ -65,6 +65,6 @@ export const aiFaqs = [
   {
     question: "Does stella work with AI agents?",
     answer:
-      "Yes. stella supports the Model Context Protocol (MCP) and a CLI, plus anonymization so agents can work with material without exposing names or identifying details. AI outputs are grounded by citations traceable back to the source text.",
+      "Yes. stella supports the Model Context Protocol (MCP) and a CLI. An anonymized endpoint replaces the names and other details it finds before an agent sees them. AI outputs are grounded by citations traceable back to the source text.",
   },
 ] as const;

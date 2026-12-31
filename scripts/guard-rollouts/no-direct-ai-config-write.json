@@ -1,8 +1,7 @@
 {
   "id": "no-direct-ai-config-write",
   "rules": ["no-direct-ai-config-write/no-direct-ai-config-write"],
-  "type": "changed-lines",
-  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

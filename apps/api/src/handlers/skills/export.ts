@@ -15,7 +15,10 @@ import {
   withSkillOriginals,
   writeSkillPackageArchive,
 } from "@/api/lib/agent-skills/skill-export";
-import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
+import {
+  skillReadOptions,
+  skillStateQuery,
+} from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -89,6 +92,7 @@ export const createSkillExport = (
   createSafeRootHandler(
     config,
     async function* ({
+      memberRole,
       params: { skillId },
       query: { format, includeText, state, textCursor },
       recordAuditEvent,
@@ -105,7 +109,7 @@ export const createSkillExport = (
             await loadSkillPackageSource(tx, {
               organizationId,
               skillId,
-              state,
+              ...skillReadOptions(memberRole, state),
               userId: user.id,
             }),
         ),

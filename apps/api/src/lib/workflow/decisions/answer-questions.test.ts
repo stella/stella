@@ -49,6 +49,7 @@ const decisionsFor = async (
       ),
     );
   const { decisions } = await decideMany({
+    usageMetering: "no_organization",
     id: "test.answer-questions",
     dataClass: "customer",
     orgAIConfig: null,
@@ -429,6 +430,7 @@ describe("decodeSystemOneAnswers", () => {
       questions: [contractType],
     });
     const { decisions } = await decideMany({
+      usageMetering: "no_organization",
       id: "test.answer-questions.generative",
       dataClass: "customer",
       orgAIConfig: null,
@@ -854,6 +856,7 @@ describe("decodeSystemOneAnswers", () => {
       questions: [contractType],
     });
     const { decisions } = await decideMany({
+      usageMetering: "no_organization",
       id: "test.answer-questions",
       dataClass: "customer",
       orgAIConfig: null,

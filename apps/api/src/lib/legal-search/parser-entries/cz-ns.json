@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS",
   "key": "cz-ns",
-  "parserVersion": 40,
+  "parserVersion": 42,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Keep body tables without a hidden role while preserving role related-proceedings on the publisher metadata table."
+    "reason": "Read the presiding judge only from a signature line, not from a sentence that names another judge as presiding a senate."
   }
 }

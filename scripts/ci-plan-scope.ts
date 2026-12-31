@@ -17,6 +17,13 @@ import {
   requiresLandingBuild,
   requiresPackageChecks,
 } from "./ci-package-scope";
+import {
+  ENTRY_SCOPED_OUTPUTS,
+  gitIsAncestor,
+  narrowToEntry,
+  readBranchRules,
+  resolveEntryBase,
+} from "./ci-queue-entry-scope";
 import { cachedForRepository } from "./ci-repository-cache";
 import {
   isNonRuntimeSourceFile,
@@ -661,6 +668,11 @@ export const STACK_REDACTION_BROWSER_INPUTS = [
   ".github/workflows/ci.yml",
 ] as const;
 
+const RUST_SETUP_INPUTS = [
+  ".github/actions/setup-rust/*",
+  "scripts/retry.sh",
+] as const;
+
 export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "VERSION",
   "apps/desktop/*",
@@ -682,7 +694,7 @@ export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "scripts/check-api-deployment.ts",
   "scripts/check-release-publication-source.sh",
   "scripts/gh-retry.sh",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/build-desktop-dmg.sh",
   ".github/actions/desktop-windows-build/*",
   ".github/workflows/release-desktop.yml",
@@ -787,6 +799,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/desktop-runner.fixtures.json",
   "packages/agent-engine/src/sidecar/protocol.fixtures.json",
   "packages/api-contract/src/desktop-edit-file-types.ts",
+  "packages/api-contract/src/desktop-edit-responses.fixtures.json",
   "packages/api-contract/src/desktop-registry.ts",
   "packages/api-contract/src/desktop-rpc.gen.ts",
   "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
@@ -834,6 +847,8 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/case-law-analysis-codes.ts",
   "packages/api-contract/src/case-law-analysis.ts",
   "packages/api-contract/src/case-law-research.ts",
+  "packages/api-contract/src/chat-agent-permission-subject.ts",
+  "packages/api-contract/src/chat-agent-permissions.ts",
   "packages/api-contract/src/chat-cell-citation.ts",
   "packages/api-contract/src/chat-corpus-scope.ts",
   "packages/api-contract/src/chat-decision-passage-link.ts",
@@ -935,7 +950,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/test-windows-primitives.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/rust-source-mask.ts",
   "scripts/source-line-number.ts",
 ];
@@ -1028,6 +1043,8 @@ const wideScope = (input: ChangedFileScopeInput): Record<string, string> => {
     web_build_required: TRUE,
     web_image_smoke_required: TRUE,
     windows_scripts_required: TRUE,
+    windows_cli_required: TRUE,
+    windows_installer_required: TRUE,
     desktop_windows_dry_run_required: bool(desktopWindowsDryRun),
   };
 };
@@ -1151,6 +1168,8 @@ const deriveScopeFacts = (
         web_build_required: FALSE,
         web_image_smoke_required: FALSE,
         windows_scripts_required: FALSE,
+        windows_cli_required: FALSE,
+        windows_installer_required: FALSE,
         desktop_windows_dry_run_required: FALSE,
       },
     } as const;
@@ -1450,6 +1469,8 @@ export const OUTPUT_ORDER = [
   "web_build_required",
   "web_image_smoke_required",
   "windows_scripts_required",
+  "windows_cli_required",
+  "windows_installer_required",
   "desktop_windows_dry_run_required",
 ] as const;
 
@@ -1463,6 +1484,58 @@ const scopeRule = (
   evaluate: (facts: NormalScopeFacts) => string,
 ) =>
   facts.type === "override" ? (facts.outputs[output] ?? "") : evaluate(facts);
+
+/**
+ * The standalone CLI and the scripts its compile runs first, without the API
+ * sources these read. windows-cli-inputs.test.ts compares it with the imports.
+ */
+const WINDOWS_CLI_INPUTS = [
+  "packages/cli/src/*",
+  "packages/cli/scripts/*",
+  "packages/cli/package.json",
+  "packages/agent-input/src/*",
+  "packages/api-contract/src/*",
+  "packages/collections/src/*",
+  "packages/decision-reader/package.json",
+  "packages/fetch/src/*",
+  "packages/html/src/*",
+  "packages/stable-stringify/src/*",
+  "packages/mcp-apps/scripts/*",
+  "packages/mcp-apps/src/*",
+  "packages/portable-path/src/*",
+  "packages/runtime-mode/src/*",
+  "packages/scripts/src/*",
+  "packages/sha256/src/*",
+  "packages/ui/package.json",
+  "scripts/prepare-mcp-apps.ts",
+  "scripts/mcp-app-build-inputs.ts",
+  "scripts/generated-files.ts",
+  "scripts/generated-artifacts.ts",
+  "scripts/capability-catalog*.ts",
+  "scripts/check-mcp-generated-tracking.ts",
+  "apps/api/scripts/export-capability-catalog.ts",
+  "apps/api/scripts/generate-capability-runtime.ts",
+  "apps/api/scripts/generate-mcp-app-contracts.ts",
+  "package.json",
+  "bun.lock",
+  ".github/workflows/ci.yml",
+  ".github/workflows/publish-npm.yml",
+] as const;
+
+/** A test is compiled into no executable and run by no step of its build. */
+export const isWindowsCliInput = (file: string): boolean =>
+  !/\.test\.tsx?$/u.test(file) && anyMatches([file], WINDOWS_CLI_INPUTS);
+
+const changesWindowsCli = ({ files }: NormalScopeFacts): boolean =>
+  files.some(isWindowsCliInput);
+
+/** What puts the CLI on a Windows machine, and the tests that run it there. */
+const WINDOWS_INSTALLER_INPUTS = [
+  "apps/landing/public/install.ps1",
+  "scripts/ci/test-windows-installer.ps1",
+  "packages/cli/src/commands/update.ts",
+  "packages/cli/src/commands/update.test.ts",
+] as const;
 
 export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
@@ -1687,6 +1760,7 @@ export const OUTPUT_RULES = {
           "apps/api/src/scripts/*",
           "scripts/rehearse-migration-upgrade.sh",
           "scripts/resolve-promoted-release.ts",
+          "scripts/migration-rehearsal-base.ts",
           "scripts/migration-rehearsal-db.ts",
           "scripts/migration-rehearsal-startup-refusal.ts",
           ".github/workflows/ci.yml",
@@ -1717,6 +1791,7 @@ export const OUTPUT_RULES = {
           "apps/mobile/app.config.ts",
           "apps/mobile/package.json",
           "apps/mobile/scripts/configure-android.sh",
+          "apps/mobile/scripts/test-android-keyboard.sh",
           "patches/*",
         ]),
       ),
@@ -1783,6 +1858,7 @@ export const OUTPUT_RULES = {
           "packages/pst-reader/*",
           "packages/recording-wasm/*",
           "packages/pdf-engine/*",
+          ...RUST_SETUP_INPUTS,
           "scripts/ci/prepare-wasm-rust.sh",
           "scripts/ci/wasm-locks.ts",
           "scripts/ci/wasm-rust.sh",
@@ -1868,22 +1944,48 @@ export const OUTPUT_RULES = {
       ),
     ),
   windows_scripts_required: (facts) =>
-    scopeRule(facts, "windows_scripts_required", ({ p }) =>
+    scopeRule(facts, "windows_scripts_required", (scope) =>
       bool(
-        p([
-          "*.ps1",
-          "scripts/ci/check-powershell-scripts.ts",
-          "packages/scripts/*",
-          // The agent's process tree on Windows, which only runs there.
-          "packages/agent-engine/src/harness/process-tree.ts",
-          "packages/agent-engine/src/harness/windows-process-job*.ts",
-          "scripts/ci/test-windows-scripts.ps1",
-          "scripts/ci-install*.ts",
-          "package.json",
-          "bun.lock",
-          ".github/workflows/ci.yml",
-        ]),
+        changesWindowsCli(scope) ||
+          scope.p([
+            ...WINDOWS_INSTALLER_INPUTS,
+            "*.ps1",
+            "scripts/ci/check-powershell-scripts.ts",
+            "packages/scripts/*",
+            "packages/portable-path/*",
+            "apps/api/scripts/lib/compiler-input-stamp*.ts",
+            // The agent's process tree on Windows, which only runs there.
+            "packages/agent-engine/src/harness/process-tree.ts",
+            "packages/agent-engine/src/harness/windows-process-job*.ts",
+            // The folders the pinned Codex reports there.
+            "packages/agent-engine/scripts/fake-codex-app-server.ts",
+            "packages/agent-engine/src/harness/codex/adapter.ts",
+            "packages/agent-engine/src/harness/codex/adapter.test.ts",
+            "packages/agent-engine/src/harness/codex/permissions-in-effect*.ts",
+            "packages/agent-engine/src/harness/codex/thread.ts",
+            "apps/desktop/src-tauri/harness/releases.gen.json",
+            "scripts/ci/install-windows-codex.sh",
+            "scripts/ci/test-windows-scripts.ps1",
+            "scripts/ci-install*.ts",
+            "scripts/desktop-starts/assets.py",
+            "scripts/retry.sh",
+            "package.json",
+            "bun.lock",
+            ".github/workflows/ci.yml",
+          ]),
       ),
+    ),
+  windows_cli_required: (facts) =>
+    scopeRule(facts, "windows_cli_required", (scope) =>
+      bool(
+        // The update test needs the workspace and sources of the compile.
+        changesWindowsCli(scope) ||
+          scope.p(["packages/cli/src/commands/update.test.ts"]),
+      ),
+    ),
+  windows_installer_required: (facts) =>
+    scopeRule(facts, "windows_installer_required", (scope) =>
+      bool(scope.p(WINDOWS_INSTALLER_INPUTS)),
     ),
   desktop_windows_dry_run_required: (facts) =>
     scopeRule(
@@ -1965,14 +2067,13 @@ const git = (args: readonly string[]) => {
   return result.exitCode === 0 ? result.stdout : undefined;
 };
 
-if (import.meta.main) {
+/** The scope of everything that changed between `baseRef` and HEAD. */
+const scopeSince = (baseRef: string) => {
   const eventName = Bun.env["EVENT_NAME"] ?? "";
   const heavyOnly = (Bun.env["HEAVY_ONLY"] ?? "false") === TRUE;
   let comparisonBase = "";
   let scopeUnknown = false;
   let changedFiles: string[] = [];
-  const baseRef =
-    Bun.env["BASE_SHA"] || `origin/${Bun.env["BASE_REF"] ?? "main"}`;
   if (eventName !== "workflow_dispatch" && !heavyOnly) {
     const mergeBase = git(["merge-base", baseRef, "HEAD"]);
     if (mergeBase === undefined) {
@@ -1994,12 +2095,6 @@ if (import.meta.main) {
       }
     }
   }
-  const runnerTemp = Bun.env["RUNNER_TEMP"] ?? ".";
-  mkdirSync(runnerTemp, { recursive: true });
-  writeFileSync(
-    path.join(runnerTemp, "api-test-changed-paths"),
-    changedFiles.length === 0 ? "" : `${changedFiles.join("\0")}\0`,
-  );
   const resolved =
     changedFiles.length === 0
       ? undefined
@@ -2020,6 +2115,56 @@ if (import.meta.main) {
     headRepoFork: Bun.env["HEAD_REPO_FORK"] === TRUE,
     versionChangedInHead,
   });
+  return { scope, changedFiles, comparisonBase };
+};
+
+/** Drops the desktop jobs only the entries ahead in the merge queue need. */
+const scopeForEntry = (target: ReturnType<typeof scopeSince>) => {
+  const entryBase = Bun.env["ENTRY_BASE_SHA"] ?? "";
+  if (ENTRY_SCOPED_OUTPUTS.every((output) => target.scope[output] !== TRUE)) {
+    if (entryBase !== "") {
+      console.log(
+        `Desktop jobs: none needed since the target base ${target.comparisonBase}; the entry ahead is ${entryBase}.`,
+      );
+    }
+    return target.scope;
+  }
+  const resolved = resolveEntryBase({
+    eventName: Bun.env["EVENT_NAME"] ?? "",
+    entryBase,
+    targetBase: target.comparisonBase,
+    isAncestor: gitIsAncestor,
+    readRules: () => readBranchRules(Bun.env),
+  });
+  if (resolved.type === "target") {
+    console.log(
+      `Desktop jobs compare against the target base ${target.comparisonBase}, not the entry ahead ${entryBase || "(none)"}: ${resolved.reason}.`,
+    );
+    return target.scope;
+  }
+  const scope = narrowToEntry(target.scope, scopeSince(resolved.base).scope);
+  const outcome = ENTRY_SCOPED_OUTPUTS.map(
+    (output) => `${output} ${target.scope[output]} -> ${scope[output]}`,
+  ).join(", ");
+  console.log(
+    `Desktop jobs compare against the entry ahead ${resolved.base}: ${outcome}.`,
+  );
+  return scope;
+};
+
+if (import.meta.main) {
+  const target = scopeSince(
+    Bun.env["BASE_SHA"] || `origin/${Bun.env["BASE_REF"] ?? "main"}`,
+  );
+  const runnerTemp = Bun.env["RUNNER_TEMP"] ?? ".";
+  mkdirSync(runnerTemp, { recursive: true });
+  writeFileSync(
+    path.join(runnerTemp, "api-test-changed-paths"),
+    target.changedFiles.length === 0
+      ? ""
+      : `${target.changedFiles.join("\0")}\0`,
+  );
+  const scope = scopeForEntry(target);
   const output = `${scopeOutputLines(scope).join("\n")}\n`;
   writeFileSync(
     path.join(runnerTemp, "changed-scope.json"),

@@ -33,6 +33,7 @@ const emptyDelta = {
 const finding = (overrides: Record<string, unknown> = {}) => ({
   positionId: "pos-1",
   proposedText: null,
+  replacedBlockId: null,
   targetCitations: [{ blockId: "p-1" }],
   delta: emptyDelta,
   ...overrides,
@@ -63,6 +64,24 @@ describe("findGradingViolations", () => {
         }),
       ]),
     ).toEqual([]);
+  });
+
+  test("a replaced block must exist and be cited", () => {
+    const reasonsFor = (replacedBlockId: string, blockIds: string[]) =>
+      violations([
+        finding({
+          replacedBlockId,
+          targetCitations: blockIds.map((blockId) => ({ blockId })),
+        }),
+      ]).flatMap(({ reasons }) => reasons);
+
+    expect(reasonsFor("p-1", ["p-1"])).toEqual([]);
+    expect(reasonsFor("p-1", [])).toEqual([
+      "replacedBlockId is p-1, which targetCitations does not list; name a cited block, or null.",
+    ]);
+    expect(reasonsFor("p-404", ["p-1"])).toEqual([
+      "cites p-404, which the target document has no block for; cite only block ids of the target.",
+    ]);
   });
 
   test("a position without an answer is asked again", () => {

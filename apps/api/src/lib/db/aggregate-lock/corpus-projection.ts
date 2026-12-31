@@ -13,6 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { lifecycleIn, lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexGenerations,
@@ -37,8 +38,6 @@ import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   type CorpusProjectionAppendGateOptions,
-  lifecycleIn,
-  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 
 import { type ExecuteTransaction, withAggregateLock } from "../aggregate-lock";

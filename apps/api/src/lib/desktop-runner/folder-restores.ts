@@ -8,7 +8,6 @@ import {
   isNotNull,
   isNull,
   ne,
-  notInArray,
   or,
   type SQL,
   sql,
@@ -16,14 +15,12 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import {
-  CHAT_LOCAL_FILES_UNDONE_METADATA_KEY,
-  type ChatLocalFilesUndoComputerRefusal,
-  type ChatLocalFilesUndoConversation,
-  type ChatLocalFilesUndoFiles,
-  type ChatLocalFilesUndone,
-  type ChatLocalFilesUndoRefusal,
-  type ChatLocalFilesUndoState,
+import type {
+  ChatLocalFilesUndoComputerRefusal,
+  ChatLocalFilesUndoConversation,
+  ChatLocalFilesUndoFiles,
+  ChatLocalFilesUndoRefusal,
+  ChatLocalFilesUndoState,
 } from "@stll/api-contract/chat-local-files-undo";
 import {
   DESKTOP_RUNNER_CHECKPOINT_EVENT,
@@ -31,6 +28,7 @@ import {
   type DesktopRunnerFolderRestoreOutcome,
 } from "@stll/api-contract/desktop-runner";
 
+import { lifecycleNotIn } from "@/api/db/literal-comparison";
 import {
   chatMessages,
   chatTurns,
@@ -45,6 +43,7 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { CHAT_TURN_RUN_ENDING_STATUSES } from "@/api/lib/chat/turn-status";
 import {
@@ -220,7 +219,7 @@ const readThreadBusy = async (
     .where(
       and(
         eq(chatTurns.threadId, threadId),
-        notInArray(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
+        lifecycleNotIn(chatTurns.status, CHAT_TURN_RUN_ENDING_STATUSES),
       ),
     )
     .limit(1);
@@ -937,11 +936,6 @@ export const settleFolderRestore = async (
       // transaction: the page renders it from the message it already reads,
       // after newer turns and a move to the cloud alike. Only the server
       // writes this key; incoming client metadata never carries it.
-      const marker = {
-        [CHAT_LOCAL_FILES_UNDONE_METADATA_KEY]: {
-          at: now.toISOString(),
-        } satisfies ChatLocalFilesUndone,
-      };
       // The answers of the turns whose runs the restore undid: the target
       // run's and every later run's of the thread in the same folder. No
       // upper bound is needed, nor one sampled by a clock: the request found
@@ -965,16 +959,14 @@ export const settleFolderRestore = async (
         )
         .innerJoin(chatTurns, eq(chatTurns.id, runs.chatTurnId))
         .where(eq(restores.id, restoreId));
-      const answers = await tx
-        .update(chatMessages)
-        .set({
-          content: sql`jsonb_set(${chatMessages.content}, '{metadata}', coalesce(${chatMessages.content} -> 'metadata', '{}'::jsonb) || ${JSON.stringify(marker)}::text::jsonb)`,
-        })
-        .where(inArray(chatMessages.id, undoneAnswers))
-        .returning({
-          id: chatMessages.id,
-          workspaceId: chatMessages.workspaceId,
-        });
+      const answers = await changeStoredMessageContentOnTx({
+        change: {
+          type: "local-files-undone",
+          answers: inArray(chatMessages.id, undoneAnswers),
+          undone: { at: now.toISOString() },
+        },
+        tx,
+      });
       if (answers.length === 0) {
         // Turns stopped before they answered keep no answer to mark; the
         // restore still settles, and the folder is back as it was.

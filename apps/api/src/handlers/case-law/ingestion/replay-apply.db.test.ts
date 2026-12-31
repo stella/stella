@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,
@@ -38,6 +38,7 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { approveMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
 import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
@@ -54,6 +55,7 @@ import {
   caseLawCitations,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
   caseLawSources,
   corpusIndexProjectionIntents,
@@ -105,6 +107,7 @@ import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-storage";
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   openRawSourceWriteWindow,
@@ -237,6 +240,108 @@ const textChangingAdapter = stubAdapter((stored) => ({
     documentAst: EMPTY_AST,
   }),
 }));
+
+test("only a proved older spelling rewrites an attached docket", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const collectionId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values([
+    { id: sourceId, adapterKey: ADAPTER_KEYS.CZ_UOHS, name: "ÚOHS" },
+    { id: collectionId, adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA, name: "Sbírka" },
+  ]);
+  const id = createSafeId<"caseLawDecision">();
+  const identity = {
+    court: "Úřad pro ochranu hospodářské soutěže",
+    country: "CZE",
+    language: "cs",
+    sourceDocumentId: "12345",
+  } as const;
+  const prior = "S0123&#x2F;2021";
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    ...identity,
+    caseNumber: prior,
+    sourceRawS3Key: STORED_KEY_PLACEHOLDER,
+    sourceRawContentType: "text/html",
+    sourceHash: "prior",
+    metadata: {},
+  });
+  await db.insert(caseLawHeldDecisionAttachments).values({
+    sourceId: collectionId,
+    sourceDocumentId: "9586",
+    hostDecisionId: id,
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    sourceHash: "0".repeat(64),
+    observedAt: new Date("2021-06-10"),
+    observationOrder: 1n,
+    sourceRawS3Key: "case-law/raw/collection/9586",
+  });
+  const read = async () =>
+    await db.select().from(caseLawDecisions).where(eq(caseLawDecisions.id, id));
+  const attachment = async () =>
+    await db
+      .select()
+      .from(caseLawHeldDecisionAttachments)
+      .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionId));
+  const before = await read();
+  const held = await attachment();
+  const sourceLease = await acquireCaseLawSourceIngestionLease({
+    scopedDb,
+    sourceId,
+  });
+  if (!sourceLease) {
+    panic("Expected a free source lease");
+  }
+  const result = plainTextIngestionResult({
+    ...identity,
+    caseNumber: "S0123/2021",
+    rawHash: "changed",
+    parserVersion: 5,
+    fulltext: NEW_PARSER_TEXT,
+    documentAst: EMPTY_AST,
+    ...splitStoredDecisionTextMetadata({}),
+  });
+  const run = async (proof: { legacyCaseNumber?: string }) => {
+    const rows: ReplayRowReport[] = [];
+    await replayCaseLawSource({
+      adapter: stubAdapter(() => ({ type: "parsed", result, ...proof })),
+      scopedDb,
+      sourceId,
+      sourceLease,
+      fieldPreview: false,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      bound: { type: "all" },
+      pageSize: 10,
+      readStoredRaw: async () =>
+        await Promise.resolve(new TextEncoder().encode(STORED_PAYLOAD)),
+      recordRow: async (row) => {
+        rows.push(row);
+        await Promise.resolve();
+      },
+    });
+    return rows;
+  };
+  try {
+    expect(await run({})).toMatchObject([
+      {
+        outcome: REPLAY_ROW_OUTCOME.REJECTED,
+        rejection: "identity-mismatch",
+        detail: expect.stringContaining("attached record"),
+      },
+    ]);
+    expect(await read()).toEqual(before);
+    expect(await attachment()).toEqual(held);
+    expect(await run({ legacyCaseNumber: prior })).toMatchObject([
+      { outcome: REPLAY_ROW_OUTCOME.APPLIED },
+    ]);
+    expect(await read()).toMatchObject([
+      { id, caseNumber: result.caseNumber, fulltext: NEW_PARSER_TEXT },
+    ]);
+    expect(await attachment()).toEqual(held);
+  } finally {
+    await sourceLease.release();
+  }
+});
 
 test("a writing replay goes through the pipeline, and replaying again converges", async () => {
   const sourceId = createSafeId<"caseLawSource">();
@@ -695,61 +800,76 @@ const storedDocumentOf = async (id: SafeId<"caseLawDecision">) => {
   return row;
 };
 
-test("missing stored document capture keeps existing text even when rejected-document withdrawal is enabled", async () => {
-  const { id, sourceId } = await insertRowHoldingAPage({
-    label: "metadata-only",
-  });
-  await db
-    .update(caseLawDecisions)
-    .set({
-      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-    })
-    .where(eq(caseLawDecisions.id, id));
-  const before = await storedDocumentOf(id);
-  const sourceLease = await acquireCaseLawSourceIngestionLease({
-    scopedDb,
-    sourceId,
-  });
-  if (sourceLease === null) {
-    panic("Expected a source ingestion lease for metadata-only replay");
-  }
-  try {
-    const run = await replayCaseLawSource({
-      fieldPreview: false,
-      adapter: metadataOnlyAdapter,
+test.each([
+  REPLAY_REJECTION_POLICY.REPORT,
+  REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+])(
+  "missing stored document capture keeps the text and the read outcome under the %s policy",
+  async (rejectionPolicy) => {
+    const readOutcome = { type: "refused", scope: "document", status: 403 };
+    const { id, sourceId } = await insertRowHoldingAPage({
+      label: "metadata-only",
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        metadata: {
+          celex: "62026CJ0011",
+          [READ_OUTCOME_METADATA_KEY]: readOutcome,
+        },
+      })
+      .where(eq(caseLawDecisions.id, id));
+    const before = await storedDocumentOf(id);
+    expect(before).toMatchObject({
+      fulltext: STORED_PAGE_TEXT,
+      metadata: { [READ_OUTCOME_METADATA_KEY]: readOutcome },
+    });
+    const sourceLease = await acquireCaseLawSourceIngestionLease({
       scopedDb,
       sourceId,
-      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-      readStoredRaw: async () =>
-        new TextEncoder().encode(
-          encodeSourceRawEnvelope({
-            listing: JSON.stringify({
-              documentId: "7964d54e-6708-48e9-92cc-5cc400aab1e3",
-              mkRSAPNumberOfFile: "PL. ÚS 4/2020",
-              mkDateOfDecision: "03/12/2020 00:00:00",
-              mkFormOfDecision: "Nález",
-            }),
-          }),
-        ),
-      sourceLease,
-      bound: { type: "at-most", limit: 10 },
-      pageSize: 10,
-      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
     });
-    if (run.type !== "ran") {
-      panic("Expected metadata-only replay to run");
+    if (sourceLease === null) {
+      panic("Expected a source ingestion lease for metadata-only replay");
     }
-    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
-    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
-    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(0);
-    expect(
-      run.report.rejections[STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA],
-    ).toBe(1);
-    expect(await storedDocumentOf(id)).toEqual(before);
-  } finally {
-    await sourceLease.release();
-  }
-});
+    try {
+      const run = await replayCaseLawSource({
+        fieldPreview: false,
+        adapter: metadataOnlyAdapter,
+        scopedDb,
+        sourceId,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: async () =>
+          new TextEncoder().encode(
+            encodeSourceRawEnvelope({
+              listing: JSON.stringify({
+                documentId: "7964d54e-6708-48e9-92cc-5cc400aab1e3",
+                mkRSAPNumberOfFile: "PL. ÚS 4/2020",
+                mkDateOfDecision: "03/12/2020 00:00:00",
+                mkFormOfDecision: "Nález",
+              }),
+            }),
+          ),
+        sourceLease,
+        bound: { type: "at-most", limit: 10 },
+        pageSize: 10,
+        rejectionPolicy,
+      });
+      if (run.type !== "ran") {
+        panic("Expected metadata-only replay to run");
+      }
+      expect(run.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+      expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
+      expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(0);
+      expect(
+        run.report.rejections[STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA],
+      ).toBe(1);
+      expect(await storedDocumentOf(id)).toEqual(before);
+    } finally {
+      await sourceLease.release();
+    }
+  },
+);
 
 test("a row that re-parses to no document keeps its text unless asked", async () => {
   const { id, sourceId } = await insertRowHoldingAPage({ label: "rejected" });
@@ -2379,7 +2499,7 @@ test("replay updates exactly changed rows and produces content-free terminal res
   `);
   await assertProperty(
     "replay updates exactly changed rows and produces content-free terminal results",
-    fc.asyncProperty(
+    fc.property(
       fc
         .tuple(
           fc.constant("changed"),

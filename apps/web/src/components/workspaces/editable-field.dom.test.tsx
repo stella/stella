@@ -196,13 +196,15 @@ for (const initial of [12, null]) {
       edit(reverted);
       await waitFor(() => expect(client.isMutating()).toBe(2));
       expect(writes).toHaveLength(1);
-      first.resolve(undefined);
+      const savedFieldId = Bun.randomUUIDv7();
+      first.resolve(Response.json({ fieldId: savedFieldId }));
       await waitFor(() => expect(writes).toHaveLength(2));
       expect(writes).toEqual(
         [valueOf(19), initial === null ? null : valueOf(initial)].map(
-          (content) => ({
+          (content, index) => ({
             entityId,
             propertyId: property.id,
+            expectedFieldId: index === 0 ? "empty" : savedFieldId,
             content,
           }),
         ),
@@ -335,6 +337,7 @@ test("selecting a second tag before the first save settles keeps both selections
       ["Review", "Urgent"].map((option) => ({
         entityId,
         propertyId: property.id,
+        expectedFieldId: "empty",
         content: {
           type: "multi-select-change",
           version: 1,

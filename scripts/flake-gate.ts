@@ -45,6 +45,7 @@ import {
 } from "./changed-test-helpers";
 import { testFailures } from "./ci-failure-digest";
 import { parseBunTestScript } from "./flake-gate-command";
+import { createFailureRecorder, NO_ERROR_BLOCK } from "./flake-gate-failures";
 import {
   cleanupCapability,
   type FlakeCleanup,
@@ -59,6 +60,10 @@ import {
   type RustTarget,
   selectRustTargets,
 } from "./flake-gate-rust";
+import {
+  FLAKE_REPORT_EVIDENCE,
+  type FlakeReportFile,
+} from "./flaky-test-evidence";
 import { guardEnforcesFile } from "./guard-rollouts";
 import {
   encodePlanFileList,
@@ -459,6 +464,9 @@ export type Report = {
   firstSeed?: number;
   hasLoad?: boolean;
 };
+export const hasFailedTests = ({ results }: Report): boolean =>
+  results.some(({ failedTests }) => Object.keys(failedTests).length > 0);
+
 const NEVER_REPEATED_IN_PROCESS = "never run twice in one process";
 /** A changed Bun file the gate did not run missed the in-process check too. */
 const skippedCoverage = ({ file, reason }: Skipped) =>
@@ -587,7 +595,7 @@ export const renderReport = (report: Report) =>
         }
         const named = Object.entries(failureDetails).map(
           ([name, detail]) =>
-            `- \`${markdown(file)}\` › ${markdown(name)}: ${markdown(detail || "no assertion line printed")}`,
+            `- \`${markdown(file)}\` › ${markdown(name)}: ${markdown(detail)}`,
         );
         if (onePassOverMemory !== undefined) {
           named.push(
@@ -669,6 +677,11 @@ export type RunOutcome =
       ranTests: boolean;
       failedTests: readonly string[];
       failureDetails?: readonly { name: string; detail: string }[];
+      /** The failed tests of Bun's own report, none when it left no report.
+       *  Unlike the output it holds nothing that a test printed. */
+      reportedFailures?: readonly string[];
+      /** More tests failed than `failedTests` names. */
+      hasMoreFailures?: boolean;
       /** The report says that every failure was a test out of time. */
       onlyRanOutOfTime?: boolean;
       /** The peak memory the API runner reported, and its budget for one pass. */
@@ -787,6 +800,8 @@ type ExecutionOutcomeOptions = {
   cases?: readonly JunitTestCase[] | undefined;
   kind: TrialKind;
   outcome: FlakeProcessOutcome;
+  /** Each failed test's error, read from all of the trial's output. */
+  errors?: ReadonlyMap<string, string>;
 } & Pick<RunOptions, "onDeadline" | "onFailureOutput">;
 
 const executionOutcome = ({
@@ -794,6 +809,7 @@ const executionOutcome = ({
   cases,
   kind,
   outcome,
+  errors = new Map(),
   onFailureOutput,
   onDeadline,
 }: ExecutionOutcomeOptions): Extract<RunOutcome, { type: "executed" }> => {
@@ -820,14 +836,21 @@ const executionOutcome = ({
     case "postgres":
     case "web": {
       ranTests = /\b[1-9]\d* (?:pass|fail)\b/u.test(output);
-      const failures = testFailures(output.split("\n"));
-      failedTests = [...new Set(failures.map(({ name }) => name))];
-      failureDetails = failures.map(({ name, detail }) => ({
+      // The outcome holds only the end of the output, so a failure that more
+      // than that followed is known from its recorded error alone.
+      const listed = testFailures(output.split("\n"));
+      const listedNames = new Set(listed.map(({ name }) => name));
+      const unlisted = [...errors.keys()]
+        .filter((name) => !listedNames.has(name))
+        .map((name) => ({ name, detail: [] }));
+      failedTests = [...listedNames.union(errors)];
+      failureDetails = [...listed, ...unlisted].map(({ name, detail }) => ({
         name,
         detail:
-          detail.find((line) => /\berror\b|Expected|Received/u.test(line)) ??
-          detail.at(0) ??
-          "",
+          errors.get(name) ||
+          (detail.find((line) => /\berror\b|Expected|Received/u.test(line)) ??
+            detail.at(0) ??
+            NO_ERROR_BLOCK),
       }));
       break;
     }
@@ -888,7 +911,7 @@ const recordFailure = (
   // name the failure.
   const details =
     outcome.failureDetails ??
-    outcome.failedTests.map((name) => ({ name, detail: "" }));
+    outcome.failedTests.map((name) => ({ name, detail: NO_ERROR_BLOCK }));
   if (details.length === 0) {
     result.unnamedFailureStatus = outcome.status;
     return;
@@ -898,7 +921,7 @@ const recordFailure = (
     ...Object.fromEntries(
       [...Map.groupBy(details, ({ name }) => name)].map(([name, failures]) => [
         name,
-        failures.map(({ detail }) => detail).join("; "),
+        [...new Set(failures.map(({ detail }) => detail))].join("; "),
       ]),
     ),
     ...result.failureDetails,
@@ -907,19 +930,30 @@ const recordFailure = (
 
 type ExecutedOutcome = Extract<RunOutcome, { type: "executed" }>;
 
+const failedCases = (cases: readonly JunitTestCase[]) =>
+  cases
+    .filter(({ failure }) => failure !== undefined)
+    // As Bun prints it with the result.
+    .map(({ scopes, name, failure }) => ({
+      name: [...scopes, name].join(" > "),
+      failure,
+    }));
+
 /**
  * Whether the run failed only for tests that ran out of time. The runner's own
  * report decides, test by test; a failure that it does not hold is another one.
  */
 const onlyRanOutOfTime = (
-  cases: readonly JunitTestCase[],
-  { failureDetails = [], passed }: ExecutedOutcome,
+  failed: ReturnType<typeof failedCases>,
+  { failureDetails = [], hasMoreFailures = false, passed }: ExecutedOutcome,
 ) => {
-  const failed = cases.filter(({ failure }) => failure !== undefined);
+  const reported = new Set(failed.map(({ name }) => name));
   return (
     !passed &&
+    !hasMoreFailures &&
     failed.length > 0 &&
     failed.length === failureDetails.length &&
+    failureDetails.every(({ name }) => reported.has(name)) &&
     failed.every(({ failure }) => failure === "timeout")
   );
 };
@@ -972,6 +1006,8 @@ const runTrial = async ({
       // anything a test prints.
       const directory = mkdtempSync(path.join(tmpdir(), "flake-gate-"));
       const reportPath = path.join(directory, "junit.xml");
+      const stdout = createFailureRecorder();
+      const stderr = createFailureRecorder();
       let outcome: FlakeProcessOutcome;
       let cases: readonly JunitTestCase[] | undefined;
       try {
@@ -984,6 +1020,7 @@ const runTrial = async ({
           cwd: target.cwd,
           env: target.env,
           deadline,
+          onText: { stdout: stdout.acceptText, stderr: stderr.acceptText },
         });
         cases = existsSync(reportPath)
           ? parseJunitTestCases(readFileSync(reportPath, "utf-8"))
@@ -999,17 +1036,24 @@ const runTrial = async ({
           reason: "not gated (every test is skipped on this runner)",
         };
       }
-      const execution = executionOutcome({
-        runner: target.runner,
-        cases,
-        kind: trial.kind,
-        outcome,
-        onFailureOutput,
-        onDeadline,
-      });
+      const reported = failedCases(cases ?? []);
+      const execution: ExecutedOutcome = {
+        ...executionOutcome({
+          runner: target.runner,
+          cases,
+          kind: trial.kind,
+          outcome,
+          // Bun reports results on stderr.
+          errors: new Map([...stdout.failures, ...stderr.failures]),
+          onFailureOutput,
+          onDeadline,
+        }),
+        reportedFailures: reported.map(({ name }) => name),
+        hasMoreFailures: stdout.hasMoreFailures() || stderr.hasMoreFailures(),
+      };
       return {
         ...execution,
-        onlyRanOutOfTime: onlyRanOutOfTime(cases ?? [], execution),
+        onlyRanOutOfTime: onlyRanOutOfTime(reported, execution),
         passedTests: cases === undefined ? undefined : passedTestTimes(cases),
       };
     }
@@ -1302,19 +1346,28 @@ type ExcusesOptions = {
 };
 
 /** Whether a run with the base's helpers shows that the failure is an old one:
- *  every failed test fails there too. A file that does not load shows nothing. */
+ *  every failed test fails there too. A file that does not load shows nothing,
+ *  and neither does an incomplete list. A test may print a line that looks like
+ *  a result: it counts against the failed run, never for it. */
 const failsLikewise = (
   { file }: Target,
   failed: ExecutedOutcome,
   before: ExecutedOutcome,
-) =>
-  !before.passed &&
-  // Bun names a file it cannot load as the failed test.
-  !before.failedTests.some(
-    (name) => file === name || file.endsWith(`/${name}`),
-  ) &&
-  failed.failedTests.length > 0 &&
-  failed.failedTests.every((name) => before.failedTests.includes(name));
+) => {
+  const names = [...failed.failedTests, ...(failed.reportedFailures ?? [])];
+  const failedBefore = new Set(before.reportedFailures ?? before.failedTests);
+  return (
+    !before.passed &&
+    failed.hasMoreFailures !== true &&
+    before.hasMoreFailures !== true &&
+    // Bun names a file it cannot load as the failed test.
+    !before.failedTests.some(
+      (name) => file === name || file.endsWith(`/${name}`),
+    ) &&
+    names.length > 0 &&
+    names.every((name) => failedBefore.has(name))
+  );
+};
 
 /**
  * Judges a failed trial of a file that only a changed helper brought in, by
@@ -1967,7 +2020,16 @@ if (import.meta.main && process.argv.includes("--limits-under-load")) {
     report.errors.push(outcome.error.message);
   }
   const finalReport = outcome.isOk() ? outcome.value : report;
-  writeFileSync("flake-gate-report.json", JSON.stringify(finalReport, null, 2));
+  writeFileSync(
+    FLAKE_REPORT_EVIDENCE.file,
+    JSON.stringify(finalReport satisfies FlakeReportFile, null, 2),
+  );
+  // The history reads one artifact per run, so a run without a failed test
+  // hands over none.
+  const outputPath = process.env["GITHUB_OUTPUT"];
+  if (outputPath && hasFailedTests(finalReport)) {
+    appendFileSync(outputPath, "failed-tests=true\n");
+  }
   const summary = renderReport(finalReport);
   console.log(summary);
   if (process.env["GITHUB_STEP_SUMMARY"]) {

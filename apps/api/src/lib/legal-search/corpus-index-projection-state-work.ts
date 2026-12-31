@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
  * bootstrap, the canonical writers, settlement and the operator's requeue
  * all move a state's work through here.
  */
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -26,10 +27,7 @@ import {
   corpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
-import {
-  corpusIndexProjectionIsBlocked,
-  lifecycleIs,
-} from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 /** PostgreSQL's clock, read once for every row a statement stamps. */

@@ -1,19 +1,20 @@
 import { panic } from "better-result";
 import { useRouter } from "expo-router";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
+import { CancelDictation } from "@/components/cancel-dictation";
+import { DictationSignal } from "@/components/dictation-signal";
 import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
 import type {
   DictationNotice,
   DictationWaiting,
 } from "@/components/use-dictation";
 import { CheckIcon, DictateIcon, XIcon } from "@/icons.gen";
-import { DictationMeter } from "@/native/dictation-meter";
 import type { Dictated } from "@/state/dictation";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import type { DictationField } from "@/state/dictation-kept";
@@ -33,13 +34,17 @@ import { useUiColors } from "@/theme";
  * mid-dictation drops the recording.
  */
 export const DictateButton = ({
+  atEdge = false,
   disabled = false,
+  recordLabel,
   field,
   matterId,
   onBusyChange,
   onText,
 }: {
   disabled?: boolean;
+  atEdge?: boolean;
+  recordLabel?: string;
   field: DictationField;
   matterId?: string | undefined;
   onBusyChange?: ((busy: boolean) => void) | undefined;
@@ -50,6 +55,14 @@ export const DictateButton = ({
   const dictation = useDictation(onText, { disabled, field, matterId });
   const status = useDictationStatus(dictation);
   const busy = dictation.phase !== "idle";
+  const standalone = recordLabel !== undefined;
+  const main = standalone && !busy;
+  const alignWithWave = standalone && dictation.phase === "recording";
+  const row = alignWithWave
+    ? "flex-row items-start justify-end gap-2"
+    : "flex-row items-center justify-end gap-2";
+  // Centre the 34 pt wave against the 36 pt controls, independently of caption wrapping.
+  const signal = alignWithWave ? "min-w-0 flex-1 pt-px" : "min-w-0 flex-1";
   const reportBusy = useLatestCallback((value: boolean) => {
     onBusyChange?.(value);
   });
@@ -60,31 +73,23 @@ export const DictateButton = ({
   return (
     <View className="gap-1">
       <KeptDictationBar dictation={dictation} disabled={disabled} />
-      <View className="flex-row items-center justify-end gap-2">
+      <View className={main ? "items-center gap-3" : row}>
         {status === undefined ? null : (
-          <Text
-            accessibilityLiveRegion="polite"
-            className="flex-1"
-            variant={
-              dictation.notice === undefined && !dictation.noSignal
-                ? "caption"
-                : "error"
-            }
-          >
-            {status}
-          </Text>
+          <View className={main ? "w-full" : signal}>
+            <DictationSignal
+              level={
+                dictation.phase === "recording" ? dictation.level : undefined
+              }
+              status={status}
+              warning={dictation.notice !== undefined || dictation.noSignal}
+            />
+          </View>
         )}
-        {dictation.phase === "recording" ? (
-          <DictationLevel level={dictation.level} />
-        ) : null}
         {dictation.phase === "idle" ? null : (
-          <Button
-            accessibilityLabel={t("dictationCancel")}
+          <CancelDictation
+            standalone={standalone}
             disabled={dictation.phase !== "recording"}
-            icon={<XIcon color={ui.foreground} size={18} />}
-            onPress={dictation.cancel}
-            size="icon-sm"
-            variant="ghost"
+            onCancel={dictation.cancel}
           />
         )}
         {/* One button, the microphone and then done, so a press held on
@@ -92,30 +97,47 @@ export const DictateButton = ({
         {dictation.phase === "idle" ? (
           <Button
             accessibilityHint={t("dictateHoldHint")}
-            accessibilityLabel={t("dictate")}
+            accessibilityLabel={recordLabel ?? t("dictate")}
             delayLongPress={HOLD_TO_TALK_MS}
             disabled={disabled}
-            icon={<DictateIcon color={ui.foreground} size={18} />}
+            className={`${atEdge ? "justify-end" : ""} ${main ? "size-20" : ""}`}
+            icon={
+              <DictateIcon
+                color={main ? ui.primaryForeground : ui.foreground}
+                size={main ? 36 : 18}
+              />
+            }
             key="microphone"
             onLongPress={dictation.hold}
             onPress={dictation.start}
             onPressOut={dictation.release}
-            size="icon-sm"
-            variant="ghost"
+            size={main ? "icon-xl" : "icon-sm"}
+            variant={main ? "default" : "ghost"}
           />
         ) : (
           <Button
             accessibilityLabel={t("dictationFinish")}
             disabled={dictation.phase !== "recording"}
-            icon={<CheckIcon color={ui.foreground} size={18} />}
+            className={standalone ? "size-9 rounded-full" : ""}
+            icon={
+              <CheckIcon
+                color={standalone ? ui.primaryForeground : ui.foreground}
+                size={18}
+              />
+            }
             key="microphone"
             loading={dictation.phase === "transcribing"}
             onPress={dictation.finish}
             onPressOut={dictation.release}
             size="icon-sm"
-            variant="outline"
+            variant={standalone ? "default" : "outline"}
           />
         )}
+        {main ? (
+          <Text variant="title" accessible={false}>
+            {recordLabel}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -217,25 +239,6 @@ const useConfirmDiscard = (discard: () => void) => {
     ]);
   };
 };
-
-export const DictationLevel = ({ level }: { level: number }) => (
-  <View
-    accessibilityElementsHidden
-    className="h-6 w-16 overflow-hidden rounded-full"
-    importantForAccessibility="no-hide-descendants"
-  >
-    {DictationMeter === null ? (
-      <View className="bg-secondary my-auto h-1.5 overflow-hidden rounded-full">
-        <View
-          className="bg-foreground h-full"
-          style={{ width: `${Math.round(level * 100)}%` }}
-        />
-      </View>
-    ) : (
-      <DictationMeter level={level} style={StyleSheet.absoluteFill} />
-    )}
-  </View>
-);
 
 /** What the microphone says next to it: how long it listened, or why a dictation gave no text. */
 const useDictationStatus = ({

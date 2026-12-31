@@ -2,7 +2,7 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { panic } from "better-result";
 import { afterEach, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -12,7 +12,10 @@ import {
   setAnalyticsForTesting,
 } from "@/api/lib/analytics/client";
 import { API_KEY_REFUSAL_REASON } from "@/api/lib/auth/api-key-refusal-log";
-import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
+import {
+  apiKeyRowReader,
+  verifyApiKeyOutcome,
+} from "@/api/lib/auth/api-key-verification";
 import {
   DESKTOP_REGISTRY_KEY_CONFIG,
   DESKTOP_REGISTRY_KEY_PREFIX,
@@ -32,7 +35,7 @@ type ConfirmationRow = { enabled: boolean; expiresAt: Date | null };
 
 const createFakeDb = (resolve: () => Promise<ConfirmationRow[]>) => {
   let calls = 0;
-  const db: Parameters<typeof verifyApiKeyOutcome>[0]["db"] = {
+  const db: Parameters<typeof apiKeyRowReader>[0] = {
     select: () => ({
       from: () => ({
         where: () => ({
@@ -83,7 +86,7 @@ test("returns valid with the verified key and skips confirmation lookup", async 
     key: PRESENTED_KEY,
     verifyApiKey: () =>
       mock(async () => ({ valid: true, key: validResultKey, error: null })),
-    db: fake.db,
+    readKeyRow: apiKeyRowReader(fake.db),
     now: () => NOW_MS,
   });
   expect(outcome).toEqual({ status: "valid", key: validResultKey });
@@ -107,7 +110,7 @@ test.each([
           key: null,
           error: { code, message: "refused" },
         })),
-      db: fake.db,
+      readKeyRow: apiKeyRowReader(fake.db),
       now: () => NOW_MS,
     });
     expect(outcome).toEqual({ status: "refused", reason });
@@ -132,7 +135,7 @@ test.each(["RATE_LIMITED", "RATE_LIMIT_EXCEEDED", "USAGE_EXCEEDED"])(
             details: { tryAgainIn: 4500 },
           },
         })),
-      db: fake.db,
+      readKeyRow: apiKeyRowReader(fake.db),
       now: () => NOW_MS,
     });
     expect(outcome).toEqual({ status: "limited", retryAfterMs: 4500 });
@@ -165,7 +168,7 @@ test.each([
             ...(details === undefined ? {} : { details }),
           },
         })),
-      db: createFakeDb(async () => []).db,
+      readKeyRow: apiKeyRowReader(createFakeDb(async () => []).db),
       now: () => NOW_MS,
     });
     expect(outcome).toEqual({ status: "limited" });
@@ -198,7 +201,7 @@ test.each([
               ? null
               : { code, message: `secret ${PRESENTED_KEY}` },
         })),
-      db: fake.db,
+      readKeyRow: apiKeyRowReader(fake.db),
       now: () => NOW_MS,
     });
     expect(outcome.status).toBe("undecided");
@@ -228,7 +231,7 @@ test("maps key hash passed as error.code to unknown", async () => {
         key: null,
         error: { code: keyHash, message: `secret ${keyHash}` },
       })),
-    db: createFakeDb(async () => []).db,
+    readKeyRow: apiKeyRowReader(createFakeDb(async () => []).db),
     now: () => NOW_MS,
   });
   expect(outcome.status).toBe("undecided");
@@ -257,7 +260,7 @@ test("classifies a rejected verifyApiKey call as undecided with closed facts onl
             ),
           ),
       ),
-    db: fake.db,
+    readKeyRow: apiKeyRowReader(fake.db),
     now: () => NOW_MS,
   });
   expect(outcome.status).toBe("undecided");
@@ -291,7 +294,7 @@ test("confirms INVALID_API_KEY via db select", async () => {
         key: null,
         error: { code: "INVALID_API_KEY", message: "Invalid API key." },
       })),
-    db: fake.db,
+    readKeyRow: apiKeyRowReader(fake.db),
     now: () => NOW_MS,
   });
   expect(outcome).toEqual({
@@ -338,7 +341,7 @@ test.each([
           key: null,
           error: { code: "INVALID_API_KEY", message: "Invalid API key." },
         })),
-      db: createFakeDb(async () => [row]).db,
+      readKeyRow: apiKeyRowReader(createFakeDb(async () => [row]).db),
       now: () => NOW_MS,
     });
     expect(outcome.status).toBe(expectedStatus);
@@ -375,7 +378,9 @@ test("INVALID_API_KEY confirmation DrizzleQueryError carries only closed facts a
         key: null,
         error: { code: "INVALID_API_KEY", message: "Invalid API key." },
       })),
-    db: createFakeDb(async () => await Promise.reject(queryError)).db,
+    readKeyRow: apiKeyRowReader(
+      createFakeDb(async () => await Promise.reject(queryError)).db,
+    ),
     now: () => NOW_MS,
   });
   expect(outcome.status).toBe("undecided");
@@ -426,7 +431,7 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
   const capturedSteps = new Set<"verify" | "confirm" | "answer">();
   await assertProperty(
     "arbitrary thrown errors or unexpected answers carrying key or hash never leak into undecided causes",
-    fc.asyncProperty(arbitrarySpecArb, async (spec) => {
+    fc.property(arbitrarySpecArb, async (spec) => {
       const inner = Object.assign(
         new Error(
           `${spec.nestedMessage} ${PRESENTED_KEY} ${keyHash} ${PRESENTED_START}`,
@@ -456,7 +461,7 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
               configId: DESKTOP_REGISTRY_KEY_CONFIG,
               key: PRESENTED_KEY,
               verifyApiKey: () => mock(async () => await Promise.reject(outer)),
-              db: createFakeDb(async () => []).db,
+              readKeyRow: apiKeyRowReader(createFakeDb(async () => []).db),
               now: () => NOW_MS,
             });
           case "confirm":
@@ -472,7 +477,9 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
                     message: "Invalid API key.",
                   },
                 })),
-              db: createFakeDb(async () => await Promise.reject(outer)).db,
+              readKeyRow: apiKeyRowReader(
+                createFakeDb(async () => await Promise.reject(outer)).db,
+              ),
               now: () => NOW_MS,
             });
           case "answer":
@@ -491,7 +498,7 @@ test("arbitrary thrown errors or unexpected answers carrying key or hash never l
                           message: `${spec.messagePrefix} ${PRESENTED_KEY} ${keyHash}`,
                         },
                 })),
-              db: createFakeDb(async () => []).db,
+              readKeyRow: apiKeyRowReader(createFakeDb(async () => []).db),
               now: () => NOW_MS,
             });
           default: {

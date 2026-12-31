@@ -33,7 +33,12 @@ export const ProvisionVersionContext = ({
   ) {
     return <StatuteValidityIndicator {...validity} />;
   }
+  const end = legislationWindowEnd({
+    ...validity.expression,
+    versionValidTo: validity.validTo,
+  });
   const displayStatus = resolveStatuteDisplayStatus({
+    end,
     status: validity.status,
     validFrom: validity.validFrom,
   });
@@ -44,19 +49,14 @@ export const ProvisionVersionContext = ({
   } else if (displayStatus !== null) {
     status = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = validityRange({
-    validFrom: validity.validFrom,
-    end: legislationWindowEnd({
-      versionValidTo: validity.validTo,
-      windowDispositionBasis: validity.expression.windowDispositionBasis,
-    }),
-  });
+  const range = validityRange({ validFrom: validity.validFrom, end });
   // One line of status: the dot leads the sentence on its first line, the
   // sentence wraps as text, and the way back to the current wording trails it.
   return (
     <div className="text-muted-foreground flex min-w-0 items-start gap-1.5 text-xs leading-5">
       <span className="flex h-5 shrink-0 items-center">
         <StatuteStatusDot
+          end={end}
           expression={validity.expression}
           status={validity.status}
           validFrom={validity.validFrom}

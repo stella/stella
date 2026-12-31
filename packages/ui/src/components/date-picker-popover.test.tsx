@@ -12,6 +12,23 @@ const triggerTag = (markup: string): string =>
   /<button[^>]*>/u.exec(markup)?.[0] ?? "";
 
 describe("DatePickerPopover trigger", () => {
+  test("today is opt-in and never replaces an overdue warning", () => {
+    const trigger = (isToday: boolean, isOverdue: boolean) =>
+      triggerTag(
+        renderToStaticMarkup(
+          <DatePickerPopover
+            onChange={noop}
+            isToday={isToday}
+            isOverdue={isOverdue}
+            value="2026-03-05"
+          />,
+        ),
+      );
+    expect(trigger(false, false)).not.toContain("text-warning");
+    expect(trigger(true, false)).toContain("text-warning");
+    expect(trigger(true, true)).toContain("text-destructive");
+  });
+
   test("a disabled picker cannot be opened", () => {
     const trigger = triggerTag(
       renderToStaticMarkup(
@@ -34,20 +51,33 @@ describe("DatePickerPopover trigger", () => {
     expect(trigger).not.toContain("w-full");
   });
 
-  test("the field variant shares the select trigger's bordered box", () => {
+  test("a form date has one bordered text input and a trailing calendar button", () => {
     const inline = triggerTag(
       renderToStaticMarkup(<DatePickerPopover onChange={noop} value={null} />),
     );
-    const field = triggerTag(
-      renderToStaticMarkup(
-        <DatePickerPopover onChange={noop} value={null} variant="field" />,
-      ),
+    const field = renderToStaticMarkup(
+      <DatePickerPopover
+        editable
+        yearlessDate="nearest"
+        onChange={noop}
+        value={null}
+        variant="field"
+      />,
     );
+    const filter = renderToStaticMarkup(
+      <DatePickerPopover onChange={noop} value={null} variant="field" />,
+    );
+    expect(filter).not.toContain("<input");
+    expect(triggerTag(filter)).toContain("border-input");
+    expect(field).toContain('data-slot="input-group"');
+    expect(field).toContain('data-align="inline-end"');
+    expect(field.indexOf("<input")).toBeGreaterThan(0);
+    expect(field.indexOf("<button")).toBeGreaterThan(field.indexOf("<input"));
 
     expect(inline).not.toContain("border-input");
     expect(field).toContain("border-input");
     for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
-      expect(field).toContain(reach);
+      expect(triggerTag(field)).toContain(reach);
     }
   });
 

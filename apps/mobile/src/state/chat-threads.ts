@@ -106,7 +106,7 @@ export const flattenThreadsPage = (
         matterColor: group.workspaceColor,
       })),
     ),
-  ].sort(byNewest),
+  ].toSorted(byNewest),
 });
 
 const byNewest = (left: ChatThreadSummary, right: ChatThreadSummary) =>

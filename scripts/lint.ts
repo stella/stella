@@ -19,7 +19,7 @@
  * order. So `bun run lint --fix` in a workspace still hands `--fix` to the
  * linter on top of the full check, exactly as before.
  *
- *   --files           prepare missing Tailwind snapshots for explicit file paths
+ *   --files           request file preparation even if some paths are missing
  *   --config=<name>   main (default), design, result-boundary or tailwind
  *   --fix             the fix pass (the `lint:fix` shape)
  *   --no-type-check   keep the type-aware rules, skip the type check
@@ -32,6 +32,9 @@
  * environment (`GOMEMLIMIT` and the like reach it), its output goes straight
  * to the terminal, and this process exits with the linter's exit code.
  */
+
+import { statSync } from "node:fs";
+import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
@@ -109,6 +112,36 @@ const spawnLintOnce = async (
   }
 };
 
+// A partial cache cannot serve a directory or a whole-tree lint. Only inspect
+// arguments for preparation, leaving the linter command exactly as supplied.
+export const positionalLintFiles = (args: readonly string[]): string[] => {
+  const files: string[] = [];
+  let optionValue = false;
+  for (const arg of args) {
+    if (optionValue) {
+      optionValue = false;
+    } else if (arg.startsWith("-")) {
+      optionValue = [
+        "-c",
+        "--config",
+        "--format",
+        "-f",
+        "--threads",
+        "--ignore-path",
+        "--ignore-pattern",
+        "--max-warnings",
+        "--debug",
+        "--tsconfig",
+      ].includes(arg);
+    } else if (statSync(arg, { throwIfNoEntry: false })?.isFile()) {
+      files.push(path.resolve(arg));
+    } else {
+      return [];
+    }
+  }
+  return files;
+};
+
 if (import.meta.main) {
   const scoped = process.argv[2] === "--files";
   const parsed = parseLintArguments(process.argv.slice(scoped ? 3 : 2));
@@ -123,11 +156,13 @@ if (import.meta.main) {
   }
   const run = async (env: NodeJS.ProcessEnv) =>
     await runWithCrashRetry(async () => await spawnLintOnce(command, env));
-  const outcome = scoped
-    ? await (
-        await import("./generate-tailwind-classes")
-      ).withFileLintCache(parsed.args, process.env, run)
-    : await run(process.env);
+  const files = scoped ? parsed.args : positionalLintFiles(parsed.args);
+  const outcome =
+    files.length > 0
+      ? await (
+          await import("./generate-tailwind-classes")
+        ).withFileLintCache(files, process.env, run)
+      : await run(process.env);
   if (outcome.signalCode !== null) {
     // Die the way the linter did, so a caller sees the same termination.
     process.kill(process.pid, outcome.signalCode);

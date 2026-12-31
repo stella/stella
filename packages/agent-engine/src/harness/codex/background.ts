@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import type { ChatLocalRunWebSearchOf } from "@stll/api-contract/chat-run-target";
 import type { DetachedRejectionSink } from "@stll/errors";
 
 import type { HarnessLiveSession } from "../adapter";
@@ -17,6 +18,10 @@ import {
 } from "../turn-lifecycle";
 import type { AppServerClient, AppServerHandlers } from "./app-server-client";
 import {
+  type CodexPermissionsAsked,
+  keepsPermissions,
+} from "./permissions-in-effect";
+import {
   BackgroundTerminalsListResponseSchema,
   CODEX_AGENT_STATES,
   CODEX_CURRENT_TURN,
@@ -25,6 +30,7 @@ import {
   CODEX_SPAWNED_ACTIVITY,
   type CodexItem,
   CodexItemSchema,
+  type CodexReportedPermissions,
   type CodexTurnStatus,
   METHOD_NOT_FOUND,
 } from "./protocol";
@@ -159,22 +165,30 @@ const spawnedAgents = (item: SubagentItem): readonly string[] => {
     : [];
 };
 
-const IGNORED: AppServerHandlers = {
+/** Who the process's messages go to: a turn, or nobody between turns. */
+export type CodexMessageHandlers = AppServerHandlers & {
+  /** Codex no longer runs the session at the permissions asked for. */
+  permissionsWidened: () => void;
+};
+
+const IGNORED: CodexMessageHandlers = {
   notification: () => undefined,
   request: () => undefined,
   violation: () => undefined,
   exit: () => undefined,
+  permissionsWidened: () => undefined,
 };
 
 /**
  * What a turn of the process ran at. The model and a set effort carry over
- * to later turns through `turn/start`; the approval mode is fixed with the
- * thread.
+ * to later turns through `turn/start`; the approval mode and the web search
+ * are fixed with the thread.
  */
 export type CodexProcessSettings = {
   model: string;
   effort: string | null;
   approvals: string;
+  webSearch: ChatLocalRunWebSearchOf<"codex">;
   fileScope: string;
 };
 
@@ -190,7 +204,13 @@ export class CodexProcess {
   threadId: string | null = null;
   /** What its last turn ran at, for the next turn to switch from. */
   settings: CodexProcessSettings | null = null;
-  private target: AppServerHandlers = IGNORED;
+  private target: CodexMessageHandlers = IGNORED;
+  /** What the thread was asked to run at; every turn of it is held to that. */
+  private asked: CodexPermissionsAsked | null = null;
+  /** What each thread last said it runs at, once its settings changed. */
+  private readonly reported = new Map<string, CodexReportedPermissions>();
+  /** A thread runs, or ran, at more than was asked: no turn starts on it. */
+  private widened = false;
   private attached: AppServerClient | null = null;
   /** Item ids of the background terminals last listed. */
   private terminals: ReadonlySet<string> = new Set();
@@ -263,8 +283,63 @@ export class CodexProcess {
   }
 
   /** Hand the process's messages to the turn that holds it now. */
-  route(handlers: AppServerHandlers) {
+  route(handlers: CodexMessageHandlers) {
     this.target = handlers;
+  }
+
+  /** The thread the process's turns run on, open at what `asked` says. */
+  open(threadId: string, asked: CodexPermissionsAsked) {
+    this.threadId = threadId;
+    this.asked = asked;
+    this.checkPermissions();
+  }
+
+  /** Whether the session still runs at what was asked, or stricter. */
+  permissionsKept(): boolean {
+    return this.asked !== null && !this.widened;
+  }
+
+  /**
+   * Compare what the main thread and its subagents last reported with what
+   * was asked. A change to the same or to stricter settings, as a turn's own
+   * model or effort causes, is none.
+   */
+  private checkPermissions() {
+    const { asked, threadId } = this;
+    if (asked === null || threadId === null || this.widened) {
+      return;
+    }
+    const kept = [threadId, ...this.subagents].every((thread) => {
+      const reported = this.reported.get(thread);
+      return reported === undefined || keepsPermissions(reported, asked);
+    });
+    if (!kept) {
+      this.widen();
+    }
+  }
+
+  private widen() {
+    if (this.widened) {
+      return;
+    }
+    this.widened = true;
+    this.target.permissionsWidened();
+  }
+
+  private observeSettings(params: unknown) {
+    const parsed = v.safeParse(
+      CODEX_NOTIFICATIONS["thread/settings/updated"],
+      params,
+    );
+    if (!parsed.success) {
+      // Changed to something stella cannot read.
+      this.widen();
+      return;
+    }
+    const { threadId, threadSettings } = parsed.output;
+    const { sandboxPolicy, ...settings } = threadSettings;
+    this.reported.set(threadId, { ...settings, sandbox: sandboxPolicy });
+    this.checkPermissions();
   }
 
   /** The turn's end: keep the process for its background work, or end it. */
@@ -339,8 +414,12 @@ export class CodexProcess {
     // for something while the terminals are listed.
     this.ownTurn = null;
     this.route(this.betweenTurns(client, threadId));
+    if (this.widened) {
+      await client.kill();
+      return null;
+    }
     await this.refresh(client, threadId);
-    if (this.background.done) {
+    if (this.background.done || !this.permissionsKept()) {
       return null;
     }
     const kept = keepLiveSession({
@@ -363,7 +442,7 @@ export class CodexProcess {
   private betweenTurns(
     client: AppServerClient,
     threadId: string,
-  ): AppServerHandlers {
+  ): CodexMessageHandlers {
     return {
       notification: (method, params) => {
         if (method === "turn/started" || method === "turn/completed") {
@@ -380,13 +459,23 @@ export class CodexProcess {
       },
       // A process that breaks the protocol between turns is not kept.
       violation: () => {
-        const { kept } = this;
-        if (kept !== null) {
-          this.detached(kept.session.end(), "codex-live.violation");
-        }
+        this.endKept("codex-live.violation");
       },
       exit: () => undefined,
+      // Nor is one whose session opened up: a subagent could act unasked
+      // until it exits. The next turn starts another.
+      permissionsWidened: () => {
+        this.detached(client.kill(), "codex-live.permissions");
+        this.endKept("codex-live.permissions");
+      },
     };
+  }
+
+  private endKept(context: Parameters<Detached>[1]) {
+    const { kept } = this;
+    if (kept !== null) {
+      this.detached(kept.session.end(), context);
+    }
   }
 
   /** A turn the main thread starts itself between turns is interrupted. */
@@ -458,7 +547,10 @@ export class CodexProcess {
     if (error.reason === "unsupported") {
       return new Set();
     }
-    this.reportError(error, "codex-live.list");
+    // A process stopped for its permissions answers nothing more.
+    if (!this.widened) {
+      this.reportError(error, "codex-live.list");
+    }
     return new Set(this.runningCommands);
   }
 
@@ -486,6 +578,9 @@ export class CodexProcess {
         }
         return;
       }
+      case "thread/settings/updated":
+        this.observeSettings(params);
+        return;
       case "thread/tokenUsage/updated": {
         const parsed = v.safeParse(CODEX_NOTIFICATIONS[method], params);
         if (
@@ -611,6 +706,7 @@ export class CodexProcess {
       }
     }
     this.count();
+    this.checkPermissions();
   }
 
   private withdrawReports() {

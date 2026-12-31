@@ -3,23 +3,15 @@ import { eq } from "drizzle-orm";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   flowRuns,
   flowRunSteps,
-  WORK_OBLIGATION_SOURCE,
-  workObligations,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import {
-  cancelFlowRun,
-  resolveFlowReviewGate,
-} from "@/api/lib/flows/flow-executor";
 import type { FlowStep } from "@/api/lib/flows/flow-types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -31,21 +23,14 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 
 const stateClock = createTestClock();
 
-type Action = "approved" | "rejected" | "cancel";
-
 type FlowReviewGateFixtureOptions = {
-  intermediate: boolean;
-  governed?: boolean;
   initialRunStatus?: "pending" | "awaiting_review";
 };
 
+/** An organization, its owner and a matter with one stored flow run. */
 export const flowReviewGateFixture = async (
   db: GatedTestDb,
-  {
-    intermediate,
-    governed = false,
-    initialRunStatus = "awaiting_review",
-  }: FlowReviewGateFixtureOptions,
+  { initialRunStatus = "awaiting_review" }: FlowReviewGateFixtureOptions = {},
 ) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
@@ -55,13 +40,6 @@ export const flowReviewGateFixture = async (
   const steps = [
     { kind: "review-gate", name: "Review", instructions: "Review the output" },
   ] satisfies FlowStep[];
-  if (intermediate) {
-    steps.push({
-      kind: "review-gate",
-      name: "Next review",
-      instructions: "Review the next output",
-    });
-  }
   const cleanup = async () => {
     await deleteOrganizationsForTest(db, [organizationId]);
     await db.delete(user).where(eq(user.id, userId));
@@ -103,18 +81,6 @@ export const flowReviewGateFixture = async (
       name: "Review task",
       status: "open",
     });
-    if (governed) {
-      await db.insert(workObligations).values({
-        entityId: taskEntityId,
-        workspaceId,
-        sourceType: WORK_OBLIGATION_SOURCE.FLOW,
-        status: "active",
-        ownerUserId: userId,
-        acknowledgedAt: new Date(),
-        acknowledgedByUserId: userId,
-        createdByUserId: userId,
-      });
-    }
     const startedAt =
       initialRunStatus === "pending" ? null : new Date(stateClock.now());
     await db.insert(flowRuns).values({
@@ -132,10 +98,9 @@ export const flowReviewGateFixture = async (
         runId,
         index,
         kind: step.kind,
-        reviewTaskEntityId: index === 0 ? taskEntityId : null,
-        ...(index === 0
-          ? { status: initialRunStatus, startedAt }
-          : { status: "pending" as const }),
+        reviewTaskEntityId: taskEntityId,
+        status: initialRunStatus,
+        startedAt,
       })),
     );
   } catch (error) {
@@ -151,72 +116,12 @@ export const flowReviewGateFixture = async (
       trigger: { type: "system", source: "review_gate_test" },
     },
   });
-  const enqueued: number[] = [];
-  let actionIndex = 0;
-  const act = async (safeDb: SafeDb, action: Action, stepIndex = 0) => {
-    const note = `${action}:${actionIndex}`;
-    actionIndex += 1;
-    return action === "cancel"
-      ? await cancelFlowRun({
-          safeDb,
-          workspaceId,
-          runId,
-          userId,
-          recordAuditEvent,
-        })
-      : await resolveFlowReviewGate(
-          {
-            safeDb,
-            workspaceId,
-            organizationId,
-            runId,
-            stepIndex,
-            userId,
-            recordAuditEvent,
-            decision: action,
-            note,
-          },
-          {
-            broadcastUpdate: () => undefined,
-            enqueueStep: async (next) => {
-              enqueued.push(next.stepIndex);
-              await Promise.resolve(undefined);
-            },
-            notifyRunCompleted: async () => await Promise.resolve(undefined),
-          },
-        );
-  };
-  const read = async () => ({
-    task: await db.query.entities.findFirst({
-      where: { id: { eq: taskEntityId } },
-    }),
-    obligation: await db.query.workObligations.findFirst({
-      where: { entityId: { eq: taskEntityId } },
-    }),
-    run: await db.query.flowRuns.findFirst({ where: { id: { eq: runId } } }),
-    steps: await db.query.flowRunSteps.findMany({
-      where: { runId: { eq: runId } },
-      orderBy: { index: "asc" },
-    }),
-  });
-  const safeDb = (database: GatedTestDb) =>
-    createSafeDb(
-      markRlsDatabase(database),
-      [workspaceId],
-      organizationId,
-      userId,
-    );
   return {
     organizationId,
     userId,
     workspaceId,
     runId,
-    taskEntityId,
     recordAuditEvent,
-    enqueued,
-    safeDb,
-    act,
-    read,
     cleanup,
   };
 };

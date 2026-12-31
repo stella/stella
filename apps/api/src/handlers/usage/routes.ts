@@ -6,6 +6,10 @@ import getAccess from "@/api/handlers/usage/get-access";
 import getLane from "@/api/handlers/usage/get-lane";
 import listPolicies from "@/api/handlers/usage/list-policies";
 import listSeatAssignments from "@/api/handlers/usage/list-seat-assignments";
+import {
+  getOrganizationActivity,
+  getOwnActivity,
+} from "@/api/handlers/usage/monthly-activity";
 import unassignSeat from "@/api/handlers/usage/unassign-seat";
 import { routes } from "@/api/http/route";
 
@@ -24,6 +28,8 @@ export const usageRoute = routes(
     "/entitlement": { GET: getEntitlement },
     "/access": { GET: getAccess },
     "/lane": { GET: getLane },
+    "/activity": { GET: getOrganizationActivity },
+    "/activity/self": { GET: getOwnActivity },
     "/policies": { GET: listPolicies },
     "/assignments": {
       GET: listSeatAssignments,

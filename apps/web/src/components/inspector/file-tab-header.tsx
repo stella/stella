@@ -25,6 +25,7 @@ import {
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
+import { isPdfInFrontInspectorTab } from "@/components/inspector/pdf-sign-selection";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -151,6 +152,13 @@ export const fileTabHeaderActions = ({
   const startDownload = (variant: DownloadVariant) => {
     detached(
       downloadTabFile({
+        target: desktopEditTarget
+          ? {
+              ...desktopEditTarget,
+              entityId: tab.entityId,
+              workspaceId: tab.workspaceId,
+            }
+          : null,
         fieldId: tab.id,
         fileName: tab.fileName,
         variant,
@@ -201,7 +209,12 @@ export const fileTabHeaderActions = ({
     actions.push({
       id: "sign",
       requires: AVAILABLE_EVERYWHERE,
-      render: () => <PdfSignButton target={pdfSignTarget} />,
+      render: () => (
+        <PdfSignButton
+          isSelected={isPdfInFrontInspectorTab}
+          target={pdfSignTarget}
+        />
+      ),
     });
   }
   return actions;

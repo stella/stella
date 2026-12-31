@@ -66,7 +66,8 @@ const probePublicKnowledge = async (request: APIRequestContext) => {
 export const declarePublicKnowledgeSmoke = ({
   mode,
 }: DeclarePublicKnowledgeSmokeOptions) => {
-  // Known flag-off targets never create fixtures or contact a live service.
+  // A suite that declares these checks as disabled never creates their
+  // fixtures or contacts a live service.
   const describe = (title: string, declare: () => void) => {
     if (mode === "disabled") {
       test.describe.skip(title, declare);

@@ -478,6 +478,8 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "bookUse",
       "folders",
       "checks",
+      "checkBasis",
+      "checkedAt",
       "createdAt",
       "updatedAt",
     ],

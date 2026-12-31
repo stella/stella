@@ -16,6 +16,7 @@ import { ActionCapabilitiesProvider } from "@/lib/organization/feature-access/ca
 
 import { AiCell } from "./ai-cell";
 import {
+  aiCellRetryLabelKey,
   propertyAiCellState,
   questionAiCellState,
 } from "./ai-cell-state.logic";
@@ -47,7 +48,7 @@ const expectedLabels = {
   done: "Answer value",
   not_stated: "Nothing found",
   not_found_in_cut_document: "Nothing found in the part that was read",
-  failed: "Error",
+  failed: "Could not answer",
   refused: "The model refused to answer",
   refused_budget: "answer budget unavailable",
 } as const satisfies Record<AiCellState["type"], string>;
@@ -212,6 +213,23 @@ describe("every AI cell lifecycle state is visible", () => {
       }).type,
     ).toBe("done");
   });
+});
+
+test("unsupported content offers another try unless the cell has a completed result", () => {
+  const content = { version: 1, type: "unsupported" } as const;
+  expect(aiCellRetryLabelKey({ content, aiSettlement: null })).toBe(
+    "common.retry",
+  );
+  expect(
+    aiCellRetryLabelKey({
+      content,
+      aiSettlement: {
+        type: "notStated",
+        runId: "run-1",
+        settledAt: "2026-10-28T00:00:00Z",
+      },
+    }),
+  ).toBe("common.regenerate");
 });
 
 describe("shared AI column controls", () => {

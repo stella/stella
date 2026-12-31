@@ -50,6 +50,19 @@ describe.skipIf(!enabled)("account deletion storage deadlines", () => {
             storageCleanupNotBefore: notBefore,
           });
         });
+        expect(
+          await db
+            .select({ storageCleanup: accountDeletionRequests.storageCleanup })
+            .from(accountDeletionRequests)
+            .where(eq(accountDeletionRequests.id, requestId)),
+        ).toEqual([
+          {
+            storageCleanup: {
+              notBefore: notBefore.toISOString(),
+              s3Keys: ["account-exports/account/export/attempt.zip"],
+            },
+          },
+        ]);
         const readChunks = async () =>
           await db
             .select({

@@ -2,6 +2,12 @@ import { panic, Result } from "better-result";
 
 import { Temporal } from "@stll/time";
 
+import {
+  divideHalfUp,
+  formatMinorUnits,
+  parseMinorUnits,
+  plainDate,
+} from "@/api/lib/calculators/amounts";
 import type {
   CalculatorIssue,
   CalculatorProvision,
@@ -16,6 +22,10 @@ import type {
   ProvisionSpec,
 } from "@/api/lib/calculators/late-interest/rules";
 import { LATE_INTEREST_REGIMES } from "@/api/lib/calculators/late-interest/rules";
+import {
+  halfYearEnd,
+  halfYearStart,
+} from "@/api/lib/reference-rates/half-year";
 import { trimTrailingZeros } from "@/api/lib/reference-rates/parse";
 import {
   REFERENCE_RATE_SERIES,
@@ -32,7 +42,7 @@ import type { ReferenceRateHistory } from "@/api/lib/reference-rates/store";
  *
  * Interest accrues on the unpaid principal for every calendar day from the
  * day after the due date through the end date, at the annual rate divided by
- * 365. A partial payment on a day counts after that day's interest and is
+ * 365, or in Germany by the days of the calendar year. A partial payment on a day counts after that day's interest and is
  * applied in the order the governing provision sets.
  */
 
@@ -48,6 +58,11 @@ export type LateInterestRequest = {
   /** The day the remaining debt was paid, or the day to calculate to. */
   endDate: string;
   payments: readonly { date: string; amount: string }[];
+  /**
+   * The creditor's recoverable legal expenses, by the day each arose; Germany
+   * only. A payment settles those that arose by its day before interest.
+   */
+  expenses: readonly { date: string; amount: string }[];
 };
 
 const LATE_INTEREST_ASSUMPTION_CODES = [
@@ -56,8 +71,15 @@ const LATE_INTEREST_ASSUMPTION_CODES = [
   "obligation-arose-on-or-after",
   "due-date-as-given",
   "day-count-actual-365",
+  "day-count-calendar-year",
   "payments-not-designated",
   "not-minor-child-maintenance",
+  "payment-for-goods-or-services",
+  "not-consumer-loan",
+  "no-costs-owed",
+  "expenses-recoverable",
+  "expenses-without-interest",
+  "lump-sum-credited-on-legal-expenses",
 ] as const;
 
 type LateInterestAssumption =
@@ -86,6 +108,7 @@ type LateInterestPeriod = {
 type LateInterestPaymentApplication = {
   date: string;
   amount: string;
+  toExpenses: string;
   toInterest: string;
   toPrincipal: string;
   order: PaymentOrder;
@@ -100,6 +123,7 @@ type LateInterestOption = {
     interestPaid: string;
     interestOutstanding: string;
     principalOutstanding: string;
+    expensesOutstanding: string;
   };
   provisions: readonly CalculatorProvision[];
 };
@@ -116,6 +140,11 @@ export type LateInterestAnswer = {
   endDate: string;
   /** One option where the law sets the rate; two where the creditor chooses. */
   options: readonly [LateInterestOption, ...LateInterestOption[]];
+  /**
+   * The fixed sum owed for the default beside interest, in no total here;
+   * null where this calculator applies none.
+   */
+  lumpSum: { amount: string; provision: CalculatorProvision } | null;
   sources: readonly CalculatorSource[];
   assumptions: readonly LateInterestAssumption[];
 };
@@ -148,34 +177,15 @@ export type LateInterestRates = Readonly<
 >;
 
 // Bounds that keep every input a plausible debt and every product exact in a
-// bigint: a century of default, a trillion in principal, 500 payments.
+// bigint: a century of default, a trillion in principal, 500 payments
+// and as many expenses.
 const LATE_INTEREST_LIMITS = {
   maxDays: 36_600,
   maxPrincipalMinor: 100_000_000_000_000n,
-  maxPayments: 500,
+  maxEntries: 500,
 } as const;
 
 const PERCENT_SCALE = 10_000n;
-const DAYS_PER_YEAR = 365n;
-
-const MONEY = /^(?<whole>\d{1,15})(?:\.(?<fraction>\d{1,2}))?$/u;
-
-/** Minor units of a plain decimal amount with at most two decimals. */
-export const parseMinorUnits = (text: string): bigint | null => {
-  const groups = MONEY.exec(text.trim())?.groups;
-  if (groups === undefined) {
-    return null;
-  }
-  const fraction = (groups["fraction"] ?? "").padEnd(2, "0");
-  return BigInt(groups["whole"] ?? "0") * 100n + BigInt(fraction);
-};
-
-export const formatMinorUnits = (value: bigint): string => {
-  const sign = value < 0n ? "-" : "";
-  const magnitude = value < 0n ? -value : value;
-  const fraction = String(magnitude % 100n).padStart(2, "0");
-  return `${sign}${String(magnitude / 100n)}.${fraction}`;
-};
 
 /** A canonical percentage as integer ten-thousandths of a percent. */
 const percentScaled = (text: string): bigint => {
@@ -200,12 +210,17 @@ const formatPercent = (scaled: bigint): string => {
   return `${sign}${fraction === "" ? whole : `${whole}.${fraction}`}`;
 };
 
-/** Rounds a non-negative quotient half up. */
-const divideHalfUp = (numerator: bigint, denominator: bigint): bigint =>
-  (numerator * 2n + denominator) / (denominator * 2n);
+/** Every period's exact interest shares this denominator, leap year or not. */
+const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * 365n * 366n;
 
-/** Every period's exact interest shares this denominator. */
-const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
+/**
+ * The days a year's rate is spread over, on `day`. Where the calendar year
+ * counts, a new rate each half-year keeps every period within one year.
+ */
+const daysInRateYear = (
+  basis: LateInterestRegime["yearBasis"],
+  day: Temporal.PlainDate,
+): 365 | 366 => (basis === "calendar-year" && day.inLeapYear ? 366 : 365);
 
 /**
  * Exact interest on `principal` minor units for `days` days at `rate`
@@ -214,53 +229,32 @@ const INTEREST_DENOMINATOR = 100n * PERCENT_SCALE * DAYS_PER_YEAR;
 const exactInterest = (
   principal: bigint,
   rate: bigint,
-  days: number,
+  { days, yearDays }: { days: number; yearDays: 365 | 366 },
 ): bigint => {
   if (rate < 0n) {
     return panic("Statutory late-payment rates are never negative");
   }
-  return principal * rate * BigInt(days);
+  return principal * rate * BigInt(days) * (yearDays === 366 ? 365n : 366n);
 };
 
 /** Interest rounded half up to the minor unit. */
 export const roundedInterest = (exact: bigint): bigint =>
   divideHalfUp(exact, INTEREST_DENOMINATOR);
 
-const plainDate = (text: string): Temporal.PlainDate | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text)) {
-    return null;
-  }
-  const parsed = Result.try(() => Temporal.PlainDate.from(text));
-  return Result.isError(parsed) ? null : parsed.value;
-};
-
-const halfYearStart = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  Temporal.PlainDate.from({
-    year: date.year,
-    month: date.month <= 6 ? 1 : 7,
-    day: 1,
-  });
-
-const halfYearEnd = (date: Temporal.PlainDate): Temporal.PlainDate =>
-  date.month <= 6
-    ? Temporal.PlainDate.from({ year: date.year, month: 6, day: 30 })
-    : Temporal.PlainDate.from({ year: date.year, month: 12, day: 31 });
-
 const daysBetween = (
   start: Temporal.PlainDate,
   end: Temporal.PlainDate,
 ): number => start.until(end, { largestUnit: "day" }).days;
+
+type DatedAmount = { date: Temporal.PlainDate; amount: bigint; index: number };
 
 type ValidRequest = {
   principal: bigint;
   dueDate: Temporal.PlainDate;
   endDate: Temporal.PlainDate;
   /** Sorted by day; `index` is the payment's position in the request. */
-  payments: readonly {
-    date: Temporal.PlainDate;
-    amount: bigint;
-    index: number;
-  }[];
+  payments: readonly DatedAmount[];
+  expenses: readonly DatedAmount[];
 };
 
 const INVALID_INPUT_HINT =
@@ -275,6 +269,68 @@ const invalid = (
     hint: INVALID_INPUT_HINT,
     issues,
   });
+
+/** Reads payments or expenses, adding what is wrong with them to `issues`. */
+const readDatedAmounts = (
+  entries: readonly { date: string; amount: string }[],
+  {
+    dueDate,
+    endDate,
+    issues,
+    path,
+    outside,
+    unusable,
+  }: {
+    dueDate: Temporal.PlainDate | null;
+    endDate: Temporal.PlainDate | null;
+    issues: CalculatorIssue[];
+    path: "payments" | "expenses";
+    outside: string;
+    unusable: string;
+  },
+): readonly DatedAmount[] => {
+  if (entries.length > LATE_INTEREST_LIMITS.maxEntries) {
+    issues.push({
+      path,
+      code: "too_many",
+      message: `At most ${String(LATE_INTEREST_LIMITS.maxEntries)} ${path} are calculated`,
+    });
+  }
+  const read: DatedAmount[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const date = plainDate(entry.date);
+    const amount = parseMinorUnits(entry.amount);
+    if (date === null) {
+      issues.push({
+        path: `${path}[${String(index)}].date`,
+        code: "invalid_date",
+        message: "Use a calendar date as YYYY-MM-DD",
+      });
+    } else if (
+      dueDate !== null &&
+      endDate !== null &&
+      (Temporal.PlainDate.compare(date, dueDate) <= 0 ||
+        Temporal.PlainDate.compare(date, endDate) > 0)
+    ) {
+      issues.push({
+        path: `${path}[${String(index)}].date`,
+        code: "outside_default",
+        message: outside,
+      });
+    }
+    if (amount === null || amount <= 0n) {
+      issues.push({
+        path: `${path}[${String(index)}].amount`,
+        code: "invalid_amount",
+        message: unusable,
+      });
+    }
+    if (date !== null && amount !== null) {
+      read.push({ date, amount, index });
+    }
+  }
+  return read;
+};
 
 const validate = (
   request: LateInterestRequest,
@@ -333,53 +389,34 @@ const validate = (
       });
     }
   }
-  if (request.payments.length > LATE_INTEREST_LIMITS.maxPayments) {
+  const window = { dueDate, endDate, issues };
+  const payments = readDatedAmounts(request.payments, {
+    ...window,
+    path: "payments",
+    outside:
+      "A partial payment must fall after the due date and on or before the end date; reduce the principal for one made earlier",
+    unusable: "A payment must be a positive decimal with at most two decimals",
+  });
+  if (request.expenses.length > 0 && request.jurisdiction !== "DE") {
     issues.push({
-      path: "payments",
-      code: "too_many",
-      message: `At most ${String(LATE_INTEREST_LIMITS.maxPayments)} payments are calculated`,
+      path: "expenses",
+      code: "not_supported",
+      message: "Legal expenses are calculated for Germany only",
     });
   }
-  const payments: ValidRequest["payments"][number][] = [];
-  for (const [index, payment] of request.payments.entries()) {
-    const date = plainDate(payment.date);
-    const amount = parseMinorUnits(payment.amount);
-    if (date === null) {
-      issues.push({
-        path: `payments[${String(index)}].date`,
-        code: "invalid_date",
-        message: "Use a calendar date as YYYY-MM-DD",
-      });
-    } else if (
-      dueDate !== null &&
-      endDate !== null &&
-      (Temporal.PlainDate.compare(date, dueDate) <= 0 ||
-        Temporal.PlainDate.compare(date, endDate) > 0)
-    ) {
-      issues.push({
-        path: `payments[${String(index)}].date`,
-        code: "outside_default",
-        message:
-          "A partial payment must fall after the due date and on or before the end date; reduce the principal for one made earlier",
-      });
-    }
-    if (amount === null || amount <= 0n) {
-      issues.push({
-        path: `payments[${String(index)}].amount`,
-        code: "invalid_amount",
-        message:
-          "A payment must be a positive decimal with at most two decimals",
-      });
-    }
-    if (date !== null && amount !== null) {
-      payments.push({ date, amount, index });
-    }
-  }
+  const expenses = readDatedAmounts(request.expenses, {
+    ...window,
+    path: "expenses",
+    outside:
+      "An expense must arise after the due date and on or before the end date",
+    unusable: "An expense must be a positive decimal with at most two decimals",
+  });
   const [first, ...rest] = issues;
   if (first !== undefined) {
     return invalid([first, ...rest]);
   }
   return Result.ok({
+    expenses,
     principal: principal ?? panic("Validated principal"),
     dueDate: dueDate ?? panic("Validated due date"),
     endDate: endDate ?? panic("Validated end date"),
@@ -514,6 +551,16 @@ const calculateOption = (
   let exactAccrued = 0n;
   let accrued = 0n;
   let interestPaid = 0n;
+  let expensesPaid = 0n;
+  const expensesArisen = (day: Temporal.PlainDate): bigint => {
+    let arisen = 0n;
+    for (const { date, amount } of request.expenses) {
+      if (Temporal.PlainDate.compare(date, day) <= 0) {
+        arisen += amount;
+      }
+    }
+    return arisen;
+  };
   let previousEnd = request.dueDate;
   let paymentIndex = 0;
   for (const end of periodEnds(rule, request)) {
@@ -530,7 +577,10 @@ const calculateOption = (
         return looked;
       }
       const rate = looked.value.referenceRate + margin;
-      exactAccrued += exactInterest(principal, rate, days);
+      exactAccrued += exactInterest(principal, rate, {
+        days,
+        yearDays: daysInRateYear(regime.yearBasis, start),
+      });
       const roundedTotal = roundedInterest(exactAccrued);
       const interest = roundedTotal - accrued;
       accrued = roundedTotal;
@@ -562,33 +612,35 @@ const calculateOption = (
       const outstandingInterest = accrued - interestPaid;
       const take = (available: bigint, remaining: bigint) =>
         available < remaining ? available : remaining;
+      const outstandingExpenses = expensesArisen(payment.date) - expensesPaid;
+      const toExpenses = take(outstandingExpenses, payment.amount);
+      const toDebt = payment.amount - toExpenses;
       const toInterest =
         order === "interest-first"
-          ? take(outstandingInterest, payment.amount)
-          : take(
-              outstandingInterest,
-              payment.amount - take(principal, payment.amount),
-            );
-      const toPrincipal = take(principal, payment.amount - toInterest);
-      if (toInterest + toPrincipal < payment.amount) {
+          ? take(outstandingInterest, toDebt)
+          : take(outstandingInterest, toDebt - take(principal, toDebt));
+      const toPrincipal = take(principal, toDebt - toInterest);
+      if (toInterest + toPrincipal < toDebt) {
         return Result.err({
           code: "invalid_input",
           message: "A payment exceeds what was owed on its day",
-          hint: "Lower the payment to the principal and interest owed on that day, or leave it out; anything above the debt is not interest.",
+          hint: "Lower the payment to what was owed on that day, or leave it out; anything above the debt is not interest.",
           issues: [
             {
               path: `payments[${String(payment.index)}].amount`,
               code: "exceeds_debt",
-              message: `On ${date} at most ${formatMinorUnits(principal + outstandingInterest)} was owed`,
+              message: `On ${date} at most ${formatMinorUnits(principal + outstandingInterest + outstandingExpenses)} was owed`,
             },
           ],
         });
       }
+      expensesPaid += toExpenses;
       interestPaid += toInterest;
       principal -= toPrincipal;
       applications.push({
         date,
         amount: formatMinorUnits(payment.amount),
+        toExpenses: formatMinorUnits(toExpenses),
         toInterest: formatMinorUnits(toInterest),
         toPrincipal: formatMinorUnits(toPrincipal),
         order,
@@ -605,6 +657,9 @@ const calculateOption = (
       interestPaid: formatMinorUnits(interestPaid),
       interestOutstanding: formatMinorUnits(accrued - interestPaid),
       principalOutstanding: formatMinorUnits(principal),
+      expensesOutstanding: formatMinorUnits(
+        expensesArisen(request.endDate) - expensesPaid,
+      ),
     },
     provisions: [...provisions.values()],
   });
@@ -621,6 +676,46 @@ const lateInterestSeries = (
   ),
 ];
 
+const lumpSumFor = (
+  jurisdiction: LateInterestJurisdiction,
+  relationship: LateInterestRelationship,
+  currency: string,
+): LateInterestRegime["lumpSum"] => {
+  const { lumpSum } = LATE_INTEREST_REGIMES[jurisdiction][relationship];
+  return lumpSum?.currency === currency ? lumpSum : null;
+};
+
+const germanAssumptions = ({
+  relationship,
+  currency,
+  payments,
+  expenses,
+}: LateInterestRequest): readonly LateInterestAssumption[] => [
+  // § 288 Abs. 2 BGB: nine points only on an Entgeltforderung.
+  ...(relationship === "commercial"
+    ? [{ code: "payment-for-goods-or-services" } as const]
+    : []),
+  // § 497 BGB: a consumer loan has its own payment order, and one secured on
+  // land its own rate.
+  ...(relationship === "consumer"
+    ? [{ code: "not-consumer-loan" } as const]
+    : []),
+  // § 367 Abs. 1 BGB: a payment settles costs before interest.
+  ...(payments.length > 0 && expenses.length === 0
+    ? [{ code: "no-costs-owed" } as const]
+    : []),
+  ...(expenses.length > 0
+    ? ([
+        { code: "expenses-recoverable" },
+        { code: "expenses-without-interest" },
+      ] as const)
+    : []),
+  // § 288 Abs. 5 Satz 3 BGB: the lump sum counts towards those expenses.
+  ...(lumpSumFor("DE", relationship, currency) === null
+    ? []
+    : [{ code: "lump-sum-credited-on-legal-expenses" } as const]),
+];
+
 const assumptionsFor = (
   request: LateInterestRequest,
   regime: LateInterestRegime,
@@ -629,13 +724,19 @@ const assumptionsFor = (
   { code: "creditor-performed" },
   { code: "obligation-arose-on-or-after", date: regime.obligationFrom },
   { code: "due-date-as-given" },
-  { code: "day-count-actual-365" },
+  {
+    code:
+      regime.yearBasis === "calendar-year"
+        ? "day-count-calendar-year"
+        : "day-count-actual-365",
+  },
   ...(request.payments.length > 0
     ? [{ code: "payments-not-designated" } as const]
     : []),
   ...(request.jurisdiction === "CZ"
     ? [{ code: "not-minor-child-maintenance" } as const]
     : []),
+  ...(request.jurisdiction === "DE" ? germanAssumptions(request) : []),
 ];
 
 export const calculateLateInterest = (
@@ -666,6 +767,11 @@ export const calculateLateInterest = (
     }
     options.push(option.value);
   }
+  const lumpSum = lumpSumFor(
+    request.jurisdiction,
+    request.relationship,
+    request.currency,
+  );
   const [first, ...rest] = options;
   const sources = lateInterestSeries(request).flatMap((series) => {
     const history = rates[series];
@@ -692,6 +798,13 @@ export const calculateLateInterest = (
     defaultStart: defaultStart.toString(),
     endDate: valid.endDate.toString(),
     options: [first ?? panic("A regime has at least one option"), ...rest],
+    lumpSum:
+      lumpSum === null
+        ? null
+        : {
+            amount: lumpSum.amount,
+            provision: provision(lumpSum.provision, defaultStart.toString()),
+          },
     sources,
     assumptions: assumptionsFor(request, regime),
   });

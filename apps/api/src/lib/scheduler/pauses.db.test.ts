@@ -232,14 +232,14 @@ if (!databaseUrl || !runPostgresTests) {
               .where(inArray(schedulerJobs.id, ids));
             expect(rebooted.length).toBe(ids.length);
             for (const definition of definitions) {
-              expect(
-                rebooted.find((job) => job.id === definition.id),
-              ).toMatchObject({
-                enabled,
-                pausedBy: PAUSED_BY,
-                pausedUntil,
-                pauseReason: PAUSE_REASON,
-              });
+              expect(rebooted.find((job) => job.id === definition.id)).toEqual(
+                expect.objectContaining({
+                  enabled,
+                  pausedBy: PAUSED_BY,
+                  pausedUntil,
+                  pauseReason: PAUSE_REASON,
+                }),
+              );
             }
           }
         } finally {
@@ -536,11 +536,13 @@ if (!databaseUrl || !runPostgresTests) {
               .from(schedulerJobs)
               .where(eq(schedulerJobs.id, jobId))
           ).at(0);
-          expect(persisted).toMatchObject({
-            pausedUntil,
-            pausedBy: PAUSED_BY,
-            pauseReason: PAUSE_REASON,
-          });
+          expect(persisted).toEqual(
+            expect.objectContaining({
+              pausedUntil,
+              pausedBy: PAUSED_BY,
+              pauseReason: PAUSE_REASON,
+            }),
+          );
         });
       },
     );

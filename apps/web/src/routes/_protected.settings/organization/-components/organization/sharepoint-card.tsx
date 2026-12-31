@@ -48,6 +48,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
+import { readUnlessOffline } from "@/lib/react-query";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.sharepoint.pending";
 
@@ -135,8 +136,11 @@ const SharepointEnablement = ({
   // Whether the deployment keeps files up to date is known only once
   // SharePoint is on, so the gate is read again after the switch.
   const turnOnFileWrite = async () => {
-    const current = await queryClient.query(
-      sharepointAccessOptions({ ...viewer, staleTime: 0 }),
+    const current = await readUnlessOffline(
+      async () =>
+        await queryClient.query(
+          sharepointAccessOptions({ ...viewer, staleTime: 0 }),
+        ),
     );
     const capabilities = sharepointCapabilitiesOnTurningOn(current);
     if (
@@ -305,8 +309,11 @@ const SharepointFileWriteRow = ({
     mutationFn: async (fileWrite: boolean) => {
       // The endpoint replaces all capabilities. Preserve changes made in
       // another tab and bind the write to the policy we just read.
-      const current = await queryClient.query(
-        sharepointAccessOptions({ ...viewer, staleTime: 0 }),
+      const current = await readUnlessOffline(
+        async () =>
+          await queryClient.query(
+            sharepointAccessOptions({ ...viewer, staleTime: 0 }),
+          ),
       );
       if (
         current.type !== SHAREPOINT_ACCESS.enabled ||

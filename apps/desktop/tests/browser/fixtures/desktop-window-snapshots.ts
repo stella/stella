@@ -57,6 +57,7 @@ export const DICTATION_READY = {
   destinationChosen: false,
   enabled: true,
   failure: null,
+  failureInputDevice: null,
   holdKey: "combination",
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],
@@ -105,6 +106,7 @@ export const SETTINGS_DICTATION = {
   destination: "cloud",
   enabled: true,
   failure: null,
+  failureInputDevice: null,
   failureKeptInHistory: false,
   fixKeys: { code: "KeyT", modifiers: ["alt", "shift"] },
   fixShortcut: true,
@@ -139,6 +141,8 @@ export const SETTINGS_DICTATION = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  barPlacement: "floating",
+  insertText: "paste",
   sounds: true,
   speakersOnly: true,
   stopPhrases: {
@@ -160,6 +164,13 @@ export const SETTINGS_DICTATION = {
 /** The same on Windows, which offers other keys and acts on none of them. */
 export const SETTINGS_DICTATION_WINDOWS = {
   ...SETTINGS_DICTATION,
+  appSettings: [
+    {
+      cleanup: "off",
+      language: null,
+      target: { identifier: "Example Editor.exe", name: "Example Editor", type: "app" },
+    },
+  ],
   holdKey: "combination",
   holdKeys: ["combination", "controlWindows", "rightControl"],
   lockGestures: "doubleTap",

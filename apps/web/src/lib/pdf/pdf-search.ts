@@ -2,10 +2,7 @@ import {
   mergePdfTextBoxes,
   unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
-import type {
-  PdfPageAnchorText,
-  PdfPageGlyphText,
-} from "@stll/api-contract/pdf-mark-placement";
+import type { PdfPageGlyphText } from "@stll/api-contract/pdf-mark-placement";
 import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import type { PdfDocument } from "@stll/pdf-engine";
@@ -57,10 +54,6 @@ type ViewerSearchPage = {
   pageIndex: number;
 };
 
-/**
- * Live matches use Darkline geometry. Stored ranges still use their original
- * extraction order in extractPDFPageSearchTexts.
- */
 export type PageSearchText = PdfPageGlyphText;
 
 const getPDFSearchMatchKey = ({
@@ -353,9 +346,9 @@ export const toPDFSearchViewportBox = (
   };
 };
 
-/** One page's text for resolving stored anchors (`readPdfPageAnchorText`),
- *  by its 1-based number in the document. */
-export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
+/** One page's text for resolving stored anchors, by its 1-based number in the
+ *  document. */
+export type NumberedPageSearchText = PageSearchText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
   bytes: Uint8Array;
@@ -379,11 +372,7 @@ export const extractPDFPageSearchTexts = async ({
     signal.throwIfAborted();
     if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
       using page = doc.searchPage(pageNumber - 1);
-      selected.push({
-        pageNumber,
-        ...unpackPageGlyphs(page),
-        lineOrder: null,
-      });
+      selected.push({ pageNumber, ...unpackPageGlyphs(page) });
     }
   }
   return selected;

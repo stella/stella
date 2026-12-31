@@ -594,6 +594,7 @@ const compareWithStandard = (
           },
           proposedText:
             script.reference === "different" ? REFERENCE_WORDS.passage : null,
+          replacedBlockId: null,
           targetCitations: [{ blockId: PAYMENT_BLOCK_ID }],
         },
       ],

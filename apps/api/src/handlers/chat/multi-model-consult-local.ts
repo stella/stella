@@ -2,6 +2,7 @@ import { EventType } from "@ag-ui/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { NO_RUN_AGENT_PERMISSIONS } from "@stll/api-contract/chat-agent-permission-subject";
 import {
   CHAT_CONSULT_ERROR_CODE,
   type ChatConsultErrorCode,
@@ -10,6 +11,7 @@ import {
 import type { SafeId } from "@stll/api-contract/safe-id";
 import { Temporal } from "@stll/time";
 
+import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import type {
   DesktopRunnerControl,
@@ -24,6 +26,10 @@ import {
 } from "@/api/lib/desktop-runner/store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  desktopUsageFromMessage,
+  recordDesktopUsage,
+} from "@/api/lib/usage/desktop-usage";
 
 import type {
   ConsultEvidenceSnapshot,
@@ -50,6 +56,7 @@ const createIncrementalTextReader = () => {
   const texts = new Map<string, string>();
   let lastMessageId: string | null = null;
   let afterSeq = 0;
+  let usage: ReturnType<typeof desktopUsageFromMessage>;
 
   const consumeMessage = (message: unknown): boolean => {
     const parsed = v.safeParse(textChunkSchema, message);
@@ -92,6 +99,7 @@ const createIncrementalTextReader = () => {
       for (const item of page.value.items) {
         if (item.seq > afterSeq) {
           afterSeq = item.seq;
+          usage = desktopUsageFromMessage(item.message) ?? usage;
           if (consumeMessage(item.message)) {
             changed = true;
           }
@@ -109,7 +117,7 @@ const createIncrementalTextReader = () => {
     }
   };
 
-  return { drain };
+  return { drain, usage: () => usage };
 };
 
 export type LocalConsultAuditRecord = {
@@ -132,6 +140,7 @@ export type LocalConsultToolRunConfig = {
 };
 
 export type LocalConsultDeps = {
+  metering?: AIUsageMetering;
   control: Pick<
     DesktopRunnerControl,
     | "readMemberRunners"
@@ -146,6 +155,8 @@ export type LocalConsultDeps = {
   owner: RunOwner;
   /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
   attachments?: readonly MessageFileAttachment[] | undefined;
+  /** Matters whose content or attachments the local consult draws on. */
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -190,13 +201,17 @@ const toCompletionMessages = (
 };
 
 export const createDefaultLocalConsultDeps = ({
+  metering,
   owner,
   attachments,
+  workspaceIds,
   toolRun,
   recordAudit,
 }: {
+  metering: AIUsageMetering;
   owner: RunOwner;
   attachments?: readonly MessageFileAttachment[] | undefined;
+  workspaceIds?: readonly SafeId<"workspace">[] | undefined;
   toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
@@ -204,8 +219,10 @@ export const createDefaultLocalConsultDeps = ({
   return {
     control,
     runBell,
+    metering,
     owner,
     ...(attachments === undefined ? {} : { attachments }),
+    ...(workspaceIds === undefined ? {} : { workspaceIds }),
     ...(toolRun === undefined ? {} : { toolRun }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
@@ -431,6 +448,16 @@ const finalizeFinishedLocalRun = async ({
       runId,
     };
   }
+  if (deps.metering) {
+    recordDesktopUsage({
+      metering: deps.metering,
+      modelTask: "chat",
+      model: target.modelId,
+      runId,
+      traceId: runId,
+      usage: reader.usage(),
+    });
+  }
   await emitAudit("completed", desktopId, runId);
   return {
     outcome: "completed",
@@ -550,18 +577,22 @@ const awaitLocalCompletionRun = async ({
       }
 
       if (run.state === "lost" || run.state === "rejected") {
-        const code =
-          run.state === "lost"
-            ? CHAT_CONSULT_ERROR_CODE.desktopUnavailable
-            : CHAT_CONSULT_ERROR_CODE.providerError;
+        let code: ChatConsultErrorCode = CHAT_CONSULT_ERROR_CODE.providerError;
+        let message = "The local harness rejected the completion request.";
+        if (run.state === "lost" && run.lostReason === "access_removed") {
+          code = CHAT_CONSULT_ERROR_CODE.entitlementDenied;
+          message =
+            "Access to a matter used by this run ended before it finished.";
+        } else if (run.state === "lost") {
+          code = CHAT_CONSULT_ERROR_CODE.desktopUnavailable;
+          message =
+            "The connected computer disconnected before finishing the response.";
+        }
         await emitAudit(code, desktopId, runId);
         return {
           outcome: "failed",
           errorCode: code,
-          message:
-            run.state === "lost"
-              ? "The connected computer disconnected before finishing the response."
-              : "The local harness rejected the completion request.",
+          message,
           desktopId,
           runId,
         };
@@ -747,6 +778,9 @@ const executeLocalConsultCompletionOnce = async ({
     messages: toCompletionMessages(evidence),
     ...(hasAttachments && deps.attachments !== undefined
       ? { attachments: deps.attachments }
+      : {}),
+    ...(deps.workspaceIds !== undefined && deps.workspaceIds.length > 0
+      ? { workspaceIds: deps.workspaceIds }
       : {}),
     maxOpenCompletions: MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   });
@@ -1083,6 +1117,7 @@ export const executeLocalConsultToolSubagent = async ({
     reasoningEffort: null,
     approvals: "plan",
     browserSiteGrants: [],
+    agentPermissions: NO_RUN_AGENT_PERMISSIONS,
     network: networkResult.value,
     session: { type: "fresh" },
     instructions,

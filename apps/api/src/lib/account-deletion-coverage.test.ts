@@ -67,10 +67,22 @@ type KnownGap = {
  */
 const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
   {
+    table: "organization_tool_credentials",
+    column: "updated_by",
+    onDelete: "set null",
+    note: "The firm retains its key and attribution to the anonymized account. Deleting the user row clears the actor.",
+  },
+  {
     table: "account_audit_logs",
     column: "user_id",
     onDelete: "restrict",
     note: "Append-only account lifecycle events retain the soft-deleted account identifier for historical attribution; no exported content is recorded.",
+  },
+  {
+    table: "account_deletion_remainders",
+    column: "user_id",
+    onDelete: "restrict",
+    note: "Written by the account's own deletion for content a legal hold retains; legalHolds.finishAccountDeletions deletes it with the last of that content.",
   },
   {
     table: "account_deletion_requests",
@@ -283,6 +295,8 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["oauth_grant_revocations", "user_id", "cascade"],
       ["organization_groups", "created_by", "set null"],
       ["organization_group_members", "added_by", "set null"],
+      ["clause_versions", "body_updated_by", "set null"],
+      ["clauses", "body_updated_by", "set null"],
       ["organization_data_exports", "requested_by", "set null"],
       [
         "organization_professional_use_acceptances",
@@ -519,6 +533,17 @@ describe("account deletion FK coverage", () => {
     }
   });
 
+  test("kept copies follow private drafts through account cleanup", () => {
+    expect(ACCOUNT_DELETION_MANUAL_TABLES).toContain(
+      schema.unsavedDocumentCopies,
+    );
+    expect(findUserForeignKeys()).toContainEqual({
+      tableName: "unsaved_document_copies",
+      columnName: "created_by",
+      onDelete: "cascade",
+    });
+  });
+
   test("every direct FK to the soft-retained user table is handled or tracked", () => {
     const userForeignKeys = findUserForeignKeys();
     const manualTableNames = new Set(
@@ -649,8 +674,22 @@ describe("account deletion FK coverage", () => {
       callerStart,
       callerEnd === -1 ? undefined : callerEnd,
     );
+    // These run steps of their own, which the later sweep runs as well.
+    const compoundBodies = [
+      "deleteHoldGovernedContent",
+      "resetFolioCollabUserState",
+    ].map((name) => {
+      expect(callerBody).toContain(`await ${name}(`);
+      const start = stepsSource.indexOf(`export const ${name}`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      return stepsSource.slice(start, stepsSource.indexOf("\n};", start));
+    });
     const awaitedNames = new Set(
-      [...callerBody.matchAll(/\bawait (\w+)\(/gu)].map((match) => match[1]),
+      [
+        ...[callerBody, ...compoundBodies]
+          .join("\n")
+          .matchAll(/\bawait (\w+)\(/gu),
+      ].map((match) => match[1]),
     );
 
     const stepNames = [

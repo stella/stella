@@ -61,6 +61,7 @@ import {
   createChatComposerDocument,
   userMessageComposerContent,
 } from "@/components/chat-editor-markdown.logic";
+import { composerStoredMarkdown } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { insertChatMention } from "@/components/chat-mention-helpers";
@@ -82,6 +83,7 @@ import {
   takeChatFiles,
   useChatFileRefusalNotice,
 } from "@/components/chat/chat-files";
+import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
 import {
   mountedEditorFor,
   mountEditor,
@@ -97,6 +99,7 @@ import {
   areDraftDocsEqual,
   createChatDraftState,
   createEmptyChatDraftDoc,
+  hasFileInChatDraft,
   hasTypedChatDraft,
   isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
@@ -107,6 +110,7 @@ import {
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import type { PromptSuggestion } from "@/lib/prompts/types";
 import { createUuid } from "@/lib/uuid";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
@@ -380,6 +384,7 @@ const recoverUnsentDraft = ({
 
 type ActiveChatEditorHandle = {
   appendParagraph: (text: string) => void;
+  flushDraft: () => void;
   focus: () => void;
   insertMention: (mention: ChatMentionOption) => void;
   insertPastedText: (attrs: PastedTextAttrs) => void;
@@ -426,6 +431,7 @@ export type ChatEditorController = {
    * or one of the Markdown constructors beside it.
    */
   setContent: (content: ComposerSource) => void;
+  selectPrompt: (prompt: PromptSuggestion) => void;
   setEditable: (editable: boolean) => void;
   setSubmitHandler: (handler: ChatComposerSubmitHandler | null) => void;
   /**
@@ -633,6 +639,15 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
     [],
   );
 
+  const hasCurrentDraft = useCallback(() => {
+    for (const editors of getOrCreateMap(mountedEditorsRef).values()) {
+      for (const editor of editors) {
+        editor.flushDraft();
+      }
+    }
+    return hasTypedChatDraft();
+  }, []);
+
   const registerActiveEditor = useCallback(
     (handle: ActiveChatEditorHandle) =>
       mountEditor(getOrCreateMap(mountedEditorsRef), handle.threadKey, handle),
@@ -789,7 +804,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
   return (
     <ChatEditorManagerContext value={contextValue}>
       <ChatEditorExtensionVersionContext value={extensionVersion}>
-        <UnsentChatDraftGuard />
+        <UnsentChatDraftGuard isOwnWork={hasCurrentDraft} />
         {children}
       </ChatEditorExtensionVersionContext>
     </ChatEditorManagerContext>
@@ -824,13 +839,15 @@ export const useOptionalChatEditorManager =
 // Drafts live in memory for every thread, including threads whose composer is
 // not mounted, so the provider that owns their lifecycle reports them; a
 // separate component keeps the flip from re-rendering the provider.
-const UnsentChatDraftGuard = () => {
+const UnsentChatDraftGuard = ({ isOwnWork }: { isOwnWork: () => boolean }) => {
   const isDirty = useHasUnsentChatDraft();
   useUnsavedWork({
     surface: "chat-draft",
-    guard: "silent-reload",
+    guard: "unload",
     isDirty,
-    isOwnWork: hasTypedChatDraft,
+    // Store pending edits first, even when checking before an automatic reload.
+    isOwnWork,
+    isLostOnClose: hasFileInChatDraft,
   });
   return null;
 };
@@ -933,11 +950,14 @@ export const useChatComposerWiring = ({
 };
 
 export const useChatEditor = ({
+  defaultPlaceholder,
   onDraftStart,
   placeholder,
   sentMessageHistory,
   threadRef,
 }: {
+  /** Short visible prompt. Keep the shortcut hints in the accessible name. */
+  defaultPlaceholder?: string | undefined;
   onDraftStart?: (() => void) | undefined;
   placeholder?: string | undefined;
   sentMessageHistory?: readonly string[] | undefined;
@@ -947,10 +967,11 @@ export const useChatEditor = ({
   const queryClient = useQueryClient();
   // Suggested follow-ups live under the answer they follow
   // (`SuggestedFollowups`), never in the composer as ghost text.
-  const resolvedPlaceholder = placeholder ?? t("chat.placeholder");
-  const placeholderRef = useRef(resolvedPlaceholder);
+  const label = placeholder ?? t("chat.placeholder");
+  const resolvedPlaceholder = placeholder ?? defaultPlaceholder ?? label;
+  const placeholderRef = useRef({ label, text: resolvedPlaceholder });
   // oxlint-disable-next-line react/refs -- latest-ref mirror: the imperative editor's Placeholder plugin reads placeholderRef.current out-of-render, so it must hold this render's value
-  placeholderRef.current = resolvedPlaceholder;
+  placeholderRef.current = { label, text: resolvedPlaceholder };
   const submitHandlerRef = useRef<ChatComposerSubmitHandler | null>(null);
   const confirmedCredentialSendRef = useRef(false);
   const activePluginKeysRef = useRef<(string | PluginKey)[]>([]);
@@ -1327,7 +1348,7 @@ export const useChatEditor = ({
     }),
     ChatComposerLinks,
     Placeholder.configure({
-      placeholder: () => placeholderRef.current,
+      placeholder: () => placeholderRef.current.text,
     }),
     UndoRedo,
     ChatPastedTextAttachments,
@@ -1346,7 +1367,7 @@ export const useChatEditor = ({
       // aria-hidden.
       role: "textbox",
       "aria-multiline": "true",
-      "aria-label": placeholderRef.current,
+      "aria-label": placeholderRef.current.label,
       // While empty, inherit the ambient UI direction so the caret sits on
       // the RTL side; once there is content, switch to first-strong-character
       // detection to align mixed Arabic + Latin input. A static `dir="auto"`
@@ -1483,7 +1504,7 @@ export const useChatEditor = ({
     editor.view.dispatch(
       editor.state.tr.setMeta(CHAT_PLACEHOLDER_CHANGED_META, true),
     );
-  }, [editor, resolvedPlaceholder]);
+  }, [editor, label, resolvedPlaceholder]);
 
   useExternalSyncEffect(() => {
     if (!isUsableEditor(editor)) {
@@ -1616,6 +1637,36 @@ export const useChatEditor = ({
     [editor],
   );
 
+  const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
+    if (!isUsableEditor(editor)) {
+      return;
+    }
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    switch (prompt.type) {
+      case "question":
+        setContent(composerStoredMarkdown(prompt.body));
+        break;
+      case "skill":
+        editor.commands.setContent({
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: pastedTextChipContent(
+                slashItemChipAttrs({ kind: "skill", skill: prompt.skill }),
+              ),
+            },
+          ],
+        });
+        break;
+      default:
+        prompt satisfies never;
+        panic("Unhandled prompt suggestion");
+    }
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    focusEditorAtEnd(editor);
+  });
+
   const insertMention = useCallback(
     (mention: ChatMentionOption) => {
       if (!isUsableEditor(editor)) {
@@ -1687,6 +1738,7 @@ export const useChatEditor = ({
     () =>
       registerActiveEditor({
         appendParagraph,
+        flushDraft: debouncedPersistEditorDraft.flush,
         focus,
         insertMention,
         insertPastedText,
@@ -1696,6 +1748,7 @@ export const useChatEditor = ({
       }),
     [
       appendParagraph,
+      debouncedPersistEditorDraft,
       focus,
       insertMention,
       insertPastedText,
@@ -1712,6 +1765,7 @@ export const useChatEditor = ({
         return;
       }
 
+      useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
       const previousPastedAttachments = attachmentsRef.current.filter(
         (attachment) => attachment.type === "pasted_text",
       );
@@ -1978,6 +2032,7 @@ export const useChatEditor = ({
       openFilePicker,
       placeholder: resolvedPlaceholder,
       removeFile,
+      selectPrompt,
       setContent,
       setEditable,
       setSubmitHandler,
@@ -1997,6 +2052,7 @@ export const useChatEditor = ({
       openFilePicker,
       resolvedPlaceholder,
       removeFile,
+      selectPrompt,
       setContent,
       setEditable,
       setSubmitHandler,

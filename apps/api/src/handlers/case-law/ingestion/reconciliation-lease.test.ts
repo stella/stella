@@ -1080,8 +1080,12 @@ test("the next eligible wide listing replaces the proof marker after two timeout
           [paused.slice, paused],
         ]),
       ),
-    ).toMatchObject([
-      { row: proved, recheck: undefined, needsWiderBudget: false },
+    ).toEqual([
+      expect.objectContaining({
+        row: expect.objectContaining(proved),
+        recheck: undefined,
+        needsWiderBudget: false,
+      }),
     ]);
   } finally {
     fixture.clock.mockRestore();

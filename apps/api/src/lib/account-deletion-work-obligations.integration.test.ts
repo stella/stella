@@ -367,76 +367,80 @@ const rollingBack = async (body: (tx: FixtureTransaction) => Promise<void>) => {
 };
 
 describe("account erasure spans every organization", () => {
-  test("pending approvals in an organization the user already left are cleared and audited there", async () => {
-    await rollingBack(async (tx) => {
-      // The user left organization B earlier; its draft approval stayed.
-      await tx.delete(member).where(eq(member.id, ids.memberA1orgB));
-      const leftEntryId = createSafeId<"timeEntry">();
-      const currentEntryId = createSafeId<"timeEntry">();
-      const entry = {
-        approverUserId: ids.userA1,
-        dateWorked: new Date().toISOString().slice(0, 10),
-        timezoneId: "UTC",
-        durationMinutes: 30,
-        billedMinutes: 30,
-        rateAtEntry: cents(10_000),
-        currency: "EUR",
-        narrative: "Reviewed the file",
-      };
-      await tx.insert(timeEntries).values([
-        {
-          ...entry,
-          id: leftEntryId,
-          organizationId: ids.orgB,
-          workspaceId: ids.wsB1,
-          userId: ids.userB1,
-        },
-        {
-          ...entry,
-          id: currentEntryId,
-          organizationId: ids.orgA,
-          workspaceId: ids.wsA2,
-          userId: ids.userA2,
-        },
-      ]);
+  test.each(["draft", "submitted"] as const)(
+    "%s entries in an organization the user already left are cleared and audited there",
+    async (status) => {
+      await rollingBack(async (tx) => {
+        // The user left organization B earlier; its draft approval stayed.
+        await tx.delete(member).where(eq(member.id, ids.memberA1orgB));
+        const leftEntryId = createSafeId<"timeEntry">();
+        const currentEntryId = createSafeId<"timeEntry">();
+        const entry = {
+          approverUserId: ids.userA1,
+          status,
+          dateWorked: new Date().toISOString().slice(0, 10),
+          timezoneId: "UTC",
+          durationMinutes: 30,
+          billedMinutes: 30,
+          rateAtEntry: cents(10_000),
+          currency: "EUR",
+          narrative: "Reviewed the file",
+        };
+        await tx.insert(timeEntries).values([
+          {
+            ...entry,
+            id: leftEntryId,
+            organizationId: ids.orgB,
+            workspaceId: ids.wsB1,
+            userId: ids.userB1,
+          },
+          {
+            ...entry,
+            id: currentEntryId,
+            organizationId: ids.orgA,
+            workspaceId: ids.wsA2,
+            userId: ids.userA2,
+          },
+        ]);
 
-      await reassignActiveTaskAssignmentsAndDropMemberships({
-        tx: testTransaction(tx),
-        currentUserId: ids.userA1,
-        deletionRequestId: createSafeId<"accountDeletionRequest">(),
-        reassignments: [],
+        await reassignActiveTaskAssignmentsAndDropMemberships({
+          tx: testTransaction(tx),
+          currentUserId: ids.userA1,
+          deletionRequestId: createSafeId<"accountDeletionRequest">(),
+          reassignments: [],
+        });
+
+        expect(
+          await tx
+            .select({
+              id: timeEntries.id,
+              approverUserId: timeEntries.approverUserId,
+            })
+            .from(timeEntries)
+            .where(inArray(timeEntries.id, [leftEntryId, currentEntryId]))
+            .orderBy(timeEntries.id),
+        ).toEqual(
+          [leftEntryId, currentEntryId]
+            .toSorted()
+            .map((id) => ({ id, approverUserId: null })),
+        );
+        expect(
+          await tx
+            .select({
+              organizationId: auditLogs.organizationId,
+              changes: auditLogs.changes,
+            })
+            .from(auditLogs)
+            .where(eq(auditLogs.resourceId, leftEntryId)),
+        ).toEqual([
+          {
+            organizationId: ids.orgB,
+            changes: { approverUserId: { old: ids.userA1, new: null } },
+          },
+        ]);
       });
-
-      expect(
-        await tx
-          .select({
-            id: timeEntries.id,
-            approverUserId: timeEntries.approverUserId,
-          })
-          .from(timeEntries)
-          .where(inArray(timeEntries.id, [leftEntryId, currentEntryId]))
-          .orderBy(timeEntries.id),
-      ).toEqual(
-        [leftEntryId, currentEntryId]
-          .toSorted()
-          .map((id) => ({ id, approverUserId: null })),
-      );
-      expect(
-        await tx
-          .select({
-            organizationId: auditLogs.organizationId,
-            changes: auditLogs.changes,
-          })
-          .from(auditLogs)
-          .where(eq(auditLogs.resourceId, leftEntryId)),
-      ).toEqual([
-        {
-          organizationId: ids.orgB,
-          changes: { approverUserId: { old: ids.userA1, new: null } },
-        },
-      ]);
-    });
-  });
+    },
+  );
 
   test("counted cleanup drains multiple tenant pages and audits every changed row", async () => {
     await rollingBack(async (tx) => {

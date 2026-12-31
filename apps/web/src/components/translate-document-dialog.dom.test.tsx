@@ -26,7 +26,8 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { TranslateDocumentDialog } = await import("./translate-document-dialog");
+const { TranslateDocumentDialog } =
+  await import("../routes/_protected.workspaces/$workspaceId/-components/translate-document-dialog");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
 const { resolveActionCapabilities } =

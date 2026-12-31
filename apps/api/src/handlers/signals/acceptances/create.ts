@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import type { UnhandledException } from "better-result";
+import { and, eq, isNotNull } from "drizzle-orm";
 import type * as v from "valibot";
 
 import {
@@ -7,28 +8,34 @@ import {
   SIGNAL_STATUS,
   SUGGESTION_KIND,
 } from "@stll/api-contract/signals";
-import type { SignalKind, SignalSuggestion } from "@stll/api-contract/signals";
+import type {
+  SignalKind,
+  SignalSubject,
+  SignalSuggestion,
+} from "@stll/api-contract/signals";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { WorkspaceStatus } from "@stll/api-contract/workspace-status";
 
 import { resultTx } from "@/api/db/safe-db";
+import { entities } from "@/api/db/schema";
 import type {
   SignalAcceptedResult,
   WorkObligationSource,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
   acceptBodySchema,
   signalParamsSchema,
 } from "@/api/handlers/signals/schema";
-import {
-  SIGNAL_EVENT_TYPE,
-  transitionSignal,
-} from "@/api/handlers/signals/transition";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
-import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
+import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
+import {
+  AGENDA_ITEM_KIND,
+  AGENDA_ITEM_SOURCE,
+} from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -42,8 +49,13 @@ import {
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { loadResolvableSignal } from "@/api/lib/signals/replay-authorization";
+import {
+  SIGNAL_EVENT_TYPE,
+  transitionSignal,
+} from "@/api/lib/signals/transition";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
+import { workTask } from "@/api/lib/tasks/work-task";
 
 const config = {
   effect: "write",
@@ -52,8 +64,9 @@ const config = {
   idempotency: { type: "replay" },
   description:
     "Accept an inbox signal by taking one of its suggestions. Task and " +
-    "deadline suggestions are created here; for the others the client " +
-    "performs the action and reports what it produced.",
+    "deadline suggestions are created here and assigned to the caller, a " +
+    "task with the dueDate given; for the others the client performs the " +
+    "action and reports what it produced.",
   permissions: { signal: ["resolve"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
@@ -121,7 +134,7 @@ const checkTargetMatter = async ({
   if (access.isErr()) {
     return Result.err(access.error);
   }
-  return access.value !== null
+  return workspaceAcceptsWrites(access.value?.status)
     ? Result.ok(undefined)
     : Result.err(
         new HandlerError({
@@ -133,6 +146,66 @@ const checkTargetMatter = async ({
 };
 
 const toDateOnly = (iso: string): string => iso.slice(0, 10);
+
+type TaskSuggestion = Extract<SignalSuggestion, { dueAt: string | null }>;
+
+/**
+ * The day the accepted work is due. Whoever accepts a request sets it; the
+ * day of a deadline follows from its source and is not theirs to choose.
+ */
+const acceptedDueDate = (
+  { kind, dueAt }: TaskSuggestion,
+  { dueDate }: AcceptBody,
+): Result<string | null, HandlerError<400>> => {
+  const suggested = dueAt === null ? null : toDateOnly(dueAt);
+  if (
+    kind === SUGGESTION_KIND.CREATE_DEADLINE &&
+    dueDate !== undefined &&
+    dueDate !== suggested
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "signal_deadline_date_fixed",
+        message:
+          "A suggested deadline keeps its date; accept it, then change the task",
+      }),
+    );
+  }
+  return Result.ok(dueDate ?? suggested);
+};
+
+type ImportedHearingOptions = {
+  tx: Transaction;
+  signal: { kind: SignalKind; subject: SignalSubject };
+  workspaceId: SafeId<"workspace">;
+};
+
+/** The hearing a signal reports, which its import has put into the matter. */
+const importedHearing = async ({
+  tx,
+  signal: { kind, subject },
+  workspaceId,
+}: ImportedHearingOptions): Promise<SafeId<"entity"> | null> => {
+  if (kind !== SIGNAL_KIND.HEARING_CHANGED || subject.type !== "entity") {
+    return null;
+  }
+  const [hearing] = await tx
+    .select({ id: entities.id })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.id, brandPersistedEntityId(subject.entityId)),
+        eq(entities.workspaceId, workspaceId),
+        workTask(entities),
+        eq(entities.agendaKind, AGENDA_ITEM_KIND.HEARING),
+        eq(entities.externalSource, AGENDA_ITEM_SOURCE.INFOSOUD),
+        isNotNull(entities.externalId),
+      ),
+    )
+    .limit(1);
+  return hearing?.id ?? null;
+};
 
 const SIGNAL_WORK_OBLIGATION_SOURCE = {
   [SIGNAL_KIND.LAW_CHANGE]: "manual",
@@ -191,10 +264,26 @@ export const createAcceptSignal = (
         );
       }
 
+      if (
+        body.dueDate !== undefined &&
+        suggestion.kind !== SUGGESTION_KIND.CREATE_TASK &&
+        suggestion.kind !== SUGGESTION_KIND.CREATE_DEADLINE
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: "signal_due_date_not_applicable",
+            message:
+              "Remove the due date. This action does not create a task or deadline.",
+          }),
+        );
+      }
+
       yield* Result.await(
         checkTargetMatter({ getWorkspaceAccess, suggestion, body }),
       );
 
+      const targetMatter = targetMatterOf(suggestion, body);
       let acceptedResult: SignalAcceptedResult;
 
       switch (suggestion.kind) {
@@ -204,16 +293,24 @@ export const createAcceptSignal = (
           const isDeadline =
             suggestion.kind === SUGGESTION_KIND.CREATE_DEADLINE;
           const taskFeatures = dependencies.taskFeatures();
-          const entityId = createSafeId<"entity">();
-          acceptedResult = {
-            suggestionKind: suggestion.kind,
-            result: { type: "entity", entityId, workspaceId },
-          };
+          const dueDate = yield* acceptedDueDate(suggestion, body);
 
           const created = yield* Result.await(
             resultTx(safeDb, async (transaction) => {
               // Task creation reuses this strongest matter fence after the signal.
-              await lockWorkspacesForEntityCap(transaction, [workspaceId]);
+              const status = await lockWorkspaceForEntityCreate(
+                transaction,
+                workspaceId,
+              );
+              if (!workspaceAcceptsWrites(status)) {
+                return Result.err(
+                  new HandlerError({
+                    status: 404,
+                    code: "not_found",
+                    message: "Matter not found",
+                  }),
+                );
+              }
               return await withVisibleSignal(
                 {
                   tx: transaction,
@@ -230,6 +327,28 @@ export const createAcceptSignal = (
                   proof,
                   existing: checkedSignal,
                 }) => {
+                  const hearingId = await importedHearing({
+                    tx: tx.value,
+                    signal: checkedSignal,
+                    workspaceId,
+                  });
+                  if (
+                    checkedSignal.kind === SIGNAL_KIND.HEARING_CHANGED &&
+                    hearingId === null
+                  ) {
+                    return Result.err(
+                      new HandlerError({
+                        status: 404,
+                        code: "not_found",
+                        message: "Hearing not found",
+                      }),
+                    );
+                  }
+                  const entityId = hearingId ?? createSafeId<"entity">();
+                  const taken: SignalAcceptedResult = {
+                    suggestionKind: suggestion.kind,
+                    result: { type: "entity", entityId, workspaceId },
+                  };
                   const transition = await transitionSignal({
                     tx,
                     visibility: proof,
@@ -238,13 +357,13 @@ export const createAcceptSignal = (
                     from: [SIGNAL_STATUS.NEW, SIGNAL_STATUS.SNOOZED],
                     set: {
                       status: SIGNAL_STATUS.ACCEPTED,
-                      acceptedResult,
+                      acceptedResult: taken,
                       snoozedUntil: null,
                       resolvedAt: new Date(),
                     },
                     event: {
                       type: SIGNAL_EVENT_TYPE.ACCEPTED,
-                      payload: { ...acceptedResult },
+                      payload: { ...taken },
                     },
                     audit: {
                       recordAuditEvent,
@@ -260,6 +379,9 @@ export const createAcceptSignal = (
                   if (transition.isErr()) {
                     return Result.err(transition.error);
                   }
+                  if (hearingId !== null) {
+                    return Result.ok({ entityId: hearingId });
+                  }
 
                   const task = await Result.gen(() =>
                     createTaskEntityHandler({
@@ -273,9 +395,8 @@ export const createAcceptSignal = (
                         agendaKind: isDeadline
                           ? AGENDA_ITEM_KIND.DEADLINE
                           : AGENDA_ITEM_KIND.TASK,
-                        dueDate: suggestion.dueAt
-                          ? toDateOnly(suggestion.dueAt)
-                          : null,
+                        dueDate,
+                        assigneeIds: [user.id],
                       },
                       features: taskFeatures,
                       ...(taskFeatures.governedWorkflow
@@ -347,8 +468,25 @@ export const createAcceptSignal = (
       }
 
       yield* Result.await(
-        resultTx(safeDb, async (transaction) =>
-          withVisibleSignal(
+        resultTx(safeDb, async (transaction) => {
+          // A promoted request has no matter of its own. Lock the reported
+          // matter under the caller's current scope before locking the signal.
+          if (targetMatter !== null) {
+            const status = await lockWorkspaceForEntityCreate(
+              transaction,
+              targetMatter,
+            );
+            if (!workspaceAcceptsWrites(status)) {
+              return Result.err(
+                new HandlerError({
+                  status: 404,
+                  code: "not_found",
+                  message: "Matter not found",
+                }),
+              );
+            }
+          }
+          return await withVisibleSignal(
             {
               tx: transaction,
               organizationId,
@@ -387,8 +525,8 @@ export const createAcceptSignal = (
               });
               return result;
             },
-          ),
-        ),
+          );
+        }),
       );
 
       const row = yield* yield* loadVisibleSignal({

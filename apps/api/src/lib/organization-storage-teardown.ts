@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import {
   and,
   asc,
@@ -13,6 +13,7 @@ import {
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 
+import { MATTER_DELETION_BUSY_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
@@ -39,6 +40,7 @@ import {
   templates,
   templateVersions,
   timeEntries,
+  unsavedDocumentCopies,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -51,15 +53,21 @@ import {
   releaseObjectCleanupIntentsForLifecycle,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { invalidateChatCompactionChains } from "@/api/lib/chat/compaction-chain";
-import { lockOrganizationObjectIntentsForLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  holdsChatThreadRows,
+  lockChatThreadsNoWaitOnTx,
+  lockOrganizationObjectIntentsForLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createFileKey,
   createOcrSearchablePdfKey,
   createUserFileThumbnailKey,
 } from "@/api/lib/file-key";
 import { extractFieldFileRefs } from "@/api/lib/files/field-file-refs";
+import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
 import { hostedExternalAccountRef } from "@/api/lib/hosted-usage-provider/external-account-ref";
 import { LIMITS } from "@/api/lib/limits";
@@ -74,12 +82,15 @@ import {
   cancelRecoverableUploads,
   pendingUploadS3KeysForDeletion,
 } from "@/api/lib/pending-upload-keys";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import {
+  forgetClearHoldTargets,
   MATTER_DERIVED_RECORDS,
   matterOwnedChatThread,
   requireNoHold,
+  shareLegalHoldFences,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import {
   matterDerivedRecordsDeletion,
@@ -312,6 +323,7 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   "pending_uploads.purpose_data": "cleanup-request",
   "recording_transcription_runs.source_file_id": "field-file-alias",
   "report_exports.result_s3_key": "cleanup-request",
+  "unsaved_document_copies.file_id": "cleanup-request",
   "user_files.s3_key": "cleanup-request",
   "user_files.thumbnail_file_id": "cleanup-request",
 } as const;
@@ -509,26 +521,26 @@ const recordOcrDerivatives = async (
       ),
   });
 
-const recordDesktopEditCheckpointPage = async (
+const recordUnsavedCopyPage = async (
   scope: OrganizationTeardownScope,
   workspaceId: SafeId<"workspace">,
   record: TeardownPageSink,
-  cursor: PageCursor<"desktopEditSession"> = null,
+  cursor: PageCursor<"unsavedDocumentCopy"> = null,
 ): Promise<void> => {
   const page = await scope.tx
     .select({
-      checkpointFileId: desktopEditSessions.checkpointFileId,
-      fileType: desktopEditSessions.fileType,
-      id: desktopEditSessions.id,
+      fileId: unsavedDocumentCopies.fileId,
+      format: unsavedDocumentCopies.format,
+      id: unsavedDocumentCopies.id,
     })
-    .from(desktopEditSessions)
+    .from(unsavedDocumentCopies)
     .where(
       and(
-        eq(desktopEditSessions.workspaceId, workspaceId),
-        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
+        eq(unsavedDocumentCopies.workspaceId, workspaceId),
+        cursor === null ? undefined : gt(unsavedDocumentCopies.id, cursor),
       ),
     )
-    .orderBy(asc(desktopEditSessions.id))
+    .orderBy(asc(unsavedDocumentCopies.id))
     .limit(TEARDOWN_PAGE_SIZE);
   if (page.length === 0) {
     return;
@@ -536,10 +548,9 @@ const recordDesktopEditCheckpointPage = async (
 
   await record(
     workspaceId,
-    page.map(({ checkpointFileId, fileType }) =>
-      createFileKey({
-        fileId: checkpointFileId,
-        mimeType: desktopEditMimeTypeForFileType(fileType),
+    page.map((copy) =>
+      unsavedCopyObjectKey({
+        ...copy,
         organizationId: scope.organizationId,
         workspaceId,
       }),
@@ -550,7 +561,71 @@ const recordDesktopEditCheckpointPage = async (
   if (!lastRow) {
     return;
   }
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record, lastRow.id);
+  await recordUnsavedCopyPage(scope, workspaceId, record, lastRow.id);
+};
+
+/**
+ * Probe for kept copies with the first checkpoint page, after sealing the
+ * matter against publication. Start from the matter so the probe still runs
+ * when every edit session has gone. Only a positive answer needs another read.
+ */
+const recordDraftPage = async (
+  scope: OrganizationTeardownScope,
+  workspaceId: SafeId<"workspace">,
+  record: TeardownPageSink,
+  cursor: PageCursor<"desktopEditSession"> = null,
+): Promise<void> => {
+  const page = await scope.tx
+    .select({
+      checkpoint: {
+        workspaceId: desktopEditSessions.workspaceId,
+        checkpointFileId: desktopEditSessions.checkpointFileId,
+        fileType: desktopEditSessions.fileType,
+        id: desktopEditSessions.id,
+      },
+      hasCopies:
+        cursor === null
+          ? sql<boolean>`EXISTS (SELECT 1 FROM ${unsavedDocumentCopies} WHERE ${unsavedDocumentCopies.workspaceId} = ${workspaceId})`
+          : sql<boolean>`false`,
+    })
+    .from(workspaces)
+    .leftJoin(
+      desktopEditSessions,
+      eq(desktopEditSessions.workspaceId, workspaces.id),
+    )
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        cursor === null ? undefined : gt(desktopEditSessions.id, cursor),
+      ),
+    )
+    .orderBy(asc(desktopEditSessions.id))
+    .limit(TEARDOWN_PAGE_SIZE);
+  if (page.at(0)?.hasCopies) {
+    await recordUnsavedCopyPage(scope, workspaceId, record);
+  }
+  const checkpoints = page.flatMap(({ checkpoint }) =>
+    checkpoint ? [checkpoint] : [],
+  );
+  if (checkpoints.length === 0) {
+    return;
+  }
+  await record(
+    workspaceId,
+    checkpoints.map(({ checkpointFileId, fileType }) =>
+      createFileKey({
+        fileId: checkpointFileId,
+        mimeType: desktopEditMimeTypeForFileType(fileType),
+        organizationId: scope.organizationId,
+        workspaceId,
+      }),
+    ),
+  );
+  const last =
+    checkpoints.length < TEARDOWN_PAGE_SIZE ? undefined : checkpoints.at(-1);
+  if (last) {
+    await recordDraftPage(scope, workspaceId, record, last.id);
+  }
 };
 
 const recordFolioCollabRoomFilePage = async (
@@ -933,7 +1008,7 @@ const recordMatterStorage = async (
   }
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);
@@ -1088,7 +1163,7 @@ const recordWorkspaceStorageTeardown = async ({
   await cancelRecoverableUploads(tx, [workspaceId]);
   await recordFieldFilePage(scope, workspaceId, record);
   await recordOcrDerivatives(scope, workspaceId, record);
-  await recordDesktopEditCheckpointPage(scope, workspaceId, record);
+  await recordDraftPage(scope, workspaceId, record);
   await recordFolioCollabRoomFilePage(scope, workspaceId, record);
   await recordPendingUploadPage(scope, workspaceId, record);
   await recordReportExportPage(scope, workspaceId, record);
@@ -1100,10 +1175,42 @@ const recordWorkspaceStorageTeardown = async ({
   return { requestIds };
 };
 
+/** The chats a matter's deletion takes with it, as a select of their ids. */
+export const chatsOfDeletedMatter = ({
+  organizationId,
+  tx,
+  workspaceId,
+}: OrganizationTeardownScope & { workspaceId: SafeId<"workspace"> }) =>
+  tx
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(
+      and(
+        eq(chatThreads.organizationId, organizationId),
+        matterOwnedChatThread(workspaceId),
+      ),
+    );
+
+/** A chat of the matter is being written: the same deletion works shortly. */
+const matterChatsBusy = () =>
+  new HandlerError({
+    status: 409,
+    code: MATTER_DELETION_BUSY_CODE,
+    retryable: true,
+    message:
+      "A chat in this matter is being updated. Please try again shortly.",
+  });
+
 /**
  * Remove one matter's restrictive and derived rows after its storage keys have
  * been durably recorded. The caller owns authorization, the workspace lock,
  * processing fences, status transition, and audit event in this transaction.
+ *
+ * The rows of the matter's chats are held before the legal holds are read, so
+ * what a chat drew on by then counts. The caller waits for those chats before
+ * it takes the matter's row; one that joined the matter since is only tried
+ * here. A chat this transaction did not hold is never deleted: the deletion
+ * is refused for a retry, as it is when such a chat is busy.
  */
 export const completeWorkspaceDeletion = async ({
   organizationId,
@@ -1112,6 +1219,27 @@ export const completeWorkspaceDeletion = async ({
   workspaceId,
 }: WorkspaceStorageTeardownOptions): Promise<OrganizationStorageTeardownResult> => {
   await lockOrganizationObjectIntentsForLifecycle(tx, organizationId);
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+  const deletedThreadIds = chatsOfDeletedMatter({
+    organizationId,
+    tx,
+    workspaceId,
+  });
+  const chats = await Result.tryPromise({
+    try: async () =>
+      await lockChatThreadsNoWaitOnTx({ threadIds: deletedThreadIds, tx }),
+    catch: (error) => error,
+  });
+  if (Result.isError(chats)) {
+    abortTransaction(
+      isPgError(chats.error, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? matterChatsBusy()
+        : chats.error,
+    );
+  }
+  // What an earlier check in this transaction found is from before the rows
+  // were held.
+  forgetClearHoldTargets(tx);
   const hold = await requireNoHold({
     tx,
     organizationId,
@@ -1127,28 +1255,27 @@ export const completeWorkspaceDeletion = async ({
     workspaceId,
   });
 
-  const deletedThreadIds = tx
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.organizationId, organizationId),
-        matterOwnedChatThread(workspaceId),
-      ),
-    );
-
   // audit: skip; storage-owning and derived rows of the audited matter delete.
   await tx
     .delete(userFiles)
     .where(inArray(userFiles.threadId, deletedThreadIds));
-  await tx
+  const deletedThreads = await tx
     .delete(chatThreads)
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
         matterOwnedChatThread(workspaceId),
       ),
-    );
+    )
+    .returning({ id: chatThreads.id });
+  if (
+    !holdsChatThreadRows(
+      tx,
+      deletedThreads.map(({ id }) => id),
+    )
+  ) {
+    abortTransaction(matterChatsBusy());
+  }
   await tx
     .update(chatThreads)
     .set({

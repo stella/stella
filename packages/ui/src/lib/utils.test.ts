@@ -1,9 +1,38 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { withNativeTextForeground } from "../components/text-native-classes";
 import { type ClassValue, cn, cx as joinClasses } from "./utils";
+
+const readThemeTokens = (
+  prefix: "text" | "shadow" | "inset-shadow",
+): string[] => {
+  const stylesDir = path.resolve(import.meta.dirname, "../styles");
+  const names = new Set<string>();
+  const tokenPattern = new RegExp(`--${prefix}-([a-z0-9-]+)\\s*:`, "gu");
+  for (const entry of readdirSync(stylesDir)) {
+    if (!entry.endsWith(".css")) {
+      continue;
+    }
+    const css = readFileSync(path.join(stylesDir, entry), "utf-8");
+    for (const block of css.matchAll(
+      /@theme(?:\s+(?:inline|static))?\s*\{([^}]*)\}/gu,
+    )) {
+      const body = block[1] ?? "";
+      for (const match of body.matchAll(tokenPattern)) {
+        const name = match[1];
+        if (name !== undefined && !name.includes("--")) {
+          names.add(name);
+        }
+      }
+    }
+  }
+  return [...names].toSorted();
+};
 
 const tokenArb = fc.stringMatching(/^[a-z][a-z0-9_-]{0,8}$/u);
 
@@ -109,8 +138,59 @@ describe("cx (clsx compatibility)", () => {
     expect(cn("text-sm", { "text-lg": true, hidden: false })).toBe("text-lg");
   });
 
-  test("property: matches reference flatten, is idempotent, and produces clean spacing", () => {
-    assertProperty(
+  test("cn treats every @stll/ui @theme text, shadow, and inset-shadow token as a size, not a colour", () => {
+    const textTokens = readThemeTokens("text");
+    const shadowTokens = readThemeTokens("shadow");
+    const insetShadowTokens = readThemeTokens("inset-shadow");
+
+    expect(textTokens.length).toBeGreaterThan(0);
+    expect(shadowTokens.length).toBeGreaterThan(0);
+    expect(insetShadowTokens.length).toBeGreaterThan(0);
+
+    for (const name of textTokens) {
+      const utility = `text-${name}`;
+      const lengthVar = `text-[length:var(--text-${name})]`;
+      for (const sizeClass of [utility, lengthVar]) {
+        expect(cn("text-muted-foreground", sizeClass)).toBe(
+          `text-muted-foreground ${sizeClass}`,
+        );
+        expect(cn(sizeClass, "text-muted-foreground")).toBe(
+          `${sizeClass} text-muted-foreground`,
+        );
+        expect(cn("text-sm", sizeClass)).toBe(sizeClass);
+        expect(cn(sizeClass, "text-sm")).toBe("text-sm");
+      }
+    }
+
+    for (const name of shadowTokens) {
+      const utility = `shadow-${name}`;
+      expect(cn(utility, "shadow-none")).toBe("shadow-none");
+      expect(cn(`before:${utility}`, "before:shadow-none")).toBe(
+        "before:shadow-none",
+      );
+      expect(cn(utility, "shadow-black/20")).toBe(`${utility} shadow-black/20`);
+    }
+
+    for (const name of insetShadowTokens) {
+      const utility = `inset-shadow-${name}`;
+      expect(cn(utility, "inset-shadow-none")).toBe("inset-shadow-none");
+      expect(cn(utility, "inset-shadow-black/20")).toBe(
+        `${utility} inset-shadow-black/20`,
+      );
+    }
+
+    for (const name of textTokens) {
+      expect(withNativeTextForeground(`text-${name}`)).toBe(
+        `text-foreground text-${name}`,
+      );
+      expect(
+        withNativeTextForeground(`text-${name} text-muted-foreground`),
+      ).toBe(`text-${name} text-muted-foreground`);
+    }
+  });
+
+  test("property: matches reference flatten, is idempotent, and produces clean spacing", async () => {
+    await assertProperty(
       "property: matches reference flatten, is idempotent, and produces clean spacing",
       fc.property(fc.array(classValueArb, { maxLength: 6 }), (inputs) => {
         const result = joinClasses(...inputs);

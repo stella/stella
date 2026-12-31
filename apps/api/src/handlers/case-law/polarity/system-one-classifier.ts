@@ -62,6 +62,7 @@ export const classifyWithSystemOne = async ({
   Decision<ChoiceAnswer<keyof typeof MODEL_READING_GUIDANCE>>
 > =>
   await decide({
+    usageMetering: "no_organization",
     dataClass: "public_corpus",
     id: "case-law.polarity",
     orgAIConfig: null,

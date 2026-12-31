@@ -18,7 +18,10 @@ import {
   type ValkeyRegistryEntry,
 } from "@stll/redis-config/valkey-identity";
 
-import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts.ts";
+import {
+  BULLMQ_QUEUE_HOSTS,
+  RETIRED_BULLMQ_QUEUES,
+} from "../apps/api/src/bullmq-queue-hosts.ts";
 import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
@@ -51,6 +54,8 @@ const PUBLISHER_GATE_BINDINGS = [
  * request, so they need not register the gate.
  */
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
+  "apps/api/scripts/reread.ts":
+    "Replays stored inputs and installs a gate that refuses every publisher request.",
   "apps/api/src/scripts/eu-completion-control.ts":
     "Changes completion control rows. It reaches the publisher page module only through the completion store, the reconciliation store and the ordered document hold, which imports the page's error classes.",
   "apps/api/src/scripts/load-bulk-case-law-part.ts":
@@ -67,6 +72,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/scripts/replay-provider-events.ts",
   "apps/api/scripts/seed-usage-policies.ts",
   "apps/api/src/db/migrate.ts",
+  "apps/api/src/handlers/chat/tools/execute/sandbox/script-worker.ts",
   "apps/api/src/lib/billing/invoice-pdf/typst/worker.ts",
   "apps/api/src/lib/files/document-mask-worker.ts",
   "apps/api/src/lib/files/office-evidence-worker.ts",
@@ -267,6 +273,8 @@ const queueFactoryUse = (code: string) => {
 };
 const keyBuilderCall = /\b(?:coordinationKey|unboundedCoordinationKey)\(/u;
 const workerHostCall = /\bcreateBullMqWorkerHost\(\s*"([^"]+)"/gu;
+const retiredQueueClearCall =
+  /\bclearRetiredBullMqQueues\(\s*RETIRED_BULLMQ_QUEUES\b/u;
 
 type ModuleUse = { entries: Set<ValkeyRegistryEntry>; dynamicQueue: boolean };
 
@@ -329,6 +337,11 @@ const moduleUse = (file: string): ModuleUse => {
       if (queueHost === host) {
         entries.add(`queue:${queue}`);
       }
+    }
+  }
+  if (retiredQueueClearCall.test(code)) {
+    for (const queue of RETIRED_BULLMQ_QUEUES) {
+      entries.add(`queue:${queue}`);
     }
   }
   return { entries, dynamicQueue: queues.dynamic };

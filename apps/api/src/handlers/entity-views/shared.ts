@@ -13,6 +13,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -22,6 +23,7 @@ import {
   hasDuplicateSorts,
   hasMultipleKindFilters,
 } from "@/api/lib/views/utils";
+import { expectedOrderSchema } from "@/api/lib/write-contract/order";
 
 export const entityViewParams = v.object({
   viewId: resourceIdSchema("workspaceView"),
@@ -32,10 +34,12 @@ export const entityViewBody = v.object({
   layout: tViewLayoutSchema,
 });
 export const entityViewUpdateBody = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   name: v.optional(viewName),
   layout: v.optional(tViewLayoutSchema),
 });
 export const entityViewReorderBody = v.object({
+  expectedOrder: expectedOrderSchema,
   viewIds: v.pipe(
     v.array(resourceIdSchema("workspaceView")),
     v.minLength(1),
@@ -49,6 +53,7 @@ export const response = (row: typeof entityViews.$inferSelect) => ({
   layout: row.layout,
   position: row.position,
   createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
 });
 
 type EntityViewRow = typeof entityViews.$inferSelect;
@@ -56,8 +61,6 @@ const UNPROJECTED_ENTITY_VIEW_COLUMNS = [
   // The active organization and authenticated owner are supplied by the session.
   "organizationId",
   "userId",
-  // The shared view model does not expose the internal mutation timestamp.
-  "updatedAt",
 ] as const satisfies readonly (keyof EntityViewRow)[];
 // Version describes the response format, not a persisted row column.
 type EntityViewProjection = Omit<ReturnType<typeof response>, "version">;

@@ -1,7 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -58,7 +58,7 @@ const seqsOf = (messages: readonly MaskedRunMessage[]) =>
   messages.map(({ seq }) => seq);
 
 describe("a run's text in pieces", () => {
-  test("reads as the whole text masked, however it was cut", () => {
+  test("reads as the whole text masked, however it was cut", async () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       `Authorization: Bearer ${OPAQUE_TOKEN}`,
@@ -68,7 +68,7 @@ describe("a run's text in pieces", () => {
       "sk-SK",
       "https://justice.cz",
     );
-    assertProperty(
+    await assertProperty(
       "reads as the whole text masked, however it was cut",
       fc.property(
         fc.array(pieces, { minLength: 1, maxLength: 4 }),
@@ -256,5 +256,17 @@ describe("a step's text", () => {
         expect(sizes.storedBytes).toBeLessThanOrEqual(sizes.totalBytes);
       }
     }
+  });
+
+  test("a step cut inside a Google OAuth token drops the unfinished token", () => {
+    const whole = `{"access_token":"${CREDENTIALS.googleOAuth}"}\n`;
+    const cut = whole.slice(0, '{"access_token":"ya29.a0q7Rf'.length);
+    const masked = maskStepText({
+      text: cut,
+      totalBytes: Buffer.byteLength(whole),
+    });
+    expect(masked.text).toBe('{"access_token":"');
+    expect(masked.storedBytes).toBe(Buffer.byteLength('{"access_token":"'));
+    expect(masked.totalBytes).toBe(Buffer.byteLength(whole));
   });
 });

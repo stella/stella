@@ -1,8 +1,10 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 
-import { AI_ERROR_KINDS } from "@stll/api-contract";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
+import { aiErrorKindFromMessage } from "@stll/api-contract/ai-errors";
+import { chatLocalRunFailedHarnessOf } from "@stll/api-contract/chat-run-target";
+import type { ChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import type { HandlerExceptionScope } from "@stll/errors";
 
@@ -17,31 +19,30 @@ type ObserveChatProviderDiagnosticOptions = {
   onDiagnostic: (diagnostic: ProviderDiagnostic) => void;
   /** When the usage limit of the harness that ran a local turn resets. */
   onLocalRunLimit: (resetsAt: string) => void;
+  /** The harness that ran a local turn stopped over its permissions. */
+  onLocalRunHarness: (harness: ChatLocalRunHarness) => void;
 };
-
-const CLASSIFIED_RUN_ERROR_KINDS: ReadonlySet<string> = new Set(
-  AI_ERROR_KINDS.filter((kind) => kind !== "unknown"),
-);
 
 /**
  * Whether a run error carries a failure the server already named: a provider
  * state or a refusal, which the page shows. `unknown` names nothing, and a
- * failed response keeps its own status and code, so both stay reportable.
+ * failed response keeps its own status and code, so both stay reportable. An
+ * error without a code did not come from a run, whatever its message says.
  */
 export const isClassifiedRunError = (error: Error): boolean => {
   if (APIError.is(error) || !("code" in error)) {
     return false;
   }
-  const { code } = error;
+  const kind = aiErrorKindFromMessage(error.message);
   return (
-    isActionAdmissionCode(code) ||
-    (typeof code === "string" && CLASSIFIED_RUN_ERROR_KINDS.has(code))
+    isActionAdmissionCode(error.code) ||
+    (kind !== undefined && kind !== "unknown")
   );
 };
 
 /**
  * The SDK reduces RUN_ERROR to Error(message); retain Stella's validated
- * envelope and a local run's limit reset before yielding.
+ * envelope, a local run's limit reset and its harness before yielding.
  * @yields Every original stream event, unchanged.
  */
 export const observeChatProviderDiagnostic = async function* (
@@ -50,6 +51,7 @@ export const observeChatProviderDiagnostic = async function* (
     scope,
     onDiagnostic,
     onLocalRunLimit,
+    onLocalRunHarness,
   }: ObserveChatProviderDiagnosticOptions,
 ): AsyncIterable<StreamChunk> {
   for await (const chunk of source) {
@@ -57,6 +59,10 @@ export const observeChatProviderDiagnostic = async function* (
       const resetsAt = localRunLimitResetsAtOf(chunk.metadata);
       if (resetsAt !== null) {
         onLocalRunLimit(resetsAt);
+      }
+      const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
+      if (harness !== null) {
+        onLocalRunHarness(harness);
       }
       const diagnostic: unknown = chunk.metadata?.["providerDiagnostic"];
       if (diagnostic !== undefined) {

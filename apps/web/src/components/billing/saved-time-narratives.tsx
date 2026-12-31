@@ -8,6 +8,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { isolatedText } from "@stll/api-contract/display-name";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -18,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Form } from "@stll/ui/form";
 import { BookmarkIcon, BookmarkPlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -153,7 +155,6 @@ export const SavedTimeNarratives = ({
   const items = savedQuery.data
     ? savedQuery.data.pages.flatMap((page) => page.items)
     : [];
-  const isolateName = (savedName: string) => `\u2068${savedName}\u2069`;
 
   return (
     <>
@@ -206,7 +207,7 @@ export const SavedTimeNarratives = ({
                 </Button>
                 <Button
                   aria-label={t("common.deleteConfirmDescription", {
-                    name: isolateName(item.name),
+                    name: isolatedText(item.name),
                   })}
                   className="size-11 shrink-0"
                   disabled={remove.isPending}
@@ -267,30 +268,37 @@ export const SavedTimeNarratives = ({
             <AlertDialogTitle>{t("common.delete")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("common.deleteConfirmDescription", {
-                name: isolateName(deleting?.name ?? ""),
+                name: isolatedText(deleting?.name ?? ""),
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={!deleting || remove.isPending}
-              disabledReason={
-                remove.isPending
-                  ? t("common.removing")
-                  : t("billing.chooseNarrativeToRemove")
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-              onClick={() => {
-                if (deleting) {
-                  remove.mutate(deleting.id);
-                }
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
+              main={
+                <Button
+                  disabled={!deleting || remove.isPending}
+                  disabledReason={
+                    remove.isPending
+                      ? t("common.removing")
+                      : t("billing.chooseNarrativeToRemove")
+                  }
+                  onClick={() => {
+                    if (deleting) {
+                      remove.mutate(deleting.id);
+                    }
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -438,30 +446,34 @@ const SaveNarrativePopover = ({
               {narrativeText}
             </TruncatedText>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button
-              disabled={create.isPending}
-              disabledReason={t("common.saving")}
-              onClick={() => setIsSaveOpen(false)}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              disabled={name.trim() === "" || create.isPending}
-              disabledReason={
-                create.isPending
-                  ? t("common.saving")
-                  : t("billing.enterNarrativeName")
-              }
-              size="sm"
-              type="submit"
-            >
-              {t("common.save")}
-            </Button>
-          </div>
+          <DecisionBar
+            cancel={
+              <Button
+                disabled={create.isPending}
+                disabledReason={t("common.saving")}
+                onClick={() => setIsSaveOpen(false)}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t("common.cancel")}
+              </Button>
+            }
+            main={
+              <Button
+                disabled={name.trim() === "" || create.isPending}
+                disabledReason={
+                  create.isPending
+                    ? t("common.saving")
+                    : t("billing.enterNarrativeName")
+                }
+                size="sm"
+                type="submit"
+              >
+                {t("common.save")}
+              </Button>
+            }
+          />
         </Form>
       </PopoverPopup>
     </Popover>

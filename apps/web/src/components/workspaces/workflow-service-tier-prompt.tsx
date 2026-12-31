@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useMountEffect } from "@stll/ui/effects";
 
 type WorkflowServiceTier = "standard" | "flex";
@@ -89,12 +90,23 @@ export const WorkflowServiceTierPromptProvider = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <Button onClick={() => settlePrompt("standard")} variant="outline">
-              {t("workspaces.workflow.serviceTierPrompt.standard")}
-            </Button>
-            <Button onClick={() => settlePrompt("flex")}>
-              {t("workspaces.workflow.serviceTierPrompt.flex")}
-            </Button>
+            <DecisionBar
+              footer
+              others={[
+                <Button
+                  key="standard"
+                  onClick={() => settlePrompt("standard")}
+                  variant="outline"
+                >
+                  {t("workspaces.workflow.serviceTierPrompt.standard")}
+                </Button>,
+              ]}
+              main={
+                <Button onClick={() => settlePrompt("flex")}>
+                  {t("workspaces.workflow.serviceTierPrompt.flex")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

@@ -1,837 +1,366 @@
-import { describe, expect, test } from "bun:test";
+/**
+ * Changing a matter's stored column: what a rename must leave alone, which
+ * column says what type a document is, and how many inputs a column may read.
+ */
 
+import { panic } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { and, eq } from "drizzle-orm";
+import type * as v from "valibot";
+
+import type { SafeDb } from "@/api/db/safe-db";
+import { auditLogs, properties, propertyDependencies } from "@/api/db/schema";
 import type { PropertyContent, PropertyTool } from "@/api/db/schema-validators";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { auditEventChanges } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeDb } from "@/api/db/scoped";
+import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock as createBaseScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import updateProperty from "./update";
 
-type UpdatePropertyCtx = Parameters<typeof updateProperty.handler>[0];
+const TEXT = { version: 1, type: "text" } satisfies PropertyContent;
+const MANUAL = { version: 1, type: "manual-input" } satisfies PropertyTool;
+const DOCUMENT_TYPES = {
+  version: 1,
+  type: "single-select",
+  options: [{ value: "NDA", color: "blue" }],
+  fallback: null,
+} satisfies PropertyContent;
+const CLASSIFY = {
+  version: 1,
+  type: "ai-model",
+  prompt: "classify",
+} satisfies PropertyTool;
 
-const fileProperty = {
-  id: toSafeId<"property">("file_fixture"),
-  name: "Documents",
-  content: { version: 1 as const, type: "file" as const },
-  tool: { version: 1 as const, type: "manual-input" as const },
-  role: null,
-  dependencies: [],
+let database: TestDatabase;
+let ids: TestIds;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+/** One column of the matter, which also has one file column to read. */
+const seedColumn = async (
+  column: Partial<typeof properties.$inferInsert> = {},
+) => {
+  const id = createSafeId<"property">();
+  await database.insert(properties).values({
+    id,
+    workspaceId: ids.wsA1,
+    name: "Column",
+    content: TEXT,
+    tool: MANUAL,
+    status: "fresh",
+    ...column,
+  });
+  return id;
 };
 
-const createScopedDbMock = (tx: Parameters<typeof createBaseScopedDbMock>[0]) =>
-  createBaseScopedDbMock({
-    insert: () => ({ values: async () => undefined }),
-    ...(typeof tx === "object" && tx !== null ? tx : {}),
-  });
+const storedColumn = async (id: SafeId<"property">) => {
+  const rows = await database
+    .select()
+    .from(properties)
+    .where(eq(properties.id, id));
+  return rows.at(0) ?? panic("The column is stored");
+};
 
-const createContext = ({
-  body,
-  safeDb,
-  scopedDb,
-  recordAuditEvent = async () => {},
-}: {
-  body: UpdatePropertyCtx["body"];
-  safeDb: UpdatePropertyCtx["safeDb"];
-  scopedDb: UpdatePropertyCtx["scopedDb"];
-  recordAuditEvent?: UpdatePropertyCtx["recordAuditEvent"];
-}): UpdatePropertyCtx =>
-  asTestRaw<UpdatePropertyCtx>({
-    body,
-    request: new Request(
-      "https://example.test/v1/properties/workspace_test/property/property_test",
-      { method: "POST" },
-    ),
-    route:
-      "/v1/properties/:workspaceId/property/:propertyId" satisfies ApiRoutePath,
-    safeDb,
-    scopedDb,
-    params: { propertyId: toSafeId<"property">("property_test") },
-    workspaceId: toSafeId<"workspace">("workspace_test"),
-    memberRole: sessionMemberRole("owner"),
-    session: {
-      activeOrganizationId: toSafeId<"organization">("org_test"),
-    },
-    user: { id: toSafeId<"user">("user_test") },
-    recordAuditEvent,
-  });
+const storedInputs = async (id: SafeId<"property">) =>
+  await database
+    .select({
+      dependsOnPropertyId: propertyDependencies.dependsOnPropertyId,
+      condition: propertyDependencies.condition,
+    })
+    .from(propertyDependencies)
+    .where(eq(propertyDependencies.propertyId, id));
 
-describe("updateProperty", () => {
-  test("rejects a select fallback outside the supplied options", async () => {
-    const { getCallCount, safeDb, scopedDb } = createScopedDbMock({});
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Decision",
-          content: {
-            version: 1,
-            type: "single-select",
-            options: [
-              { value: "Yes", color: "green" },
-              { value: "No", color: "red" },
-            ],
-            fallback: "Maybe",
-          },
-          tool: { version: 1, type: "manual-input" },
-        },
-      }),
+const recordedChanges = async (id: SafeId<"property">) =>
+  await database
+    .select({ changes: auditLogs.changes })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.resourceId, id),
+        eq(auditLogs.action, AUDIT_ACTION.UPDATE),
+      ),
     );
 
-    expect(result).toEqual({
-      code: 400,
-      response: { message: "Fallback must match one of the supplied options" },
-    });
-    expect(getCallCount()).toBe(0);
-  });
+type Body = Omit<
+  v.InferOutput<typeof updateProperty.config.body>,
+  "expectedUpdatedAt"
+>;
 
-  test("preserves dependency gates when renaming a playbook-materialized manual column", async () => {
-    const gateRow = {
-      dependsOnPropertyId: toSafeId<"property">("classifier_prop"),
-      condition: {
-        type: "compare",
-        left: { type: "property", propertyId: toSafeId("classifier_prop") },
-        op: "eq",
-        right: { type: "literal", value: "NDA" },
-      },
-    };
-    const oldDependencies = [gateRow];
-
-    let deleteCalled = false;
-    let auditedDependencies: unknown;
-    const updatePatches: unknown[] = [];
-
-    let lockCallCount = 0;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      execute: async () => {
-        lockCallCount++;
-        await Promise.resolve();
-      },
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Old name",
-                content: { version: 1, type: "text" },
-                tool: { version: 1, type: "manual-input" },
-                status: "fresh",
-                playbookSourceId: "pb_src_test",
-              },
-            ],
-          }),
-        }),
+const update = async (propertyId: SafeId<"property">, body: Body) => {
+  const { updatedAt } = await storedColumn(propertyId);
+  const answer: unknown = await updateProperty.handler(
+    createTestHandlerContext<Parameters<typeof updateProperty.handler>[0]>({
+      audit: createAuditRecorder({
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        userId: ids.userA1,
+        request: new Request("https://api.example.test/v1/properties"),
+        server: null,
       }),
-      query: {
-        propertyDependencies: { findMany: async () => oldDependencies },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatches.push(patch);
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => {
-        deleteCalled = true;
-        return { where: async () => undefined };
-      },
-    });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        recordAuditEvent: async (_tx, event) => {
-          const single = Array.isArray(event) ? event.at(0) : event;
-          auditedDependencies = (single ? auditEventChanges(single) : null)?.[
-            "dependencies"
-          ];
-        },
-        body: {
-          name: "New name",
-          content: { version: 1, type: "text" },
-          tool: { version: 1, type: "manual-input" },
-        },
-      }),
-    );
-
-    expect(result).toEqual({});
-    expect(lockCallCount).toBe(1);
-    expect(deleteCalled).toBe(false);
-    expect(updatePatches).toEqual([
-      expect.objectContaining({
-        name: "New name",
-        content: { version: 1, type: "text" },
-      }),
-    ]);
-    expect(auditedDependencies).toEqual({
-      old: oldDependencies,
-      new: oldDependencies,
-    });
-  });
-
-  test.each(["fresh", "stale"])(
-    "leaves a %s AI column untouched after resolving its implicit input",
-    async (status) => {
-      const fileId = fileProperty.id;
-      const content = { version: 1, type: "text" } satisfies PropertyContent;
-      const storedTool = {
-        version: 1,
-        type: "ai-model",
-        prompt: "Summarize\n",
-      } satisfies PropertyTool;
-      const oldDependencies = [
-        { dependsOnPropertyId: fileId, condition: null },
-      ];
-      const writes: unknown[] = [];
-      const { safeDb, scopedDb } = createScopedDbMock({
-        update: () => ({
-          set: (patch: unknown) => {
-            writes.push(patch);
-            return { where: async () => undefined };
-          },
-        }),
-        select: () => ({
-          from: () => ({
-            where: () => ({
-              for: async () => [
-                {
-                  id: toSafeId<"property">("property_test"),
-                  name: "Summary",
-                  content,
-                  tool: storedTool,
-                  role: null,
-                  status,
-                  kinds: ["document"],
-                  playbookSourceId: null,
-                },
-              ],
-            }),
-          }),
-        }),
-        query: {
-          propertyDependencies: { findMany: async () => oldDependencies },
-          properties: {
-            findMany: async () => [fileProperty],
-          },
-        },
-      });
-
-      expect(
-        await updateProperty.handler(
-          createContext({
-            safeDb,
-            scopedDb,
-            body: {
-              name: "Summary",
-              content,
-              tool: { ...storedTool, prompt: "Summarize", dependencies: [] },
-            },
-          }),
-        ),
-      ).toEqual({});
-      expect(writes).toEqual([]);
-    },
+      body: { ...body, expectedUpdatedAt: updatedAt.toISOString() },
+      params: { workspaceId: ids.wsA1, propertyId },
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      workspaceId: ids.wsA1,
+    }),
   );
+  return answer;
+};
 
-  test("rejects updates that would create a second document type classifier", async () => {
-    let updateCalled = false;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Ordinary",
-                content: { version: 1, type: "text" },
-                tool: { version: 1, type: "manual-input" },
-                role: null,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
+test("a default answer must be one of the options", async () => {
+  const id = await seedColumn();
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await update(id, {
+        name: "Decision",
+        content: { ...DOCUMENT_TYPES, fallback: "Lease" },
+        tool: MANUAL,
       }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_test"),
-              name: "Document Type",
-              content: {
-                version: 1,
-                type: "single-select",
-                options: [{ value: "NDA", color: "blue" }],
-                fallback: null,
-              },
-              tool: { version: 1, type: "ai-model", prompt: "classify" },
-              role: null,
-              dependencies: [],
-            },
-            {
-              id: toSafeId<"property">("property_existing"),
-              name: "Type de document",
-              content: {
-                version: 1,
-                type: "single-select",
-                options: [{ value: "MSA", color: "green" }],
-                fallback: null,
-              },
-              tool: { version: 1, type: "ai-model", prompt: "classify" },
-              role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-              dependencies: [],
-            },
-          ],
-        },
+  });
+  expect(result).toEqual({
+    code: 400,
+    response: { message: "Fallback must match one of the supplied options" },
+  });
+  expect(changes).toEqual({});
+});
+
+test("renaming a playbook's typed column keeps the condition it is shown under", async () => {
+  const classifier = await seedColumn({ content: DOCUMENT_TYPES });
+  const id = await seedColumn({ playbookSourceId: Bun.randomUUIDv7() });
+  const gate = {
+    dependsOnPropertyId: classifier,
+    condition: {
+      type: "compare" as const,
+      left: { type: "property" as const, propertyId: classifier },
+      op: "eq" as const,
+      right: { type: "literal" as const, value: "NDA" },
+    },
+  };
+  await database
+    .insert(propertyDependencies)
+    .values({ ...gate, workspaceId: ids.wsA1, propertyId: id });
+
+  expect(
+    await update(id, { name: "New name", content: TEXT, tool: MANUAL }),
+  ).toEqual({});
+
+  expect(await storedColumn(id)).toMatchObject({
+    name: "New name",
+    content: TEXT,
+    status: "fresh",
+  });
+  expect(await storedInputs(id)).toEqual([gate]);
+  expect(await recordedChanges(id)).toMatchObject([
+    {
+      changes: {
+        name: { old: "Column", new: "New name" },
+        dependencies: { old: [gate], new: [gate] },
       },
-      update: () => {
-        updateCalled = true;
-        return { set: () => ({ where: async () => undefined }) };
-      },
+    },
+  ]);
+});
+
+test.each(["fresh", "stale"] as const)(
+  "saving a %s AI column as it is changes nothing, its unnamed input included",
+  async (status) => {
+    const id = await seedColumn({
+      name: "Summary",
+      kinds: ["document"],
+      status,
+      tool: { ...CLASSIFY, prompt: "Summarize\n" },
+    });
+    await database.insert(propertyDependencies).values({
+      workspaceId: ids.wsA1,
+      propertyId: id,
+      dependsOnPropertyId: ids.filePropertyA1,
     });
 
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Document Type",
-          content: {
-            version: 1,
-            type: "single-select",
-            options: [{ value: "NDA", color: "blue" }],
-            fallback: null,
-          },
-          tool: {
-            version: 1,
-            type: "ai-model",
-            prompt: "classify",
-            dependencies: [],
-          },
-        },
-      }),
-    );
+    const { changes, result } = await changedRows(database, {
+      act: async () =>
+        await update(id, {
+          name: "Summary",
+          content: TEXT,
+          tool: { ...CLASSIFY, prompt: "Summarize", dependencies: [] },
+        }),
+    });
+    expect(result).toEqual({});
+    expect(changes).toEqual({});
+  },
+);
 
+describe("one column says what type a document is", () => {
+  const AI_COLUMN = { content: DOCUMENT_TYPES, tool: CLASSIFY };
+  type SeededColumn = Partial<typeof properties.$inferInsert>;
+  const NAMED = {
+    ...AI_COLUMN,
+    name: "Document Type",
+  } satisfies SeededColumn;
+  const MARKED = {
+    ...AI_COLUMN,
+    name: "Type de document",
+    role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
+  } satisfies SeededColumn;
+  const asSaved = (name: string, prompt = CLASSIFY.prompt): Body => ({
+    name,
+    content: DOCUMENT_TYPES,
+    tool: { ...CLASSIFY, prompt, dependencies: [] },
+  });
+
+  test.each([
+    { what: "is marked under any name", other: MARKED },
+    { what: "is only named so", other: NAMED },
+  ])("a second one is refused when the first $what", async ({ other }) => {
+    await seedColumn(other);
+    const id = await seedColumn();
+    const { changes, result } = await changedRows(database, {
+      act: async () => await update(id, asSaved("Document Type")),
+    });
     expect(result).toEqual({
       code: 422,
       response: { message: "Document type classifier already exists" },
     });
-    expect(updateCalled).toBe(false);
+    expect(changes).toEqual({});
   });
 
-  test("clears the classifier role when the updated shape no longer matches", async () => {
-    let updatePatch: unknown;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Type de document",
-                content: {
-                  version: 1,
-                  type: "single-select",
-                  options: [{ value: "NDA", color: "blue" }],
-                  fallback: null,
-                },
-                tool: { version: 1, type: "ai-model", prompt: "classify" },
-                role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_test"),
-              name: "Type de document",
-              content: {
-                version: 1,
-                type: "single-select",
-                options: [{ value: "NDA", color: "blue" }],
-                fallback: null,
-              },
-              tool: { version: 1, type: "ai-model", prompt: "classify" },
-              role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-              dependencies: [],
-            },
-          ],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
-    });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Type de document",
-          content: { version: 1, type: "text" },
-          tool: { version: 1, type: "manual-input" },
-        },
+  test.each([
+    {
+      change: "a marked column turned into plain text loses the mark",
+      column: MARKED,
+      others: [],
+      next: { name: MARKED.name, content: TEXT, tool: MANUAL },
+      role: null,
+    },
+    {
+      change: "the only column named so is marked when it is renamed",
+      column: NAMED,
+      others: [],
+      next: asSaved("Type de document"),
+      role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
+    },
+    {
+      change: "a column named so beside the marked one is renamed unmarked",
+      column: NAMED,
+      others: [MARKED],
+      next: asSaved("Older type"),
+      role: null,
+    },
+    {
+      change: "one of two columns named so is renamed unmarked",
+      column: NAMED,
+      others: [NAMED],
+      next: asSaved("Older type"),
+      role: null,
+    },
+    {
+      change:
+        "the marked column is edited beside one named so and stays marked",
+      column: MARKED,
+      others: [NAMED],
+      next: asSaved(MARKED.name, "updated classifier"),
+      role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
+    },
+  ])("$change", async ({ column, next, others, role }) => {
+    const id = await seedColumn(column);
+    const beside = await Promise.all(
+      others.map(async (other) => {
+        const otherId = await seedColumn(other);
+        return await storedColumn(otherId);
       }),
     );
 
-    expect(result).toEqual({});
-    expect(updatePatch).toMatchObject({ role: null });
-  });
+    expect(await update(id, next)).toEqual({});
 
-  test("preserves legacy classifier identity when renaming before backfill", async () => {
-    let updatePatch: unknown;
-    const content = {
-      version: 1,
-      type: "single-select",
-      options: [{ value: "NDA", color: "blue" }],
-      fallback: null,
-    } satisfies PropertyContent;
-    const tool = {
-      version: 1,
-      type: "ai-model",
-      prompt: "classify",
-    } satisfies PropertyTool;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Document Type",
-                content,
-                tool,
-                role: null,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_test"),
-              name: "Document Type",
-              content,
-              tool,
-              role: null,
-              dependencies: [],
-            },
-          ],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
+    expect(await storedColumn(id)).toMatchObject({
+      name: next.name,
+      role,
+      // A prompt is stored as Markdown, which ends its line.
+      tool:
+        next.tool.type === "ai-model"
+          ? { type: next.tool.type, prompt: `${next.tool.prompt}\n` }
+          : { type: next.tool.type },
     });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Type de document",
-          content,
-          tool: {
-            ...tool,
-            dependencies: [],
-          },
-        },
-      }),
-    );
-
-    expect(result).toEqual({});
-    expect(updatePatch).toMatchObject({ role: DOCUMENT_TYPE_CLASSIFIER_ROLE });
+    for (const other of beside) {
+      expect(await storedColumn(other.id)).toEqual(other);
+    }
   });
+});
 
-  test("allows roleless legacy duplicates to be renamed when a tagged classifier exists", async () => {
-    let updatePatch: unknown;
-    const content = {
-      version: 1,
-      type: "single-select",
-      options: [{ value: "NDA", color: "blue" }],
-      fallback: null,
-    } satisfies PropertyContent;
-    const tool = {
-      version: 1,
-      type: "ai-model",
-      prompt: "classify",
-    } satisfies PropertyTool;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_legacy"),
-                name: "Document Type",
-                content,
-                tool,
-                role: null,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_legacy"),
-              name: "Document Type",
-              content,
-              tool,
-              role: null,
-              dependencies: [],
-            },
-            {
-              id: toSafeId<"property">("property_classifier"),
-              name: "Type de document",
-              content,
-              tool,
-              role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-              dependencies: [],
-            },
-          ],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
-    });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Legacy Type",
-          content,
-          tool: {
-            ...tool,
-            dependencies: [],
-          },
-        },
-      }),
-    );
-
-    expect(result).toEqual({});
-    expect(updatePatch).toMatchObject({ role: null });
-  });
-
-  test("allows duplicate roleless legacy classifiers to be renamed before backfill", async () => {
-    let updatePatch: unknown;
-    const content = {
-      version: 1,
-      type: "single-select",
-      options: [{ value: "NDA", color: "blue" }],
-      fallback: null,
-    } satisfies PropertyContent;
-    const tool = {
-      version: 1,
-      type: "ai-model",
-      prompt: "classify",
-    } satisfies PropertyTool;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_legacy"),
-                name: "Document Type",
-                content,
-                tool,
-                role: null,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_legacy"),
-              name: "Document Type",
-              content,
-              tool,
-              role: null,
-              dependencies: [],
-            },
-            {
-              id: toSafeId<"property">("property_duplicate"),
-              name: "Document Type",
-              content,
-              tool,
-              role: null,
-              dependencies: [],
-            },
-          ],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
-    });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Legacy Type",
-          content,
-          tool: {
-            ...tool,
-            dependencies: [],
-          },
-        },
-      }),
-    );
-
-    expect(result).toEqual({});
-    expect(updatePatch).toMatchObject({ role: null });
-  });
-
-  test("allows edits to a tagged classifier when legacy duplicates remain", async () => {
-    let updatePatch: unknown;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Type de document",
-                content: {
-                  version: 1,
-                  type: "single-select",
-                  options: [{ value: "NDA", color: "blue" }],
-                  fallback: null,
-                },
-                tool: { version: 1, type: "ai-model", prompt: "classify" },
-                role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => [] },
-        properties: {
-          findMany: async () => [
-            fileProperty,
-            {
-              id: toSafeId<"property">("property_test"),
-              name: "Type de document",
-              content: {
-                version: 1,
-                type: "single-select",
-                options: [{ value: "NDA", color: "blue" }],
-                fallback: null,
-              },
-              tool: { version: 1, type: "ai-model", prompt: "classify" },
-              role: DOCUMENT_TYPE_CLASSIFIER_ROLE,
-              dependencies: [],
-            },
-            {
-              id: toSafeId<"property">("property_legacy"),
-              name: "Document Type",
-              content: {
-                version: 1,
-                type: "single-select",
-                options: [{ value: "MSA", color: "green" }],
-                fallback: null,
-              },
-              tool: { version: 1, type: "ai-model", prompt: "classify" },
-              role: null,
-              dependencies: [],
-            },
-          ],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
-    });
-
-    const result = await updateProperty.handler(
-      createContext({
-        safeDb,
-        scopedDb,
-        body: {
-          name: "Type de document",
-          content: {
-            version: 1,
-            type: "single-select",
-            options: [{ value: "NDA", color: "blue" }],
-            fallback: null,
-          },
-          tool: {
-            version: 1,
-            type: "ai-model",
-            prompt: "updated classifier",
-            dependencies: [],
-          },
-        },
-      }),
-    );
-
-    expect(result).toEqual({});
-    expect(updatePatch).toMatchObject({ role: DOCUMENT_TYPE_CLASSIFIER_ROLE });
-  });
-
-  describe("dependency cap on a list stored past it", () => {
-    const storedCount = LIMITS.propertyDependenciesPerProperty + 4;
-    const dependencyAt = (index: number) => ({
-      dependsOnPropertyId: toSafeId<"property">(`input_${index}`),
+test("a list of inputs stored past the cap may stay as long, but not grow", async () => {
+  const cap = LIMITS.propertyDependenciesPerProperty;
+  const inputs = await Promise.all(
+    Array.from({ length: cap + 3 }, async () => ({
+      dependsOnPropertyId: await seedColumn(),
       condition: null,
-    });
-    const storedDependencies = Array.from({ length: storedCount }, (_, index) =>
-      dependencyAt(index),
-    );
-    const content = { version: 1, type: "text" } satisfies PropertyContent;
-    const tool = {
-      version: 1,
-      type: "ai-model",
-      prompt: "summarise",
-    } satisfies PropertyTool;
-
-    const mockDb = () => {
-      let insertedCount: number | null = null;
-      const { safeDb, scopedDb } = createScopedDbMock({
-        select: () => ({
-          from: () => ({
-            where: () => ({
-              for: async () => [
-                {
-                  id: toSafeId<"property">("property_test"),
-                  name: "Summary",
-                  content,
-                  tool,
-                  role: null,
-                  status: "fresh",
-                  playbookSourceId: null,
-                },
-              ],
-            }),
-          }),
-        }),
-        query: {
-          propertyDependencies: { findMany: async () => storedDependencies },
-          properties: { findMany: async () => [] },
-        },
-        update: () => ({
-          set: () => ({ where: async () => undefined }),
-        }),
-        delete: () => ({ where: async () => undefined }),
-        insert: () => ({
-          values: async (rows: unknown[]) => {
-            insertedCount = rows.length;
-          },
-        }),
-      });
-      return { safeDb, scopedDb, insertedCount: () => insertedCount };
-    };
-
-    test("keeps a stored list at its size", async () => {
-      const db = mockDb();
-      const result = await updateProperty.handler(
-        createContext({
-          safeDb: db.safeDb,
-          scopedDb: db.scopedDb,
-          body: {
-            name: "Summary",
-            content,
-            tool: { ...tool, dependencies: storedDependencies },
-          },
-        }),
-      );
-
-      expect(storedCount).toBeGreaterThan(
-        LIMITS.propertyDependenciesPerProperty,
-      );
-      expect(result).toEqual({});
-      expect(db.insertedCount()).toBe(storedCount);
+    })),
+  );
+  const [added, ...stored] = inputs;
+  const id = await seedColumn({ name: "Summary", tool: CLASSIFY });
+  await database.insert(propertyDependencies).values(
+    stored.map((input) => ({
+      ...input,
+      workspaceId: ids.wsA1,
+      propertyId: id,
+    })),
+  );
+  const saveWith = async (dependencies: typeof inputs) =>
+    await update(id, {
+      name: "Summary of all inputs",
+      content: TEXT,
+      tool: { ...CLASSIFY, dependencies },
     });
 
-    test("rejects growing a stored list past the cap", async () => {
-      const db = mockDb();
-      const result = await updateProperty.handler(
-        createContext({
-          safeDb: db.safeDb,
-          scopedDb: db.scopedDb,
-          body: {
-            name: "Summary",
-            content,
-            tool: {
-              ...tool,
-              dependencies: [...storedDependencies, dependencyAt(storedCount)],
-            },
-          },
-        }),
-      );
-
-      expect(result).toEqual({
-        code: 422,
-        response: { message: "Too many dependencies" },
-      });
-      expect(db.insertedCount()).toBeNull();
-    });
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await saveWith([...stored, added ?? panic("Another input is stored")]),
   });
+  expect(result).toEqual({
+    code: 422,
+    response: { message: "Too many dependencies" },
+  });
+  expect(changes).toEqual({});
+
+  expect(await saveWith(stored)).toEqual({});
+  expect(await storedColumn(id)).toMatchObject({
+    name: "Summary of all inputs",
+  });
+  expect(new Set(await storedInputs(id))).toEqual(new Set(stored));
 });

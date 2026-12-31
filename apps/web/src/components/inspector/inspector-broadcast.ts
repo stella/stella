@@ -25,7 +25,7 @@ import {
   type TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import {
-  isGenericInspectorTab,
+  isWindowLocalTab,
   reconcileSharedInspectorTabs,
   unsavedTabsMissingFrom,
 } from "@/components/inspector/inspector-tabs-slice";
@@ -33,6 +33,7 @@ import {
   getInspectorPersistenceReference,
   getInspectorView,
 } from "@/components/inspector/view-registry";
+import { isAgendaOrigin } from "@/features/inbox/agenda-origin";
 import { scheduleIdle } from "@/lib/platform/schedule-idle";
 import "@/components/inspector/inspector-persistence-references";
 import {
@@ -425,6 +426,7 @@ const isInspectorTaskTab = (value: Record<string, unknown>, label: unknown) => {
       value["creationStatus"] === "ready") &&
     typeof value["isNew"] === "boolean" &&
     typeof value["workspaceId"] === "string" &&
+    (value["agenda"] === undefined || isAgendaOrigin(value["agenda"])) &&
     (status === undefined || status === null || isTaskStatus(status))
   );
 };
@@ -588,8 +590,8 @@ const toPersistedInspectorTab = (tab: InspectorTab): InspectorTab | null => {
   // document finds its conversation on the server when it opens.
   if (
     tab.type === "chat" &&
-    tab.activeLegalKey !== undefined &&
-    tab.started !== true
+    (tab.ownerRouteId !== undefined ||
+      (tab.activeLegalKey !== undefined && tab.started !== true))
   ) {
     return null;
   }
@@ -782,7 +784,7 @@ export const createInspectorBroadcastSession = (
       return;
     }
     const state = store.getState();
-    const tabs = state.tabs.filter((tab) => !isGenericInspectorTab(tab));
+    const tabs = state.tabs.filter((tab) => !isWindowLocalTab(tab));
     if (
       recipientId !== undefined &&
       tabs.length === 0 &&

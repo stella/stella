@@ -599,10 +599,17 @@ test("a withdrawn attestation makes the group unready until attested again", asy
     },
   ]);
   // A withdrawal names who and why, or does not happen.
-  for (const by of [
-    { actor: "", reason: WITHDRAWN_BY.reason },
-    { actor: "Operator With Spaces", reason: WITHDRAWN_BY.reason },
-    { actor: WITHDRAWN_BY.actor, reason: "   " },
+  const noActor = "Withdrawal actor is not an actor name: case_law_v7_usa";
+  for (const { by, message } of [
+    { by: { ...WITHDRAWN_BY, actor: "" }, message: noActor },
+    {
+      by: { ...WITHDRAWN_BY, actor: "Operator With Spaces" },
+      message: noActor,
+    },
+    {
+      by: { ...WITHDRAWN_BY, reason: "   " },
+      message: "Withdrawal needs a reason: case_law_v7_usa",
+    },
   ]) {
     expect(
       await rejectionOf(
@@ -611,7 +618,7 @@ test("a withdrawn attestation makes the group unready until attested again", asy
             await withdrawCorpusIndexGroupEnrollmentTx(tx, { ...USA, ...by }),
         ),
       ),
-    ).toBeInstanceOf(Error);
+    ).toMatchObject({ message });
   }
 
   // The binding survives, so attesting the same contract again converges.
@@ -743,5 +750,7 @@ test("a named building generation is readable for measurement while readers stay
           }),
       ),
     ),
-  ).toBeInstanceOf(Error);
+  ).toMatchObject({
+    message: expect.stringContaining("names a generation that is not active"),
+  });
 });

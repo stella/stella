@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -112,6 +112,21 @@ describe("closed enum values", () => {
     });
   });
 
+  test("the note never quotes half a character", () => {
+    const middle = `${"a".repeat(40)}😀${"b".repeat(39)}`;
+    expect(normalizeEnumValue(`${middle} `, [middle])).toEqual({
+      ok: true,
+      value: middle,
+      note: `Read …${"b".repeat(39)} " as …${"b".repeat(39)}".`,
+    });
+    const end = `${"a".repeat(78)}😀`;
+    expect(normalizeEnumValue(` ${end}`, [end])).toEqual({
+      ok: true,
+      value: end,
+      note: `Read " ${"a".repeat(78)}… as "${"a".repeat(78)}….`,
+    });
+  });
+
   test("keeps Czech name folding and inflection suggestions", () => {
     expect(normalizeEnumValue("Nováka", ["Novák"])).toEqual({
       ok: false,
@@ -175,7 +190,7 @@ describe("closed enum values", () => {
     });
   });
 
-  test("ASCII enum normalization matches the previous edit-distance behavior", () => {
+  test("ASCII enum normalization matches the previous edit-distance behavior", async () => {
     const asciiCharacters = [
       ...Array.from(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
@@ -191,7 +206,7 @@ describe("closed enum values", () => {
       .array(fc.constantFrom(...asciiCharacters), { maxLength: 12 })
       .map((characters) => characters.join(""));
 
-    assertProperty(
+    await assertProperty(
       "ASCII enum normalization matches the previous edit-distance behavior",
       fc.property(
         asciiText,

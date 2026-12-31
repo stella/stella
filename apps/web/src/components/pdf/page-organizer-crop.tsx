@@ -10,6 +10,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   DialogClose,
   DialogDescription,
@@ -266,35 +267,43 @@ export const PageOrganizerCrop = ({
         </Collapsible>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          data-crop-action="reset"
-          disabled={disabled}
-          disabledReason={disabledReason}
-          onClick={onReset}
-          variant="ghost"
-        >
-          {t("resetCrop")}
-        </Button>
-        <DialogClose render={<Button variant="outline" />}>
-          {tCommon("cancel")}
-        </DialogClose>
-        <Button
-          data-crop-action="apply"
-          disabled={disabled || !canCrop}
-          disabledReason={disabledReason ?? t("cropTooSmall")}
-          onClick={() =>
-            onApply(
-              new Map(
-                pages.map((page) => [
-                  page.page.id,
-                  marginsMmToCrop(margins, geometryFor(page)),
-                ]),
-              ),
-            )
+        <DecisionBar
+          footer
+          others={[
+            <Button
+              key="reset"
+              data-crop-action="reset"
+              disabled={disabled}
+              disabledReason={disabledReason}
+              onClick={onReset}
+              variant="outline"
+            >
+              {t("resetCrop")}
+            </Button>,
+            <DialogClose key="cancel" render={<Button variant="outline" />}>
+              {tCommon("cancel")}
+            </DialogClose>,
+          ]}
+          main={
+            <Button
+              data-crop-action="apply"
+              disabled={disabled || !canCrop}
+              disabledReason={disabledReason ?? t("cropTooSmall")}
+              onClick={() =>
+                onApply(
+                  new Map(
+                    pages.map((page) => [
+                      page.page.id,
+                      marginsMmToCrop(margins, geometryFor(page)),
+                    ]),
+                  ),
+                )
+              }
+            >
+              {t("applyCrop")}
+            </Button>
           }
-        >
-          {t("applyCrop")}
-        </Button>
+        />
       </DialogFooter>
     </>
   );
@@ -446,7 +455,7 @@ const CropPreview = ({
                 width: `${box.width * 100}%`,
                 height: `${box.height * 100}%`,
                 boxShadow:
-                  "0 0 0 100vmax color-mix(in srgb, var(--foreground) 40%, transparent)",
+                  "0 0 0 100vmax color-mix(in srgb, var(--color-black) 42%, transparent)",
               }}
               className="absolute"
             />

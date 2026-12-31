@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -19,7 +20,12 @@ import {
 } from "@stll/ui/dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
-import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import {
+  ChevronDownIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -30,10 +36,11 @@ import {
 } from "@/components/blocking-form";
 import { OrganizationLetterheadRow } from "@/components/letterhead/organization-letterhead-row";
 import {
+  BUILT_IN_STYLE_NAME,
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
   useDocumentDesigns,
@@ -136,16 +143,25 @@ const UploadLetterhead = ({
           </BlockingFields>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={!file || !name.trim() || submission.pending}
-            disabledReason={submission.pending ? t("common.uploading") : reason}
-            onClick={submission.submit}
-          >
-            {submission.pending ? t("common.uploading") : t("common.save")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!file || !name.trim() || submission.pending}
+                disabledReason={
+                  submission.pending ? t("common.uploading") : reason
+                }
+                onClick={submission.submit}
+              >
+                {submission.pending ? t("common.uploading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -176,58 +192,62 @@ export const DocumentDesignLibrary = ({
   const removeButton = (item: Removal) =>
     catalog.canManage && (
       <Button
-        aria-label={t("common.remove")}
+        aria-label={t("common.removeNamed", { name: item.name })}
         disabled={writes.saving}
         disabledReason={t("common.saving")}
         onClick={() => setTarget(item)}
-        size="icon-xs"
+        size="icon-sm"
         variant="ghost"
       >
         <Trash2Icon />
       </Button>
     );
+  const addStyle = styleActions && (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" />}>
+        <PlusIcon />
+        {t("styleSets.compose.addStyle")}
+        <ChevronDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={styleActions.onCreate}>
+          <PlusIcon />
+          {t("styleSets.editor.createTitle")}
+        </MenuItem>
+        <MenuItem onClick={styleActions.onImport}>
+          <UploadIcon />
+          {t("styleSets.import")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
   const styleSets = (
     <StyleSetSection
-      title={t("knowledge.library.kinds.styles.title")}
+      title={t("folio.textFormattingGroup")}
       actions={
-        styleActions && (
-          <Menu>
-            <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-              <PlusIcon />
-              {t("common.add")}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={styleActions.onCreate}>
-                <PlusIcon />
-                {t("styleSets.editor.createTitle")}
-              </MenuItem>
-              <MenuItem onClick={styleActions.onImport}>
-                <UploadIcon />
-                {t("styleSets.import")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        )
+        catalog.designs.length === 0 || catalog.failed || catalog.opening
+          ? addStyle
+          : null
       }
     >
+      {children}
       <StyleSetRow
         description={
           <TruncatedText className="text-muted-foreground text-xs">
-            {t("styleSets.stellaDescription")}
+            {t("styleSets.compose.standardFormatting")}
           </TruncatedText>
         }
         name={
           <TruncatedText className="text-sm font-medium">
-            {t("styleSets.stellaStyle")}
+            {BUILT_IN_STYLE_NAME}
           </TruncatedText>
         }
         trailing={
           <StyleSetDefaultBadge>
-            {t("styleSets.compose.defaultStyle")}
+            {t("styleSets.defaultBadge")}
           </StyleSetDefaultBadge>
         }
       />
-      {children}
     </StyleSetSection>
   );
   // The organization's letterhead has a read of its own, so it stays in reach
@@ -246,7 +266,7 @@ export const DocumentDesignLibrary = ({
             onClick={() => setAdding(true)}
           >
             <PlusIcon />
-            {t("common.add")}
+            {t("styleSets.compose.addLetterhead")}
           </Button>
         )
       }
@@ -303,13 +323,15 @@ export const DocumentDesignLibrary = ({
       title={t("common.confirmAction")}
     />
   );
-  if (catalog.failed || catalog.pending) {
+  if (catalog.failed || catalog.opening) {
     return (
       <StyleSetsBody>
+        {/* Only a refusal stands over the lists: a line about loading would
+            push them down and up again. */}
         {catalog.roleFailed ? (
-          <QueryViewFeedback view={catalog.roleView} />
+          <SettledQueryViewFeedback view={catalog.roleView} />
         ) : (
-          <QueryViewFeedback view={catalog.view} />
+          <SettledQueryViewFeedback view={catalog.view} />
         )}
         {styleSets}
         {letterheads}
@@ -321,7 +343,10 @@ export const DocumentDesignLibrary = ({
   return (
     <StyleSetsBody>
       {catalog.designs.length > 0 && (
-        <StyleSetSection title={t("styleSets.compose.saved")}>
+        <StyleSetSection
+          title={t("styleSets.compose.paired")}
+          actions={addStyle}
+        >
           {catalog.designs.map((design) => (
             <StyleSetRow
               key={design.id}
@@ -342,7 +367,7 @@ export const DocumentDesignLibrary = ({
                 <div className="flex items-center gap-2">
                   {design.isDefault && (
                     <StyleSetDefaultBadge>
-                      {t("styleSets.compose.defaultDesign")}
+                      {t("styleSets.defaultBadge")}
                     </StyleSetDefaultBadge>
                   )}
                   {removeButton({

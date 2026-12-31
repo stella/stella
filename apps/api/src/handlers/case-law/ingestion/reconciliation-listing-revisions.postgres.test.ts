@@ -421,7 +421,11 @@ describe.skipIf(!enabled)(
         controller.abort(expired);
         resume.resolve(undefined);
         expect(await refused.promise).toBe(expired);
-        expect(await turn).toMatchObject({ type: "failed", error: expired });
+        const outcome = await turn;
+        if (outcome?.type !== "failed") {
+          panic("An expired turn must fail");
+        }
+        expect(outcome.error).toBe(expired);
         expect(await db.select().from(caseLawCoverageSlices)).toEqual(initial);
       });
     });
@@ -523,14 +527,16 @@ describe.skipIf(!enabled)(
                 { identityKey: `document:${document}`, slice: month, payload },
               ],
             });
-            expect(await row(document)).toMatchObject({
-              slice: month,
-              status: "parked",
-              lastError: null,
-              nextAttemptAt: now,
-              listingObservedAt: now,
-              revivalCount: 0,
-            });
+            expect(await row(document)).toEqual(
+              expect.objectContaining({
+                slice: month,
+                status: "parked",
+                lastError: null,
+                nextAttemptAt: now,
+                listingObservedAt: now,
+                revivalCount: 0,
+              }),
+            );
           } finally {
             await lease.release();
           }
@@ -590,12 +596,14 @@ describe.skipIf(!enabled)(
             }),
           ).toMatchObject({ type: "worked" });
           expect(attempted).toEqual([]);
-          expect(await row(listed)).toMatchObject({
-            slice: publicationSlice,
-            status: "parked",
-            nextAttemptAt: now,
-            revivalCount: 0,
-          });
+          expect(await row(listed)).toEqual(
+            expect.objectContaining({
+              slice: publicationSlice,
+              status: "parked",
+              nextAttemptAt: now,
+              revivalCount: 0,
+            }),
+          );
           expect(await row(outsideListing)).toMatchObject({
             slice: "retired-annual:2024",
             status: "terminal",
@@ -863,15 +871,17 @@ describe.skipIf(!enabled)(
             expect(before?.payloadHash).not.toBeNull();
             await fixture.stale();
             await fixture.walk(reconciliation);
-            expect(await fixture.row(listing.id)).toMatchObject({
-              payload: listing.current,
-              status,
-              attempts: before?.attempts,
-              revivalCount: before?.revivalCount,
-              nextAttemptAt: before?.nextAttemptAt,
-              lastAttemptAt: before?.lastAttemptAt,
-              lastError: before?.lastError,
-            });
+            expect(await fixture.row(listing.id)).toEqual(
+              expect.objectContaining({
+                payload: listing.current,
+                status,
+                attempts: before?.attempts,
+                revivalCount: before?.revivalCount,
+                nextAttemptAt: before?.nextAttemptAt,
+                lastAttemptAt: before?.lastAttemptAt,
+                lastError: before?.lastError,
+              }),
+            );
             expect(attempted).toEqual([]);
             const versionBefore = await fixture.db.execute(
               sql`SELECT xmin::text AS version FROM case_law_reconciliation_items WHERE source_id = ${fixture.sourceId}`,
@@ -965,14 +975,16 @@ describe.skipIf(!enabled)(
           expect(writesAfter).toEqual(writesBefore);
           const second = await fixture.row(id);
           for (const row of [first, second]) {
-            expect(row).toMatchObject({
-              payload: before?.payload,
-              status,
-              attempts: before?.attempts,
-              nextAttemptAt: before?.nextAttemptAt,
-              lastAttemptAt: before?.lastAttemptAt,
-              lastError: before?.lastError,
-            });
+            expect(row).toEqual(
+              expect.objectContaining({
+                payload: before?.payload,
+                status,
+                attempts: before?.attempts,
+                nextAttemptAt: before?.nextAttemptAt,
+                lastAttemptAt: before?.lastAttemptAt,
+                lastError: before?.lastError,
+              }),
+            );
           }
           expect(attempted).toEqual([]);
         });

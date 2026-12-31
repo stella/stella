@@ -24,11 +24,13 @@ testPostgresWriteWorkflow(
         const input = (
           expectedBody: typeof target.body,
           snapshotVersion = false,
+          version = target.updatedAt,
         ) =>
           createTestHandlerContext<Parameters<typeof updateClause.handler>[0]>({
             ...context("owner", new Request(url, { method: "POST" })),
             params,
             body: v.parse(updateClause.config.body, {
+              expectedUpdatedAt: version.toISOString(),
               body,
               expectedBody,
               snapshotVersion,
@@ -63,9 +65,11 @@ testPostgresWriteWorkflow(
               },
             },
             retry: () => {
+              const version =
+                requestTime === updatedAt ? target.updatedAt : updatedAt;
               setSystemTime(requestTime);
               requestTime = new Date("2026-01-02T10:05:00Z");
-              return input(target.body);
+              return input(target.body, false, version);
             },
             replay: "same-success",
             success,
@@ -86,9 +90,9 @@ testPostgresWriteWorkflow(
 
           // The working copy already matches, but the latest version still differs.
           setSystemTime(publishedAt);
-          const publish = async () =>
-            await updateClause.handler(input(body, true));
-          const published = await publish();
+          const publish = async (version: Date) =>
+            await updateClause.handler(input(body, true, version));
+          const published = await publish(updatedAt);
           deepStrictEqual(published, {
             ...success,
             currentVersion: 2,
@@ -102,7 +106,7 @@ testPostgresWriteWorkflow(
           );
           deepStrictEqual(saved.versions.at(1)?.body, body);
           setSystemTime(new Date("2026-01-02T11:05:00Z"));
-          deepStrictEqual(await publish(), published);
+          deepStrictEqual(await publish(publishedAt), published);
           deepStrictEqual(await read(), saved);
           const detail = await getClause.handler(
             createTestHandlerContext<Parameters<typeof getClause.handler>[0]>({

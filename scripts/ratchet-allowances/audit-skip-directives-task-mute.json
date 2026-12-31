@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 2,
-  "reason": "Silencing a task and taking it back change only the person's own delivery preference. The row is private to them, and an audit event would show colleagues what they silenced."
-}

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MATTER_DOCUMENT_ANNOTATION_REFUSALS } from "@stll/api-contract/legal-reader-annotations";
 import {
@@ -72,7 +72,7 @@ describe("a span on a matter document's page", () => {
     const current = `Summary: deliver the goods promptly.\n${PAGE_TWO.replaceAll("\n", " ")}`;
     const relocated = placeReaderMarks(
       [span],
-      [{ anchorId: "page-3", text: current }],
+      [{ kind: "body", anchorId: "page-3", text: current }],
     );
     expect(relocated.orphaned).toEqual([]);
     expect(relocated.placed).toHaveLength(1);
@@ -90,8 +90,8 @@ describe("a span on a matter document's page", () => {
     );
   });
 
-  test("is placed exactly when the quote is the page's words at its offsets", () => {
-    assertProperty(
+  test("is placed exactly when the quote is the page's words at its offsets", async () => {
+    await assertProperty(
       "is placed exactly when the quote is the page's words at its offsets",
       fc.property(
         fc.string({ minLength: 1, maxLength: 80 }),

@@ -1,14 +1,13 @@
 import { Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { abortTransaction } from "@/api/db/safe-db";
 import { comments } from "@/api/db/schema";
 import {
+  changeThreadComment,
   chatCommentNotFoundError,
   ownThreadComment,
   readNamedThreadReaders,
-  refuseHeldThreadOnTx,
-  requireReadableThreadOnTx,
   threadCommentAuditEvent,
   threadCommentBody,
   threadCommentParams,
@@ -32,7 +31,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Rewrites one of the caller's own comments and whom it names in one transaction, under the organization's legal hold fence and then the comment's row lock; no aggregate state spans comments.",
+      "Rewrites one of the caller's own comments and whom it names in one transaction, under the organization's legal hold fence, the thread's row lock and then the comment's; no aggregate state spans comments.",
   },
   realtime: threadCommentRealtime,
 } satisfies HandlerConfig;
@@ -62,41 +61,38 @@ const updateThreadComment = createSafeRootHandler(
       }),
     );
     const written = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const thread = await requireReadableThreadOnTx(tx, threadId, {
-          organizationId,
-          userId: user.id,
-        });
-        if (thread.isErr()) {
-          abortTransaction(thread.error);
-        }
-        await refuseHeldThreadOnTx(tx, { organizationId, threadId });
-        const changed = await tx
-          .update(comments)
-          .set({ body: body.body, editedAt: sql`now()` })
-          .where(ownThreadComment({ commentId, threadId, userId: user.id }))
-          .returning({ id: comments.id });
-        if (changed.length === 0) {
-          abortTransaction(chatCommentNotFoundError());
-        }
-        const writeId = await writeThreadCommentMentionsOnTx({
-          ...body,
-          commentId,
-          organizationId,
-          readers,
-          tx,
-          userId: user.id,
-        });
-        await recordAuditEvent(
-          tx,
-          threadCommentAuditEvent({
-            change: "comment-edited",
+      changeThreadComment({
+        reader: { organizationId, userId: user.id },
+        safeDb,
+        threadId,
+        change: async (tx, thread) => {
+          const changed = await tx
+            .update(comments)
+            .set({ body: body.body, editedAt: sql`now()` })
+            .where(ownThreadComment({ commentId, threadId, userId: user.id }))
+            .returning({ id: comments.id });
+          if (changed.length === 0) {
+            abortTransaction(chatCommentNotFoundError());
+          }
+          const writeId = await writeThreadCommentMentionsOnTx({
+            ...body,
             commentId,
-            threadId,
-            workspaceId: thread.value.workspaceId,
-          }),
-        );
-        return { mentionWriteId: writeId };
+            organizationId,
+            readers,
+            tx,
+            userId: user.id,
+          });
+          await recordAuditEvent(
+            tx,
+            threadCommentAuditEvent({
+              change: "comment-edited",
+              commentId,
+              threadId,
+              workspaceId: thread.workspaceId,
+            }),
+          );
+          return { mentionWriteId: writeId };
+        },
       }),
     );
     if (written.mentionWriteId !== null) {

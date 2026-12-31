@@ -111,6 +111,7 @@ const DateRangeFilter = ({
           labelledBy={`${id}-to-label`}
           dateInputLabel={toLabel}
           value={to}
+          yearlessDate={from ? { onOrAfter: from } : "nearest"}
           minDate={from ?? undefined}
           maxDate={maxDate}
           open={picker.type === "to"}

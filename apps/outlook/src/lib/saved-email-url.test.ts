@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildSavedEmailUrl } from "@/lib/saved-email-url";
+import { buildChatUrl, buildSavedEmailUrl } from "@/lib/saved-email-url";
 
 describe("buildSavedEmailUrl", () => {
   test("targets the existing document route and exact saved file field", () => {
@@ -26,4 +26,16 @@ describe("buildSavedEmailUrl", () => {
       }),
     ).toBe("https://app.stll.example/workspaces/matter-id");
   });
+});
+
+test("a new skill chat carries just its selection and matter", () => {
+  const chat = {
+    id: "b".repeat(64),
+    workspaceId: "00000000-0000-4000-8000-000000000033",
+    subject: "Private message",
+    body: "Draft",
+  };
+  expect(buildChatUrl("https://app.stll.example/?other=value", chat)).toBe(
+    `https://app.stll.example/chat/new?skill=${chat.id}&matter=${chat.workspaceId}`,
+  );
 });

@@ -106,7 +106,7 @@ const AVATAR_RULE = "no-raw-user-avatar-primitive/no-raw-user-avatar-primitive";
 export const NO_NATIVE_UI_REGISTRY = {
   ".": notComponent("the package barrel; each module has its own row"),
   accordion: native(
-    "Collapsible from @stll/ui/collapsible for one disclosure, or Accordion " +
+    "Disclosure from @stll/ui/disclosure or Collapsible from @stll/ui/collapsible for one disclosure, or Accordion " +
       "from @stll/ui/accordion for a set of sections",
     { elements: ["details", "summary"] },
   ),
@@ -230,6 +230,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "day-calendar.logic": notComponent(
     "day calendar layout and snapping helpers",
   ),
+  "decision-bar": owned(
+    "decision-bar-owns-choices/decision-bar-owns-choices",
+    "the decision rule groups choices in one shared bar",
+  ),
   "destructive-action-confirmation": owned(
     "eslint/no-alert",
     "the browser's confirm() dialog is reported there",
@@ -254,6 +258,14 @@ export const NO_NATIVE_UI_REGISTRY = {
     "dialog focus context provider; native dialogs are the dialog rule's",
   ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
+  "disabled-control": notComponent("a disabled-state check for DOM tests"),
+  disclosure: owned(
+    nativeRuleId("accordion"),
+    "a single native disclosure shares the accordion rule for details and summary",
+  ),
+  "disclosure-chevron": noNative(
+    "the mark of content that opens in place; its trigger is the disclosure's",
+  ),
   "dotted-detail": noNative(
     "words whose dotted rule opens a small card; its trigger is the popover's",
   ),
@@ -261,6 +273,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "document-mark": noNative("file format artwork drawn as SVG"),
   "document-mark-artwork": notComponent("the file marks' drawing"),
   "document-identity-badge.logic": notComponent("badge formatting helpers"),
+  "duration-field": noNative(
+    "no native control takes a duration; the text input inside is Input's",
+  ),
   "editable-target": notComponent("tells a field a person writes in"),
   effects: notComponent("the sanctioned React effect hooks"),
   "effects-dom": notComponent("hooks that keep state observed from the DOM"),
@@ -414,6 +429,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "narrative-prose-component/require-prose",
     "narrative paragraphs outside Prose are reported there",
   ),
+  "reorder-handle": noNative("a drag handle with keyboard and menu moves"),
   "review-author-avatar": owned(
     AVATAR_RULE,
     "author avatars render through the avatar owner",
@@ -488,13 +504,27 @@ export const NO_NATIVE_UI_REGISTRY = {
   "setup-stage": noNative("the parts a setup picture is drawn from"),
   "sidebar-preview-frame": noNative("a picture of the app's sidebar"),
   "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
+  "skill-icon": notComponent("the closed set of skill icon names"),
+  "skill-mark": noNative("a skill's glyph and tile have no HTML counterpart"),
   skeleton: owned(
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
   ),
+  "shadows-theme.css": notComponent(
+    "Tailwind theme registrations for the shared shadow tokens",
+  ),
+  "text-scale-theme.css": notComponent(
+    "Tailwind theme registrations for the shared text-size tokens",
+  ),
+  motion: notComponent("shared easing curve constants for JS animation APIs"),
+  "motion-theme.css": notComponent(
+    "Tailwind theme registrations for the shared easing curves",
+  ),
+  "soft-surface.css": notComponent("the classes of see-through surfaces"),
   sparkline: noNative(
     "a small trend line; hand-drawn SVG has no single tag to point at",
   ),
+  "speech-level": notComponent("speech level and colour calculations"),
   "split-button": noNative(
     "a Button and a Menu side by side; each part has its own rule",
   ),
@@ -626,10 +656,8 @@ export const NO_NATIVE_UI_REGISTRY = {
       },
       {
         files: [
-          "apps/web/src/components/oauth-consent/consent-card-shell.pending.tsx",
           "apps/web/src/components/page-main.tsx",
           "apps/web/src/components/setup/onboarding-layout.pending.tsx",
-          "apps/web/src/routes/-agent-claim.pending.tsx",
           "apps/web/src/routes/-auth-frame.pending.tsx",
           "apps/web/src/routes/-invoice-link.pending.tsx",
           "apps/web/src/routes/dev/-dev.pending.tsx",
@@ -798,6 +826,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "date-range-filter": webOnly("the app has no date-range filters"),
   "day-calendar": webOnly("the web's day grid; the app has no calendar view"),
+  "decision-bar": renderer("DecisionBar from @stll/ui/decision-bar", []),
   "destructive-action-confirmation": webOnly(
     "a phone confirms through the platform's own alert",
   ),
@@ -819,13 +848,16 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
   ),
-  "dotted-detail": webOnly(
-    "opens on a resting pointer; a phone shows the detail in the line itself",
+  disclosure: webOnly("the browser owns the native details element"),
+  "disclosure-chevron": webOnly(
+    "it reads the web trigger's open state; a phone row draws its own chevron",
   ),
+  "dotted-detail": renderer("DottedDetail from @stll/ui/dotted-detail", []),
   "document-identity-badge": webOnly(
     "a web review badge the app does not show",
   ),
   "document-mark": renderer("DocumentMark from @stll/ui/document-mark", []),
+  "duration-field": webOnly("the app has no form that takes a duration"),
   "entity-actions": webOnly(
     "a phone opens an object's actions through the platform (expo-router Link.Menu) or a swipe row",
   ),
@@ -923,6 +955,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   prose: webOnly(
     "a web prose stylesheet; the app sets paragraphs with Text roles",
   ),
+  "reorder-handle": webOnly(
+    "the handle uses DOM pointer capture and a row anchor",
+  ),
   "resource-calendar": webOnly(
     "the web's resource grid; the app has no calendar view",
   ),
@@ -966,6 +1001,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   sidebar: webOnly(
     "the web's navigation chrome; the app navigates with the platform's tab bar",
   ),
+  "skill-mark": webOnly("the web skill tile uses the shared icon names"),
   skeleton: webOnly("the app shows a Loader until content arrives"),
   sparkline: webOnly("the app draws no usage trends"),
   "sidebar-preview-frame": webOnly("a picture of the web app's sidebar"),
@@ -977,7 +1013,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
-    "StellaWordmarkLatin from @stll/ui/stella-wordmark",
+    "StellaWordmark from @stll/ui/stella-wordmark",
     [],
   ),
   steps: webOnly("the app has no step flows"),

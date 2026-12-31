@@ -302,11 +302,16 @@ describe("the excerpt a corpus hit shows", () => {
   // The source's own line breaks and tabs are word boundaries too; reading
   // only the space character cuts a word in half at an edge that lands on one.
   test("an edge lands on a boundary that is not a space", () => {
-    const lines = [
-      "Nejvyšší soud v Brně rozhodl takto:",
-      "\tnáhrada škody přísluší poškozenému v plném rozsahu",
-      "Odůvodnění následuje v dalším\u00a0oddíle tohoto rozhodnutí.",
-    ].join("\n");
+    // No boundary is a space, and the passage outruns the window on both sides,
+    // so each edge is a cut at one of the others.
+    const boundaries = ["\n", "\t", "\u00a0"];
+    const filler =
+      "Nejvyšší soud v Brně rozhodl takto a odůvodnění následuje v dalším oddíle tohoto rozhodnutí";
+    const lines =
+      `${filler} ${filler} náhrada škody přísluší poškozenému ${filler} ${filler}`
+        .split(" ")
+        .flatMap((word, index) => [word, boundaries[index % boundaries.length]])
+        .join("");
     const widened = stripSearchHighlightMarkup(
       corpusExcerpt({
         engineSnippet: "<mark>náhrada</mark> škody",
@@ -325,11 +330,8 @@ describe("the excerpt a corpus hit shows", () => {
     }
     const before = lines[lines.indexOf(widened) - 1];
     const after = lines[lines.indexOf(widened) + widened.length];
-    for (const neighbour of [before, after]) {
-      if (neighbour !== undefined) {
-        expect(/\s/u.test(neighbour)).toBe(true);
-      }
-    }
+    expect(boundaries).toContain(before ?? "start of the passage");
+    expect(boundaries).toContain(after ?? "end of the passage");
   });
 
   // The mark offsets of a joined snippet are relative to the whole join. The

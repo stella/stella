@@ -246,6 +246,7 @@ const ENDINGS: Record<string, (loads: () => void) => Promise<void>> = {
     await leaveOrganizationPage("leave");
   },
   "a stored page whose member is gone": async (loads) => {
+    sessionArea().removeItem("stella.storage-owner");
     const reload = spyOn(window.location, "reload").mockImplementation(loads);
     const stop = listenForSessionDocumentRestore(() => undefined);
     window.dispatchEvent(pageShow(true));
@@ -275,6 +276,7 @@ const expectSilentOnceOver = async (
     isTypedTextHeld: () => false,
   });
   claimPage({ userId: "member-one", organizationId: "organization-one" });
+  installOwner("member-one").clear();
   const release = holdUnsavedWork(surface);
   try {
     expect(isAsked(), "the browser asks while the session lasts").toBe(true);
@@ -289,6 +291,9 @@ const expectSilentOnceOver = async (
 for (const [name, end] of Object.entries(ENDINGS)) {
   test(`nothing on the page asks once ${name} has ended it`, async () => {
     await expectSilentOnceOver("chat-draft", end);
+    document.documentElement.hidden = false;
+    await expectSilentOnceOver("skill-editor", end);
+    document.documentElement.hidden = false;
     await expectSilentOnceOver("file-upload", end);
   });
 }

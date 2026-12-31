@@ -155,7 +155,7 @@ for (const scheme of ["light", "dark"] as const) {
     );
     await expect(
       page.getByText(
-        en.dictation.destination.retainsDataTitle.replace(
+        en.dictation.destination.retentionSummary.replace(
           "{provider}",
           "ElevenLabs",
         ),
@@ -207,16 +207,19 @@ test("once allowed, the microphone can be chosen and tested, and says whether it
   await card
     .getByRole("button", { name: en.dictation.microphone.test })
     .click();
-  await expect
-    .poll(async () =>
-      (await tauriInvocations(page)).filter(
-        ({ command }) => command === "dictation_test_microphone_start",
-      ),
-    )
-    .toEqual([
-      { args: { id: null }, command: "dictation_test_microphone_start" },
-    ]);
+  const testStarts = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "dictation_test_microphone_start",
+    );
+  await expect.poll(testStarts).toEqual([
+    {
+      args: { id: null, testId: expect.any(String) },
+      command: "dictation_test_microphone_start",
+    },
+  ]);
+  const testId = (await testStarts())[0]?.args["testId"];
   await emitTauriEvent(page, "dictation-microphone-level", {
+    testId,
     device: "AirPods Pro 3",
     finished: false,
     levelDb: -20,
@@ -358,15 +361,51 @@ test("a model whose provider keeps the audio is used only once it is picked", as
     .click();
   await page.getByRole("option", { name: LABELLED_MODEL.displayName }).click();
   await expect(primary).toBeEnabled();
+  await expect(page.getByText(setup.transcription.cloudBody)).toHaveCount(0);
+  await expect(
+    page.getByText(en.dictation.destination.retainsData, { exact: true }),
+  ).toHaveCount(0);
+  const summary = en.dictation.destination.retentionSummary.replace(
+    "{provider}",
+    () => LABELLED_MODEL.provider,
+  );
+  const warning = page.getByRole("alert").filter({ hasText: summary });
+  const line = warning.getByRole("button", { name: summary });
+  await expect(line).toBeVisible();
+  await expectFits(page);
+
+  const appearance = await warning.evaluate((root) => {
+    const style = getComputedStyle(root);
+    const dot = root.querySelector('[aria-hidden="true"]');
+    const range = document.createRange();
+    range.selectNodeContents(root.querySelector("button") ?? root);
+    return {
+      background: style.backgroundColor,
+      border: style.borderWidth,
+      dot: dot?.matches(".bg-warning.rounded-full"),
+      lines: range.getClientRects().length,
+      tag: root.querySelector('[data-slot="badge"]') !== null,
+      text: root.textContent,
+    };
+  });
+  expect(appearance).toEqual({
+    background: "rgba(0, 0, 0, 0)",
+    border: "0px",
+    dot: true,
+    lines: 1,
+    tag: false,
+    text: summary,
+  });
+  await line.click();
   await expect(
     page.getByText(
-      en.dictation.destination.retainsDataTitle.replace(
+      en.dictation.destination.retainsDataWarning.replaceAll(
         "{provider}",
         () => LABELLED_MODEL.provider,
       ),
+      { exact: true },
     ),
   ).toBeVisible();
-  await expectFits(page);
 });
 
 test("without stella AI for the account the transcription screen offers this computer alone", async ({

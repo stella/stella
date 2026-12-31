@@ -64,6 +64,7 @@ export type TemporaryOrganization = {
   api: APIRequestContext;
   email: string;
   organizationId: string;
+  organizationName: string;
   /** A new user who accepted an invitation, with the organization active. */
   addMember: (label: string, role?: InvitedRole) => Promise<APIRequestContext>;
   /** Deletes the account of somebody `addMember` returned, before the cleanup. */
@@ -146,8 +147,9 @@ export const createTemporaryOrganization = async ({
   };
   try {
     const { api, email } = await signUp(label);
+    const organizationName = `Profile test ${token}`;
     const organization = await api.post(`${E2E_API_ORIGIN}/v1/organizations`, {
-      data: { name: `Profile test ${token}`, slug },
+      data: { name: organizationName, slug },
       headers: {
         "Idempotency-Key": slug,
         [CAPABILITY_REQUEST_HEADER]: "organizations.create",
@@ -165,6 +167,7 @@ export const createTemporaryOrganization = async ({
       api,
       email,
       organizationId: created,
+      organizationName,
       addMember: async (memberLabel, role = "member") => {
         const member = await signUp(memberLabel);
         const invited = await api.post(

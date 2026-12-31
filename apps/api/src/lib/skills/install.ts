@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
+import { isSkillIcon } from "@stll/ui/skill-icon";
 
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -50,6 +51,7 @@ import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import type { writeS3ObjectWithRetry } from "@/api/lib/s3";
+import { skillCapacity } from "@/api/lib/skills/capacity";
 import type {
   FetchedSkillPackage,
   ParsedSkillPackage,
@@ -130,33 +132,13 @@ export const checkSkillCapacityForInsert = async (
     userId: user.id,
     scope,
   });
-  const userCount = await tx.$count(
-    agentSkills,
-    and(
-      eq(agentSkills.organizationId, session.activeOrganizationId),
-      eq(agentSkills.userId, user.id),
-    ),
-  );
-  if (userCount >= LIMITS.agentSkillsPerUser) {
+  const capacity = await skillCapacity(tx, scope);
+  if (capacity.user_full) {
     return { type: "limit-reached" };
   }
-
-  // Team skills are org-wide visible in the chat skill catalogue; cap
-  // them per-org too (not just per-user) so the catalogue cannot grow
-  // past agentSkillsChatMetadataMax and silently hide skills.
-  if (scope === "team") {
-    const teamCount = await tx.$count(
-      agentSkills,
-      and(
-        eq(agentSkills.organizationId, session.activeOrganizationId),
-        eq(agentSkills.scope, "team"),
-      ),
-    );
-    if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
-      return { type: "team-limit-reached" };
-    }
+  if (scope === "team" && capacity.team_full) {
+    return { type: "team-limit-reached" };
   }
-
   return undefined;
 };
 
@@ -170,9 +152,7 @@ type PreflightSkillInstallProps = {
   memberRole: AuthorizedMemberRole;
   safeDb: SafeDb;
   scope: AgentSkillScope;
-  session: { activeOrganizationId: SafeId<"organization"> };
   slug: string;
-  user: { id: SafeId<"user"> };
 };
 
 type SkillInstallPreflightResult =
@@ -188,9 +168,7 @@ export const preflightSkillInstall = async ({
   memberRole,
   safeDb,
   scope,
-  session,
   slug,
-  user,
 }: PreflightSkillInstallProps): Promise<Result<void, HandlerError>> => {
   const authorization = authorizeSkillInstallScope({ memberRole, scope });
   if (Result.isError(authorization)) {
@@ -198,50 +176,15 @@ export const preflightSkillInstall = async ({
   }
 
   const preflight = await safeDb(async (tx) => {
-    const duplicateWhere =
-      scope === "team"
-        ? and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.scope, "team"),
-            eq(agentSkills.slug, slug),
-          )
-        : and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.userId, user.id),
-            eq(agentSkills.scope, "private"),
-            eq(agentSkills.slug, slug),
-          );
-    const [duplicates, userCount, teamCount] = await Promise.all([
-      tx
-        .select({ id: agentSkills.id })
-        .from(agentSkills)
-        .where(duplicateWhere)
-        .limit(1),
-      tx.$count(
-        agentSkills,
-        and(
-          eq(agentSkills.organizationId, session.activeOrganizationId),
-          eq(agentSkills.userId, user.id),
-        ),
-      ),
-      scope === "team"
-        ? tx.$count(
-            agentSkills,
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              eq(agentSkills.scope, "team"),
-            ),
-          )
-        : Promise.resolve(0),
-    ]);
-
-    if (duplicates.length > 0) {
+    const capacity = await skillCapacity(tx, scope, [slug]);
+    const duplicate = capacity.available_slug === null;
+    if (duplicate) {
       return { type: "duplicate" } satisfies SkillInstallPreflightResult;
     }
-    if (userCount >= LIMITS.agentSkillsPerUser) {
+    if (capacity.user_full) {
       return { type: "limit-reached" } satisfies SkillInstallPreflightResult;
     }
-    if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
+    if (scope === "team" && capacity.team_full) {
       return {
         type: "team-limit-reached",
       } satisfies SkillInstallPreflightResult;
@@ -460,29 +403,22 @@ export const installSkill = async (props: InstallSkillProps) => {
           return refusal;
         }
 
-        const scopeRows = and(
-          eq(agentSkills.organizationId, session.activeOrganizationId),
-          eq(agentSkills.scope, scope),
-          scope === "private" ? eq(agentSkills.userId, user.id) : undefined,
-        );
-        const storedSlug = await freeSlug({
-          onSlugTaken,
-          scopeRows,
-          slug: slug ?? parsed.name,
-          tx: innerTx,
-        });
+        // A bound skill may be absent from the caller's list but still own
+        // a slug or command. Choose both under the same capacity lock.
+        const requested = slug ?? parsed.name;
+        const command = importedCommand(parsed.identity?.command);
+        const { available_slug: storedSlug, command_taken: commandTaken } =
+          await skillCapacity(
+            innerTx,
+            scope,
+            onSlugTaken === "copy"
+              ? skillSlugCandidates(requested)
+              : [requested],
+            command,
+          );
         if (storedSlug === null) {
           return { type: "conflict" };
         }
-        const command = importedCommand(parsed.identity?.command);
-        // A command another skill of the scope holds stays with that
-        // skill; the import keeps everything else.
-        const commandTaken =
-          command !== null &&
-          (await innerTx.$count(
-            agentSkills,
-            and(scopeRows, eq(agentSkills.command, command)),
-          )) > 0;
 
         // Read nothing back from the insert: the default grants that let
         // the author see the skill are written after its row.
@@ -495,6 +431,9 @@ export const installSkill = async (props: InstallSkillProps) => {
           origin,
           slug: storedSlug,
           name,
+          icon: isSkillIcon(parsed.identity?.icon)
+            ? parsed.identity.icon
+            : null,
           command: commandTaken ? null : command,
           description: parsed.description,
           version: parsed.version,
@@ -653,38 +592,6 @@ export const installSkill = async (props: InstallSkillProps) => {
   }
 
   return Result.ok({ id: insertResult.value.id });
-};
-
-/**
- * The slug a new skill is stored under: the one asked for when the scope
- * does not hold it, else under `copy` the first free suffixed one, else
- * null (a conflict). The caller holds the scope's install lock.
- */
-const freeSlug = async ({
-  onSlugTaken,
-  scopeRows,
-  slug,
-  tx,
-}: {
-  onSlugTaken: "copy" | "refuse";
-  scopeRows: ReturnType<typeof and>;
-  slug: string;
-  tx: Transaction;
-}): Promise<string | null> => {
-  if (onSlugTaken === "refuse") {
-    // The insert's unique index answers a taken slug as a conflict.
-    return slug;
-  }
-  const candidates = skillSlugCandidates(slug);
-  const taken = new Set(
-    (
-      await tx
-        .select({ slug: agentSkills.slug })
-        .from(agentSkills)
-        .where(and(scopeRows, inArray(agentSkills.slug, candidates)))
-    ).map((row) => row.slug),
-  );
-  return candidates.find((candidate) => !taken.has(candidate)) ?? null;
 };
 
 export const isUnchangedUrlSkill = ({

@@ -4,7 +4,7 @@
 // of the suite's imports: the batch planner reads it.
 
 /** How many test files the provider request schema suite is split into. */
-export const PROVIDER_REQUEST_SCHEMA_SHARD_COUNT = 3;
+export const PROVIDER_REQUEST_SCHEMA_SHARD_COUNT = 6;
 
 /** The test file of shard `index`, relative to `apps/api`. */
 const providerRequestSchemaShardPath = (index: number): string =>

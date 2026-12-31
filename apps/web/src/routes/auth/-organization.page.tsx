@@ -23,19 +23,24 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 import { getInitials } from "@stll/ui/initials";
 import { Input } from "@stll/ui/input";
-
-import { OAuthAccountList } from "@/components/oauth-consent/consent-control-faces.pending";
 import {
-  OAuthAccountRow,
+  ListItem,
+  ListItemContent,
+  ListItemDescription,
+  ListItemTitle,
+} from "@stll/ui/list";
+
+import {
+  SIGN_IN_CREDENTIAL_INPUT_SIZE,
+  SignInChoices,
+  SignInHeading,
+  SignInStepShell,
+} from "@/components/auth/sign-in-panel-face.pending";
+import {
+  SignedInAs,
+  UseAnotherAccount,
   useOAuthAccountSwitch,
 } from "@/components/oauth-consent/oauth-account";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -54,6 +59,10 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { transformUnknownError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import {
+  isOrganizationSignInRequired,
+  openAnotherSignIn,
+} from "@/lib/errors/session-expired";
+import {
   notifyAuthClientError,
   notifyUserError,
 } from "@/lib/errors/user-toast";
@@ -63,19 +72,23 @@ import {
   getSignedOauthQuery,
   hasOauthPrompt,
 } from "@/lib/oauth-provider";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { organizationLogoSrc } from "@/lib/organization/logo";
-import { organizationListOptions } from "@/lib/organization/queries";
 import { getOrganizationSchema } from "@/lib/organization/utils";
 import { queryView } from "@/lib/query-view.logic";
-import { destinationNavigation, onboardingNavigation } from "@/lib/redirect";
+import {
+  destinationNavigation,
+  onboardingNavigation,
+  requestedOrganization,
+} from "@/lib/redirect";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
+import { organizationListDetail } from "./-organization-list.logic";
 import {
   OrganizationPageShell,
   OrganizationPending,
   OrganizationPendingBody,
   OrganizationPickerShell,
-  OrganizationRowFace,
 } from "./-organization.pending";
 
 const routeApi = getRouteApi("/auth/organization");
@@ -116,6 +129,7 @@ export function OrganizationPage() {
 }
 
 const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
+  const t = useTranslations();
   const userId = routeApi.useRouteContext({ select: (ctx) => ctx.userId });
   const organizationView = queryView(useQuery(organizationListOptions(userId)));
   const redirectTo = routeApi.useSearch({
@@ -139,17 +153,30 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
   if (!hydrated || organizationView.type === "pending") {
     return <OrganizationPending />;
   }
+  if (
+    organizationView.type === "error" &&
+    isOrganizationSignInRequired(organizationView.error)
+  ) {
+    return (
+      <OrganizationPageShell>
+        <p>{t("session.sso.accessLost")}</p>
+        <Button
+          onClick={() => openAnotherSignIn(redirectTo ?? "/", signedOauthQuery)}
+        >
+          {t("auth.sso.signInAnotherWay")}
+        </Button>
+      </OrganizationPageShell>
+    );
+  }
 
   if (
     organizationView.type === "error" ||
     (organizationView.type === "items" && organizationView.items.length === 0)
   ) {
     return (
-      <Frame className="w-full max-w-sm">
-        <FramePanel>
-          <QueryViewFeedback view={organizationView} />
-        </FramePanel>
-      </Frame>
+      <OrganizationPageShell>
+        <QueryViewFeedback view={organizationView} />
+      </OrganizationPageShell>
     );
   }
 
@@ -169,13 +196,18 @@ const OrganizationFlow = ({ hydrated }: { hydrated: boolean }) => {
   );
 };
 
-/**
- * Who the organizations below belong to, with the same switch the consent step
- * offers: signing in as someone else resumes the same authorization request.
- */
-const SignedInAccount = ({ disabled }: { disabled: boolean }) => {
-  const t = useTranslations();
+/** Whose organizations this step is about. */
+const SignedInAccount = () => {
   const email = routeApi.useRouteContext({ select: (ctx) => ctx.user?.email });
+  return email ? <SignedInAs email={email} /> : null;
+};
+
+/**
+ * The same switch the consent step offers: signing in as someone else resumes
+ * the same authorization request.
+ */
+const SwitchAccount = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslations();
   const switchAccount = useOAuthAccountSwitch();
   const { isPending, mutate } = useMutation({
     mutationFn: switchAccount,
@@ -185,23 +217,13 @@ const SignedInAccount = ({ disabled }: { disabled: boolean }) => {
       }
     },
   });
-
-  if (!email) {
-    return null;
-  }
-
   return (
-    <div className="mt-3">
-      <OAuthAccountList>
-        <OAuthAccountRow
-          disabled={disabled || isPending}
-          email={email}
-          onAccountSwitch={() => {
-            mutate();
-          }}
-        />
-      </OAuthAccountList>
-    </div>
+    <UseAnotherAccount
+      disabled={disabled || isPending}
+      onAccountSwitch={() => {
+        mutate();
+      }}
+    />
   );
 };
 
@@ -262,6 +284,8 @@ const OrganizationList = ({
 }: OrganizationListProps) => {
   const t = useTranslations();
   const redirectTo = routeApi.useSearch({ select: (s) => s.redirectTo ?? "/" });
+  const requested = requestedOrganization(redirectTo);
+  const created = organizations.find((org) => org.id === requested);
   const analytics = useAnalytics();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -281,7 +305,7 @@ const OrganizationList = ({
           isOauthPostLogin,
           navigate,
           queryClient,
-          redirectTo,
+          redirectTo: requested ? "/" : redirectTo,
           status: "selected",
         });
         if (refreshed.isErr()) {
@@ -300,7 +324,9 @@ const OrganizationList = ({
   // Auto-select when there is only one organization, unless the client asked
   // for account selection.
   const singleOrg =
-    organizations.length === 1 && !isAccountSelection ? organizations[0] : null;
+    organizations.length === 1 && !isAccountSelection && !requested
+      ? organizations[0]
+      : null;
   const autoSelected = useRef(false);
   useExternalSyncEffect(() => {
     if (singleOrg && !autoSelected.current && !isSelectPending) {
@@ -317,32 +343,38 @@ const OrganizationList = ({
 
   return (
     <OrganizationPickerShell
-      account={<SignedInAccount disabled={isSelectPending} />}
+      account={<SignedInAccount />}
+      switchAccount={<SwitchAccount disabled={isSelectPending} />}
     >
-      {organizations.map((org) => {
+      {/* A link may suggest a membership. Only the member can switch to it. */}
+      {(created ? [created] : organizations).map((org) => {
         const logo = organizationLogoSrc(org.logo);
+        const detail = organizationListDetail(org, organizations);
+        const surface = created ? "chosen" : "plain";
         return (
-          <Button
-            className="w-full"
-            disabled={isSelectPending}
-            disabledReason={t("common.switchingOrganization")}
+          <ListItem
             key={org.id}
-            onClick={() => selectOrg(org.id)}
-            variant="plain"
+            render={
+              <Button
+                disabled={isSelectPending}
+                disabledReason={t("common.switchingOrganization")}
+                onClick={() => selectOrg(org.id)}
+                variant="plain"
+              />
+            }
+            surface={isSelectPending ? "unavailable" : surface}
           >
-            <OrganizationRowFace dimmed={isSelectPending}>
-              <Avatar aria-hidden="true" className="size-10">
-                {logo ? <AvatarImage alt="" src={logo} /> : null}
-                <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
-              </Avatar>
-              <span>
-                <span className="block font-medium">{org.name}</span>
-                <span className="text-muted-foreground block text-sm">
-                  {org.slug}
-                </span>
-              </span>
-            </OrganizationRowFace>
-          </Button>
+            <Avatar aria-hidden="true" className="size-8">
+              {logo ? <AvatarImage alt="" src={logo} /> : null}
+              <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
+            </Avatar>
+            <ListItemContent>
+              <ListItemTitle>{org.name}</ListItemTitle>
+              {detail !== null && (
+                <ListItemDescription>{detail}</ListItemDescription>
+              )}
+            </ListItemContent>
+          </ListItem>
         );
       })}
     </OrganizationPickerShell>
@@ -448,48 +480,58 @@ const CreateOrganizationForm = ({
   const formErrors = useSelector(form.store, (s) => toFormErrors(s.fieldMeta));
 
   return (
-    <Frame className="w-full max-w-sm">
-      <FrameHeader>
-        <FrameTitle>{t("auth.createOrganization")}</FrameTitle>
-        <FrameDescription>{t("auth.createFirstOrganization")}</FrameDescription>
-        <SignedInAccount disabled={false} />
-      </FrameHeader>
-      <FramePanel>
-        <Form
-          errors={formErrors}
-          onSubmit={(event) => {
-            event.preventDefault();
-            detached(
-              creationFlight.run(async () => await form.handleSubmit()),
-              "auth-organization.submit",
-            );
-          }}
-        >
-          <form.Field name="name">
-            {(field) => (
-              <Field name={field.name}>
-                <FieldLabel>{t("common.organizationName")}</FieldLabel>
-                <Input
-                  autoFocus
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  placeholder={t("auth.organizationNamePlaceholder")}
-                  required
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <Button className="w-full" loading={isSubmitting} type="submit">
-                {t("auth.createOrganizationButton")}
-              </Button>
-            )}
-          </form.Subscribe>
-        </Form>
-      </FramePanel>
-    </Frame>
+    <Form
+      className="w-full"
+      errors={formErrors}
+      onSubmit={(event) => {
+        event.preventDefault();
+        detached(
+          creationFlight.run(async () => await form.handleSubmit()),
+          "auth-organization.submit",
+        );
+      }}
+    >
+      <SignInStepShell
+        heading={
+          <SignInHeading
+            line={<SignedInAccount />}
+            title={t("auth.createOrganization")}
+          />
+        }
+      >
+        <form.Field name="name">
+          {(field) => (
+            <Field name={field.name}>
+              <FieldLabel>{t("common.organizationName")}</FieldLabel>
+              <Input
+                autoFocus
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                placeholder={t("auth.organizationNamePlaceholder")}
+                required
+                size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
+                value={field.state.value}
+              />
+              <FieldError />
+            </Field>
+          )}
+        </form.Field>
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(isSubmitting) => (
+            <Button
+              className="w-full"
+              loading={isSubmitting}
+              size="lg"
+              type="submit"
+            >
+              {t("auth.createOrganizationButton")}
+            </Button>
+          )}
+        </form.Subscribe>
+        <SignInChoices>
+          <SwitchAccount disabled={false} />
+        </SignInChoices>
+      </SignInStepShell>
+    </Form>
   );
 };

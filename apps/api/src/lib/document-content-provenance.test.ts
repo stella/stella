@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  findFieldOfFile,
   resolveCurrentExtractionFileField,
   resolveCurrentFileSourceField,
   selectCurrentExtractedContent,
@@ -33,6 +34,25 @@ const projection = {
   sourceFileId: file.id,
   sourceSha256Hex: file.sha256Hex,
 };
+
+test("a file's field is found beside cells that hold null, other values or other files", () => {
+  const others = [
+    { content: null, id: toSafeId<"field">("field_null") },
+    {
+      content: { version: 1, type: "text", value: file.id },
+      id: toSafeId<"field">("field_text"),
+    },
+    {
+      content: { ...file, id: "file_other" },
+      id: toSafeId<"field">("field_other"),
+    },
+  ] satisfies { content: FieldContent | null; id: typeof fieldId }[];
+
+  expect(findFieldOfFile([...others, currentField], file.id)).toBe(
+    currentField,
+  );
+  expect(findFieldOfFile(others, file.id)).toBeUndefined();
+});
 
 describe("selectCurrentExtractedContent", () => {
   test("accepts an exact immutable-source match", () => {

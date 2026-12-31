@@ -11,8 +11,12 @@ import type {
 } from "@stll/invoicing";
 import { escapeCSV } from "@stll/spreadsheet/csv";
 
+import { headOf } from "@/api/lib/chat/text-head";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  fileNameWithExtension,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 
 import { exportAmountText } from "./export-amount";
 import {
@@ -21,6 +25,8 @@ import {
 } from "./invoice-export-file";
 
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
+/** How much of a seller's name or an invoice number a path in the ZIP takes. */
+const NAME_PART_MAX_CHARS = 48;
 
 const csv = (rows: readonly string[][]) =>
   new TextEncoder().encode(
@@ -36,6 +42,21 @@ const tooLarge = () =>
       message: "The accountant archive exceeds 64 MiB",
     }),
   );
+
+const SUMMARY_COLUMNS = [
+  "month",
+  "basis",
+  "folder",
+  "seller",
+  "currency",
+  "issued",
+  "advances",
+  "credits",
+  "vat",
+  "received",
+  "refunded",
+  "outstanding_current",
+];
 
 type AccountantArchiveOptions = {
   report: InvoiceReport;
@@ -65,28 +86,20 @@ export const buildAccountantArchive = async ({
     return true;
   };
   const byId = new Map(records.map((record) => [record.id, record]));
-  const summary = [
-    [
-      "month",
-      "basis",
-      "folder",
-      "seller",
-      "currency",
-      "issued",
-      "advances",
-      "credits",
-      "vat",
-      "received",
-      "refunded",
-      "outstanding_current",
-    ],
-  ];
+  const summary = [SUMMARY_COLUMNS];
   for (const [index, group] of report.groups.entries()) {
-    const { sellerName, currency, documents, payments, vatBreakdown } = group;
+    const {
+      sellerName,
+      currency,
+      documents,
+      payments,
+      legacySettlements,
+      vatBreakdown,
+    } = group;
     const amount = (minor: number) => exportAmountText(minor, currency);
     // Ordinals keep sanitized names unique even on case-insensitive filesystems.
     const folder = sanitizeFilename(
-      `${index + 1}-${sellerName.slice(0, 48)}-${currency}`,
+      `${index + 1}-${headOf(sellerName, NAME_PART_MAX_CHARS)}-${currency}`,
     );
     summary.push([
       report.month,
@@ -102,6 +115,7 @@ export const buildAccountantArchive = async ({
       amount(group.refunded),
       amount(group.outstanding),
     ]);
+    const excessRows = [["file", "number", "currency", "excess_current"]];
     const documentRows = [
       [
         "file",
@@ -144,11 +158,20 @@ export const buildAccountantArchive = async ({
       if (pdf.isErr()) {
         return Result.err(pdf.error);
       }
-      const filename = sanitizeFilename(
-        `${position + 1}-${doc.number.slice(0, 48)}.pdf`,
-      );
+      const filename = fileNameWithExtension({
+        name: `${position + 1}-${headOf(doc.number, NAME_PART_MAX_CHARS)}`,
+        extension: ".pdf",
+      });
       if (!add(`${folder}/${filename}`, pdf.value)) {
         return tooLarge();
+      }
+      if (doc.currentExcess > 0) {
+        excessRows.push([
+          filename,
+          doc.number,
+          currency,
+          amount(doc.currentExcess),
+        ]);
       }
       documentRows.push([
         filename,
@@ -162,7 +185,31 @@ export const buildAccountantArchive = async ({
         amount(doc.outstanding),
       ]);
     }
+    if (
+      excessRows.length > 1 &&
+      !add(`${folder}/current-excess.csv`, csv(excessRows))
+    ) {
+      return tooLarge();
+    }
     if (!add(`${folder}/documents.csv`, csv(documentRows))) {
+      return tooLarge();
+    }
+    if (
+      legacySettlements.length > 0 &&
+      !add(
+        `${folder}/legacy-settlements.csv`,
+        csv([
+          ["settlement_id", "number", "record_date", "currency", "amount"],
+          ...legacySettlements.map((entry) => [
+            entry.id,
+            entry.number,
+            entry.recordDate,
+            currency,
+            amount(entry.amount),
+          ]),
+        ]),
+      )
+    ) {
       return tooLarge();
     }
     if (

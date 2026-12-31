@@ -428,11 +428,21 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   /** Modules under the segment that hold only what startup reads. */
   readonly leaves?: readonly string[];
 }[] = [
+  // Code and direction checks at boot do not need the names shown by pickers.
+  {
+    target: "packages/locales/src/languages.ts",
+    segment: "packages/locales/src/languages.ts",
+  },
   // The index brings every contract with it; startup code imports the subpath
   // that holds what it needs.
   {
     target: "packages/api-contract/src/index.ts",
     segment: "packages/api-contract/src/index.ts",
+  },
+  // Every model and its capabilities: startup names a provider without them.
+  {
+    target: "@stll/ai-catalog",
+    segment: "packages/ai-catalog/src/",
   },
   {
     target: "@stll/legal-ast",
@@ -444,6 +454,7 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
     segment: "packages/money/src/",
     leaves: [
       "packages/money/src/cents.ts",
+      "packages/money/src/display.ts",
       "packages/money/src/minor-unit-amount.ts",
     ],
   },

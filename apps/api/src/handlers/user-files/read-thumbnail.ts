@@ -79,6 +79,10 @@ const readUserFileThumbnail = createSafeRootHandler(
           return null;
         }
 
+        const isOrgScopedKey = thumbnailKey.startsWith(
+          `${activeOrganizationId}/`,
+        );
+
         return await auditedDownloadLink({
           readSessionAuthority: ownerSyntheticSessionAuthorityReader,
           tx,
@@ -90,6 +94,12 @@ const readUserFileThumbnail = createSafeRootHandler(
           s3Key: thumbnailKey,
           expiresInSeconds: MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS,
           workspaceId: file.workspaceId,
+          ...(isOrgScopedKey
+            ? {
+                organizationId: activeOrganizationId,
+                signingWorkspaceId: null,
+              }
+            : {}),
         });
       }),
     );

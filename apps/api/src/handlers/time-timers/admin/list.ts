@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { timeTimers, workspaces } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
@@ -150,7 +151,7 @@ const listRunningMemberTimers = createSafeRootHandler(
           .where(
             and(
               eq(timeTimers.organizationId, session.activeOrganizationId),
-              eq(timeTimers.state, "running"),
+              lifecycleIs(timeTimers.state, "running"),
               isUuidPaginationCursorPart(cursor)
                 ? gt(timeTimers.id, brandPersistedTimeTimerId(cursor))
                 : undefined,

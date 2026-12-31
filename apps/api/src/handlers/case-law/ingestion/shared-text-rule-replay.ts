@@ -35,9 +35,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
+
+import { replayInputOpen } from "./replay-input";
 
 const hasTextRuleMarker = (text: SQLWrapper) =>
   sql<boolean>`coalesce(
@@ -213,7 +214,7 @@ export const sharedRuleMetadataAdmissible = (
   target: SharedTextRuleVersionVector,
 ) =>
   and(
-    decisionTextShownSql(caseLawDecisions),
+    replayInputOpen(),
     eq(
       caseLawDecisions.corpusMirrorStatus,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
@@ -289,7 +290,7 @@ export const buildSharedTextRuleBacklogQuery = (
       and(
         eq(caseLawDecisions.sourceId, sourceId),
         // Closed rows are no rule's work (`sharedRuleMetadataAdmissible`).
-        decisionTextShownSql(caseLawDecisions),
+        replayInputOpen(),
         lt(
           storedDecisionSharedTextRuleEpoch(
             caseLawDecisions.sharedTextRuleEpoch,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -75,6 +75,26 @@ describe("judgeScoreGrowth", () => {
     );
   });
 
+  test("a growth recorded as the most it may read follows the larger count alone", () => {
+    const overLimit = { [KEY]: { most: 5000, owner: "search index" } };
+    expect(verdictOf({ small: 1000, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.ok,
+    );
+    // Cheaper on the small fixture alone: the ratio rises, the cost does not.
+    expect(verdictOf({ small: 100, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.ok,
+    );
+    expect(verdictOf({ small: 1000, large: 5051, overLimit })).toBe(
+      SCORE_VERDICT.rose,
+    );
+    expect(verdictOf({ small: 1000, large: 2000, overLimit })).toBe(
+      SCORE_VERDICT.improved,
+    );
+    expect(verdictOf({ small: 5000, large: 5000, overLimit })).toBe(
+      SCORE_VERDICT.staleBaseline,
+    );
+  });
+
   test("a recorded growth no pair measures fails", () => {
     const rows = judgeScoreGrowth({
       pairs: [],
@@ -88,8 +108,8 @@ describe("judgeScoreGrowth", () => {
     expect(rows.every(isFailingRow)).toBe(true);
   });
 
-  test("the verdict follows the ratio and never the size", () => {
-    assertProperty(
+  test("the verdict follows the ratio and never the size", async () => {
+    await assertProperty(
       "the verdict follows the ratio and never the size",
       fc.property(
         fc.integer({ min: SMALLEST_COUNT, max: 10_000 }),

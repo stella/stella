@@ -9,14 +9,13 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { PencilIcon, TrashIcon } from "@stll/ui/icons";
 import { ListSurface } from "@stll/ui/list-shell";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntryDay, EntryRow } from "@/components/billing/entry-row";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
-import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
+import { useStoredRefusals } from "@/components/billing/use-time-entry-dates";
 import { EmptyPeriod } from "@/components/empty-period";
 import {
   QueryViewFeedback,
@@ -64,7 +63,6 @@ export const PersonalMonth = ({
   suggestions,
   timesheet: { entries: entriesView, summary },
 }: PersonalMonthProps) => {
-  const tBilling = useTranslations("billing");
   switch (entriesView.type) {
     case "pending":
       return <BillingMonthSkeleton />;
@@ -77,60 +75,20 @@ export const PersonalMonth = ({
           {suggestions}
         </>
       );
-    case "items": {
-      const notBillable = minutesOf(
-        entriesView.items.filter(({ billable }) => !billable),
-      );
+    case "items":
       return (
         <>
           <SettledQueryViewFeedback view={entriesView} />
-          <BillingLead
-            detail={[
-              tBilling("month.loggedByYou"),
-              notBillable > 0
-                ? tBilling("month.notBillable", {
-                    amount: formatMinutes(notBillable),
-                  })
-                : null,
-            ]
-              .filter((detail) => detail !== null)
-              .join(" · ")}
-          >
-            {formatMinutes(minutesOf(entriesView.items))}
-          </BillingLead>
-          {suggestions}
-          <ListSurface>
-            {entriesByDay(
-              entriesView.items,
-              ({ dateWorked }) => dateWorked,
-            ).map((day) => (
-              <EntryDay
-                add={
-                  onLogTime === null || refusalOf(day.date) !== null
-                    ? null
-                    : {
-                        label: (date) => tBilling("month.logTimeOn", { date }),
-                        onSelect: () => onLogTime(day.date),
-                      }
-                }
-                date={day.date}
-                key={day.date}
-                total={formatMinutes(minutesOf(day.entries))}
-              >
-                {day.entries.map((entry) => (
-                  <PersonalEntryRow
-                    entry={entry}
-                    key={entry.id}
-                    onDelete={onDelete}
-                    onEdit={onEdit}
-                  />
-                ))}
-              </EntryDay>
-            ))}
-          </ListSurface>
+          <RecordedMonth
+            entries={entriesView.items}
+            onDelete={onDelete}
+            onEdit={onEdit}
+            onLogTime={onLogTime}
+            refusalOf={refusalOf}
+            suggestions={suggestions}
+          />
         </>
       );
-    }
     default:
       entriesView satisfies never;
       return panic("Unhandled timesheet state");
@@ -143,19 +101,106 @@ export const PersonalMonth = ({
  * entry stays open and the form explains.
  */
 const CLOSED_KEYS = {
-  period_locked: "month.closed",
-  outside_edit_window: "month.tooOld",
+  period_locked: "closed",
+  outside_edit_window: "tooOld",
   future_date: null,
   invalid_date: null,
 } as const satisfies Record<TimeEntryDateRefusal["type"], string | null>;
 
-type PersonalEntryRowProps = Pick<PersonalMonthProps, "onDelete" | "onEdit"> & {
-  entry: PersonalEntry;
+type ClosedKey = NonNullable<(typeof CLOSED_KEYS)[keyof typeof CLOSED_KEYS]>;
+
+type RecordedMonthProps = Pick<
+  PersonalMonthProps,
+  "onDelete" | "onEdit" | "onLogTime" | "refusalOf" | "suggestions"
+> & { entries: readonly PersonalEntry[] };
+
+/** The month's total, and its days. */
+const RecordedMonth = ({
+  entries,
+  onDelete,
+  onEdit,
+  onLogTime,
+  refusalOf,
+  suggestions,
+}: RecordedMonthProps) => {
+  const t = useTranslations("billing.month");
+  const storedRefusalOf = useStoredRefusals(entries);
+  // A status says by itself that an entry is fixed: only a draft is closed.
+  const closedKeyOf = (entry: PersonalEntry): ClosedKey | null => {
+    const refusal =
+      entry.status === BILLING_STATUS.DRAFT ? storedRefusalOf(entry) : null;
+    return refusal === null ? null : CLOSED_KEYS[refusal.type];
+  };
+  const closedKeys = new Set(
+    entries
+      .filter(({ status }) => status === BILLING_STATUS.DRAFT)
+      .map(closedKeyOf),
+  );
+  // What closes every draft of the month is said once, above them.
+  const [first = null] = closedKeys;
+  const monthClosedKey = closedKeys.size === 1 ? first : null;
+  const notBillable = minutesOf(entries.filter(({ billable }) => !billable));
+  return (
+    <>
+      <BillingLead
+        detail={[
+          t("loggedByYou"),
+          notBillable > 0
+            ? t("notBillable", { amount: formatMinutes(notBillable) })
+            : null,
+          monthClosedKey === null ? null : t(monthClosedKey),
+        ]
+          .filter((detail) => detail !== null)
+          .join(" · ")}
+      >
+        {formatMinutes(minutesOf(entries))}
+      </BillingLead>
+      {suggestions}
+      <ListSurface>
+        {entriesByDay(entries, ({ dateWorked }) => dateWorked).map((day) => (
+          <EntryDay
+            add={
+              onLogTime === null || refusalOf(day.date) !== null
+                ? null
+                : {
+                    label: (date) => t("logTimeOn", { date }),
+                    onSelect: () => onLogTime(day.date),
+                  }
+            }
+            date={day.date}
+            key={day.date}
+            total={formatMinutes(minutesOf(day.entries))}
+          >
+            {day.entries.map((entry) => (
+              <PersonalEntryRow
+                closedKey={closedKeyOf(entry)}
+                entry={entry}
+                isClosedSaid={monthClosedKey !== null}
+                key={entry.id}
+                onDelete={onDelete}
+                onEdit={onEdit}
+              />
+            ))}
+          </EntryDay>
+        ))}
+      </ListSurface>
+    </>
+  );
 };
 
-/** An entry with what may still be done to it, by the API's own rule. */
+type PersonalEntryRowProps = Pick<PersonalMonthProps, "onDelete" | "onEdit"> & {
+  /** What closes the entry, by the API's own rule; null for an open one. */
+  closedKey: ClosedKey | null;
+  entry: PersonalEntry;
+  /** Whether the month says it above, for all of its entries. */
+  isClosedSaid: boolean;
+};
+
+/** An entry with what may still be done to it. */
 const PersonalEntryRow = ({
+  closedKey,
   entry,
+  isClosedSaid,
   onDelete,
   onEdit,
 }: PersonalEntryRowProps) => {
@@ -163,21 +208,14 @@ const PersonalEntryRow = ({
   const tBilling = useTranslations("billing");
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   const canDelete = usePermissions({ timeEntry: ["delete"] });
-  const { dateWorked, timezoneId } = entry;
-  const { storedRefusal } = useTimeEntryDates({
-    timezoneId,
-    recordedDay: { dateWorked, timezoneId },
-  });
   const isDraft = entry.status === BILLING_STATUS.DRAFT;
-  const closedKey =
-    !isDraft || storedRefusal === null ? null : CLOSED_KEYS[storedRefusal.type];
   const isOpen = isDraft && entry.timerStartedAt === null && closedKey === null;
   // Only what sets an entry apart: most are billable, and a draft is the usual
   // state here; anything else says why the row is fixed.
   const details = [
     entry.billable ? null : tBilling("nonBillable"),
     isDraft ? null : tBilling(`statuses.${entry.status}`),
-    closedKey === null ? null : tBilling(closedKey),
+    closedKey === null || isClosedSaid ? null : tBilling(`month.${closedKey}`),
   ].filter((detail) => detail !== null);
   return (
     <EntryRow
@@ -213,7 +251,7 @@ const PersonalEntryRow = ({
         )
       }
       frame="plain"
-      name={entry.narrative}
+      lines={2}
       note={
         entry.returnComment !== null &&
         isDraft && (
@@ -222,11 +260,7 @@ const PersonalEntryRow = ({
           </BidiText>
         )
       }
-      title={
-        <TruncatedText lines={2} render={<BidiText as="p" />}>
-          {entry.narrative}
-        </TruncatedText>
-      }
+      title={entry.narrative}
     />
   );
 };

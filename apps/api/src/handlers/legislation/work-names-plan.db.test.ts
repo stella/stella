@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { legislationSources } from "@/api/db/schema";
 import { legislationWorkRepresentativesQuery } from "@/api/handlers/legislation/search";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -149,7 +149,7 @@ test(
     const plan = await explain(() =>
       legislationWorkRepresentativesQuery({
         works,
-        filters: [sql`${legislationDocuments.country} = 'CZE'`],
+        body: { jurisdiction: "CZE", query: "forestry" },
       }),
     );
 

@@ -44,6 +44,8 @@ export type ReaderMessages = Record<ReaderMessageKey, string> & {
   courtWordsPublished: (court: string) => ReactNode;
   provisionPartTextUnavailable: (provisionLabel: string) => string;
   provisionEffectiveFrom: (date: string) => string;
+  wordingStatedUntil: (dates: { from: string; date: string }) => string;
+  statedUntil: (date: string) => string;
   /** The page of the official PDF on which missing words stand. */
   textGapPage: (page: number) => string;
   /** An annotation's control named with the words it sits on, e.g.

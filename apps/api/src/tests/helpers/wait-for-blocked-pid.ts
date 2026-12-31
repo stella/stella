@@ -23,10 +23,37 @@ export const isBlockingAny = async (observer: SQL, holdingPid: number) => {
   return rows.at(0)?.blocking === true;
 };
 
-// Observe the server lock wait before releasing or terminating either session.
-export const waitForBlockedPid = async (observer: SQL, pair: LockPair) => {
+/** Whether some session came to wait on a lock `holdingPid` holds, within 3 s. */
+export const waitUntilBlockingAny = async (
+  observer: SQL,
+  holdingPid: number,
+) => {
   const deadline = performance.now() + 3000;
   while (performance.now() < deadline) {
+    // db-await-in-loop: bounded catalog barrier proves a lock wait before the holder commits.
+    if (await isBlockingAny(observer, holdingPid)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+type WaitForBlockedPidOptions = {
+  /** Ends the polling without a verdict, for a caller that races it. */
+  signal?: AbortSignal;
+};
+
+// Observe the server lock wait before releasing or terminating either session.
+export const waitForBlockedPid = async (
+  observer: SQL,
+  pair: LockPair,
+  { signal }: WaitForBlockedPidOptions = {},
+) => {
+  const deadline = performance.now() + 3000;
+  while (performance.now() < deadline) {
+    if (signal?.aborted === true) {
+      return;
+    }
     // db-await-in-loop: bounded catalog barrier proves a lock wait before injecting cancellation.
     if (await isBlockedBy(observer, pair)) {
       return;

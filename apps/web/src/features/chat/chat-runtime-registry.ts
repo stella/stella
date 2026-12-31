@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { isOwnKey } from "@stll/api-contract/own-key";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { maxOf } from "@stll/collections";
 
 import {
@@ -37,6 +38,7 @@ import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey, matchesChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
@@ -216,6 +218,24 @@ const knownAt = (runtime: ChatRuntime): ChatThreadTick =>
   runtimesKnownAt.get(runtime) ??
   panic("A registered chat runtime has no known thread read");
 
+const returningTurn = (
+  entry: ChatRuntimeRegistryEntry,
+  data: ChatThreadFetched,
+) =>
+  hasChatErrorCode(entry.runtime.getSnapshot().error, PAGE_MEMBER_CHANGED_CODE)
+    ? data.activeTurnId
+    : null;
+
+const shownBeforeRejoin = (
+  entry: ChatRuntimeRegistryEntry,
+  data: ChatThreadFetched,
+) => {
+  const turn = returningTurn(entry, data);
+  return turn === null
+    ? undefined
+    : chatRuntimeMessageWriter(entry.runtime).shownForTurn(turn);
+};
+
 /**
  * Whether a thread read tells `entry`'s runtime something it does not hold:
  * it differs from the read the runtime was built from (the seed) and did not
@@ -232,8 +252,10 @@ const isNewerThreadRead = ({
   entry: ChatRuntimeRegistryEntry;
   seed: ChatRuntimeSeedSignal;
 }): boolean =>
-  !seedSignalsEqual(toChatRuntimeSeedSignal(entry.seed.current), seed) &&
-  data.readAt >= knownAt(entry.runtime);
+  data.readAt >= knownAt(entry.runtime) &&
+  (!seedSignalsEqual(toChatRuntimeSeedSignal(entry.seed.current), seed) ||
+    // The turn can still be running without a single change to its transcript.
+    returningTurn(entry, data) !== null);
 
 /**
  * What the stored thread still has open for the member, under the keys a
@@ -744,6 +766,13 @@ const findBusyChatRuntimeEntryForThread = ({
   return undefined;
 };
 
+/** Whether a message of the chat is on its way or its turn still runs here. */
+export const isChatSendUnderway = (threadId: string): boolean =>
+  [...chatRuntimeRegistry.values()].some(
+    (entry) =>
+      entry.threadId === threadId && hasInFlightChatRuntimeWork(entry.runtime),
+  );
+
 const isChatThreadQueryKey = (queryKey: unknown): boolean =>
   Array.isArray(queryKey) &&
   queryKey.at(0) === "chat" &&
@@ -1127,8 +1156,16 @@ export const acquireChatRuntime = ({
     activeTurnApprovals: data.activeTurnApprovals,
     context: (use) => readSurface(surface, use),
     initialMessages: data.messages,
+    shownBeforeRejoin:
+      existing?.seed.queryClient === queryClient
+        ? shownBeforeRejoin(existing, data)
+        : undefined,
     key,
     onError: (error) => {
+      if (hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+        // Only a read begun after this refusal can confirm the page is back.
+        learnedAt(runtime, nextChatThreadTick());
+      }
       if (hasChatErrorCode(error, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)) {
         // The ceiling was lowered since it was read; the menu shows it.
         detached(
@@ -1191,10 +1228,13 @@ export const acquireChatRuntime = ({
   storedThreadReaders.set(
     runtime,
     async () =>
-      await queryClient.query({
-        ...chatThreadOptions({ activeOrganizationId, context, key }),
-        staleTime: 0,
-      }),
+      await readUnlessOffline(
+        async () =>
+          await queryClient.query({
+            ...chatThreadOptions({ activeOrganizationId, context, key }),
+            staleTime: 0,
+          }),
+      ),
   );
   builtRuntimes.set(runtime, {
     key: registryKey,
@@ -1222,7 +1262,7 @@ export const acquireChatRuntime = ({
  * Evict every server-fetched query cache entry for `threadId` in
  * `activeOrganizationId` (main thread reads and all sibling thread reads in
  * `CHAT_KEY_SCOPE`), optionally keeping an observed main-thread query whose
- * data already represents an ended share with no messages. Leaves local
+ * data already says the chat is gone. Leaves local
  * drafts, attachments, and consult state untouched.
  */
 export const evictChatThreadServerQueries = ({
@@ -1261,13 +1301,14 @@ export const evictChatThreadServerQueries = ({
 };
 
 /**
- * End a shared chat thread on this device across all scopes: abort and remove
- * any active or idle runtime (including an in-flight stream), clear pending
- * consult state, strip attachments and mention chips from any unsent drafts
- * while preserving the person's own plain text, and evict every cached server
- * read for that thread.
+ * End a chat the member can no longer open on this device across all scopes:
+ * abort and remove any active or idle runtime (including an in-flight stream),
+ * clear pending consult state, strip mention chips and references to stored
+ * files from any unsent drafts while preserving the person's own plain text
+ * and the files they attached from their computer, and evict every cached
+ * server read for that thread.
  */
-export const endSharedChatThreadOnDevice = ({
+export const endChatThreadOnDevice = ({
   activeOrganizationId,
   keepMainQuery,
   queryClient,
@@ -1309,9 +1350,10 @@ export const endSharedChatThreadOnDevice = ({
       continue;
     }
     const plainText = chatDraftDocPlainText(draft.doc);
-    if (plainText.length > 0) {
+    const files = draft.attachments.filter(({ type }) => type === "file");
+    if (plainText.length > 0 || files.length > 0) {
       draftStore.setDraft(draftKey, {
-        attachments: [],
+        attachments: files,
         doc: {
           type: "doc",
           content: [

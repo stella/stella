@@ -227,7 +227,7 @@ describe("a question column belongs to one organization", () => {
     expect(
       statusOf(
         await call(reorderResearchColumns, ids.orgA, ids.userA1, {
-          body: { columnIds: [columnB] },
+          body: { expectedOrder: columnB, columnIds: [columnB] },
         }),
       ),
     ).toBe(404);
@@ -354,7 +354,10 @@ describe("an organization holding more columns than it may add", () => {
     expect(asTestRaw<{ items: unknown[] }>(looked).items).toHaveLength(HELD);
 
     const reordered = await call(reorderResearchColumns, ids.orgA, ids.userA1, {
-      body: { columnIds: [...columnIds].toReversed() },
+      body: {
+        expectedOrder: columnIds.join(","),
+        columnIds: [...columnIds].toReversed(),
+      },
     });
     expect(statusOf(reordered)).toBeNull();
     const { columns } = asTestRaw<{ columns: { id: string }[] }>(reordered);

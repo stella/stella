@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -64,7 +64,7 @@ describe("configuration placeholders", () => {
     expect(violation).toBeNull();
   });
 
-  test("no casing or padding of a sentinel ever reaches a consumer", () => {
+  test("no casing or padding of a sentinel ever reaches a consumer", async () => {
     const padding = fc.stringMatching(/^[ \t\r\n]{0,4}$/u);
     const recased = (sentinel: string) =>
       fc
@@ -93,7 +93,7 @@ describe("configuration placeholders", () => {
               .map(([before, cased, after]) => `${before}${cased}${after}`),
       );
 
-    assertProperty(
+    await assertProperty(
       "no casing or padding of a sentinel ever reaches a consumer",
       fc.property(sentinelValue, (value) => {
         expect(isConfigurationPlaceholder(value)).toBe(true);

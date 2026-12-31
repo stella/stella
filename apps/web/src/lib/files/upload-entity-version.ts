@@ -23,6 +23,7 @@ type UploadEntityVersionOptions = {
   workspaceId: string;
   entityId: string;
   file: File;
+  expectedPropertyId?: string | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -66,6 +67,7 @@ const abortUpload = async (
 const sendEntityVersion = async ({
   workspaceId,
   entityId,
+  expectedPropertyId,
   file,
   signal,
 }: UploadEntityVersionOptions): Promise<EntityVersionUploadResult> => {
@@ -100,6 +102,10 @@ const sendEntityVersion = async ({
         {
           purpose: "entity_version",
           entityId: toSafeId<"entity">(entityId),
+          expectedPropertyId:
+            expectedPropertyId === undefined
+              ? undefined
+              : toSafeId<"property">(expectedPropertyId),
           name: fileToUpload.name,
           mimeType: fileToUpload.type || "application/octet-stream",
           size: fileToUpload.size,

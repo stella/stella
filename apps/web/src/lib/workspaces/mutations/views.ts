@@ -82,13 +82,14 @@ export const useCreateView = (
   });
 };
 
-type UpdateViewVars = {
-  viewId: string;
-} & NonEmptyPatch<{
-  name: string;
-  /** Only the parts this edit changes: the others may have changed since. */
-  layout: ViewLayoutPatch;
-}>;
+type UpdateViewVars = { viewId: string } & (
+  | { removeUnknownFilters: true; name?: never; layout?: never }
+  | ({ removeUnknownFilters?: never } & NonEmptyPatch<{
+      name: string;
+      /** Only the parts this edit changes: the others may have changed since. */
+      layout: ViewLayoutPatch;
+    }>)
+);
 
 export const useUpdateView = (
   workspaceId: string,
@@ -103,6 +104,8 @@ export const useUpdateView = (
   const localizedKey = viewsOptions(workspaceId).queryKey;
 
   return useMutation({
+    // The rename field closes before the answer; see offline-writes.test.ts.
+    networkMode: "online",
     mutationFn: async ({ viewId, ...body }: UpdateViewVars) => {
       readQueryResult(
         ensureViewMutationAvailable({
@@ -119,6 +122,11 @@ export const useUpdateView = (
     },
     meta: { showsAhead: [{ queryKey: localizedKey, exact: true }] },
     onMutate: async ({ viewId, ...body }) => {
+      // Until the server confirms, exports need the warning and the filter
+      // limit still includes every saved filter.
+      if (body.removeUnknownFilters === true) {
+        return { previousViews: undefined };
+      }
       await queryClient.cancelQueries({ queryKey: localizedKey });
       readQueryResult(
         ensureViewMutationAvailable({
@@ -213,6 +221,7 @@ export const useConvertView = (workspaceId: string) => {
 };
 
 type ReorderViewsVars = {
+  expectedOrder: string;
   viewIds: string[];
 };
 
@@ -222,13 +231,14 @@ export const useReorderViews = (workspaceId: string) => {
   const cache = viewOrderCache({ queryClient, workspaceId });
 
   return useMutation({
-    mutationFn: async ({ viewIds }: ReorderViewsVars) => {
+    mutationFn: async ({ viewIds, expectedOrder }: ReorderViewsVars) => {
       readQueryResult(
         ensureViewMutationAvailable({ queryClient, workspaceId, viewIds }),
       );
       const response = await api
         .views({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .reorder.post({
+          expectedOrder,
           viewIds: viewIds.map((viewId) => toSafeId<"workspaceView">(viewId)),
         });
       return unwrapApiResponse(response);

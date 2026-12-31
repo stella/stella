@@ -2,6 +2,7 @@
   "correspondence": {
     "addressNotConfigured": "Configure a correspondência recebida antes de criar um endereço.",
     "addressTitle": "Endereço de e-mail do caso",
+    "allMessages": "Todas as mensagens",
     "attachmentCountMismatch": "Anexos na mensagem original: {expected, number}. Arquivados aqui: {linked, number}. Confira a mensagem original.",
     "authResults": {
       "fail": "Falhou",
@@ -49,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Anexo rejeitado",
         "authenticationFailed": "Falha na autenticação da entrega",
+        "checkUnavailable": "Ainda não foi possível verificar",
         "malformedMessage": "Não foi possível ler a mensagem",
         "messageTooLarge": "Mensagem muito grande",
         "revokedAddress": "Endereço de e-mail revogado",
         "unauthorizedSender": "Remetente não autorizado",
         "unknownRecipient": "Destinatário desconhecido"
-      },
-      "title": "Entregas rejeitadas"
+      }
     },
     "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",
@@ -78,10 +79,12 @@
     "rotateAddress": "Trocar endereço",
     "rotateConsequence": "O caso recebe um novo endereço. Os e-mails enviados ao endereço antigo não chegarão mais ao caso. Esta ação não pode ser desfeita.",
     "rotateTitle": "Trocar {address}?",
+    "senderNotVerified": "não verificado",
     "senderUnconfirmed": "Esta mensagem pode não ter vindo de fato de <address>{sender}</address>.",
     "sentAt": "Enviado em",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, com cópia para <name>{copies}</name>",
+    "sentWithShown": "Exibindo {shown, number} de {total, number}",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "states": {
       "handled": "Resolvido"
@@ -92,12 +95,19 @@
     "uploadedFile": "Arquivo de e-mail enviado"
   },
   "eInvoice": {
+    "adjustment": "Ajuste",
+    "allowance": "Desconto",
+    "allowanceTotal": "Total de descontos",
+    "alreadyClaimedGross": "Valor já deduzido com IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Arquivos anexados",
     "bankCode": "Código do banco",
     "batchPosition": "Documento {position, number} de {count, number}",
     "bic": "Código BIC",
+    "charge": "Acréscimo",
+    "chargeTotal": "Total de acréscimos",
     "customer": "Cliente",
+    "documentAdjustments": "Ajustes do documento",
     "documentTitleNumbered": "{documentType, select, invoice {Fatura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Fatura de adiantamento {number}} other {Documento {number}}}",
     "documentTypes": {
       "advance": "Fatura de adiantamento",
@@ -106,11 +116,13 @@
     },
     "exemptionReason": "Motivo da isenção",
     "formatVersion": "{format}, versão {version}",
+    "grossDifference": "Diferença com IVA",
     "grossTotal": "Total com IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data de emissão",
     "lineId": "Nº",
     "lineItems": "Itens",
+    "lineNetTotal": "Total dos itens sem IVA",
     "linesShown": "Exibindo {shown, number} de {count, plural, one {# item} many {# itens} other {# itens}}",
     "netAmount": "Valor líquido",
     "netTotal": "Total sem IVA",
@@ -121,6 +133,8 @@
     "paymentDueDate": "Data de vencimento",
     "paymentMeansCode": "Código do meio de pagamento",
     "paymentReference": "Referência de pagamento",
+    "paymentTermDate": "Vencimento conforme as condições de pagamento",
+    "precedingInvoice": "Fatura anterior",
     "prepaidAmount": "Pago antecipadamente",
     "quantity": "Quantidade e unidade",
     "quantityWithUnit": "{quantity} {unit}",
@@ -203,6 +217,8 @@
     "compareRedlineUnavailable": "A comparação foi salva, mas seu arquivo não pôde ser aberto. Atualize o histórico da versão para tentar novamente.",
     "compareRequestFailed": "As versões não puderam ser comparadas.",
     "compareTo": "Comparar com",
+    "compareUnresolvedBase": "{count, plural, one {# alteração controlada da versão base não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# alteração controlada da versão de destino não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.}}",
     "compareUnsupported": "{count, plural, one {# parte não comparada} other {# partes não comparadas} many {# partes não comparadas}}",
     "compareUnsupportedDescription": "Estas partes do documento não foram comparadas:",
     "compareUnsupportedReasons": {
@@ -223,11 +239,18 @@
     "deleteVersion": "Excluir versão",
     "descriptionPlaceholder": "Adicione uma observação sobre esta versão…",
     "displayFailed": "Não foi possível exibir este arquivo.",
+    "displayProtected": "Este documento está protegido por senha. Remova a senha no Word e envie o arquivo novamente.",
+    "displayTextPartial": "A stella só conseguiu ler parte do texto. As respostas podem estar incompletas.",
+    "displayTextPending": "Lendo o texto…",
+    "displayTooLarge": "Este documento é grande demais para ser exibido aqui.",
+    "displayUnavailable": "Não é possível exibir este documento aqui. O arquivo não foi alterado.",
+    "displayWrongType": "Este arquivo não é um documento do Word (.docx).",
     "documentActions": "Ações do documento",
     "downloadRedline": "Baixar comparativo",
     "dropToUploadVersion": "Solte para fazer upload como nova versão",
     "editLatestVersionDescription": "Esta não é a versão atual. Para editá-la no navegador, primeiro torne-a a versão mais recente e depois desbloqueie-a para edição.",
     "editLatestVersionTitle": "Tornar esta a versão mais recente para editar",
+    "fileUnchanged": "O arquivo não foi alterado.",
     "generatingRedline": "Gerando comparação…",
     "hideVersionList": "Ocultar histórico de versões",
     "inspectMode": "Inspecionar",
@@ -244,7 +267,11 @@
     "noLabel": "Sem rótulo",
     "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",
     "recoveryDraftExpiry": "Baixe uma cópia até {expiresAt}.",
+    "recoveryDraftKeptUntil": "Mantido até {keptUntil}",
+    "recoveryDraftSavedAt": "Salvo em {savedAt}",
+    "recoveryDraftStartedFrom": "Criado a partir da versão {version, number}",
     "recoveryDrafts": "Rascunhos salvos",
+    "recoveryDraftsEmpty": "Não há rascunhos salvos para você neste caso.",
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
     "redlinePreview": "Controle de alterações",
     "removeLabel": "Remover rótulo",
@@ -263,13 +290,11 @@
     "versionHistory": "Histórico de versões",
     "viewVersionHistory": "Mostrar detalhes e histórico",
     "viewing": "Visualizando",
+    "wordOpenFailed": "Não foi possível abrir este documento aqui.",
     "wordsAdded": "palavras adicionadas",
     "wordsRemoved": "palavras removidas"
   },
   "inbox": {
-    "ask": "Perguntar sobre isto",
-    "askPrompt": "Conte-me mais sobre este item da caixa de entrada e o que devo fazer a seguir.\n\n{title}\n{summary}",
-    "assignTo": "Atribuir a",
     "confidence": "{percent} de confiança",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -280,7 +305,6 @@
       "dueAt": "Prazo",
       "findings": "Constatações",
       "hearingType": "Tipo de audiência",
-      "noAttachments": "Sem anexos",
       "previous": "Anteriormente",
       "quote": "Trecho citado",
       "title": "Evidências",
@@ -300,7 +324,29 @@
       "model": "IA",
       "source": "Fonte externa"
     },
-    "proposalView": "Sugestões: {view}",
+    "personal": {
+      "answeredElsewhere": "Este item não está mais esperando por você. Talvez outra pessoa já tenha cuidado dele.",
+      "asks": "Pedido de {name}",
+      "bringBack": "Trazer de volta",
+      "empty": "Nada precisa da sua atenção agora.",
+      "finished": "Nada foi concluído nos últimos 30 dias.",
+      "later": "Mais tarde",
+      "markSeen": "Marcar como visto",
+      "needsYou": "Com você",
+      "newHearing": "Novo aviso de audiência",
+      "nextDays": "Próximos 7 dias",
+      "noDate": "Sem data",
+      "optionalDate": "Prazo (opcional)",
+      "passOn": "Repassar",
+      "passedBy": "Repassado por {name}",
+      "taskChanged": "A tarefa mudou desde a última vez que você a viu.",
+      "updateFailed": "Não foi possível atualizar o item da caixa de entrada. Tente de novo.",
+      "waiting": "Você não está esperando por ninguém.",
+      "withOthers": "Com outros",
+      "yesterday": "Ontem",
+      "yourDeadline": "Seu prazo",
+      "yourTask": "Sua tarefa"
+    },
     "scout": {
       "documentDeadlines": "Prazos do documento",
       "documentReview": "Revisão por playbook",
@@ -314,9 +360,6 @@
       "notice": "Aviso",
       "warning": "Alerta"
     },
-    "snooze": "Adiar",
-    "snoozeNextWeek": "Até a próxima semana",
-    "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
       "assign": "Atribuir"
@@ -325,9 +368,7 @@
       "safe": "Seguro"
     },
     "view": {
-      "new": "Novos",
-      "resolved": "Resolvidos",
-      "snoozed": "Adiados"
+      "new": "Novos"
     }
   },
   "lists": {
@@ -378,9 +419,9 @@
     "conflict": {
       "changed": "O arquivo foi alterado no SharePoint antes que uma versão salva aqui chegasse lá. Essa versão permanece no histórico de versões.",
       "changedInSharepoint": "Este arquivo foi alterado no SharePoint. A versão mais recente será adicionada quando a edição terminar.",
-      "choose": "Escolher",
       "compareDescription": "Salve uma comparação da versão do SharePoint com a versão salva aqui como uma versão para revisar. A versão atual não muda.",
       "compared": "Comparação salva como versão {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# alteração controlada não pôde ser aceita nem rejeitada e continua nas versões comparadas.} many {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.} other {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.}}",
       "copyNotSaved": "A cópia não foi salva no SharePoint",
       "dismiss": "Manter a versão atual",
       "dismissDescription": "O documento continua como está agora. Sua versão permanece no histórico de versões.",
@@ -570,7 +611,9 @@
     "hardDeadline": "Prazo final",
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
+    "linkFailed": "Não foi possível vincular o item",
     "linkedEntities": "Itens vinculados",
+    "links": "Vínculos",
     "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
@@ -585,7 +628,6 @@
     "noTasksAssigned": "Nenhuma tarefa atribuída a você",
     "noWorkInQueue": "Não há trabalho nesta fila",
     "notFound": "Tarefa não encontrada",
-    "openWorkflowRun": "Abrir a execução do fluxo de trabalho",
     "overdue": "Atrasado",
     "overdueDueDate": "<status>Prazo vencido</status> · {date}",
     "owner": "A cargo de",
@@ -660,6 +702,7 @@
   "workspaces": {
     "alreadyVerified": "Esta fonte já foi verificada.",
     "archivedReadOnly": "Este caso está arquivado e é somente leitura.",
+    "byClient": "Por cliente",
     "calculations": {
       "choose": "Calcular",
       "kinds": {
@@ -698,6 +741,7 @@
       "moveOption": "Mover (excluir original)",
       "moved": "Movido para o caso",
       "noOtherMatters": "Nenhum outro caso disponível",
+      "notMovedCount": "{count, plural, one {# item não foi movido} many {# itens não foram movidos} other {# itens não foram movidos}}",
       "operation": "Operação",
       "rootFolder": "(Pasta raiz)",
       "sourceChanged": "O item foi alterado durante a movimentação. Tente novamente.",
@@ -705,10 +749,22 @@
       "sourceInUse": "O item está em uso. Conclua o processamento, a edição, a colaboração ou a assinatura e tente novamente.",
       "sourceListItem": "Este item pertence a uma lista e não pode ser copiado nem movido. Crie-o na lista em que você precisa dele.",
       "sourceReferenced": "Este item está vinculado a registros de tempo ou despesas e não pode ser movido.",
+      "sourceUnavailable": "Este item não pode ser movido agora. Você pode copiá-lo.",
+      "sourceUnsavedCopy": "Um documento aqui tem uma cópia não salva. Quem a criou precisa decidir sobre ela antes que o item possa ser movido.",
       "sourceVersionLimit": "Este item tem versões ou valores de campos demais e não pode ser movido.",
       "targetFolder": "Pasta de destino (opcional)",
       "targetMatter": "Caso de destino",
-      "title": "Copiar para caso"
+      "taskLinksCount": "{count, plural, one {# vínculo com tarefa} many {# vínculos com tarefas} other {# vínculos com tarefas}}",
+      "taskLinksDescription": "Os vínculos com tarefas não podem ir para outro caso. Esta movimentação removerá {count, plural, one {# vínculo} many {# vínculos} other {# vínculos}}.",
+      "taskLinksDescriptionSeveral": "Os vínculos com tarefas não podem ir para outro caso. Esta movimentação removerá os vínculos com tarefas destes itens:",
+      "taskLinksNotConfirmed": "Mover este item removerá {count, plural, one {# vínculo com tarefa} many {# vínculos com tarefas} other {# vínculos com tarefas}}. Mova-o novamente e confirme.",
+      "taskLinksTitle": "Mover sem os vínculos com tarefas?",
+      "title": "Copiar para caso",
+      "unsavedColleagueDraft": "{editorName} tem alterações em \"{documentName}\" que não foram salvas como versão. Peça que as salve ou descarte e mova o documento novamente.",
+      "unsavedOwnDesktopEdit": "Suas alterações em \"{documentName}\" feitas no aplicativo de desktop do stella não foram salvas como versão. Conclua a edição no aplicativo. Se não for possível, envie a cópia do seu computador como nova versão e mova o documento mais tarde.",
+      "unsavedOwnDraft": "Você tem alterações em \"{documentName}\" que não foram salvas como versão. Abra o documento, salve-as ou descarte-as e mova-o novamente.",
+      "unsavedRecoveryDraft": "\"{documentName}\" mantém um rascunho salvo na coluna \"{columnName}\", que não existe no outro caso. Adicione lá essa coluna de arquivos e mova o documento novamente.",
+      "unsavedSharedEdit": "\"{documentName}\" tem alterações compartilhadas que não foram salvas como versão. Abra o documento, salve-as como versão e mova-o novamente."
     },
     "create": {
       "matterName": "Nome do caso",
@@ -719,9 +775,23 @@
     "deleteFromMatter": "Excluir do caso…",
     "deleteItem": "Excluir item",
     "deleteItems": "Excluir {count, plural, one {# item} many {# itens} other {# itens}}",
+    "deleteMatter": {
+      "changed": "A lista acabou de mudar. Confira e confirme novamente.",
+      "changedToNobody": "Algo acabou de mudar. Confirme novamente.",
+      "checkFailed": "Não foi possível verificar se há alterações não publicadas.",
+      "checking": "Verificando se há alterações não publicadas…",
+      "copyName": "Copiar nome",
+      "nextName": "{names}, {name}",
+      "own": "Suas alterações não publicadas também serão excluídas.",
+      "people": "Alterações não publicadas também serão excluídas: {names}",
+      "peopleAndMore": "Alterações não publicadas também serão excluídas: {names} <more>e mais {count, plural, one {# pessoa} many {# de pessoas} other {# pessoas}}</more>",
+      "title": "Excluir o caso “{name}”?",
+      "typeName": "Digite o nome do caso para confirmar",
+      "unnamed": "{count, plural, one {Alterações não publicadas de outra pessoa também serão excluídas.} many {Alterações não publicadas de outras # de pessoas também serão excluídas.} other {Alterações não publicadas de outras # pessoas também serão excluídas.}}",
+      "yours": "as suas"
+    },
     "deleteUndoHint": "Você pode desfazer a exclusão enquanto a notificação estiver visível. Quando ela se fechar, a exclusão será permanente.",
     "deleteWorkspace": "Excluir caso",
-    "deleteWorkspaceConfirmDescription": "Tem certeza de que deseja excluir este caso? Esta ação não pode ser desfeita.",
     "deletedItem": "Excluído: {name}",
     "deletingWorkspace": "Excluindo caso",
     "documentNaming": {
@@ -754,10 +824,22 @@
       "description": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
       "title": "Crie seu primeiro caso"
     },
+    "endingText": {
+      "deleteAnyway": "Excluir mesmo assim",
+      "documents": "{count, plural, one {Isso afeta # documento.} many {Isso afeta # de documentos.} other {Isso afeta # documentos.}}",
+      "failed": "Não foi possível verificar se há alterações não publicadas.",
+      "kept": "Há alterações não publicadas de {names} salvas aqui. Se você continuar, {count, plural, one {essa pessoa poderá} many {essas pessoas poderão} other {essas pessoas poderão}} baixar as próprias alterações em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "keptOwn": "Suas alterações não publicadas estão salvas aqui. Se você continuar, poderá baixá-las em Rascunhos salvos neste caso por {days, plural, one {# dia} many {# de dias} other {# dias}}. Depois, as alterações serão excluídas.",
+      "lost": "{count, plural, one {Uma cópia não salva de {names} será excluída definitivamente. Ela não será mantida.} many {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.} other {As cópias não salvas de {names} serão excluídas definitivamente. Elas não serão mantidas.}}",
+      "lostOwn": "Sua cópia não salva será excluída definitivamente. Ela não será mantida.",
+      "more": "{count, plural, one {mais # pessoa} many {mais # de pessoas} other {mais # pessoas}}",
+      "nothingDeletedYet": "Nada foi excluído ainda.",
+      "unnamed": "{count, plural, one {outra pessoa} many {outras # de pessoas} other {outras # pessoas}}"
+    },
     "entitiesCount": "{count, plural, one {# item} many {# itens} other {# itens}}",
     "fields": {
       "calculating": "Calculando…",
-      "errored": "Erro",
+      "errored": "Não foi possível responder",
       "formatNotSupported": "Formato não suportado",
       "recordChoose": "{count, plural, one {Confirmar # correspondência} many {Escolher entre # correspondências} other {Escolher entre # correspondências}}",
       "recordCount": "{count, plural, one {# registro} many {# registros} other {# registros}}",
@@ -779,6 +861,8 @@
         "title": "Remover links para modelos do Word?",
         "unknownLocation": "Local do modelo: um endereço que a stella não consegue verificar"
       },
+      "changedElsewhere": "Outra pessoa alterou este arquivo enquanto você o editava. Seu texto não foi salvo, mas continua aqui. Copie-o antes de fechar ou recarregar.",
+      "changedMeanwhile": "Outra pessoa salvou este arquivo enquanto você o editava. Seu texto foi mantido e é comparado com a nova versão. Salve novamente para substituí-la.",
       "checkingFiles": "Verificando arquivos…",
       "desktopEdit": {
         "accountRequiredTitle": "Conecte o stella desktop à sua conta",
@@ -817,7 +901,6 @@
         "signReason": "A assinatura usa o certificado do seu computador, por isso acontece no stella desktop.",
         "update": "Atualizar o stella desktop"
       },
-      "docxInspection": "Revise esta cópia antes de compartilhá-la. Formatações ocultas: {hidden}. Comentários: {comments}. Campos de metadados: {metadata}.",
       "docxInspectionUnavailable": "Não foi possível analisar esta cópia. Revise-a antes de compartilhá-la.",
       "downloadAs": "Baixar como…",
       "downloadAsZip": "Baixe como ZIP",
@@ -837,8 +920,10 @@
       },
       "emptyFile": "O arquivo está vazio.",
       "fileTooLarge": "O arquivo é maior que {limit, number} MB.",
+      "firstRow": "Primeira linha",
       "includeReferenceNumber": "Incluir número de referência",
       "itemLimitReached": "Este assunto atingiu o limite de itens.",
+      "lastRow": "Última linha",
       "ocrAlreadyProcessed": "O reconhecimento de texto já foi concluído",
       "ocrBatchHelp": "Os documentos na fila são processados no próximo lote de OCR.",
       "ocrQueueFailed": "Não foi possível colocar o reconhecimento de texto na fila",
@@ -911,7 +996,10 @@
       "removeMetadata": "Remover metadados do documento",
       "renamedToAvoidConflicts": "{count, plural, one {# arquivo renomeado para evitar conflitos} many {# arquivos renomeados para evitar conflitos} other {# arquivos renomeados para evitar conflitos}}",
       "retryFailed": "Tentar novamente {count, plural, one {# arquivo} many {# arquivos} other {# arquivos}}",
+      "rowDetails": "Detalhes da linha",
+      "rowNumber": "Linha {number}",
       "scrubFailed": "Não foi possível remover os metadados deste arquivo, portanto nada foi baixado",
+      "sheet": "Planilha",
       "unscannedContent": {
         "encrypted": "Alguns arquivos contidos nele estão protegidos por senha, por isso não foram verificados quanto a ameaças.",
         "unsupportedCompression": "Alguns arquivos contidos nele estão compactados em um formato que a stella não consegue ler, por isso não foram verificados quanto a ameaças."
@@ -944,7 +1032,36 @@
         "uploadAsNewDocumentHere": "Enviar aqui como novo documento"
       },
       "versionUploadFailed": "Falha ao enviar versão",
-      "versionUploaded": "Nova versão enviada"
+      "versionUploaded": "Nova versão enviada",
+      "wordDownload": {
+        "open": "Abrir no Word",
+        "places": {
+          "body": "corpo do texto",
+          "comment": "comentário",
+          "endnote": "nota de fim",
+          "equation": "equação",
+          "footer": "rodapé",
+          "footnote": "nota de rodapé",
+          "header": "cabeçalho",
+          "textBox": "caixa de texto"
+        },
+        "recipient": "Quem receber o arquivo verá esses itens.",
+        "recipientHidden": "Quem receber o arquivo verá esse texto.",
+        "title": {
+          "all": "O documento ainda contém alterações, comentários e texto oculto",
+          "changes": "O documento ainda contém alterações controladas",
+          "changesComments": "O documento ainda contém alterações e comentários",
+          "changesHidden": "O documento ainda contém alterações e texto oculto",
+          "comments": "O documento ainda contém comentários",
+          "commentsHidden": "O documento ainda contém comentários e texto oculto",
+          "hidden": "O documento ainda contém texto oculto"
+        },
+        "where": {
+          "changes": "Alterações: {places}",
+          "comments": "Comentários: {places}",
+          "hidden": "Texto oculto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Recolher todas as pastas",
@@ -952,7 +1069,9 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta"
+      "newSubfolder": "Nova subpasta",
+      "sharedColumns": "Todos que usam esta visualização veem as alterações.",
+      "standardColumns": "Usar colunas padrão"
     },
     "filters": {
       "chips": {
@@ -1212,8 +1331,8 @@
         "provenance": {
           "connected": "Usando acesso conectado",
           "connectedBy": "Conectado por {user}",
-          "delegated": "Delegado por outro agente",
-          "delegatedBy": "Delegado por um agente para {user}",
+          "delegated": "Iniciada por outra tarefa de IA",
+          "delegatedBy": "Iniciada por uma tarefa de IA para {user}",
           "dispatched": "Solicitado por um usuário",
           "dispatchedBy": "Solicitado por {user}",
           "dispatchedInChatBy": "Solicitado por {user} no Chat",
@@ -1222,7 +1341,6 @@
         },
         "runCount": "{count, plural, one {# atividade} other {# atividades} many {# atividades}}",
         "sources": {
-          "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
         "targetDeleted": "excluído",
@@ -1264,13 +1382,14 @@
       "noRecentDocuments": "Nenhum documento mudou recentemente",
       "noUpcomingTasks": "Nenhuma tarefa prevista",
       "recentActivity": "Atividade recente",
-      "runningWorkflows": "{count, plural, one {# fluxo de trabalho em andamento} many {# fluxos de trabalho em andamento} other {# fluxos de trabalho em andamento}}",
       "timeAndTeam": "Tempo e equipe",
       "timeThisWeek": "Tempo esta semana",
       "totalItems": "Itens",
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"
     },
+    "partLoadNamed": "Não foi possível carregar: {name}",
+    "partSearch": "Pesquisa",
     "parties": {
       "addParty": "Adicionar parte",
       "changeClient": "Alterar cliente",
@@ -1328,8 +1447,8 @@
           "unreadable": "Não foi possível verificar se este arquivo tem texto oculto porque o conteúdo não pôde ser lido. Envie o arquivo novamente ou peça outra cópia."
         },
         "notYetChecked": "Ainda não foi verificado se há texto oculto.",
-        "onPage": "A página {page} contém texto que não aparece. A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
-        "onPages": "{count, plural, one {# página contém texto que não aparece.} many {# de páginas contêm texto que não aparece.} other {# páginas contêm texto que não aparece.}} A stella não o usa nas respostas da IA. Já o agente de programação do seu computador o lê.",
+        "onPage": "A página {page} contém texto que não aparece. A stella não o usa nas respostas da IA. Já a IA do seu computador o lê.",
+        "onPages": "{count, plural, one {# página contém texto que não aparece.} many {# de páginas contêm texto que não aparece.} other {# páginas contêm texto que não aparece.}} A stella não o usa nas respostas da IA. Já a IA do seu computador o lê.",
         "reasons": {
           "clipped": "Cortado pela borda de um quadro",
           "covered": "Coberto por outro elemento",
@@ -1454,6 +1573,9 @@
     "playbooks": {
       "autoRun": "Execução automática",
       "autoRunHint": "Detecta e executa automaticamente cada playbook que corresponde aos tipos dos documentos",
+      "autoRunNoMatch": "Nenhum playbook corresponde aos documentos deste caso",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook não foi executado} many {# de playbooks não foram executados} other {# playbooks não foram executados}}",
       "autoRunStarted": "Executando {count, plural, one {# playbook} other {# playbooks} many {# playbooks}}",
       "projection": "Mostrar resultados como",
       "projectionColumns": "Colunas da tabela",
@@ -1579,9 +1701,11 @@
         "locked": "Bloqueada",
         "unlock": "Desbloquear célula"
       },
+      "pageNumbers": "Números de página",
       "portraitDescription": "Gire o dispositivo para ver a tabela inteira ou mostre-a aqui mesmo assim.",
       "portraitReveal": "Mostrar mesmo assim",
       "portraitTitle": "Gire para horizontal",
+      "rowHeight": "Altura da linha",
       "tightContent": "Compacto",
       "wrapContent": "Quebrar linhas"
     },
@@ -1619,6 +1743,7 @@
       "exportXlsx": "Exportar XLSX",
       "filter": "Filtrar",
       "filterByPlaceholder": "Filtrar por…",
+      "filterLimit": "Uma exibição pode ter no máximo {limit, number} filtros. Remova um para adicionar outro.",
       "filtersWithCount": "{count, plural, one {# filtro} other {# filtros} many {# filtros}}",
       "findAllColumns": "Todas as colunas",
       "findColumnMetadataNotSearchable": "Ordene esta coluna em vez de localizar nela",
@@ -1643,7 +1768,6 @@
         "table": "Tabela",
         "timeline": "Linha do tempo"
       },
-      "newView": "{layoutType, select, kanban {Novo {layout}} calendar {Novo {layout}} other {Nova {layout}}}",
       "noFilterResults": "Nenhum item corresponde a estes filtros",
       "noFilterResultsHint": "Eles apareceriam aqui se você removesse alguns filtros.",
       "noFindResultsHint": "Tente um termo mais curto ou pesquise em mais colunas.",
@@ -1666,6 +1790,7 @@
           "exportAgain": "Exporte-o novamente a partir do caso.",
           "failed": "Não foi possível gerar o relatório",
           "gone": "Este relatório não está mais disponível",
+          "matterReport": "Relatório do caso",
           "preparing": "Preparando seu relatório",
           "preparingDetail": "Você pode sair desta página. O relatório é gerado em segundo plano.",
           "title": "Exportação do relatório"
@@ -1700,7 +1825,12 @@
         "startDate": "Data de início",
         "week": "Semana"
       },
+      "unknownFilter": "Filtro ou grupo desconhecido",
+      "unknownFilterDetail": "Os filtros desconhecidos e seus grupos inteiros são ignorados. A remoção exclui todos eles.",
+      "unknownFilterNotApplied": "Um filtro ou um grupo inteiro não foi aplicado.",
+      "unknownFiltersNotApplied": "Alguns filtros ou grupos inteiros não foram aplicados.",
       "useTemplate": "Usar predefinição…",
+      "view": "Exibição",
       "viewSettings": "Configurações da visualização",
       "viewSettingsFiltersActive": "Configurações da visualização, filtros ativos",
       "viewSettingsFiltersAndSortActive": "Configurações da visualização, filtros e ordenação ativos",

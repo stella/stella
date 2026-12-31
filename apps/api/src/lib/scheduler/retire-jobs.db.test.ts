@@ -14,7 +14,13 @@ import {
   ensureOneShotSchedulerJob,
   retireSchedulerJobs,
 } from "./jobs";
+import { REGISTERED_SCHEDULER_TASK_NAMES } from "./registry";
+import { RETIRED_SCHEDULER_TASK_NAMES } from "./retired-tasks";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "./tasks/case-law-redaction-tombstone-backfill-job";
+import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  HELD_UPLOAD_BACKFILL_DELAY_MS,
+} from "./tasks/held-upload-backfill";
 
 beforeAll(async () => {
   await initAgentAuthTestDb();
@@ -59,6 +65,30 @@ test("registration retires only removed tasks and leaves a newer build's task ru
   expect(
     Object.fromEntries(rows.map(({ id, enabled }) => [id, enabled])),
   ).toEqual({ [removed.id]: false, [newer.id]: true });
+});
+
+test("a stored flow schedule is switched off and keeps its row", async () => {
+  const ids = [
+    "flow.run",
+    "flows.reconcileOrphanRuns",
+    "flows.reconcileSchedules",
+  ].map((task) => ({ id: `retire.${task}.${Bun.randomUUIDv7()}`, task }));
+  for (const { id, task } of ids) {
+    await insertJob(id, task, { payload: { cursor: "stored" } });
+  }
+
+  await retireSchedulerJobs(RETIRED_SCHEDULER_TASK_NAMES);
+
+  for (const { id, task } of ids) {
+    expect(await readJob(id)).toMatchObject({
+      enabled: false,
+      payload: { cursor: "stored" },
+      task,
+    });
+    // A replica of the earlier build may enable the row again. The runner
+    // claims only tasks of the registry, so the row still starts nothing.
+    expect(REGISTERED_SCHEDULER_TASK_NAMES.has(task)).toBe(false);
+  }
 });
 
 /** A one-shot job whose task was renamed, as each of two builds registers it. */
@@ -145,4 +175,19 @@ test("the redaction tombstone backfill replaces the task that stored a cursor al
       ({ id }) => id === REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
     ),
   ).toMatchObject({ replaces: ["caseLaw.backfillRedactionTombstones"] });
+});
+
+test("the held-upload pass first runs two hours after registration, whatever restarts meanwhile", async () => {
+  const declared =
+    DECLARED_SCHEDULER_JOBS.find(
+      ({ task }) => task === BACKFILL_HELD_UPLOADS_TASK,
+    ) ?? panic("The held-upload pass is not declared");
+
+  await ensureOneShotSchedulerJob(declared);
+  const registered = await readJob(declared.id);
+  const wait = registered.nextRunAt.getTime() - registered.createdAt.getTime();
+  expect(Math.abs(wait - HELD_UPLOAD_BACKFILL_DELAY_MS)).toBeLessThan(60_000);
+
+  await ensureOneShotSchedulerJob(declared);
+  expect(await readJob(declared.id)).toEqual(registered);
 });

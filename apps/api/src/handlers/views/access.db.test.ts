@@ -1,11 +1,25 @@
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { VIEW_FILTERS_MAX } from "@stll/api-contract";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
-import { workspaceViews, workspaceViewTemplates } from "@/api/db/schema";
+import {
+  workspaceMembers,
+  workspaces,
+  workspaceViews,
+  workspaceViewTemplates,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import exportReport from "@/api/handlers/reports/views/export";
@@ -41,9 +55,9 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 setDefaultTimeout(120_000);
 let testDb: TestDatabase;
+let shared: TestIds;
 let ids: TestIds;
 const seededTemplateIds: SafeId<"workspaceViewTemplate">[] = [];
-const seededIds: SafeId<"workspaceView">[] = [];
 const layout = (type: "avt" | "filesystem"): ViewLayout =>
   type === "avt"
     ? {
@@ -66,7 +80,6 @@ const layout = (type: "avt" | "filesystem"): ViewLayout =>
 
 const seed = async (type: "avt" | "filesystem") => {
   const id = createSafeId<"workspaceView">();
-  seededIds.push(id);
   await testDb.insert(workspaceViews).values({
     id,
     workspaceId: ids.wsA1,
@@ -151,32 +164,51 @@ const expectNotFound = (result: unknown) => {
 testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
-  ids = fixture.ids;
+  shared = fixture.ids;
   await testDb
     .update(user)
     .set({ emailVerified: true })
-    .where(eq(user.id, ids.userA1));
+    .where(eq(user.id, shared.userA1));
 });
-afterAll(async () => {
-  try {
-    if (seededTemplateIds.length > 0) {
-      await testDb
-        .delete(workspaceViewTemplates)
-        .where(inArray(workspaceViewTemplates.id, seededTemplateIds));
-    }
-    if (seededIds.length > 0) {
-      await testDb
-        .delete(workspaceViews)
-        .where(inArray(workspaceViews.id, seededIds));
-    }
-  } finally {
-    await releaseRlsFixture();
+
+// Reorder checks every view of the matter, including the view count limit.
+// Give each case its own matter so earlier cases cannot add to that list.
+beforeEach(async () => {
+  ids = {
+    ...shared,
+    wsA1: createSafeId<"workspace">(),
+    memberA1wsA1: createSafeId<"workspaceMember">(),
+  };
+  await testDb.insert(workspaces).values({
+    id: ids.wsA1,
+    organizationId: ids.orgA,
+    clientId: ids.contactA,
+    name: "Views",
+    reference: ids.wsA1,
+    status: "active",
+  });
+  await testDb.insert(workspaceMembers).values({
+    id: ids.memberA1wsA1,
+    workspaceId: ids.wsA1,
+    userId: ids.userA1,
+  });
+});
+
+afterEach(async () => {
+  if (seededTemplateIds.length > 0) {
+    await testDb
+      .delete(workspaceViewTemplates)
+      .where(inArray(workspaceViewTemplates.id, seededTemplateIds.splice(0)));
   }
+  await testDb.delete(workspaces).where(eq(workspaces.id, ids.wsA1));
+});
+
+afterAll(async () => {
+  await releaseRlsFixture();
 });
 
 test("edits of different layout parts by two people both stay", async () => {
   const viewId = createSafeId<"workspaceView">();
-  seededIds.push(viewId);
   const stored = {
     type: "table",
     version: 1,
@@ -233,6 +265,107 @@ test("edits of different layout parts by two people both stay", async () => {
     code: 400,
     response: { message: "Cannot change view type" },
   });
+});
+
+test("two simultaneous edits and a conversion retain an unfamiliar group only in storage", async () => {
+  const viewId = createSafeId<"workspaceView">();
+  const params = { workspaceId: ids.wsA1, viewId };
+  const leaf = {
+    type: "predicate" as const,
+    operand: { type: "kind" as const },
+    op: "is_empty" as const,
+  };
+  const extra = { ...leaf, futureSetting: "later" };
+  const group = {
+    type: "group" as const,
+    combinator: "or" as const,
+    children: [leaf, extra],
+  };
+  await testDb.insert(workspaceViews).values({
+    id: viewId,
+    workspaceId: ids.wsA1,
+    name: "Grouped",
+    layout: { ...layout("filesystem"), filters: [group] },
+    position: 0,
+  });
+  type Context = Parameters<typeof updateView.handler>[0];
+  const edit = async (change: Context["body"]["layout"]) =>
+    await updateView.handler(
+      createTestHandlerContext<Context>({
+        ...context(),
+        params,
+        body: { layout: change },
+      }),
+    );
+  const sorts = [{ propertyId: "_name", desc: true }];
+  expect(
+    await Promise.all([
+      edit({ type: "filesystem", filters: [leaf] }),
+      edit({ type: "filesystem", sorts }),
+    ]),
+  ).toEqual([{}, {}]);
+  const predicate = {
+    ...leaf,
+    operand: { type: "builtin" as const, field: "priority" as const },
+  };
+  expect(
+    await edit({
+      type: "filesystem",
+      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => predicate),
+    }),
+  ).toMatchObject({ code: 400, response: { code: "validation_error" } });
+  const converted = await convertView.handler(
+    createTestHandlerContext<Parameters<typeof convertView.handler>[0]>({
+      ...context(),
+      params,
+      body: { targetType: "table" },
+    }),
+  );
+  expect(converted).toMatchObject({
+    unknownFilterCount: 1,
+    layout: { filters: [leaf], sorts },
+  });
+  const stored = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  if (stored?.layout.type !== "table") {
+    throw new Error("Expected the converted view to be stored as a table");
+  }
+  expect(stored.layout.filters).toEqual([group, leaf]);
+  const views = await listViews.handler(
+    createTestHandlerContext<Parameters<typeof listViews.handler>[0]>(
+      context(),
+    ),
+  );
+  expect(
+    Array.isArray(views) && views.find((view) => view.id === viewId),
+  ).toMatchObject({ unknownFilterCount: 1, layout: { filters: [leaf] } });
+  expect(await edit({ type: "table", filters: [] })).toEqual({});
+  const afterClear = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  expect(afterClear?.layout.filters).toEqual([group]);
+  expect(await edit({ type: "table", filters: [leaf] })).toEqual({});
+  expect(
+    await updateView.handler(
+      createTestHandlerContext<Context>({
+        ...context(),
+        params,
+        body: { removeUnknownFilters: true },
+      }),
+    ),
+  ).toEqual({});
+  const removed = await testDb.query.workspaceViews.findFirst({
+    where: { id: { eq: viewId } },
+  });
+  expect(removed?.layout).toEqual({ ...stored.layout, filters: [leaf] });
+
+  expect(
+    await edit({
+      type: "table",
+      filters: Array.from({ length: VIEW_FILTERS_MAX }, () => predicate),
+    }),
+  ).toEqual({});
 });
 
 describe("AVT views follow the current access grant", () => {
@@ -341,7 +474,6 @@ describe("AVT views follow the current access grant", () => {
   test("allows creating, renaming and converting AVT with a current grant", async () => {
     await withAccess("available", async () => {
       const newViewId = createSafeId<"workspaceView">();
-      seededIds.push(newViewId);
       expect(
         await createView.handler(
           createTestHandlerContext<Parameters<typeof createView.handler>[0]>({
@@ -387,7 +519,6 @@ describe("AVT views follow the current access grant", () => {
         expect(tableExport.code).toBe(400);
       }
       const id = createSafeId<"workspaceView">();
-      seededIds.push(id);
       const created = await createView.handler(
         createTestHandlerContext<Parameters<typeof createView.handler>[0]>({
           ...context(),
@@ -561,7 +692,10 @@ test.each(["unavailable", "colleague"] as const)(
         await reorderViews.handler(
           createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
             ...context(),
-            body: { viewIds: [viewId, ordinaryId] },
+            body: {
+              expectedOrder: [viewId, ordinaryId].toSorted().join(","),
+              viewIds: [viewId, ordinaryId],
+            },
           }),
         ),
       );
@@ -616,6 +750,8 @@ test.each(["unavailable", "colleague"] as const)(
 );
 
 test("granted AVT targets support rename, conversion and dedicated controls", async () => {
+  // Keep another view so this case never deletes the last one.
+  const ordinaryId = await seed("filesystem");
   const viewId = await seed("avt");
   await withAccess("available", async () => {
     const renamed = await updateView.handler(
@@ -663,12 +799,14 @@ test("granted AVT targets support rename, conversion and dedicated controls", as
         .select({ id: workspaceViews.id })
         .from(workspaceViews)
         .where(eq(workspaceViews.workspaceId, ids.wsA1))
+        .orderBy(workspaceViews.position, workspaceViews.id)
     ).map((row) => row.id);
+    expect(viewIds).toEqual([ordinaryId, viewId].toSorted());
     expect(
       await reorderViews.handler(
         createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
           ...context(),
-          body: { viewIds },
+          body: { expectedOrder: viewIds.join(","), viewIds },
         }),
       ),
     ).not.toBeInstanceOf(HttpStatusResponse);
@@ -744,7 +882,10 @@ test("deployment availability remains a ceiling for granted AVT controls", async
       await reorderViews.handler(
         createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
           ...context(),
-          body: { viewIds: [viewId, ordinaryId] },
+          body: {
+            expectedOrder: [viewId, ordinaryId].toSorted().join(","),
+            viewIds: [viewId, ordinaryId],
+          },
         }),
       ),
     );

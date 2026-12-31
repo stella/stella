@@ -4,10 +4,13 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { Column, InferInsertModel } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
+import path from "node:path";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { defaultConfig } from "@stll/db-load-gate/health";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
 
 import {
@@ -25,6 +28,7 @@ import {
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
+  correspondenceDropLogs,
   flowRunSteps,
   legislationAmendments,
   legislationIndexJobs,
@@ -33,7 +37,13 @@ import {
   templateVersions,
   workObligations,
 } from "@/api/db/schema";
+import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  getPgErrorCode,
+  isPgConstraintError,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -44,27 +54,38 @@ import {
 } from "../../../../scripts/migration-rehearsal-writer-gap";
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { waitForBlockedPid } from "../tests/helpers/wait-for-blocked-pid";
 import { EARLIER_NOT_VALID_CONSTRAINTS } from "./earlier-not-valid-constraint-validation";
 import type { EarlierNotValidConstraintTable } from "./earlier-not-valid-constraint-validation";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import { createLibraryUsageAllTimeCarry } from "./library-usage-all-time-carry";
 import {
   LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
   LIBRARY_USAGE_ORGANIZATION_KEYS,
 } from "./library-usage-org-keys";
 import { DEFAULT_LOCK_RETRY_RUNTIME } from "./lock-retry-ladder";
+import { runMigrationsUntilSettled } from "./migration-runner";
 import {
   createUngatedTableGateForTests,
+  OnlineConstraintViolatedError,
   validateConstraint,
 } from "./online-ddl";
+import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
   OnlineMigrationConnection,
   OnlineRepair,
 } from "./online-migration-connection";
 import {
+  ensureOnlineIndexValid,
   ONLINE_CONSTRAINT_VALIDATIONS,
   ONLINE_MIGRATION_REPAIRS,
+  runOnlineMigrations,
 } from "./online-migrations";
 import unseeded from "./online-repairs-unseeded.json";
+import {
+  INVOICE_SELLER_NUMBER_UNIQUE_INDEXES,
+  ONLINE_UNIQUE_INDEX_NAMES,
+} from "./online-unique-indexes";
 import { INGESTION_ROLE_NAME } from "./role-names";
 import { terminateReserved } from "./sql-close";
 
@@ -98,6 +119,7 @@ const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id
 const FIXTURE_LEGISLATION_DOCUMENT = `INSERT INTO legislation_documents (id, source_id, eli, title, country, language) VALUES ('${ID_2}', '${ID_3}', 'eli/fixture', 'Statute', 'CZE', 'cs')`;
 const PLAYBOOK_UPDATE_AUDIT_LOG = `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`;
 const PAUSED_INGESTION_EVENT = `INSERT INTO case_law_ingestion_events (id, source_id, status, pause_reason, duration_ms, started_at) VALUES ('${ID}', '${ID}', 'paused', 'load_governor_yield', 1, now())`;
+const KEPT_DRAFT_INSERT = `INSERT INTO desktop_edit_sessions (id, workspace_id, property_id, created_by, status, close_reason, file_type, file_name, checkpoint_file_id, session_token_hash, token_expires_at, closed_at, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 'user', 'revoked', 'document_deleted', 'docx', 'Agreement.docx', '${ID_3}', 'fixture', now(), now(), 'open')`;
 const RATE_ENTRY_INSERT = `INSERT INTO rate_entries (id, workspace_id, rate_table_id, hourly_rate, effective_from, activity_code_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 100, '2026-09-30', '${ID_3}')`;
 const USAGE_EVENT_INSERT = `INSERT INTO usage_events (id, organization_id, user_id, period_start, period_end, action_type, model_role, units_consumed, service_tier) VALUES ('${ID}', 'org', 'user', '2026-09-01', '2026-10-01', 'chat', 'chat', 1, 'standard')`;
 /** The fixture organization's issuer profile, every required column set. */
@@ -574,10 +596,7 @@ const skillBindingNoRowSeed = (constraint: string): NoRowSeed => ({
       async (scoped) => await snapshotRows(scoped, ["agent_skills"]),
     ),
   seed: async (client) => {
-    await exec(client, [
-      "INSERT INTO organization (id, name, slug, created_at) VALUES ('org', 'Org', 'org', now())",
-      `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`,
-    ]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await invalidateConstraint(client, "agent_skills", constraint, async () => {
       await withFixtureAuthor(client, async (scoped) => {
         await scoped.unsafe(
@@ -630,7 +649,7 @@ const libraryUsageOrganizationKeySeed = (
   snapshot: async (client) =>
     await snapshotRows(client, ["library_usage_items"]),
   seed: async (client) => {
-    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await writeItem(client);
     await exec(client, [
       `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
@@ -719,6 +738,29 @@ const libraryLastEditorReferenceSeed = (table: LibraryTableName) =>
   );
 
 const LIBRARY_LAST_EDITOR_SEEDS = {
+  clauses_body_updated_by_user_id_fk: noRowSeed(
+    "clauses",
+    "clauses_body_updated_by_user_id_fk",
+    LIBRARY_ITEM_INSERTS.clauses,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      },
+    },
+  ),
+  clause_versions_body_updated_by_user_id_fk: noRowSeed(
+    "clause_versions",
+    "clause_versions_body_updated_by_user_id_fk",
+    `INSERT INTO clause_versions (id, organization_id, clause_id, version, body) VALUES ('${ID}', 'org', '${ID}', 1, '[]'::jsonb)`,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await withoutFixtureGuards(client, ["clauses"], async () => {
+          await client.unsafe(LIBRARY_ITEM_INSERTS.clauses);
+        });
+      },
+    },
+  ),
   "library-last-editor-templates": libraryLastEditorSeed("templates"),
   "library-last-editor-clauses": libraryLastEditorSeed("clauses"),
   "library-last-editor-style-sets": libraryLastEditorSeed("style_sets"),
@@ -1123,7 +1165,11 @@ const proposalSeed = (constraint: string) =>
     {
       scoped: true,
       parents: async (client) => {
-        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await exec(client, [
+          FIXTURE_ORGANIZATION,
+          FIXTURE_USER,
+          FIXTURE_MEMBER,
+        ]);
         await withFixtureAuthor(client, async (scoped) => {
           await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
         });
@@ -1175,6 +1221,11 @@ const SEEDS = {
     "agent_skill_proposals_law_signal_fk",
   ),
 
+  signal_events_type_check: noRowSeed(
+    "signal_events",
+    "signal_events_type_check",
+    `INSERT INTO signal_events (id, organization_id, signal_id, type) VALUES ('${ID_2}', 'org', '${ID}', 'reopened')`,
+  ),
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   "agent-skill-default-grants": {
@@ -1185,9 +1236,11 @@ const SEEDS = {
     ),
     seed: async (client) => {
       await seedTeamSkill(client);
-      await client.unsafe(
+      // Defaults are owed only while no policy lets anybody take a grant away.
+      await exec(client, [
+        "DROP POLICY skill_grant_delete ON agent_skill_grants",
         `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
+      ]);
     },
     writerLock: { id: ID, table: "agent_skills" },
   },
@@ -1609,6 +1662,9 @@ const SEEDS = {
   legal_reader_annotations_workspace_organization_fk: annotationNoRowSeed(
     "legal_reader_annotations_workspace_organization_fk",
   ),
+  invoices_payment_instruction_check: invoiceFkSeed(
+    "invoices_payment_instruction_check",
+  ),
   invoices_language_check: noRowSeed(
     "invoices",
     "invoices_language_check",
@@ -1654,6 +1710,11 @@ const SEEDS = {
   organization_settings_invoice_language_check: noRowSeed(
     "organization_settings",
     "organization_settings_invoice_language_check",
+    `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
+  organization_settings_tool_services_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_tool_services_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
   organization_settings_sharepoint_file_write_check: noRowSeed(
@@ -1813,6 +1874,7 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_icon_check: skillBindingNoRowSeed("agent_skills_icon_check"),
   agent_skills_publication_check: skillBindingNoRowSeed(
     "agent_skills_publication_check",
   ),
@@ -1901,6 +1963,27 @@ const SEEDS = {
       );
     },
   ),
+  "invoice-number-duplicates": {
+    kind: "row-work",
+    ...repairedWhen(
+      "invoice-number-duplicates",
+      "SELECT number_duplicate AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR')`,
+        );
+      });
+      // Unmarked repeats are only stored before the unique index is built.
+      await client.unsafe("DROP INDEX public.invoices_seller_number_uidx");
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
   "client-invoice-tenant-key": {
     kind: "no-row-work",
     tables: ["invoices"],
@@ -2305,6 +2388,21 @@ const SEEDS = {
     "search_projection_repair_kind_values_check",
     `INSERT INTO search_projection_repair_queue (kind, source_id, organization_id, revision) VALUES ('entity', '${ID}', 'org', '${ID_2}')`,
   ),
+  desktop_edit_sessions_close_reason_check: noRowSeed(
+    "desktop_edit_sessions",
+    "desktop_edit_sessions_close_reason_check",
+    KEPT_DRAFT_INSERT,
+  ),
+  desktop_edit_sessions_document_check: noRowSeed(
+    "desktop_edit_sessions",
+    "desktop_edit_sessions_document_check",
+    KEPT_DRAFT_INSERT,
+  ),
+  buffer_object_cleanup_status_check: noRowSeed(
+    "buffer_object_cleanup_intents",
+    "buffer_object_cleanup_status_check",
+    `INSERT INTO buffer_object_cleanup_intents (id, organization_id, workspace_id, object_key, status) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'org/${WORKSPACE_ID}/${ID_2}.docx', 'replaced_draft')`,
+  ),
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",
@@ -2315,17 +2413,39 @@ const SEEDS = {
     "notifications_comment_id_comments_id_fkey",
     `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
   ),
+  case_law_analysis_failures_settings_failure_values: noRowSeed(
+    "case_law_analysis_failures",
+    "case_law_analysis_failures_settings_failure_values",
+    `INSERT INTO case_law_analysis_failures (decision_id, key_tag, input_fingerprint, code, key_source, provider, settings_failure, recorded_at) VALUES ('${ID_2}', 'fixture', 'fixture', 'provider_refused', 'organization', 'google', 'provider_billing', now())`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          FIXTURE_CASE_LAW_DECISION,
+        ]);
+      },
+    },
+  ),
+  organization_sso_pending_member_requested_through_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_requested_through_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
+  ),
   comments_thread_fk: noRowSeed(
     "comments",
     "comments_thread_fk",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comments_parent_check: noRowSeed(
     "comments",
     "comments_parent_check",
     FIXTURE_THREAD_COMMENT,
-    { parents: withFixtureMessage },
+    {
+      parents: withFixtureMessage,
+    },
   ),
   comment_mentions_comment_id_fk: noRowSeed(
     "comment_mentions",
@@ -2612,6 +2732,19 @@ const SEEDS = {
     "case_law_sources",
     "case_law_sources_reported_total_unreadable_pair",
     `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+  ),
+  correspondence_drop_logs_reason_check: typedNoRowSeed(
+    correspondenceDropLogs,
+    "correspondence_drop_logs_reason_check",
+    {
+      id: toSafeId(ID),
+      organizationId: toSafeId("org"),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      senderAddress: "sender@example.test",
+      reason: "attachment_rejected",
+      receivedAt: new Date("2026-12-01T09:00:00.000Z"),
+    },
+    { scoped: true },
   ),
   correspondence_direction_check: correspondenceSeed(
     "correspondence_direction_check",
@@ -3100,21 +3233,53 @@ type TimedRepairOptions = {
   connection: OnlineMigrationConnection;
   repair: OnlineRepair;
   session: ReservedSQL;
+  /** Told of each lost lock wait, before the repair runs again. */
+  onLostWait?: () => Promise<void>;
+};
+
+/**
+ * The repair as the migration runner runs it: a batch that lost its lock wait
+ * behind a durable checkpoint reads pending, and the next run resumes there.
+ * Any other failure, and a lost wait nothing can resume, fails at once.
+ */
+const runUntilSettled = async ({
+  connection,
+  repair,
+  onLostWait,
+}: Required<Omit<TimedRepairOptions, "session">>): ReturnType<
+  OnlineRepair["repair"]
+> => {
+  const attempt = await Result.tryPromise({
+    try: async () =>
+      await repair.repair(
+        connection,
+        createUngatedTableGateForTests(connection),
+      ),
+    catch: (cause: unknown) => cause,
+  });
+  if (attempt.isOk()) {
+    return attempt.value;
+  }
+  if (
+    getPgErrorCode(attempt.error) !== PG_ERROR.LOCK_NOT_AVAILABLE ||
+    (await repair.readCompletion(connection)).type !== "pending"
+  ) {
+    throw attempt.error;
+  }
+  await onLostWait();
+  return await runUntilSettled({ connection, repair, onLostWait });
 };
 
 const runTimedRepair = async ({
   connection,
   repair,
   session,
+  onLostWait = async () => undefined,
 }: TimedRepairOptions) => {
   const result = await Result.tryPromise(
     async () =>
       await withTimeout(
-        async () =>
-          await repair.repair(
-            connection,
-            createUngatedTableGateForTests(connection),
-          ),
+        async () => await runUntilSettled({ connection, repair, onLostWait }),
         { timeoutMs: DEADLINE_MS, label: "Online repair beside a writer" },
       ),
   );
@@ -3302,6 +3467,295 @@ const assertForcedRowSecurityValidationsSeeded = async () => {
   });
 };
 
+/** Admits a build at once: the database and its disk report good health. */
+const HEALTHY_INDEX_GATE: OnlineIndexGateOptions = {
+  config: {
+    health: { ...defaultConfig, busyWindows: [], longTxMaxAgeMs: 3_600_000 },
+    pollMs: 1,
+    retryMs: 2,
+    maxSnapshotWaitMs: 600_000,
+    clientConnectionCheckMs: 10,
+    idleHolderMs: 3_600_000,
+    longHolderMs: 3_600_000,
+    parallelWorkers: 1,
+    maintenanceWorkMemMb: 16,
+  },
+  ebs: {
+    type: "reader",
+    read: async () => ({
+      indicator: "ebs_balance",
+      kind: "normal",
+      value: 100,
+      threshold: 70,
+      observedAt: new Date(systemClock.now()).toISOString(),
+      reason: "injected healthy metric",
+    }),
+  },
+  log: () => undefined,
+};
+
+type PlainMigrateOptions = {
+  session: ReservedSQL;
+  observer: ReservedSQL;
+  /** Without `requiredRepairs`, the registered declarations apply. */
+  online: Pick<
+    NonNullable<Parameters<typeof runOnlineMigrations>[1]>,
+    "repairs" | "requiredRepairs"
+  >;
+  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
+};
+
+/** Runs migrate as a deploy does and returns how it settled. */
+const runPlainMigrate = async ({
+  session,
+  observer,
+  online,
+  sleep,
+}: PlainMigrateOptions): Promise<string> => {
+  const reserveObserver = async () => ({
+    ...adapter(observer),
+    release: () => undefined,
+  });
+  const { status } = await runMigrationsUntilSettled({
+    connection: session,
+    databaseUrl: databaseUrl ?? panic("DATABASE_URL required"),
+    migrationsFolder: path.resolve(import.meta.dir, "../../drizzle"),
+    ebs: { type: "disabled" },
+    reserveSchemaObserver: reserveObserver,
+    timing: { clock: systemClock.now, emit: () => undefined },
+    runOnline: async (pool, options) =>
+      await runOnlineMigrations(pool, {
+        ...options,
+        indexGate: HEALTHY_INDEX_GATE,
+        reserveObserver,
+        ...online,
+        log: () => undefined,
+      }),
+    sleep: sleep ?? (() => panic("This migrate never defers")),
+  });
+  return status;
+};
+
+const RECORD_INDEX =
+  ONLINE_UNIQUE_INDEX_NAMES.CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX;
+/** Built after `RECORD_INDEX`, and dropped with it to show what a stop skips. */
+const LATER_INDEX =
+  ONLINE_UNIQUE_INDEX_NAMES.CORRESPONDENCE_WS_SOURCE_ENTITY_UIDX;
+const RECORD_TABLE = "case_law_ingestion_failures";
+
+type RequiredRepairRun = {
+  owner: SQL;
+  /** One plain migrate, with every registered repair and the given one. */
+  migrate: (options: {
+    repair: OnlineRepair["repair"];
+    sleep?: (milliseconds: number) => Promise<void>;
+  }) => Promise<string>;
+  indexes: () => Promise<{ record: string | null; later: string | null }>;
+};
+
+/** Settles the record two rows name, as a repair before its index does. */
+const settleRepeatedRecord: OnlineRepair["repair"] = async (connection) => {
+  await connection.execute(
+    `UPDATE ${RECORD_TABLE} SET record_identity = NULL WHERE id = $1`,
+    [ID_3],
+  );
+  return { type: "complete" };
+};
+
+/**
+ * A database without the two indexes, as one that skipped the releases which
+ * introduced them, holding two rows of one record.
+ */
+const withRepeatedRecord = async (
+  name: string,
+  work: (run: RequiredRepairRun) => Promise<void>,
+) => {
+  await withScratch(name, async ({ openClient }) => {
+    const owner = openClient().sql;
+    await owner.unsafe(FIXTURE_CASE_LAW_SOURCE);
+    await owner.unsafe(`DROP INDEX public."${RECORD_INDEX}"`);
+    await owner.unsafe(`DROP INDEX public."${LATER_INDEX}"`);
+    await owner.unsafe(
+      `INSERT INTO ${RECORD_TABLE} (id, source_id, case_number, error_type, error_message, record_identity) VALUES ('${ID_2}', '${ID}', '1', 'fixture', 'fixture', 'record-1'), ('${ID_3}', '${ID}', '1', 'fixture', 'fixture', 'record-1')`,
+    );
+    const session = await openClient().sql.reserve();
+    const observer = await openClient().sql.reserve();
+    try {
+      await work({
+        owner,
+        migrate: async ({ repair, sleep }) => {
+          const required: OnlineRepair = {
+            name: "fixture-repeated-records",
+            introducedBy: "20261003122600_fixture",
+            readCompletion: async (connection) =>
+              (
+                await connection.query(
+                  `SELECT 1 FROM ${RECORD_TABLE} WHERE record_identity IS NOT NULL GROUP BY source_id, record_identity HAVING count(*) > 1`,
+                )
+              ).length === 0
+                ? { type: "complete" }
+                : { type: "incomplete", reason: "a record has two rows" },
+            repair,
+          };
+          return await runPlainMigrate({
+            session,
+            observer,
+            online: {
+              repairs: [...ONLINE_MIGRATION_REPAIRS, required],
+              requiredRepairs: new Map([[RECORD_INDEX, required]]),
+            },
+            sleep,
+          });
+        },
+        indexes: async () =>
+          (
+            await owner<{ record: string | null; later: string | null }[]>`
+              SELECT to_regclass(${`public.${RECORD_INDEX}`})::text AS record,
+                     to_regclass(${`public.${LATER_INDEX}`})::text AS later`
+          ).at(0) ?? panic("Expected one row"),
+      });
+    } finally {
+      await session.release();
+      await observer.release();
+    }
+  });
+};
+
+describe.skipIf(!enabled)("an index that waits for a repair", () => {
+  const built = { record: RECORD_INDEX, later: LATER_INDEX };
+  const missing = { record: null, later: null };
+
+  test("one plain migrate marks a repeated invoice number and builds its index; a second one changes nothing", async () => {
+    await withScratch("invoice_number_migrate", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      const session = await openClient().sql.reserve();
+      const observer = await openClient().sql.reserve();
+      try {
+        const readInvoices = async () =>
+          await owner.unsafe<{ id: string; stored: string }[]>(
+            "SELECT id, (to_jsonb(invoices) - 'number_duplicate')::text AS stored FROM invoices ORDER BY id",
+          );
+        const readState = async () => ({
+          marked: [
+            ...(await owner.unsafe<{ id: string }[]>(
+              "SELECT id FROM invoices WHERE number_duplicate",
+            )),
+          ],
+          index: [
+            ...(await owner.unsafe<{ file: number; valid: boolean }[]>(
+              "SELECT c.relfilenode::int AS file, i.indisvalid AS valid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'invoices_seller_number_uidx'",
+            )),
+          ],
+        });
+        const migrate = async () =>
+          await runPlainMigrate({
+            session,
+            observer,
+            online: { repairs: ONLINE_MIGRATION_REPAIRS },
+          });
+        const invoicesBefore = await readInvoices();
+        expect(await readState()).toEqual({ marked: [], index: [] });
+
+        expect(await migrate()).toBe("applied");
+        const settled = await readState();
+        expect(settled).toMatchObject({
+          marked: [{ id: ID }],
+          index: [{ valid: true }],
+        });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+
+        expect(await migrate()).toBe("applied");
+        expect(await readState()).toEqual(settled);
+        expect(await readInvoices()).toEqual(invoicesBefore);
+      } finally {
+        await session.release();
+        await observer.release();
+      }
+    });
+  });
+
+  test("one plain migrate repairs the rows and builds the index; a second one changes nothing", async () => {
+    await withRepeatedRecord(
+      "required_repair",
+      async ({ owner, migrate, indexes }) => {
+        let repairs = 0;
+        const repair: OnlineRepair["repair"] = async (...args) => {
+          repairs += 1;
+          expect(await indexes()).toEqual(missing);
+          return await settleRepeatedRecord(...args);
+        };
+        expect(await migrate({ repair })).toBe("applied");
+        expect(await indexes()).toEqual(built);
+        const readState = async () => ({
+          rows: await snapshotRows(owner, [RECORD_TABLE]),
+          index: await owner.unsafe<{ file: number }[]>(
+            `SELECT relfilenode::int AS file FROM pg_class WHERE relname = '${RECORD_INDEX}'`,
+          ),
+        });
+        const settled = await readState();
+        expect(await migrate({ repair })).toBe("applied");
+        expect(await readState()).toEqual(settled);
+        expect(repairs).toBe(1);
+      },
+    );
+  });
+
+  test("a deferred repair stops the run at the index, and the next run resumes there", async () => {
+    await withRepeatedRecord(
+      "required_repair_deferred",
+      async ({ migrate, indexes }) => {
+        let repairs = 0;
+        const sleeps: number[] = [];
+        const status = await migrate({
+          repair: async (...args) => {
+            repairs += 1;
+            return repairs === 1
+              ? { type: "deferred", step: "fixture", retryAfterMs: 7 }
+              : await settleRepeatedRecord(...args);
+          },
+          sleep: async (milliseconds) => {
+            sleeps.push(milliseconds);
+            expect(await indexes()).toEqual(missing);
+          },
+        });
+        expect(status).toBe("applied");
+        expect(sleeps).toEqual([7]);
+        expect(repairs).toBe(2);
+        expect(await indexes()).toEqual(built);
+      },
+    );
+  });
+
+  test("a blocked repair ends the run, names what to resolve, and builds no index after it", async () => {
+    await withRepeatedRecord(
+      "required_repair_blocked",
+      async ({ owner, migrate, indexes }) => {
+        const rows = await snapshotRows(owner, [RECORD_TABLE]);
+        const stopped = await rejectionOf(
+          migrate({
+            repair: async () => {
+              await Promise.resolve();
+              throw new OnlineConstraintViolatedError({
+                message: "two rows name one record; correct those rows",
+                tableName: RECORD_TABLE,
+                constraintName: "fixture",
+                blockingKey: "Key (record_identity)=(record-1)",
+                cause: undefined,
+              });
+            },
+          }),
+        );
+        expect(stopped).toMatchObject({
+          message: `Online index ${RECORD_INDEX} is not built: the repair fixture-repeated-records it needs is blocked on ${RECORD_TABLE}, Key (record_identity)=(record-1): two rows name one record; correct those rows. Resolve that, then run the migration again`,
+        });
+        expect(await indexes()).toEqual(missing);
+        expect(await snapshotRows(owner, [RECORD_TABLE])).toEqual(rows);
+      },
+    );
+  });
+});
+
 describe.skipIf(!enabled)("online repairs run beside writers", () => {
   test(
     "the seed map and the unseeded list enumerate the repair registry",
@@ -3317,6 +3771,156 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
     test(`${repair.name} keeps its writer moving`, async () =>
       await exercise(repair));
   }
+
+  test("the invoice number index stops at a number two issued invoices share, changes neither, and builds once the repair has marked one", async () => {
+    const [index] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    await withScratch("invoice_number_index", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      const builder = await openClient().sql.reserve();
+      const observer = await openClient().sql.reserve();
+      try {
+        const connection = adapter(builder);
+        const build = async () =>
+          await ensureOnlineIndexValid({
+            connection,
+            index,
+            reserveObserver: async () => ({
+              ...adapter(observer),
+              release: () => undefined,
+            }),
+            gate: HEALTHY_INDEX_GATE,
+          });
+        const readIndex = async () =>
+          (
+            await owner<
+              { ready: boolean; valid: boolean }[]
+            >`SELECT indisready AS ready, indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass(${`public.${index.name}`})`
+          ).at(0);
+        const readInvoices = async () =>
+          await owner.unsafe<{ id: string; stored: string }[]>(
+            "SELECT id, (to_jsonb(invoices) - 'number_duplicate')::text AS stored FROM invoices ORDER BY id",
+          );
+        const readMarked = async () =>
+          (
+            await owner<
+              { id: string }[]
+            >`SELECT id FROM invoices WHERE number_duplicate`
+          ).map(({ id }) => id);
+
+        const invoicesBefore = await readInvoices();
+        expect(getPgErrorCode(await rejectionOf(build()))).toBe(
+          PG_ERROR.UNIQUE_VIOLATION,
+        );
+        // Not ready: PostgreSQL does not apply it to later changes of the two.
+        expect(await readIndex()).toEqual({ ready: false, valid: false });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+        expect(await readMarked()).toEqual([]);
+
+        expect(
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+        ).toEqual({ type: "complete" });
+        expect(await build()).toEqual({ type: "complete" });
+        expect(await readIndex()).toEqual({ ready: true, valid: true });
+        expect(await readInvoices()).toEqual(invoicesBefore);
+        expect(await readMarked()).toEqual([ID]);
+
+        const issuedAgain = await rejectionOf(
+          owner.unsafe(
+            `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${CONTACT_ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'Inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T12:00:00Z')`,
+          ),
+        );
+        expect(
+          isPgConstraintError(
+            issuedAgain,
+            PG_ERROR.UNIQUE_VIOLATION,
+            index.name,
+          ),
+        ).toBe(true);
+      } finally {
+        await builder.release();
+        await observer.release();
+      }
+    });
+  });
+
+  test("a number repeated during the first scan of its index stops the build in the second, and the repair lets it be rebuilt", async () => {
+    const [index] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    await withScratch("invoice_number_index_scan", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      await owner`DELETE FROM invoices WHERE id = ${ID}`;
+      const builder = await openClient().sql.reserve();
+      const earlier = await openClient().sql.reserve();
+      const issuer = await openClient().sql.reserve();
+      const pidOf = async (session: typeof builder) =>
+        (await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+          ?.pid ?? panic("Expected a session's pid");
+      const waitingPid = await pidOf(builder);
+      const readIndex = async () =>
+        (
+          await owner<
+            { ready: boolean; valid: boolean }[]
+          >`SELECT indisready AS ready, indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass(${`public.${index.name}`})`
+        ).at(0);
+      try {
+        // The build waits for this writer before its first scan. The repeat is
+        // written meanwhile and committed only once that scan has passed it.
+        await earlier.unsafe("BEGIN");
+        await earlier.unsafe("LOCK TABLE invoices IN ROW EXCLUSIVE MODE");
+        const refused = rejectionOf(builder.unsafe(index.createSql));
+        await waitForBlockedPid(owner, {
+          waitingPid,
+          holdingPid: await pidOf(earlier),
+        });
+        await issuer.unsafe("BEGIN");
+        await issuer.unsafe(
+          `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z')`,
+        );
+        await earlier.unsafe("COMMIT");
+        await waitForBlockedPid(owner, {
+          waitingPid,
+          holdingPid: await pidOf(issuer),
+        });
+        await issuer.unsafe("COMMIT");
+        expect(getPgErrorCode(await refused)).toBe(PG_ERROR.UNIQUE_VIOLATION);
+        expect(await readIndex()).toEqual({ ready: true, valid: false });
+        // PostgreSQL applies a ready index to writes, valid or not.
+        expect(
+          getPgErrorCode(
+            await rejectionOf(
+              owner`UPDATE invoices SET invoice_number = 'Inv-1' WHERE id = ${ID}`,
+            ),
+          ),
+        ).toBe(PG_ERROR.UNIQUE_VIOLATION);
+
+        const connection = adapter(builder);
+        expect(
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+        ).toEqual({ type: "complete" });
+        expect(
+          await ensureOnlineIndexValid({
+            connection,
+            index,
+            reserveObserver: async () => ({
+              ...adapter(earlier),
+              release: () => undefined,
+            }),
+            gate: HEALTHY_INDEX_GATE,
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readIndex()).toEqual({ ready: true, valid: true });
+        const marked = await owner<
+          { id: string }[]
+        >`SELECT id FROM invoices WHERE number_duplicate`;
+        expect(marked.map(({ id }) => id)).toEqual([ID]);
+      } finally {
+        await builder.release();
+        await earlier.release();
+        await issuer.release();
+      }
+    });
+  });
 
   test("the library usage key installation locks in a count writer's order and never deadlocks with it", async () => {
     const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
@@ -3414,6 +4018,85 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
         await writer`ROLLBACK`;
         await writer.release();
         await laterWriter.release();
+        await repairSession.release();
+      }
+    });
+  });
+
+  test("a repair that loses its lock wait resumes from its checkpoint", async () => {
+    const repair =
+      createLibraryUsageAllTimeCarry({ batchSize: 1 }).find(
+        ({ name }) => name === "library-usage-all-time-template-counters",
+      ) ?? panic("The template counter carry is registered");
+    const ids = [ID, ID_2, ID_3].toSorted();
+    const heldId = ids[2] ?? panic("Three templates are seeded");
+    await withScratch("lost_wait_resumes", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await exec(owner, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        ...ids.map(
+          (id) =>
+            `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by, use_count) VALUES ('${id}', 'org', 'Template', 'template.docx', 'org/templates/${id}.docx', 1, 'user', 3)`,
+        ),
+      ]);
+      const readRows = async () =>
+        await owner.unsafe<{ id: string; version: string; uses: number }[]>(
+          "SELECT template.id::text AS id, template.xmin::text AS version, item.all_time_uses::int AS uses FROM templates AS template JOIN library_usage_items AS item ON item.item_id = template.id WHERE template.use_count = 0 ORDER BY template.id",
+        );
+      const writer = await openClient().sql.reserve();
+      const repairSession = await openClient().sql.reserve();
+      try {
+        const connection = adapter(repairSession);
+        /** The id each page read after, in the order the pages were read. */
+        const readAfter: unknown[] = [];
+        const lost: {
+          pagesRead: number;
+          rows: Awaited<ReturnType<typeof readRows>>;
+        }[] = [];
+        await writer`BEGIN`;
+        await writer`SELECT id FROM templates WHERE id = ${heldId} FOR UPDATE`;
+
+        const outcome = await runTimedRepair({
+          connection: {
+            ...connection,
+            query: async (statement, parameters = []) => {
+              if (statement.includes("ORDER BY templates.id")) {
+                readAfter.push(parameters[1] ?? null);
+              }
+              return await connection.query(statement, parameters);
+            },
+          },
+          repair,
+          session: repairSession,
+          onLostWait: async () => {
+            lost.push({ pagesRead: readAfter.length, rows: await readRows() });
+            await writer`ROLLBACK`;
+          },
+        });
+
+        expect(outcome.type).toBe("complete");
+        const [stop] = lost;
+        if (lost.length !== 1 || stop === undefined) {
+          panic("The repair is expected to lose exactly one lock wait");
+        }
+        expect(stop.rows.map(({ id }) => id)).toEqual(ids.slice(0, 2));
+        // Resumed behind the second template, not from the first again.
+        expect(readAfter.slice(0, stop.pagesRead)).toEqual([
+          null,
+          ids[0],
+          ids[1],
+        ]);
+        expect(readAfter.at(stop.pagesRead)).toBe(ids[1]);
+        const rows = await readRows();
+        expect(rows.map(({ id, uses }) => ({ id, uses }))).toEqual(
+          ids.map((id) => ({ id, uses: 3 })),
+        );
+        expect(rows.slice(0, 2)).toEqual([...stop.rows]);
+        expect((await repair.readCompletion(connection)).type).toBe("complete");
+      } finally {
+        await writer`ROLLBACK`;
+        await writer.release();
         await repairSession.release();
       }
     });

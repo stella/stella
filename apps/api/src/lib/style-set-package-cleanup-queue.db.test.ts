@@ -298,7 +298,7 @@ describe("pending style set package cleanup reconciliation", () => {
   });
 
   test("enqueues an owed deletion and leaves the marker for the job", async () => {
-    const cleanupS3Key = "style-sets/owed/superseded.docx";
+    const cleanupS3Key = `${ids.orgA}/style-sets/owed/superseded.docx`;
     const styleSetId = await seedStyleSet({ cleanupS3Key });
 
     const result = await reconcile();
@@ -320,7 +320,7 @@ describe("pending style set package cleanup reconciliation", () => {
   });
 
   test("releases the marker once the job has deleted the object", async () => {
-    const cleanupS3Key = "style-sets/deleted/superseded.docx";
+    const cleanupS3Key = `${ids.orgA}/style-sets/deleted/superseded.docx`;
     const styleSetId = await seedStyleSet({ cleanupS3Key });
     fake.put(bucket, cleanupS3Key, "style set package");
 
@@ -331,7 +331,7 @@ describe("pending style set package cleanup reconciliation", () => {
   });
 
   test("redrives a terminally failed job without releasing its marker", async () => {
-    const cleanupS3Key = "style-sets/exhausted/superseded.docx";
+    const cleanupS3Key = `${ids.orgA}/style-sets/exhausted/superseded.docx`;
     const styleSetId = await seedStyleSet({ cleanupS3Key });
     priorJobs.set(jobIdFor(cleanupS3Key), "failed");
 
@@ -352,7 +352,8 @@ describe("pending style set package cleanup reconciliation", () => {
     });
     fake.put(bucket, currentKey, "current");
     fake.put(bucket, cleanupKey, "superseded");
-    fake.failNext({ method: "DELETE", code: "InternalError", status: 500 });
+    // A refusal the storage client does not retry by itself.
+    fake.failNext({ method: "DELETE", code: "AccessDenied", status: 403 });
 
     const failed = await reconcileDeletedStyleSetPackages({
       db: deletionCleanupDb,
@@ -554,7 +555,7 @@ describe("pending style set package cleanup reconciliation", () => {
   test("leaves rows that owe nothing and rows still inside the handoff window", async () => {
     await seedStyleSet();
     await seedStyleSet({
-      cleanupS3Key: "style-sets/fresh/superseded.docx",
+      cleanupS3Key: `${ids.orgA}/style-sets/fresh/superseded.docx`,
       updatedAt: new Date(),
     });
 
@@ -565,7 +566,7 @@ describe("pending style set package cleanup reconciliation", () => {
   });
 
   test("does not spend budget on a deletion a live job already covers", async () => {
-    const cleanupS3Key = "style-sets/live/superseded.docx";
+    const cleanupS3Key = `${ids.orgA}/style-sets/live/superseded.docx`;
     await seedStyleSet({ cleanupS3Key });
     priorJobs.set(jobIdFor(cleanupS3Key), "delayed");
 
@@ -584,7 +585,7 @@ describe("pending style set package cleanup reconciliation", () => {
     const base = SETTLED_AT.getTime();
     const covered = Array.from({ length: 60 }, (_, index) =>
       styleSetValues({
-        cleanupS3Key: `style-sets/covered/${index}.docx`,
+        cleanupS3Key: `${ids.orgA}/style-sets/covered/${index}.docx`,
         updatedAt: new Date(base + index),
       }),
     );
@@ -609,7 +610,7 @@ describe("pending style set package cleanup reconciliation", () => {
     async (operation) => {
       const failedRows = [];
       for (const suffix of ["first", "second"]) {
-        const cleanupS3Key = `style-sets/refused/${suffix}.docx`;
+        const cleanupS3Key = `${ids.orgA}/style-sets/refused/${suffix}.docx`;
         const styleSetId = await seedStyleSet({ cleanupS3Key });
         const cause = new Error(`Queue ${suffix} refused`);
         failedRows.push({ cleanupS3Key, styleSetId, cause });
@@ -703,7 +704,7 @@ describe("pending style set package cleanup reconciliation", () => {
   test("the task propagates two row failures without capturing", async () => {
     const cause = new Error("Queue refused");
     for (const suffix of ["first", "second"]) {
-      const cleanupS3Key = `style-sets/task/${suffix}.docx`;
+      const cleanupS3Key = `${ids.orgA}/style-sets/task/${suffix}.docx`;
       await seedStyleSet({ cleanupS3Key });
       addFailures.set(jobIdFor(cleanupS3Key), cause);
     }
@@ -743,7 +744,7 @@ describe("pending style set package cleanup reconciliation", () => {
               code: "ECONNRESET",
             });
       for (const suffix of ["first", "second"]) {
-        const cleanupS3Key = `style-sets/runner/${suffix}.docx`;
+        const cleanupS3Key = `${ids.orgA}/style-sets/runner/${suffix}.docx`;
         await seedStyleSet({ cleanupS3Key });
         addFailures.set(jobIdFor(cleanupS3Key), cause);
       }
@@ -791,7 +792,7 @@ describe("pending style set package cleanup reconciliation", () => {
   );
 
   test("a healthy task returns success without a capture", async () => {
-    const cleanupS3Key = "style-sets/task/success.docx";
+    const cleanupS3Key = `${ids.orgA}/style-sets/task/success.docx`;
     await seedStyleSet({ cleanupS3Key });
 
     const outcome = await runTask();

@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { KeyRoundIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -237,10 +238,6 @@ export const AddMcpServerSheet = ({
     addServerMutation.isPending ||
     saveTokenMutation.isPending;
 
-  const loader = busy ? (
-    <Loader className="size-4" label={t("common.loading")} size="sm" />
-  ) : null;
-
   const submitUrl = async () => {
     if (wizard.step !== "url") {
       return;
@@ -362,19 +359,64 @@ export const AddMcpServerSheet = ({
             </BlockingForm>
           )}
         </SheetPanel>
-        <SheetFooter>
+        <ConnectionActions
+          busy={busy}
+          close={close}
+          confirmAuthorization={confirmAuthorization}
+          hasInput={Boolean(
+            wizard.step === "token" ? wizard.token.trim() : wizard.url.trim(),
+          )}
+          step={wizard.step}
+          tokenFormId={tokenFormId}
+          urlFormId={urlFormId}
+        />
+      </SheetPopup>
+    </Sheet>
+  );
+};
+
+const ConnectionActions = ({
+  busy,
+  close,
+  confirmAuthorization,
+  hasInput,
+  step,
+  tokenFormId,
+  urlFormId,
+}: {
+  busy: boolean;
+  close: () => void;
+  confirmAuthorization: () => void;
+  hasInput: boolean;
+  step: WizardState["step"];
+  tokenFormId: string;
+  urlFormId: string;
+}) => {
+  const t = useTranslations();
+  const loader = busy ? (
+    <Loader className="size-4" label={t("common.loading")} size="sm" />
+  ) : null;
+
+  return (
+    <SheetFooter>
+      <DecisionBar
+        footer
+        cancel={
           <Button
             disabled={busy}
             disabledReason={t("common.loading")}
             onClick={close}
             type="button"
-            variant="ghost"
+            variant="outline"
           >
             {t("common.cancel")}
           </Button>
-          {wizard.step === "url" && (
+        }
+        main={
+          (step === "url" ? (
             <Button
-              disabled={busy || !wizard.url.trim()}
+              key="url"
+              disabled={busy || !hasInput}
               disabledReason={busy ? t("common.loading") : t("common.enterUrl")}
               form={urlFormId}
               type="submit"
@@ -382,9 +424,10 @@ export const AddMcpServerSheet = ({
               {loader}
               {t("knowledge.mcp.addAndConnect")}
             </Button>
-          )}
-          {wizard.step === "confirmation" && (
+          ) : null) ??
+          (step === "confirmation" ? (
             <Button
+              key="confirmation"
               disabled={busy}
               disabledReason={t("common.loading")}
               onClick={confirmAuthorization}
@@ -393,10 +436,11 @@ export const AddMcpServerSheet = ({
               {loader}
               {t("common.approve")}
             </Button>
-          )}
-          {wizard.step === "token" && (
+          ) : null) ??
+          (step === "token" ? (
             <Button
-              disabled={busy || !wizard.token.trim()}
+              key="token"
+              disabled={busy || !hasInput}
               disabledReason={
                 busy ? t("common.loading") : t("knowledge.mcp.enterToken")
               }
@@ -406,9 +450,9 @@ export const AddMcpServerSheet = ({
               {loader ?? <KeyRoundIcon className="size-4" />}
               {t("knowledge.mcp.saveToken")}
             </Button>
-          )}
-        </SheetFooter>
-      </SheetPopup>
-    </Sheet>
+          ) : null)
+        }
+      />
+    </SheetFooter>
   );
 };

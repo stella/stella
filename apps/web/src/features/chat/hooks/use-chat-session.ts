@@ -113,6 +113,7 @@ import type {
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { DraftLetterhead } from "@/components/letterhead/draft-letterhead";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -185,6 +186,7 @@ import {
 } from "@/features/chat/chat-runtime-registry";
 import { notifyChatNotSent } from "@/features/chat/chat-send-notice";
 import type { ChatSendRefusalAction } from "@/features/chat/chat-send-notice";
+import { markChatStartedHere } from "@/features/chat/chat-started-here";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   chatToolGrantsOptions,
@@ -247,6 +249,7 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
+import { prepareDownload } from "@/lib/files/word-download";
 import {
   isPlaybookDraftViewPayload,
   PLAYBOOK_DRAFT_VIEW,
@@ -254,10 +257,10 @@ import {
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
 import {
   workspacesKeys,
@@ -481,6 +484,7 @@ const downloadCreateDocumentDraft = async (
   letterhead: DraftLetterhead,
 ) =>
   Result.tryPromise(async () => {
+    const offer = prepareDownload({ kind: "chat", id: toolCallId });
     const draft = await prepareCreateDocumentDraft(
       toolCallId,
       input,
@@ -489,10 +493,14 @@ const downloadCreateDocumentDraft = async (
     if (draft === null) {
       return { status: "invalid-source" } as const;
     }
-    downloadFile(
-      new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
-      draft.fileName,
-    );
+    if (
+      !(await offer(
+        new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
+        draft.fileName,
+      ))
+    ) {
+      return { status: "cancelled" } as const;
+    }
     return { status: "downloaded", fileName: draft.fileName } as const;
   });
 
@@ -663,14 +671,22 @@ export const useChatSession = ({
           inspector.closeTab(tab.id);
         }
       }
-      if (mode === "explicit") {
+      const openDraftView = () => {
         openedCreateDocumentDraftIdsRef.current.add(id);
+        if (payload.chatThreadBinding === "unbound") {
+          // The draft names its chat, and most have none yet. One the server
+          // holds shows it in the read that opens the chat.
+          markChatStartedHere(payload.chatThreadId);
+        }
         inspector.openView({
           type: CREATE_DOCUMENT_DRAFT_VIEW,
           id,
           label,
           payload,
         });
+      };
+      if (mode === "explicit") {
+        openDraftView();
         return;
       }
       if (existing !== undefined) {
@@ -688,13 +704,7 @@ export const useChatSession = ({
       if (openedCreateDocumentDraftIdsRef.current.has(id)) {
         return;
       }
-      openedCreateDocumentDraftIdsRef.current.add(id);
-      inspector.openView({
-        type: CREATE_DOCUMENT_DRAFT_VIEW,
-        id,
-        label,
-        payload,
-      });
+      openDraftView();
     },
     [t, threadRef],
   );
@@ -1024,10 +1034,13 @@ export const useChatSession = ({
   const readQueueAgain = useCallback(async () => {
     const read = await Result.tryPromise(
       async () =>
-        await queryClient.query({
-          ...chatQueueOptions(queueThread),
-          staleTime: 0,
-        }),
+        await readUnlessOffline(
+          async () =>
+            await queryClient.query({
+              ...chatQueueOptions(queueThread),
+              staleTime: 0,
+            }),
+        ),
     );
     if (Result.isError(read)) {
       notifyUserError(read.error, t("common.loadFailed"));
@@ -1162,15 +1175,37 @@ export const useChatSession = ({
     [readThreadSend],
   );
 
+  // The follow-up read can clear the runtime error while this composer
+  // still holds the unsent draft. Keep its notice through that read.
+  const noticeThread = getChatThreadKey(threadRef);
+  const draftNotice = useChatDraftStore(
+    (state) => state.noticesByThreadKey[noticeThread],
+  );
   const notifySendRefused = useCallback(
-    (refused: Error, undelivered?: ChatUndelivered, openChat?: () => void) =>
+    (
+      refused: Error,
+      undelivered?: ChatUndelivered,
+      openChat?: () => void,
+      source: "composer" | "action" = "composer",
+    ) => {
+      if (undelivered !== undefined) {
+        const key = draftNoticeKey(refused, undelivered);
+        if (key === "page") {
+          return;
+        }
+        if (key && !openChat && source === "composer") {
+          useChatDraftStore.getState().setDraftNotice(noticeThread, key);
+          return;
+        }
+      }
       notifyChatNotSent({
         error: refused,
         openChat,
         refusalAction: sendRefusalAction,
         undelivered,
-      }),
-    [sendRefusalAction],
+      });
+    },
+    [sendRefusalAction, noticeThread],
   );
 
   // A new chat's first message was sent before the page existed (the landing
@@ -1396,11 +1431,12 @@ export const useChatSession = ({
    * Sends a message where the member sent it (`sendDestinationOf`): to the
    * question it answers, or into the thread as it is now.
    */
-  const sendMessage = useCallback(
+  const sendToDestination = useCallback(
     async (
       message: ChatUserMessageInput,
       destination: ChatSendDestination,
       options?: ChatSendMessageOptions,
+      source: "composer" | "action" = "composer",
     ): Promise<ChatSendOutcome> => {
       if (editPauseRef.current.sessions.size > 0) {
         stellaToast.info(t("chat.queue.waitForEdit"));
@@ -1565,7 +1601,12 @@ export const useChatSession = ({
       if (isQueueInsteadRefusal(acceptance)) {
         return await enqueueMessage(message, options);
       }
-      notifySendRefused(acceptance.error, acceptance.undelivered);
+      notifySendRefused(
+        acceptance.error,
+        acceptance.undelivered,
+        undefined,
+        source,
+      );
       return CHAT_SEND_KEPT;
     },
     [
@@ -1581,6 +1622,29 @@ export const useChatSession = ({
       timingSurface,
       withRequestSnapshots,
     ],
+  );
+
+  const sendMessage = useCallback<typeof sendToDestination>(
+    async (message, destination, options, source) => {
+      const prior =
+        useChatDraftStore.getState().noticesByThreadKey[noticeThread];
+      const result = await sendToDestination(
+        message,
+        destination,
+        options,
+        source,
+      );
+      if (
+        source !== "action" &&
+        result.kind === "sent" &&
+        prior &&
+        useChatDraftStore.getState().noticesByThreadKey[noticeThread] === prior
+      ) {
+        prior.dismiss();
+      }
+      return result;
+    },
+    [noticeThread, sendToDestination],
   );
 
   /**
@@ -1850,6 +1914,7 @@ export const useChatSession = ({
       },
       THREAD_MESSAGE,
       { body: { runTarget: permission.runTarget } },
+      "action",
     );
   }, [askToSend, sendMessage, t]);
 
@@ -1976,13 +2041,12 @@ export const useChatSession = ({
    * of that run: a browser step's website is then always allowed there.
    */
   const handleApproveForRun = useCallback(
-    async (id: string) => {
+    async (id: string) =>
       await liveChat().resolveToolApproval({
         id,
         approved: true,
         scope: "session",
-      });
-    },
+      }),
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(
@@ -2914,6 +2978,7 @@ export const useChatSession = ({
     clientStatus: status,
     reconnecting,
     refreshAnswers,
+    draftNotice,
     error,
     messages,
     hasSentMessages,

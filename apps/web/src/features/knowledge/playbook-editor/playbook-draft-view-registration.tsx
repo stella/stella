@@ -6,7 +6,10 @@ import { panic } from "better-result";
 import { ClipboardCheckIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import type {
   InspectorRailIconProps,
   InspectorRailLabelProps,
@@ -91,6 +94,7 @@ const PlaybookDraftViewSlot = (
 
 registerInspectorView<PlaybookDraftViewPayload>({
   type: PLAYBOOK_DRAFT_VIEW,
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   render: PlaybookDraftViewSlot,
   railIcon: PlaybookDraftRailIcon,
   railLabel: PlaybookDraftRailLabel,

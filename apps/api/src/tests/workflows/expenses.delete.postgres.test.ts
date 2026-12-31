@@ -26,6 +26,7 @@ testPostgresWriteWorkflow(
         memberId,
         makeMemberLead,
         recordAsMember,
+        recordedChanges,
         versionOf,
       }) => {
         const input = (role: "intern" | "owner") =>
@@ -55,6 +56,19 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+
+        // The row is gone, so its history is what still says how much it was.
+        const { amount, currency, category, matterId, dateIncurred } = draft;
+        deepStrictEqual(await recordedChanges(expenseId), [
+          {
+            changes: {
+              deleted: {
+                old: { amount, currency, category, matterId, dateIncurred },
+                new: null,
+              },
+            },
+          },
+        ]);
 
         const remove = async (
           role: "member" | "owner",
@@ -124,6 +138,16 @@ testPostgresWriteWorkflow(
         await refusesMember();
         const writtenOff = { code: undefined, value: { deleted: false } };
         deepStrictEqual(await remove("owner"), writtenOff);
+        deepStrictEqual(await recordedChanges(neighborId), [
+          {
+            changes: {
+              status: {
+                old: BILLING_STATUS.APPROVED,
+                new: BILLING_STATUS.WRITTEN_OFF,
+              },
+            },
+          },
+        ]);
         const after = await read();
         deepStrictEqual(after.expenses, {
           [neighborId]: { ...draft, status: BILLING_STATUS.WRITTEN_OFF },

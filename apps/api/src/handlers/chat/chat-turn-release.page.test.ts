@@ -8,12 +8,19 @@ import {
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-local-run-question";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
 import {
+  CHAT_RUN_TARGET_KIND,
+  CHAT_RUN_TARGET_SOURCE,
+} from "@stll/api-contract/chat-run-target";
+import { CHAT_TURN_STEERING } from "@stll/api-contract/chat-send-intent";
+import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_SHARING,
 } from "@stll/api-contract/chat-thread-shares";
 import { nextMacrotask } from "@stll/concurrency/event-loop";
 
 import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
+import type getMessages from "@/api/handlers/chat/messages/list";
+import { EMPTY_CHAT_THREAD_ATTACHED_FILES } from "@/api/handlers/chat/threads/list-context";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { reloadFromServedChatPage } from "@/api/tests/helpers/chat-live-view";
@@ -217,6 +224,46 @@ const handedOverTurns = async (turn: LocalTurn) => {
   return [...turns.values()];
 };
 
+/** What the API answers a read of a thread with, as its handler returns it. */
+type ThreadRead = Extract<
+  Awaited<ReturnType<typeof getMessages.handler>>,
+  { threadExists: boolean }
+>;
+
+/** The read of a thread that runs on the member's computer. */
+const threadReadOf = (
+  { writers: _writers, ...page }: ChatMessagePage,
+  threadRevision: string,
+) =>
+  ({
+    ...page,
+    access: {
+      type: CHAT_THREAD_ACCESS_TYPE.owner,
+      sharing: CHAT_THREAD_SHARING.private,
+    },
+    activeSkill: null,
+    activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
+    attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,
+    authorship: { type: "owner" },
+    context: { source: "harness", reported: null },
+    contextMatterIds: [],
+    forkProvenance: { type: "none" },
+    model: null,
+    reasoningEffort: null,
+    runTarget: {
+      kind: CHAT_RUN_TARGET_KIND.local,
+      harness: "codex",
+      model: "gpt-5-codex",
+      approvals: "ask",
+      reasoningEffort: null,
+    },
+    runTargetSource: CHAT_RUN_TARGET_SOURCE.chat,
+    threadExists: true,
+    threadRevision,
+    webSearchAvailable: false,
+    webSearchEnabled: false,
+  }) satisfies ThreadRead;
+
 /**
  * The API of a thread whose handed-over turn ends once the page has read the
  * thread: the turn's log is gone when the page asks for it.
@@ -231,18 +278,11 @@ const serveEndingTurn = ({ answer, ended }: HandedOverTurn) => {
       return Response.json({ type: "transcript", turnId: TURN_ID });
     }
     return path.endsWith("/messages")
-      ? Response.json({
-          ...(hasEnded
-            ? pageOf(null, [QUESTION, ended])
-            : pageOf(TURN_ID, [QUESTION, answer])),
-          access: {
-            type: CHAT_THREAD_ACCESS_TYPE.owner,
-            sharing: CHAT_THREAD_SHARING.private,
-          },
-          context: null,
-          threadExists: true,
-          threadRevision: hasEnded ? "ended" : "running",
-        })
+      ? Response.json(
+          hasEnded
+            ? threadReadOf(pageOf(null, [QUESTION, ended]), "ended")
+            : threadReadOf(pageOf(TURN_ID, [QUESTION, answer]), "running"),
+        )
       : Response.json({ message: "Not found" }, { status: 404 });
   };
   const count = (change: number) => {

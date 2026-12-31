@@ -128,6 +128,7 @@ const fillOverChat: Transport["fill"] = async ({
       clauseWarnings: [],
     });
   const tool = createTemplateTools({
+    workspaceId: null,
     scopedDb: scopedDb(),
     safeDb: safeDb(),
     organizationId: ids.orgA,

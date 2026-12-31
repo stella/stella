@@ -31,6 +31,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs.synthetic";
 import {
   buildCzUohsDecision as uncheckedBuildCzUohsDecision,
+  CZ_UOHS_DOCUMENT_ABSENCE,
   CZ_UOHS_DOCUMENT_TIMEOUT_MS,
   CZ_UOHS_LISTING_TIMEOUT_MS,
   CZ_UOHS_PAGE_SIZE,
@@ -476,6 +477,22 @@ describe("ÚOHS JSON-LD", () => {
       expect(text).toContain(
         "č. j. ÚOHS-S0595/2016/VS-37308/2017/830/ESk ze dne 20. 12. 2017 podalo statutární město Karlovy Vary,",
       );
+    });
+
+    test("a sentence listing cited points runs on past a line-initial label", async () => {
+      const body = bodyOf(await read("cz-uohs-2018-R0003.pdf"));
+      // The printed line ends "písm. e), i), l)," and the next opens "m) a n)":
+      // one sentence citing points of § 2, not a point of its own.
+      expect(
+        body.filter(({ plainText }) =>
+          plainText.startsWith("m) a n) a loterií"),
+        ),
+      ).toEqual([]);
+      expect(
+        body.some(({ plainText }) =>
+          plainText.includes("v § 2 písm. e), i), l), m) a n) a loterií"),
+        ),
+      ).toBe(true);
     });
   });
 
@@ -1827,6 +1844,14 @@ describe("ÚOHS JSON-LD", () => {
 
     test("a held row without its documents is listed again until they are read", () => {
       expect(czUohsAdapter.reconciliation.heldRequiresDetail).toBe(true);
+    });
+
+    test("a held row stating a lasting absence reason is complete", () => {
+      const held = czUohsAdapter.reconciliation.heldWithoutDocument;
+      expect(held.metadataKey).toBe("documentAbsence");
+      expect([...held.reasons].toSorted()).toEqual(
+        Object.values(CZ_UOHS_DOCUMENT_ABSENCE).toSorted(),
+      );
     });
   });
 

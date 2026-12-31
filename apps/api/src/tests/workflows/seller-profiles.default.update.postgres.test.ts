@@ -1,3 +1,7 @@
+import { expect } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import { auditLogs } from "@/api/db/schema";
 import setDefault from "@/api/handlers/seller-profiles/default/update";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -10,7 +14,7 @@ testPostgresWriteWorkflow(
   async (verify, databaseUrl) => {
     await withIssuers(
       databaseUrl,
-      async ({ context, userId, read, target, current }) => {
+      async ({ context, userId, scopedRead, read, target, current }) => {
         const input = (role: "owner" | "intern") =>
           createTestHandlerContext<Parameters<typeof setDefault.handler>[0]>({
             ...context("POST", role, {
@@ -40,6 +44,20 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+        // The one entry says which issuer was the default until then.
+        expect(
+          await scopedRead(
+            async (tx) =>
+              await tx
+                .select({ metadata: auditLogs.metadata })
+                .from(auditLogs)
+                .where(eq(auditLogs.resourceId, target.id)),
+          ),
+        ).toMatchObject([
+          {
+            metadata: { change: "set_default", previousDefaultId: current.id },
+          },
+        ]);
       },
     );
   },

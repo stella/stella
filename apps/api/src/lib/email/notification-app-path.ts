@@ -32,8 +32,8 @@ const DEFAULT_VIEW_SEGMENT = "all";
  * The web path a notification opens: where its row in the inbox opens, as far
  * as a URL can say it (the inspector a task opens in has none, and a document
  * opens on its own page). Null when the destination is incomplete: every target
- * but a chat lives under its matter, and a document page shows one file. A
- * notification that points at nothing opens stella.
+ * but a chat and an item of the Inbox lives under its matter, and a document
+ * page shows one file. A notification that points at nothing opens stella.
  */
 export const notificationAppPath = ({
   commentId,
@@ -53,6 +53,9 @@ export const notificationAppPath = ({
         : `/chat/workspaces/${segment(workspaceId)}/${segment(entityId)}`;
     return commentId === null ? chat : `${chat}?comment=${segment(commentId)}`;
   }
+  if (entityType === NOTIFICATION_ENTITY_TYPE.SIGNAL) {
+    return "/inbox";
+  }
   if (workspaceId === null) {
     return null;
   }
@@ -66,12 +69,14 @@ export const notificationAppPath = ({
     // A mention on a list item opens Lists, the surface the comment sits on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       return `${matter}/lists`;
+    case NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT:
+      return `${matter}/saved-drafts`;
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return `${matter}/reports/${segment(entityId)}`;
+    // The list of refused mail sits in a view, whose id the row leaves out.
+    case NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP:
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return matter;
-    case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:
-      return `${matter}/workflows?run=${segment(entityId)}`;
     default:
       entityType satisfies never;
       return panic("Unknown notification entity type", { entityType });

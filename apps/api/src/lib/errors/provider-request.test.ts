@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   type ProviderAttemptVerdict,
   streamProviderRequest,
+  withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { unrecordedRequestScope } from "@/api/tests/helpers/provider-send";
 
@@ -107,4 +108,29 @@ describe("a streamed model request ends once, however its stream ends", () => {
     expect(cleaned).toEqual(["stream"]);
     expect(verdicts).toEqual([{ type: "final", end: { type: "closed" } }]);
   });
+});
+
+describe("the model that answered belongs to one call", () => {
+  test("a later call of the same send does not inherit it", async () => {
+    await withProviderRequest(unrecordedRequestScope(), async (request) => {
+      const { attempt, dispatch, answeredBy } = request.send();
+      dispatch();
+      answeredBy("model-a");
+      expect(attempt.answeredModelId()).toBe("model-a");
+      dispatch();
+      expect(attempt.answeredModelId()).toBeUndefined();
+    });
+  });
+
+  test.each([{ toString: null }, 7, null])(
+    "a name that is no text is not kept (%p)",
+    async (malformed) => {
+      await withProviderRequest(unrecordedRequestScope(), async (request) => {
+        const { attempt, dispatch, answeredBy } = request.send();
+        dispatch();
+        answeredBy(malformed);
+        expect(attempt.answeredModelId()).toBeUndefined();
+      });
+    },
+  );
 });

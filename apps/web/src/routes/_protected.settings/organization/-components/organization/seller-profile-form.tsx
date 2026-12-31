@@ -10,6 +10,7 @@ import type {
   SELLER_PROFILE_TEXT_FIELDS,
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -300,22 +301,29 @@ export const SellerProfileForm = ({
         </fieldset>
       </DialogPanel>
       <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-          onClick={onCancel}
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          type="submit"
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+              onClick={onCancel}
+            >
+              {t("common.cancel")}
+            </Button>
+          }
+          main={
+            <Button
+              type="submit"
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </Form>
   );

@@ -34,7 +34,11 @@ testPostgresWriteWorkflow(
           ...seeded,
           clauses: {
             ...seeded.clauses,
-            [target.id]: { ...target, body: working },
+            [target.id]: {
+              ...target,
+              body: working,
+              updatedAt: new Date(target.updatedAt.getTime() + 1),
+            },
           },
         };
         const input = (versionId: typeof link.clauseVersionId) =>

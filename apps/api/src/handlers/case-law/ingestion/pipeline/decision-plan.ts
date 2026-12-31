@@ -52,7 +52,7 @@ import {
 import type { OwnWithdrawalEnd } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
@@ -89,7 +89,7 @@ const storedScopeRow = async (
         astS3Key: caseLawDecisions.astS3Key,
         metadata: caseLawDecisions.metadata,
         updateToken: timestampCasToken(caseLawDecisions.updatedAt),
-        shown: decisionTextShownSql(caseLawDecisions).mapWith(Boolean),
+        shown: decisionTextReadableSql(caseLawDecisions).mapWith(Boolean),
       })
       .from(caseLawDecisions)
       .where(
@@ -117,7 +117,7 @@ type StoredScopeStateOptions = {
  * that failed on it could never reach the row. The same holds for a withdrawn
  * row, whose document is not read here at all.
  */
-const storedScopeState = async ({
+export const storedScopeState = async ({
   decisionId,
   scopedDb,
   corpus,

@@ -9,6 +9,7 @@ import {
   DEFAULT_VARCHAR_MAX_LENGTH,
 } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -309,18 +310,27 @@ const ClauseFormDialogBody = ({
         </div>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving || !form.title.trim() || reviewStatus !== "resolved"}
-          disabledReason={resolveSaveClauseDisabledReason()}
-          onClick={() => {
-            detached(once.run(handleSave), "clause-form-dialog.save");
-          }}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={
+                saving || !form.title.trim() || reviewStatus !== "resolved"
+              }
+              disabledReason={resolveSaveClauseDisabledReason()}
+              onClick={() => {
+                detached(once.run(handleSave), "clause-form-dialog.save");
+              }}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

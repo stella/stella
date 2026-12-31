@@ -1009,6 +1009,23 @@ describe("credit notes that credit original lines", () => {
     netAmountMinor: number,
   ) => ({ type: "amount", lineId, netAmountMinor }) as const;
 
+  const expectLineBalance = async (
+    invoiceId: SafeId<"invoice">,
+    line: { id: SafeId<"invoiceLine">; unreservedLineNet: number | null },
+  ) => {
+    const detail = await getInvoice.handler(
+      contextFor(getInvoice.handler, {
+        params: { workspaceId: ids.wsA1, invoiceId },
+        body: {},
+      }),
+    );
+    expect(detail).toMatchObject({
+      lines: expect.arrayContaining([
+        expect.objectContaining({ ...line, creditedById: null }),
+      ]),
+    });
+  };
+
   test.each([INVOICE_STATUS.DRAFT, INVOICE_STATUS.FINALIZED])(
     "a %s amount credit reserves only its original line across new requests",
     async (status) => {
@@ -1032,6 +1049,15 @@ describe("credit notes that credit original lines", () => {
           id: committed,
         });
       }
+
+      await expectLineBalance(invoiceId, {
+        id: first.id,
+        unreservedLineNet: 40,
+      });
+      await expectLineBalance(invoiceId, {
+        id: second.id,
+        unreservedLineNet: null,
+      });
 
       // Each retry uses a fresh credit note number.
       expect(
@@ -1069,6 +1095,10 @@ describe("credit notes that credit original lines", () => {
         { netAmount: cents(-100), amountCreditedLineId: second.id },
         { netAmount: cents(-40), amountCreditedLineId: first.id },
       ]);
+      await expectLineBalance(invoiceId, {
+        id: first.id,
+        unreservedLineNet: 0,
+      });
       for (const line of [first, second]) {
         expect(
           await creditLines(invoiceId, [amountCredit(line.id, 1)]),
@@ -1088,6 +1118,12 @@ describe("credit notes that credit original lines", () => {
     const issued = createdId(await reserve(3000));
     expect(await changeStatus(issued, "finalize")).toEqual({ id: issued });
     const draft = createdId(await reserve(1500));
+    const expectRemaining = async (unreservedLineNet: number) =>
+      await expectLineBalance(original.invoiceId, {
+        id: line.id,
+        unreservedLineNet,
+      });
+    await expectRemaining(500);
     const params = { workspaceId: ids.wsA1, invoiceId: draft };
     for (const body of [
       { documentType: "invoice", originalInvoiceId: null },
@@ -1119,7 +1155,9 @@ describe("credit notes that credit original lines", () => {
       totals: { netAmountMinor: -2000 },
     });
     expect(await reserve(1)).toMatchObject(lineConflict);
+    await expectRemaining(0);
     expect(await changeStatus(issued, "void")).toEqual({ id: issued });
+    await expectRemaining(3000);
     expect(await reserve(3001)).toMatchObject(lineConflict);
     createdId(await reserve(3000));
     expect(

@@ -244,15 +244,45 @@ test("removing an outcome together with its evidence cannot lower the browser fl
   const base = [
     'const CORE_WORKFLOW = { ...area.tags }; tag.startsWith("@core-");',
     '/* @core-comment */ const tags = { edit: "@core-edit" };',
-    'const tags = { close: "@core-close" };',
+    `const tags = { close: "@core-close", merge: "@core-merge" };
+     export const area = { tags, covers: {
+       [tags.close]: { screens: ["/close", "/close/$id"], queues: ["closing"] },
+       [tags.merge]: { queues: ["merging"] },
+     } };`,
   ];
-  expect(missingBrowserOutcomes(base, ["@core-edit", "@core-new"])).toEqual([
+  const check = (
+    current: readonly string[],
+    options: Partial<Parameters<typeof missingBrowserOutcomes>[0]> = {},
+  ) =>
+    missingBrowserOutcomes({
+      baseSources: base,
+      current,
+      retired: [],
+      screens: new Set(["/edit"]),
+      ...options,
+    });
+  const kept = ["@core-edit", "@core-merge"];
+  expect(check([...kept, "@core-new"])).toEqual([
     "Restore browser outcome @core-close",
   ]);
+  expect(check([...kept, "@core-close", "@core-new"])).toEqual([]);
+  expect(() => check([], { baseSources: [""] })).toThrow("No core");
+
+  // Retired with its screens: that outcome alone, and only once all are gone.
+  const retired = [{ tag: "@core-close", reason: "Closing was removed." }];
+  expect(check(kept, { retired })).toEqual([]);
+  expect(check(["@core-merge"], { retired })).toEqual([
+    "Restore browser outcome @core-edit",
+  ]);
   expect(
-    missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
-  ).toEqual([]);
-  expect(() => missingBrowserOutcomes([""], [])).toThrow("No core");
+    check(kept, { retired, screens: new Set(["/edit", "/close/$id"]) }),
+  ).toEqual(["Restore browser outcome @core-close"]);
+  // An outcome with no screen of its own cannot show that its page is gone.
+  expect(
+    check(["@core-edit", "@core-close"], {
+      retired: [{ tag: "@core-merge", reason: "Merging was removed." }],
+    }),
+  ).toEqual(["Restore browser outcome @core-merge"]);
 });
 
 test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {
@@ -260,7 +290,7 @@ test("model inventory retains indirect work, links background actions and ignore
     ["worker.ts", "panel.ts", "chat.ts", "fake.test.ts"],
     (path) =>
       path === "worker.ts"
-        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.flow };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
+        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.extraction };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
         : 'const start = {actionKind: "document-reviews.start"}; // "templates.prefill"',
   );
   expect(
@@ -280,9 +310,9 @@ test("model inventory retains indirect work, links background actions and ignore
   expect(
     rows.find(({ kind }) => kind === "templates.prefill")?.references,
   ).toEqual([]);
-  expect(rows.find(({ kind }) => kind === "flow.start")?.references).toEqual([
-    "worker.ts",
-  ]);
+  expect(
+    rows.find(({ kind }) => kind === "workflow.start")?.references,
+  ).toEqual(["worker.ts"]);
   expect(unresolved).toEqual(["worker.ts:2", "worker.ts:3"]);
   expect(rows.some(({ kind }) => kind === "mcp.data/call")).toBe(false);
 });

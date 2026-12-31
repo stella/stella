@@ -26,7 +26,7 @@ import {
   resolveWorkspaceKanbanSubgroup,
   windowIncludesAssignees,
   workspaceKanbanSchema,
-} from "./kanban-view.logic";
+} from "../../../routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.logic";
 
 const entity = (
   entityId: string,

@@ -178,6 +178,7 @@ const provisionAnchor = ({
         slug: "test-act",
         versionValidFrom: "2026-01-01",
       },
+      windowEnd: { type: "open" },
       payload: {
         anchorId,
         documentId,
@@ -330,6 +331,29 @@ describe("provision wording below decision paragraphs", () => {
       for (const card of cards) {
         expect(card.classList.contains(token)).toBe(true);
       }
+    }
+  });
+
+  test("a citation shows the stated limit without claiming force", async () => {
+    const view = await renderDecision(
+      true,
+      anchors.map((anchor) => ({
+        ...anchor,
+        target: {
+          ...anchor.target,
+          windowEnd: { type: "stated-until", on: "2027-01-01" } as const,
+        },
+      })),
+    );
+    const cards = view.container.querySelectorAll(
+      '[data-slot="provision-card"]',
+    );
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card.textContent).toContain(
+        "from Jan 1, 2026, stated until Jan 1, 2027",
+      );
+      expect(card.textContent).not.toContain(WORDING_VERSION_LABEL);
     }
   });
 
@@ -592,6 +616,7 @@ const citationAnchor = ({
         slug: "test-act",
         versionValidFrom,
       },
+      windowEnd: { type: "open" },
       payload: {
         anchorId,
         documentId: id,

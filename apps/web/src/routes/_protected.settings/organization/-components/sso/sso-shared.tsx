@@ -8,6 +8,7 @@ import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
+import { useFormatter } from "@/i18n/formatting-context";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 import { SsoOrganizationLinePending } from "@/routes/_protected.settings/-organization.sso.pending";
 
@@ -91,6 +92,19 @@ export const CopyValueField = ({ label, note, value }: CopyValueFieldProps) => (
   </div>
 );
 
+/** Under a settings list that has more entries than the page shows. */
+export const SsoListTruncated = ({ shown }: { shown: number }) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  return (
+    <p className="text-muted-foreground text-sm">
+      {t("common.listTruncated", {
+        count: format.number(shown),
+      })}
+    </p>
+  );
+};
+
 type WizardStepProps = {
   /** The step's content: its guide, fields and values. */
   children: ReactNode;
@@ -143,7 +157,7 @@ export const SsoOrganizationLine = ({
     return <SsoOrganizationLinePending />;
   }
   return (
-    <p className={cn("text-muted-foreground text-sm", className)}>
+    <p className={cn("text-muted-foreground text-sm wrap-anywhere", className)}>
       {t.rich("settings.organization.sso.organizationLine", {
         organization: organizationName,
         b: (chunks) => (

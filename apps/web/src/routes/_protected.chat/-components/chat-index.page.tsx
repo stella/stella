@@ -1,9 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -14,7 +13,11 @@ import { CHAT_SEND_INTENT } from "@stll/api-contract/chat-send-intent";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
 import { NewChatIcon, PinIcon, PlusIcon } from "@stll/ui/icons";
 import {
   LANDING_ROW_CLASS,
@@ -37,10 +40,7 @@ import type {
   ChatInputDraft,
   ChatSendOutcome,
 } from "@/components/chat-editor-provider";
-import {
-  composerStoredMarkdown,
-  composerText,
-} from "@/components/chat-editor-source";
+import { composerText } from "@/components/chat-editor-source";
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
@@ -51,12 +51,15 @@ import {
   useOpenChatThreadDecision,
 } from "@/components/chat/chat-thread-decision";
 import { ChatThreadOriginPrefix } from "@/components/chat/chat-thread-origin-prefix";
+import { ChatDictationHandoff } from "@/components/chat/dictation-handoff";
 import { McpReconnectNotice } from "@/components/chat/mcp-reconnect-notice";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
+import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -67,6 +70,10 @@ import {
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
 import {
+  holdNewChatDraft,
+  openNewChatDraft,
+} from "@/features/chat/new-chat-draft";
+import {
   invalidateGroupedChatThreads,
   listChatHistoryItems,
   mergeGroupedChatThreadPages,
@@ -76,28 +83,26 @@ import { TeamAvatars } from "@/features/workspaces/team-avatars";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { ChatAnonymizationLayer } from "@/lib/anonymize/use-chat-anonymization-layer";
-import { api } from "@/lib/api";
-import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { optionalReadonlyArray } from "@/lib/arrays";
 import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
+import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { usePinnedStore } from "@/lib/pinned-store";
-import type { ChatPrompt } from "@/lib/prompts/types";
 import { useSuggestedSkills } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
-import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
@@ -191,19 +196,27 @@ const MatterColleagues = ({
 
 export function ChatIndexPage() {
   const t = useTranslations();
+  const dictation = use(ChatDictationHandoff);
   const { focusThread } = useChatEditorManager();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const threadIdRef = useRef<ChatThreadRef["threadId"] | null>(null);
-  threadIdRef.current ??= createChatThreadId();
-  // `/new` rotates the ref above; bump a render so `threadRef` (and the
-  // composer bound to it via `useChatEditor`) rebind to the fresh id instead
-  // of staying on the abandoned draft.
-  const [, rotateDraftThread] = useState(0);
-  // oxlint-disable-next-line react/refs -- draft-thread identity held in a ref and rotated imperatively (each rotation is paired with rotateDraftThread to force the dependent render); reading the current id here to derive this render's threadRef and query key is intentional
-  const draftThreadId = threadIdRef.current;
+  const activeOrganizationId = protectedRouteApi.useRouteContext({
+    select: (ctx) => ctx.user.activeOrganizationId,
+  });
+  const userId = protectedRouteApi.useRouteContext({
+    select: (ctx) => ctx.user.id,
+  });
+  // Each person has one in each organization; `/new` starts another.
+  const [newChat, setNewChat] = useKeyedState(
+    `${activeOrganizationId}:${userId}`,
+    () => openNewChatDraft(activeOrganizationId),
+  );
+  const draftThreadId = newChat.threadId;
+  useExternalSyncEffect(() => {
+    holdNewChatDraft(activeOrganizationId, draftThreadId);
+  }, [activeOrganizationId, draftThreadId]);
   const threadRef: ChatThreadRef = {
     scope: "global",
     threadId: draftThreadId,
@@ -211,16 +224,9 @@ export function ChatIndexPage() {
   const controller = useChatEditor({
     threadRef,
   });
-  const suggestedSkills = useSuggestedSkills();
   const pinnedOrder = usePinnedStore((s) => s.pinnedOrder);
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
-  const activeOrganizationId = protectedRouteApi.useRouteContext({
-    select: (ctx) => ctx.user.activeOrganizationId,
-  });
-  const userId = protectedRouteApi.useRouteContext({
-    select: (ctx) => ctx.user.id,
-  });
   const workspacesDataQuery = useQuery(
     workspacesNavigationOptions({
       organizationId: activeOrganizationId,
@@ -239,13 +245,20 @@ export function ChatIndexPage() {
     groupedThreadPagesView.type === "items"
       ? groupedThreadPagesView.items
       : undefined;
-  const groupedThreads = useMemo(
-    () => mergeGroupedChatThreadPages(groupedThreadPages?.pages),
-    [groupedThreadPages?.pages],
-  );
+  const groupedThreads = mergeGroupedChatThreadPages(groupedThreadPages?.pages);
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
-  const [contextMatterIds, setContextMatterIds] = useState<string[]>([]);
+  // Kept with the chat's draft, so they come back with its text.
+  const contextMatterIds = [
+    ...optionalReadonlyArray(useDraftMatters(getChatThreadKey(threadRef))),
+  ];
+  const setContextMatterIds = (matterIds: readonly string[]) => {
+    const threadKey = getChatThreadKey(threadRef);
+    const { changeDraftMatters, holdDraftMatters } =
+      useChatDraftStore.getState();
+    holdDraftMatters(threadKey, matterIds);
+    changeDraftMatters(threadKey, matterIds);
+  };
   const { draftMetaView, draftMetaQueryKey, holdDraftMeta } = useChatDraftMeta({
     activeOrganizationId,
     threadRef,
@@ -264,6 +277,20 @@ export function ChatIndexPage() {
     queryKey: draftMetaQueryKey,
     holdRead: holdDraftMeta,
   });
+  const skillChat = {
+    contextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch:
+      chatDraftMeta === undefined
+        ? null
+        : {
+            available: chatDraftMeta.webSearchAvailable,
+            enabled: chatDraftMeta.webSearchEnabled,
+          },
+  };
+  const suggestedSkills = useSuggestedSkills(skillChat);
   const sendGate = useChatSendGate(composerModels);
   // The capability set `ChatThreadPage` passes, so the runtime the first
   // send registers is the one the thread page reattaches to. It answers for
@@ -286,18 +313,19 @@ export function ChatIndexPage() {
     (state) => state.enabledPreference,
   );
   const analytics = useAnalytics();
-  const { mutate: seedDraftWebSearch } = useMutation({
+  const { mutate: seedDraftWebSearch } = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Changes one setting of a chat no list shows yet; the seed reads it again.",
+    },
     mutationFn: async () =>
-      await invokeCapability("chat.threads.update", async (request) =>
-        unwrapApiResponse(
-          await api.chat
-            .threads({
-              threadId: toSafeId<"chatThread">(
-                threadIdRef.current ?? createChatThreadId(),
-              ),
-            })
-            .patch({ webSearchEnabled: true }, { ...request, query: {} }),
-        ),
+      await writeChatWebSearch(
+        {
+          scope: "global",
+          threadId: draftThreadId,
+        },
+        true,
       ),
     onError: (error) => {
       analytics.captureError(error, {
@@ -309,9 +337,9 @@ export function ChatIndexPage() {
   const seededDraftRef = useRef<string | null>(null);
   const seedingDraftRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
-    const threadId = threadIdRef.current;
+    const { origin, threadId } = newChat;
     if (
-      threadId === null ||
+      origin === "kept" ||
       seededDraftRef.current === threadId ||
       seedingDraftRef.current === threadId
     ) {
@@ -351,54 +379,50 @@ export function ChatIndexPage() {
     chatDraftMeta?.webSearchAvailable,
     chatDraftMeta?.webSearchEnabled,
     enabledPreference,
+    newChat,
     queryClient,
     seedDraftWebSearch,
   ]);
 
-  const pinnedMatters = useMemo(() => {
-    const workspaceById = new Map<string, PinnedMatter>();
-    if (workspaces) {
-      for (const workspace of workspaces) {
-        workspaceById.set(workspace.id, {
-          status: workspace.status,
-          color: workspace.color,
-          id: workspace.id,
-          lastActivityAt: workspace.lastActivityAt,
-          name: workspace.name,
-          client: workspace.client,
-        });
-      }
-    }
-    const matters: PinnedMatter[] = [];
-    for (const workspaceId of pinnedOrder) {
-      const workspace = workspaceById.get(workspaceId);
-      if (workspace) {
-        matters.push(workspace);
-      }
-    }
-    return matters.slice(0, 5);
-  }, [pinnedOrder, workspaces]);
-
-  const lastAccessedMatters = useMemo(() => {
-    if (!workspaces) {
-      return [];
-    }
-    return workspaces
-      .toSorted(
-        (left, right) =>
-          new Date(right.lastActivityAt).getTime() -
-          new Date(left.lastActivityAt).getTime(),
-      )
-      .slice(0, 5)
-      .map((workspace) => ({
+  const workspaceById = new Map<string, PinnedMatter>();
+  if (workspaces) {
+    for (const workspace of workspaces) {
+      workspaceById.set(workspace.id, {
         status: workspace.status,
         color: workspace.color,
         id: workspace.id,
         lastActivityAt: workspace.lastActivityAt,
         name: workspace.name,
         client: workspace.client,
-      }));
-  }, [workspaces]);
+      });
+    }
+  }
+  const foundPinnedMatters: PinnedMatter[] = [];
+  for (const workspaceId of pinnedOrder) {
+    const workspace = workspaceById.get(workspaceId);
+    if (workspace) {
+      foundPinnedMatters.push(workspace);
+    }
+  }
+  const pinnedMatters = foundPinnedMatters.slice(0, 5);
+
+  const lastAccessedMatters = workspaces
+    ? workspaces
+        .toSorted(
+          (left, right) =>
+            new Date(right.lastActivityAt).getTime() -
+            new Date(left.lastActivityAt).getTime(),
+        )
+        .slice(0, 5)
+        .map((workspace) => ({
+          status: workspace.status,
+          color: workspace.color,
+          id: workspace.id,
+          lastActivityAt: workspace.lastActivityAt,
+          name: workspace.name,
+          client: workspace.client,
+        }))
+    : [];
 
   const visibleMatters =
     pinnedMatters.length > 0 ? pinnedMatters : lastAccessedMatters;
@@ -418,10 +442,7 @@ export function ChatIndexPage() {
       ? t("chat.landing.pinnedMatters")
       : t("chat.landing.lastAccessedMatters");
 
-  const recentChats = useMemo(
-    () => listChatHistoryItems(groupedThreads).slice(0, 5),
-    [groupedThreads],
-  );
+  const recentChats = listChatHistoryItems(groupedThreads).slice(0, 5);
   const openChatThreadDecision = useOpenChatThreadDecision();
   const openDecisionChatOnClick =
     (chat: ChatHistoryItem) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -429,11 +450,6 @@ export function ChatIndexPage() {
     };
   const storedMatterColor = (workspaceId: string) =>
     workspaces?.find(({ id }) => id === workspaceId)?.color ?? null;
-
-  const selectPrompt = (prompt: ChatPrompt) => {
-    controller.setContent(composerStoredMarkdown(prompt.body));
-    controller.focus();
-  };
 
   const handleSubmit = async (
     draft: ChatInputDraft,
@@ -446,8 +462,14 @@ export function ChatIndexPage() {
           return;
         }
         controller.setContent(composerText(""));
-        threadIdRef.current = createChatThreadId();
-        rotateDraftThread((value) => value + 1);
+        const threadId = startChatThread();
+        useChatDraftStore
+          .getState()
+          .holdDraftMatters(
+            getChatThreadKey({ scope: "global", threadId }),
+            contextMatterIds,
+          );
+        setNewChat({ origin: "new", threadId });
       },
       "rename-chat": () => {
         // Nothing persisted to rename yet: this composer only ever holds an
@@ -495,6 +517,7 @@ export function ChatIndexPage() {
         notifyNewThreadHandoffError(handoff.error);
         return CHAT_SEND_KEPT;
       }
+      dictation?.send(threadRef.threadId);
       await navigate({
         to: "/chat/$threadId",
         params: { threadId: threadRef.threadId },
@@ -573,6 +596,7 @@ export function ChatIndexPage() {
       return CHAT_SEND_KEPT;
     }
 
+    dictation?.send(threadRef.threadId);
     await navigate({
       to: "/chat/$threadId",
       params: {
@@ -621,19 +645,7 @@ export function ChatIndexPage() {
               hasSentMessages: false,
               hasSentOrQueuedMessages: false,
             }}
-            skillChat={{
-              contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch:
-                chatDraftMeta === undefined
-                  ? null
-                  : {
-                      available: chatDraftMeta.webSearchAvailable,
-                      enabled: chatDraftMeta.webSearchEnabled,
-                    },
-            }}
+            skillChat={skillChat}
             skillsOrganizationId={activeOrganizationId}
             dock={
               chatDraftMeta === undefined ? (
@@ -763,7 +775,9 @@ export function ChatIndexPage() {
         heading: <ChatLandingSkillsHeading />,
         rows: (
           <ChatLandingSkillRows
-            onSelect={selectPrompt}
+            onSelect={(skill) =>
+              controller.selectPrompt({ type: "skill", skill })
+            }
             suggestions={suggestedSkills}
           />
         ),

@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import type { ContextMenuAction } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   AiActionIcon,
@@ -106,7 +107,7 @@ export const TemplateList = ({
   const t = useTranslations();
   const canCreateTemplate = usePermissions({ template: ["create"] });
   const templateActions = memberKnowledgeActions.useTemplateActions();
-  const assignCategory = useAssignTemplateCategory();
+  const assignCategory = useAssignTemplateCategory(source.templates);
   const [discovering, setDiscovering] = useState(false);
   const [createCategoryOpen, setCreateCategoryOpen] = useState(false);
   const categoryLabels = useTemplateCategoryLabels();
@@ -454,19 +455,26 @@ const MemberTemplateRow = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={deleting}
-              disabledReason={t("common.deleting")}
-              onClick={() => {
-                detached(handleDelete(), "template-list.delete");
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  disabled={deleting}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => {
+                    detached(handleDelete(), "template-list.delete");
+                  }}
+                  variant="destructive"
+                >
+                  {t("common.delete")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -508,7 +516,7 @@ const MemberTemplateRow = ({
 
 /** Assigns (or clears, when `categoryId` is null) a template's category.
  *  Mirrors the tag/guidance saves: same POST endpoint, single-field body. */
-const useAssignTemplateCategory = () => {
+const useAssignTemplateCategory = (templates: readonly KnowledgeTemplate[]) => {
   const t = useTranslations();
   const updateTemplate = useUpdateTemplate();
 
@@ -517,6 +525,9 @@ const useAssignTemplateCategory = () => {
       async () =>
         await updateTemplate({
           templateId,
+          version: {
+            current: templates.find((row) => row.id === templateId)?.updatedAt,
+          },
           patch: {
             categoryId:
               categoryId === null

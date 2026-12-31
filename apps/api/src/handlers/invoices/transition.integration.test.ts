@@ -130,6 +130,49 @@ describe("invoice transition integration", () => {
     expect(await readInvoiceStatus(invoiceId)).toBe(INVOICE_STATUS.FINALIZED);
   });
 
+  test.each([
+    { action: "finalize", from: INVOICE_STATUS.DRAFT },
+    { action: "send", from: INVOICE_STATUS.FINALIZED },
+    { action: "revert_to_draft", from: INVOICE_STATUS.FINALIZED },
+    { action: "void", from: INVOICE_STATUS.FINALIZED },
+  ] as const)(
+    "refuses to $action an invoice edited since the caller read it",
+    async ({ action, from }) => {
+      const invoiceId = await seedInvoice({ status: from });
+      const seen = await readInvoiceVersion(invoiceId);
+      if (from === INVOICE_STATUS.DRAFT) {
+        const context = createContext({ action, auditEvents: [], invoiceId });
+        expect(
+          await updateInvoice.handler({
+            ...context,
+            body: { notes: "Edited by a colleague" },
+          }),
+        ).toEqual({ id: invoiceId });
+      } else {
+        await testDb
+          .update(invoices)
+          .set({ notes: "Edited by a colleague" })
+          .where(eq(invoices.id, invoiceId));
+      }
+      const auditEvents: AuditEvent[] = [];
+
+      const stale = await runTransition(invoiceId, action, auditEvents, seen);
+
+      expect(stale).toMatchObject({
+        code: 409,
+        response: { code: "version_conflict" },
+      });
+      expect(await readInvoiceStatus(invoiceId)).toBe(from);
+      expect(auditEvents).toEqual([]);
+
+      const current = await readInvoiceVersion(invoiceId);
+      expect(
+        await runTransition(invoiceId, action, auditEvents, current),
+      ).toEqual({ id: invoiceId });
+      expect(await readInvoiceStatus(invoiceId)).not.toBe(from);
+    },
+  );
+
   test("finalizes a reverse charge only with the buyer's VAT ID", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
     await testDb.insert(invoiceLines).values({
@@ -1056,14 +1099,14 @@ const runTransition = async (
   invoiceId: SafeId<"invoice">,
   action: TransitionCtx["body"]["action"],
   auditEvents: AuditEvent[] = [],
-) =>
-  await transitionInvoice.handler(
-    createContext({
-      action,
-      auditEvents,
-      invoiceId,
-    }),
-  );
+  expectedUpdatedAt?: string,
+) => {
+  const context = createContext({ action, auditEvents, invoiceId });
+  return await transitionInvoice.handler({
+    ...context,
+    body: { ...context.body, expectedUpdatedAt },
+  });
+};
 
 const createContext = ({
   action,
@@ -1106,6 +1149,15 @@ const createContext = ({
     user: { id: ids.userA1 },
     workspaceId: ids.wsA1,
   });
+};
+
+/** The version as `invoices.get` states it. */
+const readInvoiceVersion = async (invoiceId: SafeId<"invoice">) => {
+  const row = await testDb.query.invoices.findFirst({
+    where: { id: { eq: invoiceId } },
+    columns: { updatedAt: true },
+  });
+  return (row ?? panic("The invoice exists")).updatedAt.toISOString();
 };
 
 const readInvoiceStatus = async (invoiceId: SafeId<"invoice">) => {

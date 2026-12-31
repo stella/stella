@@ -43,11 +43,6 @@ export default {
           "Revalidates the locked member role immediately before persisting an explicit memory.",
       },
       {
-        path: "apps/api/src/lib/flows/start-automated-flow-run.ts",
-        reason:
-          "Revalidates the definition author's current role before scheduling a durable run.",
-      },
-      {
         path: "apps/api/src/lib/data-export/stored-export-access.ts",
         reason:
           "Revalidates the reader's current role before a stored organization export is read, listed, downloaded or replayed.",

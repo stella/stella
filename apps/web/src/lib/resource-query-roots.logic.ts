@@ -7,6 +7,11 @@ export const contactsQueryRoot = () => ["contacts"] as const;
 export const mcpQueryRoot = () => ["mcp"] as const;
 
 export const organizationQueryRoot = () => ["organization"] as const;
+export const organizationListKey = (userId: string) => [
+  ...organizationQueryRoot(),
+  "list",
+  userId,
+];
 
 export const organizationSettingsQueryRoot = () =>
   ["organization-settings"] as const;
@@ -31,9 +36,6 @@ export const allExpensesQueryRoot = () => ["expenses"] as const;
 
 export const expensesQueryRoot = (workspaceId: string) =>
   [...allExpensesQueryRoot(), workspaceId] as const;
-
-export const flowRunsQueryRoot = (workspaceId: string) =>
-  ["flow-runs", workspaceId] as const;
 
 export const allInvoicesQueryRoot = () => ["invoices"] as const;
 

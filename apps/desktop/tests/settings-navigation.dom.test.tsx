@@ -77,10 +77,11 @@ const ACCOUNT = {
 const INTERNAL_ERROR = "clipboard handle unavailable (os error 5)";
 
 type Native = {
+  account?: DesktopAccountSnapshot;
   activity?: boolean;
   dictation?: DictationAccess;
   /** What each attempt to delete the account's files answers, in order. */
-  files?: ("erased" | "left" | Promise<"erased" | "left">)[];
+  files?: ("full" | "erased" | "left" | Promise<"erased" | "left">)[];
   /** How the system answers a support action: `false` when it refused, or
    *  the native command's own untranslated error. */
   support?: "done" | "refused" | "failed";
@@ -92,6 +93,7 @@ type Native = {
 
 /** The native side of a linked account; features as `native` says. */
 const renderApp = async ({
+  account = ACCOUNT,
   activity = false,
   dictation = "unavailable",
   files = [],
@@ -107,10 +109,15 @@ const renderApp = async ({
       commands.push(command);
       switch (command) {
         case "account_get_state":
-          return ACCOUNT;
+          return account;
         case "account_disconnect":
-        case "account_erase_left_files":
-          return (await answers.shift()) ?? "erased";
+        case "account_erase_left_files": {
+          const answer = await answers.shift();
+          if (answer === "full") {
+            throw new Error("disconnect_storage_full");
+          }
+          return answer ?? "erased";
+        }
         case "get_state":
           return snapshot === "ready"
             ? APP_STATE
@@ -313,6 +320,20 @@ test("General holds the account as one row, the app settings and privacy", async
   ).toBeTruthy();
 });
 
+test("Reconnect opens browser approval without disconnecting the saved account", async () => {
+  const { commands, getByRole } = await renderApp({
+    account: { status: "reconnectRequired", server: ACCOUNT.server },
+  });
+  await act(async () => {
+    getByRole("button", { name: defaultMessages.settings.reconnect }).click();
+  });
+  expect(commands).toContain("open_stella_account");
+  expect(commands).not.toContain("account_disconnect");
+  expect(
+    getByRole("button", { name: defaultMessages.settings.reconnect }),
+  ).toBeTruthy();
+});
+
 test("Disconnect asks before it takes this computer off the account", async () => {
   const { commands, getAllByRole, getByRole } = await renderApp({});
   const { settings, activity } = defaultMessages;
@@ -339,6 +360,34 @@ test("Disconnect asks before it takes this computer off the account", async () =
   await waitFor(() => {
     expect(commands).toContain("account_disconnect");
   });
+});
+
+test("Disconnect explains how to free space and accepts the next press", async () => {
+  const { commands, getAllByRole, getByRole, queryByRole } = await renderApp({
+    files: ["full", "erased"],
+  });
+  const { settings } = defaultMessages;
+  const button = { name: settings.disconnect };
+  const question = { name: settings.disconnectTitle };
+  const [disconnect] = getAllByRole("button", button);
+  if (!disconnect) {
+    throw new TypeError("Disconnect is not shown");
+  }
+  fireEvent.click(disconnect);
+  const dialog = getByRole("alertdialog", question);
+  fireEvent.click(within(dialog).getByRole("button", button));
+  await waitFor(() => {
+    expect(dialog.textContent).toContain(
+      "There isn't enough space on this computer to finish. Free some space, then try again.",
+    );
+  });
+  fireEvent.click(within(dialog).getByRole("button", button));
+  await waitFor(() => {
+    expect(queryByRole("alertdialog", question)).toBeNull();
+  });
+  expect(
+    commands.filter((command) => command === "account_disconnect"),
+  ).toHaveLength(2);
 });
 
 test("Disconnect says when files stay on this computer, until they are gone", async () => {
@@ -481,6 +530,37 @@ test("a link to a coding agent opens AI and agents and brings its card into view
       expect(document.activeElement).toBe(card);
     });
     expect(scrolled.filter(Boolean)).toEqual(["agents-claude-code"]);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});
+
+test("a notification row focus opens AI and agents at that row without starting sign-in", async () => {
+  const scrolled: string[] = [];
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
+    scrolled.push(this.dataset["settingsTarget"] ?? "");
+  };
+  try {
+    const { commands, findByText, nav } = await renderApp({});
+
+    await act(async () => {
+      await emit("activate-tab", { tab: "agents", focus: "row-codex" });
+    });
+
+    expect(currentEntries(nav)).toEqual([
+      { current: "page", name: pages.agents },
+    ]);
+    const card = (
+      await findByText(defaultMessages.agentSubscriptions.chatGpt)
+    ).closest<HTMLElement>("[data-settings-target]");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(card);
+    });
+    expect(scrolled.filter(Boolean)).toEqual(["agents-codex"]);
+    // Unlike a deep link ("codex"), focusing a row from a notification must
+    // not auto-open a browser sign-in flow.
+    expect(commands).not.toContain("chatgpt_auth_start");
   } finally {
     HTMLElement.prototype.scrollIntoView = original;
   }

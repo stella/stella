@@ -48,10 +48,13 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { DESKTOP_FOOTER_HEIGHT } from "../shared/DesktopSidebarFooter";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
 import { WindowDragRegion } from "../shared/WindowDragRegion";
@@ -101,6 +104,10 @@ import type {
   Kept,
   PutRequest,
 } from "./transcribe-history";
+import {
+  PANE_HEADER_HEIGHT,
+  RECORDING_HEADER_HEIGHT,
+} from "./transcribe-layout";
 import {
   formatTimestamp,
   isFileChoice,
@@ -290,6 +297,13 @@ const TranscribeApp = () => {
   });
   const { pieces, finished, clearProgress } = useTranscribeProgress();
 
+  const outcome =
+    session === null
+      ? null
+      : (finished.find((entry) => entry.job === session.job) ?? null);
+  const { guardRecording, recordingView, deleteQuestion, unsaved } =
+    useUnsavedRecording(session, outcome);
+
   /** Ends the session the window shows, once its transcript is kept. */
   const endSession = () => {
     if (session !== null) {
@@ -308,7 +322,14 @@ const TranscribeApp = () => {
     }
     // A new transcription starts once the last one has ended.
     if (next.kind === "new" && session !== null) {
-      endSession();
+      guardRecording(
+        () => {
+          endSession();
+          setOpened({ kind: "current" });
+        },
+        () => undefined,
+      );
+      return;
     }
     setOpened({ kind: "current" });
   };
@@ -399,6 +420,7 @@ const TranscribeApp = () => {
     desk,
     options,
     writers,
+    guardRecording,
     autoStartLive: snapshot?.autoStartLive === true,
     canAutoStart:
       usableFor({ snapshot, destination, model }) && !hasRunningSession,
@@ -412,10 +434,6 @@ const TranscribeApp = () => {
     onKept: setSessionKept,
   });
 
-  const outcome =
-    session === null
-      ? null
-      : (finished.find((entry) => entry.job === session.job) ?? null);
   const keptId =
     session !== null && sessionKept?.job === session.job
       ? sessionKept.id
@@ -490,22 +508,24 @@ const TranscribeApp = () => {
       {shown.kind === "past" ? (
         <PastTranscript id={shown.id} key={shown.id} writers={writers} />
       ) : null}
-      {shown.kind === "new" ? startContent : null}
+      {shown.kind === "new" ? (
+        <div className="row-span-3 flex min-h-0 flex-col">{startContent}</div>
+      ) : null}
       {session === null ? null : (
         // Kept while another transcript is shown, so its transcription and
         // cleanup run on.
-        <div
-          className={showsSession ? "flex min-h-0 flex-1 flex-col" : "hidden"}
-        >
-          <LiveScreen
-            key={session.job}
-            onAnother={() => {
-              void go({ kind: "new" });
-            }}
-            outcome={outcome}
-            pieces={pieces.filter((piece) => piece.job === session.job)}
-            session={session}
-          />
+        <div className={showsSession ? "contents" : "hidden"}>
+          {recordingView ?? (
+            <LiveScreen
+              key={session.job}
+              onAnother={() => {
+                void go({ kind: "new" });
+              }}
+              outcome={outcome}
+              pieces={pieces.filter((piece) => piece.job === session.job)}
+              session={session}
+            />
+          )}
         </div>
       )}
       <DeleteTranscriptDialog
@@ -524,7 +544,13 @@ const TranscribeApp = () => {
         open={held.held}
         retryable={held.retryable}
       />
-      <TranscribeCloseGuard report={report} writers={writers} />
+      <TranscribeCloseGuard
+        guardRecording={guardRecording}
+        unsavedRecording={unsaved}
+        report={report}
+        writers={writers}
+      />
+      {deleteQuestion}
     </Shell>
   );
 };
@@ -573,6 +599,7 @@ type LiveRecordingStartArgs = {
   desk: StartDesk;
   options: { current: StartOptions };
   writers: HistoryWriters;
+  guardRecording: (proceed: () => void, cancel: () => void) => void;
   autoStartLive: boolean;
   canAutoStart: boolean;
   reloadModel: () => void;
@@ -585,6 +612,7 @@ const useLiveRecordingStart = ({
   desk,
   options,
   writers,
+  guardRecording,
   autoStartLive,
   canAutoStart,
   reloadModel,
@@ -615,7 +643,11 @@ const useLiveRecordingStart = ({
       }),
     );
     if (Result.isError(result)) {
-      desk.send({ type: "liveFailed" });
+      desk.send(
+        result.error.cause === "lidClosed"
+          ? { type: "liveFailed", reason: "lidClosed" }
+          : { type: "liveFailed" },
+      );
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -647,7 +679,12 @@ const useLiveRecordingStart = ({
 
   const onLiveRequested = useLatestCallback(() => {
     if (canAutoStart) {
-      void startLive();
+      guardRecording(
+        () => {
+          void startLive();
+        },
+        () => undefined,
+      );
     } else {
       pendingTrayLive.current = true;
     }
@@ -681,12 +718,17 @@ const useLiveRecordingStart = ({
       if (shouldStartFromTray) {
         pendingTrayLive.current = false;
       }
-      void startLive();
+      guardRecording(
+        () => {
+          void startLive();
+        },
+        () => undefined,
+      );
     }, 0);
     return () => {
       globalThis.clearTimeout(timer);
     };
-  }, [autoStartLive, canAutoStart, startLive]);
+  }, [autoStartLive, canAutoStart, guardRecording, startLive]);
 
   return { startLive };
 };
@@ -907,9 +949,13 @@ const Shell = ({
   <main className="bg-background text-foreground flex h-dvh flex-col">
     <WindowDragRegion />
     <WindowBar />
-    <div className="flex min-h-0 flex-1">
+    {/* Both footers share the last track. A longer translation or error
+        expands both sides without moving either header. */}
+    <div className="grid min-h-0 flex-1 grid-cols-[16rem_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
       {sidebar}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {/* Keep the content footer directly on this grid. WebKit undercounts
+          a wrapped second alert when measuring through a nested subgrid. */}
+      {children}
     </div>
   </main>
 );
@@ -924,7 +970,7 @@ const PaneFailed = ({
 }) => {
   const t = useTranslations("transcribe");
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
+    <div className="row-span-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-7 py-6 text-center">
       <p className="text-destructive max-w-md text-sm text-pretty" role="alert">
         {message}
       </p>
@@ -987,6 +1033,7 @@ const ChooseScreen = ({
   liveStart: StartDeskState["live"];
 }) => {
   const t = useTranslations("transcribe");
+  const tDictationNotice = useTranslations("dictation.notice");
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [chooseFailed, setChooseFailed] = useState(false);
@@ -1125,13 +1172,30 @@ const ChooseScreen = ({
             </PopoverPopup>
           </Popover>
         </div>
-        {liveStart === "failed" ? (
-          <p
-            className="text-destructive max-w-md text-xs text-pretty"
-            role="alert"
-          >
-            {t("live.failed")}
-          </p>
+        {liveStart === "failed" || liveStart === "lidClosed" ? (
+          <div className="flex max-w-md flex-col items-center gap-2">
+            <p className="text-destructive text-xs text-pretty" role="alert">
+              {liveStart === "lidClosed"
+                ? tDictationNotice("lidClosedBody")
+                : t("live.failed")}
+            </p>
+            {liveStart === "lidClosed" ? (
+              <Button
+                className="relative z-10"
+                onClick={() => {
+                  invoke("transcribe_open_settings", {
+                    target: "microphone",
+                  }).catch((error: unknown) => {
+                    report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, error);
+                  });
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {tDictationNotice("chooseMicrophone")}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {notice.type === "refused" ? (
           <p
@@ -1229,7 +1293,13 @@ const DestinationNote = ({
 }) => {
   const t = useTranslations("transcribe");
   const dictationT = useTranslations("dictation.destination");
-  if (destination === "local" && !localReady) {
+  if (
+    destination === "local" &&
+    !localReady &&
+    (cloudAccess !== "available" ||
+      model.status !== "ready" ||
+      !model.model.provider?.trim())
+  ) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "available"
@@ -1238,7 +1308,7 @@ const DestinationNote = ({
       </p>
     );
   }
-  if (destination === "local") {
+  if (destination === "local" && localReady) {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
         {cloudAccess === "managed"
@@ -1262,23 +1332,28 @@ const DestinationNote = ({
   if (model.status === "loading") {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescription")}
+        {t("destination.loadingModel")}
       </p>
     );
   }
   const { displayName, provider, retainsData } = model.model;
   return (
     <>
-      <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescriptionModel", { model: displayName })}
-      </p>
       {retainsData ? (
-        <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
-          <TriangleAlertIcon
-            aria-hidden="true"
-            className="mt-px size-3.5 shrink-0"
-          />
-          {t("destination.retainsData", { provider: provider ?? displayName })}
+        <AudioRetentionWarning model={model.model} recording />
+      ) : (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {provider?.trim()
+            ? t("destination.cloudDescriptionProvider", {
+                model: displayName,
+                provider,
+              })
+            : t("destination.cloudDescriptionModel", { model: displayName })}
+        </p>
+      )}
+      {!localReady ? (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("destination.localMissing")}
         </p>
       ) : null}
     </>
@@ -1559,8 +1634,14 @@ const PastTranscript = ({
 
 /** The shape of an opened transcript while it is read. */
 const TranscriptLoading = () => (
-  <div aria-hidden="true" className="flex min-h-0 flex-1 flex-col">
-    <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
+  <div aria-hidden="true" className="row-span-3 flex min-h-0 flex-1 flex-col">
+    <div
+      data-recording-header=""
+      className={cn(
+        RECORDING_HEADER_HEIGHT,
+        "flex shrink-0 items-center gap-3 border-b px-7",
+      )}
+    >
       <RecordingTile size="small" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Skeleton className="h-3 w-56 rounded-full" />
@@ -1767,6 +1848,32 @@ const RestyleConfirm = ({ onClose, onConfirm }: RestyleConfirmProps) => {
   );
 };
 
+const RecordingName = ({
+  fileName,
+  meta,
+}: {
+  fileName: string;
+  meta: string;
+}) => (
+  <>
+    <RecordingTile size="small" />
+    <div className="min-w-0 flex-1">
+      <TruncatedText className="text-sm font-semibold" render={<bdi />}>
+        {fileName}
+      </TruncatedText>
+      <TruncatedText
+        className="text-muted-foreground mt-0.5 text-xs"
+        render={<p />}
+      >
+        {meta}
+      </TruncatedText>
+    </div>
+  </>
+);
+const PANE_HEADER = cn(
+  PANE_HEADER_HEIGHT,
+  "flex shrink-0 items-center gap-1 border-b ps-7 pe-2 lg:gap-2 lg:pe-4",
+);
 /** One transcript: the text beside its cleaned-up version, each with
  *  Copy and Save as, Save to matter, and the status row. */
 const TranscriptView = ({
@@ -1839,7 +1946,7 @@ const TranscriptView = ({
   };
   let cleanedStatus = "";
   if (cleanup.running && hasText) {
-    cleanedStatus = t("cleaned.running");
+    cleanedStatus = cleanup.busy ? t("cleaned.running") : t("cleaned.waiting");
   } else if (cleanup.failed > 0 && !editing.edited) {
     cleanedStatus = t("cleaned.failedCount", { count: cleanup.failed });
   }
@@ -1887,19 +1994,14 @@ const TranscriptView = ({
   };
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 border-b px-7 py-4">
-        <RecordingTile size="small" />
-        <div className="min-w-0 flex-1">
-          <TruncatedText className="text-sm font-semibold" render={<bdi />}>
-            {fileName}
-          </TruncatedText>
-          <TruncatedText
-            className="text-muted-foreground mt-0.5 text-xs"
-            render={<p />}
-          >
-            {meta.join(" · ")}
-          </TruncatedText>
-        </div>
+      <div
+        data-recording-header=""
+        className={cn(
+          RECORDING_HEADER_HEIGHT,
+          "flex shrink-0 items-center gap-3 border-b px-7",
+        )}
+      >
+        <RecordingName fileName={fileName} meta={meta.join(" · ")} />
         {matter === null ? null : (
           <Button
             disabled={reasons.save !== undefined}
@@ -1924,14 +2026,14 @@ const TranscriptView = ({
           aria-labelledby={rawTitleId}
           className="flex min-h-0 flex-col border-e"
         >
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div data-pane-header="" className={PANE_HEADER}>
             <Heading
-              className="flex-1"
+              className="min-w-0 flex-1"
               level={2}
               variant="label"
               id={rawTitleId}
             >
-              {t("result.transcriptTitle")}
+              <TruncatedText>{t("result.transcriptTitle")}</TruncatedText>
             </Heading>
             <PaneActions
               copyFormat={copyFormat}
@@ -1972,23 +2074,16 @@ const TranscriptView = ({
           aria-labelledby={cleanedTitleId}
           className="flex min-h-0 flex-col"
         >
-          <div className="@container flex h-11 shrink-0 items-center gap-2 border-b ps-7 pe-4">
+          <div data-pane-header="" className={cn(PANE_HEADER, "@container")}>
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <Heading
-                className="shrink-0 whitespace-nowrap"
+                className="min-w-0"
                 level={2}
                 variant="label"
                 id={cleanedTitleId}
               >
-                {t("cleaned.title")}
+                <TruncatedText>{t("cleaned.title")}</TruncatedText>
               </Heading>
-              <TruncatedText
-                aria-live="polite"
-                className="text-muted-foreground text-xs"
-                render={<span />}
-              >
-                {cleanedStatus}
-              </TruncatedText>
             </div>
             {editing.edited ? (
               <Button
@@ -2032,14 +2127,17 @@ const TranscriptView = ({
               saveOptions={saveOptions.cleaned}
             />
           </div>
+          <p
+            aria-live="polite"
+            data-cleanup-status=""
+            className="text-muted-foreground text-desc shrink-0 px-7 pt-3 leading-5 empty:pt-0"
+          >
+            {cleanedStatus}
+          </p>
           <ScrollArea className="min-h-0 flex-1">
             <div className="px-7 pt-5 pb-6">
               {hasText && cleanup.started ? (
-                <CleanedText
-                  cleanup={cleanup}
-                  editing={editing}
-                  transcribing={running}
-                />
+                <CleanedText cleanup={cleanup} editing={editing} />
               ) : null}
               {hasText && !cleanup.started ? offer : null}
             </div>
@@ -2162,7 +2260,11 @@ const StatusRow = ({
       };
       return (
         <div
-          className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
+          data-recording-footer=""
+          className={cn(
+            DESKTOP_FOOTER_HEIGHT,
+            "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
+          )}
           role="status"
         >
           <span className="text-foreground-strong-muted flex items-center gap-2 font-medium whitespace-nowrap">
@@ -2170,13 +2272,12 @@ const StatusRow = ({
             {liveLabel}
           </span>
           <DotScope
-            className="h-5 w-28 shrink-0"
+            className="h-6 min-w-0 flex-1"
             loudnessRef={loudnessRef}
             phase={
               stopping ? DOT_SCOPE_PHASES.finishing : DOT_SCOPE_PHASES.listening
             }
           />
-          <div className="flex-1" />
           <div className="flex items-center gap-2">
             <Button
               disabled={stopping || togglingPause}
@@ -2210,7 +2311,11 @@ const StatusRow = ({
     const share = progressShare(doneMs, totalMs);
     return (
       <div
-        className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
+        data-recording-footer=""
+        className={cn(
+          DESKTOP_FOOTER_HEIGHT,
+          "text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-2 text-xs",
+        )}
         role="status"
       >
         <span className="text-foreground-strong-muted whitespace-nowrap tabular-nums">
@@ -2248,8 +2353,17 @@ const StatusRow = ({
     );
   }
   return (
-    <div className="flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs">
-      <div className="min-w-0 flex-1" role="status">
+    <div
+      data-recording-footer=""
+      className={cn(
+        DESKTOP_FOOTER_HEIGHT,
+        "grid shrink-0 items-center gap-x-3 gap-y-2 border-t px-7 py-2 text-xs wrap-anywhere",
+        historyProblem === null
+          ? "grid-cols-[minmax(0,1fr)_auto]"
+          : "grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]",
+      )}
+    >
+      <div className="min-w-0" role="status">
         <OutcomeLine
           actionFailed={actionFailed}
           doneMs={doneMs}
@@ -2259,7 +2373,7 @@ const StatusRow = ({
         />
       </div>
       {historyProblem === null ? null : (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 max-lg:col-span-2 max-lg:row-start-2">
           <p className="text-destructive flex gap-1.5" role="alert">
             <TriangleAlertIcon
               aria-hidden="true"
@@ -2277,11 +2391,165 @@ const StatusRow = ({
         </div>
       )}
       {onAnother === undefined ? null : (
-        <Button onClick={onAnother} size="xs" variant="ghost">
+        <Button
+          className="justify-self-start"
+          onClick={onAnother}
+          size="xs"
+          variant="ghost"
+        >
           {t("progress.another")}
         </Button>
       )}
     </div>
+  );
+};
+
+const useUnsavedRecording = (
+  session: Session | null,
+  outcome: Finished | null,
+) => {
+  const t = useTranslations("transcribe");
+  const recordingOffer =
+    session?.source === "live" &&
+    (outcome?.outcome === "failed" || outcome?.outcome === "done") &&
+    outcome.recording === true
+      ? outcome
+      : null;
+  const [savedJob, setSavedJob] = useState<number | null>(null);
+  const unsaved = recordingOffer !== null && recordingOffer.job !== savedJob;
+  const [deletion, setDeletion] = useState<{
+    proceed: () => void;
+    cancel: () => void;
+  } | null>(null);
+  const guardRecording = useLatestCallback(
+    (proceed: () => void, cancel: () => void, onQuestion?: () => void) => {
+      if (!unsaved) {
+        proceed();
+      } else if (deletion === null) {
+        onQuestion?.();
+        setDeletion({ proceed, cancel });
+      } else {
+        cancel();
+      }
+    },
+  );
+
+  const recordingView =
+    session === null || recordingOffer === null ? null : (
+      <SaveRecording
+        key={session.job}
+        fileName={session.file.name}
+        outcome={recordingOffer}
+        saved={savedJob === session.job}
+        onSaved={() => {
+          setSavedJob(session.job);
+        }}
+      />
+    );
+  const deleteQuestion = (
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("history.delete")}
+      describeFailure={() => t("history.deleteFailed")}
+      description={t("result.recordingUnsaved")}
+      onConfirm={async () => {
+        setDeletion(null);
+        deletion?.proceed();
+        return await Promise.resolve("keep-open" as const);
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          setDeletion(null);
+          deletion?.cancel();
+        }
+      }}
+      open={deletion !== null}
+      title={t("result.recordingDelete")}
+    />
+  );
+  return { guardRecording, recordingView, deleteQuestion, unsaved };
+};
+
+// Returning from history can mount the same result again. Only the first
+// presentation of a live failure should open the native dialog on its own.
+const offeredRecordings = new WeakSet<Finished>();
+
+const SaveRecording = ({
+  outcome,
+  fileName,
+  saved,
+  onSaved,
+}: {
+  outcome: Finished;
+  fileName: string;
+  saved: boolean;
+  onSaved: () => void;
+}) => {
+  const t = useTranslations("transcribe");
+  const [state, setState] = useState<"ready" | "saving" | "failed">("ready");
+  const saving = useRef(false);
+  const save = useLatestCallback(async () => {
+    if (saving.current) {
+      return;
+    }
+    offeredRecordings.add(outcome);
+    saving.current = true;
+    setState("saving");
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("transcribe_save_recording", { job: outcome.job }),
+    );
+    saving.current = false;
+    if (Result.isError(result)) {
+      setState("failed");
+      return;
+    }
+    if (result.value) {
+      onSaved();
+    }
+    setState("ready");
+  });
+  useMountEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (outcome.outcome === "failed" && !offeredRecordings.has(outcome)) {
+        void save();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  return (
+    <ScrollArea className="row-span-3 min-h-0">
+      <div className="flex flex-col gap-4 px-7 py-5">
+        <div className="flex items-center gap-3">
+          <RecordingTile size="small" />
+          <TruncatedText className="text-sm font-semibold" render={<bdi />}>
+            {fileName}
+          </TruncatedText>
+        </div>
+        <div className="flex items-start gap-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="text-muted-foreground" role="status">
+              {saved ? t("result.recordingSaved") : t("failure.recording")}
+            </p>
+            {state === "failed" ? (
+              <p className="text-destructive mt-2" role="alert">
+                {t("result.recordingSaveFailed")}
+              </p>
+            ) : null}
+          </div>
+          {saved ? null : (
+            <Button
+              loading={state === "saving"}
+              onClick={() => {
+                void save();
+              }}
+              size="sm"
+            >
+              {t("result.saveRecording")}
+            </Button>
+          )}
+        </div>
+      </div>
+    </ScrollArea>
   );
 };
 

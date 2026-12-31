@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { PencilIcon, XIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 import { stellaToast } from "@stll/ui/toast";
 import { cn } from "@stll/ui/utils";
 
@@ -21,6 +22,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   type CatalogueDisplayEntry,
+  getEditableSkillId,
   isEffectivelyInstalled,
 } from "@/lib/knowledge/catalogue-types";
 
@@ -68,6 +70,7 @@ export type ToolDetailPayload = {
   iconHint: {
     icon: string | null;
     iconUrl: string | null;
+    skillIcon?: SkillIconName | null;
   };
 };
 
@@ -143,14 +146,15 @@ const ToolDetailContent = ({
   const install = useInstallEntry(organizationId);
   const uninstall = useUninstallEntry(entry, organizationId);
 
+  const editableSkillId = getEditableSkillId(entry);
   const onEditSkill = () => {
-    if (entry.kind !== "skill" || entry.installedSkillId === null) {
+    if (editableSkillId === null) {
       return;
     }
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
-        params: { skillId: entry.installedSkillId },
+        params: { skillId: editableSkillId },
       }),
       "tool-detail-view.navigate",
     );
@@ -200,19 +204,17 @@ const ToolDetailContent = ({
               {t("common.add")}
             </Button>
           )}
-          {installed &&
-            entry.kind === "skill" &&
-            entry.installedSkillId !== null && (
-              <Button
-                className="flex-1"
-                onClick={onEditSkill}
-                type="button"
-                variant="outline"
-              >
-                <PencilIcon className="size-4" />
-                {t("knowledge.agentSkills.editSkill")}
-              </Button>
-            )}
+          {editableSkillId !== null && (
+            <Button
+              className="flex-1"
+              onClick={onEditSkill}
+              type="button"
+              variant="outline"
+            >
+              <PencilIcon className="size-4" />
+              {t("knowledge.agentSkills.editSkill")}
+            </Button>
+          )}
           {canRemove && (
             <Button
               className="flex-1"
@@ -272,6 +274,7 @@ export const ToolDetailRailIcon = ({
   <CatalogueEntryIcon
     icon={tab.payload.iconHint.icon}
     iconUrl={tab.payload.iconHint.iconUrl}
+    skillIcon={tab.payload.iconHint.skillIcon ?? null}
     kind={tab.payload.kind}
     size={SIDE_RAIL_TAB_ICON_SIZE_PX}
     slug={tab.payload.slug}

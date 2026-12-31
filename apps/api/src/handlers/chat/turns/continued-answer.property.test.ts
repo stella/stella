@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -95,6 +95,7 @@ const handedOf = async (
 ) => {
   const { forProvider, forRun } = (
     await prepareTurnHistory({
+      tools: {},
       boundary: createChatThirdPartyBoundary({
         anonymizationScopeId: "continued-answer",
         anonymizeFields: async ({ fields }) =>
@@ -115,6 +116,7 @@ const handedOf = async (
         ),
         scopedDb: createScopedDbMock({}).scopedDb,
         sendMode,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       continuedMessageId: stored.id,
@@ -402,7 +404,7 @@ describe("an answer its run went on with", () => {
   test("is stored as it was, but for what the run did itself", async () => {
     await assertProperty(
       "is stored as it was, but for what the run did itself",
-      fc.asyncProperty(
+      fc.property(
         fc.array(handedPart, { maxLength: 6 }),
         fc.array(partName, { maxLength: 2 }),
         fc.boolean(),

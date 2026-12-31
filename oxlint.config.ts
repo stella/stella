@@ -816,6 +816,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-checkbox-in-settings-row.fixture.tsx", [
     "no-checkbox-in-settings-row/no-checkbox-in-settings-row",
   ]),
+  fixtureRuleOverride("no-single-item-menu.fixture.tsx", [
+    "no-single-item-menu/no-single-item-menu",
+  ]),
   fixtureRuleOverride("require-entity-actions-row.fixture.tsx", [
     "require-entity-actions-row/require-entity-actions-row",
   ]),
@@ -1627,6 +1630,11 @@ const customCssClassNames = [
   "showcase-grid",
   "showcase-tile",
   "showcase-title",
+  "soft-band",
+  "soft-scrim",
+  "soft-solid",
+  "soft-surface",
+  "soft-veil",
   "stella-office-spreadsheet",
   "story-step",
   "story-step-visible",
@@ -2136,13 +2144,13 @@ const config = {
     "no-chat-turn-ordinal-write/no-chat-turn-ordinal-write": "error",
     "no-spread-input-in-query-key/no-spread-input-in-query-key": "error",
     "no-facade-imports/no-facade-imports": "error",
+    "no-strict-stored-ast/no-strict-stored-ast": "error",
     "docs-source-policy/docs-source-policy": "error",
     // Code or data ported from a named third-party project is backed by a
     // notice file that names it, and a published package ships that notice.
     // Changed lines only until its rollout in scripts/guard-rollouts ends.
     "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
-    "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
       "error",
       {
@@ -2374,6 +2382,8 @@ const config = {
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
+    "./.oxlint-plugins/decision-bar-owns-choices.ts",
+    "./.oxlint-plugins/no-single-item-menu.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
     "./.oxlint-plugins/require-panel-query-activation.ts",
     "./.oxlint-plugins/require-timestamp-tooltip.ts",
@@ -2464,9 +2474,18 @@ const config = {
     "./.oxlint-plugins/no-raw-use-effect.ts",
     "./.oxlint-plugins/no-raw-use-layout-effect.ts",
     "./.oxlint-plugins/mobile-window-overlay-owner.ts",
+    "./.oxlint-plugins/mobile-chevron-owner.ts",
+    "./.oxlint-plugins/mobile-sized-text-fixed.ts",
+    "./.oxlint-plugins/mobile-header-items-owner.ts",
+    "./.oxlint-plugins/mobile-empty-section.ts",
+    "./.oxlint-plugins/mobile-file-name-owner.ts",
+    "./.oxlint-plugins/mobile-bar-insets-owner.ts",
+    "./.oxlint-plugins/mobile-load-failure-needs-retry.ts",
+    "./.oxlint-plugins/mobile-header-shown-owner.ts",
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
+    "./.oxlint-plugins/skill-access-owner.ts",
     "./.oxlint-plugins/no-direct-unsaved-work-guard.ts",
     "./.oxlint-plugins/require-cn-for-classname-composition.ts",
     "./.oxlint-plugins/no-ref-mirror.ts",
@@ -2515,6 +2534,7 @@ const config = {
     "./.oxlint-plugins/require-query-limit.ts",
     "./.oxlint-plugins/require-search-scope.ts",
     "./.oxlint-plugins/no-direct-ingestion-checkpoint-write.ts",
+    "./.oxlint-plugins/document-prompt-input.ts",
     "./.oxlint-plugins/citation-evidence-text-fence.ts",
     "./.oxlint-plugins/citation-holder-read-owner.ts",
     "./.oxlint-plugins/no-source-raw-projection.ts",
@@ -2523,6 +2543,7 @@ const config = {
     "./.oxlint-plugins/public-law-document-window.ts",
     "./.oxlint-plugins/no-bare-case-law-source-ingestion-lease.ts",
     "./.oxlint-plugins/no-literal-decision-court.ts",
+    "./.oxlint-plugins/no-identity-page-abort.ts",
     "./.oxlint-plugins/no-literal-derived-attribute.ts",
     "./.oxlint-plugins/no-raw-parser-html.ts",
     "./.oxlint-plugins/no-swallowed-item-error.ts",
@@ -2543,6 +2564,7 @@ const config = {
     "./.oxlint-plugins/third-party-notices.ts",
     "./.oxlint-plugins/confine-server-reads.ts",
     "./.oxlint-plugins/no-facade-imports.ts",
+    "./.oxlint-plugins/no-strict-stored-ast.ts",
     "./.oxlint-plugins/no-secret-in-log-sink.ts",
     "./.oxlint-plugins/no-raw-api-url.ts",
     "./.oxlint-plugins/no-raw-resource-uri.ts",
@@ -2666,7 +2688,6 @@ const config = {
     "./.oxlint-plugins/public-site-links.ts",
     "./.oxlint-plugins/no-hover-only-reveal.ts",
     "./.oxlint-plugins/no-imported-class-constant.ts",
-    "./.oxlint-plugins/no-static-devtools-import.ts",
     "./.oxlint-plugins/no-static-catalogue-route-import.ts",
     "./.oxlint-plugins/require-json-import-attribute.ts",
     "./.oxlint-plugins/require-stable-geometry.ts",
@@ -2771,6 +2792,7 @@ const config = {
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
     "./.oxlint-plugins/no-duplicate-jsx-sibling-key.ts",
     "./.oxlint-plugins/no-lazy-wrapped-content.ts",
+    "./.oxlint-plugins/require-lazy-part.ts",
     "./.oxlint-plugins/bun-test-hygiene.ts",
     "./.oxlint-plugins/test-timing.ts",
     "./.oxlint-plugins/no-same-fixture-member-oracle.ts",
@@ -2858,8 +2880,6 @@ const config = {
         "apps/landing/src/components/ProductPage.astro",
         "apps/landing/src/pages/security.astro",
         "apps/landing/src/pages/support.astro",
-        "apps/web/src/routes/tools/-index.page.tsx",
-        "apps/web/src/routes/tools/-index.pending.tsx",
         ".oxlint-plugins/__fixtures__/narrative-prose-component.fixture.tsx",
       ],
       rules: {
@@ -2903,6 +2923,26 @@ const config = {
       rules: {
         "confine-online-ddl/confine-online-ddl": "error",
       },
+    },
+    {
+      files: [
+        "apps/api/src/handlers/ai-autocomplete/stream.ts",
+        "apps/api/src/handlers/clauses/rewrite.ts",
+        "apps/api/src/handlers/contacts/extract-procuracao.ts",
+        "apps/api/src/handlers/entities/placements/suggest.ts",
+        "apps/api/src/handlers/legal-reader/answers/stream.ts",
+        "apps/api/src/handlers/templates/prefill.ts",
+        "apps/api/src/lib/ai-change-summary.ts",
+        "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
+        "apps/api/src/lib/bilingual/ai.ts",
+        "apps/api/src/lib/document-translation/ai.ts",
+        "apps/api/src/lib/scouts/document-deadlines.ts",
+        "apps/api/src/lib/skill-blind-tests/model.ts",
+        "apps/api/src/lib/templates/suggest-template-fields.ts",
+        "apps/api/src/lib/uploads/document-naming/document-naming.ts",
+        ".oxlint-plugins/__fixtures__/document-prompt-input.fixture.ts",
+      ],
+      rules: { "document-prompt-input/document-prompt-input": "error" },
     },
     {
       files: [
@@ -3460,7 +3500,7 @@ const config = {
         "apps/web/src/components/inspector/inspector-panel.tsx",
         "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx",
-        "apps/web/src/components/workspaces/cell-metadata-flags.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/cell-metadata-flags.tsx",
       ],
       rules: {
         "react/exhaustive-effect-dependencies": "off",
@@ -3637,6 +3677,83 @@ const config = {
       },
     },
     {
+      // Exercise mobile-header-shown-owner against its regression fixture;
+      // the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-shown-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-load-failure-needs-retry against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-load-failure-needs-retry.fixture.tsx",
+      ],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Exercise mobile-bar-insets-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-bar-insets-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-file-name-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-file-name-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-empty-section against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-empty-section.fixture.tsx"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Exercise mobile-header-items-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-header-items-owner.fixture.tsx",
+      ],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Exercise mobile-sized-text-fixed against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [
+        ".oxlint-plugins/__fixtures__/mobile-sized-text-fixed.fixture.tsx",
+      ],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // Exercise mobile-chevron-owner against its regression
+      // fixture; the rule is otherwise scoped to apps/mobile/src.
+      files: [".oxlint-plugins/__fixtures__/mobile-chevron-owner.fixture.tsx"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
+      },
+    },
+    {
       // Exercise mobile-window-overlay-owner against its regression fixture;
       // the rule is otherwise scoped to apps/mobile/src.
       files: [
@@ -3673,6 +3790,14 @@ const config = {
         ".oxlint-plugins/__fixtures__/sql-client-owner.fixture.ts",
       ],
       rules: { "sql-client-owner/sql-client-owner": "error" },
+    },
+    {
+      // What somebody may do to a skill is read from its grants by one module.
+      files: [
+        "apps/api/src/**/*.ts",
+        ".oxlint-plugins/__fixtures__/skill-access-owner.fixture.ts",
+      ],
+      rules: { "skill-access-owner/skill-access-owner": "error" },
     },
     {
       files: [
@@ -3828,14 +3953,6 @@ const config = {
             ],
           },
         ],
-      },
-    },
-    {
-      files: [
-        ".oxlint-plugins/__fixtures__/no-static-devtools-import.fixture.tsx",
-      ],
-      rules: {
-        "no-static-devtools-import/no-static-devtools-import": "error",
       },
     },
     {
@@ -4123,12 +4240,12 @@ const config = {
       },
     },
     {
-      // Hermes, the mobile app's JavaScript engine, has no `Array#toSorted`,
-      // `Array#toReversed` or `Array#toSpliced`; app code sorts or reverses a
-      // fresh array instead (apps/mobile/src/architecture.test.ts and
-      // packages/transcript/src/portability.test.ts).
+      // Packages that also run where `Array#toSorted` and `Array#toReversed`
+      // are missing sort or reverse a fresh array
+      // (packages/transcript/src/portability.test.ts). The phone app gets the
+      // one its engine lacks from engine-gaps.ts, which sorts its own copy.
       files: [
-        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/mobile/src/engine-gaps.ts",
         "packages/api-contract/src/comments.ts",
         "packages/api-contract/src/notifications.ts",
         "packages/transcript/src/**/*.ts",
@@ -4922,9 +5039,9 @@ const config = {
       },
     },
     {
-      // The projection tables' lifecycle columns key partial indexes, which a
-      // generic plan matches only from literals: compare them through the
-      // owner's literal helpers, never a binding Drizzle comparison.
+      // These lifecycle columns key partial indexes, which a generic plan
+      // matches only from literals: compare them through the owner's literal
+      // helpers, never a binding Drizzle comparison or relational filter.
       files: [
         "apps/api/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/partial-index-literal.fixture.ts",
@@ -4935,8 +5052,12 @@ const config = {
           "error",
           {
             owner:
-              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+              "the literal comparisons in apps/api/src/db/literal-comparison.ts",
             columns: {
+              chatTurns: ["status"],
+              desktopEditSessions: ["status"],
+              timeEntries: ["status"],
+              timeTimers: ["state"],
               corpusIndexProjectionIntents: [
                 "status",
                 "appendDelivery",
@@ -5116,6 +5237,7 @@ const config = {
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "packages/ui/src/components/dotted-detail.tsx",
+        "packages/ui/src/components/dotted-detail.native.tsx",
         "packages/ui/src/review/text-mark.tsx",
       ],
       rules: {
@@ -5793,6 +5915,14 @@ const config = {
       },
     },
     {
+      files: [
+        "apps/web/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/require-lazy-part.fixture.tsx",
+      ],
+      excludeFiles: ["**/*.{test,spec}.{ts,tsx}", "**/__tests__/**"],
+      rules: { "require-lazy-part/require-lazy-part": "error" },
+    },
+    {
       // React mounts a Suspense boundary's content in place of its fallback,
       // so a lazy chunk mounted around content already on screen (a reader,
       // a viewer) replaces it, DOM node, scroll position and focus included.
@@ -6427,6 +6557,70 @@ const config = {
       },
     },
     {
+      // A failed load is never a dead end.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-load-failure-needs-retry/mobile-load-failure-needs-retry":
+          "error",
+      },
+    },
+    {
+      // Only useBarInsets reads the header's height.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-bar-insets-owner/mobile-bar-insets-owner": "error",
+      },
+    },
+    {
+      // FileName alone draws a file's name, so it never breaks in its extension.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-file-name-owner/mobile-file-name-owner": "error",
+      },
+    },
+    {
+      // EmptyCard takes a page's room, so a section with nothing uses EmptySection.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-empty-section/mobile-empty-section": "error",
+      },
+    },
+    {
+      // Only linked-screen-header sets the buttons that iOS alone draws.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-header-items-owner/mobile-header-items-owner": "error",
+      },
+    },
+    {
+      // Text sized to fit a shape does not scale with the reader's text size
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-sized-text-fixed/mobile-sized-text-fixed": "error",
+      },
+    },
+    {
+      // A chevron's meaning is named once, in direction-icons
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/test-support/**"],
+      rules: {
+        "mobile-chevron-owner/mobile-chevron-owner": "error",
+      },
+    },
+    {
+      // The navigator alone says which screens have a header.
+      files: ["apps/mobile/src/**/*.{ts,tsx}"],
+      rules: {
+        "mobile-header-shown-owner/mobile-header-shown-owner": "error",
+      },
+    },
+    {
       files: ["apps/web/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-imports": [
@@ -6748,6 +6942,10 @@ const config = {
       rules: { "no-raw-parser-html/no-raw-parser-html": "error" },
     },
     {
+      files: [".oxlint-plugins/__fixtures__/no-identity-page-abort.fixture.ts"],
+      rules: { "no-identity-page-abort/no-identity-page-abort": "error" },
+    },
+    {
       files: [
         ".oxlint-plugins/__fixtures__/no-literal-decision-court.fixture.ts",
       ],
@@ -6993,7 +7191,6 @@ const config = {
         "apps/web/src/components/public-workspace-shell.tsx",
         "apps/web/src/components/sidebar.tsx",
         "apps/web/src/routes/__root.tsx",
-        "apps/web/src/routes/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/-public/**/*.{ts,tsx}",
         "apps/web/src/features/knowledge/public/tools/**/*.{ts,tsx}",
         "apps/web/src/routes/knowledge/tools_.*.{ts,tsx}",
@@ -7249,7 +7446,7 @@ const config = {
       files: [
         "apps/web/src/components/inspector/entity-metadata-panel.tsx",
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table-column.tsx",
-        "apps/web/src/components/workspaces/kanban/kanban-card.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.tsx",
       ],
       rules: {
         "no-workspace-field-value-drift/no-workspace-field-value-drift":
@@ -7742,6 +7939,7 @@ const config = {
         "packages/case-law-adapters/src/**/*.test.ts",
       ],
       rules: {
+        "no-identity-page-abort/no-identity-page-abort": "error",
         "no-literal-decision-court/no-literal-decision-court": "error",
       },
     },
@@ -7883,12 +8081,12 @@ const config = {
               {
                 file: "apps/api/src/lib/workspaces/author-identities.ts",
                 reason:
-                  "author ids come only from rows already scoped to the authorized matter; a membership join would erase retained attribution after membership ends",
+                  "author ids come only from rows already scoped to the authorized matter, and the row policy of `user` decides whose identity the scoped connection reads",
               },
               {
                 file: "apps/api/src/handlers/workspaces/read-overview-activity-actors.query.ts",
                 reason:
-                  "actor ids come only from audit rows already scoped to the authorized organization and workspace; a membership join would erase retained attribution after membership ends",
+                  "actor ids come only from audit rows already scoped to the authorized organization and workspace, and the row policy of `user` decides whose identity the scoped connection reads",
               },
             ],
           },
@@ -9710,6 +9908,28 @@ const config = {
         "require-panel-query-activation/require-panel-query-activation":
           "error",
         "require-timestamp-tooltip/require-timestamp-tooltip": "error",
+      },
+    },
+    {
+      files: [
+        ".oxlint-plugins/__fixtures__/decision-bar-owns-choices.fixture.tsx",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+      },
+    },
+    {
+      // Fixture pages draw a popup to measure it, not to offer a choice.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+        "packages/ui/src/components/fixtures/**",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+        "no-single-item-menu/no-single-item-menu": "error",
       },
     },
     {

@@ -16,6 +16,7 @@ import createDesktopEditHandoff, {
   readDesktopEditHandoffStatus,
 } from "@/api/handlers/entities/desktop-edit-handoffs";
 import duplicateEntity from "@/api/handlers/entities/duplicate";
+import readEndingText from "@/api/handlers/entities/ending-text/get";
 import listFiles from "@/api/handlers/entities/files/list";
 import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import createFolderFromSelection from "@/api/handlers/entities/folder-from-selection/create";
@@ -43,6 +44,8 @@ import readKanbanGroup from "@/api/handlers/entities/read-kanban-group";
 import readPropertyFacets from "@/api/handlers/entities/read-property-facets";
 import downloadDraft from "@/api/handlers/entities/recovery-drafts/download";
 import listDrafts from "@/api/handlers/entities/recovery-drafts/list";
+import downloadMatterDraft from "@/api/handlers/entities/recovery-drafts/matter/download";
+import listMatterDrafts from "@/api/handlers/entities/recovery-drafts/matter/list";
 import releaseDesktopEditLock from "@/api/handlers/entities/release-desktop-edit-lock";
 import renameEntity from "@/api/handlers/entities/rename";
 import requestDesktopEditTakeover from "@/api/handlers/entities/request-desktop-edit-takeover";
@@ -50,6 +53,10 @@ import readSimilarDocuments from "@/api/handlers/entities/similar/list";
 import checkStamp from "@/api/handlers/entities/stamps/check";
 import readEntitySummariesCount from "@/api/handlers/entities/summaries/count";
 import readEntitySummaries from "@/api/handlers/entities/summaries/list";
+import deleteUnsavedCopy from "@/api/handlers/entities/unsaved-copies/delete";
+import downloadUnsavedCopy from "@/api/handlers/entities/unsaved-copies/download";
+import keepUnsavedCopy from "@/api/handlers/entities/unsaved-copies/keep";
+import listUnsavedCopies from "@/api/handlers/entities/unsaved-copies/list";
 import uploadEntity, {
   uploadGeneratedDocument,
 } from "@/api/handlers/entities/upload";
@@ -129,8 +136,18 @@ const entities = routes({
   "/entity/:entityId/legal-holds/:holdId/release": {
     POST: releaseEntityLegalHold,
   },
+  "/ending-text": { POST: readEndingText },
+  "/recovery-drafts": { GET: listMatterDrafts },
+  "/recovery-drafts/:sessionId": { GET: downloadMatterDraft },
   "/entity/:entityId/recovery-drafts": { GET: listDrafts },
   "/entity/:entityId/recovery-drafts/:sessionId": { GET: downloadDraft },
+  "/entity/:entityId/unsaved-copies": { GET: listUnsavedCopies },
+  // Not under the upload budget: a rescue must not wait for one.
+  "/entity/:entityId/unsaved-copies/:copyId": {
+    GET: downloadUnsavedCopy,
+    PUT: keepUnsavedCopy,
+    DELETE: deleteUnsavedCopy,
+  },
   "/entity/:entityId/citations": { GET: listEntityCitations },
   "/entity/:entityId/versions": { GET: readVersions },
   "/entity/:entityId/similar": { GET: readSimilarDocuments },

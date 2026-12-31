@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { apiDateSchema, apiDateTimeSchema } from "@stll/api-contract/api-date";
 import {
   booleanFromString,
   numberFromString,
@@ -88,6 +88,14 @@ export const assignBodySchema = v.object({
  */
 export const acceptBodySchema = v.object({
   suggestionKind: suggestionKindSchema,
+  dueDate: v.optional(
+    v.pipe(
+      apiDateSchema,
+      v.description(
+        "When the new task is due (ISO YYYY-MM-DD), instead of the date the suggestion names. A suggested deadline keeps its own date",
+      ),
+    ),
+  ),
   result: v.optional(
     v.object({
       type: v.literal("workspace"),

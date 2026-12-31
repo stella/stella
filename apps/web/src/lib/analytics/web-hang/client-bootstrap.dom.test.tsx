@@ -64,7 +64,8 @@ test("a detector timer failure still loads the runtime before reporting the erro
   await boot;
   expect(events).toEqual(["runtime requested", "detector reported"]);
   expect(captured).toHaveLength(1);
-  expect(captured.at(0)).toMatchObject({ cause: failure });
+  const reported = captured.at(0);
+  expect(reported instanceof Error ? reported.cause : null).toBe(failure);
   expect(getWebHangDetector()).toBeUndefined();
   timer.mockRestore();
 

@@ -77,6 +77,7 @@ import { isRecord } from "../apps/api/src/lib/type-guards";
 import { deriveFixtureOutputs } from "./parser-output-derived-fixtures";
 import type { DerivationInput } from "./parser-output-derived-fixtures";
 import { collectPolishFixtures } from "./parser-output-polish-fixtures";
+import { comparableRecord } from "./parser-output-record-fixtures";
 
 const INGESTION = "apps/api/src/handlers/case-law/ingestion";
 
@@ -224,8 +225,22 @@ export const loadFixtureModules = async () => ({
   ...(await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records")),
 });
 
-const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
-  const outputs = new Map<string, Map<string, unknown>>();
+type FixtureVisitor = (entry: FixtureOutputOptions) => void;
+
+type CollectorOptions = {
+  fixtureRoot: string;
+  warnings: LogRecord[];
+  visit: FixtureVisitor;
+  derivations?: DerivationInput[];
+};
+
+const createCollector = async ({
+  fixtureRoot,
+  warnings,
+  visit,
+  derivations,
+}: CollectorOptions) => {
+  const seen = new Map<string, Set<string>>();
   const adapterFixtures = path.join(
     fixtureRoot,
     INGESTION,
@@ -240,15 +255,16 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     recordedClusters,
   } = await loadFixtureModules();
   const addOutput = ({ adapter, fixture, output }: FixtureOutputOptions) => {
-    let rows = outputs.get(adapter);
+    let rows = seen.get(adapter);
     if (rows === undefined) {
-      rows = new Map<string, unknown>();
-      outputs.set(adapter, rows);
+      rows = new Set<string>();
+      seen.set(adapter, rows);
     }
     if (rows.has(fixture)) {
       panic(`Duplicate parser output fixture: ${adapter}/${fixture}`);
     }
-    rows.set(fixture, output);
+    rows.add(fixture);
+    visit({ adapter, fixture, output });
   };
   if (warnings.length > 0) {
     addOutput({
@@ -257,11 +273,9 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
       output: warnings.splice(0).map(stableDiagnostic),
     });
   }
-  // Every document a write would store, derived once all are parsed.
-  const derivations: DerivationInput[] = [];
   const add = ({ adapter, fixture, decision }: FixtureDecisionOptions) => {
     const result = persistedResult(adapter, decision);
-    derivations.push({ adapter, fixture, result });
+    derivations?.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
@@ -279,7 +293,7 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
   }: FixtureSupplementOptions) => {
     // A supplement no judgment absorbs is written as a decision of its own.
     const result = persistedResult(adapter, supplement.document);
-    derivations.push({ adapter, fixture, result });
+    derivations?.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
@@ -299,7 +313,6 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
   return {
     fixtureRoot,
     warnings,
-    outputs,
     adapterFixtures,
     parserFixtures,
     AT_RIS_SOURCES,
@@ -311,12 +324,14 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     add,
     addSupplement,
     addOutput,
-    derivations,
     seeds,
   };
 };
 
 type CollectorContext = Awaited<ReturnType<typeof createCollector>>;
+
+export const CONFORMANCE_FIXTURE =
+  "conformance (synthetic field census; recorded documents where supplied)";
 
 const collectSeeds = async ({
   CASE_LAW_CONFORMANCE_FIXTURES,
@@ -335,8 +350,7 @@ const collectSeeds = async ({
       seeds.set(key, decision);
       add({
         adapter: key,
-        fixture:
-          "conformance (synthetic field census; recorded documents where supplied)",
+        fixture: CONFORMANCE_FIXTURE,
         decision,
       });
     } finally {
@@ -1063,8 +1077,8 @@ const collectPolishDocuments = async ({
   });
 };
 
-const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
-  const context = await createCollector(fixtureRoot, warnings);
+const collectOutputs = async (options: CollectorOptions) => {
+  const context = await createCollector(options);
   await collectSeeds(context);
   await collectCzechDocuments(context);
   await collectSlovakDocuments(context);
@@ -1076,20 +1090,18 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
   await collectRecordedPages(context);
   await collectAustrianRisDocuments(context);
   await collectFindokDocuments(context);
+  context.seeds.clear();
   await collectPolishDocuments(context);
+  if (!options.derivations) {
+    return;
+  }
   for (const { stream, fixture, output } of await deriveFixtureOutputs({
-    derivations: context.derivations,
+    derivations: options.derivations,
     diagnostic: stableDiagnostic,
-    drainWarnings: () => warnings.splice(0),
+    drainWarnings: () => options.warnings.splice(0),
   })) {
     context.addOutput({ adapter: stream, fixture, output });
   }
-  return Object.fromEntries(
-    [...context.outputs].map(([adapter, rows]) => [
-      adapter,
-      Object.fromEntries(rows),
-    ]),
-  );
 };
 
 /**
@@ -1114,21 +1126,43 @@ const FIXTURE_PUBLISHER_GATE = {
     }),
 } as const satisfies PublisherRequestGateImplementation;
 
-export const collectParserOutputs = async (
-  fixtureRoot: string,
-): Promise<Record<string, Record<string, unknown>>> => {
+const replayFixtures = async (options: Omit<CollectorOptions, "warnings">) => {
   // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
   markPublisherGateTestRunner();
   registerPublisherRequestGate(FIXTURE_PUBLISHER_GATE);
   const warnings: LogRecord[] = [];
   setLogSinkForTesting((record) => {
     if (record.severityText === "WARN" || record.severityText === "ERROR") {
-      warnings.push(record);
+      warnings.push(comparableRecord(record));
     }
   });
   try {
-    return await collectOutputs(fixtureRoot, warnings);
+    await collectOutputs({ ...options, warnings });
   } finally {
     resetLogSinkForTesting();
   }
+};
+
+/** Inspect persisted documents without retaining them for citation and review derivation. */
+export const visitParserOutputs = async (
+  fixtureRoot: string,
+  visit: FixtureVisitor,
+) => await replayFixtures({ fixtureRoot, visit });
+
+export const collectParserOutputs = async (
+  fixtureRoot: string,
+): Promise<Record<string, Record<string, unknown>>> => {
+  const outputs = new Map<string, Map<string, unknown>>();
+  await replayFixtures({
+    fixtureRoot,
+    derivations: [],
+    visit: ({ adapter, fixture, output }) => {
+      const rows = outputs.get(adapter) ?? new Map<string, unknown>();
+      rows.set(fixture, output);
+      outputs.set(adapter, rows);
+    },
+  });
+  return Object.fromEntries(
+    [...outputs].map(([adapter, rows]) => [adapter, Object.fromEntries(rows)]),
+  );
 };

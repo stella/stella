@@ -827,9 +827,20 @@ test("save_playbook links, replaces and clears a clause through full reads", asy
 
 describe("list_clauses reads one version of one clause", () => {
   const versionOf = async (clauseId: string): Promise<string> => {
+    const opened = recordsOf(
+      payloadOf(
+        await call("list_clauses", { ids: [clauseId], detail: "full" }),
+      ),
+      "clauses",
+    ).at(0);
+    const updatedAt = opened?.["updatedAt"];
+    if (typeof updatedAt !== "string") {
+      throw new TypeError("Expected the current clause version timestamp");
+    }
     // An update that snapshots leaves the clause with a stored version.
     await call("save_clause", {
       clause_id: clauseId,
+      expected_updated_at: updatedAt,
       body: [{ text: "Czech law governs this agreement and its annexes." }],
       snapshot_version: true,
     });
@@ -1027,11 +1038,19 @@ test("save_task preserves the name and list placement after a refused chat updat
       "only when creating a task",
     );
   }
+  const opened = await testDb.query.entities.findFirst({
+    where: { id: { eq: entityId } },
+    columns: { updatedAt: true },
+  });
   const update = await runRegistryWriteTool({
     context: await requestContext(true),
     refRegistry,
     toolName: "save_task",
-    args: { task_id: taskId, name: "Revised lease" },
+    args: {
+      task_id: taskId,
+      name: "Revised lease",
+      expected_updated_at: opened?.updatedAt?.toISOString(),
+    },
   });
   expect(update.isOk()).toBe(true);
   expect(await readTask()).toEqual([{ name: "Revised lease", ...initial }]);

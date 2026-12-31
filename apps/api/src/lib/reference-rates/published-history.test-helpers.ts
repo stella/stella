@@ -2,13 +2,17 @@ import { panic, Result } from "better-result";
 import nodePath from "node:path";
 
 import {
+  parseBundesbankBaseRate,
   parseCnbRepoHistory,
   parseEcbSeriesCsv,
 } from "@/api/lib/reference-rates/parse";
 import { REFERENCE_RATE_SERIES } from "@/api/lib/reference-rates/series";
 import type { ReferenceRateHistory } from "@/api/lib/reference-rates/store";
 
-/** The publisher documents as served on 8 December 2026. */
+/**
+ * The publisher documents as served on 8 December 2026; the Bundesbank page,
+ * cut to its article body, as served on 27 December 2026.
+ */
 export const PUBLISHED_FIXTURES = {
   "cz-cnb-repo": nodePath.join(
     import.meta.dir,
@@ -17,6 +21,10 @@ export const PUBLISHED_FIXTURES = {
   "ecb-mro": nodePath.join(
     import.meta.dir,
     "__fixtures__/ecb-mro-20261208.csv",
+  ),
+  "de-bundesbank-base": nodePath.join(
+    import.meta.dir,
+    "__fixtures__/bundesbank-base-rate-20261227.html",
   ),
 } as const;
 
@@ -27,10 +35,11 @@ export const readPublishedFixture = async (
   series: keyof typeof PUBLISHED_FIXTURES,
 ): Promise<string> => await Bun.file(PUBLISHED_FIXTURES[series]).text();
 
-/** Both series as a calculation reads them after the 8 December 2026 refresh. */
+/** Every series as a calculation reads it after its fixture was fetched. */
 export const publishedHistories = async (): Promise<{
   "cz-cnb-repo": ReferenceRateHistory;
   "ecb-mro": ReferenceRateHistory;
+  "de-bundesbank-base": ReferenceRateHistory;
 }> => {
   const cnb = parseCnbRepoHistory(
     await readPublishedFixture("cz-cnb-repo"),
@@ -40,7 +49,15 @@ export const publishedHistories = async (): Promise<{
     await readPublishedFixture("ecb-mro"),
     REFERENCE_RATE_SERIES["ecb-mro"],
   );
-  if (Result.isError(cnb) || Result.isError(ecb)) {
+  const bundesbank = parseBundesbankBaseRate(
+    await readPublishedFixture("de-bundesbank-base"),
+    REFERENCE_RATE_SERIES["de-bundesbank-base"],
+  );
+  if (
+    Result.isError(cnb) ||
+    Result.isError(ecb) ||
+    Result.isError(bundesbank)
+  ) {
     return panic("The published fixtures parse");
   }
   return {
@@ -57,6 +74,13 @@ export const publishedHistories = async (): Promise<{
       fetchedAt: PUBLISHED_FETCHED_AT,
       coveredThrough: PUBLISHED_COVERED_THROUGH,
       changes: ecb.value,
+    },
+    "de-bundesbank-base": {
+      seriesId: "de-bundesbank-base",
+      sourceUrl: REFERENCE_RATE_SERIES["de-bundesbank-base"].sourceUrl,
+      fetchedAt: "2026-12-27T07:28:00.000Z",
+      coveredThrough: "2026-12-27",
+      changes: bundesbank.value,
     },
   };
 };

@@ -119,7 +119,6 @@ const createClientInvoice = createSafeRootHandler(
           );
         }
       }
-      const now = new Date();
       const timeIds = matters.flatMap((m) => m.timeEntryIds);
       const expenseIds = matters.flatMap((m) => m.expenseIds);
       const taxableSupplyDate = await newDraftSupplyDate(tx, {
@@ -142,7 +141,6 @@ const createClientInvoice = createSafeRootHandler(
           timeEntryIds: [...first.timeEntryIds],
           expenseIds: [...first.expenseIds],
         }),
-        now,
         recordAuditEvent,
       });
       if (made.isErr()) {
@@ -189,7 +187,6 @@ const createClientInvoice = createSafeRootHandler(
             taxableSupplyDate,
             invoiceDate: details.invoiceDate,
           }),
-          now,
           recordAuditEvent,
         });
         if (attached.isErr()) {
@@ -201,7 +198,6 @@ const createClientInvoice = createSafeRootHandler(
       const totals = await recalculateInvoiceTotals(
         tx,
         { invoiceId: made.value.id, workspaceId: first.workspaceId },
-        now,
         recordAuditEvent,
       );
       if (totals.isErr()) {

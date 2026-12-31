@@ -94,6 +94,7 @@ const target = ({
       slug: null,
       versionValidFrom: null,
     },
+    windowEnd: { type: "open" },
     payload: {
       anchorId,
       documentId: id,
@@ -337,8 +338,11 @@ describe("a provision card's passage", () => {
       panic(`Expected a passage, got ${passage.type}`);
     }
     expect([...passage.dates]).toEqual([
-      ["old", { type: "until", date: "2027-04-01" }],
-      ["new", { type: null, date: null }],
+      [
+        "old",
+        { type: "until", date: "2027-04-01", windowEnd: { type: "open" } },
+      ],
+      ["new", { type: null, date: null, windowEnd: { type: "open" } }],
     ]);
   });
 

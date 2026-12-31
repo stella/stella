@@ -785,11 +785,19 @@ const copyVerifySources = (fixture: string) => {
     "scripts/verify-admission.ts",
     "scripts/verify-workflow.ts",
     "scripts/verify-error.ts",
+    "scripts/design-lint-baseline.json",
+    "scripts/product-frontend-files.ts",
     "scripts/verify-fast.ts",
+    "scripts/ratchet-sources.ts",
+    "scripts/shell-format.ts",
+    "scripts/workflow-actions.ts",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",
     "packages/scripts/src/child-exit-status.ts",
+    "packages/scripts/src/code-quality-partition.ts",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
+    "packages/scripts/src/generated-files.ts",
   ]) {
     const destination = path.join(fixture, file);
     mkdirSync(path.dirname(destination), { recursive: true });
@@ -1182,7 +1190,6 @@ exit 0
             "scripts/autofix-protected-paths.ts",
             "scripts/baseline-paths.ts",
             "scripts/generated-files.ts",
-            "packages/scripts/src/generated-files.ts",
           ]) {
             copyFileSync(path.join(root, file), path.join(fixture, file));
           }

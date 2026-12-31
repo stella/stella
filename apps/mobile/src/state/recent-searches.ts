@@ -148,7 +148,7 @@ export const clearRecents = (clearedAt: number): StoredRecents => ({
 
 // A copy sorted in place: Hermes, the app's engine, lacks `toSorted`.
 const newestFirst = (searches: readonly RecentSearch[]): RecentSearch[] =>
-  [...searches].sort((left, right) => right.usedAt - left.usedAt);
+  searches.toSorted((left, right) => right.usedAt - left.usedAt);
 
 /**
  * The searches the screen lists: the ones run in the app, newest first,

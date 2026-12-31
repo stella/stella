@@ -40,6 +40,8 @@ await runScriptWithErrorOutput(async () => {
       domainId,
       verified,
       checkedAt: new Date(),
+      // A local stack's check, made by no signed-in person.
+      recordAuditEvent: async () => await Promise.resolve(),
     })
   ).unwrap("Recording the domain check failed");
   process.stdout.write(`${outcome.status}\n`);

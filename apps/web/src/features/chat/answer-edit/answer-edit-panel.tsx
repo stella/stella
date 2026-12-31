@@ -19,7 +19,8 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { ReviewDecisionActions } from "@stll/ui/review-decision-actions";
-import { ReviewDiffText } from "@stll/ui/review-diff-text";
+import { ScrollArea } from "@stll/ui/scroll-area";
+import { cn } from "@stll/ui/utils";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -29,6 +30,8 @@ import { schemaFormOptions } from "@/lib/schema";
 
 import { acceptAnswerEdit, requestAnswerEdit } from "./answer-edit-api";
 import type { AnswerEditAnchor, AnswerEditProposal } from "./answer-edit-api";
+import { AnswerPreview } from "./answer-preview";
+import { answerPreviewContext } from "./answer-preview.logic";
 
 export const AnswerEditPanel = ({
   anchor,
@@ -206,7 +209,11 @@ export const AnswerEditPanel = ({
   });
   return (
     <AnswerEditFrame
-      className="w-80 max-w-full space-y-2 p-2"
+      className={cn(
+        state.status === "proposal" || state.status === "accepting"
+          ? "w-[26rem] max-w-full p-3"
+          : "w-80 max-w-full space-y-2 p-2",
+      )}
       ref={(node) => {
         panelRef.current = node;
         if (node === null) {
@@ -301,8 +308,7 @@ export const AnswerEditPanel = ({
           case "accepting":
             return (
               <AnswerEditProposalReview
-                original={anchor.selectedSource}
-                replacement={state.proposal.replacement}
+                {...answerPreviewContext(anchor, state.proposal)}
                 status={state.status}
                 disabled={disabled}
                 error={state.status === "proposal" ? state.error : undefined}
@@ -385,28 +391,36 @@ export const AnswerEditProposalReview = ({
   onCancel,
 }: AnswerEditProposalReviewProps) => {
   const t = useTranslations();
+  const action =
+    status === "accepting"
+      ? ({ state: "applying", applyingReason: t("common.applying") } as const)
+      : ({ state: "pending" } as const);
+  const disabledReason = disabled
+    ? t("chat.answerEdit.waitForAnswer")
+    : undefined;
   return (
-    <div className="space-y-2">
-      <p className="font-medium">{t("chat.answerEdit.proposal")}</p>
-      <ReviewDiffText
-        className="wrap-break-word whitespace-pre-wrap"
-        segments={[
-          { type: "delete", text: original },
-          { type: "insert", text: replacement },
-        ]}
-      />
-      {error && <p role="alert">{error}</p>}
-      <ReviewDecisionActions
-        state={status === "accepting" ? "applying" : "pending"}
-        disabledReason={
-          disabled ? t("chat.answerEdit.waitForAnswer") : undefined
-        }
-        applyingReason={t("common.applying")}
-        acceptLabel={t("common.accept")}
-        rejectLabel={t("common.undo")}
-        onAccept={onAccept}
-        onReject={onCancel}
-      />
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2 text-sm">
+        <p className="font-medium">{t("chat.answerEdit.proposal")}</p>
+        <ScrollArea axis="vertical" className="max-h-[45dvh] wrap-break-word">
+          <AnswerPreview original={original} replacement={replacement} />
+        </ScrollArea>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+        <ReviewDecisionActions
+          {...action}
+          disabledReason={disabledReason}
+          rejectLabel={t("common.undo")}
+          onReject={onCancel}
+        />
+        <ReviewDecisionActions
+          {...action}
+          disabledReason={disabledReason}
+          acceptLabel={t("common.accept")}
+          onAccept={onAccept}
+        />
+      </div>
     </div>
   );
 };

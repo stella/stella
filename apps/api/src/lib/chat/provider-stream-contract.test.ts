@@ -94,6 +94,44 @@ const run = async (adapter: AnyTextAdapter, signal?: AbortSignal) => {
 };
 
 describe("the provider stream contract", () => {
+  const failedInRun: StreamChunk = { ...failed, runId: "run" };
+  const namedRuns: {
+    asked: string | undefined;
+    end: StreamChunk;
+    named: (string | undefined)[];
+  }[] = [
+    { asked: "turn-run", end: finished, named: ["turn-run", "turn-run"] },
+    { asked: undefined, end: finished, named: ["run", "run"] },
+    { asked: "turn-run", end: failedInRun, named: ["turn-run", "turn-run"] },
+    { asked: undefined, end: failedInRun, named: ["run", "run"] },
+    // A failure that names no run still names none.
+    { asked: "turn-run", end: failed, named: ["turn-run", undefined] },
+  ];
+  test.each(namedRuns)(
+    "a run asked for as $asked that ends with $end.type is named $named",
+    async ({ asked, end, named }) => {
+      const runIds: (string | undefined)[] = [];
+      for await (const chunk of withProviderStreamContract(
+        adapterOf([started, delta, end]),
+      ).chatStream({
+        threadId: "provider-stream-contract-thread",
+        logger: resolveDebugOption(false),
+        messages: [],
+        model: "model",
+        ...(asked === undefined ? {} : { runId: asked }),
+      })) {
+        if (
+          chunk.type === EventType.RUN_STARTED ||
+          chunk.type === EventType.RUN_FINISHED ||
+          chunk.type === EventType.RUN_ERROR
+        ) {
+          runIds.push(chunk.runId);
+        }
+      }
+      expect(runIds).toEqual(named);
+    },
+  );
+
   test("preserves activity snapshots and deltas while holding an output ceiling finish", async () => {
     const activities = [
       {
@@ -793,7 +831,11 @@ describe("a resumed tool-use turn whose reasoning cannot be replayed", () => {
       }),
     );
     // The recorded answer refuses; only the request matters here.
-    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal).toMatchObject({
+      message: expect.stringContaining(
+        "Structured output generation failed: 400",
+      ),
+    });
     expectAnthropicContinuationWithoutThinking(onlyBody(bodies));
   });
 

@@ -123,6 +123,7 @@ export const createPlaybookDefinitionHandler = async function* ({
   // consume `derived` like a manual ask. A failed derivation never blocks the
   // save (it persists with `derived` absent).
   const positions = await deriveAutoAsks(body.positions, {
+    safeDb,
     admitModelAction,
     organizationId,
     orgAIConfig,

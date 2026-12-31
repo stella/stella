@@ -81,13 +81,6 @@ const LOWEST_ROLE_WITH = {
     apply: "member",
     approve: "admin",
   },
-  flow: {
-    create: "member",
-    update: "member",
-    delete: "member",
-    run: "member",
-    review: "member",
-  },
   signal: { create: "external", resolve: "member", triage: "member" },
   billingCode: { create: "member", update: "member", delete: "member" },
   rate: { read: "admin", create: "admin", update: "admin", delete: "admin" },

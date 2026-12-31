@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -181,11 +181,20 @@ test.each([
             },
           });
         }
+        const current = await testDb.query.entities.findFirst({
+          where: { id: { eq: ids.entityA1 } },
+          columns: { currentVersionId: true },
+        });
         return yield* finalizeEntityVersion({
           ...domainArgs,
           scanned: scanned.value,
           fileBuffer: bytes.buffer,
-          purposeData: { type: purpose, entityId: ids.entityA1 },
+          purposeData: {
+            type: purpose,
+            entityId: ids.entityA1,
+            expectedCurrentVersionId:
+              current?.currentVersionId ?? panic("Missing current version"),
+          },
         });
       });
       if (Result.isError(result)) {

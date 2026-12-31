@@ -3,7 +3,7 @@ import * as v from "valibot";
 import { fieldRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { resourceIdSchema, uuidSchema } from "@/api/lib/custom-schema";
 import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   multiSelectChangeSchema,
@@ -14,12 +14,10 @@ import {
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/fields/upsert.ts",
-  },
+  precondition: { type: "revision", fields: ["expectedFieldId"] },
   description:
     "Set a document's value for a property (a cell in the matter's table). " +
+    "Pass expectedFieldId from the cell you read, or empty for a blank cell. " +
     "Pass the document entityId, the propertyId (from list_properties), and " +
     "a content object whose 'type' matches the property's value type: text " +
     "(value: string), single-select (value: string or null), multi-select " +
@@ -33,6 +31,7 @@ const config = {
   realtime: fieldRealtimeUpdates,
   mcp: { type: "tool", name: "set_field_value" },
   body: v.object({
+    expectedFieldId: v.union([uuidSchema, v.literal("empty")]),
     propertyId: resourceIdSchema("property", {
       description: "Property ID, as returned by list_properties",
     }),
@@ -64,6 +63,12 @@ const upsertField = createSafeHandler(
       entityId: body.entityId,
       propertyId: body.propertyId,
       content: body.content,
+      // A delta merges into the locked set. Only replacements require the
+      // stored row to be the one that was opened.
+      expectedFieldId:
+        body.content?.type === "multi-select-change"
+          ? undefined
+          : body.expectedFieldId,
     });
   },
 );

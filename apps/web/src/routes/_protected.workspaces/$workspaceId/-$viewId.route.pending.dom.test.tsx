@@ -149,14 +149,36 @@ test("a cached table view draws its tabs and the table's own grid, without hidde
   expect(getAllByText("Documents").length).toBeGreaterThan(0);
   expect(getAllByText("Board").length).toBeGreaterThan(0);
   const heads = gridHeads(container);
-  // Selection, the shown property, author, updated, version, the filler and
-  // the add-property head; the hidden property has none.
-  expect(heads.length).toBe(7);
+  // Selection, the shown property, author, updated, version and the filler;
+  // the hidden property has none.
+  expect(heads.length).toBe(6);
   const style = container
     .querySelector('[data-slot="workspace-grid-row"]')
     ?.closest("[style]")
     ?.getAttribute("style");
   expect(style).toContain("--workspace-table-columns");
+});
+
+test("views that arrive while it is drawn give it their tabs and layout", async () => {
+  const cache = new QueryClient();
+  const { container } = await renderAt(
+    `/workspaces/${WORKSPACE_ID}/view-table`,
+    () => (
+      <PendingCacheScope client={cache}>
+        <ViewPending />
+      </PendingCacheScope>
+    ),
+  );
+  expect(gridHeads(container).length).toBe(0);
+  testing.act(() => {
+    for (const [queryKey, data] of warmCache().getQueriesData({})) {
+      cache.setQueryData(queryKey, data);
+    }
+  });
+  expect(
+    container.querySelector('[data-slot="workspace-view-switcher"]'),
+  ).not.toBeNull();
+  expect(gridHeads(container).length).toBeGreaterThan(0);
 });
 
 test("a cached board claims no columns before the board resolves them", async () => {
@@ -186,5 +208,5 @@ test("under the loaded tabs row it draws the body alone", async () => {
   expect(
     container.querySelector('[data-slot="workspace-view-switcher"]'),
   ).toBeNull();
-  expect(gridHeads(container).length).toBe(7);
+  expect(gridHeads(container).length).toBe(6);
 });

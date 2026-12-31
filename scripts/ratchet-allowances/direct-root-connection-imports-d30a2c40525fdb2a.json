@@ -1,6 +1,0 @@
-{
-  "metric": "direct-root-connection-imports",
-  "file": "apps/api/src/lib/agent-skills/law-member-computer-effects.ts",
-  "delta": 1,
-  "reason": "A declared owner door (law-member-computer-records): row security keeps a member from colleagues' answers and every request from the drafts' table, so ending runs and waking drafts after a committed change takes the owner connection. Callers pass ids and receive nothing."
-}

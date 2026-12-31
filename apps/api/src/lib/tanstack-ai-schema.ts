@@ -44,7 +44,8 @@ type JsonObject = Record<string, unknown>;
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isProjectableJsonSchemaInput = (
+/** A validator that also states its JSON Schema. */
+export const isProjectableJsonSchemaInput = (
   value: unknown,
 ): value is StandardJSONSchemaV1 & StandardSchemaV1 => {
   if (!isJsonObject(value)) {

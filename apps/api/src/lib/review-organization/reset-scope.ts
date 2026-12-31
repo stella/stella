@@ -133,11 +133,15 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "Integration authorization history: never touched by the reset.",
   sharepoint_connections: "OAuth data: never touched by the reset.",
   sharepoint_oauth_state: "OAuth data: never touched by the reset.",
+  organization_tool_credentials:
+    "The application cannot write rows here. The reset has read access only.",
   business_registry_credentials:
     "Integration credentials: never touched by the reset.",
   feedback_reports: "Product feedback the operators read.",
   legal_holds:
     "Audited preservation records: an active hold refuses the reset, and a released hold goes with its matter or item.",
+  account_deletion_remainders:
+    "Work list of deleted accounts whose retained content the scheduler finishes after a release; identifiers only.",
   matter_deletion_remainders:
     "Work list of deleted matters whose retained records the scheduler finishes after a release; identifiers only.",
   chat_content_v3_backfill_receipts:
@@ -186,6 +190,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "chat_subagent_runs",
   "chat_secrets",
   "chat_threads",
+  "chat_agent_permissions",
   "chat_browser_site_grants",
   "chat_browser_site_notes",
   "chat_limit_reminders",
@@ -339,10 +344,12 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
       "desktop_runner_runs",
       "desktop_runners",
     ],
-    // The member's own chat settings: standing approvals for websites and
-    // for tools, the agent's notes about websites, and usage limit
-    // reminders, all keyed on the same member and organization.
+    // The member's own chat settings: standing approvals for websites, for
+    // tools and for the agents on their computers, the agent's notes about
+    // websites, and usage limit reminders, all keyed on the same member and
+    // organization.
     [
+      "chat_agent_permissions",
       "chat_browser_site_grants",
       "chat_browser_site_notes",
       "chat_limit_reminders",

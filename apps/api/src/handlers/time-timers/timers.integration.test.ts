@@ -12,7 +12,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -55,6 +55,7 @@ import {
   createTestIds,
   setupRlsTestData,
 } from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -68,43 +69,41 @@ import startTimer from "./start";
 import updateTimer from "./update";
 
 setDefaultTimeout(120_000);
-const ids = createTestIds();
+let ids: TestIds;
 let db: TestDatabase;
 const auditEvents: unknown[] = [];
 const START = "2026-09-01T23:59:00.000Z";
 
 beforeAll(async () => {
   db = await getTestDb();
-  await setupRlsTestData(db, ids);
-
-  await db
-    .update(authUser)
-    .set({ emailVerified: true })
-    .where(inArray(authUser.id, [ids.userA1, ids.userAdmin]));
-  await db
-    .insert(featureEnrolments)
-    .values([
-      {
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgA,
-        userId: ids.userAdmin,
-        featureId: "time-billing",
-      },
-    ])
-    .onConflictDoNothing();
 });
 afterAll(async () => {
   await releaseTestDb();
 });
 afterEach(() => setSystemTime());
+// Every test owns its organization, people and matters, so the rows it leaves
+// behind cannot reach another test in any order.
 beforeEach(async () => {
   setSystemTime(new Date(START));
   auditEvents.length = 0;
-  await db.delete(timeTimers).where(eq(timeTimers.organizationId, ids.orgA));
+  ids = createTestIds();
+  await setupRlsTestData(db, ids);
+  await db
+    .update(authUser)
+    .set({ emailVerified: true })
+    .where(inArray(authUser.id, [ids.userA1, ids.userAdmin]));
+  await db.insert(featureEnrolments).values([
+    {
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      featureId: "time-billing",
+    },
+    {
+      organizationId: ids.orgA,
+      userId: ids.userAdmin,
+      featureId: "time-billing",
+    },
+  ]);
   await db
     .update(rateTables)
     .set({ isDefault: false })
@@ -830,44 +829,34 @@ describe("global timer lifecycle", () => {
       accumulatedSeconds: 120,
       lastResumedAt: null,
     });
-    const completeInOtherMatter = async () => {
-      const bothMatters = context([originalMatterId, ids.wsA1]);
-      const reassigned = await updateTimer.handler(
-        createTestHandlerContext<Parameters<typeof updateTimer.handler>[0]>({
-          ...bothMatters,
-          params: { id: timerId },
-          body: checkedBody(updateTimer.config.body, { matterId: ids.wsA1 }),
-        }),
-      );
-      expect(reassigned).toMatchObject({ id: timerId, matterId: ids.wsA1 });
-      const completed = await confirmTimer.handler(
-        createTestHandlerContext<Parameters<typeof confirmTimer.handler>[0]>({
-          ...bothMatters,
-          params: { id: timerId },
-          body: checkedBody(confirmTimer.config.body, { timezoneId: "UTC" }),
-        }),
-      );
-      if ("code" in completed) {
-        throw new Error(`Timer confirm failed: ${JSON.stringify(completed)}`);
-      }
-      expect(
-        await db.query.timeEntries.findFirst({
-          where: { id: { eq: completed.id } },
-        }),
-      ).toMatchObject({
-        workspaceId: ids.wsA1,
-        noCharge: false,
-        invoiceNarrative: null,
-      });
-      await db.delete(timeEntries).where(eq(timeEntries.id, completed.id));
-    };
-    try {
-      await completeInOtherMatter();
-    } finally {
-      await db.delete(timeTimers).where(eq(timeTimers.id, timerId));
-      await db.delete(timeEntries).where(eq(timeEntries.id, legacyId));
-      await db.delete(workspaces).where(eq(workspaces.id, originalMatterId));
+    const bothMatters = context([originalMatterId, ids.wsA1]);
+    const reassigned = await updateTimer.handler(
+      createTestHandlerContext<Parameters<typeof updateTimer.handler>[0]>({
+        ...bothMatters,
+        params: { id: timerId },
+        body: checkedBody(updateTimer.config.body, { matterId: ids.wsA1 }),
+      }),
+    );
+    expect(reassigned).toMatchObject({ id: timerId, matterId: ids.wsA1 });
+    const completed = await confirmTimer.handler(
+      createTestHandlerContext<Parameters<typeof confirmTimer.handler>[0]>({
+        ...bothMatters,
+        params: { id: timerId },
+        body: checkedBody(confirmTimer.config.body, { timezoneId: "UTC" }),
+      }),
+    );
+    if ("code" in completed) {
+      throw new Error(`Timer confirm failed: ${JSON.stringify(completed)}`);
     }
+    expect(
+      await db.query.timeEntries.findFirst({
+        where: { id: { eq: completed.id } },
+      }),
+    ).toMatchObject({
+      workspaceId: ids.wsA1,
+      noCharge: false,
+      invoiceNarrative: null,
+    });
   });
 
   test("a timer survives matter membership removal and confirms after reassignment", async () => {
@@ -957,7 +946,6 @@ describe("global timer lifecycle", () => {
       status: BILLING_STATUS.DRAFT,
       durationMinutes: 2,
     });
-    await db.delete(workspaces).where(eq(workspaces.id, originalMatterId));
   });
 
   test("confirm rejects invalid timezone before creating an entry", async () => {
@@ -1291,7 +1279,7 @@ describe("global timer lifecycle", () => {
 
     await assertProperty(
       "random timer lifecycle sequences preserve single-running, elapsed-time, and idempotent-confirm invariants",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 4, maxLength: 14 }),
         async (steps) => {
           await db

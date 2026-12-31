@@ -7,12 +7,21 @@ import * as React from "react";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 
 import { useLatest } from "../effects/effects";
-import { ChevronDownIcon, ChevronsUpDownIcon, ChevronUpIcon } from "../icons";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsUpDownIcon,
+  ChevronUpIcon,
+} from "../icons";
 import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
-import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
+import {
+  FIELD_TRIGGER_CLASS_NAME,
+  ROW_TRIGGER_CLASS_NAME,
+} from "../lib/field-trigger";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { cn } from "../lib/utils";
+import { DirectionalIcon } from "./directional-icon";
 import {
   SELECT_TEXT_TRIGGER_CLASS_NAME,
   SELECT_TEXT_TRIGGER_ICON_CLASS_NAME,
@@ -97,14 +106,18 @@ const SelectTrigger = ({
   size?: ControlSize;
   align?: "start" | "center";
   /** `field` is a form field. `text` is a row's second line: the current
-   *  value as quiet text that opens the list; it takes no `size`. */
-  variant?: "field" | "text";
+   *  value as quiet text that opens the list. A `row` shows the value at
+   *  the end with a directional chevron. Only a field takes a `size`. */
+  variant?: "field" | "text" | "row";
 }) => (
   <SelectPrimitive.Trigger
     className={cn(
-      variant === "text"
-        ? SELECT_TEXT_TRIGGER_CLASS_NAME
-        : [FIELD_TRIGGER_CLASS_NAME, SELECT_TRIGGER_SIZE_CLASS_NAMES[size]],
+      variant === "field" && [
+        FIELD_TRIGGER_CLASS_NAME,
+        SELECT_TRIGGER_SIZE_CLASS_NAMES[size],
+      ],
+      variant === "text" && SELECT_TEXT_TRIGGER_CLASS_NAME,
+      variant === "row" && ROW_TRIGGER_CLASS_NAME,
       align === "start" && "justify-start",
       className,
     )}
@@ -114,13 +127,17 @@ const SelectTrigger = ({
   >
     {children}
     <SelectPrimitive.Icon data-slot="select-icon">
-      <ChevronsUpDownIcon
-        className={
-          variant === "text"
-            ? SELECT_TEXT_TRIGGER_ICON_CLASS_NAME
-            : SELECT_TRIGGER_ICON_CLASS_NAME
-        }
-      />
+      {variant === "row" ? (
+        <DirectionalIcon icon={ChevronRightIcon} className="size-4 shrink-0" />
+      ) : (
+        <ChevronsUpDownIcon
+          className={
+            variant === "text"
+              ? SELECT_TEXT_TRIGGER_ICON_CLASS_NAME
+              : SELECT_TRIGGER_ICON_CLASS_NAME
+          }
+        />
+      )}
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 );
@@ -208,7 +225,7 @@ const SelectPopup = ({
         >
           <ChevronUpIcon className="relative size-4.5 sm:size-4" />
         </SelectPrimitive.ScrollUpArrow>
-        <div className="bg-popover text-popover-foreground relative h-full min-w-(--anchor-width) rounded-lg border shadow-lg/5 not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]">
+        <div className="bg-popover text-popover-foreground shadow-popup before:shadow-edge relative h-full min-w-(--anchor-width) rounded-lg border not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)]">
           <SelectPrimitive.List
             className={cn(
               "max-h-(--available-height) overflow-y-auto overscroll-contain p-1",

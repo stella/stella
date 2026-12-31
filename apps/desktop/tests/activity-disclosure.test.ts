@@ -262,7 +262,7 @@ describe("the activity disclosure", () => {
     );
     for (const message of [
       messages.aiDraftConsent,
-      messages.disclosure.sent.aiDrafts,
+      messages.disclosure.sent.aiDraftsDetail,
     ]) {
       expect(message).toContain("{inputs}");
       expect(message).toContain("{provider}");
@@ -271,9 +271,9 @@ describe("the activity disclosure", () => {
 
   // A segment keeps a document's full local path; the drafts fact names
   // only document names, so a draft must never carry the folders.
-  test("a stella AI draft sends a document's name, never its folders", () => {
+  test("a stella AI draft sends a document's name, never its folders", async () => {
     const part = fc.stringMatching(/^[^\\/\p{Cc}]{1,12}$/u);
-    assertProperty(
+    await assertProperty(
       "a stella AI draft sends a document's name, never its folders",
       fc.property(
         fc.array(part, { maxLength: 5, minLength: 1 }),
