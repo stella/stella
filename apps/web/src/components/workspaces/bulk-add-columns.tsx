@@ -1115,7 +1115,6 @@ const DraftCard = ({
           {...(isWorkspace ? { manualChip } : {})}
           onContentTypeChange={(next) => onChange({ contentType: next })}
           showSeparator
-          typeChanged={false}
         />
       </div>
     </div>

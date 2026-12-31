@@ -102,7 +102,7 @@ import { useFilterControls } from "@/routes/_protected.workspaces/$workspaceId/-
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
 import {
   autoRunNotices,
-  isPlaybookTypeRefusal,
+  isPlaybookMatterRefusal,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/playbook-run-notice.logic";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import {
@@ -880,7 +880,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     const response = result.value;
     if (response.error) {
       const refusal = toAPIError(response.error);
-      if (isPlaybookTypeRefusal(refusal)) {
+      if (isPlaybookMatterRefusal(refusal)) {
         const title = t("workspaces.playbooks.runFailed");
         // A type that no longer exists has no name to give a reason with.
         notifyUserProblem("expected", title, {

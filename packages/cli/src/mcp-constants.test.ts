@@ -36,6 +36,7 @@ test.each([
   "playbook_scope_unresolved",
   "playbook_document_type_renamed",
   "file_property_type_immutable",
+  "property_option_in_use",
 ])(
   "%s is an issue code; its validation envelope remains correctable",
   (code) => {

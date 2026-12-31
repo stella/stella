@@ -139,6 +139,7 @@ import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
   CELL_OVERRIDE_ABSENT_CODE,
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
+  PROPERTY_OPTION_IN_USE_CODE,
 } from "./property-policy";
 import type { ProviderSetupErrorCode } from "./provider-setup-codes";
 import type { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
@@ -318,6 +319,7 @@ export type DomainApiRefusalCode =
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
   | typeof PAGE_MEMBER_CHANGED_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
+  | typeof PROPERTY_OPTION_IN_USE_CODE
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE

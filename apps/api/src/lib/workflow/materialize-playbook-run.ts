@@ -32,6 +32,10 @@ import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
 import { createDefaultTool } from "@/api/lib/properties/create-schema";
 import { deletePlaybookColumns } from "@/api/lib/properties/delete-playbook-columns";
+import {
+  findOptionsInUse,
+  optionInUseRefusal,
+} from "@/api/lib/properties/options-in-use";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
 import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 import type {
@@ -532,7 +536,8 @@ export type MaterializePlaybookRunResult =
       retryable: false;
       message: string;
       hint: string;
-    };
+    }
+  | ReturnType<typeof optionInUseRefusal>;
 
 type MaterializePlaybookRunArgs = {
   tx: Pick<
@@ -807,6 +812,8 @@ export const materializePlaybookRun = async ({
           kinds: sql`excluded.kinds`,
           status: sql`excluded.status`,
           playbookDefinitionId: sql`excluded.playbook_definition_id`,
+          // An edit begun before the run then has to read the column again.
+          updatedAt: new Date(),
         },
       });
   };
@@ -828,6 +835,28 @@ export const materializePlaybookRun = async ({
       code: PLAYBOOK_RUN_FAILURE_CODE.PROPERTIES_LIMIT,
       message: "Properties limit reached",
     };
+  }
+
+  const nextContents = new Map(
+    [...askRows, ...verdictRows].map((row) => [row.id, row.content]),
+  );
+  const optionsInUse = await findOptionsInUse({
+    tx,
+    workspaceId,
+    changes: owned.flatMap(({ id, content }) => {
+      const next = nextContents.get(id);
+      return next === undefined
+        ? []
+        : [{ propertyId: id, previous: content, next }];
+    }),
+    rewritten: new Set([
+      ...materializedPropertyIds,
+      ...obsoleteVerdictIds,
+      ...obsoleteAskIds,
+    ]),
+  });
+  if (optionsInUse) {
+    return optionInUseRefusal(optionsInUse);
   }
 
   // ASK rows first so the verdict rows' `askPropertyId` FK targets exist.
