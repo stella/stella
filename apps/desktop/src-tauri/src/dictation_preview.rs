@@ -288,9 +288,10 @@ impl Preview {
   }
 
   /// `cloud_waiting`, blocked first when a password field has focus: waiting
-  /// may open the card, and one never opens beside such a field.
+  /// may open the card, and one never opens beside such a field. The floating
+  /// bar is open already and says only that it waits.
   fn wait_for_cloud(&mut self, waiting: bool, on_password: bool) -> bool {
-    let blocked = waiting && on_password && self.block();
+    let blocked = waiting && on_password && !self.snapshot.floating && self.block();
     self.cloud_waiting(waiting) || blocked
   }
 
@@ -2451,6 +2452,25 @@ mod tests {
 
     assert!(preview.cloud_waiting(false));
     assert!(!preview.visible());
+  }
+
+  #[test]
+  fn waiting_keeps_the_floating_bar_beside_a_password_field() {
+    for released in [false, true] {
+      let mut preview = Preview::default();
+      preview.start();
+      preview.snapshot.floating = true;
+      preview.block();
+      if released {
+        preview.release();
+      }
+      let stage = preview.snapshot.stage;
+      assert!(preview.visible(), "released: {released}");
+      assert!(preview.wait_for_cloud(true, true));
+      assert!(preview.visible(), "released: {released}");
+      assert_eq!(preview.snapshot.stage, stage);
+      assert!(preview.snapshot.text.is_empty());
+    }
   }
 
   #[test]
