@@ -80,7 +80,9 @@ const mount = () => {
     header.getBoundingClientRect = () => new DOMRect(0, 0, 100, 40);
   }
   const commits: string[][] = [];
-  const unregister = registerColumnReorder(el, (...args) => commits.push(args));
+  const unregister = registerColumnReorder(el, (...args) => {
+    commits.push(args);
+  });
   const source = ui.getByText("author");
   const release = draggable({
     element: source,
