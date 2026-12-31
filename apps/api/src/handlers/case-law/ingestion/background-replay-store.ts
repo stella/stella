@@ -110,6 +110,7 @@ import type {
   FailureEvidenceReservation,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
+import { previewRowAttemptLimit } from "./preview-row-attempts";
 import {
   BACKGROUND_REPLAY_PREVIEW_SUFFIX,
   buildBackgroundReplayProbe,
@@ -130,7 +131,6 @@ import {
   selectScopeEnd,
 } from "./replay";
 import {
-  previewRowAttemptLimit,
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,
   replayFailure,

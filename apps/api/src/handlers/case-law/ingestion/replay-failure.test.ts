@@ -2,12 +2,10 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 
 import { createSafeId } from "@/api/lib/branded-types";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import { PayloadBudgetError } from "@/api/lib/compression";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
@@ -15,7 +13,6 @@ import { S3ObjectBudgetError } from "@/api/lib/s3";
 
 import {
   classifyReplayFailure,
-  previewRowAttemptLimit,
   REPLAY_ADAPTER_ERROR_NAMES,
   REPLAY_FAILURE_CODES,
   replayAdapterError,
@@ -378,27 +375,4 @@ test("database log fields extract SQLSTATE and cancellation kind from Bun, plain
   expect(
     replayFailurePgLogFields(new TypeError("secret fixture text")),
   ).toEqual({ pgCode: null });
-});
-
-test("a dry run closes a row its adapter failed at once, and retries every other failure", () => {
-  const { maxRowAttempts } = BACKGROUND_REPLAY_LIMITS;
-  const rowCodes = REPLAY_FAILURE_CODES.filter(
-    (code) => replayFailure(code).scope === "row",
-  );
-  expect(rowCodes.length).toBeGreaterThan(1);
-  for (const code of rowCodes) {
-    expect(
-      previewRowAttemptLimit({ adapterKey: ADAPTER_KEYS.CZ_US, code }),
-      code,
-    ).toBe(code === "adapter-exception" ? 1 : maxRowAttempts);
-  }
-});
-
-test("a source whose re-parse reads beyond the row keeps the retries", () => {
-  expect(
-    previewRowAttemptLimit({
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-      code: "adapter-exception",
-    }),
-  ).toBe(BACKGROUND_REPLAY_LIMITS.maxRowAttempts);
 });
