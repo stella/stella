@@ -1,5 +1,3 @@
-import { Fragment } from "react";
-
 import { useMatches } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -26,7 +24,10 @@ import { LibraryBreadcrumb } from "@/components/breadcrumbs/library-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
 import { PlaybooksBreadcrumb } from "@/components/breadcrumbs/playbooks-breadcrumb";
 import { SearchViewBreadcrumb } from "@/components/breadcrumbs/search-view-breadcrumb";
-import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
+import {
+  BreadcrumbLink,
+  LastBreadcrumb,
+} from "@/components/breadcrumbs/shared";
 import {
   SkillBreadcrumb,
   ToolBreadcrumb,
@@ -92,7 +93,7 @@ export const AppBreadcrumbs = () => {
 
   const declared = declaredBreadcrumbs(matches);
   const breadcrumbs = declared.map(
-    ({ decision, key }, index) =>
+    ({ decision, key }) =>
       [
         key,
         renderBreadcrumb({
@@ -100,8 +101,6 @@ export const AppBreadcrumbs = () => {
           params: matches.at(-1)?.params ?? {},
           translatedLabel:
             decision.type === "label" ? t(decision.labelKey) : undefined,
-          beforeSearchView:
-            declared.at(index + 1)?.decision.type === "search-view",
         }),
       ] as const,
   );
@@ -120,10 +119,10 @@ export const AppBreadcrumbs = () => {
           data-crumb-fold=""
         />
         {breadcrumbs.map(([key, breadcrumb], index) => (
-          <Fragment key={key}>
+          <LastBreadcrumb key={key} value={index === breadcrumbs.length - 1}>
             {index !== 0 && <BreadcrumbSeparator className="shrink-0" />}
             {breadcrumb}
-          </Fragment>
+          </LastBreadcrumb>
         ))}
       </BreadcrumbList>
     </Breadcrumb>
@@ -131,7 +130,6 @@ export const AppBreadcrumbs = () => {
 };
 
 function renderBreadcrumb({
-  beforeSearchView,
   decision,
   params,
   translatedLabel,
@@ -139,15 +137,11 @@ function renderBreadcrumb({
   decision: DeclaredBreadcrumb;
   params: Record<string, string | undefined>;
   translatedLabel: string | undefined;
-  /** The next crumb is a view this route's search opened. */
-  beforeSearchView: boolean;
 }) {
   switch (decision.type) {
     case "label":
       return (
-        <BreadcrumbLink activeWithoutSearch={beforeSearchView} to={decision.to}>
-          {translatedLabel}
-        </BreadcrumbLink>
+        <BreadcrumbLink to={decision.to}>{translatedLabel}</BreadcrumbLink>
       );
     case "search-view":
       return <SearchViewBreadcrumb view={decision.view} />;

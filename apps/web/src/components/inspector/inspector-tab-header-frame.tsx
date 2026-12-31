@@ -61,6 +61,10 @@ export const InspectorTabHeaderFrame = ({
   </div>
 );
 
+// A closed page-bound tab can be reopened from this menu even if just one tab remains.
+const hasTabChoice = (count: number, canReopen: boolean) =>
+  count > 1 || (count === 1 && canReopen);
+
 type InspectorPhoneNavigationProps = {
   className?: string | undefined;
   /** The tab switcher: `InspectorTabSwitcherTrigger` once the inspector has
@@ -78,6 +82,9 @@ export const InspectorPhoneNavigation = ({
   switcher,
 }: InspectorPhoneNavigationProps) => {
   const tCommon = useTranslations("common");
+  const showSwitcher = useInspectorTabsStore((s) =>
+    hasTabChoice(s.tabs.length, s.reviveSuggestion !== null),
+  );
   const setMinimized = useInspectorTabsStore((s) => s.setMinimized);
   return (
     // The gap keeps the two buttons' 44px touch areas apart.
@@ -94,7 +101,7 @@ export const InspectorPhoneNavigation = ({
       >
         <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
       </Button>
-      {switcher}
+      {showSwitcher ? switcher : null}
     </div>
   );
 };
@@ -166,6 +173,9 @@ export const InspectorTabSwitcherTrigger = () => (
  * already; the switcher and Close wait for the panel.
  */
 export const InspectorTabHeaderPending = () => {
+  const file = useInspectorTabsStore((s) =>
+    s.tabs.some((tab) => tab.id === s.activeId && tab.type === "pdf"),
+  );
   const tCommon = useTranslations("common");
   return (
     <InspectorTabHeaderFrame
@@ -180,6 +190,7 @@ export const InspectorTabHeaderPending = () => {
               />
             }
           />
+          {file ? <Skeleton className="size-3.5 shrink-0" /> : null}
           <Skeleton className="h-4 w-32" />
         </>
       }

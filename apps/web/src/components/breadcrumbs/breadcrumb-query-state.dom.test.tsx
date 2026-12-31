@@ -303,3 +303,99 @@ for (const scenario of cases) {
     expect(ui.queryByRole("textbox")).toBeNull();
   });
 }
+
+const { AppBreadcrumbs } = await import("./app-breadcrumbs");
+const { routePresentation } = await import("@/routes/-route-presentation");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+
+test.each([
+  ["/workspaces?filter=recent", "Matters"],
+  ["/workspaces/matter/view?view=tasks", "Delivery"],
+  ["/workspaces/matter/view/document?field=file&entity=document", "Agreement"],
+  [
+    "/workspaces/matter/view/document?field=file&entity=document&version=2",
+    "Agreement",
+  ],
+  [
+    "/workspaces/matter/view/document?field=file&entity=document&pdfMode=organize",
+    messages.common.editing,
+  ],
+] as const)("only the last breadcrumb is current on %s", async (url, name) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  clients.push(client);
+  seedOrganizationSettings(client);
+  client.setQueryData(workspaceOptions("matter").queryKey, {
+    id: "matter",
+    name: "Delivery",
+    client: null,
+    color: null,
+    reference: null,
+    status: "active",
+  });
+  client.setQueryData(
+    fileMetadataOptions({ workspaceId: "matter", fieldId: "file" }).queryKey,
+    { fileName: "Agreement", originalMimeType: "application/pdf" },
+  );
+  const root = router.createRootRoute({ component: AppBreadcrumbs });
+  const auth = router.createRoute({
+    getParentRoute: () => root,
+    id: "_protected",
+  });
+  const list = router.createRoute({
+    getParentRoute: () => auth,
+    path: "workspaces",
+    staticData: {
+      presentation: routePresentation({
+        type: "label",
+        labelKey: "common.matters",
+        to: "/workspaces",
+      }),
+    },
+  });
+  const matter = router.createRoute({
+    getParentRoute: () => list,
+    path: "$workspaceId",
+    staticData: {
+      presentation: routePresentation({ type: "entity", entity: "matter" }),
+    },
+  });
+  const view = router.createRoute({
+    getParentRoute: () => matter,
+    path: "$viewId",
+  });
+  const file = router.createRoute({
+    getParentRoute: () => matter,
+    path: "$viewId/document",
+    validateSearch: (search) => search,
+    staticData: {
+      presentation: routePresentation({ type: "entity", entity: "pdf" }),
+    },
+  });
+  const appRouter = router.createRouter({
+    routeTree: root.addChildren([
+      auth.addChildren([list.addChildren([matter.addChildren([view, file])])]),
+    ]),
+    history: router.createMemoryHistory({ initialEntries: [url] }),
+    isServer: false,
+  });
+  await appRouter.load();
+  const ui = render(
+    <TooltipProvider>
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages}>
+          <AuthenticatedUserProvider user={user}>
+            <router.RouterProvider router={appRouter} />
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    </TooltipProvider>,
+  );
+  await waitFor(() => {
+    const current = ui.container.querySelectorAll('[aria-current="page"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]?.textContent).toBe(name);
+    expect(current[0]?.closest("li")?.nextElementSibling).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useMatch } from "@tanstack/react-router";
+import { useMatch } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
@@ -20,7 +20,7 @@ import {
   resolveCrumbRenameShortcut,
 } from "@/components/breadcrumbs/pdf-breadcrumb.logic";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
-import { KEPT_CRUMB } from "@/components/breadcrumbs/shared";
+import { KEPT_CRUMB, TrailLink } from "@/components/breadcrumbs/shared";
 import { DocumentIcon } from "@/components/document-icon";
 import { DocxDocumentStatus } from "@/components/docx/docx-document-status";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
@@ -151,13 +151,8 @@ export const PdfBreadcrumb = () => {
           }
 
           const crumbLink = (
-            <Link
-              activeOptions={{
-                exact: true,
-                includeSearch: true,
-                explicitUndefined: true,
-              }}
-              activeProps={{ className: "text-foreground font-semibold" }}
+            <TrailLink
+              isParent={pdfMode === "organize"}
               className="hover:text-foreground max-w-64 min-w-0"
               params={{ workspaceId, viewId }}
               onDoubleClick={(event) => {
@@ -186,7 +181,7 @@ export const PdfBreadcrumb = () => {
               <TruncatedText className="whitespace-pre" render={<BidiText />}>
                 {storedName}
               </TruncatedText>
-            </Link>
+            </TrailLink>
           );
 
           if (!isRenameable) {
