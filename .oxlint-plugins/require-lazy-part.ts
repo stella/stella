@@ -1,15 +1,18 @@
 // Web parts load behind LazyPart so each caller names its own fallback.
 // Reject React.lazy calls (including named aliases and namespace members).
 // Runtime indirection and re-exports outside this module are not resolved.
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
+  getImportedName,
   invokedCallee,
   isAstNode,
   isFileIn,
   isIdentifier,
+  isTestFile,
+  jsxName,
   memberPropertyName,
   resolveImportedExpressionForEnforcement,
   resolveVariable,
@@ -22,10 +25,36 @@ export default {
       meta: {
         type: "problem",
         messages: {
+          unstable:
+            "Keep the part loader and its factory outside render so reopening a loaded part preserves focus.",
           bare: "Load this part through LazyPart with a local fallback. Suspense handles pending loads only.",
         },
       },
       createOnce(context) {
+        const checkFactory = (
+          node: ESTree.CallExpression,
+          imported: string | undefined,
+        ) => {
+          if (
+            imported &&
+            [
+              "framePart",
+              "frameDialog",
+              "inspectorViewPart",
+              "immediateDialog",
+            ].includes(imported) &&
+            context.sourceCode.getScope(node).variableScope.type ===
+              "function" &&
+            !isTestFile(filenameForContext(context)) &&
+            guardEnforcesLine({
+              guard: "require-lazy-part",
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId: "unstable" });
+          }
+        };
         return {
           before() {
             return (
@@ -35,6 +64,52 @@ export default {
               ]) &&
               !filenameForContext(context).includes("/apps/web/src/routes/dev/")
             );
+          },
+          JSXOpeningElement(node) {
+            const name = node.name;
+            const local = jsxName(name);
+            const binding =
+              name.type === "JSXIdentifier"
+                ? resolveVariable(context, name)?.defs[0]
+                : undefined;
+            const owner = getImportedName(binding?.node) ?? local;
+            if (owner !== "LazyPart" && owner !== "FramePart") {
+              return;
+            }
+            for (const prop of node.attributes) {
+              if (
+                prop.type !== "JSXAttribute" ||
+                jsxName(prop.name) !== "load" ||
+                prop.value?.type !== "JSXExpressionContainer"
+              ) {
+                continue;
+              }
+              const value = prop.value.expression;
+              if (value.type === "Identifier") {
+                const variable = resolveVariable(context, value);
+                // Props and closures over a factory's loader pass the stable
+                // reference through. A loader made by this render is new.
+                // Tests can create a fresh mock in each independent fixture.
+                if (
+                  variable?.defs[0]?.type === "Parameter" ||
+                  isTestFile(filenameForContext(context)) ||
+                  variable?.scope.variableScope !==
+                    context.sourceCode.getScope(node).variableScope ||
+                  variable.scope.variableScope.type === "module"
+                ) {
+                  continue;
+                }
+              }
+              if (
+                guardEnforcesLine({
+                  guard: "require-lazy-part",
+                  file: filenameForContext(context),
+                  line: context.sourceCode.getLocFromIndex(prop.range[0]).line,
+                })
+              ) {
+                context.report({ node: prop, messageId: "unstable" });
+              }
+            }
           },
           CallExpression(node) {
             if (!isAstNode(node)) {
@@ -48,6 +123,7 @@ export default {
               context,
               callee,
             );
+            checkFactory(node, binding?.imported);
             if (binding?.source !== "react" || binding.imported !== "lazy") {
               if (
                 callee.type !== "MemberExpression" ||

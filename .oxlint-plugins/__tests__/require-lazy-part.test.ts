@@ -28,3 +28,23 @@ test("the frame exception covers only the page owner and quiet auth pickers and 
     "other.ts": [],
   });
 });
+
+test("the loader survives a remount and factories stay outside render", async () => {
+  const page = "apps/web/src/components/example.tsx";
+  const code = [
+    'import { LazyPart as Part } from "./lazy-part";',
+    'import { FramePart, framePart as make } from "./frame-part";',
+    'const read = () => import("./details");',
+    'const Details = make(read, "quiet");',
+    "const Stable = () => <Part load={read}/>;",
+    'const Inline = () => <Part load={() => import("./details")}/>;',
+    "const Fresh = () => <FramePart load={buildLoader()}/>;",
+    'function Local(){const load = () => import("./details");return <FramePart load={load}/>} ',
+    "const Forward = ({load}) => <FramePart load={load}/>;",
+    'const Made = () => make(read, "quiet");',
+    "const Other = () => <Preview load={() => null}/>;",
+  ].join("\n");
+  expect(
+    await lintRuleAcrossFiles("require-lazy-part", { [page]: code }),
+  ).toEqual({ [page]: [6, 7, 8, 10] });
+});
