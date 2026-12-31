@@ -19,6 +19,7 @@ import {
 } from "./desktop-window-harness";
 import { expectAskedAfterLoad, keepRequestTimes } from "./page-load-timing";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
+import { TYPEFACE_ADDRESS } from "./typefaces-at-hand";
 
 const FIRST_SCREEN =
   ONBOARDING_SCREENS.at(0)?.snapshot ?? panic("Setup has no first screen.");
@@ -189,12 +190,33 @@ test("a window's typefaces are no part of loading its page", async ({
 test("a window has its typefaces at hand while the dev server is busy", async ({
   page,
 }) => {
+  const asked = new Set<string>();
+  page.on("request", (request) => {
+    if (request.url().includes("/fonts/")) {
+      asked.add(request.url());
+    }
+  });
   // Routes added later go first, so only what would reach the server waits.
-  await page.context().route(/\/packages\/brand\/src\/fonts\//u, () => {});
+  await page.context().route(TYPEFACE_ADDRESS, () => {});
   await watchTextFrames(page);
-  await openTakeoverDialog(page, "cs");
+  await openOnboardingWindow(page, FIRST_SCREEN, {
+    language: "cs",
+    platform: "windows",
+    scheme: "light",
+  });
   expect(await lettersWithoutAppFace(page)).toEqual([]);
   expect(await reportedErrors(page)).toEqual([]);
+
+  // The rules and the files, each from an address the server has too.
+  expect(asked.size).toBeGreaterThan(1);
+  for (const address of asked) {
+    expect(address).toMatch(TYPEFACE_ADDRESS);
+    const answer = await page.request.get(address);
+    expect(answer.ok(), address).toBe(true);
+    expect(answer.headers()["content-type"], address).toMatch(
+      /^(?:text\/javascript|text\/css|font\/woff2)/u,
+    );
+  }
 });
 
 // The text matters more than its typeface: it shows, and the fault is told.
