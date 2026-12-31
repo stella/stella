@@ -1523,11 +1523,22 @@ const splitWholeDocketParts = (stripped: string): string[] => {
 };
 
 /**
+ * Longest docket line that is read. One docket takes about 16 characters, so
+ * this holds a list of more than a hundred; the splitter reparses its growing
+ * token, which costs the square of the length.
+ */
+const MAX_DOCKET_LINE_LENGTH = 2000;
+
+/**
  * Single reader for a Findok docket line (`gz`). Produces either a list of
  * canonical whole dockets, one `(prefix, first, last, year)` range, or
- * `unreadable`. Fragments without a year never parse as dockets.
+ * `unreadable`. Fragments without a year never parse as dockets, and a line
+ * over `MAX_DOCKET_LINE_LENGTH` is never parsed.
  */
 export const parseFindokDocketLine = (raw: string): ParsedFindokDocketLine => {
+  if (raw.length > MAX_DOCKET_LINE_LENGTH) {
+    return { type: "unreadable", raw };
+  }
   const collapsed = normalizedFieldText(raw);
   const stripped = stripTrailingDots(
     stripTrailingUaMarker(stripTrailingNote(stripLeadingGz(collapsed))),
@@ -1682,10 +1693,12 @@ const compareFindokDocketSides = (
     listed.ranges.length > 0 &&
     xml.ranges.length > 0
   ) {
-    return compareDocketSets(
-      new Set(listed.ranges.map(rangeKey)),
-      new Set(xml.ranges.map(rangeKey)),
-    );
+    const listedRanges = new Set(listed.ranges.map(rangeKey));
+    const xmlRanges = new Set(xml.ranges.map(rangeKey));
+    return listedRanges.size === xmlRanges.size &&
+      isSubsetOf(listedRanges, xmlRanges)
+      ? "agrees"
+      : "conflicts";
   }
   // List vs list: compare whole canonical dockets only.
   if (listed.ranges.length === 0 && xml.ranges.length === 0) {

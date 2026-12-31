@@ -2932,6 +2932,57 @@ describe("Austrian Findok adapter", () => {
     }
   });
 
+  it("matches docket ranges only when both sides state the same ranges", async () => {
+    const one = "RV/7500368-7500372/2026";
+    const other = "RV/7500398-7500399/2026";
+    const buildWithXmlDockets = async (xmlDockets: readonly string[]) =>
+      await buildFromFixtureXml({ gz: one }, (xml) =>
+        xml
+          .replace(/<ecli>[^<]*<\/ecli>/gu, "")
+          .replace(/<stammnr>[^<]*<\/stammnr>/gu, "")
+          .replace("<gz>RV/7500368/2026</gz>", () =>
+            xmlDockets.map((gz) => `<gz>${gz}</gz>`).join(""),
+          ),
+      );
+
+    const same = await buildWithXmlDockets([one]);
+    expect(same.isListingOnly).not.toBe(true);
+    expect(same.fulltext).toBeTruthy();
+
+    for (const xmlDockets of [
+      [one, other],
+      [other, one],
+    ]) {
+      expect(await buildWithXmlDockets(xmlDockets)).toMatchObject({
+        isListingOnly: true,
+        metadata: { detailStatus: "detail-identity-mismatch" },
+      });
+    }
+  });
+
+  it("reads a long docket list and refuses a line over the limit unparsed", () => {
+    const dockets = Array.from(
+      { length: 100 },
+      (_, index) => `rv/${7_500_000 + index}/2026`,
+    );
+    expect(parseFindokDocketLine(dockets.join(", ").toUpperCase())).toEqual({
+      type: "list",
+      dockets,
+    });
+
+    // Parsed, this line would read as one docket: only the limit refuses it.
+    const padded = `RV/7500368/2026${" ".repeat(2000)}`;
+    expect(parseFindokDocketLine(padded)).toEqual({
+      type: "unreadable",
+      raw: padded,
+    });
+    const spaced = `RV/${"1 ".repeat(32_000)}/2026`;
+    expect(parseFindokDocketLine(spaced)).toEqual({
+      type: "unreadable",
+      raw: spaced,
+    });
+  });
+
   it("treats unknown docket prefixes as neutral with a counted warning and accepts every known prefix", async () => {
     const baseXml = await xmlFixture();
     const stripEcliAndStammnr = (xml: string) =>
