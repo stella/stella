@@ -521,7 +521,11 @@ test("the bar shows the dictation key and starts a dictation under the window", 
   await expect(dictate.locator("kbd")).toHaveText(["fn"]);
   await expect(dictate).toHaveAccessibleDescription("Hold fn to dictate");
   await dictate.hover();
-  await expect(page.getByText("Hold fn to dictate")).toBeVisible();
+  await expect(
+    page
+      .locator('[data-slot="tooltip-popup"]')
+      .filter({ hasText: "Hold fn to dictate" }),
+  ).toBeVisible();
 
   await dictate.click();
   await expect
@@ -582,6 +586,17 @@ test("on a narrow window the dictation button gives way to the selection", async
   const selection = page.locator("[data-clipboard-selection-bar]");
   await expect(selection).toBeVisible();
   await expect(dictate).toBeHidden();
+
+  // The arrows pass over the hidden button in both directions.
+  const actions = page
+    .locator("footer.clipboard-controls [data-slot=menu-trigger]")
+    .last();
+  await actions.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(actions).not.toBeFocused();
+  await expect(page.locator("footer.clipboard-controls :focus")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(actions).toBeFocused();
 
   await page.setViewportSize({ width: 1280, height: 326 });
   await expect(dictate).toBeVisible();

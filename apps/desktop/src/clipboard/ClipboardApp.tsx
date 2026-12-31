@@ -2659,7 +2659,10 @@ const ClipboardApp = () => {
       footer.querySelectorAll<HTMLElement>(
         "button:not([disabled]):not([aria-disabled='true']):not([data-clipboard-scope]):not([data-clipboard-search-options]), a[href], input:not([disabled])",
       ),
-    ).filter((control) => !control.closest("[inert]"));
+    ).filter(
+      (control) =>
+        !control.closest("[inert]") && control.getClientRects().length > 0,
+    );
     const control = target.closest<HTMLElement>("button, a, input");
     const index = control ? controls.indexOf(control) : -1;
     const nextIndex = index + (railAction === "next" ? 1 : -1);
