@@ -199,6 +199,8 @@ const NEVER_HELD = /\/v1\/(?:views\/|me\/two-factor-requirement)/u;
  * log. The tests run side by side as one person, so what another one creates
  * meanwhile would join the list and push its rows down: each list stays as
  * this test first read it.
+ * Only what they say is fixed. They are held back and let in like every other
+ * reply, so a page that moves when one of them comes late still fails.
  */
 const SHARED_LISTS = /\/v1\/(?:workspaces\/navigation|audit-logs)\?/u;
 
