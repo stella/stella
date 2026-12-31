@@ -235,12 +235,12 @@ globalThis.fetch = Object.assign(
       request.method === "GET" &&
       path.endsWith(`/invoices/${WORKSPACE_ID}/${INVOICE_ID}`)
     ) {
-      if (!invoiceReadable) {
-        throw new TypeError("Connection lost while reading the invoice");
-      }
       invoiceReads += 1;
       if (invoiceReads > 1) {
         await holdLaterReads;
+      }
+      if (!invoiceReadable) {
+        throw new TypeError("Connection lost while reading the invoice");
       }
       return Response.json({
         id: INVOICE_ID,
@@ -930,7 +930,7 @@ const addedExpense = (currency: string) => ({
   invoiceDescription: null,
 });
 
-test("a cash request is saved for review without issuing or recording a payment", async () => {
+const openPaymentReview = async () => {
   const base = opened();
   await mountRefreshable({
     ...base,
@@ -942,6 +942,11 @@ test("a cash request is saved for review without issuing or recording a payment"
   const copy = messages.billing.invoiceComposer;
   await click(copy.continueToDetails);
   await click(copy.continueToIssue);
+};
+
+test("a cash request is saved for review without issuing or recording a payment", async () => {
+  await openPaymentReview();
+  const copy = messages.billing.invoiceComposer;
   const method = messages.billing.invoices.payments;
   const choices = await screen.findByRole("group", { name: method.method });
   const warningId =
@@ -1022,6 +1027,74 @@ test("a cash request is saved for review without issuing or recording a payment"
       (req) => req.endsWith("/transition") || req.endsWith("/payments"),
     ),
   ).toBe(false);
+});
+
+test("refreshing a saved cash draft confirms its method without saving again", async () => {
+  await openPaymentReview();
+  const copy = messages.billing.invoiceComposer;
+  const { cash, card } = messages.billing.invoices.payments.methods;
+  await click(cash);
+  storedInstruction = "cash";
+  invoiceReadable = false;
+  await click(copy.saveDraft);
+
+  await screen.findByRole("heading", { name: copy.draftSavedTitle });
+  expect(screen.getByRole("link", { name: copy.openInvoice })).toBeDefined();
+  expect(screen.queryByText(cash)).toBeNull();
+  expect(screen.queryByText(card)).toBeNull();
+  const create = `PUT /v1/invoices/${WORKSPACE_ID}/payment-instructions`;
+  const detail = `GET /v1/invoices/${WORKSPACE_ID}/${INVOICE_ID}`;
+  expect(requests).toEqual([create, detail]);
+  await waitFor(() =>
+    expect(
+      button(messages.common.refresh).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+
+  const refresh = button(messages.common.refresh);
+  const retry = Promise.withResolvers<undefined>();
+  holdLaterReads = retry.promise;
+  await act(async () => refresh.focus());
+  await click(messages.common.refresh);
+  try {
+    await waitFor(() => expect(refresh.getAttribute("aria-busy")).toBe("true"));
+    expect(isDisabledControl(refresh)).toBe(true);
+    expect(
+      screen.getByRole("button", {
+        name: messages.common.refresh,
+        description: messages.common.loading,
+      }),
+    ).toBe(refresh);
+    expect(document.activeElement).toBe(refresh);
+    await click(messages.common.refresh);
+    expect(requests).toEqual([create, detail, detail]);
+  } finally {
+    await act(async () => {
+      retry.resolve(undefined);
+      await retry.promise;
+    });
+  }
+  await waitFor(() => expect(refresh.getAttribute("aria-busy")).toBeNull());
+  expect(document.activeElement).toBe(refresh);
+  expect(button(messages.common.refresh)).toBe(refresh);
+  expect(
+    screen.getByRole("heading", { name: copy.draftSavedTitle }),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: copy.saveDraft })).toBeNull();
+  expect(screen.queryByText(cash)).toBeNull();
+  expect(requests).toEqual([create, detail, detail]);
+
+  invoiceReadable = true;
+  await click(messages.common.refresh);
+
+  expect(await screen.findByText(cash)).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: messages.common.refresh }),
+  ).toBeNull();
+  expect(requests).toEqual([create, detail, detail, detail]);
+  expect(drafts).toMatchObject([
+    { paymentInstruction: { method: "cash", xml: "unavailable" } },
+  ]);
 });
 
 test("work a refresh adds is listed and billed only once ticked", async () => {

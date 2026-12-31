@@ -2621,6 +2621,9 @@ export const IssuedState = ({
     unconfirmed ||
     transition.state.type === "applied_unread" ||
     transition.state.type === "read_failed" ||
+    (invoice.status === "draft" &&
+      invoice.reason === "not_requested" &&
+      detail.data === undefined) ||
     (invoice.status === "issued" && invoice.invoiceNumber === null);
   const composedTitle = useComposedTitle(invoice);
   const title = unconfirmed
@@ -2640,6 +2643,8 @@ export const IssuedState = ({
     >
       {needsRefresh && (
         <Button
+          disabled={transition.check.pending}
+          disabledReason={t("common.loading")}
           loading={transition.check.pending}
           onClick={transition.check.run}
         >

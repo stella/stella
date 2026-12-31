@@ -209,6 +209,8 @@ let served: ClientInvoicePrefill = data;
 /** What the prefill serves once an invoice is saved; null keeps it as is. */
 let servedAfterSave: ClientInvoicePrefill | null = null;
 let prefillReads = 0;
+let detailReads = 0;
+let detailFails = false;
 /** Whether the next prefill reads fail. */
 let prefillFails = false;
 /** Holds the reply to a save until the test lets it go. */
@@ -296,6 +298,10 @@ globalThis.fetch = Object.assign(
       });
     }
     if (request.method === "GET" && path.endsWith(`/${INVOICE_ID}`)) {
+      detailReads += 1;
+      if (detailFails) {
+        throw new TypeError("Connection lost while reading the invoice");
+      }
       return Response.json({
         id: INVOICE_ID,
         status: "draft",
@@ -332,6 +338,8 @@ afterEach(async () => {
   served = data;
   servedAfterSave = null;
   prefillReads = 0;
+  detailReads = 0;
+  detailFails = false;
   prefillFails = false;
   holdSave = undefined;
   holdPrefill = undefined;
@@ -984,6 +992,40 @@ const toggleLaterMatter = async () => {
     );
   });
 };
+
+test("refreshing the saved client draft reads it after its work leaves the selection", async () => {
+  servedAfterSave = allBilledData;
+  detailFails = true;
+  await mount();
+  await screen.findByRole("heading", { name: FIRST_NAME });
+  await openIssueStep();
+  await saveDraft(1);
+
+  const copy = messages.billing.invoiceComposer;
+  const heading = await screen.findByRole("heading", {
+    name: copy.draftSavedTitle,
+  });
+  expect(prefillReads).toBe(2);
+  expect(detailReads).toBe(1);
+  expect(screen.queryByRole("button", { name: copy.saveDraft })).toBeNull();
+  expect(
+    screen.getByRole("link", { name: copy.openInvoice }).getAttribute("href"),
+  ).toBe(`/workspaces/${FIRST_MATTER_ID}/invoices/${INVOICE_ID}`);
+
+  detailFails = false;
+  await click(messages.common.refresh);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: messages.common.refresh }) === null,
+    ).toBe(true),
+  );
+  expect(screen.getByRole("heading", { name: copy.draftSavedTitle })).toBe(
+    heading,
+  );
+  expect(detailReads).toBe(2);
+  expect(prefillReads).toBe(2);
+  expect(requests).toHaveLength(1);
+});
 
 test("after a lost reply the chosen work stays and is sent again as the same request", async () => {
   servedAfterSave = allBilledData;
