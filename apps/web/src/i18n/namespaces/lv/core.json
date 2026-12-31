@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Šīs organizācijas DeepL rakstzīmju kvota ir iztērēta.",
       "disposableEmailNotAllowed": "Pagaidu e-pasta adreses nav atļautas. Izmantojiet pastāvīgu e-pasta adresi.",
       "documentMaskOverLimit": "Šis dokuments ir pārāk garš tik daudziem terminiem, cik ir jūsu organizācijas sarakstā. Noņemiet terminus, kas vairs nav vajadzīgi, vai sadaliet dokumentu.",
-      "documentProcessingLimitExceeded": "Šo dokumentu nevarēja apstrādāt drošības ierobežojumu ietvaros. Lejupielādējiet sākotnējo failu, atveriet un vēlreiz saglabājiet to programmā Word, pēc tam augšupielādējiet vēlreiz.",
+      "documentProcessingLimitExceeded": "Šis dokuments ir pārāk liels, lai stella to varētu nolasīt. Jūs joprojām varat lejupielādēt sākotnējo failu.",
       "documentTypeNameTaken": "Dokumenta tips ar šādu nosaukumu jau pastāv. Izvēlieties citu nosaukumu.",
       "encryptedContent": "Šifrēta dokumenta saturu nevar izgūt. Noņemiet failam paroli un mēģiniet vēlreiz.",
       "filePropertyTypeImmutable": "Faila īpašības tipu nevar mainīt. Saglabājiet pašreizējo tipu; citām vērtībām izveidojiet pielāgotu īpašību.",

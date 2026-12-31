@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Das DeepL-Zeichenkontingent dieser Organisation ist aufgebraucht.",
       "disposableEmailNotAllowed": "Temporäre E-Mail-Adressen sind nicht zulässig. Verwenden Sie eine dauerhafte E-Mail-Adresse.",
       "documentMaskOverLimit": "Dieses Dokument ist für die Anzahl der Begriffe auf der Liste Ihrer Organisation zu lang. Entfernen Sie Begriffe, die Sie nicht mehr benötigen, oder teilen Sie das Dokument auf.",
-      "documentProcessingLimitExceeded": "Dieses Dokument konnte nicht innerhalb der Sicherheitsgrenzen verarbeitet werden. Laden Sie die Originaldatei herunter, öffnen und speichern Sie sie erneut in Word und laden Sie sie wieder hoch.",
+      "documentProcessingLimitExceeded": "Dieses Dokument ist zu groß, als dass stella es lesen könnte. Sie können die Originaldatei weiterhin herunterladen.",
       "documentTypeNameTaken": "Eine Dokumentart mit diesem Namen ist bereits vorhanden. Wählen Sie einen anderen Namen.",
       "encryptedContent": "Der Inhalt verschlüsselter Dokumente kann nicht extrahiert werden. Entfernen Sie das Passwort aus der Datei und versuchen Sie es erneut.",
       "filePropertyTypeImmutable": "Der Typ einer Dateieigenschaft kann nicht geändert werden. Behalten Sie den bestehenden Typ bei; erstellen Sie für andere Werte eine benutzerdefinierte Eigenschaft.",

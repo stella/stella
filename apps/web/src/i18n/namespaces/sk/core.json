@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Limit znakov DeepL pre túto organizáciu bol vyčerpaný.",
       "disposableEmailNotAllowed": "Dočasné e-mailové adresy nie sú povolené. Použite trvalú e-mailovú adresu.",
       "documentMaskOverLimit": "Dokument je príliš dlhý a stella v ňom nestihla vyhľadať všetky mená a slová zo zoznamu vašej organizácie. Odstráňte z neho tie, ktoré už nepotrebujete, alebo dokument rozdeľte.",
-      "documentProcessingLimitExceeded": "Tento dokument sa nepodarilo spracovať v rámci bezpečnostných limitov. Stiahnite pôvodný súbor, otvorte ho a znova uložte vo Worde a potom ho znova nahrajte.",
+      "documentProcessingLimitExceeded": "Tento dokument je príliš veľký na to, aby ho stella mohla prečítať. Pôvodný súbor si stále môžete stiahnuť.",
       "documentTypeNameTaken": "Typ dokumentu s týmto názvom už existuje. Zvoľte iný názov.",
       "encryptedContent": "Obsah šifrovaného dokumentu nie je možné extrahovať. Odstráňte zo súboru heslo a skúste to znova.",
       "filePropertyTypeImmutable": "Typ súborovej vlastnosti nie je možné zmeniť. Ponechajte existujúci typ; pre iné hodnoty vytvorte vlastnú vlastnosť.",

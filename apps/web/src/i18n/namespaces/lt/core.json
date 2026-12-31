@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Šios organizacijos „DeepL“ simbolių kvota išnaudota.",
       "disposableEmailNotAllowed": "Laikini el. pašto adresai neleidžiami. Naudokite nuolatinį el. pašto adresą.",
       "documentMaskOverLimit": "Šis dokumentas per ilgas tokiam terminų skaičiui, koks yra jūsų organizacijos sąraše. Pašalinkite nebereikalingus terminus arba padalykite dokumentą.",
-      "documentProcessingLimitExceeded": "Šio dokumento nepavyko apdoroti neviršijant saugumo ribų. Atsisiųskite originalų failą, atidarykite ir iš naujo išsaugokite jį „Word“, tada įkelkite dar kartą.",
+      "documentProcessingLimitExceeded": "Šis dokumentas yra per didelis, kad „stella“ galėtų jį perskaityti. Vis tiek galite atsisiųsti originalų failą.",
       "documentTypeNameTaken": "Dokumento tipas tokiu pavadinimu jau yra. Pasirinkite kitą pavadinimą.",
       "encryptedContent": "Užšifruoto dokumento turinio išgauti negalima. Pašalinkite failo slaptažodį ir bandykite dar kartą.",
       "filePropertyTypeImmutable": "Failo savybės tipo keisti negalima. Palikite esamą tipą; kitoms reikšmėms sukurkite pasirinktinę savybę.",

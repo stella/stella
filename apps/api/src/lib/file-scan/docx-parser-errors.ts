@@ -8,7 +8,7 @@ export const DOCUMENT_PARSER_LIMIT_CODE =
   "document_processing_limit_exceeded" as const;
 
 export const DOCUMENT_PARSER_LIMIT_MESSAGE =
-  "This document could not be processed within safety limits. Download the original file, open and re-save it in Word, and upload it again.";
+  "This document is too large for stella to read. You can still download the original file.";
 
 export type DocumentParserLimitReason = "timeout" | "memory" | "size";
 

@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "A cota de caracteres do DeepL desta organização foi esgotada.",
       "disposableEmailNotAllowed": "Endereços de e-mail temporários não são permitidos. Use um endereço de e-mail permanente.",
       "documentMaskOverLimit": "Este documento é longo demais para a quantidade de termos na lista da sua organização. Remova os que não precisa mais ou divida o documento.",
-      "documentProcessingLimitExceeded": "Este documento não pôde ser processado dentro dos limites de segurança. Baixe o arquivo original, abra e salve-o novamente no Word e envie-o outra vez.",
+      "documentProcessingLimitExceeded": "Este documento é grande demais para o stella ler. Você ainda pode baixar o arquivo original.",
       "documentTypeNameTaken": "Já existe um tipo de documento com esse nome. Escolha outro nome.",
       "encryptedContent": "Não é possível extrair o conteúdo de um documento criptografado. Remova a senha do arquivo e tente novamente.",
       "filePropertyTypeImmutable": "Não é possível alterar o tipo de uma propriedade de arquivo. Mantenha o tipo atual; crie uma propriedade personalizada para outros valores.",

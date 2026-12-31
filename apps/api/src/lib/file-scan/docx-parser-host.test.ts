@@ -110,6 +110,9 @@ for await (const chunk of Bun.stdin.stream()) {
     if (marker === "SLOW_80MS") {
       await Bun.sleep(80);
     }
+    if (marker === "SLOW_220MS") {
+      await Bun.sleep(220);
+    }
     if (marker === "HIGH_RSS_DELAYED_EXIT") {
       writeFrame({
         id: req.id,
@@ -203,6 +206,10 @@ describe("docx-parser-host (binary light lane)", () => {
       maxRssBytes: 96 * 1024 * 1024,
     });
     try {
+      const before = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("BEFORE-OOM") }),
+      );
       let caught: unknown;
       try {
         await host.execute({ op: "parseDocx", bytes: toAb("OOM") });
@@ -220,6 +227,7 @@ describe("docx-parser-host (binary light lane)", () => {
         await host.execute({ op: "parseDocx", bytes: toAb("AFTER-OOM") }),
       );
       expect(recovered.echoed).toBe("AFTER-OOM");
+      expect(recovered.pid).not.toBe(before.pid);
     } finally {
       host.shutdown();
     }
@@ -764,6 +772,95 @@ describe("docx-parser-host (binary light lane)", () => {
       expect(ok.echoed).toBe("AFTER_TIMEOUT");
     } finally {
       host2.shutdown();
+    }
+  });
+
+  test("waiting interactive caller behind a slow first file succeeds within web client retry patience (3 retries)", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+      interactiveMaxWaitMs: 90,
+    });
+    try {
+      const slowFirst = host.execute({
+        op: "parseDocx",
+        bytes: toAb("SLOW_220MS"),
+        priority: "interactive",
+      });
+      await waitFor(() => (host.stats().workerAlive ? true : undefined), {
+        description: "slow first call occupies the worker",
+      });
+
+      let busyCount = 0;
+      let result: { echoed: string; pid: number } | null = null;
+      for (let attempt = 0; attempt <= 3; attempt += 1) {
+        try {
+          result = v.parse(
+            echoResponseSchema,
+            await host.execute({
+              op: "parseDocx",
+              bytes: toAb("SMALL_WAITING_CONTRACT"),
+              priority: "interactive",
+            }),
+          );
+          break;
+        } catch (error) {
+          expect(WorkRefusal.is(error)).toBe(true);
+          busyCount += 1;
+        }
+      }
+      await slowFirst;
+      expect(busyCount).toBeGreaterThanOrEqual(1);
+      expect(result?.echoed).toBe("SMALL_WAITING_CONTRACT");
+    } finally {
+      host.shutdown();
+    }
+  });
+
+  test("kept worker isolates two different documents with zero cross-bleed, including after a mid-call abort", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 5000,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const docA = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("SECRET_DOC_A") }),
+      );
+      const docB = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("CLEAN_DOC_B") }),
+      );
+      expect(docB.pid).toBe(docA.pid);
+      expect(docB.echoed).toBe("CLEAN_DOC_B");
+      expect(docB.echoed).not.toContain("SECRET_DOC_A");
+
+      // Abort a hung call mid-flight, then run a third document on a fresh worker.
+      let aborted: unknown;
+      try {
+        await host.execute({
+          op: "parseDocx",
+          bytes: toAb("HANG"),
+          signal: AbortSignal.timeout(50),
+        });
+      } catch (error) {
+        aborted = error;
+      }
+      expect(aborted).toBeDefined();
+
+      const docC = v.parse(
+        echoResponseSchema,
+        await host.execute({ op: "parseDocx", bytes: toAb("CLEAN_DOC_C") }),
+      );
+      expect(docC.pid).not.toBe(docA.pid);
+      expect(docC.echoed).toBe("CLEAN_DOC_C");
+      expect(docC.echoed).not.toContain("SECRET_DOC_A");
+    } finally {
+      host.shutdown();
     }
   });
 });

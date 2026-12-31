@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "A szervezet DeepL-karakterkerete elfogyott.",
       "disposableEmailNotAllowed": "Az ideiglenes e-mail-címek nem engedélyezettek. Használjon állandó e-mail-címet.",
       "documentMaskOverLimit": "Ez a dokumentum túl hosszú a szervezet listáján szereplő kifejezések számához képest. Távolítsa el a már nem szükséges kifejezéseket, vagy ossza fel a dokumentumot.",
-      "documentProcessingLimitExceeded": "Ez a dokumentum nem dolgozható fel a biztonsági korlátokon belül. Töltse le az eredeti fájlt, nyissa meg és mentse újra Wordben, majd töltse fel ismét.",
+      "documentProcessingLimitExceeded": "Ez a dokumentum túl nagy ahhoz, hogy a stella el tudja olvasni. Az eredeti fájlt továbbra is letöltheti.",
       "documentTypeNameTaken": "Már létezik ilyen nevű dokumentumtípus. Válasszon másik nevet.",
       "encryptedContent": "A titkosított dokumentum tartalma nem nyerhető ki. Távolítsa el a jelszót a fájlból, és próbálja újra.",
       "filePropertyTypeImmutable": "A fájltulajdonság típusa nem módosítható. Tartsa meg a jelenlegi típust; más értékekhez hozzon létre egyéni tulajdonságot.",

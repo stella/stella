@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Selle organisatsiooni DeepL-i tähemärgikvoot on ammendatud.",
       "disposableEmailNotAllowed": "Ajutised e-posti aadressid ei ole lubatud. Kasutage püsivat e-posti aadressi.",
       "documentMaskOverLimit": "See dokument on teie organisatsiooni loendis olevate terminite arvu jaoks liiga pikk. Eemaldage terminid, mida te enam ei vaja, või jagage dokument osadeks.",
-      "documentProcessingLimitExceeded": "Seda dokumenti ei saanud turvapiirangute piires töödelda. Laadige originaalfail alla, avage ja salvestage see uuesti Wordis ning laadige uuesti üles.",
+      "documentProcessingLimitExceeded": "See dokument on stella jaoks lugemiseks liiga suur. Saate originaalfaili siiski alla laadida.",
       "documentTypeNameTaken": "Selle nimega dokumendiliik on juba olemas. Valige teine nimi.",
       "encryptedContent": "Krüpteeritud dokumendi sisu ei saa välja võtta. Eemalda faililt parool ja proovi uuesti.",
       "filePropertyTypeImmutable": "Faili omaduse tüüpi ei saa muuta. Säilitage praegune tüüp; muude väärtuste jaoks looge kohandatud omadus.",

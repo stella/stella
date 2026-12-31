@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Limit znaków DeepL dla tej organizacji został wyczerpany.",
       "disposableEmailNotAllowed": "Tymczasowe adresy e-mail są niedozwolone. Użyj stałego adresu e-mail.",
       "documentMaskOverLimit": "Ten dokument jest zbyt długi jak na liczbę terminów na liście Twojej organizacji. Usuń te, których już nie potrzebujesz, albo podziel dokument.",
-      "documentProcessingLimitExceeded": "Nie udało się przetworzyć tego dokumentu w ramach limitów bezpieczeństwa. Pobierz oryginalny plik, otwórz go i zapisz ponownie w programie Word, a następnie prześlij ponownie.",
+      "documentProcessingLimitExceeded": "Ten dokument jest zbyt duży, aby stella mogła go odczytać. Nadal możesz pobrać oryginalny plik.",
       "documentTypeNameTaken": "Typ dokumentu o tej nazwie już istnieje. Wybierz inną nazwę.",
       "encryptedContent": "Nie można wyodrębnić zawartości zaszyfrowanego dokumentu. Usuń hasło z pliku i spróbuj ponownie.",
       "filePropertyTypeImmutable": "Nie można zmienić typu właściwości pliku. Zachowaj obecny typ; dla innych wartości utwórz własną właściwość.",

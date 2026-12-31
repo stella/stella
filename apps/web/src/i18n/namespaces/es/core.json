@@ -686,7 +686,7 @@
       "deeplQuotaExceeded": "Se ha agotado la cuota de caracteres de DeepL de esta organización.",
       "disposableEmailNotAllowed": "No se permiten direcciones de correo temporales. Usa una dirección de correo permanente.",
       "documentMaskOverLimit": "Este documento es demasiado largo para la cantidad de términos que tiene la lista de su organización. Quite los que ya no necesite o divida el documento.",
-      "documentProcessingLimitExceeded": "Este documento no se pudo procesar dentro de los límites de seguridad. Descarga el archivo original, ábrelo y vuelve a guardarlo en Word, y súbelo de nuevo.",
+      "documentProcessingLimitExceeded": "Este documento es demasiado grande para que stella lo lea. Todavía puedes descargar el archivo original.",
       "documentTypeNameTaken": "Ya existe un tipo de documento con este nombre. Elija otro nombre.",
       "encryptedContent": "No se puede extraer el contenido de un documento cifrado. Quita la contraseña del archivo y vuelve a intentarlo.",
       "filePropertyTypeImmutable": "No se puede cambiar el tipo de una propiedad de archivo. Mantén el tipo actual; crea una propiedad personalizada para otros valores.",

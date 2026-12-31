@@ -1272,18 +1272,27 @@ export const LIMITS = {
   chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
   /** Shared resident-memory ceiling for bounded DOCX parser child workers in
    *  one API process (1 persistent light worker at a time in Part 1). */
-  childWorkerRssBudgetBytes: 1280 * 1024 * 1024,
+  childWorkerRssBudgetBytes: 768 * 1024 * 1024,
   /** Single-document DOCX parser worker (persistent light lane): 1 child at a
    *  time, soft-recycled above 256 MiB after a call completes, idle-recycled
-   *  after 60 s. All Part 1 tuning constants live here in one place. */
+   *  after 60 s. All Part 1 tuning constants live here in one place.
+   *
+   *  Prod API task memory budget (4,096 MiB total, environments/production/main.tf):
+   *    1,024 MiB gotenberg + 1,024 MiB file-derivative-worker + 2,048 MiB API
+   *    container (API process ~600 MiB derived from 7-day prod whole-task peak
+   *    39.2% = 1,605 MiB incl. sidecars; verified against API-container-only
+   *    CloudWatch peak before release) + 768 MiB light child = 3,412 MiB < 4,096 MiB.
+   *
+   *  Web client retry patience: 15 s server wait x (1 + 3 retries) + 3 x 1 s
+   *  Retry-After = 63 s > 45 s longest single reading operation. */
   docxLightInteractiveMaxWaitMs: 15_000,
   docxLightBackgroundMaxWaitMs: 60_000,
   docxLightInteractiveMaxWaiters: 32,
   docxLightBackgroundMaxWaiters: 128,
-  docxLightTimeoutMs: 60_000,
+  docxLightTimeoutMs: 45_000,
   docxLightOpenCheckTimeoutMs: 30_000,
   docxLightOpenCheckTimeoutTtlMs: 3 * 60_000,
-  docxLightWorkerRssMaxBytes: 1280 * 1024 * 1024,
+  docxLightWorkerRssMaxBytes: 768 * 1024 * 1024,
   docxLightWorkerSoftRecycleRssBytes: 256 * 1024 * 1024,
   docxLightWorkerIdleMs: 60_000,
   docxLightMaxOutputBytes: 64 * 1024 * 1024,
