@@ -13,11 +13,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import {
-  useExternalSyncEffect,
-  useLatestCallback,
-  useLayoutSyncEffect,
-} from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement, useObservedValue } from "@stll/ui/effects-dom";
 import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
@@ -459,7 +455,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
     minWidth: tableWidth,
     width: gridWidth,
   };
-  const handleColumnReorder = useLatestCallback(
+  const handleColumnReorder = useCallback(
     (sourceId: string, targetId: string, edge: ColumnDropEdge) => {
       const sourceColumn = table.getColumn(sourceId);
       const targetColumn = table.getColumn(targetId);
@@ -501,6 +497,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
 
       table.setColumnOrder([...reorderedVisibleIds, ...hiddenIds]);
     },
+    [orderedColumns, table],
   );
 
   useExternalSyncEffect(() => {
