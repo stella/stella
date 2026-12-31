@@ -182,6 +182,20 @@ test("a link in a note leads back only to the block that calls the note", () => 
   expect(words).toContain(" and [99]");
 });
 
+test("a note whose anchor reads like another note's id is not that note", () => {
+  const markup = renderBlocks([
+    paragraph("p-12", "Text1", { inlines: [linkTo("#fn-a", "1")] }),
+    paragraph("fn-a", "First.", {
+      note: { type: "footnote", label: "1", noteId: "shared" },
+    }),
+    paragraph("shared", "see paragraph 12", {
+      inlines: [linkTo("#p-12", "paragraph 12")],
+      note: { type: "footnote", label: "2" },
+    }),
+  ]);
+  expect(markup.split("reader-note-ref").length - 1).toBe(1);
+});
+
 test("a percent-encoded link reaches the note it names", () => {
   const call = (href: string) =>
     renderBlocks([

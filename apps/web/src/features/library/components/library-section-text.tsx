@@ -61,7 +61,9 @@ export const LibrarySectionText = ({
     />
   );
   return (
-    <ReaderDocumentTargets value={documentTargets(blocks, noteBlocks)}>
+    <ReaderDocumentTargets
+      value={documentTargets(blocks, { blocks: noteBlocks, marks: targets })}
+    >
       <ReaderNoteTargets value={targets}>
         {blocks.map(renderBlock)}
       </ReaderNoteTargets>

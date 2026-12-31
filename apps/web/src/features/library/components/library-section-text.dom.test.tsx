@@ -257,6 +257,39 @@ test("a note a book only lists beside its text keeps its mark and preview", () =
   );
 });
 
+test("a listed note leads back to the superscript or link that calls it", () => {
+  for (const call of [superscript, link("a-p0", "[1]")]) {
+    for (const marked of [true, false]) {
+      const block = paragraph("a-p0", [
+        text("Explanation "),
+        link("body", "↑"),
+      ]);
+      const view = renderBook(
+        [text("Text"), call],
+        [
+          {
+            label: "1",
+            noteId: "a",
+            blocks: [
+              marked
+                ? { ...block, note: { type: "footnote", label: "1" } }
+                : block,
+            ],
+          },
+        ],
+      );
+      expect(
+        view.container.querySelector('a.reader-note-ref[href="#body"]')
+          ?.textContent,
+      ).toBe("↑");
+      expect(cleanSelectionText(selectBlock(view.container, "a-p0"))).toBe(
+        "Explanation",
+      );
+      view.unmount();
+    }
+  }
+});
+
 test("copying a paragraph without notes preserves its rendered words", async () => {
   await assertProperty(
     "copying a paragraph without notes preserves its rendered words",
