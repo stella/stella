@@ -312,8 +312,16 @@ if (!databaseUrl || !runPostgresTests) {
         await answeredLeases(matter);
         expect(await matter.run("nda")).toMatchObject({ documentRunCount: 1 });
         await matter.rename("lease", "Between");
-        await matter.rename("nda", "Lease");
-        await matter.rename("lease", "NDA");
+        expect(await matter.rename("nda", "Lease")).toMatchObject({
+          code: 409,
+          response: {
+            code: "document_type_former_name_taken",
+            documentTypeName: "Between",
+          },
+        });
+        // Swapped before the types kept their former names.
+        await matter.renameUnremembered("nda", "Lease");
+        await matter.renameUnremembered("lease", "NDA");
         const before = await matter.stored();
 
         expect(await matter.run("lease")).toMatchObject(RENAMED);

@@ -3,8 +3,8 @@ import { and, eq } from "drizzle-orm";
 
 import { documentTypes } from "@/api/db/schema";
 import {
+  documentTypeFormerNamesFull,
   documentTypeNameTaken,
-  isSameDocumentTypeName,
   lockDocumentTypeNames,
 } from "@/api/handlers/document-types/names";
 import {
@@ -14,15 +14,17 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { renameDocumentType } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Rename one document type. Only the label changes: the key is immutable, " +
-    "and the display order is set through document-types.reorder. Refused " +
-    "when another document type has the name.",
+    "Rename one document type. The key is immutable, and the display order is " +
+    "set through document-types.reorder. The type keeps its former names, so " +
+    "documents classified under them still belong to it. Refused when another " +
+    "document type has or had the name.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   mcp: {
@@ -54,23 +56,19 @@ const updateDocumentType = createSafeRootHandler(
         if (!existing) {
           return { type: "not-found" } as const;
         }
-        // Saving the name a type already has stays possible, also where an
-        // older type shares it.
-        if (
-          label !== existing.label &&
-          types.some(
-            (type) =>
-              type.id !== existing.id &&
-              isSameDocumentTypeName(type.label, label),
-          )
-        ) {
-          return { type: "name-taken" } as const;
+        const rename = renameDocumentType(types, existing, label);
+        if (rename.type !== "renamed") {
+          return rename;
         }
 
         const row = (
           await tx
             .update(documentTypes)
-            .set({ label, updatedAt: new Date() })
+            .set({
+              label: rename.label,
+              formerNames: rename.formerNames,
+              updatedAt: new Date(),
+            })
             .where(
               and(
                 eq(documentTypes.id, params.documentTypeId),
@@ -105,7 +103,9 @@ const updateDocumentType = createSafeRootHandler(
           new HandlerError({ status: 404, message: "Document type not found" }),
         );
       case "name-taken":
-        return Result.err(documentTypeNameTaken());
+        return Result.err(documentTypeNameTaken(outcome.by, label));
+      case "former-names-full":
+        return Result.err(documentTypeFormerNamesFull());
       case "renamed":
         return Result.ok(outcome.row);
       default:

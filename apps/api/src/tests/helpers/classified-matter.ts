@@ -580,6 +580,14 @@ const openMatter = async (
           body: { label },
         }),
       ),
+    /** A rename that left no former name, as every one before the types kept
+     *  theirs. */
+    renameUnremembered: async (key: TypeKey, label: string) => {
+      await database
+        .update(documentTypes)
+        .set({ label })
+        .where(eq(documentTypes.id, typeIds[key]));
+    },
     /** Runs `act` while another session is giving a type a name, and commits
      *  that name once `act` waits for it or has ended. */
     whileNaming: async <T>(

@@ -6,6 +6,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOrganizationDocumentTypes } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { isDocumentTypeCalled } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -25,6 +26,7 @@ export const lockDocumentTypeNames = async (
         id: documentTypes.id,
         key: documentTypes.key,
         label: documentTypes.label,
+        formerNames: documentTypes.formerNames,
         sortOrder: documentTypes.sortOrder,
       })
       .from(documentTypes)
@@ -37,15 +39,36 @@ export const lockDocumentTypeNames = async (
     : read.rows;
 };
 
-/** Documents are matched to a type by its name, whatever case it is typed in. */
-export const isSameDocumentTypeName = (left: string, right: string): boolean =>
-  left.trim().toLowerCase() === right.trim().toLowerCase();
+/** The name belongs to `holder`: it is called so, or it was before. */
+export const documentTypeNameTaken = (
+  holder: { label: string },
+  name: string,
+) => {
+  const refusal = {
+    status: 409,
+    documentTypeName: holder.label,
+    retryable: false,
+  } as const;
+  return isDocumentTypeCalled(holder, name)
+    ? new HandlerError({
+        ...refusal,
+        code: "document_type_name_taken",
+        message: "Another document type already has this name",
+        hint: "Choose a name no other document type of the organization has.",
+      })
+    : new HandlerError({
+        ...refusal,
+        code: "document_type_former_name_taken",
+        message: `The document type "${holder.label}" had this name before`,
+        hint: "Documents may still carry the former name, so it stays with that type. Choose another name, or give that type its former name back.",
+      });
+};
 
-export const documentTypeNameTaken = () =>
+export const documentTypeFormerNamesFull = () =>
   new HandlerError({
     status: 409,
-    code: "document_type_name_taken",
-    message: "Another document type already has this name",
-    hint: "Choose a name no other document type of the organization has.",
+    code: "document_type_former_names_full",
+    message: `A document type keeps at most ${String(LIMITS.documentTypeFormerNamesCount)} former names`,
+    hint: "Give the type one of its former names back, or create a new document type.",
     retryable: false,
   });

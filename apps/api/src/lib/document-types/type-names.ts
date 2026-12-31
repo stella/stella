@@ -18,6 +18,12 @@ const foldName = (name: string): string => name.trim().toLowerCase();
 const isSameName = (left: string, right: string): boolean =>
   foldName(left) === foldName(right);
 
+/** Whether the type is called so today, not only before. */
+export const isDocumentTypeCalled = (
+  { label }: Pick<NamedDocumentType, "label">,
+  name: string,
+): boolean => isSameName(label, name);
+
 /**
  * The types a name means: those called so today, and only where there is none
  * the one that was called so before. Two types may share today's name, then it
@@ -27,7 +33,7 @@ export const documentTypesNamed = <TType extends NamedDocumentType>(
   types: readonly TType[],
   name: string,
 ): TType[] => {
-  const current = types.filter(({ label }) => isSameName(label, name));
+  const current = types.filter((type) => isDocumentTypeCalled(type, name));
   return current.length > 0
     ? current
     : types.filter(({ formerNames }) =>

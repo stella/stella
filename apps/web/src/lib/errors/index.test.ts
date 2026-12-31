@@ -781,6 +781,27 @@ test.each([
   },
 );
 
+test.each([
+  [
+    { code: "document_type_former_name_taken", documentTypeName: "Tenancy" },
+    "The document type “Tenancy” had this name before, and documents may still use it. Choose a different name.",
+  ],
+  [
+    { code: "document_type_name_taken", documentTypeName: "Tenancy" },
+    "A document type with this name already exists. Choose a different name.",
+  ],
+  [
+    { code: "document_type_former_names_full" },
+    "This document type can’t take another new name. Use one of its earlier names, or create a new type.",
+  ],
+])("a refused document type name says why: %j", (refusal, message) => {
+  const error = toAPIError({
+    status: 409,
+    value: { ...refusal, message: "Server wording" },
+  });
+  expect(error.message).toBe(message);
+});
+
 test("clause directive refusal is localized and never retried", () => {
   const error = toAPIError({
     status: 422,

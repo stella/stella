@@ -1,0 +1,3 @@
+{
+  "add-column": "former_names has a constant default, so Postgres records it in the catalog and rewrites no row of document_types. Lock acquisition is bounded by 1s and the statement by 5s."
+}

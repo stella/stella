@@ -7,13 +7,13 @@ import {
 } from "@/api/handlers/document-types/keys";
 import {
   documentTypeNameTaken,
-  isSameDocumentTypeName,
   lockDocumentTypeNames,
 } from "@/api/handlers/document-types/names";
 import { createDocumentTypeBodySchema } from "@/api/handlers/document-types/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { documentTypeHoldingName } from "@/api/lib/document-types/type-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
@@ -26,7 +26,7 @@ const config = {
     "Add one document type to the organization's classification list. Its " +
     "key is slugified from the label and de-duplicated automatically, and " +
     "the type is appended at the end of the display order. Refused when " +
-    "another document type has the name, and once the organization holds the " +
+    "another document type has or had the name, and once the organization holds the " +
     "maximum number of document types.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
@@ -56,8 +56,9 @@ const createDocumentType = createSafeRootHandler(
         if (existing.length >= LIMITS.documentTypesCount) {
           return { type: "limit-reached" } as const;
         }
-        if (existing.some((row) => isSameDocumentTypeName(row.label, label))) {
-          return { type: "name-taken" } as const;
+        const holder = documentTypeHoldingName(existing, label);
+        if (holder !== undefined) {
+          return { type: "name-taken", holder } as const;
         }
 
         const key = uniqueDocumentTypeKey(
@@ -110,7 +111,7 @@ const createDocumentType = createSafeRootHandler(
           }),
         );
       case "name-taken":
-        return Result.err(documentTypeNameTaken());
+        return Result.err(documentTypeNameTaken(outcome.holder, label));
       case "created":
         return Result.ok(outcome.row);
       default:

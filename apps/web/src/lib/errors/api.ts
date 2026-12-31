@@ -855,6 +855,10 @@ const CODE_ERROR_KEYS = {
   anonymization_term_limit_reached:
     "errors.apiCodes.anonymizationTermLimitReached",
   document_mask_over_limit: "errors.apiCodes.documentMaskOverLimit",
+  // `formerTypeNameMessage` names the type that had it.
+  document_type_former_name_taken: "errors.apiCodes.documentTypeNameTaken",
+  document_type_former_names_full:
+    "errors.apiCodes.documentTypeFormerNamesFull",
   document_type_name_taken: "errors.apiCodes.documentTypeNameTaken",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
@@ -1275,6 +1279,19 @@ const optionsInUseMessage = (
       );
 };
 
+/** Which document type keeps a refused name as its former one. */
+const formerTypeNameMessage = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  const type = details?.["documentTypeName"];
+  return code === "document_type_former_name_taken" && typeof type === "string"
+    ? getCoreTranslator()("errors.apiCodes.documentTypeFormerNameTaken", {
+        type,
+      })
+    : undefined;
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -1319,6 +1336,10 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
     playbookTypeMessage(code, details) ?? optionsInUseMessage(code, details);
   if (matterRefusal !== undefined) {
     return matterRefusal;
+  }
+  const formerTypeName = formerTypeNameMessage(code, details);
+  if (formerTypeName !== undefined) {
+    return formerTypeName;
   }
   const creditLimit =
     code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE

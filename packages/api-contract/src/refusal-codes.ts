@@ -453,6 +453,8 @@ export type StructuralApiRefusalCode =
   | "document_encrypted"
   | "document_format_unsupported"
   | "document_mask_over_limit"
+  | "document_type_former_name_taken"
+  | "document_type_former_names_full"
   | "document_type_name_taken"
   | "domain_already_exists"
   | "domain_not_found"

@@ -245,6 +245,8 @@ export type SafeErrorBody = {
   /** The name of the document type a refused playbook is for, and the one its
    *  columns in the matter wait for when that is another. */
   playbookType?: { current: string; columns?: string | undefined } | undefined;
+  /** Today's name of the document type a refused name belongs to. */
+  documentTypeName?: string | undefined;
   contactUrl?: string;
   retryable?: boolean;
   /** Advised wait before retrying, in milliseconds. */
