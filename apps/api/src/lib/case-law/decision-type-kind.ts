@@ -127,6 +127,9 @@ export const STATED_DECISION_TYPE_KINDS = {
 
   // Hungarian.
   ítélet: "judgment",
+  // Interim judgment (on the merits of liability) and partial judgment.
+  "közbenső ítélet": "judgment",
+  részítélet: "judgment",
   végzés: "order",
   határozat: "decision",
   "jogegységi határozat": "uniformity_decision",
