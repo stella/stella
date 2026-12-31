@@ -280,7 +280,10 @@ const checkDocxParserWorker = async (): Promise<void> => {
       bytes: ab,
       priority: "interactive",
     });
-    if (!Array.isArray(extracted.paragraphs)) {
+    if (Result.isError(extracted)) {
+      panic("docx parser worker failed smoke probe", extracted.error);
+    }
+    if (!Array.isArray(extracted.value.paragraphs)) {
       panic("docx parser worker did not return paragraphs");
     }
   } finally {

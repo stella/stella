@@ -468,6 +468,12 @@ export const RESULT_BOUNDARY_GLOBS = [
   // Code mode invokes this read adapter through Promise rejection; the SDK
   // converts its ChatToolError into a script failure and cannot consume Result.
   "apps/api/src/handlers/chat/tools/execute/chat-script-read-boundary.ts",
+  // Subprocess IPC edge: catches untrusted stdin deserialization and folio-core
+  // throws to serialize closed-list refusals over stdout.
+  "apps/api/src/lib/file-scan/docx-parser-worker.ts",
+  // Matches folio-core's Promise-rejection contract for both in-process and
+  // worker-backed DOCX readers.
+  "apps/api/src/lib/file-scan/document-parsers.ts",
   // Handed to TanStack AI as its StreamDurability adapter: the SDK reads an
   // append/read/close failure only from a rejection, and the throw is what
   // rolls back the fenced write transaction.

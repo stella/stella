@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 import { deserialize, serialize } from "node:v8";
-import { Temporal } from "temporal-polyfill";
 
 import { DocxArchiveError } from "@stll/docx-utils";
 import {
@@ -14,6 +13,7 @@ import {
   type readBilingualDocx,
 } from "@stll/folio-core/server";
 import { sha256Hex } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import { detached } from "@/api/lib/analytics/capture";
 import {
@@ -544,21 +544,21 @@ const createWorkerLifecycle = ({
         if (pending === null) {
           return;
         }
-        let decoded: unknown;
-        try {
-          decoded = deserialize(frame);
-        } catch (error) {
-          rejectManagedCall(
-            managed,
+        const decodedResult = Result.try({
+          try: (): unknown => deserialize(frame),
+          catch: (error) =>
             new SubprocessError({
               cause: error,
               exitCode: null,
               message: "DOCX parser worker returned unreadable binary frame",
               termination: null,
             }),
-          );
+        });
+        if (Result.isError(decodedResult)) {
+          rejectManagedCall(managed, decodedResult.error);
           return;
         }
+        const decoded = decodedResult.value;
         if (!isResponseEnvelope(decoded) || decoded.id !== pending.id) {
           rejectManagedCall(
             managed,
@@ -622,6 +622,52 @@ const isTypedFolioRefusal = (error: unknown): boolean =>
   InvalidBilingualDocumentOptionsError.is(error) ||
   InvalidFolioOptionsError.is(error);
 
+const acquireLiveWorkerForCall = async ({
+  lifecycle,
+  waitSignal,
+  callState,
+}: {
+  readonly lifecycle: ReturnType<typeof createWorkerLifecycle>;
+  readonly waitSignal: AbortSignal;
+  readonly callState: { timedOut: boolean; callerCancelled: boolean };
+}): Promise<Result<ManagedWorker, WorkRefusal | SubprocessError>> => {
+  const workerResult = await lifecycle.ensureWorker(waitSignal);
+  if (Result.isError(workerResult)) {
+    if (callState.timedOut) {
+      return Result.err(
+        new SubprocessError({
+          exitCode: null,
+          message: "DOCX parser worker timed out while acquiring slot",
+          termination: {
+            reason: SUBPROCESS_TERMINATION_REASON.timeout,
+            signalCode: "SIGKILL",
+          },
+        }),
+      );
+    }
+    return workerResult;
+  }
+  const acquired = workerResult.value;
+  if (callState.timedOut || callState.callerCancelled) {
+    lifecycle.disposeManaged(acquired);
+    return Result.err(
+      new SubprocessError({
+        exitCode: null,
+        message: callState.timedOut
+          ? "DOCX parser worker timed out before dispatch"
+          : "DOCX parser worker cancelled before dispatch",
+        termination: {
+          reason: callState.timedOut
+            ? SUBPROCESS_TERMINATION_REASON.timeout
+            : SUBPROCESS_TERMINATION_REASON.cancelled,
+          signalCode: "SIGKILL",
+        },
+      }),
+    );
+  }
+  return Result.ok(acquired);
+};
+
 const executeOnWorker = async <TOp extends DocxLightOp>({
   state,
   lifecycle,
@@ -650,7 +696,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly effectiveTimeoutMs: number;
   readonly deadlineShortened: boolean;
   readonly startedAt: number;
-}): Promise<DocxLightOpResultMap[TOp]> => {
+}): Promise<Result<DocxLightOpResultMap[TOp], unknown>> => {
   const callState = { timedOut: false, callerCancelled: false };
   const callAbort = new AbortController();
   const waitSignal =
@@ -671,44 +717,34 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     lifecycle.disposeManaged(managed);
   }, effectiveTimeoutMs);
 
-  const acquireLiveWorker = async (): Promise<ManagedWorker> => {
-    const workerResult = await lifecycle.ensureWorker(waitSignal);
-    if (Result.isError(workerResult)) {
-      if (callState.timedOut) {
-        throw new SubprocessError({
-          exitCode: null,
-          message: "DOCX parser worker timed out while acquiring slot",
-          termination: {
-            reason: SUBPROCESS_TERMINATION_REASON.timeout,
-            signalCode: "SIGKILL",
-          },
+  const acquireLiveWorker = async () =>
+    await acquireLiveWorkerForCall({ lifecycle, waitSignal, callState });
+
+  const mapWorkerFailure = (error: unknown): unknown =>
+    isTypedFolioRefusal(error)
+      ? error
+      : classifyWorkerFailure({
+          error,
+          op,
+          timedOut: callState.timedOut,
+          deadlineShortened,
+          callerCancelled: callState.callerCancelled,
+          durationMs: performance.now() - startedAt,
+          recordOutcome,
         });
-      }
-      throw workerResult.error;
-    }
-    const acquired = workerResult.value;
-    if (callState.timedOut || callState.callerCancelled) {
-      lifecycle.disposeManaged(acquired);
-      throw new SubprocessError({
-        exitCode: null,
-        message: callState.timedOut
-          ? "DOCX parser worker timed out before dispatch"
-          : "DOCX parser worker cancelled before dispatch",
-        termination: {
-          reason: callState.timedOut
-            ? SUBPROCESS_TERMINATION_REASON.timeout
-            : SUBPROCESS_TERMINATION_REASON.cancelled,
-          signalCode: "SIGKILL",
-        },
-      });
-    }
-    return acquired;
-  };
 
   try {
-    managed = await acquireLiveWorker();
+    const firstAcquire = await acquireLiveWorker();
+    if (Result.isError(firstAcquire)) {
+      return Result.err(mapWorkerFailure(firstAcquire.error));
+    }
+    managed = firstAcquire.value;
     if (managed.disposed) {
-      managed = await acquireLiveWorker();
+      const retryAcquire = await acquireLiveWorker();
+      if (Result.isError(retryAcquire)) {
+        return Result.err(mapWorkerFailure(retryAcquire.error));
+      }
+      managed = retryAcquire.value;
     }
     lifecycle.clearIdleTimer(managed);
 
@@ -724,7 +760,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     const pending = Promise.withResolvers<WorkerResponseEnvelope>();
     if (managed.disposed) {
       lifecycle.disposeManaged(managed);
-      managed = await acquireLiveWorker();
+      const refreshed = await acquireLiveWorker();
+      if (Result.isError(refreshed)) {
+        return Result.err(mapWorkerFailure(refreshed.error));
+      }
+      managed = refreshed.value;
       lifecycle.clearIdleTimer(managed);
     }
     managed.activeCall = {
@@ -736,7 +776,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     if (!managed.worker.sendFrame(framePayload)) {
       managed.activeCall = null;
       lifecycle.disposeManaged(managed);
-      managed = await acquireLiveWorker();
+      const respawned = await acquireLiveWorker();
+      if (Result.isError(respawned)) {
+        return Result.err(mapWorkerFailure(respawned.error));
+      }
+      managed = respawned.value;
       lifecycle.clearIdleTimer(managed);
       managed.activeCall = {
         id,
@@ -747,14 +791,26 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
       if (!managed.worker.sendFrame(framePayload)) {
         managed.activeCall = null;
         lifecycle.disposeManaged(managed);
-        throw new SubprocessError({
-          exitCode: null,
-          message: "DOCX parser worker pipe closed before receiving request",
-          termination: null,
-        });
+        return Result.err(
+          mapWorkerFailure(
+            new SubprocessError({
+              exitCode: null,
+              message:
+                "DOCX parser worker pipe closed before receiving request",
+              termination: null,
+            }),
+          ),
+        );
       }
     }
-    const response = await pending.promise;
+    const responseResult = await Result.tryPromise({
+      try: async () => await pending.promise,
+      catch: (error) => error,
+    });
+    if (Result.isError(responseResult)) {
+      return Result.err(mapWorkerFailure(responseResult.error));
+    }
+    const response = responseResult.value;
     if (response.rssBytes > softRecycleRssBytes) {
       lifecycle.disposeManaged(managed);
     } else {
@@ -764,7 +820,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
       const typed = reconstructRefusal(response.refusal);
       if (typed !== null) {
         recordOutcome(op, "refused", performance.now() - startedAt);
-        throw typed;
+        return Result.err(typed);
       }
       const crash = new SubprocessError({
         exitCode: 0,
@@ -776,24 +832,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
         sink: DOCX_PARSER_CRASH_SINK,
         ctx: { operation: op },
       });
-      throw crash;
+      return Result.err(crash);
     }
     recordOutcome(op, "ok", performance.now() - startedAt);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- typed by DocxLightOpResultMap[TOp]
-    return response.result as DocxLightOpResultMap[TOp];
-  } catch (error) {
-    if (isTypedFolioRefusal(error)) {
-      throw error;
-    }
-    throw classifyWorkerFailure({
-      error,
-      op,
-      timedOut: callState.timedOut,
-      deadlineShortened,
-      callerCancelled: callState.callerCancelled,
-      durationMs: performance.now() - startedAt,
-      recordOutcome,
-    });
+    return Result.ok(response.result as DocxLightOpResultMap[TOp]);
   } finally {
     clearTimeout(callTimer);
     signal?.removeEventListener("abort", onAbort);
@@ -816,24 +859,32 @@ const remainingInteractiveWorkTimeoutMs = ({
     outcome: DocxParserOutcome,
     durationMs: number,
   ) => void;
-}): { effectiveTimeoutMs: number; deadlineShortened: boolean } => {
+}): Result<
+  { effectiveTimeoutMs: number; deadlineShortened: boolean },
+  WorkRefusal
+> => {
   if (interactiveDeadlineAt === undefined) {
-    return { effectiveTimeoutMs: baseTimeoutMs, deadlineShortened: false };
+    return Result.ok({
+      effectiveTimeoutMs: baseTimeoutMs,
+      deadlineShortened: false,
+    });
   }
   const remainingMs = Math.floor(interactiveDeadlineAt - performance.now());
   if (remainingMs <= 0) {
     recordOutcome(op, "busy", performance.now() - startedAt);
-    throw new WorkRefusal({
-      message: "Work capacity is unavailable",
-      reason: "busy",
-      retryAfterMs: 1000,
-      pool: "docx-light",
-    });
+    return Result.err(
+      new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      }),
+    );
   }
-  return {
+  return Result.ok({
     effectiveTimeoutMs: Math.min(baseTimeoutMs, remainingMs),
     deadlineShortened: remainingMs < baseTimeoutMs,
-  };
+  });
 };
 
 const createOpenCheckVerifier =
@@ -852,7 +903,7 @@ const createOpenCheckVerifier =
       readonly signal?: AbortSignal | undefined;
       readonly priority?: DocxLightPriority | undefined;
       readonly callTimeoutMs?: number | undefined;
-    }) => Promise<{ readonly ok: true }>;
+    }) => Promise<Result<{ readonly ok: true }, unknown>>;
     openCheckCache: Map<string, OpenCheckCacheEntry>;
     openCheckCacheMaxEntries: number;
     openCheckTimeoutTtlMs: number;
@@ -860,27 +911,34 @@ const createOpenCheckVerifier =
     timeoutMs: number;
     nowMs: () => number;
   }) =>
-  async (bytes: ArrayBuffer, signal?: AbortSignal): Promise<void> => {
+  async (
+    bytes: ArrayBuffer,
+    signal?: AbortSignal,
+  ): Promise<Result<void, unknown>> => {
     const hash = sha256Hex(new Uint8Array(bytes));
     const key = `${parserVersion}:${hash}`;
     const cached = openCheckCache.get(key);
     if (cached !== undefined) {
       if (cached.kind === "ok") {
-        return;
+        return Result.ok(undefined);
       }
       if (cached.kind === "permanent") {
-        throw new DocumentParserLimitError({
-          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-          reason: cached.reason,
-          op: "openCheck",
-        });
+        return Result.err(
+          new DocumentParserLimitError({
+            message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+            reason: cached.reason,
+            op: "openCheck",
+          }),
+        );
       }
       if (nowMs() < cached.expiresAtMs) {
-        throw new DocumentParserLimitError({
-          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-          reason: "timeout",
-          op: "openCheck",
-        });
+        return Result.err(
+          new DocumentParserLimitError({
+            message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+            reason: "timeout",
+            op: "openCheck",
+          }),
+        );
       }
       openCheckCache.delete(key);
     }
@@ -890,39 +948,40 @@ const createOpenCheckVerifier =
       LIMITS.docxLightOpenCheckTimeoutMs,
     );
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await execute({
-          op: "openCheck",
-          bytes,
-          signal,
-          priority: "interactive",
-          callTimeoutMs: openCheckTimeoutMs,
-        });
+      const checkResult = await execute({
+        op: "openCheck",
+        bytes,
+        signal,
+        priority: "interactive",
+        callTimeoutMs: openCheckTimeoutMs,
+      });
+      if (Result.isOk(checkResult)) {
         putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
           kind: "ok",
         });
-        return;
-      } catch (error) {
-        if (!DocumentParserLimitError.is(error)) {
-          throw error;
-        }
-        if (error.reason === "timeout") {
-          if (attempt === 0) {
-            continue;
-          }
-          putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
-            kind: "timeout",
-            expiresAtMs: nowMs() + openCheckTimeoutTtlMs,
-          });
-          throw error;
+        return Result.ok(undefined);
+      }
+      const error = checkResult.error;
+      if (!DocumentParserLimitError.is(error)) {
+        return Result.err(error);
+      }
+      if (error.reason === "timeout") {
+        if (attempt === 0) {
+          continue;
         }
         putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
-          kind: "permanent",
-          reason: error.reason,
+          kind: "timeout",
+          expiresAtMs: nowMs() + openCheckTimeoutTtlMs,
         });
-        throw error;
+        return Result.err(error);
       }
+      putBounded(openCheckCache, openCheckCacheMaxEntries, key, {
+        kind: "permanent",
+        reason: error.reason,
+      });
+      return Result.err(error);
     }
+    return Result.ok(undefined);
   };
 
 /**
@@ -1019,7 +1078,7 @@ export const createDocxLightWorkerHost = ({
     readonly priority?: DocxLightPriority | undefined;
     readonly callTimeoutMs?: number | undefined;
     readonly deadlineAtMs?: number | undefined;
-  }): Promise<DocxLightOpResultMap[TOp]> => {
+  }): Promise<Result<DocxLightOpResultMap[TOp], unknown>> => {
     const startedAt = performance.now();
     const baseTimeoutMs = callTimeoutMs ?? timeoutMs;
     const interactiveDeadlineAt =
@@ -1032,12 +1091,14 @@ export const createDocxLightWorkerHost = ({
         : Math.max(0, Math.floor(interactiveDeadlineAt - performance.now()));
     if (queueWaitLimitMs !== undefined && queueWaitLimitMs <= 0) {
       recordOutcome(op, "busy", performance.now() - startedAt);
-      throw new WorkRefusal({
-        message: "Work capacity is unavailable",
-        reason: "busy",
-        retryAfterMs: 1000,
-        pool: "docx-light",
-      });
+      return Result.err(
+        new WorkRefusal({
+          message: "Work capacity is unavailable",
+          reason: "busy",
+          retryAfterMs: 1000,
+          pool: "docx-light",
+        }),
+      );
     }
     const turn = await gate.acquire(priority, signal, queueWaitLimitMs);
     if (Result.isError(turn)) {
@@ -1046,19 +1107,22 @@ export const createDocxLightWorkerHost = ({
         turn.error.reason === "aborted" ? "cancelled" : "busy",
         performance.now() - startedAt,
       );
-      throw turn.error;
+      return turn;
     }
     const releaseTurn = turn.value;
 
     try {
-      const { effectiveTimeoutMs, deadlineShortened } =
-        remainingInteractiveWorkTimeoutMs({
-          baseTimeoutMs,
-          interactiveDeadlineAt,
-          op,
-          startedAt,
-          recordOutcome,
-        });
+      const budget = remainingInteractiveWorkTimeoutMs({
+        baseTimeoutMs,
+        interactiveDeadlineAt,
+        op,
+        startedAt,
+        recordOutcome,
+      });
+      if (Result.isError(budget)) {
+        return budget;
+      }
+      const { effectiveTimeoutMs, deadlineShortened } = budget.value;
       return await executeOnWorker({
         state,
         lifecycle,

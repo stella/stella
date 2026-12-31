@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -117,13 +118,15 @@ describe("bilingual-translations/prepare real handler refusals", () => {
       analyticsCapture,
       "captureError",
     ).mockImplementation(() => undefined);
-    spyOn(getDocxLightWorkerHost(), "execute").mockRejectedValue(
-      new WorkRefusal({
-        message: "Work capacity is unavailable",
-        reason: "busy",
-        retryAfterMs: 3000,
-        pool: "docx-light",
-      }),
+    spyOn(getDocxLightWorkerHost(), "execute").mockResolvedValue(
+      Result.err(
+        new WorkRefusal({
+          message: "Work capacity is unavailable",
+          reason: "busy",
+          retryAfterMs: 3000,
+          pool: "docx-light",
+        }),
+      ),
     );
 
     const ctx = makePrepareContext();
@@ -147,12 +150,14 @@ describe("bilingual-translations/prepare real handler refusals", () => {
       analyticsCapture,
       "captureError",
     ).mockImplementation(() => undefined);
-    spyOn(getDocxLightWorkerHost(), "execute").mockRejectedValue(
-      new DocumentParserLimitError({
-        message: DOCUMENT_PARSER_LIMIT_MESSAGE,
-        reason: "memory",
-        op: "readBilingualDocx",
-      }),
+    spyOn(getDocxLightWorkerHost(), "execute").mockResolvedValue(
+      Result.err(
+        new DocumentParserLimitError({
+          message: DOCUMENT_PARSER_LIMIT_MESSAGE,
+          reason: "memory",
+          op: "readBilingualDocx",
+        }),
+      ),
     );
 
     const ctx = makePrepareContext();

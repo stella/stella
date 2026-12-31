@@ -1,5 +1,0 @@
-{
-  "metric": "try-catch-outside-boundary",
-  "delta": 5,
-  "reason": "docx-parser-host.ts (3) and docx-parser-worker.ts (2) catch low-level stdio/IPC/folio-core throws at the subprocess boundary to classify refusals vs crashes and keep the persistent worker loop alive."
-}

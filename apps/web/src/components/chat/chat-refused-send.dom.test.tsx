@@ -1551,11 +1551,12 @@ test.each([
     );
     await act(async () => {
       controller.editor?.commands.setContent(`<p>${REFUSED_TEXT}</p>`);
-      controller.handleDrop({
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(docxFile);
+      controller.handlePaste({
+        clipboardData,
         preventDefault: () => undefined,
-        stopPropagation: () => undefined,
-        dataTransfer: { files: [docxFile], getData: () => "" },
-      } as unknown as React.DragEvent);
+      });
     });
 
     let sendOutcome: unknown;

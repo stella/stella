@@ -189,9 +189,6 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
     case "readBilingualDocx":
       return await readBilingualDocx(bytes);
     case "extractDocumentStyleSet":
-      if (request.options === undefined) {
-        return panic("extractDocumentStyleSet requires options");
-      }
       return await extractDocumentStyleSetFromDocx(bytes, request.options);
     case "openCheck":
       await FolioDocxReviewer.fromBuffer(bytes, { session: "canonical" });
@@ -203,15 +200,40 @@ const runOperation = async (request: WorkerRequest): Promise<unknown> => {
   }
 };
 
-const isWorkerRequest = (value: unknown): value is WorkerRequest =>
-  typeof value === "object" &&
-  value !== null &&
-  "id" in value &&
-  typeof value.id === "number" &&
-  "op" in value &&
-  typeof value.op === "string" &&
-  "docxBytes" in value &&
-  value.docxBytes instanceof Uint8Array;
+const VALID_WORKER_OPS: ReadonlySet<string> = new Set<WorkerRequest["op"]>([
+  "parseDocx",
+  "docxToMarkdown",
+  "extractDocxText",
+  "readBilingualDocx",
+  "extractDocumentStyleSet",
+  "openCheck",
+]);
+
+const isWorkerRequest = (value: unknown): value is WorkerRequest => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("id" in value) ||
+    typeof value.id !== "number" ||
+    !("op" in value) ||
+    typeof value.op !== "string" ||
+    !("docxBytes" in value) ||
+    !(value.docxBytes instanceof Uint8Array)
+  ) {
+    return false;
+  }
+  if (!VALID_WORKER_OPS.has(value.op)) {
+    return false;
+  }
+  if (value.op === "extractDocumentStyleSet") {
+    return (
+      "options" in value &&
+      typeof value.options === "object" &&
+      value.options !== null
+    );
+  }
+  return true;
+};
 
 const MAX_INCOMING_FRAME_BYTES = 256 * 1024 * 1024;
 

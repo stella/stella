@@ -82,6 +82,13 @@ export const parseScannedDocx = async (
   return await parseDocx(file.bytes, options);
 };
 
+const unwrapHostResult = <T>(result: Result<T, unknown>): T => {
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  return result.value;
+};
+
 export const parseScannedDocxReadOnly = async (
   file: ScannedFile,
   options: Parameters<typeof parseDocx>[1] | undefined,
@@ -96,13 +103,15 @@ export const parseScannedDocxReadOnly = async (
     };
   }
   return {
-    ...(await getDocxLightWorkerHost().execute({
-      op: "parseDocx",
-      bytes: file.bytes,
-      options,
-      priority,
-      signal,
-    })),
+    ...unwrapHostResult(
+      await getDocxLightWorkerHost().execute({
+        op: "parseDocx",
+        bytes: file.bytes,
+        options,
+        priority,
+        signal,
+      }),
+    ),
     [READ_ONLY_PARSED_DOCX]: true as const,
   };
 };
@@ -117,13 +126,15 @@ export const scannedDocxToMarkdown = async (
   if (isDocxParserInProcessFallback()) {
     return await docxToMarkdown(file.bytes, options);
   }
-  return await getDocxLightWorkerHost().execute({
-    op: "docxToMarkdown",
-    bytes: file.bytes,
-    options,
-    priority,
-    signal,
-  });
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "docxToMarkdown",
+      bytes: file.bytes,
+      options,
+      priority,
+      signal,
+    }),
+  );
 };
 
 export const extractScannedDocxText = async (
@@ -136,13 +147,15 @@ export const extractScannedDocxText = async (
   if (isDocxParserInProcessFallback()) {
     return await extractDocxText(file.bytes);
   }
-  return await getDocxLightWorkerHost().execute({
-    op: "extractDocxText",
-    bytes: file.bytes,
-    priority,
-    signal,
-    deadlineAtMs,
-  });
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "extractDocxText",
+      bytes: file.bytes,
+      priority,
+      signal,
+      deadlineAtMs,
+    }),
+  );
 };
 
 const readOnlyMessage = "This Word document can only be opened for reading.";
@@ -193,12 +206,14 @@ export const readScannedBilingualDocx = async (
   if (isDocxParserInProcessFallback()) {
     return await readBilingualDocx(file.bytes);
   }
-  return await getDocxLightWorkerHost().execute({
-    op: "readBilingualDocx",
-    bytes: file.bytes,
-    priority,
-    signal,
-  });
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "readBilingualDocx",
+      bytes: file.bytes,
+      priority,
+      signal,
+    }),
+  );
 };
 
 export const extractScannedDocumentStyleSet = async (
@@ -210,13 +225,15 @@ export const extractScannedDocumentStyleSet = async (
   if (isDocxParserInProcessFallback()) {
     return await extractDocumentStyleSetFromDocx(file.bytes, options);
   }
-  return await getDocxLightWorkerHost().execute({
-    op: "extractDocumentStyleSet",
-    bytes: file.bytes,
-    options,
-    priority,
-    signal,
-  });
+  return unwrapHostResult(
+    await getDocxLightWorkerHost().execute({
+      op: "extractDocumentStyleSet",
+      bytes: file.bytes,
+      options,
+      priority,
+      signal,
+    }),
+  );
 };
 
 /**
@@ -230,7 +247,9 @@ export const verifyScannedDocxSafeToOpen = async (
   if (isDocxParserInProcessFallback()) {
     return;
   }
-  await getDocxLightWorkerHost().verifySafeToOpen(file.bytes, signal);
+  unwrapHostResult(
+    await getDocxLightWorkerHost().verifySafeToOpen(file.bytes, signal),
+  );
 };
 
 export const openScannedDocxReviewer = async (

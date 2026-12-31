@@ -40,8 +40,10 @@ import {
   isTransientDocxParserError,
 } from "@/api/lib/file-scan/docx-parser-errors";
 import {
-  createDocxLightWorkerHost,
+  createDocxLightWorkerHost as createRawDocxLightWorkerHost,
   DOCX_PARSER_VERSION,
+  type DocxLightOp,
+  type DocxLightPriority,
 } from "@/api/lib/file-scan/docx-parser-host";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { LIMITS } from "@/api/lib/limits";
@@ -58,6 +60,36 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import rootManifest from "../../../../../package.json" with { type: "json" };
 
 const testState = createTestState({ file: import.meta.path, config: {} });
+
+const createDocxLightWorkerHost = (
+  options?: Parameters<typeof createRawDocxLightWorkerHost>[0],
+) => {
+  const host = createRawDocxLightWorkerHost(options);
+  return {
+    ...host,
+    execute: async <TOp extends DocxLightOp>(args: {
+      readonly op: TOp;
+      readonly bytes: ArrayBuffer;
+      readonly options?: unknown;
+      readonly signal?: AbortSignal | undefined;
+      readonly priority?: DocxLightPriority | undefined;
+      readonly callTimeoutMs?: number | undefined;
+      readonly deadlineAtMs?: number | undefined;
+    }) => {
+      const result = await host.execute(args);
+      if (Result.isError(result)) {
+        throw result.error;
+      }
+      return result.value;
+    },
+    verifySafeToOpen: async (bytes: ArrayBuffer, signal?: AbortSignal) => {
+      const result = await host.verifySafeToOpen(bytes, signal);
+      if (Result.isError(result)) {
+        throw result.error;
+      }
+    },
+  };
+};
 
 const tempDirs: string[] = [];
 
@@ -1106,7 +1138,9 @@ describe("docx-parser-host (binary light lane)", () => {
       }
 
       // (d) Two reads in one request share a single deadlineAtMs: first takes ~80 ms, second gets shortened remaining ~70 ms and answers service_busy.
-      const sharedDeadlineAtMs = host.nowMonotonicMs() + 150;
+      // Warm up replacement worker after (c)'s timeout so (d) measures read time, not cold spawn.
+      await host.execute({ op: "parseDocx", bytes: toAb("OK") });
+      const sharedDeadlineAtMs = host.nowMonotonicMs() + 180;
       const first = await host.execute({
         op: "parseDocx",
         bytes: toAb("SLOW_80MS"),
@@ -1277,5 +1311,26 @@ describe("docx-parser-host (binary light lane)", () => {
     expect(viaInProcess.package.document.content).toEqual(
       viaWorker.package.document.content,
     );
+  });
+
+  test("raw host execute returns Result.ok and Result.err without throwing", async () => {
+    const workerPath = makeTempWorker(SYNTHETIC_BINARY_STANDIN_WORKER);
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: 200,
+      maxRssBytes: 256 * 1024 * 1024,
+    });
+    try {
+      const ok = await host.execute({ op: "parseDocx", bytes: toAb("OK") });
+      expect(Result.isOk(ok)).toBe(true);
+
+      const err = await host.execute({ op: "parseDocx", bytes: toAb("HANG") });
+      expect(Result.isError(err)).toBe(true);
+      if (Result.isError(err)) {
+        expect(DocumentParserLimitError.is(err.error)).toBe(true);
+      }
+    } finally {
+      host.shutdown();
+    }
   });
 });
