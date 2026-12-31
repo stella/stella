@@ -209,6 +209,7 @@ export const TAGGED_FAILURE_REASON = {
   CorruptProvisionStorageError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
+  CourtPdfEngineError: "tagged_failure",
   // The court filter's loader reads it as "keep the filter as sent" and logs
   // it; reaching a failure sink would mean that wiring broke.
   CourtVocabularyNotCurrent: "tagged_failure",
