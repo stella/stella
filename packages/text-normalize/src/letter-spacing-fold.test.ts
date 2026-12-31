@@ -401,3 +401,14 @@ test.each([
   const text = `Text ${Array.from(word).join(" ")} text`;
   expect(collapseSpacedLetters(text)).toBe(text);
 });
+
+test.each(["Od ů v o d n ě n í", "o d ů v o d n ě ní"])(
+  "keeps the letters of %s, a court word printed in two pieces",
+  (text) => {
+    expect(collapseSpacedLetters(text)).toBe(text);
+  },
+);
+
+test("joins a word beside a short word that is no part of it", () => {
+  expect(collapseSpacedLetters("Od p r á v a")).toBe("Od práva");
+});

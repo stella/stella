@@ -385,7 +385,18 @@ const headingEvidence = (
 // No word of two letters is written without a vowel; a digraph is.
 const CONSONANT_PAIR = /^[^\P{Ll}aáąäeéęěiíoóôöőuúůüűyý]{2}$/u;
 
-const interruptsTracking = (tokens: readonly Token[], run: Run) => {
+const interruptsTracking = (
+  tokens: readonly Token[],
+  run: Run,
+  key: string,
+) => {
+  // The run is the rest of a court word its neighbour begins or ends, as in
+  // `Od ů v o d n ě n í`: joined alone it would spell no word.
+  const before = wordKey(tokens[run.start - 1]?.text ?? "");
+  const after = wordKey(tokens[run.end]?.text ?? "");
+  if (WHOLE_WORDS.has(before + key) || WHOLE_WORDS.has(key + after)) {
+    return true;
+  }
   // A pair between tracked fragments can interrupt one word (spá ch al).
   for (const [pair, next] of [
     [run.end, run.end + 1],
@@ -449,7 +460,7 @@ const wordEvidence = (
     return "strong";
   }
   return WHOLE_WORDS.has(key) ||
-    (run.letters >= 5 && !interruptsTracking(tokens, run))
+    (run.letters >= 5 && !interruptsTracking(tokens, run, key))
     ? "retained"
     : "none";
 };
