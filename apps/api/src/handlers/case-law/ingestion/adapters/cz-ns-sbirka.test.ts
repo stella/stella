@@ -12,12 +12,20 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CZ_NS_SBIRKA_VAZNY_SLICE } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  CZ_NS_SBIRKA_VAZNY_SLICE,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  inspectPublisherFieldCoverage,
+  PUBLISHER_FIELD_COVERAGE_EVENT,
+} from "@stll/case-law-ingestion-core/publisher-field-coverage";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -1129,5 +1137,67 @@ describe("the stored collection entry", () => {
         [CZ_NS_COLLECTION_METADATA_KEY]: { postId: 1 },
       }),
     ).toBeNull();
+  });
+
+  test("extra unlabelled table rows are counted as unmapped publisher fields", async () => {
+    const inspectHtml = async (detailHtml: string) => {
+      const reports: unknown[] = [];
+      await inspectPublisherFieldCoverage({
+        adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+        inventory: czNsSbirkaAdapter.sourceFields,
+        result: {
+          sourceDocumentId: "99999",
+          sourceRaw: encodeSourceRawEnvelope({
+            listing: '{"postId":"99999"}',
+            detail: detailHtml,
+          }),
+        },
+        report: (...args) => {
+          reports.push(args);
+        },
+      });
+      return reports;
+    };
+
+    expect(await inspectHtml(czNsSbirkaRecordedPage("9586"))).toEqual([]);
+
+    const baseTable =
+      `<h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1>` +
+      `<table class="content-table"><tbody>` +
+      `<tr><td>Soud:</td><td>Nejvyšší soud</td></tr>` +
+      `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text A.</p></td></tr>`;
+
+    const oneExtra = await inspectHtml(
+      `${baseTable}<tr><td></td><td><p>Text B.</p></td></tr></tbody></table>`,
+    );
+    expect(oneExtra).toEqual([
+      [
+        PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+        expect.objectContaining({
+          adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          sourceDocumentId: "99999",
+          recordCount: 1,
+          unmappedFieldCount: 1,
+          retainedRaw: true,
+        }),
+      ],
+    ]);
+
+    const twoExtra = await inspectHtml(
+      `${baseTable}<tr><td></td><td><p>Text B.</p></td></tr>` +
+        `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text C.</p></td></tr></tbody></table>`,
+    );
+    expect(twoExtra).toEqual([
+      [
+        PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+        expect.objectContaining({
+          adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          sourceDocumentId: "99999",
+          recordCount: 1,
+          unmappedFieldCount: 2,
+          retainedRaw: true,
+        }),
+      ],
+    ]);
   });
 });

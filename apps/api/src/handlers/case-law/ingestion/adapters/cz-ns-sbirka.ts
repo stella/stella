@@ -1791,6 +1791,10 @@ const listSourceFields = (parts: SourceRawParts): readonly string[] => {
   return [
     ...page.fields.keys(),
     ...(page.textHeading === undefined ? [] : [page.textHeading]),
+    ...Array.from(
+      { length: page.extraUnlabelledRows },
+      (_, index) => `unlabelled-row:${String(index + 1)}`,
+    ),
   ];
 };
 

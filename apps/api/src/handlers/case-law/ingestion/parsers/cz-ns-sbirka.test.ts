@@ -65,6 +65,7 @@ describe("an entry's detail page", () => {
         });
       }
       expect(page.textHeading).toBe(CZ_NS_SBIRKA_TEXT_HEADING);
+      expect(page.extraUnlabelledRows).toBe(0);
       const parsed = parseCzNsSbirkaText(page.textHtml ?? "", {
         ...IDENTITY,
         postId,
@@ -90,6 +91,49 @@ describe("an entry's detail page", () => {
     const page = readCzNsSbirkaPage(czNsSbirkaRecordedPage("13914"));
     expect(page.breadcrumb).toContain("Rok 2004");
     expect(page.breadcrumb).toContain("Sešit č. 7/2004");
+  });
+
+  test("extra unlabelled table rows are counted instead of dropped silently", () => {
+    const baseRow =
+      `<tr><td>Soud:</td><td>Nejvyšší soud</td></tr>` +
+      `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text A.</p></td></tr>`;
+    const wrapTable = (extraRows: string) =>
+      `<h1>Rozhodnutí</h1><table class="content-table"><tbody>${baseRow}${extraRows}</tbody></table>`;
+
+    // Second unlabelled row without a heading: counted, never dropped silently.
+    const withExtraText = readCzNsSbirkaPage(
+      wrapTable(`<tr><td></td><td><p>Text B.</p></td></tr>`),
+    );
+    expect(withExtraText.textHeading).toBe(CZ_NS_SBIRKA_TEXT_HEADING);
+    expect(withExtraText.textHtml).toContain("Text A.");
+    expect(withExtraText.extraUnlabelledRows).toBe(1);
+
+    // Duplicate heading row: keeps the first text row and counts the second.
+    const withDuplicateHeading = readCzNsSbirkaPage(
+      wrapTable(
+        `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text B.</p></td></tr>`,
+      ),
+    );
+    expect(withDuplicateHeading.textHtml).toContain("Text A.");
+    expect(withDuplicateHeading.textHtml).not.toContain("Text B.");
+    expect(withDuplicateHeading.extraUnlabelledRows).toBe(1);
+
+    // Single-cell unlabelled row is counted; empty spacer row is ignored.
+    const withColspanAndSpacer = readCzNsSbirkaPage(
+      wrapTable(
+        `<tr><td colspan="2">Další poznámka.</td></tr><tr><td></td><td></td></tr>`,
+      ),
+    );
+    expect(withColspanAndSpacer.extraUnlabelledRows).toBe(1);
+
+    // Multiple extra unlabelled rows are counted individually.
+    const withTwoExtra = readCzNsSbirkaPage(
+      wrapTable(
+        `<tr><td></td><td><p>Text B.</p></td></tr>` +
+          `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text C.</p></td></tr>`,
+      ),
+    );
+    expect(withTwoExtra.extraUnlabelledRows).toBe(2);
   });
 });
 
@@ -960,6 +1004,37 @@ describe("the collection's text", () => {
       throw nestedBlockObsah.error;
     }
     expect(nestedBlockObsah.value.reportEdition).toBeUndefined();
+  });
+
+  test("numbered OBSAH lines stay out of court paragraph numbering", () => {
+    const parsed = parseCzNsSbirkaText(
+      `<div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>` +
+        `<p>Č. 5</p>` +
+        `<p>OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První položka o dokazování<br>2. Druhá položka o řízení<br>3. Třetí položka o nákladech<br>4. Čtvrtá položka o příslušnosti<br>5. Pátá položka o opravném prostředku<br>6. Šestá položka o výkonu rozhodnutí<br>III. Závěr</p>` +
+        `<p>I. ÚVOD</p><p>Úvodní odstavec.</p>` +
+        `<p>II. ROZHODNUTÍ</p><p>1. První položka o dokazování</p><p>Obsah prvního oddílu.</p>` +
+        `<p>III. ZÁVĚR</p><p>Závěr.</p>`,
+      IDENTITY,
+    );
+    if (Result.isError(parsed)) {
+      throw parsed.error;
+    }
+    const obsahItems = parsed.value.documentAst.blocks.slice(5, 11);
+    expect(
+      obsahItems.map((block) => [
+        block.type,
+        block.type === "paragraph" ? (block.role ?? null) : null,
+        block.type === "paragraph" ? (block.number ?? null) : null,
+        block.plainText,
+      ]),
+    ).toEqual([
+      ["paragraph", null, null, "1. První položka o dokazování"],
+      ["paragraph", null, null, "2. Druhá položka o řízení"],
+      ["paragraph", null, null, "3. Třetí položka o nákladech"],
+      ["paragraph", null, null, "4. Čtvrtá položka o příslušnosti"],
+      ["paragraph", null, null, "5. Pátá položka o opravném prostředku"],
+      ["paragraph", null, null, "6. Šestá položka o výkonu rozhodnutí"],
+    ]);
   });
 
   test("reportEdition agrees with v6 on every recorded page", () => {

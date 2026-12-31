@@ -162,6 +162,11 @@ export type CzNsSbirkaPage = {
   textHeading: string | undefined;
   /** The text cell's markup, its heading included. */
   textHtml: string | undefined;
+  /**
+   * Non-empty unlabelled table rows beyond the first text row (never dropped
+   * silently; reported by field-coverage inspection as unmapped fields).
+   */
+  extraUnlabelledRows: number;
   /** The PDF and ePUB export links, as the page states them. */
   exports: { pdf: string | undefined; epub: string | undefined };
 };
@@ -186,6 +191,7 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
   const fields = new Map<string, readonly string[]>();
   let textHeading: string | undefined;
   let textHtml: string | undefined;
+  let extraUnlabelledRows = 0;
   // The main table, then the table the page sets below it for the rows it
   // states for some entries only (Anotace, Dotčená rozhodnutí, Ústavní
   // stížnost).
@@ -194,19 +200,30 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
     ...ownTableRows($(".detail-section__hidden table").first()).toArray(),
   ];
   for (const row of rows) {
-    const cells = $(row).children("td");
+    const cells = $(row).children("td, th");
     const labelCell = cells.eq(0).clone();
     labelCell.find(".tooltip2").remove();
     const label = collapse(visibleHtmlText(labelCell));
     const valueCell = cells.eq(1);
     const heading = valueCell.children(TEXT_HEADING_SELECTOR);
     if (label === "" && heading.length > 0) {
-      textHeading = collapse(visibleHtmlText(heading));
-      textHtml = valueCell.html() ?? "";
+      if (textHtml === undefined) {
+        textHeading = collapse(visibleHtmlText(heading));
+        textHtml = valueCell.html() ?? "";
+      } else {
+        extraUnlabelledRows += 1;
+      }
       continue;
     }
     if (label.endsWith(":") && label.length > 1) {
       fields.set(label.slice(0, -1).trimEnd(), cellLines(valueCell));
+      continue;
+    }
+    const rowHasText = cells
+      .toArray()
+      .some((cell) => collapse(visibleHtmlText($(cell))) !== "");
+    if (rowHasText) {
+      extraUnlabelledRows += 1;
     }
   }
   const linkOf = (pattern: string): string | undefined =>
@@ -225,6 +242,7 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
       }),
     textHeading,
     textHtml,
+    extraUnlabelledRows,
     exports: {
       pdf: linkOf("/export/sbirky?"),
       epub: linkOf("/export/epub-sbirky?"),
