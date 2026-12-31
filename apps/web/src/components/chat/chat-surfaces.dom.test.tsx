@@ -540,7 +540,7 @@ const write = async (words: string) => {
   }
 };
 
-const openSurface = async (element: () => ReactNode) => {
+const openSurface = async (element: () => ReactNode, workspaceId?: string) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -577,7 +577,10 @@ const openSurface = async (element: () => ReactNode) => {
   });
   const page = router.createRoute({
     getParentRoute: () => protectedRoute,
-    path: "/chat/$threadId",
+    path:
+      workspaceId === undefined
+        ? "/chat/$threadId"
+        : "/chat/workspaces/$workspaceId/$threadId",
     component: () => (
       <ChatEditorProvider>
         <header>
@@ -590,7 +593,11 @@ const openSurface = async (element: () => ReactNode) => {
   const appRouter = router.createRouter({
     routeTree: root.addChildren([protectedRoute.addChildren([page])]),
     history: router.createMemoryHistory({
-      initialEntries: [`/chat/${THREAD_ID}`],
+      initialEntries: [
+        workspaceId === undefined
+          ? `/chat/${THREAD_ID}`
+          : `/chat/workspaces/${workspaceId}/${NEXT_THREAD_ID}`,
+      ],
     }),
     isServer: false,
   });
@@ -623,6 +630,73 @@ const checkButton = () =>
 /** A docked surface keeps a resumed conversation behind its reopen control. */
 const reopenButton = () =>
   testing.screen.queryByRole("button", { name: messages.chat.aiThread });
+
+test("moving a file chat to main restores Preview with the conversation tucked away", async () => {
+  serve({ thread: { type: "stored", usedAnonymization: false } });
+  const file = {
+    id: "lease-field",
+    entityId: "lease",
+    workspaceId: "00000000-0000-7000-8000-0000000000a2",
+    label: "Lease",
+    fileName: "Lease.pdf",
+    mimeType: "application/pdf",
+    pdfFileId: null,
+  };
+  useInspectorTabsStore.getState().openFile({
+    ...file,
+    metadataLane: "expanded",
+    facet: "metadata",
+  });
+  await openSurface(
+    () => (
+      <DockedChatStackProvider>
+        <FileChatOverlay
+          workspaceId={file.workspaceId}
+          activeFile={{
+            entityId: file.entityId,
+            fileFieldId: file.id,
+            fileName: file.fileName,
+          }}
+          chatThreadId={THREAD_ID}
+          draftPersistence={{ status: "idle" }}
+          onNewThread={() => undefined}
+        />
+      </DockedChatStackProvider>
+    ),
+    file.workspaceId,
+  );
+
+  const move = { name: messages.inspector.moveToMain };
+  const hide = { name: messages.chat.hideThread };
+  const link = await testing.screen.findByRole("link", move);
+  testing.fireEvent.click(link, { metaKey: true });
+  expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
+    facet: "metadata",
+  });
+  testing.fireEvent.click(link);
+  await testing.waitFor(() => {
+    const { tabs, activeId, minimized } = useInspectorTabsStore.getState();
+    expect(activeId).toBe(file.id);
+    expect(minimized).toBe(false);
+    expect(tabs.at(0)).toMatchObject({
+      id: file.id,
+      facet: "preview",
+      metadataLane: "closed",
+    });
+    expect(reopenButton()).not.toBeNull();
+  });
+  expect(testing.screen.queryByRole("button", hide)).toBeNull();
+  testing.fireEvent.click(
+    testing.screen.getByRole("button", { name: messages.chat.aiThread }),
+  );
+  expect(testing.screen.queryByRole("link", move)).toBeNull();
+  testing.fireEvent.click(testing.screen.getByRole("button", hide));
+  testing.fireEvent.click(
+    testing.screen.getByRole("button", { name: messages.chat.aiThread }),
+  );
+  testing.fireEvent.keyDown(window, { key: "Escape" });
+  expect(reopenButton()).not.toBeNull();
+});
 
 const openCard = async () => {
   const chip = await testing.waitFor(() => {
