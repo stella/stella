@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Total cette semaine",
       "upcomingTasks": "Agenda à venir"
     },
+    "partLoadNamed": "Chargement impossible : {name}",
+    "partSearch": "Recherche",
     "parties": {
       "addParty": "Ajouter une partie",
       "changeClient": "Changer de client",

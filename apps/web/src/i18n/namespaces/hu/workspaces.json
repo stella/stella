@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Összesen ezen a héten",
       "upcomingTasks": "Közelgő agenda"
     },
+    "partLoadNamed": "Nem sikerült betölteni: {name}",
+    "partSearch": "Keresés",
     "parties": {
       "addParty": "Fél hozzáadása",
       "changeClient": "Ügyfél módosítása",

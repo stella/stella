@@ -1388,6 +1388,8 @@
       "totalThisWeek": "الإجمالي هذا الأسبوع",
       "upcomingTasks": "جدول الأعمال القادم"
     },
+    "partLoadNamed": "تعذّر تحميل: {name}",
+    "partSearch": "البحث",
     "parties": {
       "addParty": "إضافة طرف",
       "changeClient": "تغيير العميل",

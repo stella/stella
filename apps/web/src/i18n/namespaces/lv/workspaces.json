@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Kopā šonedēļ",
       "upcomingTasks": "Gaidāmā agenda"
     },
+    "partLoadNamed": "Neizdevās ielādēt: {name}",
+    "partSearch": "Meklēšana",
     "parties": {
       "addParty": "Pievienot pusi",
       "changeClient": "Mainīt klientu",

@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"
     },
+    "partLoadNamed": "Não foi possível carregar: {name}",
+    "partSearch": "Pesquisa",
     "parties": {
       "addParty": "Adicionar parte",
       "changeClient": "Alterar cliente",

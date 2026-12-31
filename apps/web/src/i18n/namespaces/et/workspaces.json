@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"
     },
+    "partLoadNamed": "Laadimine ebaõnnestus: {name}",
+    "partSearch": "Otsing",
     "parties": {
       "addParty": "Lisa osapool",
       "changeClient": "Muuda klienti",

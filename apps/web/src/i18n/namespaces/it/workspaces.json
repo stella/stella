@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Totale questa settimana",
       "upcomingTasks": "Prossimi impegni"
     },
+    "partLoadNamed": "Caricamento non riuscito: {name}",
+    "partSearch": "Ricerca",
     "parties": {
       "addParty": "Aggiungi parte",
       "changeClient": "Cambia cliente",

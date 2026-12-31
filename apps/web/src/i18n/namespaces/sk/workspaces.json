@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Celkom tento týždeň",
       "upcomingTasks": "Nadchádzajúca agenda"
     },
+    "partLoadNamed": "Nepodarilo sa načítať: {name}",
+    "partSearch": "Hľadanie",
     "parties": {
       "addParty": "Pridať stranu",
       "changeClient": "Zmeniť klienta",

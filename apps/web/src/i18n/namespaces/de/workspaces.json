@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Gesamt diese Woche",
       "upcomingTasks": "Anstehende Agenda"
     },
+    "partLoadNamed": "Laden fehlgeschlagen: {name}",
+    "partSearch": "Suche",
     "parties": {
       "addParty": "Partei hinzufügen",
       "changeClient": "Klient ändern",

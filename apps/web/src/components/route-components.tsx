@@ -1,9 +1,9 @@
-import { lazy, Suspense, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { CancelledError, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -19,11 +19,14 @@ import { cn } from "@stll/ui/utils";
 import { ActionAdmissionOutcome } from "@/components/action-admission-outcome";
 import { BrowserUpdateNotice } from "@/components/browser-update-notice";
 import { CopyControl } from "@/components/copy-control";
-import { FEEDBACK_CHANNELS } from "@/components/feedback-dialog.logic";
 import { focusHeading } from "@/components/focus-heading";
 import { useDeclineInspectorPane } from "@/components/inspector/route-inspector-entry";
 import { MessagePage } from "@/components/message-page";
 import { InPlaceOfPage, PageMain } from "@/components/page-main";
+import {
+  RecoverableErrorStatus,
+  reloadAdvice,
+} from "@/components/recoverable-error-status";
 import {
   isNetworkError,
   recoverRouteError,
@@ -35,6 +38,7 @@ import { env } from "@/env";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useEndedSessionSignOut } from "@/hooks/use-sign-out";
+import { reloadDocument } from "@/lib/account/document-load";
 import { createErrorReference } from "@/lib/analytics/error-reference";
 import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -47,11 +51,10 @@ import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { isMemberError, isUnauthorizedError } from "@/lib/errors/auth";
 
-// Lazy so the form stack is fetched only when someone reports the error.
-const FeedbackDialog = lazy(async () => {
-  const module = await import("@/components/feedback-dialog");
-  return { default: module.FeedbackDialog };
-});
+const loadFeedback = async () => {
+  const { RouteFeedbackDialog } = await import("@/components/feedback-dialog");
+  return RouteFeedbackDialog;
+};
 
 type DefaultErrorComponentProps = ErrorComponentProps & {
   className?: string;
@@ -348,6 +351,75 @@ const RouteErrorDetails = ({
   );
 };
 
+export const ReportProblem = ({
+  errorReference,
+  load = loadFeedback,
+}: {
+  errorReference: ErrorReference;
+  load?: typeof loadFeedback;
+}) => {
+  const analytics = useAnalytics();
+  const t = useTranslations();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [Dialog, setDialog] =
+    useState<Awaited<ReturnType<typeof loadFeedback>>>();
+  const [failures, setFailures] = useState(0);
+  const needsReload = failures >= 2;
+  const [opening, startOpening] = useTransition();
+  const recoveryLabel = needsReload ? t("common.reload") : t("common.retry");
+  const open = () =>
+    startOpening(async () => {
+      const loaded = await Result.tryPromise(load);
+      if (loaded.isErr()) {
+        setFailures(failures + 1);
+        analytics.captureError(loaded.error.cause, {
+          fingerprintKey: "route-error:feedback",
+          scope: {
+            type: "handler",
+            handlerId: "route-error.feedback",
+          },
+        });
+        return;
+      }
+      setDialog(() => loaded.value);
+      setFailures(0);
+      analytics.captureFeedbackDialogOpened({
+        source: "route_error",
+      });
+      setReportOpen(true);
+    });
+  return (
+    <>
+      {failures > 0 && (
+        <RecoverableErrorStatus
+          className="text-sm"
+          message={
+            needsReload
+              ? `${t("common.partLoadFailed")} ${reloadAdvice(t)}`
+              : t("common.partLoadFailed")
+          }
+          actions={null}
+        />
+      )}
+      <Button
+        loading={opening}
+        onClick={needsReload ? () => reloadDocument() : open}
+        size="sm"
+        variant="outline"
+      >
+        {failures ? recoveryLabel : t("routeError.reportProblem")}
+      </Button>
+      {Dialog && (
+        <Dialog
+          errorReference={errorReference}
+          onOpenChange={setReportOpen}
+          open={reportOpen}
+        />
+      )}
+    </>
+  );
+};
+
 type UnexpectedRouteErrorProps = {
   className?: string | undefined;
   error: unknown;
@@ -361,7 +433,6 @@ const UnexpectedRouteError = ({
   isPending,
   retry,
 }: UnexpectedRouteErrorProps) => {
-  const analytics = useAnalytics();
   const routeErrorLifecycle = useRouteErrorLifecycle();
   const t = useTranslations();
   // Made once per mount on the client; held back until hydration ends, so
@@ -371,11 +442,7 @@ const UnexpectedRouteError = ({
   const errorReference: ErrorReference | null = hydrated
     ? clientErrorReference
     : null;
-  const [reportOpen, setReportOpen] = useState(false);
   const recoveryStarted = useRef(false);
-  // Mounted on first use so the form chunk is never fetched for an error
-  // nobody reports, then kept for the exit transition.
-  const [reportMounted, setReportMounted] = useState(false);
   const authStatus = useClientAuthStatus();
   const recovery = resolveRouteErrorRecovery(routeError);
   const support = resolveRouteErrorSupport({
@@ -428,76 +495,50 @@ const UnexpectedRouteError = ({
   };
 
   return (
-    <>
-      <MessagePage
-        actions={
-          <>
-            <Button
+    <MessagePage
+      actions={
+        <>
+          <Button
+            disabled={errorReference === null}
+            disabledReason={t("routeError.errorReferencePending")}
+            loading={isPending}
+            onClick={handleRecovery}
+          >
+            {t("common.tryAgain")}
+          </Button>
+          <Button render={<Link from="/" to="/workspaces" />} variant="ghost">
+            {t("routeError.backToMatters")}
+          </Button>
+        </>
+      }
+      className={className}
+      description={description}
+      details={
+        <>
+          <div className="flex flex-wrap items-center justify-center gap-x-2">
+            <span>{t("routeError.reference")}</span>
+            <bdi className="text-foreground font-mono">
+              {errorReference ?? PENDING_ERROR_REFERENCE}
+            </bdi>
+            <CopyControl
               disabled={errorReference === null}
-              disabledReason={t("routeError.errorReferencePending")}
-              loading={isPending}
-              onClick={handleRecovery}
-            >
-              {t("common.tryAgain")}
-            </Button>
-            <Button render={<Link from="/" to="/workspaces" />} variant="ghost">
-              {t("routeError.backToMatters")}
-            </Button>
-          </>
-        }
-        className={className}
-        description={description}
-        details={
-          <>
-            <div className="flex flex-wrap items-center justify-center gap-x-2">
-              <span>{t("routeError.reference")}</span>
-              <bdi className="text-foreground font-mono">
-                {errorReference ?? PENDING_ERROR_REFERENCE}
-              </bdi>
-              <CopyControl
-                disabled={errorReference === null}
-                iconOnly
-                label={t("routeError.copyReference")}
-                size="icon-sm"
-                text={errorReference ?? ""}
-                variant="ghost"
-              />
-            </div>
-            {support.type === "report" && errorReference !== null && (
-              <Button
-                onClick={() => {
-                  analytics.captureFeedbackDialogOpened({
-                    source: "route_error",
-                  });
-                  setReportOpen(true);
-                  setReportMounted(true);
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {t("routeError.reportProblem")}
-              </Button>
-            )}
-          </>
-        }
-        headingId="route-error-title"
-        headingRef={focusHeading}
-        role="alert"
-        title={t("routeError.title")}
-      />
-      {reportMounted && errorReference !== null && (
-        <Suspense fallback={null}>
-          <FeedbackDialog
-            // `report` support is offered to signed-in members only.
-            channel={FEEDBACK_CHANNELS.account}
-            errorReference={errorReference}
-            onOpenChange={setReportOpen}
-            open={reportOpen}
-            source="route_error"
-          />
-        </Suspense>
-      )}
-    </>
+              iconOnly
+              label={t("routeError.copyReference")}
+              size="icon-sm"
+              text={errorReference ?? ""}
+              variant="ghost"
+            />
+          </div>
+          {support.type === "report" && errorReference !== null && (
+            <ReportProblem errorReference={errorReference} />
+          )}
+        </>
+      }
+      headingId="route-error-title"
+      headingRef={focusHeading}
+      role="alert"
+      title={t("routeError.title")}
+    />
   );
 };
 

@@ -1388,6 +1388,8 @@
       "totalThisWeek": "Viso šią savaitę",
       "upcomingTasks": "Būsima agenda"
     },
+    "partLoadNamed": "Nepavyko įkelti: {name}",
+    "partSearch": "Paieška",
     "parties": {
       "addParty": "Pridėti šalį",
       "changeClient": "Keisti klientą",
