@@ -163,3 +163,36 @@ test("scrolling keeps the grabbed point under the pointer in a right-to-left gri
     dispose();
   }
 });
+
+test("scroll offsets survive re-entry and new rows join the preview", async () => {
+  const { ui, source, commits, at, over, dispose } = mount();
+  const wrapper = ui.getByTestId("wrapper");
+  wrapper.style.overflowY = "auto";
+  try {
+    wrapper.scrollLeft = 10;
+    fireEvent.dragStart(source, at(120));
+    await frame();
+    wrapper.scrollLeft = 50;
+    await over(145);
+    fireEvent.dragOver(document.body, at(350));
+    await frame();
+    expect(source.dataset["columnMotion"]).toBeUndefined();
+    await over(145);
+    await over(145);
+    expect(source.style.translate).toBe("65px");
+    const cell = ui.getByText("one-author");
+    const replacement = document.createElement("div");
+    replacement.setAttribute("role", "gridcell");
+    replacement.setAttribute("aria-colindex", "2");
+    cell.replaceWith(replacement);
+    await frame();
+    expect(replacement.style.translate).toBe("65px");
+    expect(cell.dataset["columnMotion"]).toBeUndefined();
+    fireEvent.drop(ui.getByText("date"), at(145));
+    fireEvent.dragEnd(source, at(145));
+    expect(commits).toEqual([["author", "date", "right"]]);
+    expect(replacement.dataset["columnMotion"]).toBeUndefined();
+  } finally {
+    dispose();
+  }
+});

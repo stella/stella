@@ -7,6 +7,7 @@ import type { ColumnDragData } from "./internals-helpers";
 type Track = {
   id: string;
   width: number;
+  header: HTMLElement;
   cells: HTMLElement[];
 };
 
@@ -46,9 +47,17 @@ const readTracks = (element: HTMLElement, drag: ColumnDragData) => {
       byIndex.set(index, {
         id,
         width: header.getBoundingClientRect().width,
-        cells: [header],
+        header,
+        cells: [],
       });
     }
+  }
+  return byIndex;
+};
+
+const collectCells = (element: HTMLElement, byIndex: Map<string, Track>) => {
+  for (const track of byIndex.values()) {
+    track.cells = [track.header];
   }
   for (const cell of element.querySelectorAll<HTMLElement>(
     '[role="gridcell"][aria-colindex]',
@@ -61,15 +70,16 @@ const readTracks = (element: HTMLElement, drag: ColumnDragData) => {
       byIndex.get(cell.getAttribute("aria-colindex") ?? "")?.cells.push(cell);
     }
   }
-  return [...byIndex.values()];
 };
 
 const startColumnPreview = (
   element: HTMLElement,
   drag: ColumnDragData,
   initialX: number,
+  initialScroll: number,
 ) => {
-  const tracks = readTracks(element, drag);
+  const byIndex = readTracks(element, drag);
+  const tracks = [...byIndex.values()];
   const from = tracks.findIndex((track) => track.id === drag.columnId);
   const source = tracks[from];
   if (!source) {
@@ -77,17 +87,28 @@ const startColumnPreview = (
   }
   const direction = getComputedStyle(element).direction === "rtl" ? -1 : 1;
   const scroll =
-    drag.pinning === "center"
-      ? getScrollableAncestor(source.cells[0] ?? element)
-      : null;
-  const initialScroll = scroll?.scrollLeft ?? 0;
-  let previous = from;
-  for (const track of tracks) {
-    for (const cell of track.cells) {
-      cell.dataset["columnMotion"] = track === source ? "lifted" : "neighbor";
+    drag.pinning === "center" ? getScrollableAncestor(source.header) : null;
+  let previous = -1;
+  let lastX = initialX;
+  const reset = () => {
+    for (const track of tracks) {
+      for (const cell of track.cells) {
+        delete cell.dataset["columnMotion"];
+        cell.style.removeProperty("translate");
+      }
     }
-  }
+  };
+  const refresh = () => {
+    collectCells(element, byIndex);
+    for (const track of tracks) {
+      for (const cell of track.cells) {
+        cell.dataset["columnMotion"] = track === source ? "lifted" : "neighbor";
+      }
+    }
+  };
+  refresh();
   const move = (clientX: number): ColumnDropPosition | null => {
+    lastX = clientX;
     const distance =
       clientX - initialX + (scroll?.scrollLeft ?? 0) - initialScroll;
     const { to, offset } = columnMotion(tracks, from, distance * direction);
@@ -119,15 +140,19 @@ const startColumnPreview = (
           edge: to > from ? "right" : "left",
         };
   };
+  // Virtual scrolling can replace rows without moving the pointer.
+  const observer = new MutationObserver(() => {
+    reset();
+    refresh();
+    previous = -1;
+    move(lastX);
+  });
+  observer.observe(element, { childList: true, subtree: true });
   return {
     move,
     clear: () => {
-      for (const track of tracks) {
-        for (const cell of track.cells) {
-          delete cell.dataset["columnMotion"];
-          cell.style.removeProperty("translate");
-        }
-      }
+      observer.disconnect();
+      reset();
     },
   };
 };
@@ -140,6 +165,8 @@ export const registerColumnReorder = (
     edge: ColumnDropPosition["edge"],
   ) => void,
 ) => {
+  // Keep the original baseline across leave and re-entry for this drag.
+  let initialScroll = 0;
   let preview: ReturnType<typeof startColumnPreview> = null;
   const clear = () => {
     preview?.clear();
@@ -153,10 +180,15 @@ export const registerColumnReorder = (
     onDragStart: ({ source, location }) => {
       const drag = getColumnDragData(source.data);
       if (drag) {
+        initialScroll =
+          drag.pinning === "center"
+            ? (getScrollableAncestor(source.element)?.scrollLeft ?? 0)
+            : 0;
         preview = startColumnPreview(
           element,
           drag,
           location.initial.input.clientX,
+          initialScroll,
         );
       }
     },
@@ -169,6 +201,7 @@ export const registerColumnReorder = (
         element,
         drag,
         location.initial.input.clientX,
+        initialScroll,
       );
       preview?.move(location.current.input.clientX);
     },
