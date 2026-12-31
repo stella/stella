@@ -105,16 +105,13 @@ export type CorpusQueryToken =
  * parse error; an empty span yields no token at all. The whole-query predicate
  * needs the same folded spans with their punctuation and quotes intact.
  */
-export const readCorpusFreeText = (raw: string) => {
-  // The indexed projection prints numeric superscripts with a caret. Read a
-  // pasted superscript as the same two tokens before any compatibility fold.
-  const text = normalizeNumericIndices(raw);
+const readSpans = (text: string, fold: (span: string) => string) => {
   const tokens: CorpusQueryToken[] = [];
   let plain = "";
   let folded = "";
 
   const flushPlain = () => {
-    const span = collapseSpacedLetters(plain);
+    const span = fold(plain);
     folded += span;
     const terms = corpusTokens(span);
     plain = "";
@@ -141,7 +138,7 @@ export const readCorpusFreeText = (raw: string) => {
     }
 
     flushPlain();
-    const phrase = collapseSpacedLetters(text.slice(index + 1, end));
+    const phrase = fold(text.slice(index + 1, end));
     folded += char + phrase + text.charAt(end);
     const words = corpusTokens(phrase);
     if (words.length > 0) {
@@ -152,6 +149,21 @@ export const readCorpusFreeText = (raw: string) => {
   flushPlain();
 
   return { tokens, folded };
+};
+
+export const readCorpusFreeText = (raw: string) => {
+  const text = normalizeNumericIndices(raw);
+  const primary = readSpans(text, collapseSpacedLetters);
+  const printed =
+    primary.folded === text ? null : readSpans(text, (span) => span);
+  const differs =
+    printed !== null &&
+    (primary.tokens.length !== printed.tokens.length ||
+      primary.tokens.some(({ type, value }, index) => {
+        const other = printed.tokens.at(index);
+        return type !== other?.type || value !== other.value;
+      }));
+  return { ...primary, printed: differs ? printed : null };
 };
 
 export const tokenizeCorpusFreeText = (raw: string) =>
@@ -730,6 +742,7 @@ const PROVISION_LEAF_DROP_ORDER = [
 type ProvisionLeafDropGroup = (typeof PROVISION_LEAF_DROP_ORDER)[number];
 
 type CorpusProvisionGroupsOptions = {
+  spacingLeaves: number;
   tokens: readonly CorpusQueryToken[];
   requiredTokens: readonly CorpusQueryToken[];
   mentions: readonly CorpusProvisionMention[];
@@ -741,6 +754,7 @@ type CorpusProvisionGroupsOptions = {
 
 /** Reserve act alternatives before the ordinary allocator spends any leaves. */
 const corpusProvisionGroups = ({
+  spacingLeaves,
   tokens,
   requiredTokens,
   mentions,
@@ -845,6 +859,7 @@ const corpusProvisionGroups = ({
   // Preserve baseline stem coverage; the remaining optional alternatives use
   // the ordinary whole-group allocator after the act reservation.
   const baseline =
+    spacingLeaves +
     tokenLeaves.length +
     tokenLeaves.reduce(
       (count, token) => count + token.alternatives.stem.length,
@@ -953,6 +968,33 @@ export type CorpusFreeTextOptions = {
  */
 export const corpusFreeTextClause = (
   text: string,
+  options: CorpusFreeTextOptions = {},
+): string | null => {
+  const { tokens, printed } = readCorpusFreeText(text);
+  if (printed === null) {
+    return clauseForTokens(tokens, options);
+  }
+  // Keep the entire printed query together. Mixing individual terms from
+  // different readings could make only part of a word sufficient.
+  const alternative = partitionCorpusFunctionWords(
+    printed.tokens,
+    options.functionWords ?? null,
+  ).required;
+  if (alternative.length + tokens.length > CORPUS_QUERY_LEAF_BUDGET) {
+    return clauseForTokens(printed.tokens, options);
+  }
+  const primary = clauseForTokens(tokens, options, alternative.length);
+  if (primary === null || alternative.length === 0) {
+    return primary ?? clauseForTokens(printed.tokens, options);
+  }
+  const literal = alternative
+    .map(({ value }) => quoteCorpusValue(value))
+    .join(options.match === "any" ? " OR " : " AND ");
+  return `(${primary} OR (${literal}))`;
+};
+
+const clauseForTokens = (
+  tokens: CorpusQueryToken[],
   {
     match = "all",
     queryVariant = "off",
@@ -965,9 +1007,9 @@ export const corpusFreeTextClause = (
     functionWords = null,
     legalAlternatives = null,
     legacyStemming = null,
-  }: CorpusFreeTextOptions = {},
+  }: CorpusFreeTextOptions,
+  spacingLeaves = 0,
 ): string | null => {
-  const tokens = tokenizeCorpusFreeText(text);
   const { baseline, partition, profile, mentions } = partitionCorpusQueryTokens(
     {
       tokens,
@@ -1004,6 +1046,7 @@ export const corpusFreeTextClause = (
   const provisionGroups =
     profile !== null
       ? corpusProvisionGroups({
+          spacingLeaves,
           tokens,
           requiredTokens: partition.required,
           mentions,
@@ -1014,7 +1057,7 @@ export const corpusFreeTextClause = (
         })
       : null;
   const required = provisionGroups?.required ?? partitionRequired;
-  const reserved = provisionGroups?.reserved ?? 0;
+  const reserved = (provisionGroups?.reserved ?? 0) + spacingLeaves;
   const tokenLeaves = required.map(leavesForToken);
   const { coreReserved, coreCount } = reserveCoreStemLeaves({
     tokens: required,

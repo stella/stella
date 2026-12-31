@@ -41,8 +41,16 @@ export const buildPgFtsSearchSql = ({
     ...new Set(configs.flatMap((config) => config.languages)),
   ];
 
-  const { folded, tokens } = readCorpusFreeText(query);
+  const { folded, tokens, printed } = readCorpusFreeText(query);
   const terms = [...new Set(tokens.map(({ value }) => value))];
+  const printedTerms = new Set(printed?.tokens.map(({ value }) => value));
+  for (const term of terms) {
+    printedTerms.delete(term);
+  }
+  const alternatives =
+    match === "any"
+      ? [...printedTerms]
+      : [printed?.folded].filter((value) => value !== undefined);
   const branches = configs.flatMap((config) => {
     const options = {
       regconfig: sql`${config.regconfig}::regconfig`,
@@ -51,10 +59,14 @@ export const buildPgFtsSearchSql = ({
     const termQueries = terms.map((term) =>
       buildPlainSearchTsQuery(term, options),
     );
-    const tsQuery =
+    const primary =
       match === "any" && termQueries.length > 0
         ? sql`(${sql.join(termQueries, sql` || `)})`
         : buildPlainSearchTsQuery(folded, options);
+    const tsQuery =
+      alternatives.length === 0
+        ? primary
+        : sql`(${sql.join([primary, ...alternatives.map((value) => buildPlainSearchTsQuery(value, options))], sql` || `)})`;
     const coverage =
       termQueries.length === 0
         ? sql`0`

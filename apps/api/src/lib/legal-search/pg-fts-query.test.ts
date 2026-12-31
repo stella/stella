@@ -114,3 +114,15 @@ test("the full text predicate uses the same spacing as the indexed passage", () 
   );
   expect(phrase.params).toContain('"DECISÃO"');
 });
+
+test("the full text predicate also accepts the printed phrase", () => {
+  const dialect = new PgDialect();
+  for (const match of ["any", "all"] as const) {
+    const { params } = dialect.sqlToQuery(
+      buildPgFtsSearchSql({ configs, match, query: '"x y z q"', refs })
+        .predicate,
+    );
+    expect(params).toContain(match === "all" ? '"x y z q"' : "x y z q");
+    expect(params).toContain(match === "all" ? '"xyzq"' : "xyzq");
+  }
+});

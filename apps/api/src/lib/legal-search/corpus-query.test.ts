@@ -1489,3 +1489,15 @@ test("a nonbreaking word gap survives indexing and a pasted search", () => {
     tokenizeCorpusFreeText(indexed),
   );
 });
+
+test("queries retain both spaced and joined readings", () => {
+  const phrase = corpusFreeTextClause('"x y z q"');
+  expect(phrase).toContain('"x y z q"');
+  expect(phrase).toContain('"xyzq"');
+  const plain = corpusFreeTextClause("x y z q");
+  expect(plain).toContain('"x" AND "y" AND "z" AND "q"');
+  expect(plain).toContain('"xyzq"');
+  expect(corpusFreeTextClause('"Text x y z q text"')).toBe(
+    '("Text x y z q text")',
+  );
+});

@@ -421,3 +421,41 @@ test("quote positions follow the served block across a projection repair", () =>
     });
   }
 });
+
+test.each([
+  ["Soud z r u š i l rozsudek.", "z  r  u  š  i  l"],
+  ["N á v r h   s e   –   z a m í t á .", "s e -"],
+  ["Soud\nv   m e n e   r e p u b l i k y", "Soud v m e n e"],
+  ["Text x y z q text", "x y z q"],
+])("checks both readings of %s against %s", (text, quote) => {
+  expect(run(text, quote).status).toBe("exact");
+  expect(run(text, `${quote}X`).verified).toBe(false);
+});
+
+test("word boundary excerpts survive arbitrary blanks", async () => {
+  const blank = fc.constantFrom(
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\u00a0",
+    "\u2009",
+    "\u202f",
+  );
+  await assertProperty(
+    "word boundary excerpts survive arbitrary blanks",
+    fc.property(
+      fc.array(fc.constantFrom("a", "b", "s", "e", "x", "text"), {
+        minLength: 1,
+        maxLength: 15,
+      }),
+      blank,
+      blank,
+      (words, left, right) => {
+        expect(
+          run(`Before ${words.join(left)} after`, words.join(right)).status,
+        ).toBe("exact");
+      },
+    ),
+  );
+});
