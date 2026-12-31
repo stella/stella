@@ -75,7 +75,10 @@ export const SkillBreadcrumb = () => {
         <>
           <BreadcrumbSeparator className="shrink-0" />
           <BreadcrumbItem {...KEPT_CRUMB}>
-            <TruncatedText className="text-foreground font-semibold">
+            <TruncatedText
+              aria-current="page"
+              className="text-foreground font-medium"
+            >
               <BidiText>{currentPath.split("/").at(-1)}</BidiText>
             </TruncatedText>
             {switcher}
@@ -89,7 +92,10 @@ export const SkillBreadcrumb = () => {
 type SkillFilesProps = Omit<
   Parameters<typeof skillSwitcherFiles>[0],
   "locale"
-> & { currentPath: string; skillId: string };
+> & {
+  currentPath: string;
+  skillId: string;
+};
 
 /** The way to the skill's files, beside the name of what is on screen. */
 const SkillFiles = ({ currentPath, skillId, ...files }: SkillFilesProps) => {
