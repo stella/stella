@@ -428,8 +428,8 @@ test("a grid's rows stand on the same lines before their data", () => {
   const row = { description: "When someone mentions you", title: "Mention" };
   const loading = render(
     <RowsGridSkeleton
-      columns={GRID_COLUMNS.map(({ label }) => label)}
-      rows={[row]}
+      columns={GRID_COLUMNS.map(({ label }) => ({ key: label, label }))}
+      rows={[{ ...row, key: "mention" }]}
     />,
   );
   const placeholder = lines(loading);

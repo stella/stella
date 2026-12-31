@@ -36,14 +36,16 @@ const ChannelGridPending = () => {
   const inbox = env.VITE_FEATURE_INBOX;
   return (
     <RowsGridSkeleton
-      columns={Object.values(NOTIFICATION_CHANNEL_LABELS).map((id) =>
-        label(id),
-      )}
+      columns={Object.entries(NOTIFICATION_CHANNEL_LABELS).map(([key, id]) => ({
+        key,
+        label: label(id),
+      }))}
       rows={listedNotificationKinds({ inbox }).map((kind) => {
         const description = notificationKindDescription(kind);
         return {
           description:
             description === undefined ? undefined : label(description),
+          key: kind,
           title: label(NOTIFICATION_KIND_LABELS[kind].title),
         };
       })}

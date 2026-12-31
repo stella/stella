@@ -129,17 +129,15 @@ export const RowsGridSkeleton = ({ columns, rows }: RowsGridSkeletonProps) => (
     >
       <span />
       <GridCells>
-        {columns.map((label, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- the columns never reorder
-          <span className={GRID_COLUMN_LABEL_CLASS} key={index}>
+        {columns.map(({ key, label }) => (
+          <span className={GRID_COLUMN_LABEL_CLASS} key={key}>
             <LabelText label={label} />
           </span>
         ))}
       </GridCells>
     </li>
-    {rows.map(({ description, title }, row) => (
-      // oxlint-disable-next-line react/no-array-index-key -- the rows never reorder
-      <li aria-hidden="true" data-slot="grid-row" key={row}>
+    {rows.map(({ description, key: rowKey, title }) => (
+      <li aria-hidden="true" data-slot="grid-row" key={rowKey}>
         <div className={GRID_ROW_CLASS}>
           <span className={ROW_TEXT_CLASS}>
             <span className={ROW_TITLE_TEXT_CLASS}>
@@ -152,9 +150,8 @@ export const RowsGridSkeleton = ({ columns, rows }: RowsGridSkeletonProps) => (
             )}
           </span>
           <GridCells>
-            {columns.map((_label, index) => (
-              // oxlint-disable-next-line react/no-array-index-key -- the columns never reorder
-              <CheckboxFace key={index} />
+            {columns.map(({ key }) => (
+              <CheckboxFace key={key} />
             ))}
           </GridCells>
         </div>

@@ -286,8 +286,9 @@ type RowsGridProps = {
 
 /** A grid section before its data: the labels it already knows. */
 type RowsGridSkeletonProps = {
-  columns: readonly RowLabel[];
+  columns: readonly { key: string; label: RowLabel }[];
   rows: readonly {
+    key: string;
     title: RowLabel;
     description?: RowLabel | undefined;
   }[];
