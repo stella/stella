@@ -548,7 +548,13 @@ const resolveXmlMarginNumbers = (
 ): ResolvedMarginNumbers => {
   const postTexts = units.map((unit, index) => {
     const line = rendered[index];
-    if (unit.type !== "paragraph" || line === undefined) {
+    if (line === undefined) {
+      return undefined;
+    }
+    if (unit.type === "heading") {
+      return line.text;
+    }
+    if (unit.type !== "paragraph") {
       return undefined;
     }
     return unit.marginNumber === undefined
@@ -643,7 +649,9 @@ const applyBracketMarginNumbers = (
   };
   const { closedQuoted, doubtful } = analyzeQuotations(
     blocks.map((block) =>
-      block.type === "paragraph" ? block.plainText : undefined,
+      block.type === "paragraph" || block.type === "heading"
+        ? block.plainText
+        : undefined,
     ),
     isBracketCandidate,
   );

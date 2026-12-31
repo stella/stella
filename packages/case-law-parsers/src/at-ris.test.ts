@@ -1185,6 +1185,33 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         [],
         true,
       ],
+      [
+        "tab: heading opening a quotation skips foreign 3, 4",
+        [
+          p("1<tab/>Eins."),
+          p("2<tab/>Zwei."),
+          "<ueberschrift>„Auszug:</ueberschrift>",
+          p("3<tab/>Fremd."),
+          p("4<tab/>Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+        false,
+      ],
+      [
+        "bracket: heading opening a quotation skips foreign [3], [4]",
+        [
+          p("Begründung:"),
+          p("[1] Eins."),
+          p("[2] Zwei."),
+          "<ueberschrift>„Auszug:</ueberschrift>",
+          p("[3] Fremd."),
+          p("[4] Ende."),
+          p("“"),
+        ].join(""),
+        [1, 2],
+        false,
+      ],
     ])("%s", (_name, body, expectedNumbers, expectedDoubt) => {
       const actual = numbersOf(body);
       expect(actual.numbers).toEqual(expectedNumbers);
