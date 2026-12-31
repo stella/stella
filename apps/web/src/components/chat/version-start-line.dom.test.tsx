@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { AnyRouter } from "@tanstack/react-router";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { AskedVersion } from "@/components/chat/version-change.logic";
@@ -51,7 +52,7 @@ const FILE = {
   fieldId: VERSION_2.fieldId,
   propertyId: toSafeId<"property">("01a14063-8701-7101-8768-774f6e586c32"),
   fileName: "lease.docx",
-  mimeType: "application/pdf",
+  mimeType: DOCX_MIME_TYPE,
   sizeBytes: 1200,
   encrypted: false,
   pdfFileId: null,
