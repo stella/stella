@@ -39,7 +39,7 @@ const groups = [
             <article class={card.id}>
               <h4>
                 {card.id === "desktop" && <img src={symbol} width="28" height="28" alt="" />}
-                {(card.id === "claude" || card.id === "claude-code") && <ClaudeLogoIcon width={28} height={28} color="#d97757" />}
+                {(card.id === "claude" || card.id === "claude-code") && <ClaudeLogoIcon width={28} height={28} color="var(--accent-ember)" />}
                 {(card.id === "chatgpt" || card.id === "codex") && <OpenAILogoIcon width={28} height={28} />}
                 {card.id === "copilot" && <MicrosoftIcon className="size-7" />}
                 {card.name}
@@ -49,7 +49,7 @@ const groups = [
                   {card.id === "desktop" && <>
                     <strong>{t("apps.subscriptions")}</strong>
                     <div class="account"><OpenAILogoIcon width={18} height={18} />ChatGPT<small>✓ {t("apps.signedIn")}</small></div>
-                    <div class="account"><ClaudeLogoIcon width={18} height={18} color="#d97757" />Claude Code<span>{t("apps.signIn")}</span></div>
+                    <div class="account"><ClaudeLogoIcon width={18} height={18} color="var(--accent-ember)" />Claude Code<span>{t("apps.signIn")}</span></div>
                   </>}
                   {card.id === "claude" && <>
                     <div class="prompt">{t("apps.deadlines")}</div>
@@ -163,31 +163,46 @@ const groups = [
   .rail {display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory}
   @media(prefers-reduced-motion:no-preference){.rail {scroll-behavior:smooth}}
   article {flex:0 0 calc(50% - 18px);min-width:0;scroll-snap-align:start;display:flex;flex-direction:column;border:1px solid var(--border);background:linear-gradient(var(--card),var(--card)),var(--background);border-radius:18px;overflow:hidden}
-  .desktop {flex-basis:100%;--tint:#dceeff;--night:#162e44}
-  .claude {--tint:#faeae2;--night:#43261e}
-  .chatgpt {--tint:#edf1f3;--night:#232629}
-  .copilot {--tint:linear-gradient(130deg,#c8e3ff,#e6deff,#ffe5d9);--night:linear-gradient(130deg,#142e56,#392448,#532f25)}
-  .codex {--tint:#c4e8df;--night:#15473f}
-  .claude-code {--tint:#f8ccad;--night:#743824}
+  .desktop {
+    flex-basis:100%;
+    --tint:color-mix(in srgb,var(--auth-gradient-end) 60%,var(--background));
+  }
+  .claude {
+    --tint:color-mix(in srgb,var(--accent-ember) 21%,var(--background));
+  }
+  .chatgpt {
+    --tint:color-mix(in srgb,var(--terminal-muted) 16%,var(--background));
+  }
+  .copilot {
+    --tint:linear-gradient(130deg,
+      color-mix(in srgb,var(--preview-blue) 24%,var(--background)),
+      color-mix(in srgb,var(--accent-iris) 28%,var(--background)),
+      color-mix(in srgb,var(--accent-ember) 24%,var(--background)));
+  }
+  .codex {
+    --tint:color-mix(in srgb,var(--success) 32%,var(--background));
+  }
+  .claude-code {
+    --tint:color-mix(in srgb,var(--accent-ember) 46%,var(--background));
+  }
   h4,.source,.account,footer,.controls {display:flex;align-items:center;gap:10px}
   h4 {font-size:1.31rem;letter-spacing:-.025em;font-weight:520;padding:18px 22px;gap:12px}
   .scene {position:relative;display:grid;align-items:center;min-height:265px;padding:20px;background:var(--tint)}
   .scene::before {content:"";position:absolute;inset:0;background:var(--glass) center/cover;opacity:.22;mix-blend-mode:luminosity}
-  :global(.dark) .scene {background:var(--night)}
   :global(.dark) img {filter:invert(1)}
-  .panel {position:relative;min-width:0;overflow-wrap:anywhere;font-size:.86rem;line-height:1.55;border:1px solid var(--border);border-radius:14px;background:linear-gradient(var(--card),var(--card)),var(--background);padding:16px;box-shadow:0 14px 28px #0001}
+  .panel {position:relative;min-width:0;overflow-wrap:anywhere;font-size:.86rem;line-height:1.55;border:1px solid var(--border);border-radius:14px;background:linear-gradient(var(--card),var(--card)),var(--background);padding:16px;box-shadow:var(--landing-changelog-card-shadow)}
   .panel strong {font-size:1rem;font-weight:500}
   .account {border-top:1px solid var(--border);margin-top:14px;padding-top:14px;flex-wrap:wrap}
   .account span,small {margin-inline-start:auto;font-size:.75rem}
-  small {color:light-dark(#116745,#73dcae)}
+  small {color:color-mix(in srgb,var(--success) 63%,var(--foreground))}
   .account span {border:1px solid var(--border);padding:3px 9px;border-radius:7px}
   .source,.results {font-size:.8rem;color:var(--muted-foreground);gap:6px;margin-block:12px}
   .source:first-child {margin-top:0}
   .results {border-top:1px solid var(--border);padding-top:10px;margin-bottom:0;line-height:1.9}
   .prompt {background:var(--muted);padding:10px 12px;border-radius:12px}
   ol {list-style:decimal inside;font:1rem/1.5 Georgia,serif}
-  :is(.codex,.claude-code) .panel {background:#191b1d;color:white;font: .79rem/1.6 ui-monospace,monospace}
-  :is(.codex,.claude-code) .source {color:#b4d7ff}
+  :is(.codex,.claude-code) .panel {background:var(--terminal-background);color:var(--terminal-foreground);font: .79rem/1.6 ui-monospace,monospace}
+  :is(.codex,.claude-code) .source {color:var(--terminal-accent)}
   article>p {padding:18px 22px;line-height:1.45;color:color-mix(in srgb,var(--foreground) 78%,transparent)}
   button,a {font-size:.88rem;font-weight:550;cursor:pointer}
   article>button,article>a {margin:auto 22px 12px;align-self:start;display:flex;gap:12px;align-items:center;min-height:44px}
@@ -200,7 +215,7 @@ const groups = [
   button:enabled:hover,a:hover {text-decoration:underline}
   .controls button:enabled:hover {background:var(--muted)}
   dialog {margin:auto;padding:28px;background:linear-gradient(var(--card),var(--card)),var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:18px;width:min(520px,92vw)}
-  dialog::backdrop {background:#0007}
+  dialog::backdrop {background:color-mix(in srgb,var(--color-black) 45%,transparent)}
   dialog h4 {padding:0}
   dialog p {margin-block:18px}
   form {text-align:end;margin-top:12px}
