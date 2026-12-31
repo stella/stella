@@ -50,9 +50,6 @@ const STOPPED: &str = "dictation no longer goes to stella AI";
 const TIMED_OUT: &str = "stella AI transcription timed out";
 /// stella AI returned 429/503 (not a model refusal): retry when budget allows.
 const RETRY_LATER: &str = "stella AI is temporarily busy";
-/// Fallback wait when a 429/503 response carries no parseable Retry-After
-/// integer (including missing header or HTTP-date format).
-const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
 /// Maximum transient 429/503 retries for one recording piece before failing.
 const RECORDING_RETRY_LATER_ATTEMPTS: usize = 4;
 /// stella AI does not take the model a chunk named: the model list changed.
@@ -409,22 +406,13 @@ fn refuses_model(status: reqwest::StatusCode, body: &[u8]) -> bool {
         .is_some_and(|code| code == MODEL_UNAVAILABLE_CODE))
 }
 
-/// Parses a numeric `Retry-After` header in seconds; returns `None` when
-/// absent or unreadable (including HTTP-date values).
-fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
-  let value = headers
-    .get(reqwest::header::RETRY_AFTER)?
-    .to_str()
-    .ok()?
-    .trim();
-  let secs = value.parse::<u64>().ok()?;
-  Some(Duration::from_secs(secs))
-}
-
-/// Delay to honor after a transient 429/503 refusal: parsed integer seconds,
-/// or [`DEFAULT_RETRY_AFTER`] (5 s) when absent or unreadable.
+/// Delay to honor after a transient 429/503 refusal, using the shared retry
+/// rule in [`crate::dictation_live::retry_after_from_header`].
 fn retry_after_delay(headers: &reqwest::header::HeaderMap) -> Duration {
-  parse_retry_after(headers).unwrap_or(DEFAULT_RETRY_AFTER)
+  let raw = headers
+    .get(reqwest::header::RETRY_AFTER)
+    .and_then(|value| value.to_str().ok());
+  crate::dictation_live::retry_after_from_header(raw, chrono::Utc::now())
 }
 
 /// A chunk's answer, [`MODEL_REFUSED`] when the API refused its model, or
@@ -882,8 +870,14 @@ impl CloudSession {
   }
 
   /// The text of one stretch of 16 kHz audio, or an error that names no
-  /// audio and no text.
-  pub(crate) fn transcribe(&mut self, samples: &[f32]) -> Result<String, CloudError> {
+  /// audio and no text. `slot_wait` is the remaining budget for any extra WAV
+  /// piece or model-refusal retry slot wait; any time spent waiting is
+  /// deducted from it.
+  pub(crate) fn transcribe(
+    &mut self,
+    samples: &[f32],
+    slot_wait: &mut Duration,
+  ) -> Result<String, CloudError> {
     if samples.is_empty() {
       return Ok(String::new());
     }
@@ -900,9 +894,11 @@ impl CloudSession {
       ));
     }
     let mut budget = self.budget;
-    let total_cap = DEADLINE + crate::dictation_live::FINAL_UPLOAD_MAX_WAIT;
-    let text =
-      dictation_cleanup::bounded(total_cap, self.send_within(&mut budget, pieces));
+    let total_cap = DEADLINE + *slot_wait;
+    let text = dictation_cleanup::bounded(
+      total_cap,
+      self.send_within(&mut budget, slot_wait, pieces),
+    );
     self.budget = budget;
     match text {
       Some(Ok(text)) => Ok(text),
@@ -910,6 +906,7 @@ impl CloudSession {
       Some(Err(err)) => Err(CloudError::Failed(err)),
       None => {
         self.budget = Duration::ZERO;
+        *slot_wait = Duration::ZERO;
         Err(CloudError::Failed(TIMED_OUT.to_string()))
       }
     }
@@ -994,6 +991,7 @@ impl CloudSession {
   async fn send_within(
     &mut self,
     budget: &mut Duration,
+    slot_wait: &mut Duration,
     pieces: Vec<Vec<u8>>,
   ) -> Result<String, String> {
     let model = RefCell::new(spend(budget, self.model()).await?);
@@ -1011,7 +1009,7 @@ impl CloudSession {
     // `Transcription::upload_front`; every extra WAV piece and model-refusal
     // retry takes a fresh slot asynchronously before sending.
     let first_slot_taken = Cell::new(true);
-    let wait_budget = Cell::new(crate::dictation_live::FINAL_UPLOAD_MAX_WAIT);
+    let wait_budget = Cell::new(*slot_wait);
     let take_slot = || {
       let first_slot_taken = &first_slot_taken;
       let wait_budget = &wait_budget;
@@ -1051,31 +1049,53 @@ impl CloudSession {
             })
             .await
           },
-          move || async move {
-            let next =
-              send_timed(active_budget, || replacing(app, stored, refused_model))
-                .await?;
-            if next.is_some() {
-              // Acquire retry slot OUTSIDE `send_timed` so waiting never hits
-              // `CHUNK_TIMEOUT` or consumes `DEADLINE`.
-              take_retry_slot().await?;
-              if !dictation::cloud_chosen(app) || cancelled.load(Ordering::SeqCst) {
-                return Err(STOPPED.to_string());
-              }
-            }
-            Ok(next)
+          move || {
+            replace_for_retry(
+              active_budget,
+              move || replacing(app, stored, refused_model),
+              take_retry_slot,
+              move || dictation::cloud_chosen(app) && !cancelled.load(Ordering::SeqCst),
+            )
           },
         )
       },
     )
     .await;
     *budget = active_budget.get();
+    *slot_wait = wait_budget.get();
     self.read_again |= !may_read_again.get();
     if let Some((choice, offered)) = replacement.into_inner() {
       self.adopt(&choice, &offered)?;
     }
     text
   }
+}
+
+/// Reads a replacement model within `active_budget`, then acquires a retry
+/// slot and re-checks whether cloud transcription is still allowed.
+async fn replace_for_retry<X, R, RFut, S, SFut, A>(
+  active_budget: &Cell<Duration>,
+  find_replacement: R,
+  take_retry_slot: S,
+  still_allowed: A,
+) -> Result<Option<(ChosenModel, X)>, String>
+where
+  R: FnOnce() -> RFut,
+  RFut: Future<Output = Result<Option<(ChosenModel, X)>, String>>,
+  S: FnOnce() -> SFut,
+  SFut: Future<Output = Result<(), String>>,
+  A: FnOnce() -> bool,
+{
+  let next = send_timed(active_budget, find_replacement).await?;
+  if next.is_some() {
+    // Acquire retry slot OUTSIDE `send_timed` so waiting never hits
+    // `CHUNK_TIMEOUT` or consumes `DEADLINE`.
+    take_retry_slot().await?;
+    if !still_allowed() {
+      return Err(STOPPED.to_string());
+    }
+  }
+  Ok(next)
 }
 
 /// The model list for the dictation account: the kept one while it is
@@ -2510,7 +2530,7 @@ mod tests {
     assert!(!refuses_model(StatusCode::TOO_MANY_REQUESTS, unavailable));
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(reqwest::header::RETRY_AFTER, "12".parse().unwrap());
-    assert_eq!(parse_retry_after(&headers), Some(Duration::from_secs(12)));
+    assert_eq!(retry_after_delay(&headers), Duration::from_secs(12));
     assert!(!refuses_model(StatusCode::FORBIDDEN, unavailable));
   }
 
@@ -2566,11 +2586,47 @@ mod tests {
       reqwest::header::RETRY_AFTER,
       "Wed, 21 Oct 2015 07:28:00 GMT".parse().unwrap(),
     );
-    assert_eq!(retry_after_delay(&date_headers), Duration::from_secs(5));
+    assert_eq!(
+      retry_after_delay(&date_headers),
+      crate::dictation_live::MIN_RETRY_AFTER
+    );
 
     let mut secs_headers = reqwest::header::HeaderMap::new();
     secs_headers.insert(reqwest::header::RETRY_AFTER, "12".parse().unwrap());
     assert_eq!(retry_after_delay(&secs_headers), Duration::from_secs(12));
+  }
+
+  #[test]
+  fn retry_after_table_bounds_every_server_value() {
+    let min = crate::dictation_live::MIN_RETRY_AFTER;
+    let max = crate::dictation_live::CLOUD_WINDOW;
+    let default = crate::dictation_live::DEFAULT_RETRY_AFTER;
+    let cases: [(&str, Option<&str>, Duration); 8] = [
+      ("missing", None, default),
+      ("zero", Some("0"), min),
+      ("negative", Some("-5"), default),
+      ("unreadable", Some("not-a-number"), default),
+      ("huge", Some("86400"), max),
+      ("valid_seconds", Some("12"), Duration::from_secs(12)),
+      ("past_http_date", Some("Wed, 21 Oct 2015 07:28:00 GMT"), min),
+      (
+        "far_ahead_http_date",
+        Some("Wed, 21 Oct 2099 07:28:00 GMT"),
+        max,
+      ),
+    ];
+    for (name, raw, expected) in cases {
+      let mut headers = reqwest::header::HeaderMap::new();
+      if let Some(value) = raw {
+        headers.insert(reqwest::header::RETRY_AFTER, value.parse().unwrap());
+      }
+      let actual = retry_after_delay(&headers);
+      assert_eq!(actual, expected, "case {name}");
+      assert!(
+        actual >= min && actual <= max,
+        "case {name} out of bounds: {actual:?}"
+      );
+    }
   }
 
   #[tokio::test(start_paused = true)]
@@ -2662,18 +2718,27 @@ mod tests {
               }
             })
           },
-          move || async move {
-            // Model retry waits 45 s (> CHUNK_TIMEOUT 30 s and > budget 10 s) for a slot
-            // OUTSIDE send_timed so it never becomes TIMED_OUT.
-            tokio::time::advance(Duration::from_secs(45)).await;
-            Ok(Some((
-              ChosenModel {
-                id: "new".to_string(),
-                takes_vocabulary: false,
-                class: None,
+          move || {
+            replace_for_retry(
+              active_budget,
+              || async move {
+                Ok(Some((
+                  ChosenModel {
+                    id: "new".to_string(),
+                    takes_vocabulary: false,
+                    class: None,
+                  },
+                  (),
+                )))
               },
-              (),
-            )))
+              || async move {
+                // Model retry waits 45 s (> CHUNK_TIMEOUT 30 s and > budget 10 s)
+                // for a slot; must succeed outside `send_timed`.
+                tokio::time::advance(Duration::from_secs(45)).await;
+                Ok(())
+              },
+              || true,
+            )
           },
         )
       },

@@ -275,6 +275,16 @@ impl From<Option<String>> for CloudOutcome {
 /// cannot.
 pub trait Transcribe {
   fn cloud(&mut self, samples: &[f32]) -> CloudOutcome;
+  /// Like [`Self::cloud`], with the remaining slot-wait budget for any
+  /// extra WAV piece or model-refusal retry; implementations deduct any
+  /// slot wait they spend from `slot_wait`.
+  fn cloud_with_wait(
+    &mut self,
+    samples: &[f32],
+    _slot_wait: &mut Duration,
+  ) -> CloudOutcome {
+    self.cloud(samples)
+  }
   fn local(&mut self, samples: &[f32]) -> Option<String>;
   /// Pre-warms an idle local speech model while recording starts so weights
   /// evicted during idle time reload before the user finishes speaking.
@@ -417,6 +427,43 @@ impl CloudBudgetInner {
   }
 }
 
+/// Smallest pause honored after a 429/503 refusal so `Retry-After: 0` never
+/// spins through all 30 slots without pausing.
+pub(crate) const MIN_RETRY_AFTER: Duration = Duration::from_secs(1);
+/// Largest pause honored from a server `Retry-After` header.
+pub(crate) const MAX_RETRY_AFTER: Duration = CLOUD_WINDOW;
+/// Fallback wait when a 429/503 response carries no parseable `Retry-After`.
+pub(crate) const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(5);
+
+/// Clamps any retry pause into `[MIN_RETRY_AFTER, MAX_RETRY_AFTER]`.
+pub(crate) fn clamp_retry_after(delay: Duration) -> Duration {
+  delay.clamp(MIN_RETRY_AFTER, MAX_RETRY_AFTER)
+}
+
+/// Shared retry-delay rule for dictation, repair, and recordings: parses a
+/// numeric `Retry-After` (seconds) or RFC 2822 / IMF-fixdate HTTP-date
+/// relative to `now`, clamping every valid value to `[MIN_RETRY_AFTER,
+/// MAX_RETRY_AFTER]` and falling back to [`DEFAULT_RETRY_AFTER`] when absent,
+/// negative, or unreadable.
+pub(crate) fn retry_after_from_header(
+  header: Option<&str>,
+  now: chrono::DateTime<chrono::Utc>,
+) -> Duration {
+  let Some(raw) = header.map(str::trim).filter(|raw| !raw.is_empty()) else {
+    return DEFAULT_RETRY_AFTER;
+  };
+  if let Ok(secs) = raw.parse::<u64>() {
+    return clamp_retry_after(Duration::from_secs(secs));
+  }
+  if let Ok(at) = chrono::DateTime::parse_from_rfc2822(raw) {
+    let delta = (at.with_timezone(&chrono::Utc) - now)
+      .to_std()
+      .unwrap_or(Duration::ZERO);
+    return clamp_retry_after(delta);
+  }
+  DEFAULT_RETRY_AFTER
+}
+
 /// Shared rolling 60 s window over every cloud transcription HTTP request
 /// across an app run. Survives across dictations and account changes.
 #[derive(Clone)]
@@ -481,11 +528,13 @@ impl CloudBudget {
     true
   }
 
-  /// Honors a server `Retry-After` duration before any further cloud request.
+  /// Honors a server `Retry-After` duration before any further cloud request,
+  /// clamped to `[MIN_RETRY_AFTER, MAX_RETRY_AFTER]`.
   pub(crate) fn note_retry_after(&self, delay: Duration) {
     let mut inner = self.lock();
     let now = (inner.clock)();
-    inner.retry_after = inner.retry_after.max(now + delay.min(CLOUD_WINDOW));
+    let bounded = clamp_retry_after(delay);
+    inner.retry_after = inner.retry_after.max(now + bounded);
   }
 
   /// Waits asynchronously in at most [`WAIT_POLL_STEP`] steps until a slot
@@ -762,7 +811,8 @@ impl<T: Transcribe> Transcription<T> {
       .back()
       .is_some_and(|waiting| waiting.index >= self.stop_phrase_from)
     {
-      if !self.upload_front(PAUSE_BUDGET_RESERVE) {
+      let mut slot_wait = self.slot_wait_limit();
+      if !self.upload_front(PAUSE_BUDGET_RESERVE, &mut slot_wait) {
         break;
       }
     }
@@ -814,6 +864,22 @@ impl<T: Transcribe> Transcription<T> {
     }
   }
 
+  /// Whether stella AI failed permanently with no local model to fall back to.
+  pub(crate) const fn cloud_failed_permanently(&self) -> bool {
+    matches!(self.destination, Destination::Cloud)
+      && !self.local_installed
+      && self.failure.is_some()
+  }
+
+  /// Maximum time this dictation may spend waiting for cloud slots.
+  const fn slot_wait_limit(&self) -> Duration {
+    if self.local_installed {
+      LOCAL_FALLBACK_MAX_WAIT
+    } else {
+      FINAL_UPLOAD_MAX_WAIT
+    }
+  }
+
   /// Sends stella AI the stretches that wait, once they are worth a request
   /// while recording goes on: sooner for the first request of the
   /// dictation. Defers when only the final-upload reserve remains.
@@ -826,14 +892,15 @@ impl<T: Transcribe> Transcription<T> {
     let due = samples_in(millis, MODEL_SAMPLE_RATE);
     let total: usize = self.waiting.iter().map(|w| w.samples.len()).sum();
     if total >= due {
-      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE);
+      let mut slot_wait = self.slot_wait_limit();
+      let _sent = self.upload_front(FINAL_UPLOAD_RESERVE, &mut slot_wait);
     }
   }
 
   /// Sends the oldest waiting batch to stella AI when `reserve` slots remain
   /// in the rolling 60 s window. Returns `false` if nothing waited or the
   /// budget deferred the upload (leaving the batch intact).
-  fn upload_front(&mut self, reserve: usize) -> bool {
+  fn upload_front(&mut self, reserve: usize, slot_wait: &mut Duration) -> bool {
     if self.waiting.is_empty() || !self.wants_audio() {
       return false;
     }
@@ -849,7 +916,7 @@ impl<T: Transcribe> Transcription<T> {
       return false;
     };
     self.tally.requests += 1;
-    match self.transcriber.cloud(&samples) {
+    match self.transcriber.cloud_with_wait(&samples, slot_wait) {
       CloudOutcome::Text(text) => {
         self.record_chunk(index, &samples, &text, gated_only);
         if self.local_installed {
@@ -895,22 +962,16 @@ impl<T: Transcribe> Transcription<T> {
       }
       self.waiting.push_front(merged);
     }
-    let max_wait = if self.local_installed {
-      LOCAL_FALLBACK_MAX_WAIT
-    } else {
-      FINAL_UPLOAD_MAX_WAIT
-    };
-    let mut waited = Duration::ZERO;
+    let mut remaining = self.slot_wait_limit();
     while !self.waiting.is_empty() && self.wants_audio() {
-      if self.upload_front(0) {
+      if self.upload_front(0, &mut remaining) {
         return;
       }
       if self.waiting.is_empty() || !self.wants_audio() {
         return;
       }
       let wait = self.cloud_budget.wait_for_slot(0);
-      let remaining = max_wait.saturating_sub(waited);
-      if wait.is_zero() {
+      if wait.is_zero() && !remaining.is_zero() {
         // A slot opened since the attempt above: try again, never give up.
         continue;
       }
@@ -928,7 +989,7 @@ impl<T: Transcribe> Transcription<T> {
       }
       let step = wait.min(remaining).min(WAIT_POLL_STEP);
       (self.sleep)(step);
-      waited += step;
+      remaining = remaining.saturating_sub(step);
     }
   }
 
@@ -1265,7 +1326,8 @@ impl<T: Transcribe> Transcription<T> {
           return None;
         }
         self.tally.requests += 1;
-        match self.transcriber.cloud(clip) {
+        let mut slot_wait = self.slot_wait_limit();
+        match self.transcriber.cloud_with_wait(clip, &mut slot_wait) {
           CloudOutcome::Text(text) => Some(text),
           CloudOutcome::RetryLater | CloudOutcome::Failed => None,
         }
@@ -1525,6 +1587,8 @@ pub struct Live<T> {
   /// Earliest stretch index that may satisfy a stop-phrase answer.
   stop_phrase_from: usize,
   cancelled: Arc<AtomicBool>,
+  /// Set once stella AI fails permanently during recording with no local model.
+  cloud_failed: Arc<AtomicBool>,
   /// How many stretches the text ended with a stop phrase after, answered
   /// at a pause.
   heard: Receiver<usize>,
@@ -1542,6 +1606,8 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     let (inputs, received) = mpsc::channel::<Input>();
     let (tell_heard, heard) = mpsc::channel::<usize>();
     let flag = Arc::clone(&cancelled);
+    let cloud_failed = Arc::new(AtomicBool::new(false));
+    let mark_cloud_failed = Arc::clone(&cloud_failed);
     transcription.set_cancelled(Arc::clone(&flag));
     let thread = thread::Builder::new()
       .name("dictation-transcription".to_string())
@@ -1588,6 +1654,9 @@ impl<T: Transcribe + Send + 'static> Live<T> {
             break;
           }
           transcription.upload_due();
+          if transcription.cloud_failed_permanently() {
+            mark_cloud_failed.store(true, Ordering::SeqCst);
+          }
         }
         if discarded() {
           let tally = transcription.tally();
@@ -1610,6 +1679,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
       next: 0,
       stop_phrase_from: 0,
       cancelled,
+      cloud_failed,
       heard,
       thread,
     })
@@ -1661,6 +1731,12 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     if self.inputs.send(Input::Sync(tx)).is_ok() && rx.recv().is_err() {
       tracing::debug!("dictation sync thread exited");
     }
+  }
+
+  /// Whether stella AI failed permanently during recording with no local
+  /// fallback installed.
+  pub fn cloud_failed(&self) -> bool {
+    self.cloud_failed.load(Ordering::SeqCst)
   }
 
   /// Whether the text ended with a stop phrase at the latest pause the
@@ -3732,7 +3808,8 @@ mod tests {
             transcription.recovery_overflow = longer_than_recovery;
             for index in 0..alone.len() {
               transcription.add(index, stretch(index), Speech::Sustained);
-              let _sent = transcription.upload_front(0);
+              let mut slot_wait = transcription.slot_wait_limit();
+              let _sent = transcription.upload_front(0, &mut slot_wait);
             }
             let (result, reader, tally) = transcription.finish_tallied();
             let expected = words((0..alone.len()).filter(|&index| {
@@ -4351,5 +4428,122 @@ mod tests {
     transcription.record_chunk(2, &speech(2, SECOND), "", false);
     transcription.record_chunk(3, &speech(3, SECOND), "second", false);
     assert_eq!(transcription.texts.joined(), "before first middle second");
+  }
+
+  #[test]
+  fn retry_after_zero_pauses_at_least_one_second_and_leaves_slots_free() {
+    struct AlwaysRefusedZero {
+      budget: CloudBudget,
+      attempts: usize,
+    }
+
+    impl Transcribe for AlwaysRefusedZero {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        self.attempts += 1;
+        self.budget.note_retry_after(Duration::ZERO);
+        CloudOutcome::RetryLater
+      }
+
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("local fallback".to_string())
+      }
+    }
+
+    let now = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    let mut transcription = Transcription::new(
+      AlwaysRefusedZero {
+        budget: budget.clone(),
+        attempts: 0,
+      },
+      Destination::Cloud,
+      true,
+    )
+    .with_budget(budget.clone())
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| *now.lock().unwrap() += step
+    });
+    transcription.add(0, speech(0, SECOND), Speech::Sustained);
+    let (result, transcriber) = transcription.finish();
+    assert_eq!(result, Ok("local fallback".to_string()));
+    assert_eq!(transcriber.attempts, 6);
+    assert_eq!(*now.lock().unwrap(), LOCAL_FALLBACK_MAX_WAIT);
+    // Advance past the last attempt's 1 s Retry-After floor: 24 of 30 slots are free.
+    *now.lock().unwrap() += MIN_RETRY_AFTER;
+    assert!(
+      budget.try_take(0),
+      "slots must remain free in the 30-slot window after Retry-After: 0 refusals"
+    );
+  }
+
+  #[test]
+  fn upload_final_shares_slot_wait_budget_with_cloud_transcribe() {
+    struct SpendWaitCloud {
+      budget: CloudBudget,
+      now: Arc<std::sync::Mutex<Duration>>,
+      seen_wait: Option<Duration>,
+    }
+
+    impl Transcribe for SpendWaitCloud {
+      fn cloud(&mut self, _samples: &[f32]) -> CloudOutcome {
+        panic!("expected cloud_with_wait to be called");
+      }
+
+      fn cloud_with_wait(
+        &mut self,
+        _samples: &[f32],
+        slot_wait: &mut Duration,
+      ) -> CloudOutcome {
+        self.seen_wait = Some(*slot_wait);
+        let spend = *slot_wait;
+        *self.now.lock().unwrap() += spend;
+        *slot_wait = slot_wait.saturating_sub(spend);
+        self.budget.note_retry_after(Duration::from_secs(5));
+        CloudOutcome::RetryLater
+      }
+
+      fn local(&mut self, _samples: &[f32]) -> Option<String> {
+        Some("local".to_string())
+      }
+    }
+
+    let now = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let budget = CloudBudget::with_clock({
+      let now = Arc::clone(&now);
+      move || *now.lock().unwrap()
+    });
+    // Delay the first slot by 3 s so only 2 s of the 5 s local-fallback wait remain.
+    budget.note_retry_after(Duration::from_secs(3));
+    let mut transcription = Transcription::new(
+      SpendWaitCloud {
+        budget: budget.clone(),
+        now: Arc::clone(&now),
+        seen_wait: None,
+      },
+      Destination::Cloud,
+      true,
+    )
+    .with_budget(budget)
+    .with_sleep({
+      let now = Arc::clone(&now);
+      move |step| *now.lock().unwrap() += step
+    });
+    transcription.add(0, speech(0, SECOND), Speech::Sustained);
+    let (result, transcriber) = transcription.finish();
+    assert_eq!(result, Ok("local".to_string()));
+    assert_eq!(
+      transcriber.seen_wait,
+      Some(Duration::from_secs(2)),
+      "take_slot must receive only the remaining 2 s of the 5 s local-fallback wait"
+    );
+    assert_eq!(
+      *now.lock().unwrap(),
+      LOCAL_FALLBACK_MAX_WAIT,
+      "total wait across upload_final and cloud_with_wait must never exceed 5 s"
+    );
   }
 }

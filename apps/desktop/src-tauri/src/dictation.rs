@@ -709,6 +709,11 @@ impl DictationState {
     });
   }
 
+  #[cfg(test)]
+  pub(crate) fn set_commands_for_test(&self, tx: std::sync::mpsc::Sender<Command>) {
+    self.update(|inner| inner.commands = Some(tx));
+  }
+
   /// Sets the active dictation's cancellation flag and queues `Command::Discard`
   /// so a dictation still recording closes its microphone and bar at once, while
   /// one in `Phase::Transcribing` or AI cleanup stops without delivering text.
@@ -3263,7 +3268,7 @@ async fn download_model(app: &AppHandle) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
   use super::*;
 
   /// Key events on the Windows hook, through the real matcher and the
@@ -3463,7 +3468,7 @@ mod tests {
     assert_eq!(snapshot["access"], "managed");
   }
 
-  fn state(cleanup: bool) -> DictationState {
+  pub(crate) fn state(cleanup: bool) -> DictationState {
     DictationState(Mutex::new(Inner {
       enabled: true,
       cleanup,
