@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useQueries } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
@@ -9,6 +10,7 @@ import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import type { ResolvedRateOptions } from "@/lib/workspaces/queries/rates";
 import { isTimeEntryRateRequired } from "@/lib/workspaces/time-entry-rate-error.logic";
@@ -124,11 +126,15 @@ export const useTimeEntryRate = ({
     return query?.isError === true ? "failed" : "loading";
   })();
 
+  // Without a connection the refusal stays, also where nothing can be read and
+  // only the server can decide again.
   const refresh = async () => {
-    if (query !== undefined && !(await query.refetch()).isSuccess) {
-      return;
+    const isRead = await readUnlessOffline(
+      async () => query === undefined || (await query.refetch()).isSuccess,
+    );
+    if (isRead) {
+      setRefusal(null);
     }
-    setRefusal(null);
   };
   return {
     refresh,
@@ -138,9 +144,19 @@ export const useTimeEntryRate = ({
     refused,
     target,
     verify: async (saved: { hourlyRate: number; currency: string }) => {
-      const result = await query?.refetch();
+      if (query === undefined) {
+        return false;
+      }
+      // The rate is saved. Without a connection it stays unverified.
+      const read = await Result.tryPromise(
+        async () => await readUnlessOffline(async () => await query.refetch()),
+      );
+      if (Result.isError(read)) {
+        return false;
+      }
+      const result = read.value;
       if (
-        !result?.isSuccess ||
+        !result.isSuccess ||
         result.data.hourlyRate !== saved.hourlyRate ||
         result.data.currency !== saved.currency ||
         result.data.source !== "matter"

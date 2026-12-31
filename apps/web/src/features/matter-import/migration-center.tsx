@@ -275,6 +275,8 @@ const History = ({ connection }: { connection: Connection }) => {
         ],
         queryFn: historyReader(connection),
         gcTime: 0,
+        // Asked without a connection too, so its failure is said at once.
+        networkMode: "always",
         refetchInterval: ({ state }) =>
           state.data?.some(isActive) ? POLL_MS : false,
       }),
