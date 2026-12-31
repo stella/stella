@@ -16,6 +16,7 @@ import {
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { MessageSquareIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
@@ -64,17 +65,22 @@ type PlaybookListProps = {
 
 const CheckContractButton = ({ onCheck }: { onCheck: () => void }) => {
   const t = useTranslations();
+  const phone = useIsMobile();
+  const label = t("knowledge.playbooks.checkContract");
   return (
     <CapabilityAction action={{ capability: "chat" }} surface="control">
       {(capabilityProps) => (
         <Button
+          aria-label={phone ? label : undefined}
           onClick={onCheck}
-          size="xs"
+          size={phone ? "icon-sm" : "xs"}
+          title={phone ? label : undefined}
           type="button"
           variant="outline"
           {...capabilityProps}
         >
-          {t("knowledge.playbooks.checkContract")}
+          {/* A phone's row has room for the name and a small button. */}
+          {phone ? <MessageSquareIcon /> : label}
         </Button>
       )}
     </CapabilityAction>

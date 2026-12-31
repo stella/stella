@@ -80,6 +80,7 @@ import { StatusMark } from "@stll/ui/status-mark";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingForm } from "@/components/blocking-form";
@@ -924,7 +925,7 @@ const LibraryCatalogueList = ({
 
   if (isLibraryEmpty) {
     return (
-      <div className="bg-muted/15 mx-auto my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center">
+      <div className="bg-muted/15 mx-4 my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center sm:mx-auto">
         <div className="bg-muted flex size-11 items-center justify-center rounded-full">
           <LibraryIcon className="text-muted-foreground size-5" />
         </div>
@@ -1113,6 +1114,10 @@ const LibraryCatalogueHeader = ({
   onSortChange: (value: LibraryWorkSort) => void;
 }) => {
   const t = useTranslations();
+  // The field is called what it shows.
+  const searchHint = useIsMobile()
+    ? t("navigation.search")
+    : t("internalLibrary.searchBooksPlaceholder");
   const format = useFormatter();
 
   const activeSortOption =
@@ -1232,12 +1237,12 @@ const LibraryCatalogueHeader = ({
       }
       search={
         <SearchField
-          aria-label={t("internalLibrary.searchBooksPlaceholder")}
+          aria-label={searchHint}
           clearLabel={t("common.clearSearch")}
           groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
           maxLength={LIBRARY_WORK_SEARCH_MAX_LENGTH}
           onValueChange={onSearchChange}
-          placeholder={t("internalLibrary.searchBooksPlaceholder")}
+          placeholder={searchHint}
           size="sm"
           value={searchQuery}
         />
