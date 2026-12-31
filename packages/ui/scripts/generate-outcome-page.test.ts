@@ -154,67 +154,41 @@ test("fails when a size class or the variable it reads has no rule or value", as
     "tailwindcss/theme.css",
   );
 
-  const missingRule = await rejectionOf(
-    outcomePageCss({
-      markups: ['<code class="text-missing-size leading-normal">stella</code>'],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(missingRule.message).toContain("text-missing-size");
+  const rejectedMessage = async (markup: string): Promise<string> => {
+    const error = await rejectionOf(
+      outcomePageCss({
+        markups: [markup],
+        uiCss,
+        textScaleCss,
+        tailwindThemePath,
+      }),
+    );
+    expect(error).toBeInstanceOf(Error);
+    return error instanceof Error ? error.message : "";
+  };
 
-  const missingToken = await rejectionOf(
-    outcomePageCss({
-      markups: [
-        '<code class="text-[length:var(--text-missing)]">stella</code>',
-      ],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(missingToken.message).toContain("--text-missing");
-
-  const bareNumber = await rejectionOf(
-    outcomePageCss({
-      markups: ['<span class="text-sm 5">stella</span>'],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(bareNumber.message).toContain("5");
-
-  const lucideTypo = await rejectionOf(
-    outcomePageCss({
-      markups: ['<span class="lucidetypos">stella</span>'],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(lucideTypo.message).toContain("lucidetypos");
-
-  const hoverDeclared = await rejectionOf(
-    outcomePageCss({
-      markups: [
-        '<span class="hover:[--text-lost:12px] text-[length:var(--text-lost)]">stella</span>',
-      ],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(hoverDeclared.message).toContain("--text-lost");
-
-  const singleQuoted = await rejectionOf(
-    outcomePageCss({
-      markups: ["<span class='text-sm'>stella</span>"],
-      uiCss,
-      textScaleCss,
-      tailwindThemePath,
-    }),
-  );
-  expect(singleQuoted.message).toContain("single-quoted");
+  expect(
+    await rejectedMessage(
+      '<code class="text-missing-size leading-normal">stella</code>',
+    ),
+  ).toContain("text-missing-size");
+  expect(
+    await rejectedMessage(
+      '<code class="text-[length:var(--text-missing)]">stella</code>',
+    ),
+  ).toContain("--text-missing");
+  expect(
+    await rejectedMessage('<span class="text-sm 5">stella</span>'),
+  ).toContain("5");
+  expect(
+    await rejectedMessage('<span class="lucidetypos">stella</span>'),
+  ).toContain("lucidetypos");
+  expect(
+    await rejectedMessage(
+      '<span class="hover:[--text-lost:12px] text-[length:var(--text-lost)]">stella</span>',
+    ),
+  ).toContain("--text-lost");
+  expect(
+    await rejectedMessage("<span class='text-sm'>stella</span>"),
+  ).toContain("single-quoted");
 });
