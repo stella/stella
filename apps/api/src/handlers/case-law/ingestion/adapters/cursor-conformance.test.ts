@@ -413,7 +413,7 @@ const ADAPTER_CONFORMANCE = {
   [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
     disposition: "excluded",
     reason:
-      "The archive advances by complete paired annual ZIP members. An empty HTTP page is a broken archive, never a successful exhausted listing.",
+      "The archive advances by complete paired annual ZIP members; an empty HTTP page is a broken archive, not an exhausted listing. Covered in it-constitutional.test.ts by 'live Italian archives reject a shared missing tail and accept new years beyond the census' and 'walk rests at the end without refetching, stops on broken archives with cursor unmoved, and retries aborted pages cleanly'.",
   },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_COVERAGE,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_COVERAGE,
