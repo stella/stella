@@ -1,4 +1,4 @@
-import "./settings-expo.test-helper";
+import "@/test-support/settings-expo.test-helper";
 import {
   act,
   type PropsWithChildren,
